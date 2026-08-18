@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: ${{ matrix.compiler }}-${{ matrix.config }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [msvc, clang]
+        config: [debug, release]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK
+        run: |
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan_sdk.exe" -OutFile vulkan-sdk.exe -UseBasicParsing
+          Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList "--accept-licenses --default-answer --confirm-command install"
+          $installed = Get-ChildItem "C:\VulkanSDK" -Directory | Select-Object -First 1 -ExpandProperty FullName
+          echo "VULKAN_SDK=$installed" | Out-File -FilePath $env:GITHUB_ENV -Append
+        shell: pwsh
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: 'b81cab76a175645e047601da8f982ad86bff1cc3'
+
+      - name: Setup Ninja
+        run: choco install ninja -y
+        shell: pwsh
+
+      - name: Configure (MSVC)
+        if: matrix.compiler == 'msvc'
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
+          cmd /c "`"$vcvars`" x64 && cmake --preset msvc-${{ matrix.config }}"
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+
+      - name: Configure (Clang)
+        if: matrix.compiler == 'clang'
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
+          cmd /c "`"$vcvars`" x64 && cmake --preset clang-${{ matrix.config }}"
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+
+      - name: Build
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
+          cmd /c "`"$vcvars`" x64 && cmake --build --preset ${{ matrix.compiler }}-${{ matrix.config }}"
+        shell: pwsh
+
+      - name: Test
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
+          cmd /c "`"$vcvars`" x64 && ctest --preset ${{ matrix.compiler }}-${{ matrix.config }} --output-on-failure"
+        shell: pwsh
+
+  format-check:
+    name: clang-format
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: |
+          $paths = @("engine","editor","runtime","game","tests") | Where-Object { Test-Path $_ }
+          $files = Get-ChildItem -Recurse -Include *.cpp,*.hpp,*.h -Path $paths -ErrorAction SilentlyContinue
+          foreach ($f in $files) { clang-format --dry-run --Werror $f.FullName }
+        shell: pwsh

@@ -1,0 +1,39 @@
+# Build outputs
+/build/
+/out/
+/bin/
+/obj/
+*.ilk
+*.pdb
+*.obj
+*.exe
+*.dll
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+_deps/
+
+# vcpkg
+/vcpkg_installed/
+/vcpkg/
+
+# IDE
+.vs/
+.vscode/
+*.user
+.idea/
+cmake-build-*/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs / caches
+*.log
+.cache/
+
+# Shader compilation cache
+shaders/**/*.spv.cache
