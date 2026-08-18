@@ -10,6 +10,10 @@ FetchContent_MakeAvailable(catch2)
 
 add_executable(aurore_tests
     smoke_test.cpp
+    test_frame_allocator.cpp
+    test_tracked_allocator.cpp
+    test_job_system.cpp
+    test_input.cpp
 )
 
 target_link_libraries(aurore_tests

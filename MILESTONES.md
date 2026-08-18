@@ -58,21 +58,67 @@ setup, tracked in `docs/known-issues.md` if problematic.
 
 ## M1 — Platform Layer
 
-**Status:** PLANNED (not yet detailed — will be fleshed out when M0 exits)
+**Status:** DONE (2026-08-18)
 
-**Objective (draft):** Windowing, input, application loop, logging, job
-system v0, allocator scaffolding.
+**Objective:** Establish window/input/logging/allocators/job-system
+foundations required before any Vulkan/rendering work can begin.
+
+**Scope:** `engine/core` (logging, frame allocator, tracked allocator, job
+system v0), `engine/platform` (Window/Win32Window, InputSystem,
+Application loop), a sample app, unit tests, and a job-system benchmark.
+No rendering/Vulkan code (Phase 2).
 
 **Dependencies:** M0 DONE.
 
-*(Full milestone detail to be written as part of the M1 spec, not
-guessed at here.)*
+**Features:** F0101-F0106 (see `FEATURES.md`), all implemented.
+
+**Architecture:** See `.specify/specs/0001-platform-layer/spec.md` and
+`plan.md`. Key decisions (both required human approval per AGENTS.md):
+job system v0 is a simple thread pool (no dependency graph/work-stealing,
+deferred to a future ADR once real workloads exist); logging uses spdlog
+rather than an in-house logger.
+
+**Tests:** 12 Catch2 tests covering FrameAllocator, TrackedAllocator,
+JobSystem, and InputSystem — all passing on MSVC and Clang, Debug and
+Release (see `tests/`).
+
+**Benchmarks:** `benchmarks/aurore_bench_job_system` — array-sum, 8 chunks
+across N hardware threads vs single-threaded. Baseline recorded in
+`docs/performance/job-system-baseline.json` (measured speedup: ~3.4x on
+the dev machine at time of writing).
+
+**Exit criteria:**
+- [x] Window opens, stays responsive, and closes cleanly (verified via
+      `samples/platform_demo`).
+- [x] Input state (keys + mouse) observable each frame via polling.
+- [x] Log messages appear in console with level/category/timestamp
+      (spdlog default pattern).
+- [x] A trivial per-frame job executes correctly and measurably faster
+      than single-threaded (benchmark baseline recorded).
+- [x] Frame allocator resets every frame; tracked allocator correctly
+      reports live allocations/leaks in Debug builds (unit-tested).
+- [x] All 12 unit tests passing with MSVC and Clang, Debug and Release.
+- [x] Convergence check performed against spec/plan/tasks.
+
+**Known risks:** None currently blocking. `TrackedAllocator` diagnostics
+are Debug-only by design (no-op bookkeeping in Release) — documented in
+its header, not a defect.
 
 ---
 
-## Future milestones (M2+)
+## M2 — Vulkan RHI
 
-One milestone per roadmap phase (Vulkan RHI, Rendering Foundation, ...).
-Each is created in full detail (this same template) only when it becomes
-the *next* milestone, to avoid pretending to know implementation details
-years in advance — per the project's "roadmap is evolutive" rule.
+**Status:** PLANNED (not yet detailed — will be fleshed out when a spec
+is written for it, per the roadmap's "detail only the current milestone"
+rule).
+
+**Dependencies:** M1 DONE.
+
+*(Full milestone detail to be written as part of the M2 spec.)*
+
+---
+
+## Future milestones (M3+)
+
+One milestone per remaining roadmap phase. Each is created in full detail
+(this same template) only when it becomes the *next* milestone.

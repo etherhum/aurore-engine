@@ -35,6 +35,8 @@ else()
 endif()
 
 option(AURORE_BUILD_TESTS "Build Aurore test suite" ON)
+option(AURORE_BUILD_SAMPLES "Build Aurore sample applications" ON)
+option(AURORE_BUILD_BENCHMARKS "Build Aurore benchmark executables" ON)
 
 # Module stubs. Each currently builds an empty placeholder target; real
 # sources are added milestone by milestone (see PROJECT_STATUS.md).
@@ -43,4 +45,12 @@ add_subdirectory(engine)
 if (AURORE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if (AURORE_BUILD_SAMPLES)
+    add_subdirectory(samples)
+endif()
+
+if (AURORE_BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks)
 endif()

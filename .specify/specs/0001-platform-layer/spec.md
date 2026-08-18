@@ -50,21 +50,15 @@ exist.
 
 ## Open questions (require human decision before/while implementing)
 
-- Q1 (CRITICAL — threading model): Should the job system in this spec be a
-  simple thread pool (fire-and-forget tasks), or should we invest in a
-  task-graph/work-stealing design now, given it is much more expensive to
-  retrofit later once systems depend on job semantics?
-  Recommendation: start with a simple thread pool (R6 as written) and
-  revisit task-graph/work-stealing design explicitly in a dedicated ADR
+- Q1 (CRITICAL — threading model): RESOLVED (2026-08-18, human decision).
+  Job system v0 is a simple thread pool (R6 as originally written:
+  `submit(Fn)` + `wait_all()`, no dependency graph, no work-stealing). A
+  task-graph/work-stealing design will be evaluated via a dedicated ADR
   once Phase 3+ workloads (parallel render prep, parallel ECS systems)
-  exist to validate the design against — building it speculatively now
-  risks over-engineering against unknown future requirements.
-- Q2 (IMPORTANT — logging backend): Write our own minimal logger, or adopt
-  a well-established header-only logging library (e.g. spdlog) via vcpkg?
-  Recommendation: adopt spdlog (mature, header-only via fmt, vcpkg port
-  available, avoids reinventing a solved problem) — but this is a new
-  dependency and per the constitution must be explicitly justified/
-  approved before adding it to `vcpkg.json`.
+  exist to validate the design against.
+- Q2 (IMPORTANT — logging backend): RESOLVED (2026-08-18, human decision).
+  Adopt **spdlog** (vcpkg port) rather than an in-house logger. Added to
+  `vcpkg.json`.
 
 ## Acceptance criteria
 

@@ -1,17 +1,14 @@
-# Aurore engine core library.
+# Aurore engine modules.
 #
-# This is currently an empty placeholder target (Milestone M0). Real
-# sources are added starting with Milestone M1 (Platform Layer) per
-# PROJECT_STATUS.md / MILESTONES.md.
+# Milestone M1 (Platform Layer): aurore_core (logging, allocators, job
+# system) and aurore_platform (window, input, application loop). See
+# .specify/specs/0001-platform-layer/ for the spec/plan/tasks behind this
+# structure.
 
-add_library(aurore_engine STATIC
-    src/placeholder.cpp
-)
+add_subdirectory(core)
+add_subdirectory(platform)
 
-target_include_directories(aurore_engine
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-
-target_compile_features(aurore_engine PUBLIC cxx_std_23)
-target_link_libraries(aurore_engine PRIVATE aurore_compiler_options)
+# Umbrella target so downstream code (tests, samples) can depend on "the
+# engine" without listing every module individually.
+add_library(aurore_engine INTERFACE)
+target_link_libraries(aurore_engine INTERFACE aurore_core aurore_platform)

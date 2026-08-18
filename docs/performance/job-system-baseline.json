@@ -1,0 +1,9 @@
+{
+  "benchmark": "job_system_array_sum",
+  "array_size": 50000000,
+  "chunk_count": 8,
+  "worker_count": 32,
+  "single_threaded_ms": 15.6561,
+  "parallel_ms": 4.5722,
+  "speedup": 3.42419
+}

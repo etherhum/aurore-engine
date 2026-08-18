@@ -18,14 +18,14 @@ IDs are stable once assigned. Never renumber/rename an existing ID.
 - [x] F0009 — First feature spec (M1 Platform Layer) authored
 - [x] F0010 — Technical debt & known issues registries created
 
-## M1 — Platform Layer (planned, not yet speced in detail)
+## M1 — Platform Layer
 
-- [ ] F0101 — Win32 window creation & message pump
-- [ ] F0102 — Input abstraction (keyboard/mouse baseline)
-- [ ] F0103 — Application/engine loop skeleton
-- [ ] F0104 — Logging system
-- [ ] F0105 — Job system v0 (thread pool + task graph)
-- [ ] F0106 — Allocator scaffolding (frame/arena allocators)
+- [x] F0101 — Win32 window creation & message pump
+- [x] F0102 — Input abstraction (keyboard/mouse baseline)
+- [x] F0103 — Application/engine loop skeleton
+- [x] F0104 — Logging system (spdlog)
+- [x] F0105 — Job system v0 (thread pool, no dependency graph)
+- [x] F0106 — Allocator scaffolding (frame allocator + Debug-only tracked allocator)
 
 *(Further phases intentionally left un-detailed until their milestone is
 current — see ROADMAP.md and MILESTONES.md.)*

@@ -1,9 +1,6 @@
 # Plan: 0001 — Platform Layer (M1)
 
-Status: DRAFT — blocked on Q1/Q2 in spec.md being answered by the human
-architect before implementation tasks begin (per AGENTS.md question
-priority rules: threading model and new dependency are both CRITICAL/
-human-approval-gate topics).
+Status: READY — Q1/Q2 resolved (2026-08-18). Implementation may begin.
 
 ## Module layout (proposed)
 
@@ -57,8 +54,8 @@ ADR-0003's rule for Vulkan, applied here to OS calls).
 
 ## Dependencies to add (pending approval)
 
-- spdlog (if Q2 resolved in favor of adopting it) — human approval
-  required per constitution before adding to `vcpkg.json`.
+- spdlog — APPROVED (2026-08-18, human decision, Q2). Added to
+  `vcpkg.json`.
 
 ## Task breakdown
 
