@@ -162,7 +162,84 @@ in `docs/known-issues.md` KI-0001).
 
 ---
 
-## Future milestones (M3+)
+## M3 — Rendering Foundation
+
+**Status:** DONE (2026-08-25)
+
+**Objective:** Build a render graph v0 on top of the M2 RHI, adopt a
+bindless (Descriptor Indexing) descriptor model, add minimal texture
+loading, and render the project's first textured mesh (a cube) with a
+basic camera — reaching the midpoint of vertical slice 2.
+
+**Scope:** `engine/render_graph` (new), `engine/rhi` (extended:
+descriptor indexing, texture upload, device-feature verification),
+`engine/core` (minimal Camera + hand-rolled math type), `samples/
+textured_mesh_demo`.
+
+**Dependencies:** M2 DONE.
+
+**Features:** F0301-F0307 (see `FEATURES.md`), all implemented.
+
+**Architecture:** See `.specify/specs/0003-rendering-foundation/spec.md`
+and `plan.md`. Key decisions (human approval, 2026-08-25): adopt
+stb_image for texture loading (Q1); classic Descriptor Indexing, Vulkan
+1.2 core, not the newer `VK_EXT_descriptor_heap` (Q2, NVIDIA-only
+today); first textured mesh is a cube (Q3). Implements the RHI/Render
+Graph synchronization split decided in ADR-0006: the render graph
+performs topological sort and derives the full barrier schedule at
+compile time; the RHI stays a thin primitive layer. One deliberate,
+documented scope simplification: the swapchain's own present-barrier
+hand-off is still placed by the RHI's `VulkanDevice::render_frame`
+(unchanged from M2), not yet by the graph itself — see plan.md "as
+built" for the rationale and the trigger for revisiting it.
+
+**Tests:** `test_render_graph.cpp` (new) — 4 GPU-independent tests
+covering topological sort/reordering, no-redundant-barrier, the actual
+M3 two-pass scenario, and declaration-order tie-breaking.
+`test_rhi_types.cpp` extended with bindless-slot-allocator and new
+barrier-state tests. All passing (116 assertions / 22 test cases
+total) on MSVC, Debug. GPU-dependent behavior (descriptor set,
+texture upload, render graph execution against a real swapchain) is
+not covered by CI (KI-0001) and was verified manually.
+
+**Manual verification (2026-08-25):** `samples/textured_mesh_demo` run
+on real hardware (AMD RX 7900 XTX): cube renders with the UV-checker
+debug texture correctly mapped per face, correct perspective and depth
+occlusion between faces, zero Vulkan validation warnings, clean
+shutdown. RenderDoc frame capture succeeded:
+`docs/performance/renderdoc/textured_mesh_demo_frame2322.rdc`.
+`samples/triangle_demo` (M2) re-verified with no regression.
+
+**Exit criteria:**
+- [x] `samples/textured_mesh_demo` opens a window and renders a single
+      textured, hardcoded cube via the render graph, using the M1
+      `Application` loop.
+- [x] The render graph correctly sequences at least two passes
+      (color+depth, then present) with barriers fully derived by the
+      graph's compile step for the color+depth pass — no manual
+      barrier placement in sample/gameplay-level code (the swapchain's
+      own present hand-off remains RHI-owned, per the documented
+      scope simplification above).
+- [x] Closing the window shuts down cleanly with zero Vulkan validation
+      errors/warnings and zero leaked objects reported.
+- [x] RenderDoc successfully captures a frame; the bindless descriptor
+      set and loaded texture are correctly bound (confirmed visually
+      via the rendered cube's correct UV-checker texturing).
+- [x] Device feature verification (R5) checks required Vulkan 1.2/1.3
+      features via `vkGetPhysicalDeviceFeatures2` before device
+      creation, with clear fatal logging on any missing feature.
+- [x] Unit tests cover what is reasonably testable without a GPU in CI;
+      GPU-dependent code validated manually (documented limitation).
+
+**Known risks:** TD-0002 (bindless descriptor slot reuse vs in-flight
+command buffers) — inert today (M3 never frees a texture at runtime),
+will need addressing before Phase 6 (materials) starts creating/
+destroying textures dynamically. GPU-dependent code remains uncovered
+by CI (KI-0001), unchanged risk profile from M2.
+
+---
+
+## Future milestones (M4+)
 
 One milestone per remaining roadmap phase. Each is created in full detail
 (this same template) only when it becomes the *next* milestone.

@@ -129,6 +129,41 @@ Issue -> Spec -> Plan -> Tasks -> Feature branch -> Implementation
 Commits are small, atomic, explicit, and revertible. No giant commits.
 Branch naming: `feature/<feature-id>-<slug>`, `fix/<slug>`, `chore/<slug>`.
 
+Enforced starting 2026-08-25 (M3 onward). Prior history (M0-M2, all
+commits directly on `main`) is left untouched — no rebase/force-push to
+"fix" past commits or branches.
+
+### Commit message convention (Conventional Commits)
+
+Format: `type(scope): short summary` (imperative, lowercase summary, no
+trailing period), optionally followed by a blank line and a longer body
+explaining the "why" and anything notable (decisions confirmed, tests
+run, files of note).
+
+Types: `feat` (new capability), `fix` (bug fix), `docs` (docs-only
+change), `chore` (tooling/build/deps/CI, no source behavior change),
+`test` (tests only), `refactor` (no behavior change), `perf` (measured
+performance change).
+
+Scope: the module/area touched, e.g. `rhi`, `platform`, `core`, `ci`,
+`docs`, `m3`, or a spec ID like `0003-rendering-foundation` when a
+commit is scoped to one feature spec.
+
+Examples:
+- `feat(rhi): implement Vulkan swapchain recreation on resize`
+- `fix(platform): assign hwnd_ during WM_NCCREATE to avoid null-hwnd race`
+- `docs(m2): close milestone, record RenderDoc capture`
+- `chore(ci): pin vcpkg baseline to match vcpkg.json`
+
+### Branch workflow
+
+Starting with M3, every non-trivial feature/fix/chore gets its own
+branch (`feature/000X-slug`, `fix/slug`, `chore/slug`), pushed and
+opened as a PR against `main` (solo-dev PRs are fine — the point is CI
+running on the branch and a recorded review step, per Section 1's
+workflow), even without another human reviewer. Trivial one-line docs
+fixes may go directly to `main` at the agent's discretion.
+
 ## 12. Definition of Done
 
 See `.specify/memory/constitution.md` Section 6. Non-negotiable.

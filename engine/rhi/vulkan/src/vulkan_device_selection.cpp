@@ -97,6 +97,63 @@ int rate_device_suitability(VkPhysicalDevice device, VkSurfaceKHR surface) {
 
 } // namespace
 
+namespace {
+
+// R5: verify all M3-required Vulkan 1.2/1.3 feature bits are actually
+// supported by the selected physical device via vkGetPhysicalDeviceFeatures2
+// *before* calling vkCreateDevice, rather than letting vkCreateDevice fail
+// with an opaque VkResult. Logs a specific fatal message naming each
+// missing feature and aborts device creation cleanly.
+void verify_required_device_features(VkPhysicalDevice physical_device) {
+    VkPhysicalDeviceVulkan13Features features13{};
+    features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+
+    VkPhysicalDeviceVulkan12Features features12{};
+    features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    features12.pNext = &features13;
+
+    VkPhysicalDeviceFeatures2 features2{};
+    features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    features2.pNext = &features12;
+
+    vkGetPhysicalDeviceFeatures2(physical_device, &features2);
+
+    bool all_supported = true;
+    auto require = [&](VkBool32 supported, const char* name) {
+        if (supported == VK_FALSE) {
+            AURORE_LOG_FATAL("RHI", "Required Vulkan device feature not supported: {}", name);
+            all_supported = false;
+        }
+    };
+
+    // Vulkan 1.2 features (R4: Descriptor Indexing, R7: buffer device address).
+    require(features12.descriptorIndexing, "descriptorIndexing");
+    require(features12.shaderSampledImageArrayNonUniformIndexing,
+            "shaderSampledImageArrayNonUniformIndexing");
+    require(features12.descriptorBindingVariableDescriptorCount,
+            "descriptorBindingVariableDescriptorCount");
+    require(features12.runtimeDescriptorArray, "runtimeDescriptorArray");
+    require(features12.bufferDeviceAddress, "bufferDeviceAddress");
+    // Not in spec 0003's minimum required list, but needed by
+    // VulkanBindlessDescriptors' VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
+    // / VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT usage (T003) — verified
+    // here too rather than assumed.
+    require(features12.descriptorBindingPartiallyBound, "descriptorBindingPartiallyBound");
+    require(features12.descriptorBindingSampledImageUpdateAfterBind,
+            "descriptorBindingSampledImageUpdateAfterBind");
+
+    // Vulkan 1.3 features (dynamic rendering + Synchronization2, M2 baseline).
+    require(features13.dynamicRendering, "dynamicRendering");
+    require(features13.synchronization2, "synchronization2");
+
+    if (!all_supported) {
+        throw std::runtime_error(
+            "Selected GPU is missing one or more required Vulkan 1.2/1.3 features. See log above.");
+    }
+}
+
+} // namespace
+
 VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSurfaceKHR surface) {
     uint32_t device_count = 0;
     VK_CHECK(vkEnumeratePhysicalDevices(instance, &device_count, nullptr));
@@ -129,6 +186,8 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     vkGetPhysicalDeviceProperties(selected_device, &info.properties);
     info.device_name = info.properties.deviceName;
 
+    verify_required_device_features(selected_device);
+
     const QueueFamilyIndices indices = find_queue_families(selected_device, surface);
     info.queue_family_index = indices.universal_family.value();
 
@@ -148,17 +207,24 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     queue_create_info.queueCount = 1;
     queue_create_info.pQueuePriorities = &queue_priority;
 
-    // Vulkan 1.3 features: dynamicRendering & synchronization2
+    // Vulkan 1.3 features: dynamicRendering & synchronization2 (verified above).
     VkPhysicalDeviceVulkan13Features features13{};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     features13.dynamicRendering = VK_TRUE;
     features13.synchronization2 = VK_TRUE;
 
-    // Vulkan 1.2 features: bufferDeviceAddress & descriptorIndexing
+    // Vulkan 1.2 features: Descriptor Indexing (R4) & bufferDeviceAddress (R7),
+    // all verified supported above before enabling them here.
     VkPhysicalDeviceVulkan12Features features12{};
     features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     features12.bufferDeviceAddress = VK_TRUE;
     features12.descriptorIndexing = VK_TRUE;
+    features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    features12.descriptorBindingVariableDescriptorCount = VK_TRUE;
+    features12.runtimeDescriptorArray = VK_TRUE;
+    features12.descriptorBindingPartiallyBound = VK_TRUE;
+    features12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+    features12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
     features12.pNext = &features13;
 
     VkPhysicalDeviceFeatures2 features2{};

@@ -1,11 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/rhi/sync.hpp>
 #include <aurore/rhi/types.hpp>
 
 #include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
+#include "../engine/rhi/vulkan/src/vulkan_descriptors.hpp"
 
 using namespace aurore::rhi;
 
@@ -78,6 +80,13 @@ TEST_CASE("RHI ResourceState barrier translation", "[rhi]") {
         CHECK(t.stage == VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT);
         CHECK(t.access == VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
     }
+
+    SECTION("ShaderReadOnly state") {
+        const auto t = translate_state(ResourceState::ShaderReadOnly);
+        CHECK(t.stage == VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+        CHECK(t.access == VK_ACCESS_2_SHADER_READ_BIT);
+        CHECK(t.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
 }
 
 TEST_CASE("RHI Barrier helper creation", "[rhi]") {
@@ -103,4 +112,48 @@ TEST_CASE("RHI Barrier helper creation", "[rhi]") {
     CHECK(buf_barrier.size == 1024);
     CHECK(buf_barrier.srcStageMask == VK_PIPELINE_STAGE_2_TRANSFER_BIT);
     CHECK(buf_barrier.dstStageMask == VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT);
+}
+
+TEST_CASE("RHI Texture (bindless handle) semantics", "[rhi]") {
+    Texture invalid{};
+    CHECK_FALSE(invalid.valid());
+    CHECK(invalid.bindless_index == kInvalidBindlessIndex);
+
+    Texture valid{.image = ImageHandle{.id = 7}, .bindless_index = 0};
+    CHECK(valid.valid());
+
+    Texture no_index{.image = ImageHandle{.id = 7}};
+    CHECK_FALSE(no_index.valid());
+
+    Texture no_image{.image = ImageHandle{}, .bindless_index = 3};
+    CHECK_FALSE(no_image.valid());
+}
+
+TEST_CASE("RHI BindlessSlotAllocator allocation/free logic", "[rhi]") {
+    BindlessSlotAllocator allocator;
+
+    SECTION("Sequential allocation increments") {
+        CHECK(allocator.allocate() == 0);
+        CHECK(allocator.allocate() == 1);
+        CHECK(allocator.allocate() == 2);
+        CHECK(allocator.allocated_count() == 3);
+    }
+
+    SECTION("Freed slots are reused (LIFO) before growing the counter") {
+        const std::uint32_t a = allocator.allocate();
+        const std::uint32_t b = allocator.allocate();
+        allocator.free(a);
+        const std::uint32_t c = allocator.allocate();
+        CHECK(c == a);
+        CHECK(allocator.allocate() != b);
+        CHECK(allocator.allocated_count() == 3);
+    }
+
+    SECTION("Freeing all allocated slots returns count to zero") {
+        const std::uint32_t a = allocator.allocate();
+        const std::uint32_t b = allocator.allocate();
+        allocator.free(a);
+        allocator.free(b);
+        CHECK(allocator.allocated_count() == 0);
+    }
 }

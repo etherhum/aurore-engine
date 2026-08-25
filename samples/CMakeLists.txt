@@ -1,2 +1,3 @@
 add_subdirectory(platform_demo)
 add_subdirectory(triangle_demo)
+add_subdirectory(textured_mesh_demo)

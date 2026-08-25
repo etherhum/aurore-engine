@@ -7,13 +7,15 @@ namespace aurore::rhi {
 VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                                      VkImageView swapchain_image_view, VkExtent2D extent,
                                      VulkanResourceManager& resources,
-                                     VulkanPipelineManager& pipelines)
+                                     VulkanPipelineManager& pipelines,
+                                     VkDescriptorSet bindless_set)
     : cmd_(cmd),
       swapchain_image_(swapchain_image),
       swapchain_image_view_(swapchain_image_view),
       extent_(extent),
       resources_(resources),
-      pipelines_(pipelines) {}
+      pipelines_(pipelines),
+      bindless_set_(bindless_set) {}
 
 void VulkanCommandList::transition_swapchain_image(SwapchainImageBarrier barrier) {
     const VkImageMemoryBarrier2 img_barrier =
@@ -21,7 +23,8 @@ void VulkanCommandList::transition_swapchain_image(SwapchainImageBarrier barrier
     cmd_pipeline_barrier2(cmd_, {&img_barrier, 1});
 }
 
-void VulkanCommandList::begin_rendering(const float clear_color[4]) {
+void VulkanCommandList::begin_rendering(const float clear_color[4], ImageHandle depth_image,
+                                        float clear_depth) {
     VkClearValue clear_value{};
     clear_value.color = {{clear_color[0], clear_color[1], clear_color[2], clear_color[3]}};
 
@@ -33,6 +36,17 @@ void VulkanCommandList::begin_rendering(const float clear_color[4]) {
     color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     color_attachment.clearValue = clear_value;
 
+    VkRenderingAttachmentInfo depth_attachment{};
+    const bool has_depth = depth_image.valid();
+    if (has_depth) {
+        depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        depth_attachment.imageView = resources_.get_image_view(depth_image);
+        depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        depth_attachment.clearValue.depthStencil = {clear_depth, 0};
+    }
+
     VkRenderingInfo rendering_info{};
     rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     rendering_info.renderArea.offset = {0, 0};
@@ -40,6 +54,7 @@ void VulkanCommandList::begin_rendering(const float clear_color[4]) {
     rendering_info.layerCount = 1;
     rendering_info.colorAttachmentCount = 1;
     rendering_info.pColorAttachments = &color_attachment;
+    rendering_info.pDepthAttachment = has_depth ? &depth_attachment : nullptr;
 
     vkCmdBeginRendering(cmd_, &rendering_info);
 
@@ -68,6 +83,18 @@ void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
     if (vk_pipeline != VK_NULL_HANDLE) {
         vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_pipeline);
     }
+
+    // Bind the single global bindless descriptor set (T003) at set 0.
+    // Every pipeline layout includes this set layout (vulkan_pipeline.cpp),
+    // so this is safe even for pipelines whose shaders don't sample it
+    // (e.g. the M2 triangle demo).
+    if (bindless_set_ != VK_NULL_HANDLE) {
+        VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
+        if (layout != VK_NULL_HANDLE) {
+            vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1,
+                                    &bindless_set_, 0, nullptr);
+        }
+    }
 }
 
 void VulkanCommandList::bind_vertex_buffer(BufferHandle buffer) {
@@ -78,8 +105,42 @@ void VulkanCommandList::bind_vertex_buffer(BufferHandle buffer) {
     }
 }
 
+void VulkanCommandList::bind_index_buffer(BufferHandle buffer) {
+    VkBuffer vk_buffer = resources_.get_buffer(buffer);
+    if (vk_buffer != VK_NULL_HANDLE) {
+        vkCmdBindIndexBuffer(cmd_, vk_buffer, 0, VK_INDEX_TYPE_UINT32);
+    }
+}
+
 void VulkanCommandList::draw(std::uint32_t vertex_count) {
     vkCmdDraw(cmd_, vertex_count, 1, 0, 0);
+}
+
+void VulkanCommandList::draw_indexed(std::uint32_t index_count) {
+    vkCmdDrawIndexed(cmd_, index_count, 1, 0, 0, 0);
+}
+
+void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data,
+                                       std::uint32_t size) {
+    VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
+    if (layout != VK_NULL_HANDLE) {
+        vkCmdPushConstants(cmd_, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           size, data);
+    }
+}
+
+void VulkanCommandList::transition_image(ImageHandle image, ResourceState before,
+                                         ResourceState after) {
+    VkImage vk_image = resources_.get_image(image);
+    if (vk_image == VK_NULL_HANDLE) {
+        return;
+    }
+    const VkImageAspectFlags aspect_mask = (before == ResourceState::DepthAttachmentWrite ||
+                                            after == ResourceState::DepthAttachmentWrite)
+                                               ? VK_IMAGE_ASPECT_DEPTH_BIT
+                                               : VK_IMAGE_ASPECT_COLOR_BIT;
+    const VkImageMemoryBarrier2 barrier = make_image_barrier(vk_image, before, after, aspect_mask);
+    cmd_pipeline_barrier2(cmd_, {&barrier, 1});
 }
 
 } // namespace aurore::rhi

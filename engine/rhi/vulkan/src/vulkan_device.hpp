@@ -3,6 +3,7 @@
 #include "vulkan_barriers.hpp"
 #include "vulkan_command_list.hpp"
 #include "vulkan_common.hpp"
+#include "vulkan_descriptors.hpp"
 #include "vulkan_device_selection.hpp"
 #include "vulkan_frame_context.hpp"
 #include "vulkan_instance.hpp"
@@ -36,6 +37,9 @@ public:
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                             std::size_t size) override;
 
+    Texture create_texture_from_file(const std::filesystem::path& path) override;
+    void destroy_texture(Texture texture) override;
+
     bool render_frame(const std::function<void(CommandList&)>& record_commands) override;
 
     [[nodiscard]] const VulkanDeviceInfo& info() const noexcept { return device_info_; }
@@ -46,6 +50,7 @@ private:
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanFrameContext> frame_context_;
     std::unique_ptr<VulkanResourceManager> resources_;
+    std::unique_ptr<VulkanBindlessDescriptors> bindless_;
     std::unique_ptr<VulkanPipelineManager> pipelines_;
     bool swapchain_needs_recreation_ = false;
     int current_width_ = 0;

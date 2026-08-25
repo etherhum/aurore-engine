@@ -16,7 +16,9 @@ struct StateTranslation {
 [[nodiscard]] StateTranslation translate_state(ResourceState state) noexcept;
 
 [[nodiscard]] VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before,
-                                                       ResourceState after) noexcept;
+                                                       ResourceState after,
+                                                       VkImageAspectFlags aspect_mask =
+                                                           VK_IMAGE_ASPECT_COLOR_BIT) noexcept;
 
 [[nodiscard]] VkBufferMemoryBarrier2 make_buffer_barrier(VkBuffer buffer, ResourceState before,
                                                          ResourceState after,

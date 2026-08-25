@@ -17,7 +17,12 @@ struct VulkanPipelineRecord {
 
 class VulkanPipelineManager {
 public:
-    explicit VulkanPipelineManager(VkDevice device);
+    // `bindless_set_layout` (may be VK_NULL_HANDLE) is wired into every
+    // pipeline's layout at set 0, alongside a push constant range for a
+    // view-projection matrix + bindless texture index (see .cpp for the
+    // exact byte layout). One shared layout is sufficient: M3 has a single
+    // global bindless descriptor set (T003).
+    explicit VulkanPipelineManager(VkDevice device, VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE);
     ~VulkanPipelineManager();
 
     VulkanPipelineManager(const VulkanPipelineManager&) = delete;
@@ -35,6 +40,7 @@ private:
     [[nodiscard]] VkShaderModule create_shader_module(std::span<const std::uint8_t> spirv);
 
     VkDevice device_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout bindless_set_layout_ = VK_NULL_HANDLE;
     std::uint64_t next_pipeline_id_ = 1;
     std::unordered_map<std::uint64_t, VulkanPipelineRecord> pipelines_;
 };

@@ -48,6 +48,19 @@ public:
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                             std::size_t size, VkQueue queue, uint32_t queue_family_index);
 
+    // Creates a VK_FORMAT_R8G8B8A8_SRGB sampled image and uploads `pixels`
+    // (tightly packed RGBA8, `width` * `height` * 4 bytes) via a staging
+    // buffer + one-time command buffer, transitioning
+    // Undefined -> TransferDstOptimal -> ShaderReadOnlyOptimal (T004).
+    // Mirrors upload_buffer_data's synchronous staging pattern.
+    [[nodiscard]] ImageHandle create_texture_image(std::uint32_t width, std::uint32_t height,
+                                                    const void* pixels, std::size_t size,
+                                                    VkQueue queue, uint32_t queue_family_index);
+
+    // One shared sampler (linear filtering, repeat addressing, no
+    // anisotropy) — sufficient while only a handful of textures exist.
+    [[nodiscard]] VkSampler sampler() const noexcept { return sampler_; }
+
     [[nodiscard]] VkBuffer get_buffer(BufferHandle handle) const;
     [[nodiscard]] VkImage get_image(ImageHandle handle) const;
     [[nodiscard]] VkImageView get_image_view(ImageHandle handle) const;
@@ -57,6 +70,7 @@ public:
 private:
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
+    VkSampler sampler_ = VK_NULL_HANDLE;
 
     std::uint64_t next_buffer_id_ = 1;
     std::uint64_t next_image_id_ = 1;

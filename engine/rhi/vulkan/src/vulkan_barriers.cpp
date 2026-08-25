@@ -40,6 +40,19 @@ StateTranslation translate_state(ResourceState state) noexcept {
             .access = 0,
             .layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
         };
+    case ResourceState::ShaderReadOnly:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            .access = VK_ACCESS_2_SHADER_READ_BIT,
+            .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        };
+    case ResourceState::DepthAttachmentWrite:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+            .access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+            .layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        };
     }
     return {
         .stage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
@@ -48,8 +61,8 @@ StateTranslation translate_state(ResourceState state) noexcept {
     };
 }
 
-VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before,
-                                         ResourceState after) noexcept {
+VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before, ResourceState after,
+                                         VkImageAspectFlags aspect_mask) noexcept {
     auto src = translate_state(before);
     const auto dst = translate_state(after);
 
@@ -68,7 +81,7 @@ VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before,
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.aspectMask = aspect_mask;
     barrier.subresourceRange.baseMipLevel = 0;
     barrier.subresourceRange.levelCount = 1;
     barrier.subresourceRange.baseArrayLayer = 0;

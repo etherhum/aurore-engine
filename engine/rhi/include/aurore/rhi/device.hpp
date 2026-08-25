@@ -2,10 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 
 #include <aurore/rhi/command_list.hpp>
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/rhi/types.hpp>
@@ -48,6 +50,14 @@ public:
 
     // Staging upload for GPU buffers.
     virtual void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data, std::size_t size) = 0;
+
+    // Loads a 2D image from disk (via stb_image), uploads it to a
+    // GPU-resident sampled image, and registers it in the global bindless
+    // descriptor set (R3/R4). Returns an invalid Texture (see
+    // Texture::valid()) on failure.
+    virtual Texture create_texture_from_file(const std::filesystem::path& path) = 0;
+    // Frees the bindless descriptor slot and destroys the underlying image.
+    virtual void destroy_texture(Texture texture) = 0;
 
     // Orchestrates rendering a single frame:
     // 1. Acquires swapchain image.

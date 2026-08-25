@@ -17,6 +17,13 @@ enum class ResourceState {
     VertexBufferRead,
     ColorAttachmentWrite,
     PresentSrc,
+    // Sampled in a fragment shader via the bindless descriptor set (M3,
+    // R3/R4). Added alongside 2D texture upload support.
+    ShaderReadOnly,
+    // Written by depth/stencil tests during a dynamic-rendering pass (M3,
+    // render graph transient depth resource, R2/R6). Added alongside the
+    // render graph's depth+color pass.
+    DepthAttachmentWrite,
 };
 
 struct BufferBarrier {

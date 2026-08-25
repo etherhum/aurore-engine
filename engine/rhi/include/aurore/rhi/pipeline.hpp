@@ -72,6 +72,13 @@ struct GraphicsPipelineDesc {
     CullMode cull_mode = CullMode::None;
     FrontFace front_face = FrontFace::CounterClockwise;
     Format color_attachment_format = Format::Undefined;
+
+    // Depth testing (M3, render graph combined depth+color pass, R2/R6).
+    // Defaults preserve M2 behavior (no depth attachment/testing) for
+    // pipelines that don't opt in, e.g. the triangle_demo sample.
+    bool depth_test_enable = false;
+    bool depth_write_enable = false;
+    Format depth_attachment_format = Format::Undefined;
 };
 
 } // namespace aurore::rhi

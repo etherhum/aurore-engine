@@ -1,5 +1,7 @@
 #include "vulkan_device.hpp"
 
+#include <stb_image.h>
+
 namespace aurore::rhi {
 
 std::unique_ptr<Device> Device::create(const DeviceDesc& desc) {
@@ -44,8 +46,12 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
                                                          device_info_.physical_device,
                                                          device_info_.device);
 
-    // 6. Create Pipeline Manager
-    pipelines_ = std::make_unique<VulkanPipelineManager>(device_info_.device);
+    // 6. Create the global bindless descriptor set (T003, R4).
+    bindless_ = std::make_unique<VulkanBindlessDescriptors>(device_info_.device);
+
+    // 7. Create Pipeline Manager (pipeline layouts include the bindless
+    // descriptor set layout, see vulkan_pipeline.cpp).
+    pipelines_ = std::make_unique<VulkanPipelineManager>(device_info_.device, bindless_->layout());
 
     AURORE_LOG_INFO("RHI", "VulkanDevice successfully initialized.");
 }
@@ -54,6 +60,7 @@ VulkanDevice::~VulkanDevice() {
     wait_idle();
 
     pipelines_.reset();
+    bindless_.reset();
     resources_.reset();
     frame_context_.reset();
     swapchain_.reset();
@@ -121,6 +128,39 @@ void VulkanDevice::upload_buffer_data(BufferHandle buffer, std::size_t offset, c
                                    device_info_.queue_family_index);
 }
 
+Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path) {
+    int width = 0;
+    int height = 0;
+    int source_channels = 0;
+    stbi_uc* pixels = stbi_load(path.string().c_str(), &width, &height, &source_channels, STBI_rgb_alpha);
+    if (pixels == nullptr) {
+        AURORE_LOG_FATAL("RHI", "Failed to load texture '{}': {}", path.string(), stbi_failure_reason());
+        return Texture{};
+    }
+
+    const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+    const ImageHandle image = resources_->create_texture_image(
+        static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), pixels, size,
+        device_info_.graphics_queue, device_info_.queue_family_index);
+
+    stbi_image_free(pixels);
+
+    const std::uint32_t slot = bindless_->allocate_slot();
+    bindless_->write_texture(slot, resources_->get_image_view(image), resources_->sampler());
+
+    AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.", path.string(), width,
+                    height, slot);
+
+    return Texture{.image = image, .bindless_index = slot};
+}
+
+void VulkanDevice::destroy_texture(Texture texture) {
+    if (texture.bindless_index != kInvalidBindlessIndex) {
+        bindless_->free_slot(texture.bindless_index);
+    }
+    resources_->destroy_image(texture.image);
+}
+
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {
     if (!swapchain_ || current_width_ <= 0 || current_height_ <= 0) {
         return false;
@@ -155,7 +195,7 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
 
     VulkanCommandList cmd_list(frame.command_buffer, swapchain_->image(image_index),
                                swapchain_->image_view(image_index), swapchain_->extent(),
-                               *resources_, *pipelines_);
+                               *resources_, *pipelines_, bindless_->set());
 
     // Transition swapchain image: Undefined -> ColorAttachmentWrite
     cmd_list.transition_swapchain_image({

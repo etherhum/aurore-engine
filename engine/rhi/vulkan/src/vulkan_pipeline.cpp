@@ -80,7 +80,8 @@ VkFrontFace to_vk_front_face(FrontFace face) noexcept {
 
 } // namespace
 
-VulkanPipelineManager::VulkanPipelineManager(VkDevice device) : device_(device) {}
+VulkanPipelineManager::VulkanPipelineManager(VkDevice device, VkDescriptorSetLayout bindless_set_layout)
+    : device_(device), bindless_set_layout_(bindless_set_layout) {}
 
 VulkanPipelineManager::~VulkanPipelineManager() {
     for (auto& [id, record] : pipelines_) {
@@ -96,6 +97,7 @@ VulkanPipelineManager::~VulkanPipelineManager() {
 
 VulkanPipelineManager::VulkanPipelineManager(VulkanPipelineManager&& other) noexcept
     : device_(other.device_),
+      bindless_set_layout_(other.bindless_set_layout_),
       next_pipeline_id_(other.next_pipeline_id_),
       pipelines_(std::move(other.pipelines_)) {
     other.device_ = VK_NULL_HANDLE;
@@ -105,6 +107,7 @@ VulkanPipelineManager& VulkanPipelineManager::operator=(VulkanPipelineManager&& 
     if (this != &other) {
         this->~VulkanPipelineManager();
         device_ = other.device_;
+        bindless_set_layout_ = other.bindless_set_layout_;
         next_pipeline_id_ = other.next_pipeline_id_;
         pipelines_ = std::move(other.pipelines_);
         other.device_ = VK_NULL_HANDLE;
@@ -218,19 +221,56 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     color_blending.attachmentCount = 1;
     color_blending.pAttachments = &color_blend_attachment;
 
-    // Pipeline Layout
+    // Depth/stencil state (M3, render graph depth+color pass, R2/R6).
+    VkPipelineDepthStencilStateCreateInfo depth_stencil{};
+    depth_stencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depth_stencil.depthTestEnable = desc.depth_test_enable ? VK_TRUE : VK_FALSE;
+    depth_stencil.depthWriteEnable = desc.depth_write_enable ? VK_TRUE : VK_FALSE;
+    depth_stencil.depthCompareOp = VK_COMPARE_OP_LESS;
+    depth_stencil.depthBoundsTestEnable = VK_FALSE;
+    depth_stencil.stencilTestEnable = VK_FALSE;
+
+    // Pipeline Layout: set 0 is the single global bindless descriptor set
+    // (T003, may be VK_NULL_HANDLE for pipelines that don't need it, e.g.
+    // the M2 triangle demo — harmless to include unconditionally). Push
+    // constant layout (used by M3's textured_mesh shaders, see spec 0003
+    // R6/R7):
+    //   offset  0, size 64: mat4 view_projection
+    //   offset 64, size  4: uint32 bindless_texture_index
+    //   offset 68, size 12: padding (round up to 16-byte alignment)
+    //   total: 80 bytes, well within the guaranteed 128-byte minimum.
+    struct PushConstants {
+        float view_projection[16];
+        std::uint32_t bindless_texture_index;
+        std::uint32_t _padding[3];
+    };
+    static_assert(sizeof(PushConstants) == 80);
+
+    VkPushConstantRange push_constant_range{};
+    push_constant_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    push_constant_range.offset = 0;
+    push_constant_range.size = sizeof(PushConstants);
+
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    if (bindless_set_layout_ != VK_NULL_HANDLE) {
+        layout_info.setLayoutCount = 1;
+        layout_info.pSetLayouts = &bindless_set_layout_;
+    }
+    layout_info.pushConstantRangeCount = 1;
+    layout_info.pPushConstantRanges = &push_constant_range;
 
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
     VK_CHECK(vkCreatePipelineLayout(device_, &layout_info, nullptr, &pipeline_layout));
 
     // Dynamic Rendering Create Info
     const VkFormat color_format = to_vk_format(desc.color_attachment_format);
+    const VkFormat depth_format = to_vk_format(desc.depth_attachment_format);
     VkPipelineRenderingCreateInfo rendering_info{};
     rendering_info.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering_info.colorAttachmentCount = 1;
     rendering_info.pColorAttachmentFormats = &color_format;
+    rendering_info.depthAttachmentFormat = depth_format;
 
     // Pipeline create info
     VkGraphicsPipelineCreateInfo pipeline_create_info{};
@@ -245,6 +285,7 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     pipeline_create_info.pMultisampleState = &multisampling;
     pipeline_create_info.pColorBlendState = &color_blending;
     pipeline_create_info.pDynamicState = &dynamic_state_info;
+    pipeline_create_info.pDepthStencilState = &depth_stencil;
     pipeline_create_info.layout = pipeline_layout;
     pipeline_create_info.renderPass = VK_NULL_HANDLE; // Dynamic rendering!
 

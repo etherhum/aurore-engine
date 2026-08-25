@@ -42,3 +42,17 @@ current — see ROADMAP.md and MILESTONES.md.)*
 - [x] F0207 — VMA-backed buffer/image creation
 - [x] F0208 — First triangle (dynamic rendering, hand-compiled SPIR-V,
       `samples/triangle_demo`)
+
+## M3 — Rendering Foundation
+
+- [x] F0301 — Device-feature verification (`vkGetPhysicalDeviceFeatures2`)
+      before device creation
+- [x] F0302 — Bindless descriptor model (Descriptor Indexing, Vulkan
+      1.2 core, update-after-bind)
+- [x] F0303 — 2D texture loading/upload (stb_image + VMA staging path)
+- [x] F0304 — Render graph v0 (topological sort, compiled barrier
+      schedule, per ADR-0006)
+- [x] F0305 — Transient resource management (depth buffer)
+- [x] F0306 — Minimal camera (view/projection matrices)
+- [x] F0307 — First textured mesh (hardcoded cube, `samples/
+      textured_mesh_demo`)

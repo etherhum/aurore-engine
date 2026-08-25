@@ -1,5 +1,7 @@
 #include "vulkan_resources.hpp"
 
+#include "vulkan_barriers.hpp"
+
 #include <cstring>
 #include <stdexcept>
 
@@ -96,9 +98,34 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
 
     VK_CHECK(vmaCreateAllocator(&allocator_info, &allocator_));
     AURORE_LOG_INFO("RHI", "VMA allocator initialized.");
+
+    // T004: one shared sampler for all bindless textures (linear, repeat).
+    VkSamplerCreateInfo sampler_info{};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sampler_info.anisotropyEnable = VK_FALSE;
+    sampler_info.maxAnisotropy = 1.0F;
+    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    sampler_info.unnormalizedCoordinates = VK_FALSE;
+    sampler_info.compareEnable = VK_FALSE;
+    sampler_info.compareOp = VK_COMPARE_OP_ALWAYS;
+    sampler_info.minLod = 0.0F;
+    sampler_info.maxLod = 0.0F;
+
+    VK_CHECK(vkCreateSampler(device_, &sampler_info, nullptr, &sampler_));
 }
 
 VulkanResourceManager::~VulkanResourceManager() {
+    if (sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, sampler_, nullptr);
+        sampler_ = VK_NULL_HANDLE;
+    }
+
     for (auto& [id, record] : images_) {
         if (record.view != VK_NULL_HANDLE) {
             vkDestroyImageView(device_, record.view, nullptr);
@@ -125,11 +152,13 @@ VulkanResourceManager::~VulkanResourceManager() {
 VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noexcept
     : device_(other.device_),
       allocator_(other.allocator_),
+      sampler_(other.sampler_),
       next_buffer_id_(other.next_buffer_id_),
       next_image_id_(other.next_image_id_),
       buffers_(std::move(other.buffers_)),
       images_(std::move(other.images_)) {
     other.allocator_ = VK_NULL_HANDLE;
+    other.sampler_ = VK_NULL_HANDLE;
 }
 
 VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& other) noexcept {
@@ -137,11 +166,13 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         this->~VulkanResourceManager();
         device_ = other.device_;
         allocator_ = other.allocator_;
+        sampler_ = other.sampler_;
         next_buffer_id_ = other.next_buffer_id_;
         next_image_id_ = other.next_image_id_;
         buffers_ = std::move(other.buffers_);
         images_ = std::move(other.images_);
         other.allocator_ = VK_NULL_HANDLE;
+        other.sampler_ = VK_NULL_HANDLE;
     }
     return *this;
 }
@@ -220,12 +251,19 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
                            &record.allocation, &alloc_info));
 
+    // Depth/stencil formats need VK_IMAGE_ASPECT_DEPTH_BIT (and, for
+    // formats with a stencil component, VK_IMAGE_ASPECT_STENCIL_BIT too —
+    // not needed yet, M3 only uses D32_SFLOAT which has no stencil).
+    const VkImageAspectFlags aspect_mask = (desc.format == Format::D32_SFLOAT)
+                                               ? VK_IMAGE_ASPECT_DEPTH_BIT
+                                               : VK_IMAGE_ASPECT_COLOR_BIT;
+
     VkImageViewCreateInfo view_info{};
     view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view_info.image = record.image;
     view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
     view_info.format = image_info.format;
-    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.aspectMask = aspect_mask;
     view_info.subresourceRange.baseMipLevel = 0;
     view_info.subresourceRange.levelCount = 1;
     view_info.subresourceRange.baseArrayLayer = 0;
@@ -248,6 +286,141 @@ void VulkanResourceManager::destroy_image(ImageHandle handle) {
         vmaDestroyImage(allocator_, it->second.image, it->second.allocation);
         images_.erase(it);
     }
+}
+
+ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std::uint32_t height,
+                                                        const void* pixels, std::size_t size,
+                                                        VkQueue queue, uint32_t queue_family_index) {
+    // 1. Create the GPU-resident sampled image (R8G8B8A8_SRGB, T004).
+    VkImageCreateInfo image_info{};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.extent.width = width;
+    image_info.extent.height = height;
+    image_info.extent.depth = 1;
+    image_info.mipLevels = 1;
+    image_info.arrayLayers = 1;
+    image_info.format = VK_FORMAT_R8G8B8A8_SRGB;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo alloc_create_info{};
+    alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+
+    VulkanImageRecord record{};
+    record.width = width;
+    record.height = height;
+    record.format = Format::R8G8B8A8_SRGB;
+
+    VmaAllocationInfo alloc_info{};
+    VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
+                           &record.allocation, &alloc_info));
+
+    VkImageViewCreateInfo view_info{};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = record.image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view_info.format = image_info.format;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.baseMipLevel = 0;
+    view_info.subresourceRange.levelCount = 1;
+    view_info.subresourceRange.baseArrayLayer = 0;
+    view_info.subresourceRange.layerCount = 1;
+
+    VK_CHECK(vkCreateImageView(device_, &view_info, nullptr, &record.view));
+
+    // 2. Staging buffer holding the decoded pixel data.
+    VkBufferCreateInfo staging_buffer_info{};
+    staging_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    staging_buffer_info.size = size;
+    staging_buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    staging_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo staging_alloc_info{};
+    staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    staging_alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                               VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+    VkBuffer staging_buffer = VK_NULL_HANDLE;
+    VmaAllocation staging_allocation = VK_NULL_HANDLE;
+    VmaAllocationInfo staging_alloc_result{};
+
+    VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info,
+                            &staging_buffer, &staging_allocation, &staging_alloc_result));
+
+    std::memcpy(staging_alloc_result.pMappedData, pixels, size);
+
+    // 3. One-time command buffer: transition to TransferDst, copy, then
+    // transition to ShaderReadOnly — same synchronous fence-wait pattern
+    // as upload_buffer_data.
+    VkCommandPoolCreateInfo pool_info{};
+    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    pool_info.queueFamilyIndex = queue_family_index;
+
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateCommandPool(device_, &pool_info, nullptr, &pool));
+
+    VkCommandBufferAllocateInfo cmd_alloc_info{};
+    cmd_alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cmd_alloc_info.commandPool = pool;
+    cmd_alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cmd_alloc_info.commandBufferCount = 1;
+
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VK_CHECK(vkAllocateCommandBuffers(device_, &cmd_alloc_info, &cmd));
+
+    VkCommandBufferBeginInfo begin_info{};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
+
+    const VkImageMemoryBarrier2 to_transfer_dst =
+        make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst);
+    cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
+
+    VkBufferImageCopy copy_region{};
+    copy_region.bufferOffset = 0;
+    copy_region.bufferRowLength = 0;
+    copy_region.bufferImageHeight = 0;
+    copy_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy_region.imageSubresource.mipLevel = 0;
+    copy_region.imageSubresource.baseArrayLayer = 0;
+    copy_region.imageSubresource.layerCount = 1;
+    copy_region.imageExtent = {width, height, 1};
+    vkCmdCopyBufferToImage(cmd, staging_buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                          1, &copy_region);
+
+    const VkImageMemoryBarrier2 to_shader_read =
+        make_image_barrier(record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly);
+    cmd_pipeline_barrier2(cmd, {&to_shader_read, 1});
+
+    VK_CHECK(vkEndCommandBuffer(cmd));
+
+    VkSubmitInfo submit_info{};
+    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit_info.commandBufferCount = 1;
+    submit_info.pCommandBuffers = &cmd;
+
+    VkFenceCreateInfo fence_info{};
+    fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    VkFence fence = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateFence(device_, &fence_info, nullptr, &fence));
+
+    VK_CHECK(vkQueueSubmit(queue, 1, &submit_info, fence));
+    VK_CHECK(vkWaitForFences(device_, 1, &fence, VK_TRUE, std::numeric_limits<uint64_t>::max()));
+
+    vkDestroyFence(device_, fence, nullptr);
+    vkDestroyCommandPool(device_, pool, nullptr);
+    vmaDestroyBuffer(allocator_, staging_buffer, staging_allocation);
+
+    const uint64_t id = next_image_id_++;
+    images_.emplace(id, record);
+
+    return ImageHandle{.id = id};
 }
 
 void VulkanResourceManager::upload_buffer_data(BufferHandle buffer, std::size_t offset,

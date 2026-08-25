@@ -8,8 +8,9 @@
 add_subdirectory(core)
 add_subdirectory(platform)
 add_subdirectory(rhi)
+add_subdirectory(render_graph)
 
 # Umbrella target so downstream code (tests, samples) can depend on "the
 # engine" without listing every module individually.
 add_library(aurore_engine INTERFACE)
-target_link_libraries(aurore_engine INTERFACE aurore_core aurore_platform aurore_rhi)
+target_link_libraries(aurore_engine INTERFACE aurore_core aurore_platform aurore_rhi aurore_render_graph)
