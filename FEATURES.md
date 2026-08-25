@@ -29,3 +29,16 @@ IDs are stable once assigned. Never renumber/rename an existing ID.
 
 *(Further phases intentionally left un-detailed until their milestone is
 current — see ROADMAP.md and MILESTONES.md.)*
+
+## M2 — Vulkan RHI
+
+- [x] F0201 — RHI public interface (device/buffer/image/command
+      list/sync/swapchain types, Vulkan-free)
+- [x] F0202 — Vulkan instance + validation layers
+- [x] F0203 — Physical/logical device + queue selection
+- [x] F0204 — Swapchain (+ recreation)
+- [x] F0205 — Per-frame command buffers, fences, acquire/present sync
+- [x] F0206 — Synchronization2 barrier API
+- [x] F0207 — VMA-backed buffer/image creation
+- [x] F0208 — First triangle (dynamic rendering, hand-compiled SPIR-V,
+      `samples/triangle_demo`)

@@ -1,0 +1,290 @@
+#include "vulkan_pipeline.hpp"
+
+#include <stdexcept>
+
+namespace aurore::rhi {
+
+namespace {
+
+VkFormat to_vk_format(Format format) noexcept {
+    switch (format) {
+    case Format::Undefined:
+        return VK_FORMAT_UNDEFINED;
+    case Format::R8G8B8A8_UNORM:
+        return VK_FORMAT_R8G8B8A8_UNORM;
+    case Format::R8G8B8A8_SRGB:
+        return VK_FORMAT_R8G8B8A8_SRGB;
+    case Format::B8G8R8A8_UNORM:
+        return VK_FORMAT_B8G8R8A8_UNORM;
+    case Format::B8G8R8A8_SRGB:
+        return VK_FORMAT_B8G8R8A8_SRGB;
+    case Format::R32G32_SFLOAT:
+        return VK_FORMAT_R32G32_SFLOAT;
+    case Format::R32G32B32_SFLOAT:
+        return VK_FORMAT_R32G32B32_SFLOAT;
+    case Format::R32G32B32A32_SFLOAT:
+        return VK_FORMAT_R32G32B32A32_SFLOAT;
+    case Format::D32_SFLOAT:
+        return VK_FORMAT_D32_SFLOAT;
+    }
+    return VK_FORMAT_UNDEFINED;
+}
+
+VkPrimitiveTopology to_vk_topology(PrimitiveTopology topology) noexcept {
+    switch (topology) {
+    case PrimitiveTopology::TriangleList:
+        return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    case PrimitiveTopology::TriangleStrip:
+        return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    case PrimitiveTopology::LineList:
+        return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    case PrimitiveTopology::PointList:
+        return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+    }
+    return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+}
+
+VkPolygonMode to_vk_polygon_mode(PolygonMode mode) noexcept {
+    switch (mode) {
+    case PolygonMode::Fill:
+        return VK_POLYGON_MODE_FILL;
+    case PolygonMode::Line:
+        return VK_POLYGON_MODE_LINE;
+    case PolygonMode::Point:
+        return VK_POLYGON_MODE_POINT;
+    }
+    return VK_POLYGON_MODE_FILL;
+}
+
+VkCullModeFlags to_vk_cull_mode(CullMode mode) noexcept {
+    switch (mode) {
+    case CullMode::None:
+        return VK_CULL_MODE_NONE;
+    case CullMode::Front:
+        return VK_CULL_MODE_FRONT_BIT;
+    case CullMode::Back:
+        return VK_CULL_MODE_BACK_BIT;
+    }
+    return VK_CULL_MODE_NONE;
+}
+
+VkFrontFace to_vk_front_face(FrontFace face) noexcept {
+    switch (face) {
+    case FrontFace::CounterClockwise:
+        return VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    case FrontFace::Clockwise:
+        return VK_FRONT_FACE_CLOCKWISE;
+    }
+    return VK_FRONT_FACE_COUNTER_CLOCKWISE;
+}
+
+} // namespace
+
+VulkanPipelineManager::VulkanPipelineManager(VkDevice device) : device_(device) {}
+
+VulkanPipelineManager::~VulkanPipelineManager() {
+    for (auto& [id, record] : pipelines_) {
+        if (record.pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device_, record.pipeline, nullptr);
+        }
+        if (record.layout != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(device_, record.layout, nullptr);
+        }
+    }
+    pipelines_.clear();
+}
+
+VulkanPipelineManager::VulkanPipelineManager(VulkanPipelineManager&& other) noexcept
+    : device_(other.device_),
+      next_pipeline_id_(other.next_pipeline_id_),
+      pipelines_(std::move(other.pipelines_)) {
+    other.device_ = VK_NULL_HANDLE;
+}
+
+VulkanPipelineManager& VulkanPipelineManager::operator=(VulkanPipelineManager&& other) noexcept {
+    if (this != &other) {
+        this->~VulkanPipelineManager();
+        device_ = other.device_;
+        next_pipeline_id_ = other.next_pipeline_id_;
+        pipelines_ = std::move(other.pipelines_);
+        other.device_ = VK_NULL_HANDLE;
+    }
+    return *this;
+}
+
+VkShaderModule VulkanPipelineManager::create_shader_module(std::span<const std::uint8_t> spirv) {
+    VkShaderModuleCreateInfo create_info{};
+    create_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    create_info.codeSize = spirv.size();
+    create_info.pCode = reinterpret_cast<const uint32_t*>(spirv.data());
+
+    VkShaderModule shader_module = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateShaderModule(device_, &create_info, nullptr, &shader_module));
+    return shader_module;
+}
+
+PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
+    VkShaderModule vert_module = create_shader_module(desc.vertex_shader.spirv);
+    VkShaderModule frag_module = create_shader_module(desc.fragment_shader.spirv);
+
+    VkPipelineShaderStageCreateInfo shader_stages[2]{};
+    shader_stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    shader_stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    shader_stages[0].module = vert_module;
+    shader_stages[0].pName = desc.vertex_shader.entry_point.c_str();
+
+    shader_stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    shader_stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    shader_stages[1].module = frag_module;
+    shader_stages[1].pName = desc.fragment_shader.entry_point.c_str();
+
+    // Vertex input setup
+    std::vector<VkVertexInputBindingDescription> bindings;
+    bindings.reserve(desc.vertex_input.bindings.size());
+    for (const auto& b : desc.vertex_input.bindings) {
+        bindings.push_back({
+            .binding = b.binding,
+            .stride = b.stride,
+            .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+        });
+    }
+
+    std::vector<VkVertexInputAttributeDescription> attributes;
+    attributes.reserve(desc.vertex_input.attributes.size());
+    for (const auto& a : desc.vertex_input.attributes) {
+        attributes.push_back({
+            .location = a.location,
+            .binding = a.binding,
+            .format = to_vk_format(a.format),
+            .offset = a.offset,
+        });
+    }
+
+    VkPipelineVertexInputStateCreateInfo vertex_input_info{};
+    vertex_input_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertex_input_info.vertexBindingDescriptionCount = static_cast<uint32_t>(bindings.size());
+    vertex_input_info.pVertexBindingDescriptions = bindings.data();
+    vertex_input_info.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributes.size());
+    vertex_input_info.pVertexAttributeDescriptions = attributes.data();
+
+    // Input assembly
+    VkPipelineInputAssemblyStateCreateInfo input_assembly{};
+    input_assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    input_assembly.topology = to_vk_topology(desc.topology);
+    input_assembly.primitiveRestartEnable = VK_FALSE;
+
+    // Dynamic viewport & scissor
+    VkPipelineViewportStateCreateInfo viewport_state{};
+    viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewport_state.viewportCount = 1;
+    viewport_state.scissorCount = 1;
+
+    std::vector<VkDynamicState> dynamic_states = {
+        VK_DYNAMIC_STATE_VIEWPORT,
+        VK_DYNAMIC_STATE_SCISSOR,
+    };
+
+    VkPipelineDynamicStateCreateInfo dynamic_state_info{};
+    dynamic_state_info.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic_state_info.dynamicStateCount = static_cast<uint32_t>(dynamic_states.size());
+    dynamic_state_info.pDynamicStates = dynamic_states.data();
+
+    // Rasterizer
+    VkPipelineRasterizationStateCreateInfo rasterizer{};
+    rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterizer.depthClampEnable = VK_FALSE;
+    rasterizer.rasterizerDiscardEnable = VK_FALSE;
+    rasterizer.polygonMode = to_vk_polygon_mode(desc.polygon_mode);
+    rasterizer.lineWidth = 1.0F;
+    rasterizer.cullMode = to_vk_cull_mode(desc.cull_mode);
+    rasterizer.frontFace = to_vk_front_face(desc.front_face);
+    rasterizer.depthBiasEnable = VK_FALSE;
+
+    // Multisampling
+    VkPipelineMultisampleStateCreateInfo multisampling{};
+    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.sampleShadingEnable = VK_FALSE;
+    multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    // Color blend attachment
+    VkPipelineColorBlendAttachmentState color_blend_attachment{};
+    color_blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    color_blend_attachment.blendEnable = VK_FALSE;
+
+    VkPipelineColorBlendStateCreateInfo color_blending{};
+    color_blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    color_blending.logicOpEnable = VK_FALSE;
+    color_blending.attachmentCount = 1;
+    color_blending.pAttachments = &color_blend_attachment;
+
+    // Pipeline Layout
+    VkPipelineLayoutCreateInfo layout_info{};
+    layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+
+    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
+    VK_CHECK(vkCreatePipelineLayout(device_, &layout_info, nullptr, &pipeline_layout));
+
+    // Dynamic Rendering Create Info
+    const VkFormat color_format = to_vk_format(desc.color_attachment_format);
+    VkPipelineRenderingCreateInfo rendering_info{};
+    rendering_info.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+    rendering_info.colorAttachmentCount = 1;
+    rendering_info.pColorAttachmentFormats = &color_format;
+
+    // Pipeline create info
+    VkGraphicsPipelineCreateInfo pipeline_create_info{};
+    pipeline_create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipeline_create_info.pNext = &rendering_info;
+    pipeline_create_info.stageCount = 2;
+    pipeline_create_info.pStages = shader_stages;
+    pipeline_create_info.pVertexInputState = &vertex_input_info;
+    pipeline_create_info.pInputAssemblyState = &input_assembly;
+    pipeline_create_info.pViewportState = &viewport_state;
+    pipeline_create_info.pRasterizationState = &rasterizer;
+    pipeline_create_info.pMultisampleState = &multisampling;
+    pipeline_create_info.pColorBlendState = &color_blending;
+    pipeline_create_info.pDynamicState = &dynamic_state_info;
+    pipeline_create_info.layout = pipeline_layout;
+    pipeline_create_info.renderPass = VK_NULL_HANDLE; // Dynamic rendering!
+
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_create_info, nullptr,
+                                      &pipeline));
+
+    // Clean up shader modules
+    vkDestroyShaderModule(device_, vert_module, nullptr);
+    vkDestroyShaderModule(device_, frag_module, nullptr);
+
+    const uint64_t id = next_pipeline_id_++;
+    pipelines_.emplace(id, VulkanPipelineRecord{
+                               .pipeline = pipeline,
+                               .layout = pipeline_layout,
+                           });
+
+    AURORE_LOG_INFO("RHI", "Graphics pipeline created (dynamic rendering, format={}).",
+                    static_cast<int>(color_format));
+
+    return PipelineHandle{.id = id};
+}
+
+void VulkanPipelineManager::destroy_pipeline(PipelineHandle handle) {
+    auto it = pipelines_.find(handle.id);
+    if (it != pipelines_.end()) {
+        vkDestroyPipeline(device_, it->second.pipeline, nullptr);
+        vkDestroyPipelineLayout(device_, it->second.layout, nullptr);
+        pipelines_.erase(it);
+    }
+}
+
+VkPipeline VulkanPipelineManager::get_pipeline(PipelineHandle handle) const {
+    auto it = pipelines_.find(handle.id);
+    return it != pipelines_.end() ? it->second.pipeline : VK_NULL_HANDLE;
+}
+
+VkPipelineLayout VulkanPipelineManager::get_pipeline_layout(PipelineHandle handle) const {
+    auto it = pipelines_.find(handle.id);
+    return it != pipelines_.end() ? it->second.layout : VK_NULL_HANDLE;
+}
+
+} // namespace aurore::rhi

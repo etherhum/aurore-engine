@@ -134,19 +134,22 @@ private:
         if (msg == WM_NCCREATE) {
             auto* create_struct = reinterpret_cast<CREATESTRUCTW*>(lparam);
             self = static_cast<Win32Window*>(create_struct->lpCreateParams);
+            if (self != nullptr) {
+                self->hwnd_ = hwnd;
+            }
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        } else {
-            self = reinterpret_cast<Win32Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
         }
 
+        self = reinterpret_cast<Win32Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (self != nullptr) {
-            return self->handle_message(msg, wparam, lparam);
+            return self->handle_message(hwnd, msg, wparam, lparam);
         }
 
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
 
-    LRESULT handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
+    LRESULT handle_message(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         switch (msg) {
         case WM_CLOSE:
             should_close_ = true;
@@ -192,7 +195,7 @@ private:
             return 0;
 
         default:
-            return DefWindowProcW(hwnd_, msg, wparam, lparam);
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
         }
     }
 

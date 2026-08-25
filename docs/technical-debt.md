@@ -7,16 +7,12 @@ solution, reason deferred.
 
 ### TD-0001 — Render Graph vs RHI synchronization ownership undecided
 
-- **Problem:** ADR-0003 intentionally defers the exact split of
+**Status: RESOLVED (2026-08-18) — see ADR-0006.**
+
+- **Problem:** ADR-0003 intentionally deferred the exact split of
   responsibility for Vulkan synchronization (barriers, semaphores) between
   the future Render Graph and the RHI layer.
-- **Impact:** Cannot be fully resolved until Phase 3 (Rendering Foundation)
-  prototyping exists.
-- **Severity:** Low (no code depends on this yet).
-- **Affected systems:** Renderer, RHI, Vulkan backend.
-- **Proposed solution:** Prototype both approaches (A: fully encapsulated
-  in Render Graph, B: owned by RHI, C: hybrid) during Phase 3 and write a
-  dedicated ADR once real render passes exist to evaluate against.
-- **Reason deferred:** Deciding this without a working render graph
-  prototype would be guessing, violating the "research/prototype before
-  deciding" principle.
+- **Resolution:** ADR-0006 decided the Render Graph (Phase 3) owns all
+  synchronization scheduling; the RHI (Phase 2/M2) exposes only raw
+  Synchronization2 primitives with no automatic behavior. See ADR-0006
+  for full rationale and research backing.

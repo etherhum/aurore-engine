@@ -108,13 +108,57 @@ its header, not a defect.
 
 ## M2 — Vulkan RHI
 
-**Status:** PLANNED (not yet detailed — will be fleshed out when a spec
-is written for it, per the roadmap's "detail only the current milestone"
-rule).
+**Status:** DONE (2026-08-25)
+
+**Objective:** Implement the first Vulkan backend behind an RHI
+abstraction, culminating in the project's first vertical slice:
+Window -> Vulkan -> Triangle.
+
+**Scope:** `engine/rhi` (Vulkan-free public interface), `engine/rhi/vulkan`
+(instance, device, swapchain, per-frame sync, Synchronization2 barriers,
+VMA-backed resources, graphics pipeline via dynamic rendering),
+`samples/triangle_demo`, unit tests for GPU-independent RHI logic.
 
 **Dependencies:** M1 DONE.
 
-*(Full milestone detail to be written as part of the M2 spec.)*
+**Features:** F0201-F0208 (see `FEATURES.md`), all implemented.
+
+**Architecture:** See `.specify/specs/0002-vulkan-rhi/spec.md` and
+`plan.md`. Key decisions (both required human approval per AGENTS.md,
+confirmed 2026-08-25): adopt VMA for GPU memory allocation (Q1);
+swapchain recreation/resize is in scope for M2 (Q2). ADR-0006 (Render
+Graph owns synchronization) governs the RHI's synchronization design —
+the RHI exposes only thin, raw Synchronization2 primitives.
+
+**Tests:** `test_rhi_types.cpp` — 42 assertions covering handle/type
+correctness and barrier-description translation logic, all passing on
+MSVC and Clang, Debug and Release. GPU-dependent behavior (instance,
+device, swapchain, rendering) is not covered by CI (no real GPU on
+GitHub Actions Windows runners — see `docs/known-issues.md` KI-0001) and
+was instead verified manually.
+
+**Manual verification (2026-08-25):** `samples/triangle_demo` run on
+real hardware (AMD RX 7900 XTX): window opens, triangle renders via
+dynamic rendering, resize handled via swapchain recreation, zero Vulkan
+validation warnings, clean shutdown with no leaked objects reported.
+RenderDoc successfully captured a frame:
+`docs/performance/renderdoc/triangle_demo_frame1257.rdc`.
+
+**Exit criteria:**
+- [x] `samples/triangle_demo` opens a window and renders a triangle via
+      Vulkan, using the M1 `Application` loop.
+- [x] Resizing the window does not crash and continues rendering
+      correctly (swapchain recreation verified).
+- [x] Closing the window shuts down cleanly with zero Vulkan validation
+      errors/warnings and zero leaked objects reported.
+- [x] RenderDoc successfully captures a frame of this sample.
+- [x] Unit tests cover what is reasonably testable without a GPU in CI;
+      GPU-dependent code validated manually (documented limitation).
+
+**Known risks:** None currently blocking. GPU-dependent code is not
+covered by CI (no real GPU on GitHub Actions Windows runners); relies
+on manual verification per rendering feature going forward (documented
+in `docs/known-issues.md` KI-0001).
 
 ---
 

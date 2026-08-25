@@ -1,0 +1,85 @@
+#include "vulkan_command_list.hpp"
+
+#include "vulkan_barriers.hpp"
+
+namespace aurore::rhi {
+
+VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
+                                     VkImageView swapchain_image_view, VkExtent2D extent,
+                                     VulkanResourceManager& resources,
+                                     VulkanPipelineManager& pipelines)
+    : cmd_(cmd),
+      swapchain_image_(swapchain_image),
+      swapchain_image_view_(swapchain_image_view),
+      extent_(extent),
+      resources_(resources),
+      pipelines_(pipelines) {}
+
+void VulkanCommandList::transition_swapchain_image(SwapchainImageBarrier barrier) {
+    const VkImageMemoryBarrier2 img_barrier =
+        make_image_barrier(swapchain_image_, barrier.before, barrier.after);
+    cmd_pipeline_barrier2(cmd_, {&img_barrier, 1});
+}
+
+void VulkanCommandList::begin_rendering(const float clear_color[4]) {
+    VkClearValue clear_value{};
+    clear_value.color = {{clear_color[0], clear_color[1], clear_color[2], clear_color[3]}};
+
+    VkRenderingAttachmentInfo color_attachment{};
+    color_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color_attachment.imageView = swapchain_image_view_;
+    color_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color_attachment.clearValue = clear_value;
+
+    VkRenderingInfo rendering_info{};
+    rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering_info.renderArea.offset = {0, 0};
+    rendering_info.renderArea.extent = extent_;
+    rendering_info.layerCount = 1;
+    rendering_info.colorAttachmentCount = 1;
+    rendering_info.pColorAttachments = &color_attachment;
+
+    vkCmdBeginRendering(cmd_, &rendering_info);
+
+    // Set dynamic viewport and scissor to cover the entire render area
+    VkViewport viewport{};
+    viewport.x = 0.0F;
+    viewport.y = 0.0F;
+    viewport.width = static_cast<float>(extent_.width);
+    viewport.height = static_cast<float>(extent_.height);
+    viewport.minDepth = 0.0F;
+    viewport.maxDepth = 1.0F;
+    vkCmdSetViewport(cmd_, 0, 1, &viewport);
+
+    VkRect2D scissor{};
+    scissor.offset = {0, 0};
+    scissor.extent = extent_;
+    vkCmdSetScissor(cmd_, 0, 1, &scissor);
+}
+
+void VulkanCommandList::end_rendering() {
+    vkCmdEndRendering(cmd_);
+}
+
+void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
+    VkPipeline vk_pipeline = pipelines_.get_pipeline(pipeline);
+    if (vk_pipeline != VK_NULL_HANDLE) {
+        vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_pipeline);
+    }
+}
+
+void VulkanCommandList::bind_vertex_buffer(BufferHandle buffer) {
+    VkBuffer vk_buffer = resources_.get_buffer(buffer);
+    if (vk_buffer != VK_NULL_HANDLE) {
+        const VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(cmd_, 0, 1, &vk_buffer, &offset);
+    }
+}
+
+void VulkanCommandList::draw(std::uint32_t vertex_count) {
+    vkCmdDraw(cmd_, vertex_count, 1, 0, 0);
+}
+
+} // namespace aurore::rhi

@@ -1,0 +1,77 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include <aurore/rhi/handles.hpp>
+#include <aurore/rhi/types.hpp>
+
+namespace aurore::rhi {
+
+enum class ShaderStage {
+    Vertex,
+    Fragment,
+    Compute,
+};
+
+struct ShaderModuleDesc {
+    ShaderStage stage = ShaderStage::Vertex;
+    std::span<const std::uint8_t> spirv;
+    std::string entry_point = "main";
+};
+
+enum class PrimitiveTopology {
+    TriangleList,
+    TriangleStrip,
+    LineList,
+    PointList,
+};
+
+enum class PolygonMode {
+    Fill,
+    Line,
+    Point,
+};
+
+enum class CullMode {
+    None,
+    Front,
+    Back,
+};
+
+enum class FrontFace {
+    CounterClockwise,
+    Clockwise,
+};
+
+struct VertexAttribute {
+    std::uint32_t location = 0;
+    std::uint32_t binding = 0;
+    Format format = Format::Undefined;
+    std::uint32_t offset = 0;
+};
+
+struct VertexInputBinding {
+    std::uint32_t binding = 0;
+    std::uint32_t stride = 0;
+};
+
+struct VertexInputDesc {
+    std::vector<VertexInputBinding> bindings;
+    std::vector<VertexAttribute> attributes;
+};
+
+struct GraphicsPipelineDesc {
+    ShaderModuleDesc vertex_shader;
+    ShaderModuleDesc fragment_shader;
+    VertexInputDesc vertex_input;
+    PrimitiveTopology topology = PrimitiveTopology::TriangleList;
+    PolygonMode polygon_mode = PolygonMode::Fill;
+    CullMode cull_mode = CullMode::None;
+    FrontFace front_face = FrontFace::CounterClockwise;
+    Format color_attachment_format = Format::Undefined;
+};
+
+} // namespace aurore::rhi

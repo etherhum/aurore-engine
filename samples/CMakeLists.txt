@@ -1,1 +1,2 @@
 add_subdirectory(platform_demo)
+add_subdirectory(triangle_demo)

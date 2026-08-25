@@ -1,0 +1,115 @@
+#include "vulkan_barriers.hpp"
+
+namespace aurore::rhi {
+
+StateTranslation translate_state(ResourceState state) noexcept {
+    switch (state) {
+    case ResourceState::Undefined:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+            .access = 0,
+            .layout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+    case ResourceState::TransferSrc:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            .access = VK_ACCESS_2_TRANSFER_READ_BIT,
+            .layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        };
+    case ResourceState::TransferDst:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            .access = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            .layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        };
+    case ResourceState::VertexBufferRead:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+            .access = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
+            .layout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+    case ResourceState::ColorAttachmentWrite:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            .access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        };
+    case ResourceState::PresentSrc:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+            .access = 0,
+            .layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        };
+    }
+    return {
+        .stage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+        .access = 0,
+        .layout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+}
+
+VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before,
+                                         ResourceState after) noexcept {
+    auto src = translate_state(before);
+    const auto dst = translate_state(after);
+
+    if (before == ResourceState::Undefined && after == ResourceState::ColorAttachmentWrite) {
+        src.stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    }
+
+    VkImageMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = src.stage;
+    barrier.srcAccessMask = src.access;
+    barrier.dstStageMask = dst.stage;
+    barrier.dstAccessMask = dst.access;
+    barrier.oldLayout = src.layout;
+    barrier.newLayout = dst.layout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.baseMipLevel = 0;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.layerCount = 1;
+
+    return barrier;
+}
+
+VkBufferMemoryBarrier2 make_buffer_barrier(VkBuffer buffer, ResourceState before,
+                                           ResourceState after,
+                                           VkDeviceSize offset,
+                                           VkDeviceSize size) noexcept {
+    const auto src = translate_state(before);
+    const auto dst = translate_state(after);
+
+    VkBufferMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+    barrier.srcStageMask = src.stage;
+    barrier.srcAccessMask = src.access;
+    barrier.dstStageMask = dst.stage;
+    barrier.dstAccessMask = dst.access;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = buffer;
+    barrier.offset = offset;
+    barrier.size = size;
+
+    return barrier;
+}
+
+void cmd_pipeline_barrier2(VkCommandBuffer cmd,
+                           std::span<const VkImageMemoryBarrier2> image_barriers,
+                           std::span<const VkBufferMemoryBarrier2> buffer_barriers) noexcept {
+    VkDependencyInfo dep_info{};
+    dep_info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dep_info.imageMemoryBarrierCount = static_cast<uint32_t>(image_barriers.size());
+    dep_info.pImageMemoryBarriers = image_barriers.data();
+    dep_info.bufferMemoryBarrierCount = static_cast<uint32_t>(buffer_barriers.size());
+    dep_info.pBufferMemoryBarriers = buffer_barriers.data();
+
+    vkCmdPipelineBarrier2(cmd, &dep_info);
+}
+
+} // namespace aurore::rhi
