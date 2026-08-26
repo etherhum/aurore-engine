@@ -56,3 +56,10 @@ current — see ROADMAP.md and MILESTONES.md.)*
 - [x] F0306 — Minimal camera (view/projection matrices)
 - [x] F0307 — First textured mesh (hardcoded cube, `samples/
       textured_mesh_demo`)
+
+## M4 — Resource Lifetime Correctness
+
+- [x] F0401 — Generic, Vulkan-free `DeferredDeletionQueue` (fence-gated,
+      per-frame-slot deferred deletion)
+- [x] F0402 — Deferred destruction for textures, buffers, images, and
+      pipelines (resolves TD-0002)

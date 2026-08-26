@@ -1,4 +1,5 @@
 find_package(spdlog CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
 
 add_library(aurore_core STATIC
     src/logging.cpp
@@ -14,7 +15,14 @@ target_include_directories(aurore_core
 target_link_libraries(aurore_core
     PUBLIC
         spdlog::spdlog
+        glm::glm
 )
+
+# Vulkan clip space uses a 0..1 depth range (not OpenGL's -1..1) and glm
+# defaults to radians already, but depth range must be forced explicitly.
+# Public so any consumer of aurore::core's math types gets the same
+# clip-space convention (engine/rhi/vulkan assumes it, see camera.hpp).
+target_compile_definitions(aurore_core PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
 target_compile_features(aurore_core PUBLIC cxx_std_23)
 target_link_libraries(aurore_core PRIVATE aurore_compiler_options)

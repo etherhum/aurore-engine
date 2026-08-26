@@ -239,7 +239,70 @@ by CI (KI-0001), unchanged risk profile from M2.
 
 ---
 
-## Future milestones (M4+)
+## M4 — Resource Lifetime Correctness
+
+**Status:** DONE (2026-08-26)
+
+**Objective:** Fix TD-0002 — safe, fence-gated deferred destruction of
+textures, buffers, images, and pipelines, so runtime create/destroy
+(needed by Phase 6/Materials) doesn't risk a GPU-side use-after-free.
+
+**Scope:** `engine/rhi/vulkan` only (deletion queue mechanism +
+rerouting the four existing destroy paths through it — texture, buffer,
+image, pipeline). No RHI public API changes, no render graph changes,
+no streaming/async transfer (deferred to Phase 4b).
+
+**Dependencies:** M3 DONE.
+
+**Architecture:** See `.specify/specs/0004-resource-lifetime-correctness/
+spec.md` and `plan.md`. No human decision gate — small, scoped
+correctness fix using an already-standard Vulkan pattern (fence-gated
+per-frame-slot deferred deletion, per research.md). `DeferredDeletionQueue`
+(`engine/rhi/vulkan/src/vulkan_deletion_queue.hpp`) is generic and
+Vulkan-free, gating `destroy_texture`/`destroy_buffer`/`destroy_image`/
+`destroy_pipeline` alike; flushed once per frame at the existing
+per-frame in-flight-fence "safe point," and unconditionally at
+`Device::wait_idle()`.
+
+**Tests:** `tests/test_deletion_queue.cpp` — 5 new GPU-independent test
+cases covering scheduling/eligibility timing, multiple independent
+entries, `flush_all()`, single-fire guarantee, and the
+schedule-then-flush-before-any-advance edge case. All passing (131
+assertions / 27 test cases total, up from M3's 116/22).
+
+**Manual verification (2026-08-26):** `samples/textured_mesh_demo`
+extended to destroy and reload its texture every 1.5 seconds while the
+render loop keeps running (frames actively in flight, not just at
+shutdown) — the direct empirical exercise of the fix. Observed: bindless
+slots correctly alternate/reuse (0, 1, 0, 1, ...) across 6+ reload
+cycles, zero Vulkan validation warnings, clean shutdown.
+`samples/triangle_demo` re-verified with no regression.
+
+**Exit criteria:**
+- [x] Destroying a texture/buffer/image/pipeline no longer destroys the
+      underlying Vulkan objects synchronously; a `DeferredDeletionQueue`
+      gates actual destruction until provably safe.
+- [x] A texture's bindless slot is not reused until the underlying image
+      is provably no longer referenced by any in-flight command buffer
+      (resolves TD-0002 specifically).
+- [x] `Device::wait_idle()` flushes all pending deferred deletions
+      unconditionally — no resource leaked at shutdown.
+- [x] No observable behavior change for existing M2/M3 samples.
+- [x] Unit tests cover the deferred-deletion queue's scheduling logic
+      without requiring a live Vulkan device.
+- [x] Manual test under real GPU load (repeated destroy/recreate while
+      rendering) produces zero Vulkan validation warnings.
+- [x] TD-0002 marked RESOLVED in `docs/technical-debt.md`.
+
+**Known risks:** None currently blocking. The mechanism uses fixed
+`kMaxFramesInFlight`-based fence gating rather than timeline semaphores
+(deliberate scope decision, see research.md) — revisit only if Phase
+4b's async transfer queue later makes a timeline-based model clearly
+necessary.
+
+---
+
+## Future milestones (M5+)
 
 One milestone per remaining roadmap phase. Each is created in full detail
 (this same template) only when it becomes the *next* milestone.

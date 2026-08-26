@@ -248,3 +248,23 @@ See `tasks.md`.
   correctly mapped per face, correct perspective and depth occlusion
   between faces, zero Vulkan validation warnings, clean shutdown.
 
+## Fast-follow: glm adopted (2026-08-26)
+
+Per this plan's own flagged gap and PROJECT_STATUS.md's "Next allowed
+tasks", **glm was adopted** (human-approved, new dependency per
+Constitution Section 7) to replace the hand-rolled
+`engine/core/include/aurore/core/math.hpp` type from M3's initial
+implementation. `aurore::core::{Vec3, Mat4}` are now thin aliases for
+`glm::vec3`/`glm::mat4`, with `look_at`/`perspective`/`dot`/`cross`/
+`normalize` wrapper functions preserving the exact same call-site API
+`camera.hpp` and `samples/textured_mesh_demo` already used — no
+call-site changes needed beyond `main.cpp`'s push-constant copy (now
+`glm::value_ptr` + `memcpy` instead of indexing a `.m[16]` array, since
+`glm::mat4` has no such member). `GLM_FORCE_DEPTH_ZERO_TO_ONE` is set
+publicly by `engine/core`'s CMakeLists.txt so every consumer gets
+Vulkan's 0..1 depth-range convention consistently; the existing Y-flip
+fixup in `perspective()` is preserved. Verified: build clean (MSVC +
+Clang, Debug), all 116 unit-test assertions passing, `textured_mesh_demo`
+re-run cleanly with zero Vulkan validation warnings (same visual output
+as before — a math-library swap, not a behavior change).
+

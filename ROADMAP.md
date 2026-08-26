@@ -38,8 +38,13 @@ render loop + scene representation; Editor branches off once ECS + Scene
   GPU resource manager (buffers/textures), descriptor/bindless model,
   render graph v0, first textured mesh on screen.
 
-- **Phase 4 — GPU Resource System (deepening)**
-  Streaming, resource lifetime, staging uploads, async transfer queue.
+- **Phase 4 — Resource Lifetime Correctness**
+  Safe bindless descriptor slot reuse under in-flight command buffers
+  (resolves TD-0002), generalized create/destroy paths for textures and
+  buffers created/destroyed at runtime. Deliberately small and scoped:
+  this phase exists because Phase 6 (Materials) requires it, not
+  speculatively. Streaming and async transfer queue are explicitly
+  OUT of scope here — see Phase 4b.
 
 - **Phase 5 — Shader System**
   Shader compilation pipeline, reflection, permutations, caching, hot
@@ -47,6 +52,19 @@ render loop + scene representation; Editor branches off once ECS + Scene
   see future ADR-0006).
 
 - **Phase 6 — Materials**
+
+- **Phase 4b — GPU Resource Streaming (deferred from Phase 4)**
+  Staging uploads at scale, async transfer queue, resource
+  streaming/eviction. Deliberately placed after Materials/PBR (Phase 7)
+  rather than immediately after Phase 3: no real multi-asset scene
+  exists before then to design a streaming/eviction policy against, and
+  building it earlier would be speculative complexity ahead of an
+  actual need (same rationale already applied to job-system v0 and to
+  rejecting VK_EXT_descriptor_heap in M3). Revisit exact placement once
+  Phase 6/7 content volume makes memory pressure concrete; may also be
+  folded into Phase 12 (Asset Pipeline) if that turns out to be a
+  better-fitting home once its cook/dependency-graph design exists.
+
 - **Phase 7 — PBR**
 - **Phase 8 — Lighting** (clustered/tiled, shadows)
 - **Phase 9 — ECS** (architecture choice researched & ADR'd before coding)

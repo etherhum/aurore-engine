@@ -1,28 +1,46 @@
 # Aurore Engine — Project Status
 
-Last updated: 2026-08-25
+Last updated: 2026-08-26
+
+## Roadmap change (2026-08-26)
+
+Phase 4 ("GPU Resource System deepening") split into **Phase 4**
+(Resource Lifetime Correctness — safe bindless slot reuse under
+in-flight command buffers, resolves TD-0002) and **Phase 4b** (GPU
+Resource Streaming — staging at scale, async transfer queue), with
+Phase 4b deferred to after Phase 7 (PBR). Rationale: TD-0002 and
+`MILESTONES.md` (M3 entry) already documented that Phase 6 (Materials)
+cannot safely create/destroy textures at runtime without this fix — it
+is a real, diagnosed dependency, not a nice-to-have. Streaming/async
+transfer, however, have no concrete use case yet (engine has exactly
+one static texture and one static mesh) and would be speculative,
+unvalidatable engineering built ahead of need — same rationale
+previously applied to job-system v0 (simple thread pool) and to
+rejecting `VK_EXT_descriptor_heap` in M3. The original Phase 4 wording
+conflated these two very different kinds of work; splitting them
+resolves this without skipping either. See architect review
+(2026-08-26; no ADR filed — recorded here per `ROADMAP.md`'s "minor
+reorderings via git blame + PROJECT_STATUS note" rule; this does not
+reverse ADR-0006 territory — no synchronization-ownership change, only
+resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-**M3 — Rendering Foundation**: DONE (2026-08-25). Q1 (stb_image), Q2
-(Descriptor Indexing, not descriptor heap), Q3 (cube mesh) resolved.
-Render graph v0, bindless descriptors, texture loading, and the first
-textured mesh all implemented and verified (build clean, 116 unit-test
-assertions passing, manual GPU run with zero Vulkan validation
-warnings, RenderDoc frame capture confirms correct rendering).
+**M4 — Resource Lifetime Correctness**: DONE (2026-08-26). Fixed
+TD-0002 via a generic, fence-gated `DeferredDeletionQueue` gating
+texture/buffer/image/pipeline destruction. Verified: build clean, 131
+unit-test assertions passing (up from 116), manual GPU test (repeated
+texture destroy/recreate while rendering) shows zero Vulkan validation
+warnings across multiple cycles, no regression on M2/M3 samples.
 
 ## Current feature
 
-None active — M3 closed. M4 (Phase 4 — GPU Resource System deepening)
-not yet planned/specced.
+None active — M4 closed. M5 (Phase 5 — Shader System) not yet
+planned/specced.
 
 ## Current task
 
-None — awaiting M4 planning, or a fast-follow decision on adopting a
-proper math library (glm) before camera/transform math grows beyond
-`engine/core/include/aurore/core/math.hpp`'s minimal hand-rolled type
-(flagged during M3 implementation, requires human approval as a new
-dependency per Constitution Section 7).
+None — awaiting M5 planning.
 
 ## Completed milestones
 
@@ -32,6 +50,8 @@ dependency per Constitution Section 7).
 - M2 — Vulkan RHI (2026-08-25). See `MILESTONES.md` for detail.
 - M3 — Rendering Foundation (2026-08-25). See `MILESTONES.md` for
   detail.
+- M4 — Resource Lifetime Correctness (2026-08-26). See `MILESTONES.md`
+  for detail.
 
 ## Blockers
 
@@ -44,8 +64,8 @@ None currently open. See `docs/known-issues.md`.
 ## Technical debt
 
 See `docs/technical-debt.md`. TD-0001 RESOLVED via ADR-0006
-(2026-08-18). TD-0002 OPEN (bindless descriptor slot reuse vs
-in-flight command buffers — inert today, revisit before Phase 6).
+(2026-08-18). TD-0002 RESOLVED (2026-08-26) via spec 0004's
+`DeferredDeletionQueue`. No open technical debt items currently.
 
 ## Active architectural decisions
 
@@ -54,9 +74,12 @@ abstraction), ADR-0004 (physics backend: Jolt), ADR-0005 (AI workflow),
 ADR-0006 (Render Graph owns synchronization, now implemented by M3's
 render graph v0). Plus M1's two decisions (job system v0 = thread pool;
 logging = spdlog), M2's two decisions (VMA for GPU memory allocation;
-swapchain recreation in scope for M2), and M3's three decisions
+swapchain recreation in scope for M2), M3's three decisions
 (stb_image for texture loading; classic Descriptor Indexing over
-`VK_EXT_descriptor_heap`; cube as first textured mesh).
+`VK_EXT_descriptor_heap`; cube as first textured mesh), and a
+post-M3 fast-follow decision (2026-08-26): adopt **glm** to replace
+M3's hand-rolled `engine/core/include/aurore/core/math.hpp`, with
+`Vec3`/`Mat4` kept as thin aliases so call sites were unaffected.
 
 ## Performance baseline
 
@@ -69,13 +92,10 @@ swapchain recreation in scope for M2), and M3's three decisions
 
 ## Next allowed tasks
 
-1. Propose and (pending human approval, Constitution Section 7) adopt
-   a proper math library (e.g. glm) to replace M3's minimal hand-rolled
-   `engine/core/include/aurore/core/math.hpp` before camera/transform
-   math needs grow further.
-2. Write the M4 (Phase 4 — GPU Resource System deepening) spec:
-   streaming, resource lifetime, staging uploads, async transfer queue
-   (see `ROADMAP.md`), addressing TD-0002 as part of its scope if
-   materials (Phase 6) work hasn't already forced the issue.
-3. Update `MILESTONES.md` with full M4 detail once the spec exists, per
-   the roadmap's "detail only the current milestone" rule.
+1. Write the M5 (Phase 5 — Shader System) spec: shader compilation
+   pipeline, reflection, permutations, caching, hot reload (research
+   shading language choice for 2026 before committing — see
+   `ROADMAP.md`).
+2. Update `MILESTONES.md` with full M5 detail once implementation
+   completes, per the roadmap's "detail only the current milestone"
+   rule.

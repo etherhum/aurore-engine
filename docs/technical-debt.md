@@ -21,32 +21,31 @@ solution, reason deferred.
 
 ### TD-0002 — Bindless descriptor slot reuse vs. in-flight command buffers
 
-**Status: OPEN (low severity today, will become real at Phase 6).**
+**Status: RESOLVED (2026-08-26) — see spec 0004
+(`.specify/specs/0004-resource-lifetime-correctness/`).**
 
 - **Problem:** `VulkanBindlessDescriptors::destroy_texture` (M3,
-  `engine/rhi/vulkan/src/vulkan_descriptors.cpp`) frees a bindless slot
-  index back to the allocator and destroys the underlying image, but
-  does not clear/rewrite the descriptor slot's `VkDescriptorImageInfo`.
-  If a slot is freed and then reallocated + rewritten while a
-  previously-recorded, still in-flight command buffer references the
-  old texture at that same slot index, that command buffer could read
-  a destroyed image (use-after-free at the GPU level).
-- **Impact today:** none — M3 creates exactly one texture at startup
-  and only calls `destroy_texture` at final shutdown, after
-  `Device::wait_idle()`, so no in-flight command buffer ever references
-  a freed slot. Inert in practice for M3's scope.
-- **Severity:** low (currently), will become medium/high once textures
-  are created/destroyed at runtime (materials system, Phase 6;
-  streaming, Phase 4).
-- **Affected systems:** `engine/rhi/vulkan/src/vulkan_descriptors.cpp`,
-  any future texture-streaming/material-hot-swap code.
-- **Proposed solution:** defer slot reuse until the frame-in-flight
-  fence for every frame that could have referenced the slot has
-  signaled (mirrors the existing per-frame fence-wait "safe point"
-  pattern already used for per-frame descriptor updates, per
-  research.md's Descriptor Indexing section) — e.g. a small
-  free-after-N-frames queue rather than immediate reuse.
-- **Reason deferred:** no code path exercises texture destruction at
-  runtime yet (Phase 6/Materials is required before this is a live
-  bug); fixing it now would be speculative complexity ahead of an
-  actual need.
+  `engine/rhi/vulkan/src/vulkan_descriptors.cpp`) froze a bindless slot
+  index back to the allocator and destroyed the underlying image
+  immediately, with no guarantee a previously-recorded, still in-flight
+  command buffer wasn't still referencing it (GPU-level use-after-free
+  risk). The same immediate-destroy hazard existed for
+  `Device::destroy_buffer`/`destroy_image`/`destroy_pipeline`.
+- **Resolution (M4):** a generic, Vulkan-free
+  `DeferredDeletionQueue` (`engine/rhi/vulkan/src/
+  vulkan_deletion_queue.hpp`) now gates all four destroy paths.
+  Destroying a resource schedules its actual Vulkan destruction (and,
+  for textures, its bindless slot free) instead of running it
+  immediately; the queue is flushed once per frame at the existing
+  per-frame in-flight-fence "safe point," and unconditionally at
+  `Device::wait_idle()`. A resource becomes eligible for real
+  destruction only after the frame slot that could have last
+  referenced it has cycled back around (`kMaxFramesInFlight = 2`
+  frame-advances), per the fence-gated per-frame-slot deferred-deletion
+  pattern documented in spec 0004's research.md (grounded in official
+  Vulkan documentation and a matching production fix in RetroArch).
+  Verified empirically: `samples/textured_mesh_demo` extended to
+  destroy+reload its texture on a fixed cadence while the render loop
+  keeps running (not just at shutdown) — bindless slots correctly
+  alternate/reuse, zero Vulkan validation warnings across many
+  destroy/recreate cycles.

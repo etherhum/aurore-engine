@@ -16,6 +16,7 @@ add_executable(aurore_tests
     test_input.cpp
     test_rhi_types.cpp
     test_render_graph.cpp
+    test_deletion_queue.cpp
 )
 
 target_link_libraries(aurore_tests

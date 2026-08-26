@@ -53,6 +53,15 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     // descriptor set layout, see vulkan_pipeline.cpp).
     pipelines_ = std::make_unique<VulkanPipelineManager>(device_info_.device, bindless_->layout());
 
+    // 8. Create the deferred-deletion queue (spec 0004, resolves
+    // TD-0002). frames_to_wait = kMaxFramesInFlight: by the time a
+    // resource's eligible frame is reached, every frame slot that
+    // could still have a command buffer referencing it has already
+    // had its in-flight fence waited on (see advance_frame_and_flush()
+    // call site in render_frame()).
+    deletion_queue_ =
+        std::make_unique<DeferredDeletionQueue>(VulkanFrameContext::kMaxFramesInFlight);
+
     AURORE_LOG_INFO("RHI", "VulkanDevice successfully initialized.");
 }
 
@@ -75,6 +84,11 @@ VulkanDevice::~VulkanDevice() {
 void VulkanDevice::wait_idle() {
     if (device_info_.device != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(device_info_.device);
+        // No GPU work is in flight anymore at this point, so it is
+        // safe to run every remaining scheduled destruction
+        // unconditionally (spec 0004 R5) instead of waiting for their
+        // eligible frame.
+        deletion_queue_->flush_all();
     }
 }
 
@@ -92,7 +106,12 @@ BufferHandle VulkanDevice::create_buffer(const BufferDesc& desc) {
 }
 
 void VulkanDevice::destroy_buffer(BufferHandle buffer) {
-    resources_->destroy_buffer(buffer);
+    // Rerouted through the deferred-deletion queue (spec 0004, resolves
+    // TD-0002): the buffer may still be referenced by an in-flight
+    // command buffer, so it must not be destroyed immediately.
+    deletion_queue_->schedule([resources = resources_.get(), buffer]() {
+        resources->destroy_buffer(buffer);
+    });
 }
 
 ImageHandle VulkanDevice::create_image(const ImageDesc& desc) {
@@ -100,7 +119,16 @@ ImageHandle VulkanDevice::create_image(const ImageDesc& desc) {
 }
 
 void VulkanDevice::destroy_image(ImageHandle image) {
-    resources_->destroy_image(image);
+    // Rerouted through the deferred-deletion queue for the same reason
+    // as destroy_buffer(). Not explicitly named in spec 0004's R1
+    // (which calls out Texture/BufferHandle/PipelineHandle), but the
+    // same in-flight-usage hazard applies identically to a plain
+    // ImageHandle (e.g. samples/textured_mesh_demo's depth buffer,
+    // recreated via destroy_image()+create_image() on window resize
+    // while frames may still be in flight) — see report for rationale.
+    deletion_queue_->schedule([resources = resources_.get(), image]() {
+        resources->destroy_image(image);
+    });
 }
 
 PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
@@ -119,7 +147,11 @@ PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc
 }
 
 void VulkanDevice::destroy_pipeline(PipelineHandle pipeline) {
-    pipelines_->destroy_pipeline(pipeline);
+    // Rerouted through the deferred-deletion queue for the same reason
+    // as destroy_buffer().
+    deletion_queue_->schedule([pipelines = pipelines_.get(), pipeline]() {
+        pipelines->destroy_pipeline(pipeline);
+    });
 }
 
 void VulkanDevice::upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
@@ -155,10 +187,18 @@ Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path
 }
 
 void VulkanDevice::destroy_texture(Texture texture) {
-    if (texture.bindless_index != kInvalidBindlessIndex) {
-        bindless_->free_slot(texture.bindless_index);
-    }
-    resources_->destroy_image(texture.image);
+    // Rerouted through the deferred-deletion queue (spec 0004 R1/R3):
+    // both the bindless slot free and the image destruction must
+    // happen together, in the SAME deferred callback, so that the
+    // slot cannot be reallocated to a new texture while the GPU might
+    // still be reading the old image through that slot index.
+    deletion_queue_->schedule(
+        [bindless = bindless_.get(), resources = resources_.get(), texture]() {
+            if (texture.bindless_index != kInvalidBindlessIndex) {
+                bindless->free_slot(texture.bindless_index);
+            }
+            resources->destroy_image(texture.image);
+        });
 }
 
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {
@@ -171,6 +211,12 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     }
 
     frame_context_->wait_and_reset_in_flight_fence();
+
+    // Safe point: this frame slot's in-flight fence has just been
+    // waited on, so any resource scheduled for deletion far enough in
+    // the past is now guaranteed to no longer be referenced by any
+    // in-flight command buffer.
+    deletion_queue_->advance_frame_and_flush();
 
     auto& frame = frame_context_->current_frame();
 

@@ -4,9 +4,12 @@
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -131,7 +134,10 @@ int main() {
     auto device = rhi::Device::create(device_desc);
 
     // Load the debug UV checker texture into the bindless descriptor set.
-    const rhi::Texture texture =
+    // Not const: periodically destroyed and reloaded below (M4 manual
+    // validation, spec 0004 T008/T009) to exercise the deferred-deletion
+    // path under real GPU load, not just once at shutdown.
+    rhi::Texture texture =
         device->create_texture_from_file(find_data_path("assets/textures/debug_uv.png"));
     if (!texture.valid()) {
         AURORE_LOG_FATAL("Sample", "Failed to load debug_uv.png texture.");
@@ -246,6 +252,17 @@ int main() {
     int last_height = app.window().height();
     float elapsed_seconds = 0.0F;
 
+    // M4 manual validation (spec 0004 T008/T009): destroy and reload the
+    // debug texture on a fixed cadence WHILE the render loop keeps
+    // running (frames actively in flight), not just once at shutdown —
+    // the direct empirical exercise of TD-0002's fix (fence-gated
+    // deferred deletion). Every reload allocates a fresh bindless slot;
+    // if the old slot/image were destroyed synchronously instead of
+    // deferred, a still in-flight command buffer sampling the old slot
+    // would be a validation-layer-visible use-after-free.
+    constexpr float kTextureReloadIntervalSeconds = 1.5F;
+    float time_since_last_reload = 0.0F;
+
     app.run([&](float delta_seconds) {
         const auto& input = app.input().state();
         if (input.was_pressed(Key::Escape)) {
@@ -255,6 +272,21 @@ int main() {
         }
 
         elapsed_seconds += delta_seconds;
+
+        // M4 manual validation: destroy + recreate the texture on a
+        // fixed cadence while frames are actively in flight (T008/T009).
+        time_since_last_reload += delta_seconds;
+        if (time_since_last_reload >= kTextureReloadIntervalSeconds) {
+            time_since_last_reload = 0.0F;
+            device->destroy_texture(texture);
+            texture = device->create_texture_from_file(find_data_path("assets/textures/debug_uv.png"));
+            if (!texture.valid()) {
+                AURORE_LOG_FATAL("Sample", "Failed to reload debug_uv.png texture.");
+                app.window().request_close();
+                return;
+            }
+        }
+
 
         const int cur_width = app.window().width();
         const int cur_height = app.window().height();
@@ -297,9 +329,7 @@ int main() {
                 c.bind_pipeline(pipeline);
 
                 PushConstants push{};
-                for (int i = 0; i < 16; ++i) {
-                    push.view_projection[i] = view_projection.m[i];
-                }
+                std::memcpy(push.view_projection, glm::value_ptr(view_projection), sizeof(push.view_projection));
                 push.bindless_texture_index = texture.bindless_index;
                 c.push_constants(pipeline, &push, sizeof(push));
 

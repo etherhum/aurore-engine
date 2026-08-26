@@ -52,6 +52,21 @@ Tasks. Look for missing functionality, incomplete implementation,
 architecture drift, untested requirements, undocumented behavior, stray
 TODOs, and regressions. Fix gaps before declaring the feature DONE.
 
+## 3bis. Human demo step
+
+At the end of every milestone (and any other point where a visible,
+runnable result exists — a sample, a tool, a benchmark), the agent must
+tell the human whether a self-demo is possible, and if so, exactly how
+to run it themselves: which executable/sample, from which directory,
+what to expect (window, log output, RenderDoc capture, benchmark
+numbers), and any caveats (e.g. requires a real GPU, Debug vs Release
+behavior differences). If no meaningful demo is possible yet (e.g. a
+docs-only or pure-refactor change), say so explicitly rather than
+staying silent. This is the project's stand-in for a product owner
+demo — the human is both the stakeholder and, unlike a typical PO, can
+run/inspect anything directly (build, debugger, RenderDoc, profiler),
+so give enough detail for that.
+
 ## 4. Documentation update rule
 
 After any significant change, check whether these need updating (it is fine

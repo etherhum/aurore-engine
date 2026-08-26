@@ -3,6 +3,7 @@
 #include "vulkan_barriers.hpp"
 #include "vulkan_command_list.hpp"
 #include "vulkan_common.hpp"
+#include "vulkan_deletion_queue.hpp"
 #include "vulkan_descriptors.hpp"
 #include "vulkan_device_selection.hpp"
 #include "vulkan_frame_context.hpp"
@@ -52,6 +53,14 @@ private:
     std::unique_ptr<VulkanResourceManager> resources_;
     std::unique_ptr<VulkanBindlessDescriptors> bindless_;
     std::unique_ptr<VulkanPipelineManager> pipelines_;
+    // Declared last (after resources_/bindless_/pipelines_) so it is
+    // destroyed FIRST during ~VulkanDevice() (reverse declaration
+    // order). By the time member destruction runs, wait_idle() has
+    // already been called (it flushes deletion_queue_ unconditionally,
+    // see wait_idle()), so deletion_queue_ is empty here regardless —
+    // this ordering is just defense-in-depth against use-after-free if
+    // that invariant is ever broken.
+    std::unique_ptr<DeferredDeletionQueue> deletion_queue_;
     bool swapchain_needs_recreation_ = false;
     int current_width_ = 0;
     int current_height_ = 0;
