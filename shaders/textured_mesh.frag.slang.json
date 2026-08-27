@@ -1,0 +1,5 @@
+{
+  "permutations": {
+    "USE_ALPHA_TEST": ["0", "1"]
+  }
+}

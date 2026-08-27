@@ -1,13 +1,18 @@
 #include "vulkan_descriptors.hpp"
 
+#include <aurore/rhi/descriptor.hpp>
+
 namespace aurore::rhi {
 
 VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device) : device_(device) {
-    // Binding 0: combined image/sampler array, variable count up to
-    // kMaxTextures, update-after-bind + partially-bound so unused slots
-    // don't need to be written before use.
+    // combined image/sampler array, variable count up to kMaxTextures,
+    // update-after-bind + partially-bound so unused slots don't need to
+    // be written before use. Binding index is kBindlessDescriptorBinding
+    // (descriptor.hpp) — the single source of truth shaders must match
+    // (see samples/textured_mesh_demo/main.cpp's reflection-based
+    // validation, spec 0005 T015).
     VkDescriptorSetLayoutBinding binding{};
-    binding.binding = 0;
+    binding.binding = kBindlessDescriptorBinding;
     binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     binding.descriptorCount = kMaxTextures;
     binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -85,7 +90,7 @@ void VulkanBindlessDescriptors::write_texture(std::uint32_t slot, VkImageView vi
     VkWriteDescriptorSet write{};
     write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     write.dstSet = set_;
-    write.dstBinding = 0;
+    write.dstBinding = kBindlessDescriptorBinding;
     write.dstArrayElement = slot;
     write.descriptorCount = 1;
     write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;

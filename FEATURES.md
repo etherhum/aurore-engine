@@ -63,3 +63,20 @@ current — see ROADMAP.md and MILESTONES.md.)*
       per-frame-slot deferred deletion)
 - [x] F0402 — Deferred destruction for textures, buffers, images, and
       pipelines (resolves TD-0002)
+
+## M5 — Shader System
+
+- [x] F0501 — Slang-to-SPIR-V build-time compilation pipeline
+      (`slangc` via CMake, per ADR-0007)
+- [x] F0502 — Reflection JSON consumption for descriptor-layout
+      generation (validated against RHI's bindless descriptor
+      constants at sample startup)
+- [x] F0503 — `#define`-based shader permutation mechanism (CMake
+      build-time enumeration + C++ runtime enumeration for hot reload)
+- [x] F0504 — Build-tree shader artifact caching with depfile-based
+      invalidation (imported-module aware)
+- [x] F0505 — Debug-only shader hot reload (background-thread
+      recompilation, file watcher + pipeline swap), wired into
+      `samples/textured_mesh_demo`
+- [x] F0506 — Port existing GLSL shaders (triangle, textured mesh) to
+      Slang; legacy GLSL/`.spv` files removed from version control

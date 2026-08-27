@@ -1,6 +1,6 @@
 # Aurore Engine — Project Status
 
-Last updated: 2026-08-26
+Last updated: 2026-08-27
 
 ## Roadmap change (2026-08-26)
 
@@ -26,21 +26,16 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-**M4 — Resource Lifetime Correctness**: DONE (2026-08-26). Fixed
-TD-0002 via a generic, fence-gated `DeferredDeletionQueue` gating
-texture/buffer/image/pipeline destruction. Verified: build clean, 131
-unit-test assertions passing (up from 116), manual GPU test (repeated
-texture destroy/recreate while rendering) shows zero Vulkan validation
-warnings across multiple cycles, no regression on M2/M3 samples.
+None active — M5 closed (2026-08-27). M6 (Phase 6 — Materials) not yet
+planned/specced.
 
 ## Current feature
 
-None active — M4 closed. M5 (Phase 5 — Shader System) not yet
-planned/specced.
+None active — 0005 (Shader System) closed.
 
 ## Current task
 
-None — awaiting M5 planning.
+None — awaiting M6 (Materials) planning.
 
 ## Completed milestones
 
@@ -52,6 +47,12 @@ None — awaiting M5 planning.
   detail.
 - M4 — Resource Lifetime Correctness (2026-08-26). See `MILESTONES.md`
   for detail.
+- M5 — Shader System (2026-08-27). Adopted Slang (ADR-0007) for
+  build-time Slang-to-SPIR-V compilation, reflection-driven
+  descriptor-layout validation, permutations, caching, and Debug-only
+  hot reload. Two real Slang-specific bugs found and fixed during
+  manual validation (matrix `mul()` operand order; hot-reload
+  thread-affinity/TDR risk) — see `MILESTONES.md` for detail.
 
 ## Blockers
 
@@ -72,7 +73,8 @@ See `docs/technical-debt.md`. TD-0001 RESOLVED via ADR-0006
 ADR-0001 (C++23/platform), ADR-0002 (build/deps), ADR-0003 (RHI
 abstraction), ADR-0004 (physics backend: Jolt), ADR-0005 (AI workflow),
 ADR-0006 (Render Graph owns synchronization, now implemented by M3's
-render graph v0). Plus M1's two decisions (job system v0 = thread pool;
+render graph v0). ADR-0007 (shading language: Slang, 2026-08-26, for
+M5's shader system). Plus M1's two decisions (job system v0 = thread pool;
 logging = spdlog), M2's two decisions (VMA for GPU memory allocation;
 swapchain recreation in scope for M2), M3's three decisions
 (stb_image for texture loading; classic Descriptor Indexing over
@@ -92,10 +94,12 @@ M3's hand-rolled `engine/core/include/aurore/core/math.hpp`, with
 
 ## Next allowed tasks
 
-1. Write the M5 (Phase 5 — Shader System) spec: shader compilation
-   pipeline, reflection, permutations, caching, hot reload (research
-   shading language choice for 2026 before committing — see
-   `ROADMAP.md`).
-2. Update `MILESTONES.md` with full M5 detail once implementation
-   completes, per the roadmap's "detail only the current milestone"
-   rule.
+1. Plan M6 (Phase 6 — Materials, per `ROADMAP.md`): write
+   `.specify/specs/0006-materials/{spec,plan,research,tasks}.md`.
+   Materials will need to decide a material data model and how it
+   binds per-material parameters/textures on top of M5's shader
+   system (permutations, reflection-driven descriptor layout) and
+   M3's bindless texture array.
+2. Update `MILESTONES.md`'s "Future milestones" section once M6
+   planning starts, per the roadmap's "detail only the current
+   milestone" rule.

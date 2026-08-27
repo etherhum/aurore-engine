@@ -17,6 +17,7 @@ Researched/verified: 2026-08-18.
 | Git | latest | Source control | `winget install Git.Git` |
 | vcpkg | pinned via `builtin-baseline` in `vcpkg.json` | Primary dependency manager (ADR-0002) | github.com/microsoft/vcpkg, set `VCPKG_ROOT` |
 | Vulkan SDK | 1.4.357.0+ (LunarG) | Vulkan 1.4 core, validation layers, GFXReconstruct | vulkan.lunarg.com, sets `VULKAN_SDK`. Note: recent SDKs ship `vulkaninfoSDK.exe`, not `vulkaninfo.exe`. |
+| `slangc` (Slang compiler) | bundled with the Vulkan SDK above (confirmed: `%VULKAN_SDK%\Bin\slangc.exe`, version `2026.13.1` as of SDK 1.4.357.0) | Build-time shader compilation, Slang -> SPIR-V, per ADR-0007 (M5 shader system) | bundled with Vulkan SDK, no separate install |
 | Vulkan Validation Layers | bundled with SDK | Mandatory — never disable to hide errors (constitution) | bundled |
 | RenderDoc | latest | Frame capture/debugging | renderdoc.org |
 | AMD GPU tooling | AMD Software: Adrenalin Edition (latest) + Radeon GPU Profiler | Primary dev GPU is AMD RX 7900 XTX | amd.com |

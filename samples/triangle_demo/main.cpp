@@ -40,21 +40,7 @@ std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     return buffer;
 }
 
-std::filesystem::path find_shader_path(const std::string& filename) {
-    const std::filesystem::path candidates[] = {
-        std::filesystem::path("shaders") / filename,
-        std::filesystem::path("../shaders") / filename,
-        std::filesystem::path("../../shaders") / filename,
-        std::filesystem::path("../../../shaders") / filename,
-    };
-
-    for (const auto& candidate : candidates) {
-        if (std::filesystem::exists(candidate)) {
-            return candidate;
-        }
-    }
-    return std::filesystem::path("shaders") / filename;
-}
+std::filesystem::path find_shader_path(const std::string& filename) { return std::filesystem::path(AURORE_SHADERS_DIR) / filename; }
 
 } // namespace
 
@@ -78,8 +64,8 @@ int main() {
     auto device = rhi::Device::create(device_desc);
 
     // Load compiled SPIR-V shaders
-    const auto vert_spv = read_binary_file(find_shader_path("triangle.vert.spv"));
-    const auto frag_spv = read_binary_file(find_shader_path("triangle.frag.spv"));
+    const auto vert_spv = read_binary_file(find_shader_path("triangle.vert.slang.spv"));
+    const auto frag_spv = read_binary_file(find_shader_path("triangle.frag.slang.spv"));
 
     // Create Graphics Pipeline
     rhi::GraphicsPipelineDesc pipeline_desc{};

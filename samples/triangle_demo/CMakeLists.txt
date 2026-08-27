@@ -8,9 +8,19 @@ target_link_libraries(triangle_demo
         aurore_compiler_options
 )
 
-# Copy shaders to output folder for convenience when running the binary
-add_custom_command(TARGET triangle_demo POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_SOURCE_DIR}/shaders"
-        "$<TARGET_FILE_DIR:triangle_demo>/shaders"
+# Compile the Slang shader sources to SPIR-V at build time (T005 shader
+# system, per ADR-0007) - loaded directly from the build tree via
+# AURORE_SHADERS_DIR (see main.cpp), no more manual/checked-in .spv or
+# copy-to-output-dir step.
+aurore_compile_shaders(triangle_demo
+    ENTRY_POINT main
+    SOURCES
+        "${CMAKE_SOURCE_DIR}/shaders/triangle.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/triangle.frag.slang"
 )
+
+target_compile_definitions(triangle_demo
+    PRIVATE
+        AURORE_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
+)
+

@@ -2,9 +2,10 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/render_graph/graph.hpp>
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/device.hpp>
-
-#include <glm/gtc/type_ptr.hpp>
+#include <aurore/shader_system/hot_reload_watcher.hpp>
+#include <aurore/shader_system/reflection.hpp>
 
 #include <cmath>
 #include <cstddef>
@@ -12,6 +13,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <glm/gtc/type_ptr.hpp>
+#include <span>
+#include <sstream>
 #include <vector>
 
 using aurore::platform::Application;
@@ -112,6 +116,79 @@ std::filesystem::path find_data_path(const std::string& relative) {
     return std::filesystem::path(relative);
 }
 
+// Shaders are compiled at build time (T005 shader system, per
+// ADR-0007) directly into the build tree via AURORE_SHADERS_DIR - not
+// copied to the output directory like find_data_path's assets, so a
+// dedicated lookup is used instead.
+std::filesystem::path find_shader_path(const std::string& filename) {
+    return std::filesystem::path(AURORE_SHADERS_DIR) / filename;
+}
+
+#if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
+// CompiledShader::spirv is a vector of 32-bit words (matches
+// VkShaderModuleCreateInfo's pCode expectations); the RHI's
+// ShaderModuleDesc::spirv is a byte span. This view is only used for
+// the duration of a single create_graphics_pipeline() call, never
+// stored, so there is no lifetime concern beyond the caller keeping
+// `words` alive across that call.
+std::span<const std::uint8_t> to_byte_span(const std::vector<std::uint32_t>& words) {
+    return {reinterpret_cast<const std::uint8_t*>(words.data()),
+            words.size() * sizeof(std::uint32_t)};
+}
+#endif
+
+// Reads the sibling `-reflection-json` sidecar produced alongside a
+// compiled shader (cmake/AuroreShaders.cmake, spec 0005 T015) and
+// validates that its bindless texture array binding matches the RHI's
+// authoritative (set, binding) contract (aurore::rhi::
+// kBindlessDescriptorSet/kBindlessDescriptorBinding, engine/rhi/
+// include/aurore/rhi/descriptor.hpp) - replacing the old implicit
+// assumption that the shader "just happens" to match the RHI's
+// hand-maintained binding index with an explicit, reflection-verified
+// guarantee, checked once at startup. A mismatch here would previously
+// have silently mis-rendered (exactly the class of bug found and fixed
+// in T012) rather than failing loudly.
+void validate_bindless_texture_binding(const std::filesystem::path& reflection_json_path,
+                                       const std::string& parameter_name) {
+    std::ifstream stream(reflection_json_path);
+    if (!stream.is_open()) {
+        AURORE_LOG_FATAL("Sample", "Failed to open shader reflection JSON: {}",
+                         reflection_json_path.string());
+        throw std::runtime_error("Failed to open shader reflection JSON: " +
+                                 reflection_json_path.string());
+    }
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+
+    const auto reflection = aurore::shader_system::parse_reflection_json(buffer.str());
+    const aurore::shader_system::ShaderParameter* param = nullptr;
+    for (const auto& p : reflection.parameters) {
+        if (p.name == parameter_name) {
+            param = &p;
+            break;
+        }
+    }
+
+    if (param == nullptr) {
+        AURORE_LOG_FATAL("Sample", "Shader reflection for '{}' has no parameter named '{}'.",
+                         reflection_json_path.string(), parameter_name);
+        throw std::runtime_error("Shader reflection missing expected bindless texture parameter: " +
+                                 parameter_name);
+    }
+
+    if (param->set != rhi::kBindlessDescriptorSet ||
+        param->binding != rhi::kBindlessDescriptorBinding) {
+        AURORE_LOG_FATAL(
+            "Sample",
+            "Shader '{}' parameter '{}' is bound at set={}, binding={}, but the RHI's bindless "
+            "descriptor set is set={}, binding={}. Update the shader's [[vk::binding(...)]] to "
+            "match.",
+            reflection_json_path.string(), parameter_name, param->set, param->binding,
+            rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
+        throw std::runtime_error("Shader/RHI bindless descriptor binding mismatch for: " +
+                                 parameter_name);
+    }
+}
 } // namespace
 
 int main() {
@@ -145,8 +222,20 @@ int main() {
     }
 
     // Load compiled SPIR-V shaders.
-    const auto vert_spv = read_binary_file(find_data_path("shaders/textured_mesh.vert.spv"));
-    const auto frag_spv = read_binary_file(find_data_path("shaders/textured_mesh.frag.spv"));
+    const auto vert_spv = read_binary_file(find_shader_path("textured_mesh.vert.slang.spv"));
+    // textured_mesh.frag.slang has a synthetic USE_ALPHA_TEST permutation
+    // (T014, proves the permutation build mechanism end-to-end) - this
+    // sample doesn't need alpha testing, so it loads the "off" (0)
+    // variant, matching this shader's original/pre-permutation behavior.
+    const auto frag_spv =
+        read_binary_file(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.spv"));
+
+    // Reflection-verified binding check (spec 0005 T015): confirms the
+    // fragment shader's bindless texture array is actually bound where
+    // the RHI's descriptor set layout expects it, instead of relying on
+    // both sides happening to agree by convention.
+    validate_bindless_texture_binding(
+        find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"), "textures");
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = {
@@ -160,26 +249,28 @@ int main() {
         .entry_point = "main",
     };
     pipeline_desc.vertex_input = {
-        .bindings = {
-            rhi::VertexInputBinding{
-                .binding = 0,
-                .stride = sizeof(Vertex),
+        .bindings =
+            {
+                rhi::VertexInputBinding{
+                    .binding = 0,
+                    .stride = sizeof(Vertex),
+                },
             },
-        },
-        .attributes = {
-            rhi::VertexAttribute{
-                .location = 0,
-                .binding = 0,
-                .format = rhi::Format::R32G32B32_SFLOAT,
-                .offset = static_cast<std::uint32_t>(offsetof(Vertex, pos)),
+        .attributes =
+            {
+                rhi::VertexAttribute{
+                    .location = 0,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32B32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, pos)),
+                },
+                rhi::VertexAttribute{
+                    .location = 1,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, uv)),
+                },
             },
-            rhi::VertexAttribute{
-                .location = 1,
-                .binding = 0,
-                .format = rhi::Format::R32G32_SFLOAT,
-                .offset = static_cast<std::uint32_t>(offsetof(Vertex, uv)),
-            },
-        },
     };
     pipeline_desc.topology = rhi::PrimitiveTopology::TriangleList;
     pipeline_desc.polygon_mode = rhi::PolygonMode::Fill;
@@ -189,7 +280,67 @@ int main() {
     pipeline_desc.depth_write_enable = true;
     pipeline_desc.depth_attachment_format = rhi::Format::D32_SFLOAT;
 
-    const rhi::PipelineHandle pipeline = device->create_graphics_pipeline(pipeline_desc);
+    // Not const: hot reload (Debug-only, T016) recreates and reassigns
+    // this on a successful shader recompile.
+    rhi::PipelineHandle pipeline = device->create_graphics_pipeline(pipeline_desc);
+
+#if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
+    // Debug-only shader hot reload (spec 0005 T008/T016): watches the
+    // .slang *source* files directly (not the build-tree .spv this
+    // sample loaded above) and recompiles+swaps the pipeline whenever
+    // one changes on disk. A failed recompile (e.g. a syntax error) is
+    // logged and simply keeps the previous, still-working pipeline -
+    // never a crash, never a silently broken frame (R5).
+    using aurore::shader_system::CompiledShader;
+    using aurore::shader_system::HotReloadWatcher;
+    using aurore::shader_system::WatchedShader;
+
+    const std::filesystem::path shader_source_dir(AURORE_SHADER_SOURCE_DIR);
+
+    // Rebuilds the graphics pipeline from freshly (re)compiled vertex/
+    // fragment SPIR-V, keeping every other pipeline_desc field (vertex
+    // input, topology, depth state, ...) unchanged. The old pipeline is
+    // destroyed via the RHI's deferred-deletion path (M4) - safe to call
+    // immediately even while frames referencing it may still be
+    // in-flight, same pattern already used by this sample's periodic
+    // texture reload above.
+    auto rebuild_pipeline = [&](const CompiledShader& vert, const CompiledShader& frag) {
+        rhi::GraphicsPipelineDesc reloaded_desc = pipeline_desc;
+        reloaded_desc.vertex_shader.spirv = to_byte_span(vert.spirv);
+        reloaded_desc.fragment_shader.spirv = to_byte_span(frag.spirv);
+        const rhi::PipelineHandle new_pipeline = device->create_graphics_pipeline(reloaded_desc);
+        device->destroy_pipeline(pipeline);
+        pipeline = new_pipeline;
+        AURORE_LOG_INFO("Sample", "Hot-reloaded shader pipeline.");
+    };
+
+    CompiledShader latest_vert;
+    CompiledShader latest_frag;
+
+    HotReloadWatcher shader_watcher(
+        shader_source_dir, [&](const std::filesystem::path&, CompiledShader compiled) {
+            if (compiled.stage == aurore::shader_system::ShaderStage::Vertex) {
+                latest_vert = std::move(compiled);
+            } else {
+                latest_frag = std::move(compiled);
+            }
+            rebuild_pipeline(latest_vert, latest_frag);
+        });
+
+    WatchedShader watched_vert;
+    watched_vert.source_path = shader_source_dir / "textured_mesh.vert.slang";
+    watched_vert.stage = aurore::shader_system::ShaderStage::Vertex;
+    latest_vert = shader_watcher.watch(watched_vert);
+
+    WatchedShader watched_frag;
+    watched_frag.source_path = shader_source_dir / "textured_mesh.frag.slang";
+    watched_frag.stage = aurore::shader_system::ShaderStage::Fragment;
+    // Matches the USE_ALPHA_TEST=0 variant loaded above (T014) - hot
+    // reload keeps the same permutation, it does not need to explore
+    // others.
+    watched_frag.defines = {{"USE_ALPHA_TEST", "0"}};
+    latest_frag = shader_watcher.watch(watched_frag);
+#endif
 
     // Vertex/index buffers.
     rhi::BufferDesc vbo_desc{};
@@ -245,8 +396,8 @@ int main() {
     core::Camera camera{};
     camera.position = core::Vec3{2.0F, 1.5F, 3.0F};
     camera.target = core::Vec3{0.0F, 0.0F, 0.0F};
-    camera.aspect = static_cast<float>(app.window().width()) /
-                   static_cast<float>(app.window().height());
+    camera.aspect =
+        static_cast<float>(app.window().width()) / static_cast<float>(app.window().height());
 
     int last_width = app.window().width();
     int last_height = app.window().height();
@@ -264,6 +415,11 @@ int main() {
     float time_since_last_reload = 0.0F;
 
     app.run([&](float delta_seconds) {
+#if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
+        // Drains any shader source changes detected since the last
+        // frame and recompiles/swaps the pipeline if needed (T016).
+        shader_watcher.poll();
+#endif
         const auto& input = app.input().state();
         if (input.was_pressed(Key::Escape)) {
             AURORE_LOG_INFO("Sample", "Escape pressed, closing.");
@@ -279,14 +435,14 @@ int main() {
         if (time_since_last_reload >= kTextureReloadIntervalSeconds) {
             time_since_last_reload = 0.0F;
             device->destroy_texture(texture);
-            texture = device->create_texture_from_file(find_data_path("assets/textures/debug_uv.png"));
+            texture =
+                device->create_texture_from_file(find_data_path("assets/textures/debug_uv.png"));
             if (!texture.valid()) {
                 AURORE_LOG_FATAL("Sample", "Failed to reload debug_uv.png texture.");
                 app.window().request_close();
                 return;
             }
         }
-
 
         const int cur_width = app.window().width();
         const int cur_height = app.window().height();
@@ -329,7 +485,8 @@ int main() {
                 c.bind_pipeline(pipeline);
 
                 PushConstants push{};
-                std::memcpy(push.view_projection, glm::value_ptr(view_projection), sizeof(push.view_projection));
+                std::memcpy(push.view_projection, glm::value_ptr(view_projection),
+                            sizeof(push.view_projection));
                 push.bindless_texture_index = texture.bindless_index;
                 c.push_constants(pipeline, &push, sizeof(push));
 

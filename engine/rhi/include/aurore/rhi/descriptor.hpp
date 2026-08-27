@@ -1,8 +1,8 @@
 #pragma once
 
-#include <cstdint>
-
 #include <aurore/rhi/handles.hpp>
+
+#include <cstdint>
 
 namespace aurore::rhi {
 
@@ -11,15 +11,28 @@ namespace aurore::rhi {
 // missing/failed texture registration.
 inline constexpr std::uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;
 
+// The (set, binding) the engine's single global bindless combined-
+// image/sampler array descriptor is created at (classic Descriptor
+// Indexing, spec 0003 Q2 — not VK_EXT_descriptor_heap). This is the
+// authoritative, single source of truth for that contract — the
+// Vulkan backend (vulkan_descriptors.cpp) uses these constants instead
+// of a hand-maintained `0` literal, and consumers of the shader system
+// (T015, spec 0005) can validate a compiled shader's own reflection
+// data against these same constants to catch a shader/RHI binding
+// mismatch at load time instead of silently mis-rendering (see
+// samples/textured_mesh_demo/main.cpp).
+inline constexpr std::uint32_t kBindlessDescriptorSet = 0;
+inline constexpr std::uint32_t kBindlessDescriptorBinding = 0;
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's
 // combined image/sampler was written to in the descriptor array at
-// binding 0, set 0; shaders receive this index via a push constant and
-// index the array with it (using `nonuniformEXT`). Vulkan-free
-// (ADR-0003) — the backend is solely responsible for translating this
-// into `vkUpdateDescriptorSets` calls and `VkImageView`/`VkSampler`
-// objects.
+// kBindlessDescriptorBinding, kBindlessDescriptorSet; shaders receive
+// this index via a push constant and index the array with it (using
+// `nonuniformEXT`/`NonUniformResourceIndex`). Vulkan-free (ADR-0003) —
+// the backend is solely responsible for translating this into
+// `vkUpdateDescriptorSets` calls and `VkImageView`/`VkSampler` objects.
 struct Texture {
     ImageHandle image;
     std::uint32_t bindless_index = kInvalidBindlessIndex;

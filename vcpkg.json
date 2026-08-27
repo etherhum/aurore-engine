@@ -8,6 +8,7 @@
     "vulkan",
     "vulkan-memory-allocator",
     "stb",
-    "glm"
+    "glm",
+    "nlohmann-json"
   ]
 }

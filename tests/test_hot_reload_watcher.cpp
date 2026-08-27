@@ -1,0 +1,126 @@
+#if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
+
+#include <aurore/shader_system/hot_reload_watcher.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <fstream>
+#include <thread>
+
+using namespace aurore::shader_system;
+using namespace std::chrono_literals;
+
+namespace {
+
+std::filesystem::path make_scratch_dir(const char* name) {
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "aurore_hot_reload_tests" / name;
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+
+void write_file(const std::filesystem::path& path, const std::string& content) {
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    REQUIRE(stream.is_open());
+    stream << content;
+}
+
+constexpr const char* kValidSource =
+    "[shader(\"compute\")]\n[numthreads(1,1,1)]\nvoid main(uint3 tid : SV_DispatchThreadID) {}\n";
+// A second, still-valid variant (different, so its compiled SPIR-V
+// differs from kValidSource's) - proves a real recompilation happened
+// rather than a cached/stale result being reused.
+constexpr const char* kValidSourceV2 =
+    "[shader(\"compute\")]\n[numthreads(2,1,1)]\nvoid main(uint3 tid : SV_DispatchThreadID) {}\n";
+constexpr const char* kInvalidSource = "this is not valid slang !!!\n";
+
+// Polls `watcher` until `predicate` becomes true or the timeout elapses.
+// Returns whether the predicate became true in time.
+template <typename Predicate>
+bool poll_until(HotReloadWatcher& watcher, Predicate predicate,
+                std::chrono::milliseconds timeout = 5s) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        watcher.poll();
+        if (predicate()) {
+            return true;
+        }
+        std::this_thread::sleep_for(50ms);
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("HotReloadWatcher::watch compiles a shader immediately", "[shader_system][hot_reload]") {
+    const std::filesystem::path dir = make_scratch_dir("watch_initial");
+    const std::filesystem::path source = dir / "test.slang";
+    write_file(source, kValidSource);
+
+    HotReloadWatcher watcher(dir, [](const std::filesystem::path&, CompiledShader) {});
+
+    WatchedShader shader;
+    shader.source_path = source;
+    shader.stage = ShaderStage::Compute;
+    shader.entry_point = "main";
+
+    const CompiledShader compiled = watcher.watch(shader);
+    CHECK_FALSE(compiled.spirv.empty());
+}
+
+TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched file changes",
+          "[shader_system][hot_reload]") {
+    const std::filesystem::path dir = make_scratch_dir("watch_reload");
+    const std::filesystem::path source = dir / "test.slang";
+    write_file(source, kValidSource);
+
+    std::vector<std::uint32_t> reloaded_spirv;
+    int reload_count = 0;
+
+    HotReloadWatcher watcher(dir, [&](const std::filesystem::path& path, CompiledShader compiled) {
+        CHECK(path == source);
+        reloaded_spirv = compiled.spirv;
+        ++reload_count;
+    });
+
+    WatchedShader shader;
+    shader.source_path = source;
+    shader.stage = ShaderStage::Compute;
+    shader.entry_point = "main";
+    const CompiledShader initial = watcher.watch(shader);
+
+    write_file(source, kValidSourceV2);
+
+    const bool reloaded = poll_until(watcher, [&] { return reload_count > 0; });
+    REQUIRE(reloaded);
+    CHECK(reloaded_spirv != initial.spirv);
+}
+
+TEST_CASE("HotReloadWatcher does not invoke the callback when recompilation fails",
+          "[shader_system][hot_reload]") {
+    const std::filesystem::path dir = make_scratch_dir("watch_reload_failure");
+    const std::filesystem::path source = dir / "test.slang";
+    write_file(source, kValidSource);
+
+    int reload_count = 0;
+    HotReloadWatcher watcher(dir,
+                             [&](const std::filesystem::path&, CompiledShader) { ++reload_count; });
+
+    WatchedShader shader;
+    shader.source_path = source;
+    shader.stage = ShaderStage::Compute;
+    shader.entry_point = "main";
+    static_cast<void>(watcher.watch(shader));
+
+    write_file(source, kInvalidSource);
+    // Give the watcher every opportunity to (wrongly) fire; it must not.
+    for (int i = 0; i < 10; ++i) {
+        watcher.poll();
+        std::this_thread::sleep_for(50ms);
+    }
+
+    CHECK(reload_count == 0);
+}
+
+#endif // AURORE_SHADER_HOT_RELOAD_ENABLED

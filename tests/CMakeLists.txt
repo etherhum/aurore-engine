@@ -17,6 +17,18 @@ add_executable(aurore_tests
     test_rhi_types.cpp
     test_render_graph.cpp
     test_deletion_queue.cpp
+    test_shader_reflection.cpp
+    test_shader_permutation.cpp
+    test_shader_compiler.cpp
+    test_shader_cache.cpp
+    test_hot_reload_watcher.cpp
+    test_shader_ports.cpp
+)
+
+target_compile_definitions(aurore_tests
+    PRIVATE
+        AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
+        AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
 )
 
 target_link_libraries(aurore_tests

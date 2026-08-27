@@ -45,6 +45,17 @@ Tasks must be small, atomic, dependency-ordered, and each one should be
 understandable, testable, reviewable, revertible, and scoped. Avoid
 "implement the entire X system"; prefer a chain of narrow tasks.
 
+This applies during execution, not just at planning time: if a task or
+a group of tasks turns out to be larger/riskier than it looked when
+written down (e.g. touches many files, mixes unrelated concerns, would
+produce a very large diff, or is hard for a single agent/subagent call
+to keep coherent), split it further before implementing rather than
+pushing through as one giant change. When delegating to subagents
+(opencode Task tool or equivalent), prefer several smaller, clearly-
+scoped delegations over one large one covering an entire milestone —
+this keeps each step reviewable and makes partial progress safe to
+commit incrementally.
+
 ## 3. Convergence
 
 After implementing a feature, explicitly compare Codebase vs Spec vs Plan vs

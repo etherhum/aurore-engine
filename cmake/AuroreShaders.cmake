@@ -1,0 +1,214 @@
+# AuroreShaders.cmake
+#
+# Build-time Slang -> SPIR-V shader compilation, per ADR-0007 and
+# .specify/specs/0005-shader-system/plan.md.
+#
+# T002 covered the single-permutation, no-reflection-consumption case.
+# T009 (this version) adds permutation support (R3): each source may
+# have a sibling `<source-file-name>.json` metadata file (per the
+# format decided in plan.md, "Permutation metadata format - decision"),
+# e.g.:
+#
+#   { "permutations": { "USE_ALPHA_TEST": ["0", "1"] } }
+#
+# which is enumerated into its full cartesian product (one -D<KEY>=
+# <VALUE> combination per compiled variant), using CMake's native JSON
+# support (string(JSON ...), available since CMake 3.19 - this project
+# requires >= 3.28) rather than re-invoking a C++ tool at configure
+# time. A source with no sibling metadata file (or an empty
+# "permutations" object) compiles exactly once, with no -D flags at
+# all - unchanged from T002's behavior. Reflection JSON consumption
+# (R2) is added by a later task (T015) - see tasks.md.
+#
+# The enumeration order is: alphabetical by key name (CMake's
+# string(JSON MEMBER ...) enumerates object members in sorted order,
+# not JSON source/insertion order - verified empirically), then value
+# order within each key (array order is preserved). This differs from
+# engine/shader_system's enumerate_permutations() (permutation.hpp/.cpp,
+# T005), which preserves whatever order its caller's std::vector<
+# PermutationKey> is in - nothing in the C++ side parses this sibling
+# JSON directly today, so there is no cross-language ordering
+# requirement to keep in sync (see plan.md). What matters here is that
+# CMake's own order is deterministic and reproducible across configure
+# runs (it is - same input JSON always yields the same order), which is
+# sufficient for build caching.
+
+# Locate slangc, bundled with the Vulkan SDK (see docs/setup/toolchain.md).
+find_program(AURORE_SLANGC_EXECUTABLE
+    NAMES slangc
+    HINTS "$ENV{VULKAN_SDK}/Bin"
+)
+
+if (NOT AURORE_SLANGC_EXECUTABLE)
+    message(FATAL_ERROR
+        "aurore_compile_shaders: slangc not found. It ships with the "
+        "Vulkan SDK (see docs/setup/toolchain.md) - ensure VULKAN_SDK "
+        "is set and points at an SDK version that bundles slangc."
+    )
+endif()
+
+# _aurore_enumerate_permutations(<json-content> <out-var>)
+#
+# Reads the top-level "permutations" object (if any) out of
+# `json-content` and writes the cartesian product of all its key/value
+# axes into `out-var`, as a CMake list of combination strings. Each
+# combination string is itself a list of "KEY=VALUE" pairs joined by
+# "|" (a delimiter that cannot collide with CMake's own ";" list
+# separator or with slangc's own syntax), e.g. "A=0|B=1". A shader with
+# no permutation keys yields a single-element list containing the
+# literal string "__AURORE_NO_PERMUTATION__" (a real empty string
+# cannot be stored as a CMake list element without being silently
+# dropped - see _aurore_split_combination for how this is unpacked).
+function(_aurore_enumerate_permutations JSON_CONTENT OUT_VAR)
+    set(_combinations "__AURORE_NO_PERMUTATION__")
+
+    string(JSON _permutations_len ERROR_VARIABLE _err LENGTH "${JSON_CONTENT}" "permutations")
+    if (_err OR NOT _permutations_len)
+        set(${OUT_VAR} "${_combinations}" PARENT_SCOPE)
+        return()
+    endif()
+
+    math(EXPR _last_key_index "${_permutations_len} - 1")
+    foreach (_key_index RANGE ${_last_key_index})
+        string(JSON _key_name MEMBER "${JSON_CONTENT}" "permutations" ${_key_index})
+        string(JSON _values_len LENGTH "${JSON_CONTENT}" "permutations" "${_key_name}")
+
+        if (_values_len EQUAL 0)
+            message(FATAL_ERROR "aurore_compile_shaders: permutation key '${_key_name}' has no values")
+        endif()
+
+        math(EXPR _last_value_index "${_values_len} - 1")
+        set(_new_combinations "")
+        foreach (_combo ${_combinations})
+            foreach (_value_index RANGE ${_last_value_index})
+                string(JSON _value GET "${JSON_CONTENT}" "permutations" "${_key_name}" ${_value_index})
+                set(_define "${_key_name}=${_value}")
+                if (_combo STREQUAL "__AURORE_NO_PERMUTATION__")
+                    list(APPEND _new_combinations "${_define}")
+                else()
+                    list(APPEND _new_combinations "${_combo}|${_define}")
+                endif()
+            endforeach()
+        endforeach()
+        set(_combinations "${_new_combinations}")
+    endforeach()
+
+    set(${OUT_VAR} "${_combinations}" PARENT_SCOPE)
+endfunction()
+
+# aurore_compile_shaders(<target> ENTRY_POINT <name> SOURCES <src1> [<src2> ...])
+#
+# Compiles each Slang source file to SPIR-V (profile spirv_1_6, matching
+# the Vulkan 1.2/1.3 feature baseline verified in M3), once per
+# permutation combination declared in its sibling metadata JSON (see
+# above; no metadata file = exactly one compile, no -D flags), into
+# ${CMAKE_CURRENT_BINARY_DIR}/shaders/. Output naming: `<source-file-
+# name>.spv` when unpermuted, or `<source-file-name>.<KEY>=<VALUE>
+# [,...].spv` per combination (plan.md) - the suffix uses the same
+# "KEY=VALUE,KEY2=VALUE2" format as
+# PermutationCombination::suffix() (T005). Makes <target> depend on a
+# custom target that builds every compiled variant. Each source's own
+# directory is added as a Slang module search path (`-I`) so sibling
+# `import`-able modules resolve correctly.
+#
+# Dependency tracking: each compiled variant also gets a depfile
+# (`-depfile`) capturing every module the source transitively imports,
+# consumed by CMake's DEPFILE mechanism (Ninja generators only) so
+# editing an imported module correctly triggers recompilation of every
+# shader (and every permutation of it) that imports it.
+# Matrix layout: always `-matrix-layout-row-major`. Confusingly, Slang's
+# "row-major"/"column-major" compiler-flag terminology is the *opposite*
+# of SPIR-V/GLSL's (see research.md/ADR-0007) - this flag is what
+# produces the `ColMajor` SPIR-V decoration / GLSL `column_major`
+# qualifier matching glm::mat4's default memory layout (column-major),
+# which is what all of Aurore's C++ side (push constants, etc.) assumes.
+# Verified empirically (T012) by inspecting slangc's `-target glsl`
+# output against textured_mesh.vert.slang's push constant matrix -
+# also verified that Slang's `mul(matrix, vector)` emits `vector *
+# matrix` (row-vector convention) regardless of argument order in
+# source, which is why textured_mesh.vert.slang writes
+# `mul(vector, matrix)` to get the `matrix * vector` (column-vector)
+# result matching the original GLSL shader's semantics.
+function(aurore_compile_shaders TARGET_NAME)
+    cmake_parse_arguments(ARG "" "ENTRY_POINT" "SOURCES" ${ARGN})
+
+    if (NOT ARG_SOURCES)
+        message(FATAL_ERROR "aurore_compile_shaders(${TARGET_NAME}): no SOURCES given")
+    endif()
+
+    if (NOT ARG_ENTRY_POINT)
+        set(ARG_ENTRY_POINT "main")
+    endif()
+
+    set(_output_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+    file(MAKE_DIRECTORY "${_output_dir}")
+
+    set(_all_outputs "")
+    foreach (_src ${ARG_SOURCES})
+        get_filename_component(_src_abs "${_src}" ABSOLUTE)
+        get_filename_component(_src_name "${_src}" NAME)
+        get_filename_component(_src_dir "${_src_abs}" DIRECTORY)
+
+        set(_metadata_path "${_src_abs}.json")
+        set(_combinations "__AURORE_NO_PERMUTATION__")
+        if (EXISTS "${_metadata_path}")
+            file(READ "${_metadata_path}" _metadata_content)
+            _aurore_enumerate_permutations("${_metadata_content}" _combinations)
+            # Editing the metadata file (adding/removing/changing
+            # permutation keys or values) must trigger a reconfigure,
+            # since the set of compiled variants is decided here, at
+            # configure time - not just at build time like the .slang
+            # source itself (tracked via DEPENDS/DEPFILE below).
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_metadata_path}")
+        endif()
+
+        foreach (_combo ${_combinations})
+            set(_defines "")
+            set(_suffix "")
+            if (NOT _combo STREQUAL "__AURORE_NO_PERMUTATION__")
+                string(REPLACE "|" ";" _combo_pairs "${_combo}")
+                foreach (_pair ${_combo_pairs})
+                    list(APPEND _defines "-D${_pair}")
+                endforeach()
+                string(REPLACE "|" "," _suffix "${_combo}")
+            endif()
+
+            if (_suffix STREQUAL "")
+                set(_variant_name "${_src_name}")
+            else()
+                set(_variant_name "${_src_name}.${_suffix}")
+            endif()
+
+            set(_out_spv "${_output_dir}/${_variant_name}.spv")
+            set(_out_dep "${_output_dir}/${_variant_name}.d")
+            set(_out_json "${_output_dir}/${_variant_name}.json")
+
+            add_custom_command(
+                OUTPUT "${_out_spv}"
+                COMMAND "${AURORE_SLANGC_EXECUTABLE}"
+                    "${_src_abs}"
+                    -target spirv
+                    -profile spirv_1_6
+                    -entry "${ARG_ENTRY_POINT}"
+                    -matrix-layout-row-major
+                    -I "${_src_dir}"
+                    ${_defines}
+                    -depfile "${_out_dep}"
+                    -reflection-json "${_out_json}"
+                    -o "${_out_spv}"
+                DEPENDS "${_src_abs}"
+                DEPFILE "${_out_dep}"
+                BYPRODUCTS "${_out_json}"
+                COMMENT "slangc: ${_src_name} -> ${_variant_name}.spv"
+                VERBATIM
+            )
+            list(APPEND _all_outputs "${_out_spv}")
+        endforeach()
+    endforeach()
+
+    add_custom_target(${TARGET_NAME}_shaders ALL DEPENDS ${_all_outputs})
+
+    if (TARGET ${TARGET_NAME})
+        add_dependencies(${TARGET_NAME} ${TARGET_NAME}_shaders)
+    endif()
+endfunction()

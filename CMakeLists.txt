@@ -38,6 +38,8 @@ option(AURORE_BUILD_TESTS "Build Aurore test suite" ON)
 option(AURORE_BUILD_SAMPLES "Build Aurore sample applications" ON)
 option(AURORE_BUILD_BENCHMARKS "Build Aurore benchmark executables" ON)
 
+include(cmake/AuroreShaders.cmake)
+
 # Module stubs. Each currently builds an empty placeholder target; real
 # sources are added milestone by milestone (see PROJECT_STATUS.md).
 add_subdirectory(engine)
