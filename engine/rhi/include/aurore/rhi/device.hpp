@@ -59,6 +59,30 @@ public:
     // Frees the bindless descriptor slot and destroys the underlying image.
     virtual void destroy_texture(Texture texture) = 0;
 
+    // Material parameter storage (spec 0006, R2/R4) — allocates a slot
+    // in the engine's single fixed-capacity material parameter storage
+    // buffer, copies `size` bytes (the caller's MaterialParams struct;
+    // the RHI deals only in raw bytes, per ADR-0003 — it does not know
+    // about `aurore::materials::MaterialParams`) into it, and returns
+    // the slot index (to be carried in the push constant's
+    // material_index field by the caller). Returns
+    // kInvalidBindlessIndex-style behavior is not defined here — a
+    // fixed-capacity allocator failure is a hard error (see
+    // implementation), not a silent invalid-slot return, since silently
+    // continuing with a wrong index would corrupt another material's
+    // data.
+    [[nodiscard]] virtual std::uint32_t create_material(const void* data, std::size_t size) = 0;
+    // Overwrites an already-allocated material's parameters in place
+    // (same slot, no new allocation) — used when a MaterialInstance's
+    // parameters change after creation.
+    virtual void update_material(std::uint32_t material_index, const void* data,
+                                 std::size_t size) = 0;
+    // Frees a material's slot (deferred, mirrors destroy_texture's
+    // deferred-deletion-queue pattern, R4) so it cannot be reallocated
+    // to a new material while an in-flight command buffer may still be
+    // reading the old data through that slot index.
+    virtual void destroy_material(std::uint32_t material_index) = 0;
+
     // Orchestrates rendering a single frame:
     // 1. Acquires swapchain image.
     // 2. Begins command recording and invokes `record_commands(cmd)`.

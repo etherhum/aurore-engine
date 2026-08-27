@@ -1,5 +1,6 @@
 #include <aurore/core/camera.hpp>
 #include <aurore/core/logging.hpp>
+#include <aurore/materials/material_instance.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/descriptor.hpp>
@@ -78,11 +79,14 @@ constexpr std::uint32_t kCubeIndices[] = {
 
 // Matches the pipeline layout's push constant range exactly (see
 // vulkan_pipeline.cpp): offset 0 = mat4 view_projection (64 bytes),
-// offset 64 = uint32 bindless_texture_index, offset 68 = 12 bytes padding.
+// offset 64 = uint32 bindless_texture_index, offset 68 = uint32
+// material_index (spec 0006 T004 — unused by this sample until T009
+// wires up materials; always zero here), offset 72 = 8 bytes padding.
 struct PushConstants {
     float view_projection[16];
     std::uint32_t bindless_texture_index;
-    std::uint32_t _padding[3];
+    std::uint32_t material_index = 0;
+    std::uint32_t _padding[2];
 };
 static_assert(sizeof(PushConstants) == 80);
 
@@ -139,17 +143,19 @@ std::span<const std::uint8_t> to_byte_span(const std::vector<std::uint32_t>& wor
 
 // Reads the sibling `-reflection-json` sidecar produced alongside a
 // compiled shader (cmake/AuroreShaders.cmake, spec 0005 T015) and
-// validates that its bindless texture array binding matches the RHI's
-// authoritative (set, binding) contract (aurore::rhi::
-// kBindlessDescriptorSet/kBindlessDescriptorBinding, engine/rhi/
-// include/aurore/rhi/descriptor.hpp) - replacing the old implicit
-// assumption that the shader "just happens" to match the RHI's
-// hand-maintained binding index with an explicit, reflection-verified
-// guarantee, checked once at startup. A mismatch here would previously
-// have silently mis-rendered (exactly the class of bug found and fixed
-// in T012) rather than failing loudly.
-void validate_bindless_texture_binding(const std::filesystem::path& reflection_json_path,
-                                       const std::string& parameter_name) {
+// validates that a named shader parameter is bound at the expected
+// (set, binding) - replacing an implicit assumption that the shader
+// "just happens" to match the RHI's hand-maintained binding index with
+// an explicit, reflection-verified guarantee, checked once at startup.
+// A mismatch here would previously have silently mis-rendered (exactly
+// the class of bug found and fixed in T012) rather than failing
+// loudly. Generalized (spec 0006 T008) from its original
+// bindless-texture-only form to also validate the material parameter
+// storage buffer binding, since both are the exact same shape of check
+// against a different (set, binding, parameter name) triple.
+void validate_descriptor_binding(const std::filesystem::path& reflection_json_path,
+                                 const std::string& parameter_name, std::uint32_t expected_set,
+                                 std::uint32_t expected_binding) {
     std::ifstream stream(reflection_json_path);
     if (!stream.is_open()) {
         AURORE_LOG_FATAL("Sample", "Failed to open shader reflection JSON: {}",
@@ -172,21 +178,17 @@ void validate_bindless_texture_binding(const std::filesystem::path& reflection_j
     if (param == nullptr) {
         AURORE_LOG_FATAL("Sample", "Shader reflection for '{}' has no parameter named '{}'.",
                          reflection_json_path.string(), parameter_name);
-        throw std::runtime_error("Shader reflection missing expected bindless texture parameter: " +
-                                 parameter_name);
+        throw std::runtime_error("Shader reflection missing expected parameter: " + parameter_name);
     }
 
-    if (param->set != rhi::kBindlessDescriptorSet ||
-        param->binding != rhi::kBindlessDescriptorBinding) {
+    if (param->set != expected_set || param->binding != expected_binding) {
         AURORE_LOG_FATAL(
             "Sample",
-            "Shader '{}' parameter '{}' is bound at set={}, binding={}, but the RHI's bindless "
-            "descriptor set is set={}, binding={}. Update the shader's [[vk::binding(...)]] to "
-            "match.",
-            reflection_json_path.string(), parameter_name, param->set, param->binding,
-            rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
-        throw std::runtime_error("Shader/RHI bindless descriptor binding mismatch for: " +
-                                 parameter_name);
+            "Shader '{}' parameter '{}' is bound at set={}, binding={}, but the RHI expects "
+            "set={}, binding={}. Update the shader's [[vk::binding(...)]] to match.",
+            reflection_json_path.string(), parameter_name, param->set, param->binding, expected_set,
+            expected_binding);
+        throw std::runtime_error("Shader/RHI descriptor binding mismatch for: " + parameter_name);
     }
 }
 } // namespace
@@ -230,12 +232,17 @@ int main() {
     const auto frag_spv =
         read_binary_file(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.spv"));
 
-    // Reflection-verified binding check (spec 0005 T015): confirms the
-    // fragment shader's bindless texture array is actually bound where
-    // the RHI's descriptor set layout expects it, instead of relying on
+    // Reflection-verified binding checks (spec 0005 T015, spec 0006
+    // T008): confirms the fragment shader's bindless texture array and
+    // material parameter storage buffer are actually bound where the
+    // RHI's descriptor set layout expects them, instead of relying on
     // both sides happening to agree by convention.
-    validate_bindless_texture_binding(
-        find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"), "textures");
+    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
+                                "textures", rhi::kBindlessDescriptorSet,
+                                rhi::kBindlessDescriptorBinding);
+    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
+                                "materials", rhi::kMaterialBufferDescriptorSet,
+                                rhi::kMaterialBufferDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = {
@@ -357,6 +364,38 @@ int main() {
     const rhi::BufferHandle index_buffer = device->create_buffer(ibo_desc);
     device->upload_buffer_data(index_buffer, 0, kCubeIndices, sizeof(kCubeIndices));
 
+    // Materials (spec 0006, R6): two distinct MaterialInstances sharing
+    // this one pipeline, proving material_index actually selects
+    // distinct GPU-side data per draw call. Split the cube's 6 faces
+    // (36 indices) into two draw calls of 3 faces each (18 indices,
+    // via draw_indexed's first_index) rather than adding a second mesh
+    // position/model-matrix - deliberately the smallest change that
+    // still proves R6's "two objects, one pipeline, distinct materials
+    // visible in the same frame" requirement (no per-object transform
+    // exists in this sample's push constant yet, and adding one is out
+    // of scope for spec 0006 - see plan.md's sample integration notes).
+    constexpr std::uint32_t kIndicesPerFace = 6;
+    constexpr std::uint32_t kFacesPerMaterial = 3;
+    constexpr std::uint32_t kIndicesPerMaterial = kIndicesPerFace * kFacesPerMaterial;
+    static_assert(std::size(kCubeIndices) == kIndicesPerMaterial * 2);
+
+    using aurore::materials::MaterialInstance;
+    using aurore::materials::MaterialParams;
+
+    MaterialParams params_a{};
+    params_a.albedo[0] = 1.0F;
+    params_a.albedo[1] = 0.35F;
+    params_a.albedo[2] = 0.35F;
+    params_a.albedo[3] = 1.0F;
+    MaterialInstance material_a(*device, pipeline, params_a);
+
+    MaterialParams params_b{};
+    params_b.albedo[0] = 0.35F;
+    params_b.albedo[1] = 0.55F;
+    params_b.albedo[2] = 1.0F;
+    params_b.albedo[3] = 1.0F;
+    MaterialInstance material_b(*device, pipeline, params_b);
+
     // Transient depth resource (T008): allocated once, reallocated only
     // when the swapchain resizes, not per frame.
     rhi::ImageHandle depth_image{};
@@ -414,6 +453,18 @@ int main() {
     constexpr float kTextureReloadIntervalSeconds = 1.5F;
     float time_since_last_reload = 0.0F;
 
+    // M6 manual validation (spec 0006 T010): destroy and recreate a
+    // MaterialInstance on a fixed cadence WHILE the render loop keeps
+    // running (frames actively in flight) - the direct empirical
+    // exercise of R4's deferred-slot-free hazard (same class as
+    // TD-0002/M4's texture reload above, applied to material slots
+    // instead of bindless texture slots). Alternates material_b
+    // between two colors each cycle so the effect is also visible, not
+    // just crash-free.
+    constexpr float kMaterialRecreateIntervalSeconds = 1.0F;
+    float time_since_last_material_recreate = 0.0F;
+    bool material_b_variant = false;
+
     app.run([&](float delta_seconds) {
 #if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
         // Drains any shader source changes detected since the last
@@ -455,6 +506,23 @@ int main() {
                 static_cast<float>(cur_width) / static_cast<float>(cur_height > 0 ? cur_height : 1);
         }
 
+        // M6 manual validation (spec 0006 T010): destroy + recreate
+        // material_b on a fixed cadence while frames are actively in
+        // flight - mirrors the texture reload loop above but for the
+        // material parameter slot (R4).
+        time_since_last_material_recreate += delta_seconds;
+        if (time_since_last_material_recreate >= kMaterialRecreateIntervalSeconds) {
+            time_since_last_material_recreate = 0.0F;
+            material_b_variant = !material_b_variant;
+            MaterialParams next_params_b = params_b;
+            if (material_b_variant) {
+                next_params_b.albedo[0] = 0.9F;
+                next_params_b.albedo[1] = 0.85F;
+                next_params_b.albedo[2] = 0.15F;
+            }
+            material_b = MaterialInstance(*device, pipeline, next_params_b);
+        }
+
         // Trivial fixed orbit so multiple faces are visible and depth
         // testing is clearly exercised (spec 0003 R6, no input-driven
         // camera controller required).
@@ -484,15 +552,28 @@ int main() {
                 c.begin_rendering(clear_color, depth_image, 1.0F);
                 c.bind_pipeline(pipeline);
 
-                PushConstants push{};
-                std::memcpy(push.view_projection, glm::value_ptr(view_projection),
-                            sizeof(push.view_projection));
-                push.bindless_texture_index = texture.bindless_index;
-                c.push_constants(pipeline, &push, sizeof(push));
-
                 c.bind_vertex_buffer(vertex_buffer);
                 c.bind_index_buffer(index_buffer);
-                c.draw_indexed(static_cast<std::uint32_t>(std::size(kCubeIndices)));
+
+                // Two draw calls, one per material (R6) - same pipeline,
+                // same vertex/index buffers, only material_index (and
+                // therefore which half of the cube's faces) differs.
+                PushConstants push_a{};
+                std::memcpy(push_a.view_projection, glm::value_ptr(view_projection),
+                            sizeof(push_a.view_projection));
+                push_a.bindless_texture_index = texture.bindless_index;
+                push_a.material_index = material_a.material_index();
+                c.push_constants(pipeline, &push_a, sizeof(push_a));
+                c.draw_indexed(kIndicesPerMaterial, 0);
+
+                PushConstants push_b{};
+                std::memcpy(push_b.view_projection, glm::value_ptr(view_projection),
+                            sizeof(push_b.view_projection));
+                push_b.bindless_texture_index = texture.bindless_index;
+                push_b.material_index = material_b.material_index();
+                c.push_constants(pipeline, &push_b, sizeof(push_b));
+                c.draw_indexed(kIndicesPerMaterial, kIndicesPerMaterial);
+
                 c.end_rendering();
             };
             graph.add_pass(std::move(color_depth_pass));

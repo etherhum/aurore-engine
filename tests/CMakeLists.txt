@@ -23,6 +23,8 @@ add_executable(aurore_tests
     test_shader_cache.cpp
     test_hot_reload_watcher.cpp
     test_shader_ports.cpp
+    test_material_params.cpp
+    test_material_instance.cpp
 )
 
 target_compile_definitions(aurore_tests

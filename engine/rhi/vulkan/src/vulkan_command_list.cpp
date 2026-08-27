@@ -7,15 +7,9 @@ namespace aurore::rhi {
 VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                                      VkImageView swapchain_image_view, VkExtent2D extent,
                                      VulkanResourceManager& resources,
-                                     VulkanPipelineManager& pipelines,
-                                     VkDescriptorSet bindless_set)
-    : cmd_(cmd),
-      swapchain_image_(swapchain_image),
-      swapchain_image_view_(swapchain_image_view),
-      extent_(extent),
-      resources_(resources),
-      pipelines_(pipelines),
-      bindless_set_(bindless_set) {}
+                                     VulkanPipelineManager& pipelines, VkDescriptorSet bindless_set)
+    : cmd_(cmd), swapchain_image_(swapchain_image), swapchain_image_view_(swapchain_image_view),
+      extent_(extent), resources_(resources), pipelines_(pipelines), bindless_set_(bindless_set) {}
 
 void VulkanCommandList::transition_swapchain_image(SwapchainImageBarrier barrier) {
     const VkImageMemoryBarrier2 img_barrier =
@@ -116,16 +110,16 @@ void VulkanCommandList::draw(std::uint32_t vertex_count) {
     vkCmdDraw(cmd_, vertex_count, 1, 0, 0);
 }
 
-void VulkanCommandList::draw_indexed(std::uint32_t index_count) {
-    vkCmdDrawIndexed(cmd_, index_count, 1, 0, 0, 0);
+void VulkanCommandList::draw_indexed(std::uint32_t index_count, std::uint32_t first_index) {
+    vkCmdDrawIndexed(cmd_, index_count, 1, first_index, 0, 0);
 }
 
 void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data,
                                        std::uint32_t size) {
     VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
     if (layout != VK_NULL_HANDLE) {
-        vkCmdPushConstants(cmd_, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                           size, data);
+        vkCmdPushConstants(cmd_, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, size, data);
     }
 }
 

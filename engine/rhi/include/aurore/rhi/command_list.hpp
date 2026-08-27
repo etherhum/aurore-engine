@@ -1,9 +1,9 @@
 #pragma once
 
-#include <cstdint>
-
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/sync.hpp>
+
+#include <cstdint>
 
 namespace aurore::rhi {
 
@@ -29,7 +29,8 @@ public:
     // cleared to `clear_depth`, and expected to already be in
     // ResourceState::DepthAttachmentWrite (the render graph derives and
     // places this transition — see engine/render_graph).
-    virtual void begin_rendering(const float clear_color[4], ImageHandle depth_image = ImageHandle{},
+    virtual void begin_rendering(const float clear_color[4],
+                                 ImageHandle depth_image = ImageHandle{},
                                  float clear_depth = 1.0F) = 0;
     virtual void end_rendering() = 0;
 
@@ -37,7 +38,13 @@ public:
     virtual void bind_vertex_buffer(BufferHandle buffer) = 0;
     virtual void bind_index_buffer(BufferHandle buffer) = 0;
     virtual void draw(std::uint32_t vertex_count) = 0;
-    virtual void draw_indexed(std::uint32_t index_count) = 0;
+    // `first_index` (spec 0006 T009): offset into the currently bound
+    // index buffer, in indices - lets a single index/vertex buffer pair
+    // be split across multiple draw calls (e.g. different faces of one
+    // mesh, each with a different bound material) without needing a
+    // separate index buffer per subset. Defaults to 0 (draws from the
+    // start), matching every pre-existing call site's behavior exactly.
+    virtual void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0) = 0;
 
     // Uploads `size` bytes of push-constant data at offset 0 (M3's shared
     // pipeline layout push constant range — see vulkan_pipeline.cpp),

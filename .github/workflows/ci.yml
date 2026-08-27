@@ -9,7 +9,7 @@ on:
 jobs:
   build:
     name: ${{ matrix.compiler }}-${{ matrix.config }}
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64]
     strategy:
       fail-fast: false
       matrix:
@@ -19,22 +19,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Vulkan SDK
-        run: |
-          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan_sdk.exe" -OutFile vulkan-sdk.exe -UseBasicParsing
-          Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList "--accept-licenses --default-answer --confirm-command install"
-          $installed = Get-ChildItem "C:\VulkanSDK" -Directory | Select-Object -First 1 -ExpandProperty FullName
-          echo "VULKAN_SDK=$installed" | Out-File -FilePath $env:GITHUB_ENV -Append
-        shell: pwsh
-
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgGitCommitId: 'b81cab76a175645e047601da8f982ad86bff1cc3'
-
-      - name: Setup Ninja
-        run: choco install ninja -y
-        shell: pwsh
 
       - name: Configure (MSVC)
         if: matrix.compiler == 'msvc'
@@ -76,7 +64,7 @@ jobs:
 
   format-check:
     name: clang-format
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64]
     steps:
       - uses: actions/checkout@v4
       - name: Check formatting

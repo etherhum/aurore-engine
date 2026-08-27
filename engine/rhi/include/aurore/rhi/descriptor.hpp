@@ -24,6 +24,17 @@ inline constexpr std::uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;
 inline constexpr std::uint32_t kBindlessDescriptorSet = 0;
 inline constexpr std::uint32_t kBindlessDescriptorBinding = 0;
 
+// (set, binding) of the engine's single fixed-capacity material
+// parameter storage buffer (spec 0006 T005) — a second binding in the
+// same set 0 descriptor set layout as the bindless texture array
+// above. Materials are selected by an index into this buffer (carried
+// via the `material_index` push constant field, vulkan_pipeline.cpp),
+// not by a separate descriptor per material — see spec 0006 research.md
+// for why this differs from the texture array's one-descriptor-per-item
+// model.
+inline constexpr std::uint32_t kMaterialBufferDescriptorSet = 0;
+inline constexpr std::uint32_t kMaterialBufferDescriptorBinding = 1;
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's

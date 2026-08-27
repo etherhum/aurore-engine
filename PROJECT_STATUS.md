@@ -26,16 +26,16 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-None active — M5 closed (2026-08-27). M6 (Phase 6 — Materials) not yet
+None active — M6 closed (2026-08-27). M7 (Phase 7 — PBR) not yet
 planned/specced.
 
 ## Current feature
 
-None active — 0005 (Shader System) closed.
+None active — 0006 (Materials) closed.
 
 ## Current task
 
-None — awaiting M6 (Materials) planning.
+None — awaiting M7 (PBR) planning.
 
 ## Completed milestones
 
@@ -53,6 +53,15 @@ None — awaiting M6 (Materials) planning.
   hot reload. Two real Slang-specific bugs found and fixed during
   manual validation (matrix `mul()` operand order; hot-reload
   thread-affinity/TDR risk) — see `MILESTONES.md` for detail.
+- M6 — Materials (2026-08-27). New `engine/materials/` module
+  (`MaterialInstance`, `MaterialParams`, `MaterialSlotAllocator`)
+  backed by a single fixed-capacity GPU storage buffer indexed by a
+  `material_index` push constant field. Runtime create/destroy reuses
+  M4's `DeferredDeletionQueue` unmodified; any new Vulkan descriptor
+  binding stays hand-maintained, validated against shader reflection
+  (mirrors M5 T015). Two real Vulkan validation issues found and fixed
+  while adding the second descriptor binding — see `MILESTONES.md` for
+  detail.
 
 ## Blockers
 
@@ -94,12 +103,12 @@ M3's hand-rolled `engine/core/include/aurore/core/math.hpp`, with
 
 ## Next allowed tasks
 
-1. Plan M6 (Phase 6 — Materials, per `ROADMAP.md`): write
-   `.specify/specs/0006-materials/{spec,plan,research,tasks}.md`.
-   Materials will need to decide a material data model and how it
-   binds per-material parameters/textures on top of M5's shader
-   system (permutations, reflection-driven descriptor layout) and
-   M3's bindless texture array.
-2. Update `MILESTONES.md`'s "Future milestones" section once M6
+1. Plan M7 (Phase 7 — PBR, per `ROADMAP.md`): write
+   `.specify/specs/0007-pbr/{spec,plan,research,tasks}.md`. PBR will
+   need to decide a real BRDF, how it consumes M6's
+   `MaterialParams` (revisit its schema — M6 deliberately kept it
+   minimal/non-PBR), and lighting input (Phase 8 dependency boundary
+   to keep explicit).
+2. Update `MILESTONES.md`'s "Future milestones" section once M7
    planning starts, per the roadmap's "detail only the current
    milestone" rule.

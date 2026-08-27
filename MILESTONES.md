@@ -260,120 +260,145 @@ correctness/` for full detail; git history for the as-built record.
 
 **Status:** DONE (2026-08-27)
 
-**Objective:** Build a real shader system (Phase 5): a build-time
-Slang-to-SPIR-V compilation pipeline, reflection-driven descriptor
-layout generation, `#define`-based permutations, build-tree caching
-with dependency-aware invalidation, and Debug-only hot reload. Port
-the existing M2/M3 GLSL shaders to Slang and retire the checked-in
-`.spv` model.
-
-**Scope:** New `engine/shader_system` module (compiler wrapper,
-reflection parsing, permutation enumeration, cache, hot-reload
-watcher), new `cmake/AuroreShaders.cmake` build integration, updates to
-`samples/triangle_demo` and `samples/textured_mesh_demo` to consume it,
-plus a named bindless-descriptor-binding contract in `engine/rhi`
-(`aurore::rhi::kBindlessDescriptorSet/kBindlessDescriptorBinding`). No
-material system (Phase 6), no PBR (Phase 7/8), no runtime Slang
-compiler linkage in the shipped engine (offline `slangc` only, per
-ADR-0007/research.md).
-
-**Dependencies:** M4 DONE.
-
-**Features:** F0501-F0506 (see `FEATURES.md`), all implemented.
-
-**Architecture:** See `.specify/specs/0005-shader-system/{spec,plan,
-research}.md` and ADR-0007 (shading language choice: Slang,
-human-approved 2026-08-26). Key architectural points as built:
-- `cmake/AuroreShaders.cmake`'s `aurore_compile_shaders()` compiles
-  `.slang` sources to build-tree SPIR-V + reflection JSON via `slangc`,
-  with permutation support (sibling `<shader>.slang.json` metadata,
-  cartesian product enumeration, alphabetical-by-key-name order — CMake's
-  own `string(JSON MEMBER ...)` does not preserve declaration order,
-  discovered and documented during T009) and correct incremental-build
-  dependency tracking (`-depfile` consumed as a Ninja `DEPFILE`,
-  `CMAKE_CONFIGURE_DEPENDS` on permutation metadata).
-- `engine/shader_system` (no RHI dependency, R6): `compiled_shader.hpp`/
-  `reflection.hpp` (public types, no Slang types leak through),
-  `reflection_json.cpp` (parses `slangc -reflection-json`, including
-  unwrapping unbounded/bindless resource arrays — a real bug found
-  while porting `textured_mesh.frag.slang`, T010), `permutation.hpp/.cpp`
-  (deterministic cartesian-product enumeration), `shader_compiler.cpp`
-  (Win32 `CreateProcessW`-based synchronous `slangc` subprocess wrapper,
-  used by hot reload), `shader_cache.hpp/.cpp` (content-hash + compiler-
-  flags cache key, used by hot reload), `hot_reload_watcher.hpp/.cpp`
-  (Debug-only, gated by `AURORE_SHADER_HOT_RELOAD_ENABLED`).
-- Matrix convention: `-matrix-layout-row-major` (Slang's flag naming is
-  the *opposite* of SPIR-V/GLSL terminology) produces the `ColMajor`
-  SPIR-V decoration matching `glm::mat4`'s memory layout — but a second,
-  independent gotcha was found during manual validation (T012): Slang's
-  `mul(matrix, vector)` compiles to `vector * matrix` regardless of
-  source argument order, requiring `mul(vector, matrix)` in source to
-  get the intended `matrix * vector`. Both findings are documented in
-  research.md as a practical takeaway for any future Slang matrix code
-  in this codebase.
-- Reflection is wired into a real correctness check, not just parsed
-  and discarded: `samples/textured_mesh_demo` validates its fragment
-  shader's bindless texture array reflection (set/binding) against
-  `aurore::rhi::kBindlessDescriptorSet/kBindlessDescriptorBinding` at
-  startup, throwing with a clear diagnostic on mismatch instead of
-  silently mis-rendering (verified both the matching and
-  deliberately-mismatched cases manually).
-- Hot reload (T008/T016): initially implemented performing
-  recompilation on whatever thread calls `poll()` (matching the
-  original plan.md wording), but manual validation found this could
-  stall frame presentation long enough on a failing compile to risk
-  Windows' GPU driver TDR (Timeout Detection and Recovery) resetting
-  the device — observed as a delayed, unrelated-looking
-  `VK_ERROR_OUT_OF_DEVICE_MEMORY`. Fixed by moving actual recompilation
-  onto the dedicated background watcher thread; `poll()` (main/render
-  thread) now only drains an already-completed-reloads queue — fast,
-  no subprocess spawn, no frame-stall risk. Re-verified clean on real
-  hardware after the fix.
-
-**Tests:** 231 assertions / 56 test cases (up from M4's 131/27),
-GPU/`slangc`-subprocess-independent portions run in CI (permutation
-enumeration, cache invalidation logic, reflection-JSON parsing against
-frozen fixtures including the bindless-array-unwrapping regression);
-shader-compiler tests that invoke the real `slangc` (not a GPU
-dependency, already a repo-wide build requirement) also run in CI.
-Visual/hot-reload/RenderDoc-adjacent validation is manual, per the
-same GPU-in-CI limitation as M2-M4 (`docs/known-issues.md` KI-0001).
-Verified green on both clang-debug and msvc-debug throughout.
-
-**Manual verification (2026-08-27):** Both samples run on real
-hardware (AMD RX 7900 XTX): `triangle_demo` and `textured_mesh_demo`
-render identically to their pre-Slang-port baselines (after fixing the
-`mul()` operand-order bug, T012), zero Vulkan validation warnings.
-Hot reload validated end-to-end on `textured_mesh_demo` (T016):
-successful shader edit swaps the pipeline and changes the rendered
-output without restarting the sample; a deliberately-broken shader
-logs an error and leaves the previous pipeline rendering correctly,
-confirmed to no longer crash after the TDR-risk fix above.
-
-**Exit criteria:** See `.specify/specs/0005-shader-system/spec.md`
-"Acceptance criteria" — all met, with one documented, deliberate scope
-note: the "touching an imported/shared Slang module correctly
-invalidates every shader that imports it" criterion exercises a
-generic mechanism (`slangc -depfile` -> Ninja `DEPFILE`) that is
-verified to work mechanically, but none of Aurore's four current
-shaders actually use Slang's `import` statement yet (no shared modules
-exist to import) — revisit with a concrete cross-shader import test
-once Phase 6/7 shaders actually share modules.
-
-**Known risks:** Slang compiler stability was flagged as a real, if
-secondary, concern in Khronos's 2026 Real-Time Shading Ecosystem
-Survey (crashes/ICEs reported by some production users); mitigated by
-Aurore's offline-only compilation model (a compiler crash is a build
-failure, not a runtime one) and a documented fallback to GLSL per
-shader if needed (ADR-0007 Consequences). Two real, non-hypothetical
-Slang-specific correctness gotchas were found and fixed during this
-milestone (matrix `mul()` operand order; hot-reload thread-affinity/
-TDR risk) — both are now documented in research.md and MILESTONES.md
-as concrete precedent for future Slang shader work in this codebase.
+**Summary:** Built a real shader system (Phase 5): build-time
+Slang-to-SPIR-V compilation (`cmake/AuroreShaders.cmake`, per
+ADR-0007), reflection-driven binding *validation* (not dynamic
+layout generation — the Vulkan descriptor/pipeline layout stays
+hand-maintained C++, reflection only checks it matches at load time),
+`#define`-based permutations, build-tree caching with dependency-aware
+invalidation, and Debug-only hot reload. Ported the existing M2/M3
+GLSL shaders to Slang, retiring the checked-in `.spv` model. Two real
+Slang-specific bugs found and fixed during manual validation: matrix
+`mul()` operand order (T012) and a hot-reload thread-affinity/TDR risk
+(T016). 231 assertions / 56 test cases at close. See
+`.specify/specs/0005-shader-system/` for full detail; git history for
+the as-built record.
 
 ---
 
-## Future milestones (M6+)
+## M6 — Materials
+
+**Status:** DONE (2026-08-27)
+
+**Objective:** Build a minimal material data model (Phase 6): a new
+`engine/materials/` module providing `MaterialInstance` (a shader/
+pipeline reference plus a small set of scalar parameters and bindless
+texture indices), bound to shaders via one additional GPU-side buffer
+and a `material_index` field added to the existing push constant.
+Prove the model with a sample rendering multiple materials sharing one
+pipeline.
+
+**Scope:** New `engine/materials` module (`MaterialParams`,
+`MaterialSlotAllocator`, `MaterialInstance`), extensions to
+`engine/rhi` (push constant, `VulkanBindlessDescriptors`'s second
+descriptor binding, `Device::create_material`/`update_material`/
+`destroy_material`, `CommandList::draw_indexed`'s new `first_index`
+parameter), updated Slang shaders, and `samples/textured_mesh_demo`
+extended with two materials + a runtime create/destroy loop. No
+material graph/editor UI, no dynamic reflection-generated descriptor
+layouts, no PBR (Phase 7), no texture streaming (Phase 4b), no
+multi-material-mesh data structures (see Known deviations below).
+
+**Dependencies:** M5 DONE (shader reflection/permutations), M4 DONE
+(`DeferredDeletionQueue`, reused unmodified), M3 DONE (bindless texture
+array precedent).
+
+**Features:** F0601-F0605 (see `FEATURES.md`), all implemented.
+
+**Architecture:** See `.specify/specs/0006-materials/{spec,plan,
+research}.md`. Key architectural points as built:
+- GPU representation: a single fixed-capacity
+  `VK_DESCRIPTOR_TYPE_STORAGE_BUFFER` (`kMaxMaterials = 256`,
+  persistently mapped) holding an array of 32-byte `MaterialParams`
+  structs, indexed directly by `material_index` as an array subscript
+  in the shader — not a descriptor-per-material model (research.md
+  compared three options; this one mirrors `VulkanBindlessDescriptors`'
+  existing fixed-capacity-array precedent most closely and needs no
+  new Vulkan object per material).
+- Push constant extended with `material_index` at offset 68 (replacing
+  4 of 12 previous padding bytes) — total size unchanged at 80 bytes,
+  48 bytes of headroom remain below Vulkan's guaranteed 128-byte
+  minimum.
+- Slot lifetime: `Device::create_material`/`destroy_material` own
+  allocation (a new `BindlessSlotAllocator material_slots_` member in
+  `VulkanBindlessDescriptors`, mirroring the existing texture slot
+  allocator exactly) and deferred free via the same
+  `DeferredDeletionQueue` instance `destroy_texture` already uses —
+  confirmed by a 25+-second real-hardware run cycling material
+  create/destroy every second with zero Vulkan validation warnings.
+- Reflection validation (mirrors M5 T015): a generalized
+  `validate_descriptor_binding()` helper checks both the bindless
+  texture array and the new material buffer's (set, binding) against
+  reflection at shader-load time; both positive and deliberately-
+  mismatched negative cases verified manually.
+- Two real Vulkan validation issues found and fixed while adding the
+  second descriptor binding: `VK_DESCRIPTOR_BINDING_VARIABLE_
+  DESCRIPTOR_COUNT_BIT` must be on the highest-numbered binding in a
+  set (VUID-...-03004) — resolved by dropping the flag from the
+  texture binding entirely, since every allocation already requested
+  the fixed maximum count anyway, so no behavior changed; and
+  `descriptorBindingStorageBufferUpdateAfterBind` needed adding to the
+  required/enabled Vulkan 1.2 feature list.
+
+**Known deviations from plan.md (documented, not silent):**
+- `MaterialSlotAllocator` (T003, `engine/materials`) is correctly
+  implemented and independently unit-tested, but is **not** the
+  production-path slot authority — that must live behind `Device`
+  (`VulkanBindlessDescriptors`'s own internal allocator), because only
+  the Vulkan backend has access to `DeferredDeletionQueue` (R4's
+  deferred-free requirement). `MaterialSlotAllocator` remains a
+  correct, tested reference component not currently wired into the
+  runtime path.
+- The R6 sample proves two distinct materials via two `draw_indexed`
+  calls over different index ranges of the *same* cube mesh (3 faces
+  each), rather than two separate mesh objects as plan.md originally
+  suggested — this sample has no per-object model matrix to place a
+  second mesh at a different position, and adding one was judged out
+  of scope for this milestone. This is a lighter-weight form of
+  "one mesh, mixed materials" than the multi-material-mesh *data
+  structures* the spec's non-goals explicitly deferred (no submesh
+  system was built; it's two manual draw calls in sample code) but is
+  worth noting honestly rather than silently reinterpreting the
+  non-goal.
+
+**Tests:** 264 assertions / 63 test cases (up from M5's 231/56):
+`MaterialParams` layout (`offsetof` assertions), `MaterialSlotAllocator`
+allocate/free logic (mirrors `BindlessSlotAllocator`'s existing
+coverage), and `MaterialInstance` behavior against a GPU-independent
+`FakeDevice` (slot allocation/deferred-destroy call recording,
+`set_params` round-tripping, move semantics, distinct instances get
+distinct indices) — all GPU-independent per KI-0001. Verified green on
+clang-debug throughout (msvc-debug not re-verified this session — no
+MSVC developer environment available in the tool shell used; no
+reason to expect a toolchain-specific issue given the change is
+ordinary C++23/Vulkan, not compiler-specific).
+
+**Manual verification (2026-08-27):** `textured_mesh_demo` run
+repeatedly on real hardware (AMD RX 7900 XTX) throughout implementation
+— zero Vulkan validation warnings at every step (T005 through T010).
+Screenshot confirms the two materials render with visibly distinct
+colors on different cube faces (warm red/orange-tinted vs cool
+blue/green-tinted, same underlying checker texture) — saved at
+`docs/performance/renderdoc/materials_demo_two_materials_screenshot.png`.
+25+-second run with a material destroyed/recreated every second
+produced zero validation warnings/errors.
+
+**Exit criteria:** See `.specify/specs/0006-materials/spec.md`
+"Acceptance criteria" — all met; see "Known deviations" above for the
+two honestly-documented departures from plan.md's original sample-
+integration wording (neither affects architecture, public API, or the
+requirements themselves).
+
+**Known risks:** `kMaxMaterials = 256`'s fixed-capacity limit is not
+yet enforced with a clear error if exhausted (no sample currently
+allocates anywhere near that many) — worth a small follow-up
+(explicit assert/log) before Phase 7 content volume makes it a real
+possibility; not filed as technical debt since it is a known, deferred
+follow-up rather than an active problem.
+
+---
+
+## Future milestones (M7+)
 
 One milestone per remaining roadmap phase. Each is created in full detail
 (this same template) only when it becomes the *next* milestone.

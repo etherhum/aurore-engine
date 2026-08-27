@@ -80,3 +80,18 @@ current — see ROADMAP.md and MILESTONES.md.)*
       `samples/textured_mesh_demo`
 - [x] F0506 — Port existing GLSL shaders (triangle, textured mesh) to
       Slang; legacy GLSL/`.spv` files removed from version control
+
+## M6 — Materials
+
+- [x] F0601 — `engine/materials/` module: `MaterialInstance` data type
+      (pipeline reference + scalar parameters + bindless texture
+      indices)
+- [x] F0602 — GPU-side material parameter buffer: single fixed-capacity
+      storage buffer (`kMaxMaterials = 256`), indexed by `material_index`
+      carried in the existing push constant
+- [x] F0603 — Safe runtime material create/destroy via M4's
+      `DeferredDeletionQueue` (mirrors bindless texture slot lifetime)
+- [x] F0604 — Reflection-validated material buffer binding (mirrors M5's
+      bindless texture binding validation)
+- [x] F0605 — Sample proving 2+ objects with distinct materials sharing
+      one pipeline, including a runtime create/destroy loop

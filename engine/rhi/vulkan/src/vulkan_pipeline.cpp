@@ -80,7 +80,8 @@ VkFrontFace to_vk_front_face(FrontFace face) noexcept {
 
 } // namespace
 
-VulkanPipelineManager::VulkanPipelineManager(VkDevice device, VkDescriptorSetLayout bindless_set_layout)
+VulkanPipelineManager::VulkanPipelineManager(VkDevice device,
+                                             VkDescriptorSetLayout bindless_set_layout)
     : device_(device), bindless_set_layout_(bindless_set_layout) {}
 
 VulkanPipelineManager::~VulkanPipelineManager() {
@@ -96,10 +97,8 @@ VulkanPipelineManager::~VulkanPipelineManager() {
 }
 
 VulkanPipelineManager::VulkanPipelineManager(VulkanPipelineManager&& other) noexcept
-    : device_(other.device_),
-      bindless_set_layout_(other.bindless_set_layout_),
-      next_pipeline_id_(other.next_pipeline_id_),
-      pipelines_(std::move(other.pipelines_)) {
+    : device_(other.device_), bindless_set_layout_(other.bindless_set_layout_),
+      next_pipeline_id_(other.next_pipeline_id_), pipelines_(std::move(other.pipelines_)) {
     other.device_ = VK_NULL_HANDLE;
 }
 
@@ -234,15 +233,25 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     // (T003, may be VK_NULL_HANDLE for pipelines that don't need it, e.g.
     // the M2 triangle demo — harmless to include unconditionally). Push
     // constant layout (used by M3's textured_mesh shaders, see spec 0003
-    // R6/R7):
+    // R6/R7; extended by spec 0006 T004 with material_index):
     //   offset  0, size 64: mat4 view_projection
     //   offset 64, size  4: uint32 bindless_texture_index
-    //   offset 68, size 12: padding (round up to 16-byte alignment)
-    //   total: 80 bytes, well within the guaranteed 128-byte minimum.
+    //   offset 68, size  4: uint32 material_index (spec 0006 — indexes
+    //                        the material parameter storage buffer, set 0
+    //                        binding 1; kInvalidBindlessIndex-style
+    //                        "no material" sentinel is the caller's
+    //                        convention, not enforced here)
+    //   offset 72, size  8: padding (round up to 16-byte alignment)
+    //   total: 80 bytes, well within the guaranteed 128-byte minimum —
+    //   inserting material_index into 4 of the previous 12 padding bytes
+    //   keeps the total unchanged (research.md's push-constant budget
+    //   check), leaving 48 bytes of headroom below the 128-byte
+    //   guarantee for future fields.
     struct PushConstants {
         float view_projection[16];
         std::uint32_t bindless_texture_index;
-        std::uint32_t _padding[3];
+        std::uint32_t material_index;
+        std::uint32_t _padding[2];
     };
     static_assert(sizeof(PushConstants) == 80);
 
@@ -291,7 +300,7 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
 
     VkPipeline pipeline = VK_NULL_HANDLE;
     VK_CHECK(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_create_info, nullptr,
-                                      &pipeline));
+                                       &pipeline));
 
     // Clean up shader modules
     vkDestroyShaderModule(device_, vert_module, nullptr);

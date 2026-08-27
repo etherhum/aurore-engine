@@ -56,7 +56,8 @@ bool check_device_extension_support(VkPhysicalDevice device) {
     uint32_t extension_count = 0;
     vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, nullptr);
     std::vector<VkExtensionProperties> available_extensions(extension_count);
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, available_extensions.data());
+    vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count,
+                                         available_extensions.data());
 
     for (const char* required : kRequiredDeviceExtensions) {
         bool found = false;
@@ -141,6 +142,11 @@ void verify_required_device_features(VkPhysicalDevice physical_device) {
     require(features12.descriptorBindingPartiallyBound, "descriptorBindingPartiallyBound");
     require(features12.descriptorBindingSampledImageUpdateAfterBind,
             "descriptorBindingSampledImageUpdateAfterBind");
+    // Needed by spec 0006 T005's material parameter storage buffer
+    // binding (VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, also
+    // UPDATE_AFTER_BIND — same set as the bindless texture array).
+    require(features12.descriptorBindingStorageBufferUpdateAfterBind,
+            "descriptorBindingStorageBufferUpdateAfterBind");
 
     // Vulkan 1.3 features (dynamic rendering + Synchronization2, M2 baseline).
     require(features13.dynamicRendering, "dynamicRendering");
@@ -177,7 +183,8 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     }
 
     if (selected_device == VK_NULL_HANDLE) {
-        AURORE_LOG_FATAL("RHI", "Failed to find a suitable GPU with universal queue and required extensions.");
+        AURORE_LOG_FATAL(
+            "RHI", "Failed to find a suitable GPU with universal queue and required extensions.");
         throw std::runtime_error("Failed to find suitable GPU.");
     }
 
@@ -191,8 +198,7 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     const QueueFamilyIndices indices = find_queue_families(selected_device, surface);
     info.queue_family_index = indices.universal_family.value();
 
-    AURORE_LOG_INFO("RHI", "Selected GPU: {} (driver {}.{}.{}, API {}.{}.{})",
-                    info.device_name,
+    AURORE_LOG_INFO("RHI", "Selected GPU: {} (driver {}.{}.{}, API {}.{}.{})", info.device_name,
                     VK_VERSION_MAJOR(info.properties.driverVersion),
                     VK_VERSION_MINOR(info.properties.driverVersion),
                     VK_VERSION_PATCH(info.properties.driverVersion),
@@ -224,6 +230,7 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     features12.runtimeDescriptorArray = VK_TRUE;
     features12.descriptorBindingPartiallyBound = VK_TRUE;
     features12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+    features12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
     features12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
     features12.pNext = &features13;
 

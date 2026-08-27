@@ -41,6 +41,10 @@ public:
     Texture create_texture_from_file(const std::filesystem::path& path) override;
     void destroy_texture(Texture texture) override;
 
+    std::uint32_t create_material(const void* data, std::size_t size) override;
+    void update_material(std::uint32_t material_index, const void* data, std::size_t size) override;
+    void destroy_material(std::uint32_t material_index) override;
+
     bool render_frame(const std::function<void(CommandList&)>& record_commands) override;
 
     [[nodiscard]] const VulkanDeviceInfo& info() const noexcept { return device_info_; }

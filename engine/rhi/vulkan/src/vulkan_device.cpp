@@ -9,10 +9,9 @@ std::unique_ptr<Device> Device::create(const DeviceDesc& desc) {
 }
 
 VulkanDevice::VulkanDevice(const DeviceDesc& desc)
-    : instance_(desc.enable_validation),
-      current_width_(desc.width),
-      current_height_(desc.height) {
-    // 1. If a native window handle is provided, create a temporary surface to check queue presentation support
+    : instance_(desc.enable_validation), current_width_(desc.width), current_height_(desc.height) {
+    // 1. If a native window handle is provided, create a temporary surface to check queue
+    // presentation support
     VkSurfaceKHR temp_surface = VK_NULL_HANDLE;
     if (desc.native_window_handle != nullptr) {
         VkWin32SurfaceCreateInfoKHR surface_create_info{};
@@ -20,7 +19,7 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
         surface_create_info.hwnd = static_cast<HWND>(desc.native_window_handle);
         surface_create_info.hinstance = GetModuleHandleW(nullptr);
         VK_CHECK(vkCreateWin32SurfaceKHR(instance_.handle(), &surface_create_info, nullptr,
-                                        &temp_surface));
+                                         &temp_surface));
     }
 
     // 2. Select physical device & create logical device + queue
@@ -32,9 +31,9 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
 
     // 3. Create Swapchain
     if (desc.native_window_handle != nullptr) {
-        swapchain_ = std::make_unique<VulkanSwapchain>(instance_.handle(), device_info_.physical_device,
-                                                      device_info_.device, desc.native_window_handle,
-                                                      desc.width, desc.height);
+        swapchain_ = std::make_unique<VulkanSwapchain>(
+            instance_.handle(), device_info_.physical_device, device_info_.device,
+            desc.native_window_handle, desc.width, desc.height);
     }
 
     // 4. Create Frame Context (per-frame synchronization)
@@ -42,12 +41,14 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
         std::make_unique<VulkanFrameContext>(device_info_.device, device_info_.queue_family_index);
 
     // 5. Create Resource Manager (VMA-backed)
-    resources_ = std::make_unique<VulkanResourceManager>(instance_.handle(),
-                                                         device_info_.physical_device,
-                                                         device_info_.device);
+    resources_ = std::make_unique<VulkanResourceManager>(
+        instance_.handle(), device_info_.physical_device, device_info_.device);
 
-    // 6. Create the global bindless descriptor set (T003, R4).
-    bindless_ = std::make_unique<VulkanBindlessDescriptors>(device_info_.device);
+    // 6. Create the global bindless descriptor set (T003, R4), extended
+    // by spec 0006 T005 with a material parameter storage buffer (needs
+    // resources_'s VmaAllocator, hence created after step 5).
+    bindless_ =
+        std::make_unique<VulkanBindlessDescriptors>(device_info_.device, resources_->allocator());
 
     // 7. Create Pipeline Manager (pipeline layouts include the bindless
     // descriptor set layout, see vulkan_pipeline.cpp).
@@ -109,9 +110,8 @@ void VulkanDevice::destroy_buffer(BufferHandle buffer) {
     // Rerouted through the deferred-deletion queue (spec 0004, resolves
     // TD-0002): the buffer may still be referenced by an in-flight
     // command buffer, so it must not be destroyed immediately.
-    deletion_queue_->schedule([resources = resources_.get(), buffer]() {
-        resources->destroy_buffer(buffer);
-    });
+    deletion_queue_->schedule(
+        [resources = resources_.get(), buffer]() { resources->destroy_buffer(buffer); });
 }
 
 ImageHandle VulkanDevice::create_image(const ImageDesc& desc) {
@@ -126,9 +126,8 @@ void VulkanDevice::destroy_image(ImageHandle image) {
     // ImageHandle (e.g. samples/textured_mesh_demo's depth buffer,
     // recreated via destroy_image()+create_image() on window resize
     // while frames may still be in flight) — see report for rationale.
-    deletion_queue_->schedule([resources = resources_.get(), image]() {
-        resources->destroy_image(image);
-    });
+    deletion_queue_->schedule(
+        [resources = resources_.get(), image]() { resources->destroy_image(image); });
 }
 
 PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
@@ -149,9 +148,8 @@ PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc
 void VulkanDevice::destroy_pipeline(PipelineHandle pipeline) {
     // Rerouted through the deferred-deletion queue for the same reason
     // as destroy_buffer().
-    deletion_queue_->schedule([pipelines = pipelines_.get(), pipeline]() {
-        pipelines->destroy_pipeline(pipeline);
-    });
+    deletion_queue_->schedule(
+        [pipelines = pipelines_.get(), pipeline]() { pipelines->destroy_pipeline(pipeline); });
 }
 
 void VulkanDevice::upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
@@ -164,9 +162,11 @@ Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path
     int width = 0;
     int height = 0;
     int source_channels = 0;
-    stbi_uc* pixels = stbi_load(path.string().c_str(), &width, &height, &source_channels, STBI_rgb_alpha);
+    stbi_uc* pixels =
+        stbi_load(path.string().c_str(), &width, &height, &source_channels, STBI_rgb_alpha);
     if (pixels == nullptr) {
-        AURORE_LOG_FATAL("RHI", "Failed to load texture '{}': {}", path.string(), stbi_failure_reason());
+        AURORE_LOG_FATAL("RHI", "Failed to load texture '{}': {}", path.string(),
+                         stbi_failure_reason());
         return Texture{};
     }
 
@@ -180,8 +180,8 @@ Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path
     const std::uint32_t slot = bindless_->allocate_slot();
     bindless_->write_texture(slot, resources_->get_image_view(image), resources_->sampler());
 
-    AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.", path.string(), width,
-                    height, slot);
+    AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.", path.string(),
+                    width, height, slot);
 
     return Texture{.image = image, .bindless_index = slot};
 }
@@ -199,6 +199,27 @@ void VulkanDevice::destroy_texture(Texture texture) {
             }
             resources->destroy_image(texture.image);
         });
+}
+
+std::uint32_t VulkanDevice::create_material(const void* data, std::size_t size) {
+    const std::uint32_t slot = bindless_->allocate_material_slot();
+    bindless_->write_material(slot, data, size);
+    return slot;
+}
+
+void VulkanDevice::update_material(std::uint32_t material_index, const void* data,
+                                   std::size_t size) {
+    bindless_->write_material(material_index, data, size);
+}
+
+void VulkanDevice::destroy_material(std::uint32_t material_index) {
+    // Deferred for the same reason as destroy_texture (spec 0006 R4):
+    // the slot must not be reallocated to a new material while an
+    // in-flight command buffer may still read the old data through
+    // that material_index.
+    deletion_queue_->schedule([bindless = bindless_.get(), material_index]() {
+        bindless->free_material_slot(material_index);
+    });
 }
 
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {

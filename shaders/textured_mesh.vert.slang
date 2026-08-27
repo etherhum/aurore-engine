@@ -6,7 +6,10 @@
 // glm::mat4's default memory layout - hence -matrix-layout-row-major
 // on the slangc command line: Slang's "row-major" flag name produces
 // SPIR-V's ColMajor decoration, the two use opposite terminology, see
-// research.md/ADR-0007), offset 64 = uint32 bindless_texture_index.
+// research.md/ADR-0007), offset 64 = uint32 bindless_texture_index,
+// offset 68 = uint32 material_index (spec 0006 T007 - unused by the
+// vertex stage but must still be declared so the struct's total size
+// matches the C++ side's PushConstants layout exactly).
 //
 // mul() operand order: Slang's `mul(matrix, vector)` compiles to
 // `vector * matrix` (row-vector convention) regardless of which order
@@ -19,6 +22,7 @@
 struct PushConstants {
     float4x4 view_projection;
     uint bindless_texture_index;
+    uint material_index;
 };
 
 [[vk::push_constant]]

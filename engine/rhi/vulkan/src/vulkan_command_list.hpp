@@ -1,10 +1,10 @@
 #pragma once
 
+#include <aurore/rhi/command_list.hpp>
+
 #include "vulkan_common.hpp"
 #include "vulkan_pipeline.hpp"
 #include "vulkan_resources.hpp"
-
-#include <aurore/rhi/command_list.hpp>
 
 namespace aurore::rhi {
 
@@ -25,7 +25,7 @@ public:
     void bind_vertex_buffer(BufferHandle buffer) override;
     void bind_index_buffer(BufferHandle buffer) override;
     void draw(std::uint32_t vertex_count) override;
-    void draw_indexed(std::uint32_t index_count) override;
+    void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0) override;
 
     void push_constants(PipelineHandle pipeline, const void* data, std::uint32_t size) override;
     void transition_image(ImageHandle image, ResourceState before, ResourceState after) override;
