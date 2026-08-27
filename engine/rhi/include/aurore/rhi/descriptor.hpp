@@ -35,14 +35,32 @@ inline constexpr std::uint32_t kBindlessDescriptorBinding = 0;
 inline constexpr std::uint32_t kMaterialBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kMaterialBufferDescriptorBinding = 1;
 
-// (set, binding) of the engine's single-instance scene lighting
-// uniform buffer (spec 0007 T005) — a third binding in the same set 0
-// descriptor set layout. Exactly one LightParams-sized buffer exists
-// for the whole scene (not indexed/selected per-draw, unlike the
-// texture array and material buffer above) — see spec 0007 plan.md for
-// why this is a plain UNIFORM_BUFFER, not a storage buffer.
+// (set, binding) of the engine's per-light data storage buffer (spec
+// 0008 T004 — replaces M7's single-instance LightParams uniform buffer
+// at this same binding, per spec 0008's "replace, not extend"
+// framing). A third binding in the same set 0 descriptor set layout,
+// holding up to kMaxLights (engine/lighting/cluster_config.hpp) light
+// entries, indexed by the light-culling compute pass and the fragment
+// shader's per-cluster light index list — not a single-instance UBO
+// like M7's LightParams was, since there can now be many lights (see
+// spec 0008 research.md for why this is a storage buffer, not a
+// uniform buffer).
 inline constexpr std::uint32_t kLightBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kLightBufferDescriptorBinding = 2;
+
+// (set, binding) of the light-culling compute pass's two GPU-internal
+// output buffers (spec 0008 T004) — not author-facing/CPU-writable,
+// written only by the compute pass and read only by the fragment
+// shader. Fourth/fifth bindings in the same set 0 descriptor set
+// layout:
+// - kClusterRangeBufferDescriptorBinding: one `ClusterLightRange`
+//   (offset, count) per cluster cell.
+// - kLightIndexListBufferDescriptorBinding: flat `uint32` array of
+//   light indices, sliced per cluster via the range buffer above.
+inline constexpr std::uint32_t kClusterRangeBufferDescriptorSet = 0;
+inline constexpr std::uint32_t kClusterRangeBufferDescriptorBinding = 3;
+inline constexpr std::uint32_t kLightIndexListBufferDescriptorSet = 0;
+inline constexpr std::uint32_t kLightIndexListBufferDescriptorBinding = 4;
 
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not

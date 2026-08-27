@@ -29,6 +29,9 @@ public:
 
     void push_constants(PipelineHandle pipeline, const void* data, std::uint32_t size) override;
     void transition_image(ImageHandle image, ResourceState before, ResourceState after) override;
+    void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
+                  std::uint32_t group_count_z) override;
+    void memory_barrier(ResourceState before, ResourceState after) override;
 
 private:
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;

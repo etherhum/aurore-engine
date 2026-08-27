@@ -1,12 +1,12 @@
 #pragma once
 
+#include <aurore/rhi/handles.hpp>
+#include <aurore/rhi/types.hpp>
+
 #include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
-
-#include <aurore/rhi/handles.hpp>
-#include <aurore/rhi/types.hpp>
 
 namespace aurore::rhi {
 
@@ -79,6 +79,23 @@ struct GraphicsPipelineDesc {
     bool depth_test_enable = false;
     bool depth_write_enable = false;
     Format depth_attachment_format = Format::Undefined;
+};
+
+// Compute pipeline (spec 0008, R3 — the engine's first compute
+// pipeline capability, human-approved architecture addition per
+// AGENTS.md Section 7/spec 0008's "Architecture decision requiring
+// human approval"). Reuses the same set-0 bindless descriptor set
+// layout graphics pipelines already bind (the light-culling compute
+// pass only needs to read/write bindings already declared there — see
+// spec 0008 plan.md) rather than inventing a second descriptor set
+// layout. `push_constant_size` (0 = none) reserves a push constant
+// range sized for compute-specific per-frame data (e.g. spec 0008
+// T008's light-culling shader needs the view matrix/near/far/fov -
+// discovered necessary during implementation, not anticipated when
+// T005 first added compute pipeline support).
+struct ComputePipelineDesc {
+    ShaderModuleDesc compute_shader;
+    std::uint32_t push_constant_size = 0;
 };
 
 } // namespace aurore::rhi

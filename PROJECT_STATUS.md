@@ -2,6 +2,20 @@
 
 Last updated: 2026-08-27
 
+## Roadmap change (2026-08-27)
+
+Phase 8 ("Lighting") split into **Phase 8** (multi-light storage +
+culling, e.g. clustered/tiled forward shading) and **Phase 8b**
+(Shadows — shadow mapping techniques), with Phase 8b deferred until
+after Phase 8's multi-light model exists. Rationale: same as the
+Phase 4/4b split precedent below — multi-light storage/culling and
+shadow mapping are each substantial enough to warrant their own
+scoped milestone (M8, M9) rather than one giant "Lighting" milestone
+mixing two different, individually-reviewable bodies of work. Neither is
+speculative — both are real, already-planned work from the original
+Phase 8 scope; this is a sequencing/scoping split, not a deferral of
+uncertain-need work (unlike Phase 4b). Human-approved 2026-08-27.
+
 ## Roadmap change (2026-08-26)
 
 Phase 4 ("GPU Resource System deepening") split into **Phase 4**
@@ -26,16 +40,20 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-None active — M7 closed (2026-08-27). Phase 8 (Lighting) not yet
-planned/specced.
+M9 — not yet planned. M8 (Lighting) closed 2026-08-27. Per
+`ROADMAP.md`'s 2026-08-27 split, Phase 8b (Shadows) is the next
+candidate phase; spec/plan/research/tasks for M9 have not yet been
+written.
 
 ## Current feature
 
-None active — 0007 (PBR) closed.
+None active. M8 (spec 0008-lighting) closed; M9's feature has not been
+selected/spec'd yet.
 
 ## Current task
 
-None — awaiting Phase 8 (Lighting) planning.
+None active — awaiting M9 planning (spec/plan/tasks for Phase 8b
+Shadows, or architect re-evaluation of the next milestone).
 
 ## Completed milestones
 
@@ -71,6 +89,20 @@ None — awaiting Phase 8 (Lighting) planning.
   New `samples/pbr_demo` (6-sphere roughness x metallic grid) confirms
   physically correct BRDF behavior on real hardware — see
   `MILESTONES.md` for detail.
+- M8 — Lighting (2026-08-27). Replaced M7's single-instance
+  `LightParams` with a GPU-resident `LightData` storage buffer
+  (directional + point, `kMaxLights = 64`) and clustered forward-shading
+  culling: engine's first compute pipeline (human-approved new RHI
+  public API) plus `light_culling.comp.slang` (16x9x24 screen-tile x
+  logarithmic-depth grid). `textured_mesh.frag.slang` extended with
+  real per-cluster lookup/multi-light BRDF accumulation and a
+  `DEBUG_HEATMAP` debug permutation. New `samples/lighting_demo`
+  (32 animated point lights). Two real bugs found and fixed
+  (`push_constants()`'s hardcoded graphics-stage flags never exercised
+  with a compute pipeline; cluster/light-index buffers needed to be
+  host-visible/zero-initialized for samples that never dispatch
+  culling). Explicit Phase 8b boundary — no shadow mapping. See
+  `MILESTONES.md` for detail.
 
 ## Blockers
 
@@ -92,7 +124,11 @@ None currently open. See `docs/known-issues.md`.
 
 See `docs/technical-debt.md`. TD-0001 RESOLVED via ADR-0006
 (2026-08-18). TD-0002 RESOLVED (2026-08-26) via spec 0004's
-`DeferredDeletionQueue`. No open technical debt items currently.
+`DeferredDeletionQueue`. No open technical debt items currently. Note
+(not yet a tracked debt item): the shared push-constant struct used by
+`textured_mesh.vert/frag.slang` and its samples is now at Vulkan's
+128-byte guaranteed-minimum ceiling (M8) — the next feature needing a
+new per-draw field must use a uniform/storage buffer instead.
 
 ## Active architectural decisions
 
@@ -104,10 +140,15 @@ M5's shader system). Plus M1's two decisions (job system v0 = thread pool;
 logging = spdlog), M2's two decisions (VMA for GPU memory allocation;
 swapchain recreation in scope for M2), M3's three decisions
 (stb_image for texture loading; classic Descriptor Indexing over
-`VK_EXT_descriptor_heap`; cube as first textured mesh), and a
-post-M3 fast-follow decision (2026-08-26): adopt **glm** to replace
-M3's hand-rolled `engine/core/include/aurore/core/math.hpp`, with
-`Vec3`/`Mat4` kept as thin aliases so call sites were unaffected.
+`VK_EXT_descriptor_heap`; cube as first textured mesh), a post-M3
+fast-follow decision (2026-08-26): adopt **glm** to replace M3's
+hand-rolled `engine/core/include/aurore/core/math.hpp`, with
+`Vec3`/`Mat4` kept as thin aliases so call sites were unaffected, and
+M8's human-approved architecture change (2026-08-27): add the engine's
+first compute pipeline capability to the RHI/render graph (purely
+additive, no existing graphics-pipeline API changed) — see
+`.specify/specs/0008-lighting/spec.md`'s "Architecture decision
+requiring human approval" section and `MILESTONES.md`'s M8 entry.
 
 ## Performance baseline
 
@@ -124,14 +165,19 @@ M3's hand-rolled `engine/core/include/aurore/core/math.hpp`, with
   — M7 manual-verification screenshot of `samples/pbr_demo` (6-sphere
   roughness x metallic grid), confirming physically correct BRDF
   behavior.
+- `docs/performance/renderdoc/lighting_demo_clustered_culling_screenshot.png`
+  — M8 manual-verification screenshots (two captures ~2s apart) of
+  `samples/lighting_demo`, proving live, non-uniform, animated
+  per-cluster light culling.
+- `docs/performance/renderdoc/lighting_demo_cluster_heatmap_screenshot.png`
+  — M8 per-cluster light-count heatmap (`H` key toggle in
+  `samples/lighting_demo`), showing real per-cluster count variation.
 
 ## Next allowed tasks
 
-1. Plan Phase 8 (Lighting — clustered/tiled, shadows, per
-   `ROADMAP.md`): write `.specify/specs/0008-lighting/{spec,plan,
-   research,tasks}.md`. Will need to decide a real multi-light storage
-   model (array + culling, e.g. clustered/tiled) to replace M7's
-   single hardcoded `LightParams`, and a shadow-mapping technique.
-2. Update `MILESTONES.md`'s "Future milestones" section once Phase 8
-   planning starts, per the roadmap's "detail only the current
-   milestone" rule.
+1. Plan M9 (Phase 8b — Shadows, per `ROADMAP.md`'s 2026-08-27 split):
+   write `.specify/specs/0009-shadows/{spec,plan,research,tasks}.md`
+   before any implementation, per this project's spec-driven workflow
+   (AGENTS.md Section 1). No implementation task is "next allowed"
+   until that spec/plan/tasks exist and any required human approval
+   gates (AGENTS.md Section 7/8) are cleared.

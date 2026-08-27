@@ -1,18 +1,23 @@
 #pragma once
 
-#include "vulkan_common.hpp"
-
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
 
 #include <cstdint>
 #include <unordered_map>
 
+#include "vulkan_common.hpp"
+
 namespace aurore::rhi {
 
 struct VulkanPipelineRecord {
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
+    // spec 0008 T005: distinguishes graphics vs compute pipelines so
+    // VulkanCommandList::bind_pipeline() can pick the correct
+    // VkPipelineBindPoint - a PipelineHandle is opaque to RHI
+    // consumers, but the Vulkan backend still needs this internally.
+    bool is_compute = false;
 };
 
 class VulkanPipelineManager {
@@ -22,7 +27,8 @@ public:
     // view-projection matrix + bindless texture index (see .cpp for the
     // exact byte layout). One shared layout is sufficient: M3 has a single
     // global bindless descriptor set (T003).
-    explicit VulkanPipelineManager(VkDevice device, VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE);
+    explicit VulkanPipelineManager(VkDevice device,
+                                   VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE);
     ~VulkanPipelineManager();
 
     VulkanPipelineManager(const VulkanPipelineManager&) = delete;
@@ -31,10 +37,12 @@ public:
     VulkanPipelineManager& operator=(VulkanPipelineManager&& other) noexcept;
 
     [[nodiscard]] PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc);
+    [[nodiscard]] PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc);
     void destroy_pipeline(PipelineHandle handle);
 
     [[nodiscard]] VkPipeline get_pipeline(PipelineHandle handle) const;
     [[nodiscard]] VkPipelineLayout get_pipeline_layout(PipelineHandle handle) const;
+    [[nodiscard]] bool is_compute_pipeline(PipelineHandle handle) const;
 
 private:
     [[nodiscard]] VkShaderModule create_shader_module(std::span<const std::uint8_t> spirv);

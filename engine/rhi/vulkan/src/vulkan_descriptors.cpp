@@ -45,23 +45,46 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     material_binding.descriptorCount = 1;
     material_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    // Binding 2 (spec 0007 T005): single-instance scene light uniform
-    // buffer (direction/color/intensity + ambient). A plain
-    // VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, not a storage buffer — there is
-    // exactly one light for the whole scene, not an array indexed per
-    // draw (see descriptor.hpp/plan.md for why this differs from the
-    // material buffer's model).
+    // Binding 2 (spec 0008 T007 - replaces M7's single-instance
+    // LightParams UBO): fixed-capacity storage buffer holding up to
+    // kMaxLights light entries. A STORAGE_BUFFER, not a uniform buffer -
+    // there can now be many lights, indexed by the light-culling
+    // compute pass and the fragment shader's per-cluster light index
+    // list (see descriptor.hpp/plan.md).
     VkDescriptorSetLayoutBinding light_binding{};
     light_binding.binding = kLightBufferDescriptorBinding;
-    light_binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    light_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     light_binding.descriptorCount = 1;
-    light_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    light_binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorSetLayoutBinding, 3> bindings{texture_binding, material_binding,
-                                                               light_binding};
+    // Binding 3 (spec 0008 T007): cluster range buffer, one
+    // `ClusterLightRange` (offset, count) per cluster cell. GPU-internal
+    // - written only by the light-culling compute pass, read only by
+    // the fragment shader; never CPU-writable.
+    VkDescriptorSetLayoutBinding cluster_range_binding{};
+    cluster_range_binding.binding = kClusterRangeBufferDescriptorBinding;
+    cluster_range_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    cluster_range_binding.descriptorCount = 1;
+    cluster_range_binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorBindingFlags, 3> binding_flags{
+    // Binding 4 (spec 0008 T007): flat light index list buffer, sliced
+    // per cluster via the cluster range buffer above. Same GPU-internal,
+    // compute-pass-written-only nature as binding 3.
+    VkDescriptorSetLayoutBinding light_index_list_binding{};
+    light_index_list_binding.binding = kLightIndexListBufferDescriptorBinding;
+    light_index_list_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    light_index_list_binding.descriptorCount = 1;
+    light_index_list_binding.stageFlags =
+        VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    const std::array<VkDescriptorSetLayoutBinding, 5> bindings{texture_binding, material_binding,
+                                                               light_binding, cluster_range_binding,
+                                                               light_index_list_binding};
+
+    const std::array<VkDescriptorBindingFlags, 5> binding_flags{
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     };
@@ -80,11 +103,10 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     VK_CHECK(vkCreateDescriptorSetLayout(device_, &layout_info, nullptr, &layout_));
 
-    const std::array<VkDescriptorPoolSize, 3> pool_sizes{
+    const std::array<VkDescriptorPoolSize, 2> pool_sizes{
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                              .descriptorCount = kMaxTextures},
-        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1},
-        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .descriptorCount = 1},
+        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 4},
     };
 
     VkDescriptorPoolCreateInfo pool_info{};
@@ -164,18 +186,19 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     AURORE_LOG_INFO("RHI", "Material parameter storage buffer allocated ({} slots, {} bytes each).",
                     kMaxMaterials, kMaterialParamsStride);
 
-    // Scene light uniform buffer (spec 0007 T005): one instance, sized
-    // for LightParams, persistently mapped, written once at creation
-    // with zeroed placeholder data — Device::update_light() (the actual
-    // hardcoded light values, set once at startup by sample code) is
-    // expected to overwrite it before the first frame that depends on
-    // lighting is rendered. Vulkan-free (this class does not know about
-    // aurore::materials::LightParams, only its byte size,
-    // kLightParamsSize, per ADR-0003).
+    // Scene light data storage buffer (spec 0008 T007 - replaces M7's
+    // single-instance light uniform buffer): kMaxLights elements,
+    // persistently mapped, written once at creation with zeroed
+    // placeholder data - Device::update_lights() (hardcoded light
+    // values, set once at startup by sample code) is expected to
+    // overwrite it before the first frame that depends on lighting is
+    // rendered. Vulkan-free (this class does not know about
+    // aurore::lighting::LightData, only its byte size,
+    // kLightDataStride, per ADR-0003).
     VkBufferCreateInfo light_buffer_info{};
     light_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    light_buffer_info.size = kLightParamsSize;
-    light_buffer_info.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    light_buffer_info.size = kMaxLights * kLightDataStride;
+    light_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     light_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
     VmaAllocationCreateInfo light_alloc_info{};
@@ -199,15 +222,104 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     light_write.dstSet = set_;
     light_write.dstBinding = kLightBufferDescriptorBinding;
     light_write.descriptorCount = 1;
-    light_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    light_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     light_write.pBufferInfo = &light_buffer_write_info;
 
     vkUpdateDescriptorSets(device_, 1, &light_write, 0, nullptr);
 
-    AURORE_LOG_INFO("RHI", "Scene light uniform buffer allocated ({} bytes).", kLightParamsSize);
+    AURORE_LOG_INFO("RHI", "Light data storage buffer allocated ({} lights, {} bytes each).",
+                    kMaxLights, kLightDataStride);
+
+    // Cluster range + light index list buffers (spec 0008 T007):
+    // written by the light-culling compute pass, read by the fragment
+    // shader. Made host-visible/mapped and zero-initialized at creation
+    // (spec 0008 T009 finding) rather than device-local-only: samples
+    // that never dispatch the culling compute pass (textured_mesh_demo,
+    // pbr_demo - only lighting_demo does) would otherwise leave these
+    // buffers with undefined contents, which the fragment shader reads
+    // as arbitrary (offset, count) pairs - a real correctness hazard,
+    // not just a cosmetic one. Zeroed content reads as "zero point
+    // lights in every cluster" everywhere, which is safe and correct
+    // for any sample that doesn't run culling (falls back to the
+    // always-on directional light only, matching pre-M8 behavior).
+    VkBufferCreateInfo cluster_range_buffer_info{};
+    cluster_range_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    cluster_range_buffer_info.size = kClusterCount * kClusterLightRangeStride;
+    cluster_range_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    cluster_range_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo cpu_visible_alloc_info{};
+    cpu_visible_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    cpu_visible_alloc_info.flags =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+    VmaAllocationInfo cluster_range_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &cluster_range_buffer_info, &cpu_visible_alloc_info,
+                             &cluster_range_buffer_, &cluster_range_allocation_,
+                             &cluster_range_alloc_result));
+    std::memset(cluster_range_alloc_result.pMappedData, 0,
+                static_cast<std::size_t>(cluster_range_buffer_info.size));
+
+    VkDescriptorBufferInfo cluster_range_write_info{};
+    cluster_range_write_info.buffer = cluster_range_buffer_;
+    cluster_range_write_info.offset = 0;
+    cluster_range_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet cluster_range_write{};
+    cluster_range_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    cluster_range_write.dstSet = set_;
+    cluster_range_write.dstBinding = kClusterRangeBufferDescriptorBinding;
+    cluster_range_write.descriptorCount = 1;
+    cluster_range_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    cluster_range_write.pBufferInfo = &cluster_range_write_info;
+
+    vkUpdateDescriptorSets(device_, 1, &cluster_range_write, 0, nullptr);
+
+    VkBufferCreateInfo light_index_list_buffer_info{};
+    light_index_list_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    light_index_list_buffer_info.size = kLightIndexListCapacity * kLightIndexStride;
+    light_index_list_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    light_index_list_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationInfo light_index_list_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &light_index_list_buffer_info, &cpu_visible_alloc_info,
+                             &light_index_list_buffer_, &light_index_list_allocation_,
+                             &light_index_list_alloc_result));
+    std::memset(light_index_list_alloc_result.pMappedData, 0,
+                static_cast<std::size_t>(light_index_list_buffer_info.size));
+
+    VkDescriptorBufferInfo light_index_list_write_info{};
+    light_index_list_write_info.buffer = light_index_list_buffer_;
+    light_index_list_write_info.offset = 0;
+    light_index_list_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet light_index_list_write{};
+    light_index_list_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    light_index_list_write.dstSet = set_;
+    light_index_list_write.dstBinding = kLightIndexListBufferDescriptorBinding;
+    light_index_list_write.descriptorCount = 1;
+    light_index_list_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    light_index_list_write.pBufferInfo = &light_index_list_write_info;
+
+    vkUpdateDescriptorSets(device_, 1, &light_index_list_write, 0, nullptr);
+
+    AURORE_LOG_INFO("RHI",
+                    "Cluster range ({} clusters) + light index list ({} capacity) buffers "
+                    "allocated.",
+                    kClusterCount, kLightIndexListCapacity);
 }
 
 VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
+    if (light_index_list_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, light_index_list_buffer_, light_index_list_allocation_);
+        light_index_list_buffer_ = VK_NULL_HANDLE;
+        light_index_list_allocation_ = VK_NULL_HANDLE;
+    }
+    if (cluster_range_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, cluster_range_buffer_, cluster_range_allocation_);
+        cluster_range_buffer_ = VK_NULL_HANDLE;
+        cluster_range_allocation_ = VK_NULL_HANDLE;
+    }
     if (light_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, light_buffer_, light_allocation_);
         light_buffer_ = VK_NULL_HANDLE;
@@ -263,13 +375,14 @@ void VulkanBindlessDescriptors::write_material(std::uint32_t slot, const void* d
     std::memcpy(destination, data, size);
 }
 
-void VulkanBindlessDescriptors::write_light(const void* data, std::size_t size) const {
-    if (size != static_cast<std::size_t>(kLightParamsSize)) {
-        AURORE_LOG_FATAL("RHI", "write_light: size ({}) does not match kLightParamsSize ({})", size,
-                         static_cast<std::size_t>(kLightParamsSize));
-        throw std::runtime_error("aurore::rhi: write_light size mismatch");
+void VulkanBindlessDescriptors::write_lights(const void* data, std::uint32_t light_count) const {
+    if (light_count > kMaxLights) {
+        AURORE_LOG_FATAL("RHI", "write_lights: light_count ({}) exceeds kMaxLights ({})",
+                         light_count, kMaxLights);
+        throw std::runtime_error("aurore::rhi: write_lights light_count exceeds kMaxLights");
     }
-    std::memcpy(light_buffer_mapped_, data, size);
+    std::memcpy(light_buffer_mapped_, data,
+                static_cast<std::size_t>(light_count) * static_cast<std::size_t>(kLightDataStride));
 }
 
 } // namespace aurore::rhi

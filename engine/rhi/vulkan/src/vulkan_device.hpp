@@ -33,6 +33,7 @@ public:
     void destroy_image(ImageHandle image) override;
 
     PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc) override;
+    PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc) override;
     void destroy_pipeline(PipelineHandle pipeline) override;
 
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
@@ -45,7 +46,7 @@ public:
     void update_material(std::uint32_t material_index, const void* data, std::size_t size) override;
     void destroy_material(std::uint32_t material_index) override;
 
-    void update_light(const void* data, std::size_t size) override;
+    void update_lights(const void* data, std::uint32_t light_count) override;
 
     bool render_frame(const std::function<void(CommandList&)>& record_commands) override;
 

@@ -49,9 +49,15 @@ StateTranslation translate_state(ResourceState state) noexcept {
     case ResourceState::DepthAttachmentWrite:
         return {
             .stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
             .access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
             .layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        };
+    case ResourceState::ComputeWrite:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            .access = VK_ACCESS_2_SHADER_WRITE_BIT,
+            .layout = VK_IMAGE_LAYOUT_GENERAL,
         };
     }
     return {
@@ -91,8 +97,7 @@ VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before, Re
 }
 
 VkBufferMemoryBarrier2 make_buffer_barrier(VkBuffer buffer, ResourceState before,
-                                           ResourceState after,
-                                           VkDeviceSize offset,
+                                           ResourceState after, VkDeviceSize offset,
                                            VkDeviceSize size) noexcept {
     const auto src = translate_state(before);
     const auto dst = translate_state(after);
@@ -112,11 +117,28 @@ VkBufferMemoryBarrier2 make_buffer_barrier(VkBuffer buffer, ResourceState before
     return barrier;
 }
 
+VkMemoryBarrier2 make_memory_barrier(ResourceState before, ResourceState after) noexcept {
+    const auto src = translate_state(before);
+    const auto dst = translate_state(after);
+
+    VkMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = src.stage;
+    barrier.srcAccessMask = src.access;
+    barrier.dstStageMask = dst.stage;
+    barrier.dstAccessMask = dst.access;
+
+    return barrier;
+}
+
 void cmd_pipeline_barrier2(VkCommandBuffer cmd,
                            std::span<const VkImageMemoryBarrier2> image_barriers,
-                           std::span<const VkBufferMemoryBarrier2> buffer_barriers) noexcept {
+                           std::span<const VkBufferMemoryBarrier2> buffer_barriers,
+                           std::span<const VkMemoryBarrier2> memory_barriers) noexcept {
     VkDependencyInfo dep_info{};
     dep_info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dep_info.memoryBarrierCount = static_cast<uint32_t>(memory_barriers.size());
+    dep_info.pMemoryBarriers = memory_barriers.data();
     dep_info.imageMemoryBarrierCount = static_cast<uint32_t>(image_barriers.size());
     dep_info.pImageMemoryBarriers = image_barriers.data();
     dep_info.bufferMemoryBarrierCount = static_cast<uint32_t>(buffer_barriers.size());

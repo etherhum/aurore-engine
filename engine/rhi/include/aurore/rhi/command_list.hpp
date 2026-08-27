@@ -59,6 +59,40 @@ public:
     // the only intended caller — application code should not need to call
     // this directly.
     virtual void transition_image(ImageHandle image, ResourceState before, ResourceState after) = 0;
+
+    // Compute dispatch (spec 0008, R3). `bind_pipeline` above already
+    // accepts a compute PipelineHandle (opaque as to graphics/compute) -
+    // this issues the actual dispatch, mirroring draw()/draw_indexed()'s
+    // shape for the compute equivalent. The Render Graph derives and
+    // places the compute-write -> fragment-read barrier around this
+    // call automatically (ADR-0006) - application/sample code does not
+    // need to call transition_image()/transition_swapchain_image()
+    // itself for buffers a compute pass writes and a later pass reads.
+    virtual void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
+                          std::uint32_t group_count_z) = 0;
+
+    // Global (non-resource-specific) Synchronization2 memory barrier
+    // (spec 0008, R3) between two ResourceStates - reuses the exact
+    // same stage/access translation as transition_image()
+    // (vulkan_barriers.cpp's translate_state()), but is not scoped to
+    // one RHI-managed BufferHandle/ImageHandle. Needed for spec 0008's
+    // light-culling compute pass, whose cluster-range/light-index-list
+    // buffers are GPU-internal (owned by the Vulkan backend, mirroring
+    // the material/light buffers - not created via
+    // Device::create_buffer, so there is no BufferHandle to scope a
+    // precise per-resource barrier to). Deliberately coarser than a
+    // per-resource barrier (covers all matching shader access, not one
+    // specific buffer) — correct and sufficient for this milestone's
+    // single compute -> fragment dependency; a fine-grained per-buffer
+    // primitive can be added later if multiple independent
+    // compute-written resources need independent tracking. The caller
+    // (e.g. a compute pass's own execute() callback) issues this
+    // directly rather than the render graph deriving it automatically,
+    // since the render graph currently only tracks image resources
+    // (GraphImageHandle), not buffers - documented as a deliberate,
+    // scoped-down deviation from a full buffer-resource-tracking system
+    // this milestone does not need (see spec 0008 tasks.md T006).
+    virtual void memory_barrier(ResourceState before, ResourceState after) = 0;
 };
 
 } // namespace aurore::rhi

@@ -412,7 +412,143 @@ purpose later.
 
 ---
 
-## Future milestones (M8+)
+## M8 — Lighting (Phase 8: multi-light storage + culling)
 
-One milestone per remaining roadmap phase. Each is created in full detail
-(this same template) only when it becomes the *next* milestone.
+**Status:** DONE (2026-08-27)
+
+**Objective:** Replace M7's single hardcoded `LightParams` with a real
+multi-light system: a GPU-resident light buffer (directional + point
+lights), clustered forward-shading culling, and a new compute pass
+building per-cluster light index lists consumed by M7's existing
+Cook-Torrance BRDF shader. Explicit Phase 8b boundary: no shadow
+mapping (deferred to M9).
+
+**Scope:** New `engine/lighting/` module (`LightData`,
+`ClusterLightRange`, cluster-grid constants). Engine's first-ever
+compute pipeline (RHI `create_compute_pipeline`/`dispatch`, a new
+`CommandList::memory_barrier()` global Synchronization2 primitive) and
+`light_culling.comp.slang` (16x9x24 screen-tile x logarithmic-depth
+cluster grid, sphere-vs-AABB culling, Doom 2016-style slice formula).
+`textured_mesh.frag.slang` extended with real per-fragment cluster
+lookup, multi-light BRDF accumulation, and a `DEBUG_HEATMAP`
+permutation for visual verification. New `samples/lighting_demo` (3x3
+PBR sphere grid, 32 animated point lights + 1 directional light, `H`
+key toggles the heatmap). `LightParams`/`Device::update_light()` (M7)
+removed, not kept alongside.
+
+**Dependencies:** M7 DONE (Cook-Torrance BRDF, `MaterialParams`), M6
+DONE (`MaterialInstance`/storage-buffer descriptor pattern), M5 DONE
+(shader permutations/reflection), M4 DONE (buffer/image lifetime
+patterns), M3 DONE (bindless descriptor model, render graph v0), M2
+DONE (Synchronization2 barrier machinery, ADR-0006).
+
+**Features:** F0801-F0806 (see `FEATURES.md`), all implemented.
+
+**Architecture:** See `.specify/specs/0008-lighting/{spec,plan,
+research}.md`. Key architectural points as built:
+- **Human-approved architecture change (T001, 2026-08-27):** added the
+  engine's first compute pipeline capability to the RHI
+  (`ComputePipelineDesc`, `Device::create_compute_pipeline()`,
+  `CommandList::dispatch()`) - purely additive, no existing
+  graphics-pipeline API changed, reuses ADR-0006's Synchronization2
+  barrier model with no new synchronization primitives.
+- **Render graph deviation (documented, T006):** the render graph only
+  tracks image resources (`GraphImageHandle`), not buffers. Rather than
+  build full buffer-dependency tracking for this milestone's single
+  compute->fragment edge (assessed as speculative for one use case),
+  the compute pass is an ordinary `PassDesc` (no new `PassType`) whose
+  `execute()` calls `bind_pipeline`/`push_constants`/`dispatch()`
+  directly, plus a new global (not resource-scoped)
+  `CommandList::memory_barrier(before, after)` primitive for the
+  compute-write -> fragment-read hazard. Pass-declaration-order
+  tie-breaking (Kahn's algorithm, verified empirically) is what
+  schedules the compute pass before the color pass, not a
+  graph-derived dependency edge.
+- **GPU buffer layout (set 0):** binding 2 (`LightData`, `kMaxLights =
+  64` entries, replaces M7's single-instance `LightParams` UBO with a
+  CPU-writable storage buffer), binding 3 (`ClusterLightRange`,
+  `kClusterCount = 3456` entries), binding 4 (light index list,
+  `kLightIndexListCapacity = 110592`). The latter two are host-visible
+  and zero-initialized at creation (not device-local-only) so samples
+  that never dispatch the culling pass (`pbr_demo`,
+  `textured_mesh_demo`) safely read "0 point lights" instead of
+  undefined GPU memory.
+- **Fragment-shader cluster lookup (T010):** computed from the
+  fragment's screen-space tile plus a view-space depth reconstructed as
+  `dot(worldPosition - camera_position, camera_forward)` - avoiding the
+  need for a full view matrix in the fragment shader, at the cost of a
+  new `camera_forward` push-constant field. Push constant reached its
+  128-byte guaranteed-minimum ceiling in this milestone (no further
+  headroom - a future field needs a small uniform/storage buffer
+  instead). The directional light (`lights[0]`) is always applied,
+  never culled; point lights are windowed-inverse-square attenuated
+  (Filament/UE4 standard form) and accumulated through the existing
+  Cook-Torrance BRDF (factored into a reusable `evaluate_brdf()`
+  function so it's evaluated once for the sun and once per culled point
+  light).
+- **Debug heatmap (T012):** a `DEBUG_HEATMAP` shader permutation
+  (cartesian-producted with M5's `USE_ALPHA_TEST` key, changing all
+  three affected samples' compiled-variant filenames), outputting a
+  blue->cyan->green->yellow->red heatmap of
+  `clusterRanges[cluster_index].count` instead of the lit result.
+  `lighting_demo` compiles both variants as two pipelines and swaps
+  which is bound via a new `H` key (a new, small, additive
+  `engine/platform` `Key::H` enum value + win32 mapping) - chosen over
+  CPU-side buffer readback (no RHI readback capability exists, would be
+  disproportionate infrastructure for a debug visualization) and over a
+  push-constant flag (no bytes left).
+- Two real bugs found and fixed during implementation: (1)
+  `VulkanCommandList::push_constants()` had hardcoded graphics-stage
+  flags, never exercised with a compute pipeline before - fixed to
+  branch on `is_compute_pipeline()`; (2) cluster range/light index list
+  buffers were initially device-local-only, which would have left
+  undefined content for samples that never dispatch culling - fixed to
+  host-visible + zero-initialized (see above).
+
+**Tests:** 291 assertions / 67 test cases (net change from M7's 281/65:
++`LightData`/`ClusterLightRange` layout and cluster-config-consistency
+coverage in `test_light_data.cpp`; -`test_light_params.cpp`'s removed
+coverage, per R5's "replace, not extend"; RHI compute-pipeline/
+memory-barrier coverage added to `test_rhi_types.cpp`). No CPU-side
+test of the cluster-index/logarithmic-Z-slice math exists (R9's
+condition for that test - "if implemented as a shared pure function" -
+does not hold; the formula is duplicated-but-cross-checked in both
+shaders, matching this codebase's existing `MaterialParams`/`LightData`
+struct-duplication precedent, not a shared C++ function). Verified
+green on clang-debug throughout.
+
+**Manual verification (2026-08-27):** all four affected samples
+(`triangle_demo`, `textured_mesh_demo`, `pbr_demo`, `lighting_demo`)
+launched individually on real hardware (AMD RX 7900 XTX) with zero
+Vulkan validation warnings/errors. Two `lighting_demo` screenshots
+taken ~2 seconds apart show different spheres lit by different-colored
+point lights from different directions, and the same sphere's dominant
+light color changing between captures as the animated point lights
+orbit - direct visual proof that per-cluster culling is live and
+non-uniform, not a static fallback (saved at
+`docs/performance/renderdoc/lighting_demo_clustered_culling_screenshot.png`).
+The `H`-key heatmap toggle shows real per-cluster count variation,
+including a visible tile-boundary seam bisecting the center sphere
+(saved at
+`docs/performance/renderdoc/lighting_demo_cluster_heatmap_screenshot.png`).
+No RenderDoc capture was needed - direct window-content screenshots via
+`PrintWindow` (unaffected by window focus/Z-order) were conclusive.
+
+**Exit criteria:** See `.specify/specs/0008-lighting/spec.md`
+"Acceptance criteria" - all met. No deviations from plan.md beyond the
+two documented, justified deviations above (render-graph buffer
+tracking scope, host-visible buffer correctness fix) and the small
+additive `Key::H` platform change (not anticipated in plan.md, needed
+for T012's runtime toggle, uncontroversial - mirrors `Camera::view()`'s
+similarly small, unplanned-but-necessary addition in T010).
+
+**Known risks:** None new. Push constant is now at its 128-byte
+guaranteed-minimum ceiling across all three affected samples - any
+future per-draw data addition needs a uniform/storage buffer, not a
+push-constant field (tracked informally here, not yet in
+`docs/technical-debt.md` since it isn't a defect, just a known
+constraint for the next feature that hits it).
+
+---
+
+## Future milestones (M9+)

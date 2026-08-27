@@ -48,6 +48,14 @@ public:
     virtual PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc) = 0;
     virtual void destroy_pipeline(PipelineHandle pipeline) = 0;
 
+    // Compute pipeline (spec 0008, R3 — see pipeline.hpp's
+    // ComputePipelineDesc comment for the human-approved architecture
+    // context). Shares destroy_pipeline() above — a PipelineHandle is
+    // opaque as to whether it is a graphics or compute pipeline
+    // underneath, mirroring how the existing handle types are already
+    // resource-kind-agnostic at the RHI-consumer level.
+    virtual PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc) = 0;
+
     // Staging upload for GPU buffers.
     virtual void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                                     std::size_t size) = 0;
@@ -84,15 +92,16 @@ public:
     // reading the old data through that slot index.
     virtual void destroy_material(std::uint32_t material_index) = 0;
 
-    // Scene light data (spec 0007, R3/R4) — overwrites the engine's
-    // single-instance light uniform buffer in place. There is exactly
-    // one light for the whole scene in M7 (no per-light slot/index, no
-    // create/destroy pair — unlike materials, this is not a fixed-
-    // capacity array of independently-owned slots). `size` must equal
-    // the RHI's fixed light-buffer size (Vulkan-free per ADR-0003 — the
-    // RHI only ever sees raw bytes, never
-    // `aurore::materials::LightParams` directly).
-    virtual void update_light(const void* data, std::size_t size) = 0;
+    // Scene light data (spec 0008, R1/R3) — overwrites the engine's
+    // fixed-capacity light data storage buffer in place with
+    // `light_count` LightData-sized entries (Vulkan-free per ADR-0003 —
+    // the RHI only ever sees raw bytes, never
+    // `aurore::lighting::LightData` directly). Lights are uploaded as
+    // one dense array each time (no per-light slot allocator/create-
+    // destroy pair — spec 0008 plan.md's "Light population": the *set*
+    // of active lights doesn't grow/shrink at runtime in this
+    // milestone, unlike M6's materials).
+    virtual void update_lights(const void* data, std::uint32_t light_count) = 0;
 
     // Orchestrates rendering a single frame:
     // 1. Acquires swapchain image.

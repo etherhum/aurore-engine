@@ -71,12 +71,17 @@ TEST_CASE("textured_mesh.vert.slang compiles with the expected push constant lay
     REQUIRE(pc != nullptr);
     CHECK(pc->kind == ResourceKind::PushConstant);
     CHECK(pc->push_constant_offset == 0);
-    // mat4 (64 bytes) + uint32 bindless_texture_index (4) + uint32
-    // material_index (4, spec 0006) + 8 bytes padding + float3
-    // camera_position (12, spec 0007 T002) + 4 bytes padding = 96 bytes -
-    // matches sizeof(PushConstants) in engine/rhi/vulkan/src/
-    // vulkan_pipeline.cpp and samples/textured_mesh_demo/main.cpp.
-    CHECK(pc->push_constant_size == 96);
+    // mat4 (64) + bindless_texture_index (4) + material_index (4,
+    // spec 0006) + 8 padding + camera_position (12, spec 0007 T002) +
+    // 4 padding + camera_forward (12) + screen_width/height (8) +
+    // near_plane/far_plane (8, spec 0008 T010) + 4 padding = 128 bytes
+    // (the guaranteed Vulkan minimum) - matches sizeof(PushConstants)
+    // in engine/rhi/vulkan/src/vulkan_pipeline.cpp and
+    // samples/textured_mesh_demo/main.cpp. The vertex shader's own
+    // struct only declares the fields it actually reads (a prefix of
+    // the full 128-byte range), but slangc's reflection still reports
+    // the full pipeline-layout-range size here.
+    CHECK(pc->push_constant_size == 128);
 }
 
 TEST_CASE("textured_mesh.frag.slang compiles with the expected bindless texture array binding",
@@ -98,7 +103,7 @@ TEST_CASE("textured_mesh.frag.slang compiles with the expected bindless texture 
     const ShaderParameter* pc = find_by_name(result.reflection, "pc");
     REQUIRE(pc != nullptr);
     CHECK(pc->kind == ResourceKind::PushConstant);
-    CHECK(pc->push_constant_size == 96);
+    CHECK(pc->push_constant_size == 128);
 }
 
 TEST_CASE("textured_mesh.frag.slang's USE_ALPHA_TEST permutation compiles for both declared values",

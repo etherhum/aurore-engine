@@ -13,6 +13,7 @@ enum class Key {
     A,
     S,
     D,
+    H,
     Space,
     Escape,
     Up,

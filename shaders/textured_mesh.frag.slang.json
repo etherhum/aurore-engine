@@ -1,5 +1,6 @@
 {
   "permutations": {
+    "DEBUG_HEATMAP": ["0", "1"],
     "USE_ALPHA_TEST": ["0", "1"]
   }
 }

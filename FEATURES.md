@@ -111,3 +111,33 @@ current — see ROADMAP.md and MILESTONES.md.)*
 - [x] F0705 — `samples/pbr_demo`: 6-sphere roughness x metallic grid
       proving the BRDF's physically correct response (metals vs.
       dielectrics, roughness-dependent highlight sharpness)
+
+## M8 — Lighting (Phase 8: multi-light storage + culling)
+
+- [x] F0801 — GPU-resident `LightData` storage buffer (up to
+      `kMaxLights = 64`, directional + point), replacing M7's
+      single-instance `LightParams` (removed, not kept alongside)
+- [x] F0802 — Clustered forward-shading light culling: engine's first
+      compute pipeline (RHI `create_compute_pipeline`/`dispatch`,
+      human-approved new public API), a 16x9x24 screen-tile x
+      logarithmic-depth cluster grid, `light_culling.comp.slang`
+      building per-cluster point-light index lists once per frame
+- [x] F0803 — New `CommandList::memory_barrier()` global
+      Synchronization2 primitive for the compute-write -> fragment-read
+      hazard (render graph doesn't track buffer resources; compute pass
+      scheduled first via declaration-order tie-breaking, not a
+      graph-derived edge - documented deviation from a generic
+      buffer-tracking render-graph extension)
+- [x] F0804 — `textured_mesh.frag.slang` extended: per-fragment cluster
+      lookup (screen tile x reconstructed view-space depth), always-on
+      directional light + culled point lights accumulated through the
+      existing M7 Cook-Torrance BRDF, windowed inverse-square point-light
+      attenuation
+- [x] F0805 — `DEBUG_HEATMAP` shader permutation: per-cluster
+      light-count heatmap visualization, toggled at runtime (new `H`
+      key) in `samples/lighting_demo` - concrete, inspectable proof that
+      culling is live and non-uniform per-cluster
+- [x] F0806 — `samples/lighting_demo`: 3x3 PBR sphere grid lit by 32
+      animated orbiting point lights + one directional light, proving
+      end-to-end clustered culling on real hardware with zero Vulkan
+      validation warnings

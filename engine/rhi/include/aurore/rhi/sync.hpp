@@ -24,6 +24,13 @@ enum class ResourceState {
     // render graph transient depth resource, R2/R6). Added alongside the
     // render graph's depth+color pass.
     DepthAttachmentWrite,
+    // Written by a compute shader via a storage buffer/image binding
+    // (spec 0008, light-culling compute pass). Paired with
+    // ShaderReadOnly (above) via CommandList::memory_barrier() to
+    // express a compute-write -> fragment-read hazard for GPU-internal
+    // buffers that are not represented as RHI-managed
+    // BufferHandle/ImageHandle objects (see memory_barrier's comment).
+    ComputeWrite,
 };
 
 struct BufferBarrier {

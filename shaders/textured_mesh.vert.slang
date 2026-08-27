@@ -10,8 +10,13 @@
 // offset 68 = uint32 material_index (spec 0006 T007 - unused by the
 // vertex stage but must still be declared so the struct's total size
 // matches the C++ side's PushConstants layout exactly), offset 80 =
-// float3 camera_position (spec 0007 T002 - unused by the vertex stage,
-// same reasoning).
+// float3 camera_position, offset 96 = float3 camera_forward + offset
+// 108 = float screen_width + offset 112 = float screen_height + offset
+// 116/120 = near_plane/far_plane (spec 0008 T010 - all unused by the
+// vertex stage, same reasoning; not declared in this stage's own
+// struct below since Vulkan only requires matching offsets for fields
+// actually accessed, not an identical struct per stage - the fragment
+// shader is the one that reads these).
 //
 // mul() operand order: Slang's `mul(matrix, vector)` compiles to
 // `vector * matrix` (row-vector convention) regardless of which order
@@ -26,6 +31,9 @@ struct PushConstants {
     uint bindless_texture_index;
     uint material_index;
     float3 camera_position;
+    float3 camera_forward;
+    float screen_width;
+    float screen_height;
 };
 
 [[vk::push_constant]]

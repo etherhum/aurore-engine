@@ -32,6 +32,9 @@ public:
     PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc&) override {
         return {};
     }
+    PipelineHandle create_compute_pipeline(const ComputePipelineDesc&) override {
+        return {};
+    }
     void destroy_pipeline(PipelineHandle) override {}
 
     void upload_buffer_data(BufferHandle, std::size_t, const void*, std::size_t) override {}
@@ -58,7 +61,7 @@ public:
         destroy_calls.push_back(material_index);
     }
 
-    void update_light(const void*, std::size_t) override {}
+    void update_lights(const void*, std::uint32_t) override {}
 
     bool render_frame(const std::function<void(CommandList&)>&) override {
         return false;

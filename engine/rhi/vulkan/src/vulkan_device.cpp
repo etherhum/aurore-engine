@@ -145,6 +145,10 @@ PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc
     return pipelines_->create_graphics_pipeline(final_desc);
 }
 
+PipelineHandle VulkanDevice::create_compute_pipeline(const ComputePipelineDesc& desc) {
+    return pipelines_->create_compute_pipeline(desc);
+}
+
 void VulkanDevice::destroy_pipeline(PipelineHandle pipeline) {
     // Rerouted through the deferred-deletion queue for the same reason
     // as destroy_buffer().
@@ -222,8 +226,8 @@ void VulkanDevice::destroy_material(std::uint32_t material_index) {
     });
 }
 
-void VulkanDevice::update_light(const void* data, std::size_t size) {
-    bindless_->write_light(data, size);
+void VulkanDevice::update_lights(const void* data, std::uint32_t light_count) {
+    bindless_->write_lights(data, light_count);
 }
 
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {

@@ -25,7 +25,7 @@ add_executable(aurore_tests
     test_shader_ports.cpp
     test_material_params.cpp
     test_material_instance.cpp
-    test_light_params.cpp
+    test_light_data.cpp
 )
 
 target_compile_definitions(aurore_tests

@@ -234,7 +234,9 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     // the M2 triangle demo — harmless to include unconditionally). Push
     // constant layout (used by M3's textured_mesh shaders, see spec 0003
     // R6/R7; extended by spec 0006 T004 with material_index, spec 0007
-    // T002 with camera_position):
+    // T002 with camera_position, spec 0008 T010 with camera_forward/
+    // screen dimensions/near/far for the fragment shader's per-cluster
+    // light lookup):
     //   offset  0, size 64: mat4 view_projection
     //   offset 64, size  4: uint32 bindless_texture_index
     //   offset 68, size  4: uint32 material_index (spec 0006 — indexes
@@ -249,9 +251,21 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     //                        under push-constant/std430 rules, hence
     //                        starting at the next 16-byte boundary after
     //                        offset 72 rather than immediately after)
-    //   offset 92, size  4: padding (round up to 16-byte alignment)
-    //   total: 96 bytes, well within the guaranteed 128-byte minimum —
-    //   36 bytes of headroom remain for future fields.
+    //   offset 92, size  4: padding
+    //   offset 96, size 12: float3 camera_forward (spec 0008 — world-
+    //                        space view direction, used to reconstruct
+    //                        view-space depth for cluster lookup without
+    //                        needing the full view matrix in the
+    //                        fragment shader)
+    //   offset 108, size 4: float screen_width
+    //   offset 112, size 4: float screen_height
+    //   offset 116, size 4: float near_plane
+    //   offset 120, size 4: float far_plane
+    //   offset 124, size 4: padding (round up to 16-byte alignment)
+    //   total: 128 bytes — exactly the guaranteed minimum; no further
+    //   headroom remains for future push-constant fields (a small
+    //   uniform buffer would be needed instead, mirroring spec 0008's
+    //   own LightParams -> storage buffer precedent).
     struct PushConstants {
         float view_projection[16];
         std::uint32_t bindless_texture_index;
@@ -259,8 +273,14 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
         std::uint32_t _padding[2];
         float camera_position[3];
         float _padding2;
+        float camera_forward[3];
+        float screen_width;
+        float screen_height;
+        float near_plane;
+        float far_plane;
+        float _padding3;
     };
-    static_assert(sizeof(PushConstants) == 96);
+    static_assert(sizeof(PushConstants) == 128);
 
     VkPushConstantRange push_constant_range{};
     push_constant_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -317,10 +337,69 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     pipelines_.emplace(id, VulkanPipelineRecord{
                                .pipeline = pipeline,
                                .layout = pipeline_layout,
+                               .is_compute = false,
                            });
 
     AURORE_LOG_INFO("RHI", "Graphics pipeline created (dynamic rendering, format={}).",
                     static_cast<int>(color_format));
+
+    return PipelineHandle{.id = id};
+}
+
+PipelineHandle VulkanPipelineManager::create_compute_pipeline(const ComputePipelineDesc& desc) {
+    VkShaderModule compute_module = create_shader_module(desc.compute_shader.spirv);
+
+    VkPipelineShaderStageCreateInfo shader_stage{};
+    shader_stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    shader_stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    shader_stage.module = compute_module;
+    shader_stage.pName = desc.compute_shader.entry_point.c_str();
+
+    // Reuses the same set-0 bindless descriptor set layout graphics
+    // pipelines already bind (spec 0008 plan.md's "Architecture
+    // approval gate" — the light-culling compute pass only needs
+    // bindings already declared there). Push constant range sized per
+    // desc.push_constant_size (0 = none) — added when T008's culling
+    // shader turned out to need per-frame camera data, not anticipated
+    // when this method was first written (T005).
+    VkPushConstantRange compute_push_constant_range{};
+    compute_push_constant_range.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    compute_push_constant_range.offset = 0;
+    compute_push_constant_range.size = desc.push_constant_size;
+
+    VkPipelineLayoutCreateInfo layout_info{};
+    layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    if (bindless_set_layout_ != VK_NULL_HANDLE) {
+        layout_info.setLayoutCount = 1;
+        layout_info.pSetLayouts = &bindless_set_layout_;
+    }
+    if (desc.push_constant_size > 0) {
+        layout_info.pushConstantRangeCount = 1;
+        layout_info.pPushConstantRanges = &compute_push_constant_range;
+    }
+
+    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
+    VK_CHECK(vkCreatePipelineLayout(device_, &layout_info, nullptr, &pipeline_layout));
+
+    VkComputePipelineCreateInfo pipeline_create_info{};
+    pipeline_create_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    pipeline_create_info.stage = shader_stage;
+    pipeline_create_info.layout = pipeline_layout;
+
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipeline_create_info, nullptr,
+                                      &pipeline));
+
+    vkDestroyShaderModule(device_, compute_module, nullptr);
+
+    const uint64_t id = next_pipeline_id_++;
+    pipelines_.emplace(id, VulkanPipelineRecord{
+                               .pipeline = pipeline,
+                               .layout = pipeline_layout,
+                               .is_compute = true,
+                           });
+
+    AURORE_LOG_INFO("RHI", "Compute pipeline created.");
 
     return PipelineHandle{.id = id};
 }
@@ -342,6 +421,11 @@ VkPipeline VulkanPipelineManager::get_pipeline(PipelineHandle handle) const {
 VkPipelineLayout VulkanPipelineManager::get_pipeline_layout(PipelineHandle handle) const {
     auto it = pipelines_.find(handle.id);
     return it != pipelines_.end() ? it->second.layout : VK_NULL_HANDLE;
+}
+
+bool VulkanPipelineManager::is_compute_pipeline(PipelineHandle handle) const {
+    auto it = pipelines_.find(handle.id);
+    return it != pipelines_.end() && it->second.is_compute;
 }
 
 } // namespace aurore::rhi

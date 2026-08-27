@@ -74,19 +74,23 @@ void VulkanCommandList::end_rendering() {
 
 void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
     VkPipeline vk_pipeline = pipelines_.get_pipeline(pipeline);
+    const VkPipelineBindPoint bind_point = pipelines_.is_compute_pipeline(pipeline)
+                                               ? VK_PIPELINE_BIND_POINT_COMPUTE
+                                               : VK_PIPELINE_BIND_POINT_GRAPHICS;
     if (vk_pipeline != VK_NULL_HANDLE) {
-        vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_pipeline);
+        vkCmdBindPipeline(cmd_, bind_point, vk_pipeline);
     }
 
     // Bind the single global bindless descriptor set (T003) at set 0.
     // Every pipeline layout includes this set layout (vulkan_pipeline.cpp),
     // so this is safe even for pipelines whose shaders don't sample it
-    // (e.g. the M2 triangle demo).
+    // (e.g. the M2 triangle demo). Compute pipelines (spec 0008 T005)
+    // reuse this exact same set-0 layout too, per plan.md's
+    // "Architecture approval gate".
     if (bindless_set_ != VK_NULL_HANDLE) {
         VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
         if (layout != VK_NULL_HANDLE) {
-            vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1,
-                                    &bindless_set_, 0, nullptr);
+            vkCmdBindDescriptorSets(cmd_, bind_point, layout, 0, 1, &bindless_set_, 0, nullptr);
         }
     }
 }
@@ -118,8 +122,11 @@ void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data
                                        std::uint32_t size) {
     VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
     if (layout != VK_NULL_HANDLE) {
-        vkCmdPushConstants(cmd_, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, size, data);
+        const VkShaderStageFlags stage_flags =
+            pipelines_.is_compute_pipeline(pipeline)
+                ? VK_SHADER_STAGE_COMPUTE_BIT
+                : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        vkCmdPushConstants(cmd_, layout, stage_flags, 0, size, data);
     }
 }
 
@@ -135,6 +142,16 @@ void VulkanCommandList::transition_image(ImageHandle image, ResourceState before
                                                : VK_IMAGE_ASPECT_COLOR_BIT;
     const VkImageMemoryBarrier2 barrier = make_image_barrier(vk_image, before, after, aspect_mask);
     cmd_pipeline_barrier2(cmd_, {&barrier, 1});
+}
+
+void VulkanCommandList::dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
+                                 std::uint32_t group_count_z) {
+    vkCmdDispatch(cmd_, group_count_x, group_count_y, group_count_z);
+}
+
+void VulkanCommandList::memory_barrier(ResourceState before, ResourceState after) {
+    const VkMemoryBarrier2 barrier = make_memory_barrier(before, after);
+    cmd_pipeline_barrier2(cmd_, {}, {}, {&barrier, 1});
 }
 
 } // namespace aurore::rhi

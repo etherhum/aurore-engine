@@ -86,11 +86,16 @@ constexpr std::uint32_t kCubeIndices[] = {
 // vulkan_pipeline.cpp): offset 0 = mat4 view_projection (64 bytes),
 // offset 64 = uint32 bindless_texture_index, offset 68 = uint32
 // material_index (spec 0006 T004), offset 72 = 8 bytes padding,
-// offset 80 = float3 camera_position (spec 0007 T002 — world-space eye
+// offset 80 = float3 camera_position (spec 0007 T002 - world-space eye
 // position, needed by the BRDF's view vector; vec3 requires 16-byte
 // base alignment under std430/push-constant rules, hence starting at
 // offset 80 rather than immediately after the 8 bytes of padding at
-// offset 72), offset 92 = 4 bytes padding (round up to 16-byte multiple).
+// offset 72), offset 92 = 4 bytes padding, offset 96 = float3
+// camera_forward + offset 108/112 = screen_width/height + offset
+// 116/120 = near_plane/far_plane (spec 0008 T010 - used by the
+// fragment shader's per-cluster light lookup), offset 124 = 4 bytes
+// padding (round up to 16-byte multiple, total 128 bytes - exactly the
+// guaranteed minimum, no further headroom).
 struct PushConstants {
     float view_projection[16];
     std::uint32_t bindless_texture_index;
@@ -98,8 +103,14 @@ struct PushConstants {
     std::uint32_t _padding[2];
     float camera_position[3] = {0.0F, 0.0F, 0.0F};
     float _padding2 = 0.0F;
+    float camera_forward[3] = {0.0F, 0.0F, -1.0F};
+    float screen_width = 0.0F;
+    float screen_height = 0.0F;
+    float near_plane = 0.1F;
+    float far_plane = 100.0F;
+    float _padding3 = 0.0F;
 };
-static_assert(sizeof(PushConstants) == 96);
+static_assert(sizeof(PushConstants) == 128);
 
 std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
@@ -240,23 +251,23 @@ int main() {
     // (T014, proves the permutation build mechanism end-to-end) - this
     // sample doesn't need alpha testing, so it loads the "off" (0)
     // variant, matching this shader's original/pre-permutation behavior.
-    const auto frag_spv =
-        read_binary_file(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.spv"));
+    const auto frag_spv = read_binary_file(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.spv"));
 
     // Reflection-verified binding checks (spec 0005 T015, spec 0006
     // T008): confirms the fragment shader's bindless texture array and
     // material parameter storage buffer are actually bound where the
     // RHI's descriptor set layout expects them, instead of relying on
     // both sides happening to agree by convention.
-    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
-                                "textures", rhi::kBindlessDescriptorSet,
-                                rhi::kBindlessDescriptorBinding);
-    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
-                                "materials", rhi::kMaterialBufferDescriptorSet,
-                                rhi::kMaterialBufferDescriptorBinding);
-    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
-                                "light", rhi::kLightBufferDescriptorSet,
-                                rhi::kLightBufferDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        "textures", rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        "materials", rhi::kMaterialBufferDescriptorSet, rhi::kMaterialBufferDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        "lights", rhi::kLightBufferDescriptorSet, rhi::kLightBufferDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = {
@@ -554,6 +565,7 @@ int main() {
         };
 
         const core::Mat4 view_projection = camera.view_projection();
+        const core::Vec3 camera_forward_vec = core::normalize(camera.target - camera.position);
 
         device->render_frame([&](rhi::CommandList& cmd) {
             rg::RenderGraph graph;
@@ -586,6 +598,13 @@ int main() {
                 push_a.camera_position[0] = camera.position.x;
                 push_a.camera_position[1] = camera.position.y;
                 push_a.camera_position[2] = camera.position.z;
+                push_a.camera_forward[0] = camera_forward_vec.x;
+                push_a.camera_forward[1] = camera_forward_vec.y;
+                push_a.camera_forward[2] = camera_forward_vec.z;
+                push_a.screen_width = static_cast<float>(cur_width);
+                push_a.screen_height = static_cast<float>(cur_height);
+                push_a.near_plane = camera.near_plane;
+                push_a.far_plane = camera.far_plane;
                 c.push_constants(pipeline, &push_a, sizeof(push_a));
                 c.draw_indexed(kIndicesPerMaterial, 0);
 
@@ -597,6 +616,13 @@ int main() {
                 push_b.camera_position[0] = camera.position.x;
                 push_b.camera_position[1] = camera.position.y;
                 push_b.camera_position[2] = camera.position.z;
+                push_b.camera_forward[0] = camera_forward_vec.x;
+                push_b.camera_forward[1] = camera_forward_vec.y;
+                push_b.camera_forward[2] = camera_forward_vec.z;
+                push_b.screen_width = static_cast<float>(cur_width);
+                push_b.screen_height = static_cast<float>(cur_height);
+                push_b.near_plane = camera.near_plane;
+                push_b.far_plane = camera.far_plane;
                 c.push_constants(pipeline, &push_b, sizeof(push_b));
                 c.draw_indexed(kIndicesPerMaterial, kIndicesPerMaterial);
 

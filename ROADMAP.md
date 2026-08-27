@@ -66,7 +66,15 @@ render loop + scene representation; Editor branches off once ECS + Scene
   better-fitting home once its cook/dependency-graph design exists.
 
 - **Phase 7 — PBR**
-- **Phase 8 — Lighting** (clustered/tiled, shadows)
+- **Phase 8 — Lighting** (multi-light storage + culling, e.g.
+  clustered/tiled forward shading)
+- **Phase 8b — Shadows** (shadow mapping — deferred from Phase 8;
+  split for the same reason Phase 4/4b were split: multi-light
+  storage/culling and shadow mapping are each substantial enough to
+  warrant their own scoped milestone, not one giant "Lighting" phase.
+  Cascaded shadow maps for the directional light, classic shadow maps
+  for point/spot lights — exact technique(s) researched/decided in
+  Phase 8b's own spec, not pre-committed here.)
 - **Phase 9 — ECS** (architecture choice researched & ADR'd before coding)
 - **Phase 10 — Scene System** (serialization, scene graph, save/load)
 - **Phase 11 — Editor** (viewport, hierarchy, inspector, gizmos — treated

@@ -1,10 +1,10 @@
-#include <catch2/catch_test_macros.hpp>
-
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/rhi/sync.hpp>
 #include <aurore/rhi/types.hpp>
+
+#include <catch2/catch_test_macros.hpp>
 
 #include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
 #include "../engine/rhi/vulkan/src/vulkan_descriptors.hpp"
@@ -87,6 +87,12 @@ TEST_CASE("RHI ResourceState barrier translation", "[rhi]") {
         CHECK(t.access == VK_ACCESS_2_SHADER_READ_BIT);
         CHECK(t.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
+
+    SECTION("ComputeWrite state") {
+        const auto t = translate_state(ResourceState::ComputeWrite);
+        CHECK(t.stage == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+        CHECK(t.access == VK_ACCESS_2_SHADER_WRITE_BIT);
+    }
 }
 
 TEST_CASE("RHI Barrier helper creation", "[rhi]") {
@@ -112,6 +118,14 @@ TEST_CASE("RHI Barrier helper creation", "[rhi]") {
     CHECK(buf_barrier.size == 1024);
     CHECK(buf_barrier.srcStageMask == VK_PIPELINE_STAGE_2_TRANSFER_BIT);
     CHECK(buf_barrier.dstStageMask == VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT);
+
+    const auto mem_barrier =
+        make_memory_barrier(ResourceState::ComputeWrite, ResourceState::ShaderReadOnly);
+    CHECK(mem_barrier.sType == VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
+    CHECK(mem_barrier.srcStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    CHECK(mem_barrier.srcAccessMask == VK_ACCESS_2_SHADER_WRITE_BIT);
+    CHECK(mem_barrier.dstStageMask == VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    CHECK(mem_barrier.dstAccessMask == VK_ACCESS_2_SHADER_READ_BIT);
 }
 
 TEST_CASE("RHI Texture (bindless handle) semantics", "[rhi]") {

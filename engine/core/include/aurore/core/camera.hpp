@@ -18,9 +18,17 @@ struct Camera {
     float near_plane = 0.1F;
     float far_plane = 100.0F;
 
+    // View matrix alone (no projection) - needed by spec 0008 T009's
+    // light-culling compute pass, which transforms world-space light
+    // positions into view space itself (the projection matrix is not
+    // needed there, only view). Small, additive extension - doesn't
+    // change view_projection()'s existing behavior/callers.
+    [[nodiscard]] Mat4 view() const noexcept {
+        return look_at(position, target, up);
+    }
+
     [[nodiscard]] Mat4 view_projection() const noexcept {
-        return perspective(fov_radians, aspect, near_plane, far_plane) *
-              look_at(position, target, up);
+        return perspective(fov_radians, aspect, near_plane, far_plane) * view();
     }
 };
 

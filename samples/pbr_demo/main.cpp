@@ -26,7 +26,7 @@
 
 #include <aurore/core/camera.hpp>
 #include <aurore/core/logging.hpp>
-#include <aurore/materials/light_params.hpp>
+#include <aurore/lighting/light_data.hpp>
 #include <aurore/materials/material_instance.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/render_graph/graph.hpp>
@@ -60,7 +60,8 @@ struct Vertex {
 };
 
 // Matches the pipeline layout's push constant range exactly (see
-// vulkan_pipeline.cpp / spec 0006 T004 / spec 0007 T002).
+// vulkan_pipeline.cpp / spec 0006 T004 / spec 0007 T002 / spec 0008
+// T010's camera_forward/screen dimensions/near/far additions).
 struct PushConstants {
     float view_projection[16];
     std::uint32_t bindless_texture_index;
@@ -68,8 +69,14 @@ struct PushConstants {
     std::uint32_t _padding[2];
     float camera_position[3] = {0.0F, 0.0F, 0.0F};
     float _padding2 = 0.0F;
+    float camera_forward[3] = {0.0F, 0.0F, -1.0F};
+    float screen_width = 0.0F;
+    float screen_height = 0.0F;
+    float near_plane = 0.1F;
+    float far_plane = 100.0F;
+    float _padding3 = 0.0F;
 };
-static_assert(sizeof(PushConstants) == 96);
+static_assert(sizeof(PushConstants) == 128);
 
 // Small, self-contained UV sphere generator (spec 0007 T008) - appends
 // this sphere's vertices/indices to the shared combined buffers,
@@ -230,18 +237,18 @@ int main() {
     // Reuses textured_mesh_demo's shaders unchanged - no new shader for
     // this sample (per this file's header comment).
     const auto vert_spv = read_binary_file(find_shader_path("textured_mesh.vert.slang.spv"));
-    const auto frag_spv =
-        read_binary_file(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.spv"));
+    const auto frag_spv = read_binary_file(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.spv"));
 
-    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
-                                "textures", rhi::kBindlessDescriptorSet,
-                                rhi::kBindlessDescriptorBinding);
-    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
-                                "materials", rhi::kMaterialBufferDescriptorSet,
-                                rhi::kMaterialBufferDescriptorBinding);
-    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
-                                "light", rhi::kLightBufferDescriptorSet,
-                                rhi::kLightBufferDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        "textures", rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        "materials", rhi::kMaterialBufferDescriptorSet, rhi::kMaterialBufferDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        "lights", rhi::kLightBufferDescriptorSet, rhi::kLightBufferDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = {
@@ -349,20 +356,20 @@ int main() {
     device->upload_buffer_data(index_buffer, 0, all_indices.data(),
                                static_cast<std::size_t>(ibo_desc.size));
 
-    // One hardcoded directional light + constant ambient (spec 0007
-    // R3/R4) - set once at startup, never per-frame (T005/T009).
-    aurore::materials::LightParams light{};
-    light.direction[0] = -0.35F;
-    light.direction[1] = -0.75F;
-    light.direction[2] = -0.55F;
-    light.color[0] = 1.0F;
-    light.color[1] = 0.96F;
-    light.color[2] = 0.9F;
-    light.intensity = 3.0F;
-    light.ambient_color[0] = 0.035F;
-    light.ambient_color[1] = 0.035F;
-    light.ambient_color[2] = 0.04F;
-    device->update_light(&light, sizeof(light));
+    // One hardcoded directional light (spec 0008 T007 - replaces M7's
+    // LightParams with an array of LightData; only index 0 is
+    // populated until T009's lighting_demo adds point lights) - set
+    // once at startup, never per-frame.
+    aurore::lighting::LightData sun{};
+    sun.position_or_direction[0] = -0.35F;
+    sun.position_or_direction[1] = -0.75F;
+    sun.position_or_direction[2] = -0.55F;
+    sun.color[0] = 1.0F;
+    sun.color[1] = 0.96F;
+    sun.color[2] = 0.9F;
+    sun.intensity = 3.0F;
+    sun.type = static_cast<std::uint32_t>(aurore::lighting::LightType::Directional);
+    device->update_lights(&sun, 1);
 
     rhi::ImageHandle depth_image{};
     int depth_width = 0;
@@ -421,6 +428,7 @@ int main() {
         }
 
         const core::Mat4 view_projection = camera.view_projection();
+        const core::Vec3 camera_forward_vec = core::normalize(camera.target - camera.position);
 
         device->render_frame([&](rhi::CommandList& cmd) {
             rg::RenderGraph graph;
@@ -450,6 +458,13 @@ int main() {
                     push.camera_position[0] = camera.position.x;
                     push.camera_position[1] = camera.position.y;
                     push.camera_position[2] = camera.position.z;
+                    push.camera_forward[0] = camera_forward_vec.x;
+                    push.camera_forward[1] = camera_forward_vec.y;
+                    push.camera_forward[2] = camera_forward_vec.z;
+                    push.screen_width = static_cast<float>(cur_width);
+                    push.screen_height = static_cast<float>(cur_height);
+                    push.near_plane = camera.near_plane;
+                    push.far_plane = camera.far_plane;
                     c.push_constants(pipeline, &push, sizeof(push));
                     c.draw_indexed(sphere_index_counts[i], sphere_index_offsets[i]);
                 }

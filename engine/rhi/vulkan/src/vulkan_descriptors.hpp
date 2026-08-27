@@ -86,10 +86,28 @@ public:
     // (engine/materials/include/aurore/materials/material_params.hpp).
     static constexpr VkDeviceSize kMaterialParamsStride = 32;
 
-    // Must match sizeof(aurore::materials::LightParams) exactly
-    // (engine/materials/include/aurore/materials/light_params.hpp,
-    // spec 0007 T005).
-    static constexpr VkDeviceSize kLightParamsSize = 48;
+    // Must match sizeof(aurore::lighting::LightData) exactly
+    // (engine/lighting/include/aurore/lighting/light_data.hpp, spec
+    // 0008 T007 - replaces M7's single-instance LightParams UBO at
+    // this same binding).
+    static constexpr VkDeviceSize kLightDataStride = 48;
+
+    // Mirrors aurore::lighting::cluster_config.hpp's kMaxLights exactly
+    // (engine/rhi cannot depend on engine/lighting, per ADR-0003
+    // layering - this is a duplicated, cross-checked constant, same
+    // pattern already used for kMaterialParamsStride).
+    static constexpr std::uint32_t kMaxLights = 64;
+
+    // Mirrors aurore::lighting::cluster_config.hpp's kClusterCount
+    // (16 * 9 * 24) and ClusterLightRange's 8-byte size exactly.
+    static constexpr std::uint32_t kClusterCount = 16 * 9 * 24;
+    static constexpr VkDeviceSize kClusterLightRangeStride = 8;
+
+    // Mirrors aurore::lighting::cluster_config.hpp's
+    // kLightIndexListCapacity (kClusterCount * kMaxLightsPerCluster=32)
+    // exactly; entries are plain uint32 light indices.
+    static constexpr std::uint32_t kLightIndexListCapacity = kClusterCount * 32;
+    static constexpr VkDeviceSize kLightIndexStride = 4;
 
     explicit VulkanBindlessDescriptors(VkDevice device, VmaAllocator allocator);
     ~VulkanBindlessDescriptors();
@@ -136,12 +154,14 @@ public:
     // frame lifetimes.
     void write_material(std::uint32_t slot, const void* data, std::size_t size) const;
 
-    // Writes `size` bytes (must equal kLightParamsSize) into the
-    // single-instance light uniform buffer - a plain memcpy into the
-    // persistently-mapped buffer (spec 0007 T005). There is exactly one
-    // instance (no per-object/per-material slot to select), unlike
-    // write_material - the whole buffer is always "the" scene light.
-    void write_light(const void* data, std::size_t size) const;
+    // Writes `light_count` (must be <= kMaxLights) LightData-sized
+    // entries into the light data storage buffer, starting at offset 0
+    // - a plain memcpy into the persistently-mapped buffer (spec 0008
+    // T007 - replaces M7's single-instance write_light()). Lights are
+    // uploaded as one dense array each time (no per-light slot
+    // allocator - spec 0008 plan.md's "Light population": the *set* of
+    // active lights doesn't grow/shrink at runtime in this milestone).
+    void write_lights(const void* data, std::uint32_t light_count) const;
 
     [[nodiscard]] VkDescriptorSetLayout layout() const noexcept {
         return layout_;
@@ -164,6 +184,14 @@ private:
     VkBuffer light_buffer_ = VK_NULL_HANDLE;
     VmaAllocation light_allocation_ = VK_NULL_HANDLE;
     void* light_buffer_mapped_ = nullptr;
+
+    // GPU-internal only (spec 0008 T007) - written by the light-culling
+    // compute pass, read by the fragment shader; never CPU-writable, no
+    // mapped pointer kept.
+    VkBuffer cluster_range_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation cluster_range_allocation_ = VK_NULL_HANDLE;
+    VkBuffer light_index_list_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation light_index_list_allocation_ = VK_NULL_HANDLE;
 
     BindlessSlotAllocator slots_;
     BindlessSlotAllocator material_slots_;

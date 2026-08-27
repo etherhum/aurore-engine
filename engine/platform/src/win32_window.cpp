@@ -36,6 +36,8 @@ Key key_from_vk(WPARAM vk) {
         return Key::S;
     case 'D':
         return Key::D;
+    case 'H':
+        return Key::H;
     case VK_SPACE:
         return Key::Space;
     case VK_ESCAPE:
