@@ -1,0 +1,486 @@
+// samples/pbr_demo — M7 (spec 0007-pbr) R7/T009: proves the
+// Cook-Torrance BRDF (implemented in textured_mesh.frag.slang, T006)
+// responds correctly to roughness/metallic by rendering a grid of
+// spheres spanning 3 roughness values x 2 metallic values, lit by one
+// hardcoded directional light + constant ambient (T004/T005), sharing
+// the SAME pipeline/shaders as samples/textured_mesh_demo (this sample
+// adds no new shader).
+//
+// Deliberately a new, separate sample rather than a further extension
+// of textured_mesh_demo (plan.md's "Sample integration" section) -
+// that sample already carries M4's texture-reload loop, M5's hot-reload
+// wiring, and M6's two-material + create/destroy loop; a roughness/
+// metallic grid on top would make its main.cpp unreasonably
+// mixed-concern (same threshold M6's plan.md flagged for its own
+// sample decision).
+//
+// Mesh (spec 0007 T008): a small, self-contained UV sphere generator
+// (no new mesh *system*, no asset importer). Each sphere's world
+// position is baked directly into its vertex data at generation time
+// (this sample's shaders have no per-object model matrix - the vertex
+// position IS the world position, per T002's finding) - avoiding any
+// RHI/push-constant change; all 6 spheres share one combined vertex/
+// index buffer, drawn via 6 draw_indexed() calls using absolute vertex
+// indices (CommandList::draw_indexed's first_index, added in M6 T009,
+// selects each sphere's index range).
+
+#include <aurore/core/camera.hpp>
+#include <aurore/core/logging.hpp>
+#include <aurore/materials/light_params.hpp>
+#include <aurore/materials/material_instance.hpp>
+#include <aurore/platform/application.hpp>
+#include <aurore/render_graph/graph.hpp>
+#include <aurore/rhi/descriptor.hpp>
+#include <aurore/rhi/device.hpp>
+#include <aurore/shader_system/reflection.hpp>
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <glm/gtc/type_ptr.hpp>
+#include <sstream>
+#include <vector>
+
+using aurore::platform::Application;
+using aurore::platform::Key;
+using aurore::platform::WindowDesc;
+namespace rhi = aurore::rhi;
+namespace rg = aurore::render_graph;
+namespace core = aurore::core;
+
+namespace {
+
+struct Vertex {
+    float pos[3];
+    float uv[2];
+    float normal[3];
+};
+
+// Matches the pipeline layout's push constant range exactly (see
+// vulkan_pipeline.cpp / spec 0006 T004 / spec 0007 T002).
+struct PushConstants {
+    float view_projection[16];
+    std::uint32_t bindless_texture_index;
+    std::uint32_t material_index = 0;
+    std::uint32_t _padding[2];
+    float camera_position[3] = {0.0F, 0.0F, 0.0F};
+    float _padding2 = 0.0F;
+};
+static_assert(sizeof(PushConstants) == 96);
+
+// Small, self-contained UV sphere generator (spec 0007 T008) - appends
+// this sphere's vertices/indices to the shared combined buffers,
+// baking `center`/`radius` directly into vertex positions (world-space,
+// no model matrix exists) and offsetting indices by the vertices
+// already present so the combined index buffer stays valid absolute
+// indices throughout.
+void append_uv_sphere(std::vector<Vertex>& vertices, std::vector<std::uint32_t>& indices,
+                      core::Vec3 center, float radius, std::uint32_t rings, std::uint32_t sectors) {
+    const std::uint32_t base_index = static_cast<std::uint32_t>(vertices.size());
+    const float pi = 3.14159265358979323846F;
+
+    for (std::uint32_t r = 0; r <= rings; ++r) {
+        const float theta = pi * static_cast<float>(r) / static_cast<float>(rings); // 0..pi
+        const float sin_theta = std::sin(theta);
+        const float cos_theta = std::cos(theta);
+        for (std::uint32_t s = 0; s <= sectors; ++s) {
+            const float phi = 2.0F * pi * static_cast<float>(s) / static_cast<float>(sectors);
+            const float x = sin_theta * std::cos(phi);
+            const float y = cos_theta;
+            const float z = sin_theta * std::sin(phi);
+
+            Vertex v{};
+            v.pos[0] = center.x + radius * x;
+            v.pos[1] = center.y + radius * y;
+            v.pos[2] = center.z + radius * z;
+            v.normal[0] = x;
+            v.normal[1] = y;
+            v.normal[2] = z;
+            v.uv[0] = static_cast<float>(s) / static_cast<float>(sectors);
+            v.uv[1] = static_cast<float>(r) / static_cast<float>(rings);
+            vertices.push_back(v);
+        }
+    }
+
+    const std::uint32_t verts_per_ring = sectors + 1;
+    for (std::uint32_t r = 0; r < rings; ++r) {
+        for (std::uint32_t s = 0; s < sectors; ++s) {
+            const std::uint32_t i0 = base_index + r * verts_per_ring + s;
+            const std::uint32_t i1 = i0 + verts_per_ring;
+            indices.push_back(i0);
+            indices.push_back(i1);
+            indices.push_back(i0 + 1);
+            indices.push_back(i0 + 1);
+            indices.push_back(i1);
+            indices.push_back(i1 + 1);
+        }
+    }
+}
+
+std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    if (!file.is_open()) {
+        AURORE_LOG_FATAL("Sample", "Failed to open file: {}", path.string());
+        throw std::runtime_error("Failed to open file: " + path.string());
+    }
+
+    const auto file_size = static_cast<std::size_t>(file.tellg());
+    std::vector<std::uint8_t> buffer(file_size);
+    file.seekg(0);
+    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(file_size));
+    return buffer;
+}
+
+std::filesystem::path find_data_path(const std::string& relative) {
+    const std::filesystem::path candidates[] = {
+        std::filesystem::path(relative),
+        std::filesystem::path("..") / relative,
+        std::filesystem::path("../..") / relative,
+        std::filesystem::path("../../..") / relative,
+    };
+
+    for (const auto& candidate : candidates) {
+        if (std::filesystem::exists(candidate)) {
+            return candidate;
+        }
+    }
+    return std::filesystem::path(relative);
+}
+
+std::filesystem::path find_shader_path(const std::string& filename) {
+    return std::filesystem::path(AURORE_SHADERS_DIR) / filename;
+}
+
+// Mirrors samples/textured_mesh_demo/main.cpp's helper of the same name
+// (spec 0005 T015, generalized spec 0006 T008) - duplicated rather than
+// shared since neither sample links against the other and a shared
+// sample-utility library does not exist yet; not worth introducing one
+// for a single ~30-line helper (would be speculative infrastructure for
+// two call sites).
+void validate_descriptor_binding(const std::filesystem::path& reflection_json_path,
+                                 const std::string& parameter_name, std::uint32_t expected_set,
+                                 std::uint32_t expected_binding) {
+    std::ifstream stream(reflection_json_path);
+    if (!stream.is_open()) {
+        AURORE_LOG_FATAL("Sample", "Failed to open shader reflection JSON: {}",
+                         reflection_json_path.string());
+        throw std::runtime_error("Failed to open shader reflection JSON: " +
+                                 reflection_json_path.string());
+    }
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+
+    const auto reflection = aurore::shader_system::parse_reflection_json(buffer.str());
+    const aurore::shader_system::ShaderParameter* param = nullptr;
+    for (const auto& p : reflection.parameters) {
+        if (p.name == parameter_name) {
+            param = &p;
+            break;
+        }
+    }
+
+    if (param == nullptr) {
+        AURORE_LOG_FATAL("Sample", "Shader reflection for '{}' has no parameter named '{}'.",
+                         reflection_json_path.string(), parameter_name);
+        throw std::runtime_error("Shader reflection missing expected parameter: " + parameter_name);
+    }
+
+    if (param->set != expected_set || param->binding != expected_binding) {
+        AURORE_LOG_FATAL(
+            "Sample",
+            "Shader '{}' parameter '{}' is bound at set={}, binding={}, but the RHI expects "
+            "set={}, binding={}. Update the shader's [[vk::binding(...)]] to match.",
+            reflection_json_path.string(), parameter_name, param->set, param->binding, expected_set,
+            expected_binding);
+        throw std::runtime_error("Shader/RHI descriptor binding mismatch for: " + parameter_name);
+    }
+}
+
+} // namespace
+
+int main() {
+    aurore::core::Log::init();
+    AURORE_LOG_INFO("Sample", "Starting Aurore pbr_demo sample (Milestone M7).");
+
+    WindowDesc win_desc;
+    win_desc.width = 1280;
+    win_desc.height = 720;
+    win_desc.title = "Aurore - PBR Demo (M7)";
+
+    Application app(win_desc);
+
+    rhi::DeviceDesc device_desc{};
+    device_desc.native_window_handle = app.window().native_handle();
+    device_desc.width = app.window().width();
+    device_desc.height = app.window().height();
+    device_desc.enable_validation = true;
+
+    auto device = rhi::Device::create(device_desc);
+
+    rhi::Texture texture =
+        device->create_texture_from_file(find_data_path("assets/textures/debug_uv.png"));
+    if (!texture.valid()) {
+        AURORE_LOG_FATAL("Sample", "Failed to load debug_uv.png texture.");
+        return 1;
+    }
+
+    // Reuses textured_mesh_demo's shaders unchanged - no new shader for
+    // this sample (per this file's header comment).
+    const auto vert_spv = read_binary_file(find_shader_path("textured_mesh.vert.slang.spv"));
+    const auto frag_spv =
+        read_binary_file(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.spv"));
+
+    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
+                                "textures", rhi::kBindlessDescriptorSet,
+                                rhi::kBindlessDescriptorBinding);
+    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
+                                "materials", rhi::kMaterialBufferDescriptorSet,
+                                rhi::kMaterialBufferDescriptorBinding);
+    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
+                                "light", rhi::kLightBufferDescriptorSet,
+                                rhi::kLightBufferDescriptorBinding);
+
+    rhi::GraphicsPipelineDesc pipeline_desc{};
+    pipeline_desc.vertex_shader = {
+        .stage = rhi::ShaderStage::Vertex,
+        .spirv = vert_spv,
+        .entry_point = "main",
+    };
+    pipeline_desc.fragment_shader = {
+        .stage = rhi::ShaderStage::Fragment,
+        .spirv = frag_spv,
+        .entry_point = "main",
+    };
+    pipeline_desc.vertex_input = {
+        .bindings =
+            {
+                rhi::VertexInputBinding{
+                    .binding = 0,
+                    .stride = sizeof(Vertex),
+                },
+            },
+        .attributes =
+            {
+                rhi::VertexAttribute{
+                    .location = 0,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32B32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, pos)),
+                },
+                rhi::VertexAttribute{
+                    .location = 1,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, uv)),
+                },
+                rhi::VertexAttribute{
+                    .location = 2,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32B32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, normal)),
+                },
+            },
+    };
+    pipeline_desc.topology = rhi::PrimitiveTopology::TriangleList;
+    pipeline_desc.polygon_mode = rhi::PolygonMode::Fill;
+    pipeline_desc.cull_mode = rhi::CullMode::Back;
+    pipeline_desc.front_face = rhi::FrontFace::CounterClockwise;
+    pipeline_desc.depth_test_enable = true;
+    pipeline_desc.depth_write_enable = true;
+    pipeline_desc.depth_attachment_format = rhi::Format::D32_SFLOAT;
+
+    const rhi::PipelineHandle pipeline = device->create_graphics_pipeline(pipeline_desc);
+
+    // Grid: 3 roughness values x 2 metallic values (R7's minimum).
+    constexpr float kRoughnessValues[3] = {0.05F, 0.35F, 0.9F};
+    constexpr float kMetallicValues[2] = {0.0F, 1.0F};
+    constexpr std::uint32_t kRings = 24;
+    constexpr std::uint32_t kSectors = 32;
+    constexpr float kSphereRadius = 0.6F;
+    constexpr float kColumnSpacing = 1.6F;
+    constexpr float kRowSpacing = 1.8F;
+
+    std::vector<Vertex> all_vertices;
+    std::vector<std::uint32_t> all_indices;
+    std::vector<std::uint32_t> sphere_index_offsets;
+    std::vector<std::uint32_t> sphere_index_counts;
+    std::vector<aurore::materials::MaterialInstance> materials;
+    materials.reserve(std::size(kRoughnessValues) * std::size(kMetallicValues));
+
+    for (std::size_t row = 0; row < std::size(kMetallicValues); ++row) {
+        for (std::size_t col = 0; col < std::size(kRoughnessValues); ++col) {
+            const core::Vec3 center{
+                (static_cast<float>(col) - 1.0F) * kColumnSpacing,
+                (static_cast<float>(row) - 0.5F) * kRowSpacing,
+                0.0F,
+            };
+            sphere_index_offsets.push_back(static_cast<std::uint32_t>(all_indices.size()));
+            append_uv_sphere(all_vertices, all_indices, center, kSphereRadius, kRings, kSectors);
+            sphere_index_counts.push_back(static_cast<std::uint32_t>(all_indices.size()) -
+                                          sphere_index_offsets.back());
+
+            aurore::materials::MaterialParams params{};
+            params.albedo[0] = 1.0F;
+            params.albedo[1] = 1.0F;
+            params.albedo[2] = 1.0F;
+            params.albedo[3] = 1.0F;
+            params.roughness = kRoughnessValues[col];
+            params.metallic = kMetallicValues[row];
+            materials.emplace_back(*device, pipeline, params);
+        }
+    }
+
+    rhi::BufferDesc vbo_desc{};
+    vbo_desc.size = all_vertices.size() * sizeof(Vertex);
+    vbo_desc.usage = rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::TransferDst;
+    vbo_desc.memory = rhi::MemoryUsage::GpuOnly;
+    const rhi::BufferHandle vertex_buffer = device->create_buffer(vbo_desc);
+    device->upload_buffer_data(vertex_buffer, 0, all_vertices.data(),
+                               static_cast<std::size_t>(vbo_desc.size));
+
+    rhi::BufferDesc ibo_desc{};
+    ibo_desc.size = all_indices.size() * sizeof(std::uint32_t);
+    ibo_desc.usage = rhi::BufferUsage::IndexBuffer | rhi::BufferUsage::TransferDst;
+    ibo_desc.memory = rhi::MemoryUsage::GpuOnly;
+    const rhi::BufferHandle index_buffer = device->create_buffer(ibo_desc);
+    device->upload_buffer_data(index_buffer, 0, all_indices.data(),
+                               static_cast<std::size_t>(ibo_desc.size));
+
+    // One hardcoded directional light + constant ambient (spec 0007
+    // R3/R4) - set once at startup, never per-frame (T005/T009).
+    aurore::materials::LightParams light{};
+    light.direction[0] = -0.35F;
+    light.direction[1] = -0.75F;
+    light.direction[2] = -0.55F;
+    light.color[0] = 1.0F;
+    light.color[1] = 0.96F;
+    light.color[2] = 0.9F;
+    light.intensity = 3.0F;
+    light.ambient_color[0] = 0.035F;
+    light.ambient_color[1] = 0.035F;
+    light.ambient_color[2] = 0.04F;
+    device->update_light(&light, sizeof(light));
+
+    rhi::ImageHandle depth_image{};
+    int depth_width = 0;
+    int depth_height = 0;
+    rhi::ResourceState depth_state = rhi::ResourceState::Undefined;
+
+    auto recreate_depth_image_if_needed = [&](int width, int height) {
+        if (depth_image.valid() && depth_width == width && depth_height == height) {
+            return;
+        }
+        if (depth_image.valid()) {
+            device->destroy_image(depth_image);
+        }
+        rhi::ImageDesc depth_desc{};
+        depth_desc.width = static_cast<std::uint32_t>(width);
+        depth_desc.height = static_cast<std::uint32_t>(height);
+        depth_desc.format = rhi::Format::D32_SFLOAT;
+        depth_desc.usage = rhi::ImageUsage::DepthStencilAttachment;
+        depth_desc.memory = rhi::MemoryUsage::GpuOnly;
+        depth_image = device->create_image(depth_desc);
+        depth_width = width;
+        depth_height = height;
+        depth_state = rhi::ResourceState::Undefined;
+    };
+
+    recreate_depth_image_if_needed(app.window().width(), app.window().height());
+
+    // Fixed camera angle chosen to show specular highlights clearly
+    // across the whole grid (plan.md's sample integration section).
+    core::Camera camera{};
+    camera.position = core::Vec3{0.0F, 0.5F, 6.5F};
+    camera.target = core::Vec3{0.0F, 0.0F, 0.0F};
+    camera.aspect =
+        static_cast<float>(app.window().width()) / static_cast<float>(app.window().height());
+
+    int last_width = app.window().width();
+    int last_height = app.window().height();
+
+    app.run([&](float /*delta_seconds*/) {
+        const auto& input = app.input().state();
+        if (input.was_pressed(Key::Escape)) {
+            AURORE_LOG_INFO("Sample", "Escape pressed, closing.");
+            app.window().request_close();
+            return;
+        }
+
+        const int cur_width = app.window().width();
+        const int cur_height = app.window().height();
+        if (cur_width != last_width || cur_height != last_height) {
+            last_width = cur_width;
+            last_height = cur_height;
+            device->resize_swapchain(cur_width, cur_height);
+            recreate_depth_image_if_needed(cur_width, cur_height);
+            camera.aspect =
+                static_cast<float>(cur_width) / static_cast<float>(cur_height > 0 ? cur_height : 1);
+        }
+
+        const core::Mat4 view_projection = camera.view_projection();
+
+        device->render_frame([&](rhi::CommandList& cmd) {
+            rg::RenderGraph graph;
+            const rg::GraphImageHandle color =
+                graph.import_swapchain_image(rhi::ResourceState::ColorAttachmentWrite);
+            const rg::GraphImageHandle depth = graph.import_resource(depth_image, depth_state);
+
+            rg::PassDesc color_depth_pass{};
+            color_depth_pass.name = "color_depth";
+            color_depth_pass.writes = {
+                {.resource = color, .usage = rg::Usage::ColorAttachment},
+                {.resource = depth, .usage = rg::Usage::DepthAttachment},
+            };
+            color_depth_pass.execute = [&](rhi::CommandList& c) {
+                const float clear_color[4] = {0.02F, 0.02F, 0.03F, 1.0F};
+                c.begin_rendering(clear_color, depth_image, 1.0F);
+                c.bind_pipeline(pipeline);
+                c.bind_vertex_buffer(vertex_buffer);
+                c.bind_index_buffer(index_buffer);
+
+                for (std::size_t i = 0; i < materials.size(); ++i) {
+                    PushConstants push{};
+                    std::memcpy(push.view_projection, glm::value_ptr(view_projection),
+                                sizeof(push.view_projection));
+                    push.bindless_texture_index = texture.bindless_index;
+                    push.material_index = materials[i].material_index();
+                    push.camera_position[0] = camera.position.x;
+                    push.camera_position[1] = camera.position.y;
+                    push.camera_position[2] = camera.position.z;
+                    c.push_constants(pipeline, &push, sizeof(push));
+                    c.draw_indexed(sphere_index_counts[i], sphere_index_offsets[i]);
+                }
+
+                c.end_rendering();
+            };
+            graph.add_pass(std::move(color_depth_pass));
+
+            rg::PassDesc present_pass{};
+            present_pass.name = "present";
+            present_pass.reads = {
+                {.resource = color, .usage = rg::Usage::ColorAttachment},
+            };
+            present_pass.execute = [](rhi::CommandList&) {};
+            graph.add_pass(std::move(present_pass));
+
+            graph.compile();
+            graph.execute(cmd);
+
+            depth_state = rhi::ResourceState::DepthAttachmentWrite;
+        });
+    });
+
+    device->wait_idle();
+    materials.clear();
+    device->destroy_image(depth_image);
+    device->destroy_buffer(index_buffer);
+    device->destroy_buffer(vertex_buffer);
+    device->destroy_pipeline(pipeline);
+    device->destroy_texture(texture);
+
+    AURORE_LOG_INFO("Sample", "PBR demo exiting cleanly.");
+    return 0;
+}

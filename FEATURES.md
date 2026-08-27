@@ -95,3 +95,19 @@ current — see ROADMAP.md and MILESTONES.md.)*
       bindless texture binding validation)
 - [x] F0605 — Sample proving 2+ objects with distinct materials sharing
       one pipeline, including a runtime create/destroy loop
+
+## M7 — PBR
+
+- [x] F0701 — Cook-Torrance BRDF (GGX distribution, Smith
+      height-correlated visibility, Schlick Fresnel, Lambertian diffuse)
+      in `textured_mesh.frag.slang`, consuming `MaterialParams::
+      roughness`/`::metallic` for the first time
+- [x] F0702 — One hardcoded directional light + constant ambient term
+      via a new `LightParams` uniform buffer (`Device::update_light`)
+- [x] F0703 — Approximated ACES tone mapping + verified texture/
+      swapchain color-space (sRGB/linear) correctness
+- [x] F0704 — Reflection-validated light buffer binding (mirrors M5/M6's
+      texture/material binding validation)
+- [x] F0705 — `samples/pbr_demo`: 6-sphere roughness x metallic grid
+      proving the BRDF's physically correct response (metals vs.
+      dielectrics, roughness-dependent highlight sharpness)

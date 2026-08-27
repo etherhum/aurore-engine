@@ -222,6 +222,10 @@ void VulkanDevice::destroy_material(std::uint32_t material_index) {
     });
 }
 
+void VulkanDevice::update_light(const void* data, std::size_t size) {
+    bindless_->write_light(data, size);
+}
+
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {
     if (!swapchain_ || current_width_ <= 0 || current_height_ <= 0) {
         return false;

@@ -71,10 +71,12 @@ TEST_CASE("textured_mesh.vert.slang compiles with the expected push constant lay
     REQUIRE(pc != nullptr);
     CHECK(pc->kind == ResourceKind::PushConstant);
     CHECK(pc->push_constant_offset == 0);
-    // mat4 (64 bytes) + uint32 (4 bytes), padded to 16-byte alignment -
+    // mat4 (64 bytes) + uint32 bindless_texture_index (4) + uint32
+    // material_index (4, spec 0006) + 8 bytes padding + float3
+    // camera_position (12, spec 0007 T002) + 4 bytes padding = 96 bytes -
     // matches sizeof(PushConstants) in engine/rhi/vulkan/src/
     // vulkan_pipeline.cpp and samples/textured_mesh_demo/main.cpp.
-    CHECK(pc->push_constant_size == 80);
+    CHECK(pc->push_constant_size == 96);
 }
 
 TEST_CASE("textured_mesh.frag.slang compiles with the expected bindless texture array binding",
@@ -96,7 +98,7 @@ TEST_CASE("textured_mesh.frag.slang compiles with the expected bindless texture 
     const ShaderParameter* pc = find_by_name(result.reflection, "pc");
     REQUIRE(pc != nullptr);
     CHECK(pc->kind == ResourceKind::PushConstant);
-    CHECK(pc->push_constant_size == 80);
+    CHECK(pc->push_constant_size == 96);
 }
 
 TEST_CASE("textured_mesh.frag.slang's USE_ALPHA_TEST permutation compiles for both declared values",

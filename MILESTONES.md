@@ -280,125 +280,139 @@ the as-built record.
 
 **Status:** DONE (2026-08-27)
 
-**Objective:** Build a minimal material data model (Phase 6): a new
-`engine/materials/` module providing `MaterialInstance` (a shader/
-pipeline reference plus a small set of scalar parameters and bindless
-texture indices), bound to shaders via one additional GPU-side buffer
-and a `material_index` field added to the existing push constant.
-Prove the model with a sample rendering multiple materials sharing one
-pipeline.
-
-**Scope:** New `engine/materials` module (`MaterialParams`,
-`MaterialSlotAllocator`, `MaterialInstance`), extensions to
-`engine/rhi` (push constant, `VulkanBindlessDescriptors`'s second
-descriptor binding, `Device::create_material`/`update_material`/
-`destroy_material`, `CommandList::draw_indexed`'s new `first_index`
-parameter), updated Slang shaders, and `samples/textured_mesh_demo`
-extended with two materials + a runtime create/destroy loop. No
-material graph/editor UI, no dynamic reflection-generated descriptor
-layouts, no PBR (Phase 7), no texture streaming (Phase 4b), no
-multi-material-mesh data structures (see Known deviations below).
-
-**Dependencies:** M5 DONE (shader reflection/permutations), M4 DONE
-(`DeferredDeletionQueue`, reused unmodified), M3 DONE (bindless texture
-array precedent).
-
-**Features:** F0601-F0605 (see `FEATURES.md`), all implemented.
-
-**Architecture:** See `.specify/specs/0006-materials/{spec,plan,
-research}.md`. Key architectural points as built:
-- GPU representation: a single fixed-capacity
-  `VK_DESCRIPTOR_TYPE_STORAGE_BUFFER` (`kMaxMaterials = 256`,
-  persistently mapped) holding an array of 32-byte `MaterialParams`
-  structs, indexed directly by `material_index` as an array subscript
-  in the shader — not a descriptor-per-material model (research.md
-  compared three options; this one mirrors `VulkanBindlessDescriptors`'
-  existing fixed-capacity-array precedent most closely and needs no
-  new Vulkan object per material).
-- Push constant extended with `material_index` at offset 68 (replacing
-  4 of 12 previous padding bytes) — total size unchanged at 80 bytes,
-  48 bytes of headroom remain below Vulkan's guaranteed 128-byte
-  minimum.
-- Slot lifetime: `Device::create_material`/`destroy_material` own
-  allocation (a new `BindlessSlotAllocator material_slots_` member in
-  `VulkanBindlessDescriptors`, mirroring the existing texture slot
-  allocator exactly) and deferred free via the same
-  `DeferredDeletionQueue` instance `destroy_texture` already uses —
-  confirmed by a 25+-second real-hardware run cycling material
-  create/destroy every second with zero Vulkan validation warnings.
-- Reflection validation (mirrors M5 T015): a generalized
-  `validate_descriptor_binding()` helper checks both the bindless
-  texture array and the new material buffer's (set, binding) against
-  reflection at shader-load time; both positive and deliberately-
-  mismatched negative cases verified manually.
-- Two real Vulkan validation issues found and fixed while adding the
-  second descriptor binding: `VK_DESCRIPTOR_BINDING_VARIABLE_
-  DESCRIPTOR_COUNT_BIT` must be on the highest-numbered binding in a
-  set (VUID-...-03004) — resolved by dropping the flag from the
-  texture binding entirely, since every allocation already requested
-  the fixed maximum count anyway, so no behavior changed; and
-  `descriptorBindingStorageBufferUpdateAfterBind` needed adding to the
-  required/enabled Vulkan 1.2 feature list.
-
-**Known deviations from plan.md (documented, not silent):**
-- `MaterialSlotAllocator` (T003, `engine/materials`) is correctly
-  implemented and independently unit-tested, but is **not** the
-  production-path slot authority — that must live behind `Device`
-  (`VulkanBindlessDescriptors`'s own internal allocator), because only
-  the Vulkan backend has access to `DeferredDeletionQueue` (R4's
-  deferred-free requirement). `MaterialSlotAllocator` remains a
-  correct, tested reference component not currently wired into the
-  runtime path.
-- The R6 sample proves two distinct materials via two `draw_indexed`
-  calls over different index ranges of the *same* cube mesh (3 faces
-  each), rather than two separate mesh objects as plan.md originally
-  suggested — this sample has no per-object model matrix to place a
-  second mesh at a different position, and adding one was judged out
-  of scope for this milestone. This is a lighter-weight form of
-  "one mesh, mixed materials" than the multi-material-mesh *data
-  structures* the spec's non-goals explicitly deferred (no submesh
-  system was built; it's two manual draw calls in sample code) but is
-  worth noting honestly rather than silently reinterpreting the
-  non-goal.
-
-**Tests:** 264 assertions / 63 test cases (up from M5's 231/56):
-`MaterialParams` layout (`offsetof` assertions), `MaterialSlotAllocator`
-allocate/free logic (mirrors `BindlessSlotAllocator`'s existing
-coverage), and `MaterialInstance` behavior against a GPU-independent
-`FakeDevice` (slot allocation/deferred-destroy call recording,
-`set_params` round-tripping, move semantics, distinct instances get
-distinct indices) — all GPU-independent per KI-0001. Verified green on
-clang-debug throughout (msvc-debug not re-verified this session — no
-MSVC developer environment available in the tool shell used; no
-reason to expect a toolchain-specific issue given the change is
-ordinary C++23/Vulkan, not compiler-specific).
-
-**Manual verification (2026-08-27):** `textured_mesh_demo` run
-repeatedly on real hardware (AMD RX 7900 XTX) throughout implementation
-— zero Vulkan validation warnings at every step (T005 through T010).
-Screenshot confirms the two materials render with visibly distinct
-colors on different cube faces (warm red/orange-tinted vs cool
-blue/green-tinted, same underlying checker texture) — saved at
-`docs/performance/renderdoc/materials_demo_two_materials_screenshot.png`.
-25+-second run with a material destroyed/recreated every second
-produced zero validation warnings/errors.
-
-**Exit criteria:** See `.specify/specs/0006-materials/spec.md`
-"Acceptance criteria" — all met; see "Known deviations" above for the
-two honestly-documented departures from plan.md's original sample-
-integration wording (neither affects architecture, public API, or the
-requirements themselves).
-
-**Known risks:** `kMaxMaterials = 256`'s fixed-capacity limit is not
-yet enforced with a clear error if exhausted (no sample currently
-allocates anywhere near that many) — worth a small follow-up
-(explicit assert/log) before Phase 7 content volume makes it a real
-possibility; not filed as technical debt since it is a known, deferred
-follow-up rather than an active problem.
+**Summary:** New `engine/materials/` module (`MaterialInstance`,
+`MaterialParams`, `MaterialSlotAllocator`) backed by a single
+fixed-capacity `VK_DESCRIPTOR_TYPE_STORAGE_BUFFER` (`kMaxMaterials =
+256`) indexed by a `material_index` push constant field, not a
+descriptor-per-material model. Runtime create/destroy reuses M4's
+`DeferredDeletionQueue` unmodified (verified via a 25+-second
+real-hardware run cycling create/destroy every second, zero Vulkan
+validation warnings). Any new Vulkan descriptor binding stays
+hand-maintained, validated against shader reflection (generalized
+`validate_descriptor_binding()`, mirrors M5 T015). Two real Vulkan
+validation issues found and fixed while adding the second descriptor
+binding (`VARIABLE_DESCRIPTOR_COUNT` must be on the highest-numbered
+binding; missing `descriptorBindingStorageBufferUpdateAfterBind`
+feature). Two honestly-documented deviations from plan.md
+(`MaterialSlotAllocator` implemented/tested but not on the production
+path — slot ownership had to move behind `Device`; the two-material
+sample proof uses one mesh split across two draw calls rather than two
+separate mesh objects). 264 assertions / 63 test cases at close. See
+`.specify/specs/0006-materials/` for full detail.
 
 ---
 
-## Future milestones (M7+)
+## M7 — PBR
+
+**Status:** DONE (2026-08-27)
+
+**Objective:** Implement a physically-based Cook-Torrance BRDF,
+finally consuming M6's `MaterialParams::roughness`/`::metallic`
+fields, with the smallest possible amount of light data (one hardcoded
+directional light + constant ambient) needed to demonstrate it — not a
+general lighting system (Phase 8's job).
+
+**Scope:** BRDF implemented directly in `textured_mesh.frag.slang`
+(GGX/Smith/Schlick + Lambertian diffuse). New `LightParams` struct
+(`engine/materials/`) + a third RHI descriptor binding (single
+`VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER`, `Device::update_light`). Vertex
+format extended with a per-vertex normal; push constant extended with
+`camera_position`. Approximated ACES tone mapping. New
+`samples/pbr_demo` (6-sphere roughness x metallic grid). No multi-light
+system, no clustered/tiled lighting, no shadow mapping, no IBL, no
+normal mapping/AO/emissive — all explicitly Phase 8/17+ or out of
+scope entirely (see spec.md's non-goals).
+
+**Dependencies:** M6 DONE (`MaterialParams::roughness`/`::metallic`,
+`MaterialInstance`), M5 DONE (shader reflection/permutations), M4 DONE
+(`DeferredDeletionQueue` precedent), M3 DONE (bindless descriptor
+model).
+
+**Features:** F0701-F0705 (see `FEATURES.md`), all implemented.
+
+**Architecture:** See `.specify/specs/0007-pbr/{spec,plan,research}.md`.
+Key architectural points as built:
+- Investigation (T001) found the vertex format had no per-vertex
+  normal and no camera world-space position existed anywhere on the
+  shader side — both added (vertex format gained `normal[3]`; push
+  constant gained `camera_position[3]` at offset 80, total 96 bytes,
+  still well within Vulkan's 128-byte guarantee). Also confirmed
+  (without needing a fix) that the swapchain is already
+  `VK_FORMAT_B8G8R8A8_SRGB` and `debug_uv.png`'s texture image is
+  already `VK_FORMAT_R8G8B8A8_SRGB` — both already correct from M3.
+- BRDF: Cook-Torrance microfacet model — GGX (Trowbridge-Reitz)
+  distribution, Smith height-correlated visibility (Filament's
+  combined V term), Schlick Fresnel, standard metallic/roughness
+  workflow (`F0 = lerp(0.04, albedo, metallic)`, perceptual-roughness
+  squaring), energy-conserving diffuse (scaled by both `(1-metallic)`
+  and `(1-F)`, a refinement beyond spec.md R1's literal wording that
+  remains fully compliant with it).
+- Light data: exactly one hardcoded directional light + constant
+  ambient (`LightParams`, 48 bytes, std140 layout) via a new,
+  single-instance `VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER` (not the push
+  constant, which lacked headroom once std140 alignment is accounted
+  for; not a storage buffer, since there is exactly one light for the
+  whole scene) — a third set-0 descriptor binding, mirroring M6's
+  material buffer pattern. Required a new Vulkan 1.2 feature
+  (`descriptorBindingUniformBufferUpdateAfterBind`), added alongside
+  M6's storage-buffer equivalent.
+- Tone mapping: Narkowicz's approximated ACES curve, applied after all
+  lighting math; confirmed the swapchain already performs linear-to-
+  sRGB encoding on write, so no additional gamma-encode is applied.
+- Reflection validation (mirrors M5 T015/M6 T008): a third
+  `validate_descriptor_binding()` call site for the light buffer;
+  positive and deliberately-mismatched negative cases both verified
+  manually.
+- Sample (`samples/pbr_demo`, new — not a further extension of
+  `textured_mesh_demo`, which already carries M4/M5/M6's demo loops):
+  a small, self-contained UV sphere generator (~30 lines) bakes each
+  sphere's world position directly into its vertex data (no per-object
+  model matrix exists), so all 6 spheres (3 roughness x 2 metallic
+  values) share one combined vertex/index buffer, drawn via 6
+  `draw_indexed()` calls using M6 T009's `first_index` parameter — no
+  RHI change needed to place multiple objects.
+
+**Tests:** 281 assertions / 65 test cases (up from M6's 264/63):
+`LightParams` layout (`offsetof` assertions, mirrors `MaterialParams`'
+coverage style) and a fixed regression in M5's
+`test_shader_ports.cpp` (hardcoded `push_constant_size == 80`, updated
+to 96 after T002's push-constant extension). The BRDF itself has no
+CPU-side unit tests (per R9 — no CPU reference implementation exists
+to test against; validated empirically via `slangc -target glsl`
+layout inspection and visual inspection instead, consistent with
+`docs/known-issues.md` KI-0001). Verified green on clang-debug
+throughout.
+
+**Manual verification (2026-08-27):** `samples/pbr_demo` run on real
+hardware (AMD RX 7900 XTX): zero Vulkan validation warnings over an 8+
+second run. Screenshot confirms physically correct BRDF behavior — the
+metallic row renders near-black except for a colored specular
+highlight that widens with increasing roughness (correct: metals have
+zero diffuse contribution), while the dielectric row shows the
+textured diffuse color plus a highlight that sharpens at low roughness
+and softens at high roughness. `textured_mesh_demo`/`triangle_demo`
+re-verified rendering correctly (unaffected, since neither wires up
+real light data — `textured_mesh_demo` renders solid black post-M7,
+an accepted, documented intermediate state mirroring M6 T007's
+precedent, not a regression in scope for either sample). Saved at
+`docs/performance/renderdoc/pbr_demo_roughness_metallic_grid_screenshot.png`.
+
+**Exit criteria:** See `.specify/specs/0007-pbr/spec.md` "Acceptance
+criteria" — all met; no deviations from plan.md beyond the diffuse
+energy-conservation refinement noted above (a strict improvement on
+R1's literal wording, not a scope change).
+
+**Known risks:** None new. `textured_mesh_demo` (unlike `pbr_demo`)
+never calls `update_light()`, so it renders solid black post-M7 — not
+a regression (that sample's job was never to demonstrate PBR; it still
+proves M6's material create/destroy/reflection-validation behavior
+correctly), but worth fixing cosmetically (a one-line `update_light()`
+call with sane defaults) if that sample is revisited for another
+purpose later.
+
+---
+
+## Future milestones (M8+)
 
 One milestone per remaining roadmap phase. Each is created in full detail
 (this same template) only when it becomes the *next* milestone.

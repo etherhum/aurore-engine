@@ -1,16 +1,16 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-#include <filesystem>
-#include <functional>
-#include <memory>
-
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/rhi/types.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
 
 namespace aurore::rhi {
 
@@ -49,7 +49,8 @@ public:
     virtual void destroy_pipeline(PipelineHandle pipeline) = 0;
 
     // Staging upload for GPU buffers.
-    virtual void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data, std::size_t size) = 0;
+    virtual void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
+                                    std::size_t size) = 0;
 
     // Loads a 2D image from disk (via stb_image), uploads it to a
     // GPU-resident sampled image, and registers it in the global bindless
@@ -82,6 +83,16 @@ public:
     // to a new material while an in-flight command buffer may still be
     // reading the old data through that slot index.
     virtual void destroy_material(std::uint32_t material_index) = 0;
+
+    // Scene light data (spec 0007, R3/R4) — overwrites the engine's
+    // single-instance light uniform buffer in place. There is exactly
+    // one light for the whole scene in M7 (no per-light slot/index, no
+    // create/destroy pair — unlike materials, this is not a fixed-
+    // capacity array of independently-owned slots). `size` must equal
+    // the RHI's fixed light-buffer size (Vulkan-free per ADR-0003 — the
+    // RHI only ever sees raw bytes, never
+    // `aurore::materials::LightParams` directly).
+    virtual void update_light(const void* data, std::size_t size) = 0;
 
     // Orchestrates rendering a single frame:
     // 1. Acquires swapchain image.

@@ -1,5 +1,9 @@
 #pragma once
 
+#include <aurore/rhi/device.hpp>
+
+#include <memory>
+
 #include "vulkan_barriers.hpp"
 #include "vulkan_command_list.hpp"
 #include "vulkan_common.hpp"
@@ -11,10 +15,6 @@
 #include "vulkan_pipeline.hpp"
 #include "vulkan_resources.hpp"
 #include "vulkan_swapchain.hpp"
-
-#include <aurore/rhi/device.hpp>
-
-#include <memory>
 
 namespace aurore::rhi {
 
@@ -45,9 +45,13 @@ public:
     void update_material(std::uint32_t material_index, const void* data, std::size_t size) override;
     void destroy_material(std::uint32_t material_index) override;
 
+    void update_light(const void* data, std::size_t size) override;
+
     bool render_frame(const std::function<void(CommandList&)>& record_commands) override;
 
-    [[nodiscard]] const VulkanDeviceInfo& info() const noexcept { return device_info_; }
+    [[nodiscard]] const VulkanDeviceInfo& info() const noexcept {
+        return device_info_;
+    }
 
 private:
     VulkanInstance instance_;

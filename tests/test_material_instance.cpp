@@ -58,6 +58,8 @@ public:
         destroy_calls.push_back(material_index);
     }
 
+    void update_light(const void*, std::size_t) override {}
+
     bool render_frame(const std::function<void(CommandList&)>&) override {
         return false;
     }

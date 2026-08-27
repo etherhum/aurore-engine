@@ -31,41 +31,46 @@ namespace {
 struct Vertex {
     float pos[3];
     float uv[2];
+    float normal[3];
 };
 
 // Cube mesh: 24 vertices (one per face-corner combination, not a shared
-// 8-vertex cube) so each face gets correct UV mapping (spec 0003 Q3/T010).
+// 8-vertex cube) so each face gets correct UV mapping (spec 0003 Q3/T010)
+// and, since spec 0007 T002, a correct per-face normal (added for PBR
+// lighting - the cube has no per-object model matrix, so these
+// object-space normals ARE world-space normals directly, no normal
+// matrix needed).
 constexpr Vertex kCubeVertices[] = {
     // +Z (front)
-    {{-0.5F, -0.5F, 0.5F}, {0.0F, 1.0F}},
-    {{0.5F, -0.5F, 0.5F}, {1.0F, 1.0F}},
-    {{0.5F, 0.5F, 0.5F}, {1.0F, 0.0F}},
-    {{-0.5F, 0.5F, 0.5F}, {0.0F, 0.0F}},
+    {{-0.5F, -0.5F, 0.5F}, {0.0F, 1.0F}, {0.0F, 0.0F, 1.0F}},
+    {{0.5F, -0.5F, 0.5F}, {1.0F, 1.0F}, {0.0F, 0.0F, 1.0F}},
+    {{0.5F, 0.5F, 0.5F}, {1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}},
+    {{-0.5F, 0.5F, 0.5F}, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}},
     // -Z (back)
-    {{0.5F, -0.5F, -0.5F}, {0.0F, 1.0F}},
-    {{-0.5F, -0.5F, -0.5F}, {1.0F, 1.0F}},
-    {{-0.5F, 0.5F, -0.5F}, {1.0F, 0.0F}},
-    {{0.5F, 0.5F, -0.5F}, {0.0F, 0.0F}},
+    {{0.5F, -0.5F, -0.5F}, {0.0F, 1.0F}, {0.0F, 0.0F, -1.0F}},
+    {{-0.5F, -0.5F, -0.5F}, {1.0F, 1.0F}, {0.0F, 0.0F, -1.0F}},
+    {{-0.5F, 0.5F, -0.5F}, {1.0F, 0.0F}, {0.0F, 0.0F, -1.0F}},
+    {{0.5F, 0.5F, -0.5F}, {0.0F, 0.0F}, {0.0F, 0.0F, -1.0F}},
     // -X (left)
-    {{-0.5F, -0.5F, -0.5F}, {0.0F, 1.0F}},
-    {{-0.5F, -0.5F, 0.5F}, {1.0F, 1.0F}},
-    {{-0.5F, 0.5F, 0.5F}, {1.0F, 0.0F}},
-    {{-0.5F, 0.5F, -0.5F}, {0.0F, 0.0F}},
+    {{-0.5F, -0.5F, -0.5F}, {0.0F, 1.0F}, {-1.0F, 0.0F, 0.0F}},
+    {{-0.5F, -0.5F, 0.5F}, {1.0F, 1.0F}, {-1.0F, 0.0F, 0.0F}},
+    {{-0.5F, 0.5F, 0.5F}, {1.0F, 0.0F}, {-1.0F, 0.0F, 0.0F}},
+    {{-0.5F, 0.5F, -0.5F}, {0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F}},
     // +X (right)
-    {{0.5F, -0.5F, 0.5F}, {0.0F, 1.0F}},
-    {{0.5F, -0.5F, -0.5F}, {1.0F, 1.0F}},
-    {{0.5F, 0.5F, -0.5F}, {1.0F, 0.0F}},
-    {{0.5F, 0.5F, 0.5F}, {0.0F, 0.0F}},
+    {{0.5F, -0.5F, 0.5F}, {0.0F, 1.0F}, {1.0F, 0.0F, 0.0F}},
+    {{0.5F, -0.5F, -0.5F}, {1.0F, 1.0F}, {1.0F, 0.0F, 0.0F}},
+    {{0.5F, 0.5F, -0.5F}, {1.0F, 0.0F}, {1.0F, 0.0F, 0.0F}},
+    {{0.5F, 0.5F, 0.5F}, {0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}},
     // +Y (top)
-    {{-0.5F, 0.5F, 0.5F}, {0.0F, 1.0F}},
-    {{0.5F, 0.5F, 0.5F}, {1.0F, 1.0F}},
-    {{0.5F, 0.5F, -0.5F}, {1.0F, 0.0F}},
-    {{-0.5F, 0.5F, -0.5F}, {0.0F, 0.0F}},
+    {{-0.5F, 0.5F, 0.5F}, {0.0F, 1.0F}, {0.0F, 1.0F, 0.0F}},
+    {{0.5F, 0.5F, 0.5F}, {1.0F, 1.0F}, {0.0F, 1.0F, 0.0F}},
+    {{0.5F, 0.5F, -0.5F}, {1.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},
+    {{-0.5F, 0.5F, -0.5F}, {0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},
     // -Y (bottom)
-    {{-0.5F, -0.5F, -0.5F}, {0.0F, 1.0F}},
-    {{0.5F, -0.5F, -0.5F}, {1.0F, 1.0F}},
-    {{0.5F, -0.5F, 0.5F}, {1.0F, 0.0F}},
-    {{-0.5F, -0.5F, 0.5F}, {0.0F, 0.0F}},
+    {{-0.5F, -0.5F, -0.5F}, {0.0F, 1.0F}, {0.0F, -1.0F, 0.0F}},
+    {{0.5F, -0.5F, -0.5F}, {1.0F, 1.0F}, {0.0F, -1.0F, 0.0F}},
+    {{0.5F, -0.5F, 0.5F}, {1.0F, 0.0F}, {0.0F, -1.0F, 0.0F}},
+    {{-0.5F, -0.5F, 0.5F}, {0.0F, 0.0F}, {0.0F, -1.0F, 0.0F}},
 };
 
 constexpr std::uint32_t kCubeIndices[] = {
@@ -80,15 +85,21 @@ constexpr std::uint32_t kCubeIndices[] = {
 // Matches the pipeline layout's push constant range exactly (see
 // vulkan_pipeline.cpp): offset 0 = mat4 view_projection (64 bytes),
 // offset 64 = uint32 bindless_texture_index, offset 68 = uint32
-// material_index (spec 0006 T004 — unused by this sample until T009
-// wires up materials; always zero here), offset 72 = 8 bytes padding.
+// material_index (spec 0006 T004), offset 72 = 8 bytes padding,
+// offset 80 = float3 camera_position (spec 0007 T002 — world-space eye
+// position, needed by the BRDF's view vector; vec3 requires 16-byte
+// base alignment under std430/push-constant rules, hence starting at
+// offset 80 rather than immediately after the 8 bytes of padding at
+// offset 72), offset 92 = 4 bytes padding (round up to 16-byte multiple).
 struct PushConstants {
     float view_projection[16];
     std::uint32_t bindless_texture_index;
     std::uint32_t material_index = 0;
     std::uint32_t _padding[2];
+    float camera_position[3] = {0.0F, 0.0F, 0.0F};
+    float _padding2 = 0.0F;
 };
-static_assert(sizeof(PushConstants) == 80);
+static_assert(sizeof(PushConstants) == 96);
 
 std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
@@ -243,6 +254,9 @@ int main() {
     validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
                                 "materials", rhi::kMaterialBufferDescriptorSet,
                                 rhi::kMaterialBufferDescriptorBinding);
+    validate_descriptor_binding(find_shader_path("textured_mesh.frag.slang.USE_ALPHA_TEST=0.json"),
+                                "light", rhi::kLightBufferDescriptorSet,
+                                rhi::kLightBufferDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = {
@@ -276,6 +290,12 @@ int main() {
                     .binding = 0,
                     .format = rhi::Format::R32G32_SFLOAT,
                     .offset = static_cast<std::uint32_t>(offsetof(Vertex, uv)),
+                },
+                rhi::VertexAttribute{
+                    .location = 2,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32B32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, normal)),
                 },
             },
     };
@@ -563,6 +583,9 @@ int main() {
                             sizeof(push_a.view_projection));
                 push_a.bindless_texture_index = texture.bindless_index;
                 push_a.material_index = material_a.material_index();
+                push_a.camera_position[0] = camera.position.x;
+                push_a.camera_position[1] = camera.position.y;
+                push_a.camera_position[2] = camera.position.z;
                 c.push_constants(pipeline, &push_a, sizeof(push_a));
                 c.draw_indexed(kIndicesPerMaterial, 0);
 
@@ -571,6 +594,9 @@ int main() {
                             sizeof(push_b.view_projection));
                 push_b.bindless_texture_index = texture.bindless_index;
                 push_b.material_index = material_b.material_index();
+                push_b.camera_position[0] = camera.position.x;
+                push_b.camera_position[1] = camera.position.y;
+                push_b.camera_position[2] = camera.position.z;
                 c.push_constants(pipeline, &push_b, sizeof(push_b));
                 c.draw_indexed(kIndicesPerMaterial, kIndicesPerMaterial);
 

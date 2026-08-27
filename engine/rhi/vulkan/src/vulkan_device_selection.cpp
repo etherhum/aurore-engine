@@ -147,6 +147,11 @@ void verify_required_device_features(VkPhysicalDevice physical_device) {
     // UPDATE_AFTER_BIND — same set as the bindless texture array).
     require(features12.descriptorBindingStorageBufferUpdateAfterBind,
             "descriptorBindingStorageBufferUpdateAfterBind");
+    // Needed by spec 0007 T005's scene light uniform buffer binding
+    // (VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, also UPDATE_AFTER_BIND — same
+    // set as the bindless texture array and material buffer).
+    require(features12.descriptorBindingUniformBufferUpdateAfterBind,
+            "descriptorBindingUniformBufferUpdateAfterBind");
 
     // Vulkan 1.3 features (dynamic rendering + Synchronization2, M2 baseline).
     require(features13.dynamicRendering, "dynamicRendering");
@@ -231,6 +236,7 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     features12.descriptorBindingPartiallyBound = VK_TRUE;
     features12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
     features12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+    features12.descriptorBindingUniformBufferUpdateAfterBind = VK_TRUE;
     features12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
     features12.pNext = &features13;
 

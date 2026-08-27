@@ -45,10 +45,24 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     material_binding.descriptorCount = 1;
     material_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorSetLayoutBinding, 2> bindings{texture_binding, material_binding};
+    // Binding 2 (spec 0007 T005): single-instance scene light uniform
+    // buffer (direction/color/intensity + ambient). A plain
+    // VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, not a storage buffer — there is
+    // exactly one light for the whole scene, not an array indexed per
+    // draw (see descriptor.hpp/plan.md for why this differs from the
+    // material buffer's model).
+    VkDescriptorSetLayoutBinding light_binding{};
+    light_binding.binding = kLightBufferDescriptorBinding;
+    light_binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    light_binding.descriptorCount = 1;
+    light_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorBindingFlags, 2> binding_flags{
+    const std::array<VkDescriptorSetLayoutBinding, 3> bindings{texture_binding, material_binding,
+                                                               light_binding};
+
+    const std::array<VkDescriptorBindingFlags, 3> binding_flags{
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     };
 
@@ -66,10 +80,11 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     VK_CHECK(vkCreateDescriptorSetLayout(device_, &layout_info, nullptr, &layout_));
 
-    const std::array<VkDescriptorPoolSize, 2> pool_sizes{
+    const std::array<VkDescriptorPoolSize, 3> pool_sizes{
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                              .descriptorCount = kMaxTextures},
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1},
+        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .descriptorCount = 1},
     };
 
     VkDescriptorPoolCreateInfo pool_info{};
@@ -148,9 +163,57 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     AURORE_LOG_INFO("RHI", "Material parameter storage buffer allocated ({} slots, {} bytes each).",
                     kMaxMaterials, kMaterialParamsStride);
+
+    // Scene light uniform buffer (spec 0007 T005): one instance, sized
+    // for LightParams, persistently mapped, written once at creation
+    // with zeroed placeholder data — Device::update_light() (the actual
+    // hardcoded light values, set once at startup by sample code) is
+    // expected to overwrite it before the first frame that depends on
+    // lighting is rendered. Vulkan-free (this class does not know about
+    // aurore::materials::LightParams, only its byte size,
+    // kLightParamsSize, per ADR-0003).
+    VkBufferCreateInfo light_buffer_info{};
+    light_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    light_buffer_info.size = kLightParamsSize;
+    light_buffer_info.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    light_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo light_alloc_info{};
+    light_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    light_alloc_info.flags =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+    VmaAllocationInfo light_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &light_buffer_info, &light_alloc_info, &light_buffer_,
+                             &light_allocation_, &light_alloc_result));
+    light_buffer_mapped_ = light_alloc_result.pMappedData;
+    std::memset(light_buffer_mapped_, 0, static_cast<std::size_t>(light_buffer_info.size));
+
+    VkDescriptorBufferInfo light_buffer_write_info{};
+    light_buffer_write_info.buffer = light_buffer_;
+    light_buffer_write_info.offset = 0;
+    light_buffer_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet light_write{};
+    light_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    light_write.dstSet = set_;
+    light_write.dstBinding = kLightBufferDescriptorBinding;
+    light_write.descriptorCount = 1;
+    light_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    light_write.pBufferInfo = &light_buffer_write_info;
+
+    vkUpdateDescriptorSets(device_, 1, &light_write, 0, nullptr);
+
+    AURORE_LOG_INFO("RHI", "Scene light uniform buffer allocated ({} bytes).", kLightParamsSize);
 }
 
 VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
+    if (light_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, light_buffer_, light_allocation_);
+        light_buffer_ = VK_NULL_HANDLE;
+        light_allocation_ = VK_NULL_HANDLE;
+        light_buffer_mapped_ = nullptr;
+    }
     if (material_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, material_buffer_, material_allocation_);
         material_buffer_ = VK_NULL_HANDLE;
@@ -198,6 +261,15 @@ void VulkanBindlessDescriptors::write_material(std::uint32_t slot, const void* d
     auto* destination = static_cast<std::byte*>(material_buffer_mapped_) +
                         (static_cast<VkDeviceSize>(slot) * kMaterialParamsStride);
     std::memcpy(destination, data, size);
+}
+
+void VulkanBindlessDescriptors::write_light(const void* data, std::size_t size) const {
+    if (size != static_cast<std::size_t>(kLightParamsSize)) {
+        AURORE_LOG_FATAL("RHI", "write_light: size ({}) does not match kLightParamsSize ({})", size,
+                         static_cast<std::size_t>(kLightParamsSize));
+        throw std::runtime_error("aurore::rhi: write_light size mismatch");
+    }
+    std::memcpy(light_buffer_mapped_, data, size);
 }
 
 } // namespace aurore::rhi

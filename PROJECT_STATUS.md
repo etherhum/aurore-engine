@@ -26,16 +26,16 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-None active — M6 closed (2026-08-27). M7 (Phase 7 — PBR) not yet
+None active — M7 closed (2026-08-27). Phase 8 (Lighting) not yet
 planned/specced.
 
 ## Current feature
 
-None active — 0006 (Materials) closed.
+None active — 0007 (PBR) closed.
 
 ## Current task
 
-None — awaiting M7 (PBR) planning.
+None — awaiting Phase 8 (Lighting) planning.
 
 ## Completed milestones
 
@@ -62,10 +62,27 @@ None — awaiting M7 (PBR) planning.
   (mirrors M5 T015). Two real Vulkan validation issues found and fixed
   while adding the second descriptor binding — see `MILESTONES.md` for
   detail.
+- M7 — PBR (2026-08-27). Cook-Torrance BRDF (GGX/Smith/Schlick +
+  Lambertian diffuse) implemented in `textured_mesh.frag.slang`,
+  finally consuming M6's `MaterialParams::roughness`/`::metallic`. One
+  hardcoded directional light + constant ambient via a new `LightParams`
+  uniform buffer (`Device::update_light`) — explicit Phase 8 boundary
+  (no multi-light/clustered/shadows). Approximated ACES tone mapping.
+  New `samples/pbr_demo` (6-sphere roughness x metallic grid) confirms
+  physically correct BRDF behavior on real hardware — see
+  `MILESTONES.md` for detail.
 
 ## Blockers
 
-None.
+None currently open. Resolved (2026-08-27): GitHub-hosted Actions
+runners (`windows-latest`) became unusable on this account ("recent
+account payments have failed or your spending limit needs to be
+increased" — GitHub Actions billing error, unrelated to code).
+Resolved by registering a self-hosted Windows runner on the primary
+dev machine and pointing `.github/workflows/ci.yml` at it instead —
+see `docs/setup/self-hosted-runner.md` for the full setup/
+troubleshooting record. All 5 CI checks (clang/msvc x debug/release,
+clang-format) verified green on the self-hosted runner (PR #22).
 
 ## Known bugs
 
@@ -100,15 +117,21 @@ M3's hand-rolled `engine/core/include/aurore/core/math.hpp`, with
   RenderDoc frame capture of `samples/triangle_demo`.
 - `docs/performance/renderdoc/textured_mesh_demo_frame2322.rdc` — M3
   RenderDoc frame capture of `samples/textured_mesh_demo`.
+- `docs/performance/renderdoc/materials_demo_two_materials_screenshot.png`
+  — M6 manual-verification screenshot of `samples/textured_mesh_demo`
+  extended with two distinct materials sharing one pipeline.
+- `docs/performance/renderdoc/pbr_demo_roughness_metallic_grid_screenshot.png`
+  — M7 manual-verification screenshot of `samples/pbr_demo` (6-sphere
+  roughness x metallic grid), confirming physically correct BRDF
+  behavior.
 
 ## Next allowed tasks
 
-1. Plan M7 (Phase 7 — PBR, per `ROADMAP.md`): write
-   `.specify/specs/0007-pbr/{spec,plan,research,tasks}.md`. PBR will
-   need to decide a real BRDF, how it consumes M6's
-   `MaterialParams` (revisit its schema — M6 deliberately kept it
-   minimal/non-PBR), and lighting input (Phase 8 dependency boundary
-   to keep explicit).
-2. Update `MILESTONES.md`'s "Future milestones" section once M7
+1. Plan Phase 8 (Lighting — clustered/tiled, shadows, per
+   `ROADMAP.md`): write `.specify/specs/0008-lighting/{spec,plan,
+   research,tasks}.md`. Will need to decide a real multi-light storage
+   model (array + culling, e.g. clustered/tiled) to replace M7's
+   single hardcoded `LightParams`, and a shadow-mapping technique.
+2. Update `MILESTONES.md`'s "Future milestones" section once Phase 8
    planning starts, per the roadmap's "detail only the current
    milestone" rule.

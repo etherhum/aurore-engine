@@ -1,8 +1,11 @@
 # Self-hosted GitHub Actions runner (Windows dev machine)
 
-Status: guide only — not yet wired into `.github/workflows/ci.yml`
-(that change is a small, separate step at the end of this guide, applied
-once the runner is confirmed online).
+Status: APPLIED (2026-08-27). Runner `STATION` registered and online;
+`.github/workflows/ci.yml`'s `build`/`format-check` jobs run on
+`[self-hosted, Windows, X64]` (not `windows-latest`). All 5 CI checks
+(clang-debug/release, msvc-debug/release, clang-format) verified green
+on this runner (PR #22). This document remains as the setup/
+troubleshooting reference (Steps 1-5 below), not a pending TODO.
 
 ## Why
 
@@ -103,11 +106,9 @@ open): `cd C:\actions-runner; .\run.cmd`.
 `https://github.com/etherhum/aurore-engine/settings/actions/runners`
 should show your runner with a green "Idle" status.
 
-## Step 4 — Point `ci.yml` at the self-hosted runner
+## Step 4 — Point `ci.yml` at the self-hosted runner (already applied)
 
-Once Step 3 shows "Idle", change `.github/workflows/ci.yml`'s
-`runs-on:` lines from `windows-latest` to the self-hosted label set.
-Two jobs need updating (`build` matrix job and `format-check`):
+`.github/workflows/ci.yml`'s `build`/`format-check` jobs already use:
 
 ```yaml
   build:
@@ -119,30 +120,59 @@ Two jobs need updating (`build` matrix job and `format-check`):
     runs-on: [self-hosted, Windows, X64]
 ```
 
-Everything else in `ci.yml` (Vulkan SDK install step, vcpkg setup,
-Ninja install, `cmake --preset`/`cmake --build`/`ctest` invocations)
-can stay as-is initially — they'll just run against your machine's
-already-installed tools/PATH instead of a fresh GitHub-hosted VM. Two
-follow-ups worth doing once this is confirmed working (not required
-for the first green run):
-- Remove the `Install Vulkan SDK`/`Setup Ninja` steps (redundant –
-  already installed on this machine per `docs/setup/toolchain.md`) to
-  speed up runs.
-- `vcpkg`/CMake build caches will now persist between runs (unlike
-  GitHub-hosted VMs, which start clean every time) — expect much
-  faster CI after the first run per branch.
+**Important — label set must match the registered runner exactly**:
+GitHub's `runs-on: [...]` requires every listed label to be present on
+a runner, or the job queues forever with no error (this happened once
+during setup: `ci.yml` initially asked for a fourth custom label,
+`aurore-dev`, that the runner was never actually configured with).
+Check the runner's real labels anytime via:
+`gh api repos/etherhum/aurore-engine/actions/runners` (or the Settings
+→ Actions → Runners page) and make sure `runs-on:` lists a subset of
+what's shown there.
 
-Do not apply this `ci.yml` change until Step 3's "Idle" status is
-confirmed — otherwise every subsequent PR's CI will queue forever
-waiting for an offline runner.
+The `Install Vulkan SDK`/`Setup Ninja` steps were removed from `ci.yml`
+(redundant — both already installed machine-wide, see
+`docs/setup/toolchain.md`), which also speeds up runs. `vcpkg`/CMake
+build caches now persist between runs too (unlike GitHub-hosted VMs,
+which start clean every time).
 
 ## Step 5 — Confirm
 
-Push any small commit (or re-run the failed PR #22 checks via
-`gh pr checks --watch` or the Actions UI's "Re-run jobs") and confirm
-the `build`/`format-check` jobs pick up the self-hosted runner (visible
-in the Actions run's job details: "Job is about to start running on
-the self-hosted runner: <name>") and go green.
+Push any small commit (or re-run PR checks via `gh pr checks --watch`
+or the Actions UI's "Re-run jobs") and confirm the `build`/
+`format-check` jobs pick up the self-hosted runner (visible in the
+Actions run's job details: "Job is about to start running on the
+self-hosted runner: <name>") and go green.
+
+### Troubleshooting hit during initial setup (2026-08-27)
+
+Two more gotchas beyond the label mismatch above, both because the
+runner service runs as `NT AUTHORITY\NETWORK SERVICE`, which only sees
+the **machine-wide** PATH/env vars — not anything set per-user (e.g.
+via winget's default per-user install, or App Execution Aliases under
+`WindowsApps`):
+
+1. **`pwsh: command not found`** — `ci.yml`'s steps use `shell: pwsh`
+   (PowerShell 7/Core), but this machine only had Windows PowerShell
+   5.1 (`powershell.exe`) machine-wide. Fixed by installing PowerShell
+   7 **machine-wide** (not the default per-user winget install, which
+   NETWORK SERVICE can't see): download
+   `PowerShell-<version>-win-x64.msi` from
+   `https://github.com/PowerShell/PowerShell/releases/latest` and run
+   `msiexec /i <path-to-msi> /quiet /norestart` from an **elevated**
+   PowerShell, then restart the runner service (`Restart-Service -Name
+   "actions.runner.<owner>-<repo>.<runner-name>" -Force`) so it picks
+   up the new machine PATH entry.
+2. **`clang-format`/other tools "not recognized"** — even after fixing
+   `pwsh`, tools installed only to the *current user's* PATH (e.g.
+   `C:\Program Files\LLVM\bin` had been added to the User PATH, not
+   Machine PATH, by that tool's installer) are invisible to the
+   runner. Fixed by explicitly appending such directories to the
+   **Machine**-scope PATH (`[System.Environment]::SetEnvironmentVariable
+   ("PATH", $currentMachinePath + ";C:\Program Files\LLVM\bin", "Machine")`,
+   run elevated), then restarting the runner service again. General
+   rule: any tool the workflow invokes by bare name (not a full path)
+   must be on the **Machine** PATH, not just the interactive user's.
 
 ## Uninstalling / removing the runner later
 

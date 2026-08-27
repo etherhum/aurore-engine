@@ -35,6 +35,15 @@ inline constexpr std::uint32_t kBindlessDescriptorBinding = 0;
 inline constexpr std::uint32_t kMaterialBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kMaterialBufferDescriptorBinding = 1;
 
+// (set, binding) of the engine's single-instance scene lighting
+// uniform buffer (spec 0007 T005) — a third binding in the same set 0
+// descriptor set layout. Exactly one LightParams-sized buffer exists
+// for the whole scene (not indexed/selected per-draw, unlike the
+// texture array and material buffer above) — see spec 0007 plan.md for
+// why this is a plain UNIFORM_BUFFER, not a storage buffer.
+inline constexpr std::uint32_t kLightBufferDescriptorSet = 0;
+inline constexpr std::uint32_t kLightBufferDescriptorBinding = 2;
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's

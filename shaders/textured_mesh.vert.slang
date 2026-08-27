@@ -9,7 +9,9 @@
 // research.md/ADR-0007), offset 64 = uint32 bindless_texture_index,
 // offset 68 = uint32 material_index (spec 0006 T007 - unused by the
 // vertex stage but must still be declared so the struct's total size
-// matches the C++ side's PushConstants layout exactly).
+// matches the C++ side's PushConstants layout exactly), offset 80 =
+// float3 camera_position (spec 0007 T002 - unused by the vertex stage,
+// same reasoning).
 //
 // mul() operand order: Slang's `mul(matrix, vector)` compiles to
 // `vector * matrix` (row-vector convention) regardless of which order
@@ -23,6 +25,7 @@ struct PushConstants {
     float4x4 view_projection;
     uint bindless_texture_index;
     uint material_index;
+    float3 camera_position;
 };
 
 [[vk::push_constant]]
@@ -31,11 +34,23 @@ PushConstants pc;
 struct VertexOutput {
     float4 position : SV_Position;
     float2 uv : TEXCOORD0;
+    // spec 0007 T002: this mesh has no per-object model matrix (the
+    // vertex shader's input position IS the world-space position, and
+    // input normals are already world-space) - so these are passed
+    // through unchanged, not transformed by anything beyond identity.
+    // Not yet consumed by the fragment shader's BRDF (that is T006);
+    // declared now alongside the vertex-format change so both compile
+    // and validate together.
+    float3 world_position : TEXCOORD1;
+    float3 world_normal : NORMAL0;
 };
 
-[shader("vertex")] VertexOutput main(float3 inPosition : POSITION, float2 inUV : TEXCOORD0) {
+[shader("vertex")] VertexOutput main(float3 inPosition : POSITION, float2 inUV : TEXCOORD0,
+                                     float3 inNormal : NORMAL0) {
     VertexOutput output;
     output.position = mul(float4(inPosition, 1.0), pc.view_projection);
     output.uv = inUV;
+    output.world_position = inPosition;
+    output.world_normal = inNormal;
     return output;
 }

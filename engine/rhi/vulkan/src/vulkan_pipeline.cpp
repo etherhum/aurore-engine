@@ -233,7 +233,8 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     // (T003, may be VK_NULL_HANDLE for pipelines that don't need it, e.g.
     // the M2 triangle demo — harmless to include unconditionally). Push
     // constant layout (used by M3's textured_mesh shaders, see spec 0003
-    // R6/R7; extended by spec 0006 T004 with material_index):
+    // R6/R7; extended by spec 0006 T004 with material_index, spec 0007
+    // T002 with camera_position):
     //   offset  0, size 64: mat4 view_projection
     //   offset 64, size  4: uint32 bindless_texture_index
     //   offset 68, size  4: uint32 material_index (spec 0006 — indexes
@@ -241,19 +242,25 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     //                        binding 1; kInvalidBindlessIndex-style
     //                        "no material" sentinel is the caller's
     //                        convention, not enforced here)
-    //   offset 72, size  8: padding (round up to 16-byte alignment)
-    //   total: 80 bytes, well within the guaranteed 128-byte minimum —
-    //   inserting material_index into 4 of the previous 12 padding bytes
-    //   keeps the total unchanged (research.md's push-constant budget
-    //   check), leaving 48 bytes of headroom below the 128-byte
-    //   guarantee for future fields.
+    //   offset 72, size  8: padding
+    //   offset 80, size 12: float3 camera_position (spec 0007 — world-
+    //                        space eye position for the BRDF's view
+    //                        vector; vec3 has 16-byte base alignment
+    //                        under push-constant/std430 rules, hence
+    //                        starting at the next 16-byte boundary after
+    //                        offset 72 rather than immediately after)
+    //   offset 92, size  4: padding (round up to 16-byte alignment)
+    //   total: 96 bytes, well within the guaranteed 128-byte minimum —
+    //   36 bytes of headroom remain for future fields.
     struct PushConstants {
         float view_projection[16];
         std::uint32_t bindless_texture_index;
         std::uint32_t material_index;
         std::uint32_t _padding[2];
+        float camera_position[3];
+        float _padding2;
     };
-    static_assert(sizeof(PushConstants) == 80);
+    static_assert(sizeof(PushConstants) == 96);
 
     VkPushConstantRange push_constant_range{};
     push_constant_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;

@@ -86,6 +86,11 @@ public:
     // (engine/materials/include/aurore/materials/material_params.hpp).
     static constexpr VkDeviceSize kMaterialParamsStride = 32;
 
+    // Must match sizeof(aurore::materials::LightParams) exactly
+    // (engine/materials/include/aurore/materials/light_params.hpp,
+    // spec 0007 T005).
+    static constexpr VkDeviceSize kLightParamsSize = 48;
+
     explicit VulkanBindlessDescriptors(VkDevice device, VmaAllocator allocator);
     ~VulkanBindlessDescriptors();
 
@@ -131,6 +136,13 @@ public:
     // frame lifetimes.
     void write_material(std::uint32_t slot, const void* data, std::size_t size) const;
 
+    // Writes `size` bytes (must equal kLightParamsSize) into the
+    // single-instance light uniform buffer - a plain memcpy into the
+    // persistently-mapped buffer (spec 0007 T005). There is exactly one
+    // instance (no per-object/per-material slot to select), unlike
+    // write_material - the whole buffer is always "the" scene light.
+    void write_light(const void* data, std::size_t size) const;
+
     [[nodiscard]] VkDescriptorSetLayout layout() const noexcept {
         return layout_;
     }
@@ -148,6 +160,10 @@ private:
     VkBuffer material_buffer_ = VK_NULL_HANDLE;
     VmaAllocation material_allocation_ = VK_NULL_HANDLE;
     void* material_buffer_mapped_ = nullptr;
+
+    VkBuffer light_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation light_allocation_ = VK_NULL_HANDLE;
+    void* light_buffer_mapped_ = nullptr;
 
     BindlessSlotAllocator slots_;
     BindlessSlotAllocator material_slots_;
