@@ -72,9 +72,12 @@ render loop + scene representation; Editor branches off once ECS + Scene
   split for the same reason Phase 4/4b were split: multi-light
   storage/culling and shadow mapping are each substantial enough to
   warrant their own scoped milestone, not one giant "Lighting" phase.
-  Cascaded shadow maps for the directional light, classic shadow maps
-  for point/spot lights — exact technique(s) researched/decided in
-  Phase 8b's own spec, not pre-committed here.)
+  M9 (2026-09-10) implemented cascaded shadow maps for the directional
+  light only — point/spot-light shadow casting (classic shadow maps /
+  cube maps) is confirmed deferred to a future fast-follow milestone,
+  not yet numbered/scheduled, per M9's research-backed recommendation
+  (human-approved at spec 0009-shadows T001) — see `MILESTONES.md`'s
+  M9 entry.)
 - **Phase 9 — ECS** (architecture choice researched & ADR'd before coding)
 - **Phase 10 — Scene System** (serialization, scene graph, save/load)
 - **Phase 11 — Editor** (viewport, hierarchy, inspector, gizmos — treated

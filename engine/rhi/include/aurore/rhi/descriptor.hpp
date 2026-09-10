@@ -62,6 +62,31 @@ inline constexpr std::uint32_t kClusterRangeBufferDescriptorBinding = 3;
 inline constexpr std::uint32_t kLightIndexListBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kLightIndexListBufferDescriptorBinding = 4;
 
+// (set, binding) of the per-cascade shadow view-projection storage
+// buffer (spec 0009 T009) - a fixed-capacity array of `ShadowCascadeData`
+// entries (engine/shadows), re-uploaded once per frame (the camera
+// moves every frame, no caching - spec.md's non-goals). Fifth binding
+// in the same set 0 descriptor set layout, read by the fragment
+// shader's cascade-selection/light-space-transform logic
+// (`far_split_depth` comparison, `view_projection` matrix), mirrors
+// the light data storage buffer's shape exactly (kLightBufferDescriptorBinding).
+inline constexpr std::uint32_t kShadowCascadeBufferDescriptorSet = 0;
+inline constexpr std::uint32_t kShadowCascadeBufferDescriptorBinding = 5;
+
+// (set, binding) of the shadow map depth image array (spec 0009 T007) -
+// a combined image/sampler binding, distinct from the bindless texture
+// array at kBindlessDescriptorBinding above: this binding always refers
+// to the one engine-wide shadow map array (a `texture2DArray` in the
+// shader, sampled with a dedicated hardware-PCF comparison sampler,
+// VK_COMPARE_OP_LESS + CLAMP_TO_BORDER with a max-depth border color -
+// not the bindless array's linear/repeat default sampler), not an
+// author-facing bindless slot. Seventh binding in the same set 0
+// descriptor set layout (after kShadowCascadeBufferDescriptorBinding
+// above). Populated at device-init time with the real shadow map image
+// array (spec 0009 T009) - see VulkanDevice::shadow_map_image().
+inline constexpr std::uint32_t kShadowMapArrayDescriptorSet = 0;
+inline constexpr std::uint32_t kShadowMapArrayDescriptorBinding = 6;
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's

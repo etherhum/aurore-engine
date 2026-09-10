@@ -84,9 +84,7 @@ float slice_to_z(uint slice) {
     return pc.near_plane * pow(pc.far_plane / pc.near_plane, float(slice) / float(kClusterGridZ));
 }
 
-[shader("compute")]
-[numthreads(1, 1, 1)]
-void main(uint3 dispatchThreadID: SV_DispatchThreadID) {
+[shader("compute")][numthreads(1, 1, 1)] void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
     const uint tile_x = dispatchThreadID.x;
     const uint tile_y = dispatchThreadID.y;
     const uint slice = dispatchThreadID.z;
@@ -103,7 +101,21 @@ void main(uint3 dispatchThreadID: SV_DispatchThreadID) {
     const float tan_y = pc.tan_half_fov_y;
     const float tan_x = tan_y * pc.aspect;
 
-    // Tile bounds in [-1, 1] NDC-like X/Y range.
+    // Tile bounds in [-1, 1] NDC-like X/Y range. Y is inverted below
+    // (Vulkan/screen convention: +Y = down, tile_y = 0 is the TOP row)
+    // relative to view-space Y (+Y = up, this engine's existing
+    // convention, matching camera.hpp's perspective() Y-flip on the
+    // projection matrix) - discovered as a real bug (T014, spec
+    // 0009-shadows manual verification): without the flip, each
+    // cluster's view-space AABB was constructed with Y inverted
+    // relative to the fragment shader's screen-space tile_y lookup
+    // (textured_mesh.frag.slang), so a fragment could read a
+    // DIFFERENT cluster's light list than the one actually
+    // geometrically overlapping it - producing a hard-edged
+    // "light cut off by a square" artifact (only visible/noticed once
+    // spec 0009 T011 added the ground plane, a large continuous
+    // surface where the mismatch became visually obvious - previously
+    // masked by the sphere grid's small individual objects).
     const float u0 = (float(tile_x) / float(kClusterGridX)) * 2.0 - 1.0;
     const float u1 = (float(tile_x + 1) / float(kClusterGridX)) * 2.0 - 1.0;
     const float v0 = (float(tile_y) / float(kClusterGridY)) * 2.0 - 1.0;
@@ -120,7 +132,8 @@ void main(uint3 dispatchThreadID: SV_DispatchThreadID) {
         const float z = zs[zi];
         for (int ui = 0; ui < 2; ++ui) {
             for (int vi = 0; vi < 2; ++vi) {
-                const float3 p = float3(us[ui] * tan_x * z, vs[vi] * tan_y * z, -z);
+                // -vs[vi]: see the Y-flip comment above.
+                const float3 p = float3(us[ui] * tan_x * z, -vs[vi] * tan_y * z, -z);
                 min_corner = min(min_corner, p);
                 max_corner = max(max_corner, p);
             }
@@ -137,8 +150,7 @@ void main(uint3 dispatchThreadID: SV_DispatchThreadID) {
         // mul(vector, matrix) compiles to matrix * vector in Slang
         // (verified empirically, M5 T012) - matches this codebase's
         // established convention for view/projection transforms.
-        const float3 view_pos =
-            mul(float4(light.position_or_direction, 1.0), pc.view).xyz;
+        const float3 view_pos = mul(float4(light.position_or_direction, 1.0), pc.view).xyz;
         const float3 closest = clamp(view_pos, min_corner, max_corner);
         const float3 d = view_pos - closest;
         const float dist_sq = dot(d, d);

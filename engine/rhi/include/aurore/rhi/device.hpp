@@ -103,6 +103,39 @@ public:
     // milestone, unlike M6's materials).
     virtual void update_lights(const void* data, std::uint32_t light_count) = 0;
 
+    // Binds an already-created shadow map depth image array (spec 0009
+    // T007/T009 — ImageDesc::array_layers > 1, D32_SFLOAT) as the
+    // engine's single shadow map array descriptor
+    // (kShadowMapArrayDescriptorBinding), sampled via the dedicated
+    // hardware-PCF comparison sampler (not the bindless array's default
+    // sampler). Vulkan-free (ADR-0003) — takes an ImageHandle, not a
+    // VkImageView. The Vulkan backend calls this itself at device-init
+    // time on its own engine-owned shadow map image (spec 0009 T009,
+    // see shadow_map_image() below) — exposed publicly mainly so it
+    // remains independently testable/usable, not because callers need
+    // to invoke it in normal use.
+    virtual void bind_shadow_map_array(ImageHandle image) = 0;
+
+    // The engine's single, permanently-allocated shadow map depth image
+    // array (spec 0009 T009) — created at device-init time
+    // (kCascadeCount layers, kShadowMapResolution x
+    // kShadowMapResolution, D32_SFLOAT) and already bound to
+    // kShadowMapArrayDescriptorBinding via bind_shadow_map_array()
+    // above. Callers (the shadow-casting render pass, spec 0009 T010)
+    // use this handle to render depth-only into one layer at a time via
+    // CommandList::begin_shadow_rendering().
+    [[nodiscard]] virtual ImageHandle shadow_map_image() const = 0;
+
+    // Per-cascade shadow view-projection data (spec 0009 T009) —
+    // overwrites the engine's fixed-capacity shadow cascade storage
+    // buffer in place with `cascade_count` ShadowCascadeData-sized
+    // entries (Vulkan-free per ADR-0003 — the RHI only ever sees raw
+    // bytes, never `aurore::shadows::ShadowCascadeData` directly).
+    // Mirrors update_lights()'s shape exactly. Recomputed and
+    // re-uploaded once per frame by the caller (the camera moves every
+    // frame — no caching, per spec.md's non-goals).
+    virtual void update_shadow_cascades(const void* data, std::uint32_t cascade_count) = 0;
+
     // Orchestrates rendering a single frame:
     // 1. Acquires swapchain image.
     // 2. Begins command recording and invokes `record_commands(cmd)`.

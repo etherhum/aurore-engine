@@ -127,18 +127,33 @@ VkShaderModule VulkanPipelineManager::create_shader_module(std::span<const std::
 
 PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
     VkShaderModule vert_module = create_shader_module(desc.vertex_shader.spirv);
-    VkShaderModule frag_module = create_shader_module(desc.fragment_shader.spirv);
+    // Spec 0009 T006: a depth-only pipeline may have no fragment shader
+    // at all (a pure depth pass has nothing to write color output).
+    // Only create/bind a fragment stage when SPIR-V was actually
+    // provided — every existing call site provides a non-empty
+    // fragment_shader.spirv, so this is unaffected for them.
+    const bool has_fragment_shader = !desc.fragment_shader.spirv.empty();
+    VkShaderModule frag_module = VK_NULL_HANDLE;
+    if (has_fragment_shader) {
+        frag_module = create_shader_module(desc.fragment_shader.spirv);
+    }
 
-    VkPipelineShaderStageCreateInfo shader_stages[2]{};
-    shader_stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    shader_stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    shader_stages[0].module = vert_module;
-    shader_stages[0].pName = desc.vertex_shader.entry_point.c_str();
+    std::vector<VkPipelineShaderStageCreateInfo> shader_stages;
+    VkPipelineShaderStageCreateInfo vert_stage{};
+    vert_stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    vert_stage.stage = VK_SHADER_STAGE_VERTEX_BIT;
+    vert_stage.module = vert_module;
+    vert_stage.pName = desc.vertex_shader.entry_point.c_str();
+    shader_stages.push_back(vert_stage);
 
-    shader_stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    shader_stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    shader_stages[1].module = frag_module;
-    shader_stages[1].pName = desc.fragment_shader.entry_point.c_str();
+    if (has_fragment_shader) {
+        VkPipelineShaderStageCreateInfo frag_stage{};
+        frag_stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        frag_stage.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        frag_stage.module = frag_module;
+        frag_stage.pName = desc.fragment_shader.entry_point.c_str();
+        shader_stages.push_back(frag_stage);
+    }
 
     // Vertex input setup
     std::vector<VkVertexInputBindingDescription> bindings;
@@ -208,7 +223,8 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     multisampling.sampleShadingEnable = VK_FALSE;
     multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
-    // Color blend attachment
+    // Color blend attachment (skipped entirely for depth-only pipelines,
+    // spec 0009 T006 — no color attachment means no color blend state).
     VkPipelineColorBlendAttachmentState color_blend_attachment{};
     color_blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
@@ -217,8 +233,8 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     VkPipelineColorBlendStateCreateInfo color_blending{};
     color_blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     color_blending.logicOpEnable = VK_FALSE;
-    color_blending.attachmentCount = 1;
-    color_blending.pAttachments = &color_blend_attachment;
+    color_blending.attachmentCount = desc.depth_only ? 0 : 1;
+    color_blending.pAttachments = desc.depth_only ? nullptr : &color_blend_attachment;
 
     // Depth/stencil state (M3, render graph depth+color pass, R2/R6).
     VkPipelineDepthStencilStateCreateInfo depth_stencil{};
@@ -300,20 +316,32 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     VK_CHECK(vkCreatePipelineLayout(device_, &layout_info, nullptr, &pipeline_layout));
 
     // Dynamic Rendering Create Info
+    // Spec 0009 T006: depth-only pipelines declare zero color
+    // attachments (colorAttachmentCount = 0, no
+    // pColorAttachmentFormats) — the "Undefined means use the
+    // swapchain's format" default (vulkan_device.cpp) is explicitly
+    // skipped for depth_only pipelines, so color_attachment_format
+    // stays Format::Undefined/VK_FORMAT_UNDEFINED here and is simply
+    // not referenced.
     const VkFormat color_format = to_vk_format(desc.color_attachment_format);
     const VkFormat depth_format = to_vk_format(desc.depth_attachment_format);
     VkPipelineRenderingCreateInfo rendering_info{};
     rendering_info.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering_info.colorAttachmentCount = 1;
-    rendering_info.pColorAttachmentFormats = &color_format;
+    if (desc.depth_only) {
+        rendering_info.colorAttachmentCount = 0;
+        rendering_info.pColorAttachmentFormats = nullptr;
+    } else {
+        rendering_info.colorAttachmentCount = 1;
+        rendering_info.pColorAttachmentFormats = &color_format;
+    }
     rendering_info.depthAttachmentFormat = depth_format;
 
     // Pipeline create info
     VkGraphicsPipelineCreateInfo pipeline_create_info{};
     pipeline_create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     pipeline_create_info.pNext = &rendering_info;
-    pipeline_create_info.stageCount = 2;
-    pipeline_create_info.pStages = shader_stages;
+    pipeline_create_info.stageCount = static_cast<uint32_t>(shader_stages.size());
+    pipeline_create_info.pStages = shader_stages.data();
     pipeline_create_info.pVertexInputState = &vertex_input_info;
     pipeline_create_info.pInputAssemblyState = &input_assembly;
     pipeline_create_info.pViewportState = &viewport_state;
@@ -340,8 +368,9 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
                                .is_compute = false,
                            });
 
-    AURORE_LOG_INFO("RHI", "Graphics pipeline created (dynamic rendering, format={}).",
-                    static_cast<int>(color_format));
+    AURORE_LOG_INFO("RHI",
+                    "Graphics pipeline created (dynamic rendering, format={}, depth_only={}).",
+                    static_cast<int>(color_format), desc.depth_only);
 
     return PipelineHandle{.id = id};
 }

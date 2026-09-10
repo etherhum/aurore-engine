@@ -79,6 +79,19 @@ struct GraphicsPipelineDesc {
     bool depth_test_enable = false;
     bool depth_write_enable = false;
     Format depth_attachment_format = Format::Undefined;
+
+    // Depth-only pipeline (spec 0009 T006 — shadow-map cascade
+    // rendering). When true, the Vulkan backend builds a
+    // VkPipelineRenderingCreateInfo with colorAttachmentCount = 0 (no
+    // color attachment at all) and skips color blend state; the caller
+    // must not rely on `color_attachment_format`'s "Undefined means use
+    // the swapchain format" default (vulkan_device.cpp) — that default
+    // is explicitly skipped when depth_only is true. The fragment
+    // shader is optional: if `fragment_shader.spirv` is empty, no
+    // fragment stage is added to the pipeline (a pure depth pass may
+    // need no fragment shader at all). Defaults to false, preserving
+    // every existing call site's behavior exactly.
+    bool depth_only = false;
 };
 
 // Compute pipeline (spec 0008, R3 — the engine's first compute

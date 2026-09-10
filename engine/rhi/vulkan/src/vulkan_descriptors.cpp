@@ -77,16 +77,42 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     light_index_list_binding.stageFlags =
         VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorSetLayoutBinding, 5> bindings{texture_binding, material_binding,
-                                                               light_binding, cluster_range_binding,
-                                                               light_index_list_binding};
+    // Binding 5 (spec 0009 T009): per-cascade shadow view-projection
+    // storage buffer, kCascadeCount entries, mirrors binding 2 (light
+    // data)'s shape - fragment-shader-only (only the color pass's
+    // fragment shader reads cascade data for shadow sampling, unlike
+    // the light buffer which the compute pass also reads).
+    VkDescriptorSetLayoutBinding shadow_cascade_binding{};
+    shadow_cascade_binding.binding = kShadowCascadeBufferDescriptorBinding;
+    shadow_cascade_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    shadow_cascade_binding.descriptorCount = 1;
+    shadow_cascade_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorBindingFlags, 5> binding_flags{
+    // Binding 6 (spec 0009 T007): the shadow map depth image array,
+    // sampled via a dedicated comparison sampler (shadow_sampler_
+    // below), distinct from binding 0's bindless texture array. Left
+    // PARTIALLY_BOUND (like binding 0) at layout-creation time, but
+    // always written before first use in practice: VulkanDevice creates
+    // the real shadow map image array and calls bind_shadow_map_array()
+    // at device-init time (spec 0009 T009).
+    VkDescriptorSetLayoutBinding shadow_map_binding{};
+    shadow_map_binding.binding = kShadowMapArrayDescriptorBinding;
+    shadow_map_binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    shadow_map_binding.descriptorCount = 1;
+    shadow_map_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    const std::array<VkDescriptorSetLayoutBinding, 7> bindings{
+        texture_binding,          material_binding,       light_binding,     cluster_range_binding,
+        light_index_list_binding, shadow_cascade_binding, shadow_map_binding};
+
+    const std::array<VkDescriptorBindingFlags, 7> binding_flags{
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     };
 
     VkDescriptorSetLayoutBindingFlagsCreateInfo binding_flags_info{};
@@ -105,8 +131,9 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     const std::array<VkDescriptorPoolSize, 2> pool_sizes{
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                             .descriptorCount = kMaxTextures},
-        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 4},
+                             .descriptorCount =
+                                 kMaxTextures + 1}, // +1: shadow map array (binding 6)
+        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 5},
     };
 
     VkDescriptorPoolCreateInfo pool_info{};
@@ -230,6 +257,81 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     AURORE_LOG_INFO("RHI", "Light data storage buffer allocated ({} lights, {} bytes each).",
                     kMaxLights, kLightDataStride);
 
+    // Per-cascade shadow view-projection storage buffer (spec 0009
+    // T009) - kCascadeCount elements, persistently mapped, zero-
+    // initialized at creation (mirrors the light data buffer above
+    // exactly). VulkanDevice::update_shadow_cascades() overwrites it
+    // once per frame (the camera moves every frame - no caching).
+    VkBufferCreateInfo shadow_cascade_buffer_info{};
+    shadow_cascade_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    shadow_cascade_buffer_info.size = kCascadeCount * kShadowCascadeDataStride;
+    shadow_cascade_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    shadow_cascade_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo shadow_cascade_alloc_info{};
+    shadow_cascade_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    shadow_cascade_alloc_info.flags =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+    VmaAllocationInfo shadow_cascade_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &shadow_cascade_buffer_info, &shadow_cascade_alloc_info,
+                             &shadow_cascade_buffer_, &shadow_cascade_allocation_,
+                             &shadow_cascade_alloc_result));
+    shadow_cascade_buffer_mapped_ = shadow_cascade_alloc_result.pMappedData;
+    // Initialize every cascade slot to an identity view_projection with
+    // an effectively-infinite far_split_depth (spec 0009 T012 finding,
+    // mirrors T009's cluster/light-index buffer zero-init precedent) -
+    // NOT a zeroed buffer. Samples that never call
+    // update_shadow_cascades() (textured_mesh_demo, pbr_demo,
+    // triangle_demo - only lighting_demo does) still share this same
+    // fragment shader, which now unconditionally samples this buffer;
+    // an all-zero view_projection is a singular matrix, producing a
+    // divide-by-zero (NaN) light-space transform that would corrupt
+    // every fragment's color - a real regression, not a hypothetical
+    // one. An identity matrix instead transforms world positions to
+    // themselves, which for any realistic scene falls outside the
+    // shadow map's [-1, 1] light-space NDC range and safely samples the
+    // comparison sampler's CLAMP_TO_BORDER max-depth border (T007) -
+    // comparing as "not in shadow" (shadow factor ~1.0), a safe,
+    // NaN-free fallback.
+    {
+        constexpr float kIdentityViewProjection[16] = {
+            1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F,
+            0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+        };
+        constexpr float kEffectivelyInfiniteFarSplitDepth = 3.402823466e38F; // FLT_MAX
+        constexpr float kPadding[3] = {0.0F, 0.0F, 0.0F};
+
+        auto* destination = static_cast<std::byte*>(shadow_cascade_buffer_mapped_);
+        for (std::uint32_t i = 0; i < kCascadeCount; ++i) {
+            std::byte* slot =
+                destination + (static_cast<VkDeviceSize>(i) * kShadowCascadeDataStride);
+            std::memcpy(slot, kIdentityViewProjection, sizeof(kIdentityViewProjection));
+            std::memcpy(slot + sizeof(kIdentityViewProjection), &kEffectivelyInfiniteFarSplitDepth,
+                        sizeof(float));
+            std::memcpy(slot + sizeof(kIdentityViewProjection) + sizeof(float), kPadding,
+                        sizeof(kPadding));
+        }
+    }
+
+    VkDescriptorBufferInfo shadow_cascade_buffer_write_info{};
+    shadow_cascade_buffer_write_info.buffer = shadow_cascade_buffer_;
+    shadow_cascade_buffer_write_info.offset = 0;
+    shadow_cascade_buffer_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet shadow_cascade_write{};
+    shadow_cascade_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    shadow_cascade_write.dstSet = set_;
+    shadow_cascade_write.dstBinding = kShadowCascadeBufferDescriptorBinding;
+    shadow_cascade_write.descriptorCount = 1;
+    shadow_cascade_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    shadow_cascade_write.pBufferInfo = &shadow_cascade_buffer_write_info;
+
+    vkUpdateDescriptorSets(device_, 1, &shadow_cascade_write, 0, nullptr);
+
+    AURORE_LOG_INFO("RHI", "Shadow cascade storage buffer allocated ({} cascades, {} bytes each).",
+                    kCascadeCount, kShadowCascadeDataStride);
+
     // Cluster range + light index list buffers (spec 0008 T007):
     // written by the light-culling compute pass, read by the fragment
     // shader. Made host-visible/mapped and zero-initialized at creation
@@ -307,9 +409,44 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
                     "Cluster range ({} clusters) + light index list ({} capacity) buffers "
                     "allocated.",
                     kClusterCount, kLightIndexListCapacity);
+
+    // Shadow map comparison sampler (spec 0009 T007): hardware PCF via
+    // VK_COMPARE_OP_LESS, CLAMP_TO_BORDER with a max-depth (1.0,
+    // VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE) border color so samples
+    // outside the shadow map's frustum compare as "not in shadow" (the
+    // reference depth is always < 1.0 for any real fragment, so the
+    // comparison succeeds at the border - fully lit, not falsely
+    // shadowed). Distinct from VulkanResourceManager's shared bindless
+    // sampler (linear/repeat, compareEnable = VK_FALSE) - a genuinely
+    // new sampler kind for this engine (research.md).
+    VkSamplerCreateInfo shadow_sampler_info{};
+    shadow_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    shadow_sampler_info.magFilter = VK_FILTER_LINEAR;
+    shadow_sampler_info.minFilter = VK_FILTER_LINEAR;
+    shadow_sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    shadow_sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    shadow_sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    shadow_sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    shadow_sampler_info.anisotropyEnable = VK_FALSE;
+    shadow_sampler_info.maxAnisotropy = 1.0F;
+    shadow_sampler_info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+    shadow_sampler_info.unnormalizedCoordinates = VK_FALSE;
+    shadow_sampler_info.compareEnable = VK_TRUE;
+    shadow_sampler_info.compareOp = VK_COMPARE_OP_LESS;
+    shadow_sampler_info.minLod = 0.0F;
+    shadow_sampler_info.maxLod = 0.0F;
+
+    VK_CHECK(vkCreateSampler(device_, &shadow_sampler_info, nullptr, &shadow_sampler_));
+
+    AURORE_LOG_INFO("RHI", "Shadow map comparison sampler created (binding {}).",
+                    kShadowMapArrayDescriptorBinding);
 }
 
 VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
+    if (shadow_sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, shadow_sampler_, nullptr);
+        shadow_sampler_ = VK_NULL_HANDLE;
+    }
     if (light_index_list_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, light_index_list_buffer_, light_index_list_allocation_);
         light_index_list_buffer_ = VK_NULL_HANDLE;
@@ -325,6 +462,12 @@ VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
         light_buffer_ = VK_NULL_HANDLE;
         light_allocation_ = VK_NULL_HANDLE;
         light_buffer_mapped_ = nullptr;
+    }
+    if (shadow_cascade_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, shadow_cascade_buffer_, shadow_cascade_allocation_);
+        shadow_cascade_buffer_ = VK_NULL_HANDLE;
+        shadow_cascade_allocation_ = VK_NULL_HANDLE;
+        shadow_cascade_buffer_mapped_ = nullptr;
     }
     if (material_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, material_buffer_, material_allocation_);
@@ -383,6 +526,37 @@ void VulkanBindlessDescriptors::write_lights(const void* data, std::uint32_t lig
     }
     std::memcpy(light_buffer_mapped_, data,
                 static_cast<std::size_t>(light_count) * static_cast<std::size_t>(kLightDataStride));
+}
+
+void VulkanBindlessDescriptors::write_shadow_cascades(const void* data,
+                                                      std::uint32_t cascade_count) const {
+    if (cascade_count > kCascadeCount) {
+        AURORE_LOG_FATAL("RHI",
+                         "write_shadow_cascades: cascade_count ({}) exceeds kCascadeCount ({})",
+                         cascade_count, kCascadeCount);
+        throw std::runtime_error(
+            "aurore::rhi: write_shadow_cascades cascade_count exceeds kCascadeCount");
+    }
+    std::memcpy(shadow_cascade_buffer_mapped_, data,
+                static_cast<std::size_t>(cascade_count) *
+                    static_cast<std::size_t>(kShadowCascadeDataStride));
+}
+
+void VulkanBindlessDescriptors::write_shadow_map_array(VkImageView view) const {
+    VkDescriptorImageInfo image_info{};
+    image_info.sampler = shadow_sampler_;
+    image_info.imageView = view;
+    image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = set_;
+    write.dstBinding = kShadowMapArrayDescriptorBinding;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &image_info;
+
+    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
 }
 
 } // namespace aurore::rhi

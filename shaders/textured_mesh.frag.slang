@@ -59,6 +59,23 @@
 // image format is VK_FORMAT_B8G8R8A8_SRGB (confirmed T001), so this
 // shader must NOT also apply an explicit gamma-encode - the swapchain
 // already linear-to-sRGB-encodes on write.
+//
+// Cascaded shadow mapping (spec 0009 T012): per-fragment cascade
+// selection against the uploaded far_split_depth values (T004/T005's
+// CPU-computed splits/view-projections, ShadowCascadeData - binding
+// 5), light-space transform with a normal offset applied before the
+// transform and a slope-scaled bias applied to the comparison depth
+// (R5), 3x3 PCF against the shadow map array (binding 6, hardware
+// comparison sampler set up in T007) using Slang's combined
+// Sampler2DArrayShadow type (SampleCmp -> single-tap hardware PCF per
+// call, this shader does 9 calls for a 3x3 kernel). Only the
+// directional light's contribution is multiplied by the resulting
+// shadow factor - point lights are unshadowed (research.md Question 3,
+// deferred). bias_min/bias_max/normal-offset magnitude below are
+// provisional, honestly-documented placeholder values (plan.md's
+// documented expectation: these require scene-specific visual tuning,
+// not a first-attempt-correct formula) - T014 tunes them against
+// samples/lighting_demo's specific geometry/light setup.
 
 #ifndef USE_ALPHA_TEST
 #define USE_ALPHA_TEST 0
@@ -66,6 +83,23 @@
 
 #ifndef DEBUG_HEATMAP
 #define DEBUG_HEATMAP 0
+#endif
+
+// spec 0009 T013 - runtime shadow on/off toggle (samples/lighting_demo's
+// Key::G, mirrors spec 0008 T012's DEBUG_HEATMAP/Key::H precedent:
+// compile both permutation variants, swap the bound pipeline - the
+// push constant is already at its 128-byte maximum, see T010, so a
+// push-constant flag wasn't an option). Defaults to 1 (enabled) if
+// compiled without a -D flag at all (e.g. ad hoc manual slangc
+// invocations) - matches this shader's behavior immediately after
+// T012 landed, before this toggle existed. samples/textured_mesh_demo/
+// samples/pbr_demo (which never call update_shadow_cascades(), per
+// plan.md's "not extended with shadows") load the ENABLE_SHADOWS=0
+// variant instead, compiling the shadow-sampling code out entirely -
+// not just relying on T012's identity-matrix fallback, a stronger
+// "not extended with shadows" guarantee.
+#ifndef ENABLE_SHADOWS
+#define ENABLE_SHADOWS 1
 #endif
 
 static const uint kInvalidBindlessIndex = 0xFFFFFFFFu;
@@ -78,6 +112,29 @@ static const uint kClusterGridY = 9;
 static const uint kClusterGridZ = 24;
 static const uint kMaxLightsPerCluster = 32;
 static const uint kLightTypePoint = 1;
+
+// Must match engine/shadows/include/aurore/shadows/cascade_data.hpp's
+// kCascadeCount/kShadowMapResolution exactly (spec 0009 T012 - shaders
+// cannot depend on engine/shadows, per ADR-0003 layering, same
+// duplicated-and-cross-checked-constant pattern as the cluster
+// constants above).
+static const uint kCascadeCount = 4;
+static const float kShadowMapResolution = 2048.0;
+
+// Provisional shadow-mapping tuning constants (T014 tunes these against
+// real geometry - see file header comment).
+// Iteration 1 (2026-09-09, human visual feedback): visible
+// square/blocky shadow acne on samples/lighting_demo's ground plane,
+// worse toward the top/bottom of the screen (farther cascades - their
+// coarser per-texel world-space footprint needs a proportionally
+// larger bias/normal-offset than the original values provided). Bumped
+// roughly 3x across the board as a first correction pass; a more
+// precise fix would scale these per-cascade by each cascade's actual
+// world-space texel size (not yet uploaded to the shader - out of
+// T014's scope, a possible future-reconsideration point).
+static const float kShadowBiasMin = 0.0015;
+static const float kShadowBiasMax = 0.01;
+static const float kShadowNormalOffset = 1.0;
 
 struct PushConstants {
     float4x4 view_projection;
@@ -118,6 +175,23 @@ struct ClusterLightRange {
     uint count;
 };
 
+// Must match aurore::shadows::ShadowCascadeData
+// (engine/shadows/include/aurore/shadows/cascade_data.hpp) byte-for-
+// byte under std430 layout rules exactly (spec 0009 T012 - mirrors
+// LightData/ClusterLightRange's verification style, `slangc -target
+// glsl` layout inspection, not just assumed field order). Compiled out
+// entirely when ENABLE_SHADOWS = 0 (spec 0009 T013) - the fixed RHI
+// pipeline layout still declares bindings 5/6 regardless (created once,
+// shared by every pipeline variant), but this permutation's SPIR-V
+// simply never references them, which Vulkan allows.
+#if ENABLE_SHADOWS
+struct ShadowCascadeData {
+    float4x4 view_projection;
+    float far_split_depth;
+    float3 _pad;
+};
+#endif
+
 [[vk::push_constant]]
 PushConstants pc;
 
@@ -135,6 +209,14 @@ StructuredBuffer<ClusterLightRange> clusterRanges;
 
 [[vk::binding(4, 0)]]
 StructuredBuffer<uint> lightIndexList;
+
+#if ENABLE_SHADOWS
+[[vk::binding(5, 0)]]
+StructuredBuffer<ShadowCascadeData> shadowCascades;
+
+[[vk::binding(6, 0)]]
+Sampler2DArrayShadow shadowMap;
+#endif
 
 // Narkowicz's approximated ACES filmic tone-mapping curve (see
 // research.md) - applied last, after all lighting math, before writing
@@ -185,6 +267,54 @@ float slice_to_z(uint slice) {
     return pc.near_plane * pow(pc.far_plane / pc.near_plane, float(slice) / float(kClusterGridZ));
 }
 
+// Cascaded shadow mapping (spec 0009 T012, R4/R5): selects this
+// fragment's cascade by linear-scanning the uploaded far_split_depth
+// values (kCascadeCount = 4 is small enough that a loop is not a
+// meaningful cost, per plan.md - no binary search needed), applies a
+// normal offset before the light-space transform and a slope-scaled
+// bias to the comparison depth, then samples the shadow map array
+// with a 3x3 PCF kernel (9 hardware-comparison taps, T007's
+// SampleCmp-capable sampler). Returns a [0, 1] shadow factor (1 =
+// fully lit, 0 = fully in shadow). Compiled out entirely when
+// ENABLE_SHADOWS = 0 (spec 0009 T013).
+#if ENABLE_SHADOWS
+float compute_shadow_factor(float3 worldPosition, float3 N, float3 sun_L, float view_z) {
+    uint cascade_index = kCascadeCount - 1;
+    for (uint i = 0; i < kCascadeCount; ++i) {
+        if (view_z <= shadowCascades[i].far_split_depth) {
+            cascade_index = i;
+            break;
+        }
+    }
+
+    // Normal offset (R5) - nudge the world position along the surface
+    // normal before the light-space transform, reducing shadow acne
+    // without needing an excessively large depth bias.
+    const float3 offset_world_position = worldPosition + N * kShadowNormalOffset;
+
+    const float4 light_clip =
+        mul(float4(offset_world_position, 1.0), shadowCascades[cascade_index].view_projection);
+    const float3 light_ndc = light_clip.xyz / light_clip.w;
+    const float2 shadow_uv = light_ndc.xy * 0.5 + 0.5;
+
+    // Slope-scaled bias (R5) - larger bias at grazing angles (low NoL),
+    // where a fixed bias would otherwise cause visible acne.
+    const float NoL = saturate(dot(N, sun_L));
+    const float bias = max(kShadowBiasMax * (1.0 - NoL), kShadowBiasMin);
+    const float compare_depth = light_ndc.z - bias;
+
+    const float texel_size = 1.0 / kShadowMapResolution;
+    float shadow_sum = 0.0;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const float2 tap_uv = shadow_uv + float2(float(dx), float(dy)) * texel_size;
+            shadow_sum += shadowMap.SampleCmp(float3(tap_uv, float(cascade_index)), compare_depth);
+        }
+    }
+    return shadow_sum / 9.0;
+}
+#endif
+
 // Blue (0 lights) -> cyan -> green -> yellow -> red (kMaxLightsPerCluster
 // lights) heatmap, spec 0008 T012 (R7's "concrete, inspectable evidence
 // that culling is actually rejecting lights per-cluster").
@@ -220,15 +350,33 @@ float3 heatmap_color(uint count) {
     // Perceptual-roughness remap (Disney/UE4 convention, research.md).
     const float roughness = material.roughness * material.roughness;
 
+    // View-space depth (spec 0008 T010's reconstruction, reused by
+    // spec 0009 T012's cascade selection below - both need the same
+    // value, computed once here).
+    const float view_z =
+        max(dot(worldPosition - pc.camera_position, pc.camera_forward), pc.near_plane);
+
     static const float3 kAmbientColor = float3(0.03, 0.03, 0.035);
     float3 color = (1.0 - material.metallic) * albedo * kAmbientColor;
 
     // Always-on directional light (LightData[0] - never culled, see
-    // research.md Question 3).
+    // research.md Question 3). Its contribution is attenuated by the
+    // cascaded shadow map's shadow factor (spec 0009 T012) - point
+    // lights below are unshadowed (deferred, research.md Question 3).
     const LightData sun = lights[0];
     const float3 sun_L = normalize(-sun.position_or_direction);
-    color +=
-        evaluate_brdf(N, V, sun_L, albedo, roughness, material.metallic, sun.color * sun.intensity);
+#if ENABLE_SHADOWS
+    const float shadow_factor = compute_shadow_factor(worldPosition, N, sun_L, view_z);
+#else
+    // spec 0009 T013: shadows disabled - compiled out entirely, not
+    // just multiplied by 1.0, so this permutation never touches the
+    // shadowCascades/shadowMap bindings at all (samples/
+    // textured_mesh_demo, samples/pbr_demo).
+    const float shadow_factor = 1.0;
+#endif
+    color += evaluate_brdf(N, V, sun_L, albedo, roughness, material.metallic,
+                           sun.color * sun.intensity) *
+             shadow_factor;
 
     // spec 0008 T010: this fragment's cluster, from screen-space tile x
     // logarithmic view-space depth slice.
@@ -236,8 +384,6 @@ float3 heatmap_color(uint count) {
                             kClusterGridX - 1);
     const uint tile_y = min(uint(fragCoord.y / max(pc.screen_height, 1.0) * float(kClusterGridY)),
                             kClusterGridY - 1);
-    const float view_z =
-        max(dot(worldPosition - pc.camera_position, pc.camera_forward), pc.near_plane);
     const float log_ratio = log(view_z / pc.near_plane) / log(pc.far_plane / pc.near_plane);
     const uint slice = min(uint(max(log_ratio, 0.0) * float(kClusterGridZ)), kClusterGridZ - 1);
     const uint cluster_index =

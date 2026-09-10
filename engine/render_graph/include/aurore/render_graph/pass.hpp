@@ -1,11 +1,13 @@
 #pragma once
 
-#include <functional>
-#include <string>
-#include <vector>
-
 #include <aurore/render_graph/resource.hpp>
 #include <aurore/rhi/command_list.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace aurore::render_graph {
 
@@ -14,6 +16,17 @@ namespace aurore::render_graph {
 struct ResourceAccess {
     GraphImageHandle resource;
     Usage usage = Usage::Sampled;
+    // Which array layer this access targets (spec 0009 T008) — only
+    // meaningful for Usage::DepthAttachmentLayer (e.g. "layer 2 of the
+    // shadow map depth array"). Defaults to nullopt, meaning "whole
+    // resource" (every other Usage value, including SampledArray, which
+    // always reads every layer). Informational for pass authors/
+    // debugging and for a future RHI-side per-layer barrier
+    // optimization — compile()'s current whole-resource state tracking
+    // does not need this field to derive a correct barrier schedule for
+    // the shadow-cascade access pattern (N sequential layer writes, one
+    // subsequent array read): see test_render_graph.cpp.
+    std::optional<std::uint32_t> layer;
 };
 
 // Describes one render-graph pass: a debug name, its declared resource

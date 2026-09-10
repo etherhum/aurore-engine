@@ -13,7 +13,8 @@ enum class Key {
     A,
     S,
     D,
-    H,
+    G, // spec 0009 T013 - lighting_demo's shadow on/off toggle.
+    H, // spec 0008 T012 - lighting_demo's per-cluster light-count heatmap toggle.
     Space,
     Escape,
     Up,

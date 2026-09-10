@@ -109,6 +109,21 @@ public:
     static constexpr std::uint32_t kLightIndexListCapacity = kClusterCount * 32;
     static constexpr VkDeviceSize kLightIndexStride = 4;
 
+    // Mirrors aurore::shadows::kCascadeCount /
+    // aurore::shadows::kShadowMapResolution exactly (engine/rhi cannot
+    // depend on engine/shadows, per ADR-0003 layering - same
+    // duplicated-and-cross-checked-constant pattern already used for
+    // kMaxLights above). Public so vulkan_device.cpp can size the real
+    // shadow map image array it creates at device-init time (spec 0009
+    // T009) with the same constants this class uses to size the
+    // ShadowCascadeData storage buffer below.
+    static constexpr std::uint32_t kCascadeCount = 4;
+    static constexpr std::uint32_t kShadowMapResolution = 2048;
+
+    // Must match sizeof(aurore::shadows::ShadowCascadeData) exactly
+    // (engine/shadows/include/aurore/shadows/cascade_data.hpp).
+    static constexpr VkDeviceSize kShadowCascadeDataStride = 80;
+
     explicit VulkanBindlessDescriptors(VkDevice device, VmaAllocator allocator);
     ~VulkanBindlessDescriptors();
 
@@ -163,6 +178,31 @@ public:
     // active lights doesn't grow/shrink at runtime in this milestone).
     void write_lights(const void* data, std::uint32_t light_count) const;
 
+    // Writes `cascade_count` (must be <= kCascadeCount)
+    // ShadowCascadeData-sized entries into the shadow cascade storage
+    // buffer, starting at offset 0 (spec 0009 T009) - a plain memcpy
+    // into the persistently-mapped buffer, mirroring write_lights()'s
+    // shape exactly. Recomputed and re-uploaded once per frame by the
+    // caller (the camera moves every frame - no caching, spec.md's
+    // non-goals).
+    void write_shadow_cascades(const void* data, std::uint32_t cascade_count) const;
+
+    // Writes the shadow map depth image array's combined image/sampler
+    // descriptor (spec 0009 T007) - `view` must be the image's "whole
+    // array" view (VK_IMAGE_VIEW_TYPE_2D_ARRAY, all layers, per T006's
+    // VulkanResourceManager::get_image_view), sampled with this class's
+    // own dedicated comparison sampler (shadow_sampler()), not the
+    // bindless array's default linear/repeat sampler. Called once by
+    // VulkanDevice::bind_shadow_map_array() once the real shadow map
+    // image array exists (spec 0009 T009) - binding
+    // kShadowMapArrayDescriptorBinding is PARTIALLY_BOUND, so leaving it
+    // unwritten until then is valid.
+    void write_shadow_map_array(VkImageView view) const;
+
+    [[nodiscard]] VkSampler shadow_sampler() const noexcept {
+        return shadow_sampler_;
+    }
+
     [[nodiscard]] VkDescriptorSetLayout layout() const noexcept {
         return layout_;
     }
@@ -185,6 +225,12 @@ private:
     VmaAllocation light_allocation_ = VK_NULL_HANDLE;
     void* light_buffer_mapped_ = nullptr;
 
+    // Per-cascade shadow view-projection storage buffer (spec 0009
+    // T009) - mirrors light_buffer_'s persistently-mapped shape exactly.
+    VkBuffer shadow_cascade_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation shadow_cascade_allocation_ = VK_NULL_HANDLE;
+    void* shadow_cascade_buffer_mapped_ = nullptr;
+
     // GPU-internal only (spec 0008 T007) - written by the light-culling
     // compute pass, read by the fragment shader; never CPU-writable, no
     // mapped pointer kept.
@@ -192,6 +238,14 @@ private:
     VmaAllocation cluster_range_allocation_ = VK_NULL_HANDLE;
     VkBuffer light_index_list_buffer_ = VK_NULL_HANDLE;
     VmaAllocation light_index_list_allocation_ = VK_NULL_HANDLE;
+
+    // Dedicated hardware-PCF comparison sampler for the shadow map array
+    // (spec 0009 T007) - VK_COMPARE_OP_LESS + CLAMP_TO_BORDER with a
+    // max-depth (1.0) border color, so samples outside the shadow map's
+    // frustum read as "not in shadow" (fully lit), per research.md.
+    // Distinct from VulkanResourceManager's shared bindless-texture
+    // sampler (linear/repeat, no comparison) - never used interchangeably.
+    VkSampler shadow_sampler_ = VK_NULL_HANDLE;
 
     BindlessSlotAllocator slots_;
     BindlessSlotAllocator material_slots_;

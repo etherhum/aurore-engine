@@ -16,6 +16,7 @@ aurore_compile_shaders(lighting_demo
         "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/light_culling.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/shadow_depth.vert.slang"
 )
 
 target_compile_definitions(lighting_demo

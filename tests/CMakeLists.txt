@@ -26,6 +26,9 @@ add_executable(aurore_tests
     test_material_params.cpp
     test_material_instance.cpp
     test_light_data.cpp
+    test_shadow_cascade_data.cpp
+    test_cascade_math.cpp
+    test_cascade_view_projection.cpp
 )
 
 target_compile_definitions(aurore_tests

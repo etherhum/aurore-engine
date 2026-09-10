@@ -54,6 +54,30 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     // descriptor set layout, see vulkan_pipeline.cpp).
     pipelines_ = std::make_unique<VulkanPipelineManager>(device_info_.device, bindless_->layout());
 
+    // 7.5. Create the engine's single shadow map depth image array
+    // (spec 0009 T009) and bind it to kShadowMapArrayDescriptorBinding
+    // immediately — needs resources_ (step 5) and bindless_ (step 6).
+    // Sized via VulkanBindlessDescriptors::kCascadeCount/
+    // kShadowMapResolution, the same constants that class used to size
+    // the shadow cascade storage buffer above, so the image array and
+    // its per-cascade data buffer always agree on capacity.
+    {
+        ImageDesc shadow_map_desc{};
+        shadow_map_desc.width = VulkanBindlessDescriptors::kShadowMapResolution;
+        shadow_map_desc.height = VulkanBindlessDescriptors::kShadowMapResolution;
+        shadow_map_desc.format = Format::D32_SFLOAT;
+        shadow_map_desc.usage = ImageUsage::DepthStencilAttachment | ImageUsage::Sampled;
+        shadow_map_desc.memory = MemoryUsage::GpuOnly;
+        shadow_map_desc.array_layers = VulkanBindlessDescriptors::kCascadeCount;
+        shadow_map_image_ = resources_->create_image(shadow_map_desc);
+        bindless_->write_shadow_map_array(resources_->get_image_view(shadow_map_image_));
+
+        AURORE_LOG_INFO("RHI", "Shadow map depth image array created ({} layers, {}x{}) and bound.",
+                        VulkanBindlessDescriptors::kCascadeCount,
+                        VulkanBindlessDescriptors::kShadowMapResolution,
+                        VulkanBindlessDescriptors::kShadowMapResolution);
+    }
+
     // 8. Create the deferred-deletion queue (spec 0004, resolves
     // TD-0002). frames_to_wait = kMaxFramesInFlight: by the time a
     // resource's eligible frame is reached, every frame slot that
@@ -71,6 +95,10 @@ VulkanDevice::~VulkanDevice() {
 
     pipelines_.reset();
     bindless_.reset();
+    if (resources_ && shadow_map_image_.valid()) {
+        resources_->destroy_image(shadow_map_image_);
+        shadow_map_image_ = ImageHandle{};
+    }
     resources_.reset();
     frame_context_.reset();
     swapchain_.reset();
@@ -132,7 +160,8 @@ void VulkanDevice::destroy_image(ImageHandle image) {
 
 PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
     GraphicsPipelineDesc final_desc = desc;
-    if (final_desc.color_attachment_format == Format::Undefined && swapchain_) {
+    if (!final_desc.depth_only && final_desc.color_attachment_format == Format::Undefined &&
+        swapchain_) {
         // Default to swapchain format
         if (swapchain_->format() == VK_FORMAT_B8G8R8A8_SRGB) {
             final_desc.color_attachment_format = Format::B8G8R8A8_SRGB;
@@ -228,6 +257,14 @@ void VulkanDevice::destroy_material(std::uint32_t material_index) {
 
 void VulkanDevice::update_lights(const void* data, std::uint32_t light_count) {
     bindless_->write_lights(data, light_count);
+}
+
+void VulkanDevice::bind_shadow_map_array(ImageHandle image) {
+    bindless_->write_shadow_map_array(resources_->get_image_view(image));
+}
+
+void VulkanDevice::update_shadow_cascades(const void* data, std::uint32_t cascade_count) {
+    bindless_->write_shadow_cascades(data, cascade_count);
 }
 
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {

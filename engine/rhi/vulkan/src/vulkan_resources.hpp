@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace aurore::rhi {
 
@@ -27,6 +28,16 @@ struct VulkanImageRecord {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     Format format = Format::Undefined;
+
+    // Spec 0009 T006: when array_layers > 1, `view` above is the "whole
+    // array" view (VK_IMAGE_VIEW_TYPE_2D_ARRAY, layerCount =
+    // array_layers, for sampling all layers), and `layer_views` holds
+    // one single-layer view per layer (for rendering into one layer at
+    // a time, e.g. one shadow cascade). Empty for array_layers == 1
+    // (single-layer images keep using `view` only, unchanged from
+    // before this field existed).
+    std::uint32_t array_layers = 1;
+    std::vector<VkImageView> layer_views;
 };
 
 class VulkanResourceManager {
@@ -64,6 +75,20 @@ public:
     [[nodiscard]] VkBuffer get_buffer(BufferHandle handle) const;
     [[nodiscard]] VkImage get_image(ImageHandle handle) const;
     [[nodiscard]] VkImageView get_image_view(ImageHandle handle) const;
+
+    // Spec 0009 T006: returns the single-layer view for one layer of an
+    // image array created with ImageDesc::array_layers > 1 (used by
+    // begin_shadow_rendering to render into one shadow cascade at a
+    // time). Returns VK_NULL_HANDLE if the handle is unknown or `layer`
+    // is out of range.
+    [[nodiscard]] VkImageView get_image_layer_view(ImageHandle handle, std::uint32_t layer) const;
+
+    // Spec 0009 T006: number of array layers the image was created
+    // with (1 for every pre-existing single-layer image). Used by
+    // CommandList::transition_image to barrier the whole array at once
+    // (a coarser, whole-resource transition — per-layer transitions are
+    // the render graph's job, spec 0009 T008, not this raw primitive).
+    [[nodiscard]] std::uint32_t get_image_array_layers(ImageHandle handle) const;
 
     [[nodiscard]] VmaAllocator allocator() const noexcept { return allocator_; }
 

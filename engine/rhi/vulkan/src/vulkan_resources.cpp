@@ -127,6 +127,11 @@ VulkanResourceManager::~VulkanResourceManager() {
     }
 
     for (auto& [id, record] : images_) {
+        for (VkImageView layer_view : record.layer_views) {
+            if (layer_view != VK_NULL_HANDLE) {
+                vkDestroyImageView(device_, layer_view, nullptr);
+            }
+        }
         if (record.view != VK_NULL_HANDLE) {
             vkDestroyImageView(device_, record.view, nullptr);
         }
@@ -224,6 +229,9 @@ void VulkanResourceManager::destroy_buffer(BufferHandle handle) {
 }
 
 ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
+    const std::uint32_t array_layers = desc.array_layers > 0 ? desc.array_layers : 1;
+    const bool is_array = array_layers > 1;
+
     VkImageCreateInfo image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image_info.imageType = VK_IMAGE_TYPE_2D;
@@ -231,7 +239,7 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     image_info.extent.height = desc.height;
     image_info.extent.depth = 1;
     image_info.mipLevels = 1;
-    image_info.arrayLayers = 1;
+    image_info.arrayLayers = array_layers;
     image_info.format = to_vk_format(desc.format);
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -246,6 +254,7 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     record.width = desc.width;
     record.height = desc.height;
     record.format = desc.format;
+    record.array_layers = array_layers;
 
     VmaAllocationInfo alloc_info{};
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
@@ -258,18 +267,45 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
                                                ? VK_IMAGE_ASPECT_DEPTH_BIT
                                                : VK_IMAGE_ASPECT_COLOR_BIT;
 
+    // "Whole array" (or, for the array_layers == 1 case, plain 2D) view —
+    // used for sampling (e.g. the color pass reading all shadow
+    // cascades). Unchanged behavior for array_layers == 1.
     VkImageViewCreateInfo view_info{};
     view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view_info.image = record.image;
-    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view_info.viewType = is_array ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
     view_info.format = image_info.format;
     view_info.subresourceRange.aspectMask = aspect_mask;
     view_info.subresourceRange.baseMipLevel = 0;
     view_info.subresourceRange.levelCount = 1;
     view_info.subresourceRange.baseArrayLayer = 0;
-    view_info.subresourceRange.layerCount = 1;
+    view_info.subresourceRange.layerCount = array_layers;
 
     VK_CHECK(vkCreateImageView(device_, &view_info, nullptr, &record.view));
+
+    // Spec 0009 T006: one additional single-layer view per layer, for
+    // rendering into one layer at a time (e.g. the shadow pass writing
+    // cascade i via begin_shadow_rendering). Only created when
+    // array_layers > 1 — single-layer images are unaffected.
+    if (is_array) {
+        record.layer_views.reserve(array_layers);
+        for (std::uint32_t layer = 0; layer < array_layers; ++layer) {
+            VkImageViewCreateInfo layer_view_info{};
+            layer_view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            layer_view_info.image = record.image;
+            layer_view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            layer_view_info.format = image_info.format;
+            layer_view_info.subresourceRange.aspectMask = aspect_mask;
+            layer_view_info.subresourceRange.baseMipLevel = 0;
+            layer_view_info.subresourceRange.levelCount = 1;
+            layer_view_info.subresourceRange.baseArrayLayer = layer;
+            layer_view_info.subresourceRange.layerCount = 1;
+
+            VkImageView layer_view = VK_NULL_HANDLE;
+            VK_CHECK(vkCreateImageView(device_, &layer_view_info, nullptr, &layer_view));
+            record.layer_views.push_back(layer_view);
+        }
+    }
 
     const uint64_t id = next_image_id_++;
     images_.emplace(id, record);
@@ -280,6 +316,11 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
 void VulkanResourceManager::destroy_image(ImageHandle handle) {
     auto it = images_.find(handle.id);
     if (it != images_.end()) {
+        for (VkImageView layer_view : it->second.layer_views) {
+            if (layer_view != VK_NULL_HANDLE) {
+                vkDestroyImageView(device_, layer_view, nullptr);
+            }
+        }
         if (it->second.view != VK_NULL_HANDLE) {
             vkDestroyImageView(device_, it->second.view, nullptr);
         }
@@ -525,6 +566,20 @@ VkImage VulkanResourceManager::get_image(ImageHandle handle) const {
 VkImageView VulkanResourceManager::get_image_view(ImageHandle handle) const {
     auto it = images_.find(handle.id);
     return it != images_.end() ? it->second.view : VK_NULL_HANDLE;
+}
+
+VkImageView VulkanResourceManager::get_image_layer_view(ImageHandle handle,
+                                                        std::uint32_t layer) const {
+    auto it = images_.find(handle.id);
+    if (it == images_.end() || layer >= it->second.layer_views.size()) {
+        return VK_NULL_HANDLE;
+    }
+    return it->second.layer_views[layer];
+}
+
+std::uint32_t VulkanResourceManager::get_image_array_layers(ImageHandle handle) const {
+    auto it = images_.find(handle.id);
+    return it != images_.end() ? it->second.array_layers : 1;
 }
 
 } // namespace aurore::rhi

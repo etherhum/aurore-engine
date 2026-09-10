@@ -48,6 +48,14 @@ public:
 
     void update_lights(const void* data, std::uint32_t light_count) override;
 
+    void bind_shadow_map_array(ImageHandle image) override;
+
+    [[nodiscard]] ImageHandle shadow_map_image() const override {
+        return shadow_map_image_;
+    }
+
+    void update_shadow_cascades(const void* data, std::uint32_t cascade_count) override;
+
     bool render_frame(const std::function<void(CommandList&)>& record_commands) override;
 
     [[nodiscard]] const VulkanDeviceInfo& info() const noexcept {
@@ -62,6 +70,10 @@ private:
     std::unique_ptr<VulkanResourceManager> resources_;
     std::unique_ptr<VulkanBindlessDescriptors> bindless_;
     std::unique_ptr<VulkanPipelineManager> pipelines_;
+    // The engine's single, permanently-allocated shadow map depth image
+    // array (spec 0009 T009) - created at device-init time, destroyed
+    // in ~VulkanDevice() before resources_.reset().
+    ImageHandle shadow_map_image_{};
     // Declared last (after resources_/bindless_/pipelines_) so it is
     // destroyed FIRST during ~VulkanDevice() (reverse declaration
     // order). By the time member destruction runs, wait_idle() has

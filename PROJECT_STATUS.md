@@ -1,6 +1,38 @@
 # Aurore Engine — Project Status
 
-Last updated: 2026-08-27
+Last updated: 2026-09-10
+
+## Roadmap change (2026-09-10)
+
+M9 (Phase 8b — Shadows) closed (DONE). Convergence (T017) reconfirms
+both decisions from the 2026-08-28 entry below now that implementation
+is complete: (1) the depth-only offscreen render target RHI/render-
+graph addition was implemented exactly as approved, purely additively;
+(2) point-light and spot-light shadow casting remain deferred to a
+future fast-follow milestone — not yet numbered/scheduled, no ADR or
+roadmap phase assigned yet, tracked only as a known gap (`MILESTONES.md`
+M9 entry's "Known risks"). `ROADMAP.md`'s Phase 8b entry updated to
+reflect M9's actual (not just planned) scope. See `MILESTONES.md`'s M9
+entry for the full as-built summary, including two real bugs found and
+fixed along the way (a pre-existing M8 clustered-light-culling Y-flip
+bug, and a zero-sized-window crash unrelated to shadows).
+
+## Roadmap change (2026-08-28)
+
+M9 (Phase 8b — Shadows) spec/plan/research/tasks written and
+human-approved. Two decisions confirmed: (1) the engine's first
+depth-only offscreen render target capability is added to the RHI and
+render graph (`ImageDesc::array_layers`, depth-only
+`GraphicsPipelineDesc`/`begin_rendering` mode, render-graph layer-write/
+array-read resource access) — purely additive, no existing
+graphics-pipeline API used by prior samples changes, larger surface
+than M8's compute-pipeline addition but following the same "flag for
+human approval before implementation" precedent (AGENTS.md Section 7);
+(2) point-light and spot-light shadow casting is deferred to a future
+fast-follow milestone (not yet numbered/scheduled) — M9 implements
+cascaded shadow maps for the directional light only. See
+`.specify/specs/0009-shadows/` for full spec/plan/research and
+tasks.md's T001 for the approval record. Human-approved 2026-08-28.
 
 ## Roadmap change (2026-08-27)
 
@@ -40,20 +72,33 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-M9 — not yet planned. M8 (Lighting) closed 2026-08-27. Per
-`ROADMAP.md`'s 2026-08-27 split, Phase 8b (Shadows) is the next
-candidate phase; spec/plan/research/tasks for M9 have not yet been
-written.
+None active. M9 — Shadows (Phase 8b) closed DONE (2026-09-10, see
+`MILESTONES.md`). The next milestone (per `ROADMAP.md`'s phase order:
+Phase 9 — ECS, or a not-yet-scheduled point/spot-light-shadow fast-
+follow — see M9's "Known risks") has not been planned/spec'd yet.
 
 ## Current feature
 
-None active. M8 (spec 0008-lighting) closed; M9's feature has not been
-selected/spec'd yet.
+None. Awaiting the next milestone's spec (spec-driven workflow:
+ROADMAP -> MILESTONE -> FEATURE -> SPEC -> PLAN -> TASKS, AGENTS.md
+Section 1).
 
 ## Current task
 
-None active — awaiting M9 planning (spec/plan/tasks for Phase 8b
-Shadows, or architect re-evaluation of the next milestone).
+Plan the next milestone: read `ROADMAP.md`'s phase list and
+`MILESTONES.md`'s M9 entry (in particular its "Known risks" — the
+still-deferred point/spot-light shadow fast-follow), decide with the
+human which phase/milestone comes next, then write its spec/plan/
+research/tasks under `.specify/specs/<NNNN>-<slug>/` before any
+implementation begins (mirrors every prior milestone's own start).
+
+## Note on demos (human guidance, 2026-09-09)
+
+Per-task self-demos are not warranted mid-milestone — visual/RenderDoc
+demonstration is reserved for milestone completion (AGENTS.md Section
+3bis's intent), not individual tasks. Verification for in-progress
+tasks is build/test/real-hardware-run based (rebuild success, `ctest`
+pass count, zero Vulkan validation errors on a real-hardware run).
 
 ## Completed milestones
 
@@ -103,6 +148,25 @@ Shadows, or architect re-evaluation of the next milestone).
   host-visible/zero-initialized for samples that never dispatch
   culling). Explicit Phase 8b boundary — no shadow mapping. See
   `MILESTONES.md` for detail.
+- M9 — Shadows (2026-09-10). Cascaded shadow maps (4 cascades) for the
+  directional light: new `engine/shadows/` module (pure, unit-tested
+  cascade split/view-projection math), the engine's first depth-only
+  offscreen render target capability (human-approved new RHI public
+  API — `ImageDesc::array_layers`, `GraphicsPipelineDesc::depth_only`,
+  `CommandList::begin_shadow_rendering()`), a device-owned shadow map
+  image array + `ShadowCascadeData` buffer, and
+  `textured_mesh.frag.slang` extended with per-fragment cascade
+  selection + 3x3 hardware PCF + slope-scaled bias/normal offset,
+  gated behind a new `ENABLE_SHADOWS` shader permutation (`Key::G`
+  toggle in `samples/lighting_demo`, which also gained a ground
+  plane). Point/spot-light shadows explicitly deferred (non-goal,
+  research-backed). Three real bugs found and fixed during manual
+  verification: a pre-existing M8 clustered-light-culling Y-flip bug
+  (cluster AABBs built with an unflipped view-space Y axis, causing
+  wrong-cluster light-list reads — present since M8, only exposed by
+  M9's ground plane), a ground-plane texture-tiling issue initially
+  mistaken for the same bug, and an unrelated zero-sized-window crash.
+  See `MILESTONES.md` for detail.
 
 ## Blockers
 
@@ -149,6 +213,15 @@ first compute pipeline capability to the RHI/render graph (purely
 additive, no existing graphics-pipeline API changed) — see
 `.specify/specs/0008-lighting/spec.md`'s "Architecture decision
 requiring human approval" section and `MILESTONES.md`'s M8 entry.
+M9's human-approved architecture change (2026-08-28): add the engine's
+first depth-only offscreen render target capability to the RHI/render
+graph (`ImageDesc::array_layers`, `GraphicsPipelineDesc::depth_only`,
+`CommandList::begin_shadow_rendering()`, render-graph `Usage::
+DepthAttachmentLayer`/`SampledArray`) — purely additive, no existing
+graphics-pipeline API changed, larger surface than M8's compute-
+pipeline addition but following the same precedent — see
+`.specify/specs/0009-shadows/spec.md`'s "Architecture decision
+requiring human approval" section and `MILESTONES.md`'s M9 entry.
 
 ## Performance baseline
 
@@ -172,12 +245,18 @@ requiring human approval" section and `MILESTONES.md`'s M8 entry.
 - `docs/performance/renderdoc/lighting_demo_cluster_heatmap_screenshot.png`
   — M8 per-cluster light-count heatmap (`H` key toggle in
   `samples/lighting_demo`), showing real per-cluster count variation.
+- `docs/performance/renderdoc/lighting_demo_shadows_on_screenshot.png` /
+  `lighting_demo_shadows_off_screenshot.png` — M9 manual-verification
+  screenshots of `samples/lighting_demo` with cascaded shadow mapping
+  toggled via `Key::G` (T013/T016), confirming clean rendering (zero
+  Vulkan validation errors) and the T014 fixes (ground plane texture
+  tiling, M8 cluster Y-flip bug) hold.
 
 ## Next allowed tasks
 
-1. Plan M9 (Phase 8b — Shadows, per `ROADMAP.md`'s 2026-08-27 split):
-   write `.specify/specs/0009-shadows/{spec,plan,research,tasks}.md`
-   before any implementation, per this project's spec-driven workflow
-   (AGENTS.md Section 1). No implementation task is "next allowed"
-   until that spec/plan/tasks exist and any required human approval
-   gates (AGENTS.md Section 7/8) are cleared.
+1. Plan the next milestone with the human: read `ROADMAP.md`'s phase
+   list (Phase 9 — ECS is next in sequence) and `MILESTONES.md`'s M9
+   entry's "Known risks" (the still-deferred, unscheduled point/spot-
+   light shadow fast-follow) to decide which comes first, then write
+   its spec/plan/research/tasks under `.specify/specs/<NNNN>-<slug>/`
+   before any implementation begins.

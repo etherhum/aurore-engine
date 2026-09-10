@@ -34,6 +34,19 @@ public:
                                  float clear_depth = 1.0F) = 0;
     virtual void end_rendering() = 0;
 
+    // Depth-only rendering into one specific layer of an image array,
+    // at an explicit resolution independent of the swapchain's current
+    // extent (spec 0009 T006 — shadow cascade rendering;
+    // kShadowMapResolution is unrelated to window size). `depth_array_image`
+    // must have been created with ImageDesc::array_layers > 1 and be in
+    // ResourceState::DepthAttachmentWrite for the targeted `layer`
+    // already (the render graph derives and places this transition, per
+    // ADR-0006 — mirrors begin_rendering()'s depth_image contract). No
+    // color attachment is bound. Pair with end_rendering() (shared with
+    // the color-rendering path — both simply call vkCmdEndRendering).
+    virtual void begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
+                                        std::uint32_t resolution, float clear_depth = 1.0F) = 0;
+
     virtual void bind_pipeline(PipelineHandle pipeline) = 0;
     virtual void bind_vertex_buffer(BufferHandle buffer) = 0;
     virtual void bind_index_buffer(BufferHandle buffer) = 0;

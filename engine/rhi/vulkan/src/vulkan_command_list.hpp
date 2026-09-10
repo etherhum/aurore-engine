@@ -19,6 +19,8 @@ public:
     void transition_swapchain_image(SwapchainImageBarrier barrier) override;
     void begin_rendering(const float clear_color[4], ImageHandle depth_image = ImageHandle{},
                          float clear_depth = 1.0F) override;
+    void begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
+                                std::uint32_t resolution, float clear_depth = 1.0F) override;
     void end_rendering() override;
 
     void bind_pipeline(PipelineHandle pipeline) override;

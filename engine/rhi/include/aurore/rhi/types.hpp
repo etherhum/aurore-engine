@@ -79,6 +79,18 @@ struct ImageDesc {
     Format format = Format::Undefined;
     ImageUsage usage = ImageUsage::None;
     MemoryUsage memory = MemoryUsage::GpuOnly;
+
+    // Number of array layers (spec 0009 T006 — depth-only offscreen
+    // shadow-cascade render targets). Defaults to 1, preserving every
+    // existing call site's behavior exactly (a single-layer 2D image).
+    // When > 1, the Vulkan backend creates a VK_IMAGE_VIEW_TYPE_2D_ARRAY
+    // image plus one "whole array" view (for sampling all layers, e.g.
+    // the color pass reading all shadow cascades) and one single-layer
+    // view per layer (for rendering into one layer at a time, e.g. the
+    // shadow pass writing cascade i) — see
+    // VulkanResourceManager::create_image and
+    // CommandList::begin_shadow_rendering.
+    std::uint32_t array_layers = 1;
 };
 
 } // namespace aurore::rhi

@@ -549,6 +549,174 @@ push-constant field (tracked informally here, not yet in
 `docs/technical-debt.md` since it isn't a defect, just a known
 constraint for the next feature that hits it).
 
+**Post-hoc bug fix (2026-09-09, found during M9/spec 0009-shadows T014
+manual verification):** `light_culling.comp.slang` built each
+cluster's view-space AABB with the screen-space tile Y axis unflipped
+relative to view-space Y (view space: +Y = up, matching
+`camera.hpp`'s `perspective()` Y-flip convention on the projection
+matrix; screen/NDC space: +Y = down). This meant a fragment could read
+a *different* cluster's light list than the one actually
+geometrically overlapping it, producing a hard-edged "light cut off by
+a square" artifact at cluster (tile) boundaries - visible in
+hindsight in this milestone's own `docs/performance/renderdoc/
+lighting_demo_cluster_heatmap_screenshot.png` (the "visible tile-
+boundary seam bisecting the center sphere" noted above was this same
+bug, not benign per-cluster variation as originally assumed). Not
+caught by M8's own manual verification (the sphere grid's small
+individual objects made the artifact easy to miss/misattribute);
+became obvious once M9 T011 added a large continuous ground plane.
+Fixed by negating the view-space Y component when constructing each
+cluster's AABB corners (`light_culling.comp.slang`). See
+`.specify/specs/0009-shadows/tasks.md` T014's completion note for the
+full diagnostic trail (debug-texture tiling red herring, then this
+real fix).
+
 ---
 
-## Future milestones (M9+)
+## M9 — Shadows (Phase 8b: cascaded shadow mapping)
+
+**Status:** DONE (2026-09-10)
+
+**Objective:** Add real-time cascaded shadow mapping (CSM) for the
+engine's directional light — 4 cascades, 3x3 PCF, slope-scaled bias +
+normal offset — the engine's first real light-occlusion/contact-
+grounding cue. Requires the engine's first depth-only offscreen render
+target capability in the RHI and render graph (human-approval-gated,
+mirrors M8's compute-pipeline precedent). Explicit non-goal: point/
+spot-light shadows, deferred to a future fast-follow milestone
+(confirmed by the human at T001, alongside the RHI architecture
+change).
+
+**Scope:** New `engine/shadows/` module (`ShadowCascadeData`,
+`compute_cascade_splits()`, `compute_cascade_view_projection()` — pure,
+unit-tested CPU math). RHI gains `ImageDesc::array_layers`,
+`GraphicsPipelineDesc::depth_only`, `CommandList::
+begin_shadow_rendering()` (human-approved new public API), plus a
+dedicated hardware-PCF comparison sampler and descriptor binding
+(`kShadowMapArrayDescriptorBinding`). Render graph gains `Usage::
+DepthAttachmentLayer`/`SampledArray` (image-array layer-write/whole-
+array-read access). `VulkanDevice` now owns a real shadow map depth
+image array + `ShadowCascadeData` storage buffer, created and bound
+automatically at device-init time for every sample. New minimal
+vertex-only depth-only shader (`shadow_depth.vert.slang`); 4 sequential
+shadow-cascade render-graph passes wired into `samples/lighting_demo`,
+executing before M8's compute pass and the color pass.
+`textured_mesh.frag.slang` extended with per-fragment cascade
+selection, normal offset + slope-scaled bias, 3x3 hardware PCF
+(`Sampler2DArrayShadow.SampleCmp`), gated behind a new `ENABLE_SHADOWS`
+shader permutation (`Key::G` runtime toggle in `lighting_demo`;
+`textured_mesh_demo`/`pbr_demo` explicitly compile it out). New ground
+plane in `lighting_demo` (the shadow-receiving surface).
+
+**Dependencies:** M8 DONE (`LightData`/clustered culling, directional
+light convention), M7 DONE (Cook-Torrance BRDF), M6 DONE (storage-
+buffer descriptor pattern), M5 DONE (shader permutations/reflection),
+M4 DONE (buffer/image lifetime patterns), M3 DONE (bindless descriptor
+model, render graph v0), M2 DONE (Synchronization2/ADR-0006).
+
+**Features:** F0901-F0909 (see `FEATURES.md`), all implemented.
+
+**Architecture:** See `.specify/specs/0009-shadows/{spec,plan,
+research}.md`. Key architectural points as built:
+- **Human-approved architecture change (T001, 2026-08-28):** added the
+  engine's first depth-only offscreen render target capability to the
+  RHI (`ImageDesc::array_layers`, `GraphicsPipelineDesc::depth_only`,
+  `CommandList::begin_shadow_rendering()`) - purely additive (default
+  `array_layers = 1`/`depth_only = false` preserve every existing call
+  site exactly), larger surface than M8's compute-pipeline addition but
+  following the same precedent. Point/spot-light shadow deferral to a
+  future fast-follow milestone confirmed at the same checkpoint (not
+  yet scheduled/numbered).
+- **Render graph extension needed no new scheduling logic (T008):**
+  `Usage::DepthAttachmentLayer`/`SampledArray` and `ResourceAccess::
+  layer` were added, but `compile()`'s existing whole-resource state-
+  tracking (not per-layer) turns out to already derive the correct
+  barrier schedule for N sequential cascade-layer writes followed by
+  one array read - confirmed by dedicated unit tests, not just assumed.
+- **Shadow cascade data flows through a real per-frame computation
+  (T010):** `samples/lighting_demo` calls `compute_cascade_splits()`/
+  `compute_cascade_view_projection()` every frame (camera + directional
+  light direction), uploads via `Device::update_shadow_cascades()` -
+  not hardcoded/static data.
+- **Descriptor layout (set 0):** binding 5 (`ShadowCascadeData`,
+  `kCascadeCount = 4` entries), binding 6 (shadow map image array,
+  combined comparison sampler). Both created unconditionally at
+  device-init time (every sample's `VulkanDevice`, not just
+  `lighting_demo`'s), initialized to an identity view-projection +
+  effectively-infinite `far_split_depth` per cascade slot (not zeroed)
+  - a real regression was found and fixed here: a zeroed buffer is a
+  singular matrix, producing a NaN light-space transform the instant
+  T012 made the shared fragment shader sample it unconditionally, which
+  would have corrupted `textured_mesh_demo`/`pbr_demo`'s output (they
+  never call `update_shadow_cascades()`).
+- **Shadow toggle is a shader permutation, not a push-constant flag
+  (T013):** the shared push constant was already at its 128-byte
+  ceiling (M8). `ENABLE_SHADOWS` compiles the shadow-sampling code
+  *and* its descriptor-binding declarations out of the SPIR-V entirely
+  when disabled - a stronger guarantee than a runtime branch. New
+  `Key::G` (small, additive `engine/platform` change, mirrors `Key::H`'s
+  M8 precedent).
+- Two real bugs found and fixed during implementation, both surfaced by
+  T014's human-performed visual verification, neither a shadow-mapping
+  defect itself: (1) the ground plane's only available texture
+  (`debug_uv.png`, a UV-debug checker never meant for a large continuous
+  surface) was stretched once across the whole plane instead of tiled,
+  looking like a lighting bug - fixed by tiling its UVs; (2) a real,
+  pre-existing M8 bug in `light_culling.comp.slang` (cluster AABB
+  construction missing the same view-space Y-flip `camera.hpp`'s
+  `perspective()` applies to the projection matrix, causing fragments to
+  sometimes read the wrong cluster's light list) - present since M8,
+  only exposed by this milestone's ground plane; fixed by negating the
+  view-space Y component in the AABB construction. See this file's M8
+  entry (above) for the retroactive addendum and `.specify/specs/
+  0009-shadows/tasks.md`'s T014 completion note for the full diagnostic
+  trail. Also fixed, found during the same verification session: a
+  pre-existing crash (`vmaCreateImage` `VK_ERROR_INITIALIZATION_FAILED`)
+  when a sample's window was minimized/zero-sized, unrelated to shadows,
+  present in all three depth-buffer-owning samples.
+
+**Tests:** 439 assertions / 80 test cases (net +148/+13 from M8's
+291/67): `engine/shadows`' `ShadowCascadeData` layout,
+`compute_cascade_splits()` (boundary-case correctness against pure
+uniform/logarithmic splits), `compute_cascade_view_projection()`
+(frustum-corner NDC round-trip, texel-snap exact-multiple property,
+camera-rotation stabilization), and the render graph's new layer-write/
+array-read barrier-derivation coverage. No CPU-side test of the PCF/
+bias sampling itself exists (no CPU reference implementation to test
+against - mirrors M7/M8's BRDF precedent, `docs/known-issues.md`
+KI-0001). Verified green on both `msvc-debug` and `clang-debug`
+throughout (a clang-cl-only `-Wmissing-designated-field-initializers`
+warning was caught and fixed at T008 - added to this project's proactive
+verification habit going forward).
+
+**Manual verification (2026-09-10):** all four samples (`triangle_demo`,
+`textured_mesh_demo`, `pbr_demo`, `lighting_demo`) launched individually
+on real hardware (AMD Radeon RX 7900 XTX) with zero Vulkan validation
+warnings/errors. Two `lighting_demo` screenshots (shadows on/off via
+`Key::G`) confirm clean rendering and that the T014 fixes hold (saved
+at `docs/performance/renderdoc/lighting_demo_shadows_on_screenshot.png`
+/ `lighting_demo_shadows_off_screenshot.png`). No RenderDoc capture was
+needed - direct screenshots were conclusive, mirroring M8's own
+precedent.
+
+**Exit criteria:** See `.specify/specs/0009-shadows/spec.md`
+"Acceptance criteria" - all met. No deviations from plan.md beyond the
+documented items above (render-graph barrier-derivation confirmation,
+the shadow-cascade-buffer NaN-safety fix, the shadow-toggle
+permutation approach, the two real bugs found+fixed, and the small
+additive `Key::G` platform change).
+
+**Known risks:** Shadow bias/normal-offset (`kShadowBiasMin = 0.0015`,
+`kShadowBiasMax = 0.01`, `kShadowNormalOffset = 0.2`) are flat constants
+applied uniformly across all 4 cascades, not scaled by each cascade's
+own (substantially larger, for farther cascades) world-space texel
+size - acceptable at this milestone's visible scene scale; a future,
+much larger scene may need per-cascade-scaled bias (tracked here
+informally, not yet in `docs/technical-debt.md` since it isn't a
+defect at current scale). Point/spot-light shadows remain unimplemented
+(confirmed non-goal, not yet scheduled as a fast-follow milestone
+number).
+
+---
+
+## M10+ (Future milestones)

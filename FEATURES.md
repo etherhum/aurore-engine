@@ -141,3 +141,57 @@ current — see ROADMAP.md and MILESTONES.md.)*
       animated orbiting point lights + one directional light, proving
       end-to-end clustered culling on real hardware with zero Vulkan
       validation warnings
+
+## M9 — Shadows (Phase 8b: cascaded shadow mapping)
+
+- [x] F0901 — New `engine/shadows/` module: `ShadowCascadeData`
+      (80-byte std430 GPU struct), `compute_cascade_splits()` (practical
+      split scheme, lambda-weighted uniform/logarithmic blend),
+      `compute_cascade_view_projection()` (frustum-corner bounding-sphere
+      framing + texel-snapped light-space view-projection) - both pure,
+      GPU-independent, unit-tested functions
+- [x] F0902 — RHI depth-only offscreen render target capability
+      (human-approved new public API, mirrors M8's compute-pipeline
+      precedent): `ImageDesc::array_layers` (image arrays),
+      `GraphicsPipelineDesc::depth_only` (no color attachment/blend
+      state, optional fragment stage), `CommandList::
+      begin_shadow_rendering()` (depth-only rendering into one array
+      layer at an explicit resolution, independent of the swapchain)
+- [x] F0903 — Shadow map hardware-PCF comparison sampler
+      (`VK_COMPARE_OP_LESS`, `CLAMP_TO_BORDER` max-depth border) + a
+      dedicated descriptor binding (`kShadowMapArrayDescriptorBinding`),
+      separate from the bindless texture array's default sampler
+- [x] F0904 — Render graph `Usage::DepthAttachmentLayer`/`SampledArray`
+      (image-array layer-write / whole-array-read resource access,
+      `ResourceAccess::layer`) - N sequential layer writes followed by
+      one array read derive a correct, minimal barrier schedule from
+      the existing whole-resource state-tracking model, no new
+      scheduling logic needed
+- [x] F0905 — Device-owned shadow map depth image array (4 layers,
+      2048x2048, D32_SFLOAT) + `ShadowCascadeData` storage buffer
+      (`kShadowCascadeBufferDescriptorBinding`), created and bound
+      automatically at device-init time (`Device::shadow_map_image()`,
+      `Device::update_shadow_cascades()`) - every sample gets this
+      automatically, not a per-sample scratch resource
+- [x] F0906 — Shadow-casting depth-only pipeline + minimal vertex-only
+      shader (`shaders/shadow_depth.vert.slang`, no fragment stage);
+      4 sequential shadow-cascade render-graph passes wired into
+      `samples/lighting_demo`, executing before the M8 compute pass and
+      the color pass, using each cascade's real per-frame-computed
+      view-projection matrix
+- [x] F0907 — Ground plane in `samples/lighting_demo` (hardcoded quad,
+      tiled UVs), the shadow-receiving surface needed to visually judge
+      shadow correctness (the sphere grid alone has no such surface)
+- [x] F0908 — `textured_mesh.frag.slang` extended: per-fragment cascade
+      selection (`far_split_depth` linear scan), light-space transform
+      with normal offset + slope-scaled bias, 3x3 (9-tap) hardware PCF
+      via Slang's combined `Sampler2DArrayShadow` type, multiplying only
+      the directional light's BRDF contribution - the milestone's first
+      actual visible shadow
+- [x] F0909 — Runtime shadow on/off toggle (`Key::G`, new platform-layer
+      key mirroring `Key::H`'s M8 precedent): `ENABLE_SHADOWS` shader
+      permutation compiles the shadow-sampling code (and its descriptor
+      bindings) in or out entirely, not just multiplied by a flag -
+      `samples/textured_mesh_demo`/`samples/pbr_demo` explicitly load
+      the disabled variant (stronger "not extended with shadows"
+      guarantee than relying on a safe-fallback default)

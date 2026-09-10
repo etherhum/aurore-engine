@@ -72,6 +72,44 @@ void VulkanCommandList::end_rendering() {
     vkCmdEndRendering(cmd_);
 }
 
+void VulkanCommandList::begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
+                                               std::uint32_t resolution, float clear_depth) {
+    VkImageView layer_view = resources_.get_image_layer_view(depth_array_image, layer);
+
+    VkRenderingAttachmentInfo depth_attachment{};
+    depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth_attachment.imageView = layer_view;
+    depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    depth_attachment.clearValue.depthStencil = {clear_depth, 0};
+
+    VkRenderingInfo rendering_info{};
+    rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering_info.renderArea.offset = {0, 0};
+    rendering_info.renderArea.extent = {resolution, resolution};
+    rendering_info.layerCount = 1;
+    rendering_info.colorAttachmentCount = 0;
+    rendering_info.pColorAttachments = nullptr;
+    rendering_info.pDepthAttachment = &depth_attachment;
+
+    vkCmdBeginRendering(cmd_, &rendering_info);
+
+    VkViewport viewport{};
+    viewport.x = 0.0F;
+    viewport.y = 0.0F;
+    viewport.width = static_cast<float>(resolution);
+    viewport.height = static_cast<float>(resolution);
+    viewport.minDepth = 0.0F;
+    viewport.maxDepth = 1.0F;
+    vkCmdSetViewport(cmd_, 0, 1, &viewport);
+
+    VkRect2D scissor{};
+    scissor.offset = {0, 0};
+    scissor.extent = {resolution, resolution};
+    vkCmdSetScissor(cmd_, 0, 1, &scissor);
+}
+
 void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
     VkPipeline vk_pipeline = pipelines_.get_pipeline(pipeline);
     const VkPipelineBindPoint bind_point = pipelines_.is_compute_pipeline(pipeline)
@@ -140,7 +178,14 @@ void VulkanCommandList::transition_image(ImageHandle image, ResourceState before
                                             after == ResourceState::DepthAttachmentWrite)
                                                ? VK_IMAGE_ASPECT_DEPTH_BIT
                                                : VK_IMAGE_ASPECT_COLOR_BIT;
-    const VkImageMemoryBarrier2 barrier = make_image_barrier(vk_image, before, after, aspect_mask);
+    // Spec 0009 T006: barrier the whole array at once for image-array
+    // resources (array_layers > 1) — this raw primitive transitions the
+    // entire image; precise per-layer transitions (e.g. transitioning
+    // only the shadow cascade currently being written) are the render
+    // graph's job (spec 0009 T008), not this primitive.
+    const std::uint32_t array_layers = resources_.get_image_array_layers(image);
+    VkImageMemoryBarrier2 barrier = make_image_barrier(vk_image, before, after, aspect_mask);
+    barrier.subresourceRange.layerCount = array_layers;
     cmd_pipeline_barrier2(cmd_, {&barrier, 1});
 }
 

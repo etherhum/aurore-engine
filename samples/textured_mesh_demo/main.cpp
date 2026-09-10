@@ -251,8 +251,8 @@ int main() {
     // (T014, proves the permutation build mechanism end-to-end) - this
     // sample doesn't need alpha testing, so it loads the "off" (0)
     // variant, matching this shader's original/pre-permutation behavior.
-    const auto frag_spv = read_binary_file(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.spv"));
+    const auto frag_spv = read_binary_file(find_shader_path(
+        "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.spv"));
 
     // Reflection-verified binding checks (spec 0005 T015, spec 0006
     // T008): confirms the fragment shader's bindless texture array and
@@ -260,13 +260,16 @@ int main() {
     // RHI's descriptor set layout expects them, instead of relying on
     // both sides happening to agree by convention.
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
         "textures", rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
         "materials", rhi::kMaterialBufferDescriptorSet, rhi::kMaterialBufferDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
         "lights", rhi::kLightBufferDescriptorSet, rhi::kLightBufferDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
@@ -443,6 +446,16 @@ int main() {
     rhi::ResourceState depth_state = rhi::ResourceState::Undefined;
 
     auto recreate_depth_image_if_needed = [&](int width, int height) {
+        // Guard against a zero-sized window (e.g. minimized) - creating
+        // a 0x0 image is invalid and fails with
+        // VK_ERROR_INITIALIZATION_FAILED. Keep the existing depth image
+        // (if any) until a real size is reported again; render_frame()
+        // already skips rendering entirely while the window is
+        // zero-sized (see VulkanDevice::render_frame), so leaving the
+        // old depth image around briefly is harmless.
+        if (width <= 0 || height <= 0) {
+            return;
+        }
         if (depth_image.valid() && depth_width == width && depth_height == height) {
             return;
         }
@@ -576,8 +589,8 @@ int main() {
             rg::PassDesc color_depth_pass{};
             color_depth_pass.name = "color_depth";
             color_depth_pass.writes = {
-                {.resource = color, .usage = rg::Usage::ColorAttachment},
-                {.resource = depth, .usage = rg::Usage::DepthAttachment},
+                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
+                {.resource = depth, .usage = rg::Usage::DepthAttachment, .layer = std::nullopt},
             };
             color_depth_pass.execute = [&](rhi::CommandList& c) {
                 const float clear_color[4] = {0.05F, 0.05F, 0.08F, 1.0F};
@@ -642,7 +655,7 @@ int main() {
             rg::PassDesc present_pass{};
             present_pass.name = "present";
             present_pass.reads = {
-                {.resource = color, .usage = rg::Usage::ColorAttachment},
+                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
             };
             present_pass.execute = [](rhi::CommandList&) {};
             graph.add_pass(std::move(present_pass));

@@ -21,7 +21,10 @@
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/shader_system/reflection.hpp>
+#include <aurore/shadows/cascade_data.hpp>
+#include <aurore/shadows/cascade_math.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +33,7 @@
 #include <fstream>
 #include <glm/gtc/type_ptr.hpp>
 #include <sstream>
+#include <string>
 #include <vector>
 
 using aurore::platform::Application;
@@ -39,6 +43,7 @@ namespace rhi = aurore::rhi;
 namespace rg = aurore::render_graph;
 namespace core = aurore::core;
 namespace lighting = aurore::lighting;
+namespace shadows = aurore::shadows;
 
 namespace {
 
@@ -78,6 +83,16 @@ struct CullingPushConstants {
     std::uint32_t _pad[3] = {0, 0, 0};
 };
 static_assert(sizeof(CullingPushConstants) == 96);
+
+// Matches shadow_depth.vert.slang's PushConstants exactly (spec 0009
+// T010) - just the shadow-casting cascade's own light-space
+// view-projection matrix, well within the shared 128-byte push
+// constant range (vulkan_pipeline.cpp) since this pipeline carries no
+// other per-draw data.
+struct ShadowPushConstants {
+    float view_projection[16];
+};
+static_assert(sizeof(ShadowPushConstants) == 64);
 
 // Small, self-contained UV sphere generator (spec 0007 T008, reused
 // here unchanged per plan.md's guidance).
@@ -122,6 +137,64 @@ void append_uv_sphere(std::vector<Vertex>& vertices, std::vector<std::uint32_t>&
             indices.push_back(i1 + 1);
         }
     }
+}
+
+// Spec 0009 T011: a simple hardcoded ground plane (two triangles) - the
+// shadow-receiving surface plan.md identifies as needed for a
+// meaningful visual demonstration (the sphere grid alone has no
+// surface a viewer can use to judge shadow correctness). Reuses the
+// existing Vertex format/mesh-buffer pattern exactly like
+// append_uv_sphere above - appended to the same vertex/index buffers,
+// with its own index offset/count entry alongside the spheres', so the
+// existing per-mesh draw loops (shadow pass + color pass) render it
+// with no further changes. `half_extent` is the plane's half-width/
+// depth in the XZ plane; `y` is its (flat) height. `uv_repeat` tiles
+// the UVs `uv_repeat` times across the plane (T014 finding, 2026-09-09:
+// with uv_repeat = 1 the sample's only available texture,
+// debug_uv.png - a UV-orientation debug checker with 4 large solid-
+// color quadrants, never intended to cover a large continuous surface
+// - stretches into giant flat-colored blocks that look identical with
+// shadows on/off and were initially mistaken for a shadow-acne/
+// clustered-light-culling bug; tiling it many times turns it into a
+// small, visually neutral repeating checker so actual shading/shadow
+// contact on the ground is legible). Winding is CCW when viewed from
+// above (+Y), matching this sample's FrontFace::CounterClockwise +
+// CullMode::Back pipeline state.
+void append_ground_plane(std::vector<Vertex>& vertices, std::vector<std::uint32_t>& indices,
+                         float y, float half_extent, float uv_repeat) {
+    const std::uint32_t base_index = static_cast<std::uint32_t>(vertices.size());
+
+    const struct {
+        float x;
+        float z;
+        float u;
+        float v;
+    } corners[4] = {
+        {-half_extent, -half_extent, 0.0F, 0.0F},
+        {-half_extent, half_extent, 0.0F, uv_repeat},
+        {half_extent, half_extent, uv_repeat, uv_repeat},
+        {half_extent, -half_extent, uv_repeat, 0.0F},
+    };
+
+    for (const auto& corner : corners) {
+        Vertex v{};
+        v.pos[0] = corner.x;
+        v.pos[1] = y;
+        v.pos[2] = corner.z;
+        v.normal[0] = 0.0F;
+        v.normal[1] = 1.0F;
+        v.normal[2] = 0.0F;
+        v.uv[0] = corner.u;
+        v.uv[1] = corner.v;
+        vertices.push_back(v);
+    }
+
+    indices.push_back(base_index + 0);
+    indices.push_back(base_index + 1);
+    indices.push_back(base_index + 2);
+    indices.push_back(base_index + 0);
+    indices.push_back(base_index + 2);
+    indices.push_back(base_index + 3);
 }
 
 std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
@@ -226,33 +299,60 @@ int main() {
     }
 
     const auto vert_spv = read_binary_file(find_shader_path("textured_mesh.vert.slang.spv"));
-    const auto frag_spv = read_binary_file(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.spv"));
+    // spec 0009 T013: ENABLE_SHADOWS=1 is this sample's default ("shadows
+    // on", matching T012's pre-toggle behavior) - Key::G toggles to the
+    // ENABLE_SHADOWS=0 variant loaded below (shadows_off_frag_spv).
+    const auto frag_spv = read_binary_file(find_shader_path(
+        "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.spv"));
     // T012's debug heatmap variant - a separate pre-compiled pipeline,
     // toggled at runtime with the H key (no extra push-constant bytes
     // needed; the push constant is already at its 128-byte maximum).
-    const auto heatmap_frag_spv = read_binary_file(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=1,USE_ALPHA_TEST=0.spv"));
+    // Compiled with ENABLE_SHADOWS=0: the heatmap branch returns before
+    // `color` (and therefore the shadow factor) is ever used, so this
+    // choice is visually irrelevant - fixed at 0 so only 3 total
+    // pipeline variants are needed (not 4) to cover every combination
+    // of the two independent toggles (see active_pipeline's selection
+    // logic below).
+    const auto heatmap_frag_spv = read_binary_file(find_shader_path(
+        "textured_mesh.frag.slang.DEBUG_HEATMAP=1,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.spv"));
+    // spec 0009 T013: Key::G's "shadows off" variant.
+    const auto shadows_off_frag_spv = read_binary_file(find_shader_path(
+        "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.spv"));
     const auto culling_comp_spv =
         read_binary_file(find_shader_path("light_culling.comp.slang.spv"));
+    const auto shadow_vert_spv = read_binary_file(find_shader_path("shadow_depth.vert.slang.spv"));
 
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.json"),
         "textures", rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.json"),
         "materials", rhi::kMaterialBufferDescriptorSet, rhi::kMaterialBufferDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.json"),
         "lights", rhi::kLightBufferDescriptorSet, rhi::kLightBufferDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.json"),
         "clusterRanges", rhi::kClusterRangeBufferDescriptorSet,
         rhi::kClusterRangeBufferDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.json"),
         "lightIndexList", rhi::kLightIndexListBufferDescriptorSet,
         rhi::kLightIndexListBufferDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.json"),
+        "shadowCascades", rhi::kShadowCascadeBufferDescriptorSet,
+        rhi::kShadowCascadeBufferDescriptorBinding);
+    validate_descriptor_binding(
+        find_shader_path(
+            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=1,USE_ALPHA_TEST=0.json"),
+        "shadowMap", rhi::kShadowMapArrayDescriptorSet, rhi::kShadowMapArrayDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = {
@@ -310,6 +410,12 @@ int main() {
     const rhi::PipelineHandle heatmap_pipeline =
         device->create_graphics_pipeline(heatmap_pipeline_desc);
 
+    // spec 0009 T013: Key::G's "shadows off" pipeline.
+    rhi::GraphicsPipelineDesc shadows_off_pipeline_desc = pipeline_desc;
+    shadows_off_pipeline_desc.fragment_shader.spirv = shadows_off_frag_spv;
+    const rhi::PipelineHandle shadows_off_pipeline =
+        device->create_graphics_pipeline(shadows_off_pipeline_desc);
+
     rhi::ComputePipelineDesc culling_pipeline_desc{};
     culling_pipeline_desc.compute_shader = {
         .stage = rhi::ShaderStage::Compute,
@@ -319,6 +425,48 @@ int main() {
     culling_pipeline_desc.push_constant_size = sizeof(CullingPushConstants);
     const rhi::PipelineHandle culling_pipeline =
         device->create_compute_pipeline(culling_pipeline_desc);
+
+    // Shadow-casting depth-only pipeline (spec 0009 T010) - a minimal
+    // vertex-only pipeline (no fragment shader, per plan.md/research.md:
+    // no color output needed for a pure depth pass), reusing the
+    // sphere grid's existing vertex format (only POSITION is actually
+    // read by shadow_depth.vert.slang, but the vertex buffer's stride/
+    // offsets are shared with the color pipeline's full Vertex layout -
+    // only the attribute list differs, one entry instead of three).
+    rhi::GraphicsPipelineDesc shadow_pipeline_desc{};
+    shadow_pipeline_desc.vertex_shader = {
+        .stage = rhi::ShaderStage::Vertex,
+        .spirv = shadow_vert_spv,
+        .entry_point = "main",
+    };
+    shadow_pipeline_desc.vertex_input = {
+        .bindings =
+            {
+                rhi::VertexInputBinding{
+                    .binding = 0,
+                    .stride = sizeof(Vertex),
+                },
+            },
+        .attributes =
+            {
+                rhi::VertexAttribute{
+                    .location = 0,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32B32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, pos)),
+                },
+            },
+    };
+    shadow_pipeline_desc.topology = rhi::PrimitiveTopology::TriangleList;
+    shadow_pipeline_desc.polygon_mode = rhi::PolygonMode::Fill;
+    shadow_pipeline_desc.cull_mode = rhi::CullMode::None;
+    shadow_pipeline_desc.front_face = rhi::FrontFace::CounterClockwise;
+    shadow_pipeline_desc.depth_test_enable = true;
+    shadow_pipeline_desc.depth_write_enable = true;
+    shadow_pipeline_desc.depth_attachment_format = rhi::Format::D32_SFLOAT;
+    shadow_pipeline_desc.depth_only = true;
+    const rhi::PipelineHandle shadow_pipeline =
+        device->create_graphics_pipeline(shadow_pipeline_desc);
 
     // Grid of PBR spheres (spec 0008 R6) - the point of this sample is
     // proving light culling, not material variety, so a small fixed
@@ -359,6 +507,37 @@ int main() {
         }
     }
 
+    // Spec 0009 T011: ground plane, appended to the same buffers/index-
+    // arrays as the sphere grid above (see append_ground_plane) - large
+    // enough to comfortably extend past the 3x3 grid's visual footprint
+    // (spheres span roughly [-2.75, 2.75] in X/Z at kSpacing=2.2,
+    // kSphereRadius=0.55), positioned tangent to the spheres' bottoms
+    // (y = -kSphereRadius) so they visually rest on it. A distinct,
+    // slightly rough, non-metallic material (a plausible "floor" look,
+    // not physically significant for this milestone).
+    {
+        constexpr float kGroundHalfExtent = 6.0F;
+        // T014 finding: tile the debug texture ~1 repeat per world unit
+        // (2 * kGroundHalfExtent repeats total) instead of 1 giant
+        // repeat across the whole plane - see append_ground_plane's
+        // comment.
+        constexpr float kGroundUvRepeat = 2.0F * kGroundHalfExtent;
+        sphere_index_offsets.push_back(static_cast<std::uint32_t>(all_indices.size()));
+        append_ground_plane(all_vertices, all_indices, -kSphereRadius, kGroundHalfExtent,
+                            kGroundUvRepeat);
+        sphere_index_counts.push_back(static_cast<std::uint32_t>(all_indices.size()) -
+                                      sphere_index_offsets.back());
+
+        aurore::materials::MaterialParams ground_params{};
+        ground_params.albedo[0] = 0.6F;
+        ground_params.albedo[1] = 0.6F;
+        ground_params.albedo[2] = 0.65F;
+        ground_params.albedo[3] = 1.0F;
+        ground_params.roughness = 0.8F;
+        ground_params.metallic = 0.0F;
+        materials.emplace_back(*device, pipeline, ground_params);
+    }
+
     rhi::BufferDesc vbo_desc{};
     vbo_desc.size = all_vertices.size() * sizeof(Vertex);
     vbo_desc.usage = rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::TransferDst;
@@ -374,6 +553,12 @@ int main() {
     const rhi::BufferHandle index_buffer = device->create_buffer(ibo_desc);
     device->upload_buffer_data(index_buffer, 0, all_indices.data(),
                                static_cast<std::size_t>(ibo_desc.size));
+
+    // Spec 0009 T010: the shadow-casting pipeline created above, the
+    // device's real shadow map image array, and update_shadow_cascades()
+    // are now exercised for real every frame below (the render loop's
+    // 4 shadow-cascade PassDesc entries) — superseding the scratch
+    // smoke test T006/T007/T009 used ahead of this real integration.
 
     // Lights (spec 0008 R6/T013): index 0 is the always-on directional
     // light; the rest are animated point lights orbiting the sphere
@@ -422,7 +607,21 @@ int main() {
     int depth_height = 0;
     rhi::ResourceState depth_state = rhi::ResourceState::Undefined;
 
+    // Spec 0009 T010: the device's real shadow map image array (T009)
+    // is Undefined until this sample's first frame writes to it.
+    rhi::ResourceState shadow_map_state = rhi::ResourceState::Undefined;
+
     auto recreate_depth_image_if_needed = [&](int width, int height) {
+        // Guard against a zero-sized window (e.g. minimized) - creating
+        // a 0x0 image is invalid and fails with
+        // VK_ERROR_INITIALIZATION_FAILED. Keep the existing depth image
+        // (if any) until a real size is reported again; render_frame()
+        // already skips rendering entirely while the window is
+        // zero-sized (see VulkanDevice::render_frame), so leaving the
+        // old depth image around briefly is harmless.
+        if (width <= 0 || height <= 0) {
+            return;
+        }
         if (depth_image.valid() && depth_width == width && depth_height == height) {
             return;
         }
@@ -455,6 +654,10 @@ int main() {
     int last_height = app.window().height();
     float elapsed_seconds = 0.0F;
     bool heatmap_enabled = false;
+    // spec 0009 T013: default matches this shader's pre-toggle behavior
+    // (shadows always sampled, see textured_mesh.frag.slang's
+    // ENABLE_SHADOWS default).
+    bool shadows_enabled = true;
 
     app.run([&](float delta_seconds) {
         const auto& input = app.input().state();
@@ -467,6 +670,11 @@ int main() {
             heatmap_enabled = !heatmap_enabled;
             AURORE_LOG_INFO("Sample", "Per-cluster light-count heatmap {} (spec 0008 T012).",
                             heatmap_enabled ? "enabled" : "disabled");
+        }
+        if (input.was_pressed(Key::G)) {
+            shadows_enabled = !shadows_enabled;
+            AURORE_LOG_INFO("Sample", "Cascaded shadow mapping {} (spec 0009 T013).",
+                            shadows_enabled ? "enabled" : "disabled");
         }
 
         elapsed_seconds += delta_seconds;
@@ -498,11 +706,77 @@ int main() {
         const core::Mat4 view = camera.view();
         const core::Vec3 camera_forward_vec = core::normalize(camera.target - camera.position);
 
+        // Spec 0009 T010: compute this frame's cascade splits/view-
+        // projections from the current camera and the directional
+        // light's direction (lights[0], the always-on directional
+        // light set up above), then upload them to the GPU. Recomputed
+        // every frame (no caching, per spec.md's non-goals) since the
+        // camera moves.
+        const core::Vec3 light_direction{
+            lights[0].position_or_direction[0],
+            lights[0].position_or_direction[1],
+            lights[0].position_or_direction[2],
+        };
+        const auto cascade_splits = shadows::compute_cascade_splits<shadows::kCascadeCount>(
+            camera.near_plane, camera.far_plane, 0.5F);
+        std::array<shadows::ShadowCascadeData, shadows::kCascadeCount> cascades{};
+        for (std::uint32_t i = 0; i < shadows::kCascadeCount; ++i) {
+            const float cascade_near = (i == 0) ? camera.near_plane : cascade_splits[i - 1];
+            const float cascade_far = cascade_splits[i];
+            cascades[i] = shadows::compute_cascade_view_projection(
+                camera, cascade_near, cascade_far, light_direction, shadows::kShadowMapResolution);
+        }
+        device->update_shadow_cascades(cascades.data(), shadows::kCascadeCount);
+
         device->render_frame([&](rhi::CommandList& cmd) {
             rg::RenderGraph graph;
             const rg::GraphImageHandle color =
                 graph.import_swapchain_image(rhi::ResourceState::ColorAttachmentWrite);
             const rg::GraphImageHandle depth = graph.import_resource(depth_image, depth_state);
+            const rg::GraphImageHandle shadow_map =
+                graph.import_resource(device->shadow_map_image(), shadow_map_state);
+
+            // Shadow-casting depth-only passes (spec 0009 T010) - one
+            // per cascade, declared FIRST (plan.md's "Shadow pass"
+            // section: executes before the light-culling compute pass
+            // and the color pass). Four separate PassDesc entries
+            // (declaration order deterministic scheduling, mirrors M8
+            // T006's Kahn's-algorithm tie-breaking precedent), each
+            // writing one specific layer of the same shadow_map
+            // GraphImageHandle - compile()'s whole-resource state
+            // tracking (spec 0009 T008) derives exactly one barrier
+            // before the first cascade (Undefined/ShaderReadOnly ->
+            // DepthAttachmentWrite) and none between cascades.
+            for (std::uint32_t cascade_index = 0; cascade_index < shadows::kCascadeCount;
+                 ++cascade_index) {
+                rg::PassDesc shadow_pass{};
+                shadow_pass.name = "shadow_cascade_" + std::to_string(cascade_index);
+                shadow_pass.writes = {
+                    {.resource = shadow_map,
+                     .usage = rg::Usage::DepthAttachmentLayer,
+                     .layer = cascade_index},
+                };
+                shadow_pass.execute = [&, cascade_index](rhi::CommandList& c) {
+                    c.begin_shadow_rendering(device->shadow_map_image(), cascade_index,
+                                             shadows::kShadowMapResolution, 1.0F);
+                    c.bind_pipeline(shadow_pipeline);
+                    c.bind_vertex_buffer(vertex_buffer);
+                    c.bind_index_buffer(index_buffer);
+
+                    ShadowPushConstants shadow_push{};
+                    std::memcpy(shadow_push.view_projection,
+                                cascades[cascade_index].view_projection,
+                                sizeof(shadow_push.view_projection));
+                    c.push_constants(shadow_pipeline, &shadow_push, sizeof(shadow_push));
+
+                    for (std::size_t i = 0; i < materials.size(); ++i) {
+                        c.draw_indexed(sphere_index_counts[i], sphere_index_offsets[i]);
+                    }
+
+                    c.end_rendering();
+                };
+                graph.add_pass(std::move(shadow_pass));
+            }
 
             // Light-culling compute pass (spec 0008 T009) - declared
             // FIRST, before the color+depth pass: this render graph's
@@ -544,15 +818,26 @@ int main() {
 
             rg::PassDesc color_depth_pass{};
             color_depth_pass.name = "color_depth";
+            color_depth_pass.reads = {
+                // Spec 0009 T010: declares the color pass's dependency
+                // on all 4 shadow cascades being written first (the
+                // render graph derives the DepthAttachmentWrite ->
+                // ShaderReadOnly barrier from this + the writes above) -
+                // not yet actually sampled by the fragment shader
+                // (T012's job), but the barrier must already be
+                // correctly scheduled ahead of that.
+                {.resource = shadow_map, .usage = rg::Usage::SampledArray, .layer = std::nullopt},
+            };
             color_depth_pass.writes = {
-                {.resource = color, .usage = rg::Usage::ColorAttachment},
-                {.resource = depth, .usage = rg::Usage::DepthAttachment},
+                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
+                {.resource = depth, .usage = rg::Usage::DepthAttachment, .layer = std::nullopt},
             };
             color_depth_pass.execute = [&](rhi::CommandList& c) {
                 const float clear_color[4] = {0.02F, 0.02F, 0.03F, 1.0F};
                 c.begin_rendering(clear_color, depth_image, 1.0F);
                 const rhi::PipelineHandle active_pipeline =
-                    heatmap_enabled ? heatmap_pipeline : pipeline;
+                    heatmap_enabled ? heatmap_pipeline
+                                    : (shadows_enabled ? pipeline : shadows_off_pipeline);
                 c.bind_pipeline(active_pipeline);
                 c.bind_vertex_buffer(vertex_buffer);
                 c.bind_index_buffer(index_buffer);
@@ -584,7 +869,7 @@ int main() {
             rg::PassDesc present_pass{};
             present_pass.name = "present";
             present_pass.reads = {
-                {.resource = color, .usage = rg::Usage::ColorAttachment},
+                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
             };
             present_pass.execute = [](rhi::CommandList&) {};
             graph.add_pass(std::move(present_pass));
@@ -593,6 +878,10 @@ int main() {
             graph.execute(cmd);
 
             depth_state = rhi::ResourceState::DepthAttachmentWrite;
+            // Spec 0009 T010: the color pass's SampledArray read was the
+            // shadow map's last access this frame, so it ends in
+            // ShaderReadOnly (mirrors depth_state's own update above).
+            shadow_map_state = rhi::ResourceState::ShaderReadOnly;
         });
     });
 
@@ -603,7 +892,9 @@ int main() {
     device->destroy_buffer(vertex_buffer);
     device->destroy_pipeline(pipeline);
     device->destroy_pipeline(heatmap_pipeline);
+    device->destroy_pipeline(shadows_off_pipeline);
     device->destroy_pipeline(culling_pipeline);
+    device->destroy_pipeline(shadow_pipeline);
     device->destroy_texture(texture);
 
     AURORE_LOG_INFO("Sample", "Lighting demo exiting cleanly.");

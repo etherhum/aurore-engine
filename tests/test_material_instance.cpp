@@ -63,6 +63,14 @@ public:
 
     void update_lights(const void*, std::uint32_t) override {}
 
+    void bind_shadow_map_array(ImageHandle) override {}
+
+    [[nodiscard]] ImageHandle shadow_map_image() const override {
+        return ImageHandle{};
+    }
+
+    void update_shadow_cascades(const void*, std::uint32_t) override {}
+
     bool render_frame(const std::function<void(CommandList&)>&) override {
         return false;
     }
