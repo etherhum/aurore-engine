@@ -825,4 +825,104 @@ ever becomes a measured bottleneck).
 
 ---
 
+## M11 - Scene System (Phase 10: serialization, scene graph, save/load)
+
+**Status:** DONE (2026-09-11)
+
+**Objective:** Give the engine a scene: a hierarchy of entities built on
+M10's `engine/ecs/`, with correct world-space transform propagation,
+plus the ability to save and load a scene to/from a JSON file. Three
+architecture decisions were required and human-approved before
+implementation (2026-09-11, see `.specify/specs/0011-scene-system/
+tasks.md` T001): (1) **JSON via the already-linked `nlohmann-json`
+dependency** as the engine's first serialization format (no new
+dependency); (2) **`Parent`+`Children` component pair** for the scene
+graph (not `Parent`-only) - O(1) child enumeration, needed for Phase 11
+Editor's imminent hierarchy-panel requirement; (3) **hand-written
+per-component `to_json`/`from_json` + an explicit component-type
+registry**, not a reflection/introspection system.
+
+**What was built:**
+
+- New `engine/scene/` module (mirrors `engine/ecs`'s M10 module-layout
+  precedent, no dependency on `engine/rhi`/`engine/render_graph`):
+  `Parent(Entity)`/`Children(std::vector<Entity>)` components, both
+  exclusively maintained by `Scene::set_parent`/`clear_parent` (never
+  mutated directly); `WorldTransform` (`core::Mat4`) computed every
+  frame by `propagate_world_transforms()` - a depth-first walk from
+  every root entity (has `Transform`, lacks `Parent`) composing
+  `parent_world * child_local` at each step, no dirty-flag optimization
+  in this first cut; hand-written `Transform` `to_json`/`from_json`
+  (nlohmann-json's ADL convention) plus an explicit component-type
+  registry `Scene::save`/`load` iterate over; `Scene::save(path)`/
+  `load(path)` persisting entities as file-local sequential IDs (not
+  raw `Entity::index`/`generation`, which are not stable across a
+  save/load round-trip) with `"parent_ref"` remapping on load via a
+  two-pass algorithm.
+- `MeshRenderer` is deliberately **not** serialized this milestone (no
+  asset-UUID system exists until Phase 12) - a documented gap, not an
+  oversight. `WorldTransform` is derived/recomputed, never serialized.
+- New `samples/scene_demo` (R7's demo/proof, a new sample rather than
+  extending `pbr_demo` - avoids mixing M7's materials/PBR concerns, and
+  needed a new minimal unlit shader anyway since
+  `textured_mesh.frag.slang`'s push constants are already at Vulkan's
+  128-byte ceiling): a 5-cube hierarchy (root + 3 children + 1
+  grandchild) with the root's local rotation animated every frame - a
+  live, visible proof that children move with their parent, not just a
+  static screenshot - using a real per-object `WorldTransform`-derived
+  model matrix (the first ECS-backed sample to do so; M10's `pbr_demo`
+  migration bakes world position into vertex data and uses no model
+  matrix at all). New `Key::J`/`Key::K` (save/load, mirrors `Key::G`/
+  `Key::H`'s M8/M9 precedent) trigger a real `Scene::save`/`load`
+  round-trip at runtime; loaded entities have their (never-serialized)
+  `MeshRenderer`/color re-attached by the sample so the reloaded
+  hierarchy remains visible - an honest demonstration of exactly what
+  does/doesn't survive the round-trip today.
+
+**Tests:** 624 assertions / 119 test cases (net +68/+17 from M10's
+556/102): hierarchy consistency under interleaved attach/detach/
+re-parent; world-transform propagation correctness for 2-3 level
+hierarchies with non-identity rotation/scale at each level (verified
+against independently-computed `glm` matrices, not the code under
+test); `Transform` `to_json`/`from_json` round-trip and component-
+registry correctness; and a full `Scene::save`/`load` round-trip test
+(multi-level hierarchy into a **fresh** `Scene`, comparing entity count/
+`Transform` values/hierarchy shape by local structure, not raw `Entity`
+values) plus three malformed-file negative tests (non-contiguous id,
+out-of-range `parent_ref`, unsupported version). No GPU-dependent unit
+test was needed for the storage/serialization mechanism itself - only
+`scene_demo`'s sample proof needed a real-hardware run.
+
+**Manual verification (2026-09-11):** `samples/scene_demo` launched on
+real hardware (AMD Radeon RX 7900 XTX) with zero Vulkan validation
+warnings/errors. Screenshot
+(`docs/performance/renderdoc/scene_demo_hierarchy_screenshot.png`)
+shows the 5-cube hierarchy rendering with distinct per-entity colors at
+correct composed world positions. A real `Key::J`→save→`Key::K`→reload
+round-trip was exercised via simulated keypresses: the saved JSON
+matched the expected schema exactly (correct `parent_ref` chains
+reproducing the authored hierarchy), and the reload completed with no
+errors.
+
+**Exit criteria:** See `.specify/specs/0011-scene-system/spec.md`
+"Acceptance criteria" - all met. No deviations from plan.md's module
+layout, data layout, JSON schema, or testing strategy, beyond one
+signature-only detail: `Scene::save` is non-`const` (enumerating
+entities via `ecs::View<Transform>` requires a non-`const` `Registry&`,
+and this milestone must not add new public API to `engine/ecs` per its
+own acceptance criteria) - no schema/behavior change. `git diff
+064b3cf --stat -- engine/rhi engine/render_graph engine/ecs` (the M10
+commit this milestone builds on) confirms zero changes to any of the
+three modules.
+
+**Known risks:** carried over from spec.md, none newly discovered -
+unconditional per-frame `WorldTransform` recomputation (no dirty-flag
+optimization) and scene-file versioning (only a `"version"` field
+exists, no migration logic) remain documented, accepted gaps,
+revisitable per spec.md's "Future reconsideration criteria" once a
+concrete need (a measured perf bottleneck, or a second saved-file-
+producing milestone) exists.
+
+---
+
 ## M10+ (Future milestones)

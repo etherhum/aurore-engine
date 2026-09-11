@@ -40,6 +40,10 @@ Key key_from_vk(WPARAM vk) {
         return Key::G;
     case 'H':
         return Key::H;
+    case 'J':
+        return Key::J;
+    case 'K':
+        return Key::K;
     case VK_SPACE:
         return Key::Space;
     case VK_ESCAPE:

@@ -2,6 +2,28 @@
 
 Last updated: 2026-09-11
 
+## Roadmap change (2026-09-11, M11 start)
+
+M11 (Phase 10 — Scene System) spec/plan/research/tasks written and
+human-approved the same day M10 closed. Three decisions confirmed:
+(1) **JSON via the already-linked `nlohmann-json` dependency** as the
+engine's first serialization format (no new dependency) — the
+industry-standard, diffable, VCS-friendly choice for editor-facing
+scene files, matching Unity's/Godot's own documented rationale; (2)
+**`Parent`+`Children` component pair** for the scene graph (not
+`Parent`-only) — O(1) child enumeration, needed for Phase 11 Editor's
+imminent hierarchy-panel requirement; (3) **hand-written per-component
+`to_json`/`from_json` + an explicit component-type registry**, not a
+reflection/introspection system — matches this project's existing
+hand-written-per-type style, revisitable once Phase 11's editor
+inspector has its own concrete reflection requirement.
+`MeshRenderer` is deliberately excluded from serialization this
+milestone (no asset-UUID system exists until Phase 12) — a documented
+gap, not an oversight; the sample proof (T007) uses a `Transform`-only
+hierarchy instead. See `.specify/specs/0011-scene-system/` for full
+spec/plan/research and tasks.md's T001 for the approval record.
+Human-approved 2026-09-11.
+
 ## Roadmap change (2026-09-11, M10 close)
 
 M10 (Phase 9 — ECS) closed (DONE). Convergence (T012) confirms
@@ -108,20 +130,20 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-None currently in progress. M10 (Phase 9 — ECS) closed 2026-09-11. Next
-milestone (Phase 10 — Scene System) not yet spec'd.
+None currently in progress. M11 (Phase 10 - Scene System) closed
+2026-09-11. Next milestone (Phase 11 - Editor) not yet spec'd.
 
 ## Current feature
 
-None currently in progress. 0010 - ECS (see
-`.specify/specs/0010-ecs/`) is DONE - all tasks T001-T012 complete.
+None currently in progress. 0011 - Scene System (see
+`.specify/specs/0011-scene-system/`) is DONE - all tasks T001-T010
+complete.
 
 ## Current task
 
 None currently in progress. Next: write spec/plan/research/tasks for
-the next milestone (Phase 10 — Scene System per `ROADMAP.md`), starting
-with the human-approval gate for any architecture-level decisions it
-raises (e.g. the `Parent`/hierarchy component deferred from M10).
+the next milestone (Phase 11 - Editor per `ROADMAP.md`), starting with
+the human-approval gate for any architecture-level decisions it raises.
 
 ## Note on demos (human guidance, 2026-09-09)
 
@@ -209,6 +231,21 @@ pass count, zero Vulkan validation errors on a real-hardware run).
   `rhi::BufferHandle`. `samples/pbr_demo` migrated to be ECS-backed,
   verified visually unchanged against the M7 baseline on real
   hardware. See `MILESTONES.md` for detail.
+- M11 — Scene System (2026-09-11). New `engine/scene/` module:
+  `Parent`/`Children` hierarchy components (human-approved 2026-09-11:
+  component pair, not `Parent`-only), `WorldTransform` computed every
+  frame by a depth-first propagation system (`Transform` is now the
+  parent-relative local transform), hand-written `Transform`
+  `to_json`/`from_json` + an explicit component-type registry
+  (human-approved: not a reflection system), and `Scene::save`/`load`
+  via JSON (human-approved: the already-linked `nlohmann-json`
+  dependency, no new dependency) with file-local sequential entity IDs
+  (not raw `Entity` handles, unstable across a round-trip). New
+  `samples/scene_demo` (a 5-cube animated hierarchy) proves
+  `WorldTransform`-driven rendering and a real save/load round-trip via
+  new `Key::J`/`Key::K` bindings; `MeshRenderer` is deliberately not
+  serialized this milestone (no asset-UUID system until Phase 12) - a
+  documented gap. See `MILESTONES.md` for detail.
 
 ## Blockers
 
@@ -298,10 +335,16 @@ requiring human approval" section and `MILESTONES.md`'s M9 entry.
   `samples/pbr_demo` (T011), confirming the identical 6-sphere
   roughness x metallic grid as M7's baseline screenshot above - no
   visual regression from the data-source migration to `engine/ecs`.
+- `docs/performance/renderdoc/scene_demo_hierarchy_screenshot.png` —
+  M11 manual-verification screenshot of `samples/scene_demo` (T009): a
+  5-cube hierarchy (root + 3 children + 1 grandchild) rendering with
+  distinct per-entity colors at correct composed world positions,
+  confirming `WorldTransform` propagation and a real `Scene::save`/
+  `load` round-trip (`Key::J`/`Key::K`) both work correctly on real
+  hardware with zero Vulkan validation warnings.
 
 ## Next allowed tasks
 
-1. Write spec/plan/research/tasks for the next milestone (Phase 10 —
-   Scene System per `ROADMAP.md`), including the human-approval gate
-   for any architecture-level decisions it raises (e.g. resolving the
-   `Parent`/hierarchy component deferred from M10's spec).
+1. Write spec/plan/research/tasks for the next milestone (Phase 11 -
+   Editor per `ROADMAP.md`), including the human-approval gate for any
+   architecture-level decisions it raises.

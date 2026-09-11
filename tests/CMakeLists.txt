@@ -35,6 +35,10 @@ add_executable(aurore_tests
     test_view.cpp
     test_components.cpp
     test_deferred_destruction.cpp
+    test_scene_hierarchy.cpp
+    test_world_transform.cpp
+    test_component_serialization.cpp
+    test_scene_save_load.cpp
 )
 
 target_compile_definitions(aurore_tests

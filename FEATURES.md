@@ -238,3 +238,46 @@ current — see ROADMAP.md and MILESTONES.md.)*
       arrays; an inline per-frame `View<Transform, MeshRenderer>` render-
       sync loop issues the identical push-constant upload + draw call as
       before - a pure data-source swap, zero render graph/RHI change
+
+## M11 - Scene System (Phase 10: serialization, scene graph, save/load)
+
+- [x] F1101 — `Parent(Entity)`/`Children(std::vector<Entity>)`
+      component pair (`engine/scene/hierarchy_components.hpp`),
+      exclusively maintained by `Scene::set_parent`/`clear_parent` -
+      O(1) child enumeration, needed for Phase 11 Editor's hierarchy
+      panel
+- [x] F1102 — `WorldTransform` component +
+      `propagate_world_transforms(Registry&)`: a depth-first walk from
+      every root entity composing `parent_world * child_local`,
+      unconditional every-frame recomputation (no dirty-flag
+      optimization in this first cut) - `Transform` (M10) is now the
+      parent-relative **local** transform
+- [x] F1103 — Hand-written `Transform` `to_json`/`from_json` (nlohmann-
+      json ADL convention) + an explicit component-type registry
+      `Scene::save`/`load` iterate over - no reflection/introspection
+      system; adding a new serializable component type means writing
+      its `to_json`/`from_json` pair and one registry entry
+- [x] F1104 — `Scene::save(path)`/`load(path)` (JSON via the already-
+      linked `nlohmann-json` dependency, no new dependency): entities
+      persisted as file-local sequential IDs (not raw `Entity::index`/
+      `generation`, unstable across a round-trip) with `"parent_ref"`
+      remapping via a two-pass load algorithm; malformed input
+      (non-contiguous ids, out-of-range `parent_ref`, unsupported
+      version) produces a clear load error, not undefined behavior
+- [x] F1105 — `samples/scene_demo`: a 5-cube hierarchy (root + 3
+      children + 1 grandchild) with the root's local rotation animated
+      every frame - a live proof that children move with their parent -
+      the first ECS-backed sample to use a real per-object
+      `WorldTransform`-derived model matrix (M10's `pbr_demo` migration
+      bakes world position into vertex data and uses no model matrix at
+      all). New minimal unlit `shaders/scene_demo.vert/frag.slang`
+      (flat per-object color via push constant) - a new shader rather
+      than extending `textured_mesh.frag.slang`, already at Vulkan's
+      128-byte push-constant ceiling
+- [x] F1106 — `Key::J`/`Key::K` (save/load, mirrors `Key::G`/`Key::H`'s
+      M8/M9 precedent) trigger a real `Scene::save`/`load` round-trip
+      at runtime in `samples/scene_demo`; `MeshRenderer` (deliberately
+      not serialized, no asset-UUID system exists until Phase 12) is
+      re-attached by the sample after load so the reloaded hierarchy
+      stays visible - an honest demonstration of exactly what does/
+      doesn't survive the round-trip today

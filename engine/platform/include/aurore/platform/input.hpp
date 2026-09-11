@@ -15,6 +15,8 @@ enum class Key {
     D,
     G, // spec 0009 T013 - lighting_demo's shadow on/off toggle.
     H, // spec 0008 T012 - lighting_demo's per-cluster light-count heatmap toggle.
+    J, // spec 0011 T007 - scene_demo's Scene::save() trigger.
+    K, // spec 0011 T007 - scene_demo's Scene::load() trigger.
     Space,
     Escape,
     Up,

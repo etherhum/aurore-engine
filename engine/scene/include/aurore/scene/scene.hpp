@@ -1,0 +1,87 @@
+#pragma once
+
+#include <aurore/ecs/entity.hpp>
+#include <aurore/ecs/registry.hpp>
+#include <aurore/scene/hierarchy_components.hpp>
+
+#include <algorithm>
+#include <cassert>
+#include <filesystem>
+#include <vector>
+
+namespace aurore::scene {
+
+// Scene: owns exactly one ecs::Registry (M11, spec 0011 R3/Question 6)
+// and is the sole mutator of the Parent/Children hierarchy invariant
+// (R1) - callers never touch Parent/Children directly.
+class Scene {
+public:
+    [[nodiscard]] ecs::Registry& registry() noexcept {
+        return registry_;
+    }
+    [[nodiscard]] const ecs::Registry& registry() const noexcept {
+        return registry_;
+    }
+
+    // Attaches `child` under `parent`, maintaining both the child's
+    // Parent component and the parent's Children list. If `child` was
+    // already parented elsewhere, it is first removed from its old
+    // parent's Children list (re-parenting is supported, not just
+    // initial attachment).
+    void set_parent(ecs::Entity child, ecs::Entity parent) {
+        assert(registry_.valid(child) && "Scene::set_parent: invalid child entity");
+        assert(registry_.valid(parent) && "Scene::set_parent: invalid parent entity");
+        assert(child != parent && "Scene::set_parent: an entity cannot be its own parent");
+
+        if (registry_.has<Parent>(child)) {
+            remove_from_parents_children(child, registry_.get<Parent>(child).parent);
+        }
+
+        registry_.emplace<Parent>(child, Parent{.parent = parent});
+
+        if (!registry_.has<Children>(parent)) {
+            registry_.emplace<Children>(parent);
+        }
+        registry_.get<Children>(parent).children.push_back(child);
+    }
+
+    // Detaches `child` from its current parent (if any), making it a
+    // root entity. No-op if `child` has no Parent.
+    void clear_parent(ecs::Entity child) {
+        assert(registry_.valid(child) && "Scene::clear_parent: invalid child entity");
+
+        if (!registry_.has<Parent>(child)) {
+            return;
+        }
+
+        remove_from_parents_children(child, registry_.get<Parent>(child).parent);
+        registry_.remove<Parent>(child);
+    }
+
+    // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6).
+    // save() is non-const: enumerating entities via ecs::View requires
+    // a non-const Registry& (M10's View<Ts...> has no const overload,
+    // and this milestone must not add new public API to engine/ecs -
+    // spec.md's acceptance criteria).
+    void save(const std::filesystem::path& path);
+    void load(const std::filesystem::path& path);
+
+private:
+    // Removes `child` from `parent`'s Children list, if `parent` is
+    // still valid and has a Children component. Tolerates a stale/
+    // already-destroyed parent gracefully (no-op) rather than
+    // asserting, since clear_parent/set_parent's re-parenting path can
+    // legitimately be called after the old parent itself was destroyed
+    // elsewhere.
+    void remove_from_parents_children(ecs::Entity child, ecs::Entity parent) {
+        if (!registry_.valid(parent) || !registry_.has<Children>(parent)) {
+            return;
+        }
+        auto& siblings = registry_.get<Children>(parent).children;
+        std::erase(siblings, child);
+    }
+
+    ecs::Registry registry_;
+};
+
+} // namespace aurore::scene
