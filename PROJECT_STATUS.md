@@ -1,8 +1,44 @@
 # Aurore Engine — Project Status
 
-Last updated: 2026-09-10
+Last updated: 2026-09-11
 
-## Roadmap change (2026-09-10)
+## Roadmap change (2026-09-11, M10 close)
+
+M10 (Phase 9 — ECS) closed (DONE). Convergence (T012) confirms
+implementation matches spec/plan/tasks with no deviations: `Entity`/
+`SparseSet<T>`/`Registry`/`View<Ts...>` built from scratch exactly per
+plan.md's module/data layout, `Transform`/`MeshRenderer` components
+added (R7), `engine/ecs` confirmed to have zero dependency on
+`engine/rhi`/`engine/render_graph` (R6 — `git diff --stat` against
+those modules shows no changes this milestone; `MeshRenderer` stores
+opaque `std::uint64_t` buffer ids, not `rhi::BufferHandle`, precisely
+to preserve this), deferred-destruction discipline (R5) confirmed by
+construction + targeted tests, and `samples/pbr_demo` migrated to be
+ECS-backed (R7's demo/proof) with a real-hardware run confirming no
+visual regression against the M7 baseline screenshot. 556 assertions /
+102 test cases (from M9's 439/80). See `MILESTONES.md`'s M10 entry for
+the full as-built summary and `FEATURES.md`'s F10xx entries.
+
+## Roadmap change (2026-09-10, M10 start)
+
+M10 (Phase 9 — ECS) spec/plan/research/tasks written and human-approved
+the same day M9 closed. Three decisions confirmed: (1) storage model is
+**sparse-set-per-component** (EnTT-shaped), not archetype/table — a fit
+judgment for this project's near-term profile (editor-driven component
+add/remove churn favored over massive-entity-count dense-iteration
+throughput), not a general performance claim, revisitable per
+research.md's future-reconsideration criteria; (2) **build a minimal
+ECS from scratch** rather than vendor EnTT (a new-major-dependency
+question per AGENTS.md Section 7) — both paths were legitimate per
+this project's own precedent (build-it-ourselves ethos vs. avoiding
+re-deriving correctness-hazard-prone sparse-set/versioning code), human
+confirmed the from-scratch recommendation; (3) a `Parent`/hierarchy
+component is deferred to Phase 10 (Scene System), not included in
+Phase 9's initial component set. See `.specify/specs/0010-ecs/` for
+full spec/plan/research and tasks.md's T001 for the approval record.
+Human-approved 2026-09-10.
+
+## Roadmap change (2026-09-10, M9 close)
 
 M9 (Phase 8b — Shadows) closed (DONE). Convergence (T017) reconfirms
 both decisions from the 2026-08-28 entry below now that implementation
@@ -72,25 +108,20 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-None active. M9 — Shadows (Phase 8b) closed DONE (2026-09-10, see
-`MILESTONES.md`). The next milestone (per `ROADMAP.md`'s phase order:
-Phase 9 — ECS, or a not-yet-scheduled point/spot-light-shadow fast-
-follow — see M9's "Known risks") has not been planned/spec'd yet.
+None currently in progress. M10 (Phase 9 — ECS) closed 2026-09-11. Next
+milestone (Phase 10 — Scene System) not yet spec'd.
 
 ## Current feature
 
-None. Awaiting the next milestone's spec (spec-driven workflow:
-ROADMAP -> MILESTONE -> FEATURE -> SPEC -> PLAN -> TASKS, AGENTS.md
-Section 1).
+None currently in progress. 0010 - ECS (see
+`.specify/specs/0010-ecs/`) is DONE - all tasks T001-T012 complete.
 
 ## Current task
 
-Plan the next milestone: read `ROADMAP.md`'s phase list and
-`MILESTONES.md`'s M9 entry (in particular its "Known risks" — the
-still-deferred point/spot-light shadow fast-follow), decide with the
-human which phase/milestone comes next, then write its spec/plan/
-research/tasks under `.specify/specs/<NNNN>-<slug>/` before any
-implementation begins (mirrors every prior milestone's own start).
+None currently in progress. Next: write spec/plan/research/tasks for
+the next milestone (Phase 10 — Scene System per `ROADMAP.md`), starting
+with the human-approval gate for any architecture-level decisions it
+raises (e.g. the `Parent`/hierarchy component deferred from M10).
 
 ## Note on demos (human guidance, 2026-09-09)
 
@@ -167,6 +198,17 @@ pass count, zero Vulkan validation errors on a real-hardware run).
   M9's ground plane), a ground-plane texture-tiling issue initially
   mistaken for the same bug, and an unrelated zero-sized-window crash.
   See `MILESTONES.md` for detail.
+- M10 — ECS (2026-09-11). New `engine/ecs/` module built entirely
+  from scratch (human-approved 2026-09-10: sparse-set-per-component
+  storage, not archetype/table; no EnTT vendoring) - `Entity` handle,
+  paged `SparseSet<T>`, `Registry` (recycling + type-erased
+  per-component pools), `View<Ts...>` query mechanism, and the first
+  two real components (`Transform`, `MeshRenderer`). Confirmed zero
+  dependency on `engine/rhi`/`engine/render_graph` (R6) -
+  `MeshRenderer` stores opaque `std::uint64_t` buffer ids rather than
+  `rhi::BufferHandle`. `samples/pbr_demo` migrated to be ECS-backed,
+  verified visually unchanged against the M7 baseline on real
+  hardware. See `MILESTONES.md` for detail.
 
 ## Blockers
 
@@ -251,12 +293,15 @@ requiring human approval" section and `MILESTONES.md`'s M9 entry.
   toggled via `Key::G` (T013/T016), confirming clean rendering (zero
   Vulkan validation errors) and the T014 fixes (ground plane texture
   tiling, M8 cluster Y-flip bug) hold.
+- `docs/performance/renderdoc/pbr_demo_ecs_migration_screenshot.png` —
+  M10 manual-verification screenshot of the ECS-backed
+  `samples/pbr_demo` (T011), confirming the identical 6-sphere
+  roughness x metallic grid as M7's baseline screenshot above - no
+  visual regression from the data-source migration to `engine/ecs`.
 
 ## Next allowed tasks
 
-1. Plan the next milestone with the human: read `ROADMAP.md`'s phase
-   list (Phase 9 — ECS is next in sequence) and `MILESTONES.md`'s M9
-   entry's "Known risks" (the still-deferred, unscheduled point/spot-
-   light shadow fast-follow) to decide which comes first, then write
-   its spec/plan/research/tasks under `.specify/specs/<NNNN>-<slug>/`
-   before any implementation begins.
+1. Write spec/plan/research/tasks for the next milestone (Phase 10 —
+   Scene System per `ROADMAP.md`), including the human-approval gate
+   for any architecture-level decisions it raises (e.g. resolving the
+   `Parent`/hierarchy component deferred from M10's spec).

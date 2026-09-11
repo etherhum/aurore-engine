@@ -195,3 +195,46 @@ current — see ROADMAP.md and MILESTONES.md.)*
       `samples/textured_mesh_demo`/`samples/pbr_demo` explicitly load
       the disabled variant (stronger "not extended with shadows"
       guarantee than relying on a safe-fallback default)
+
+## M10 - ECS (Phase 9: entity/component architecture)
+
+- [x] F1001 — `Entity` handle (`engine/ecs/entity.hpp`): packed
+      `index`/`generation` (`std::uint32_t` each) + `kNullEntity`
+      sentinel, mirrors this project's existing handle-type conventions
+      (e.g. `rhi::ImageHandle`)
+- [x] F1002 — `SparseSet<T>` (`engine/ecs/sparse_set.hpp`): paged sparse
+      array + packed dense arrays, O(1) `emplace`/`erase` (swap-and-pop)/
+      `contains`/`get`, page-boundary-safe for far-apart entity indices
+      without allocating up to the largest index ever seen
+- [x] F1003 — `Registry` (`engine/ecs/registry.hpp`): entity create/
+      destroy/recycling via a LIFO free-list + generation bump on reuse
+      (stale-handle detection after index recycling), type-erased
+      per-component-type `SparseSet<T>` pools keyed by
+      `std::type_index` - a from-scratch scheme, no vendored EnTT code
+- [x] F1004 — `View<Ts...>` query mechanism (`engine/ecs/view.hpp`):
+      drives iteration from whichever requested component pool is
+      currently smallest, testing membership in the rest per candidate
+      entity; `begin()`/`end()` yield `(Entity, T1&, T2&, ...)` tuples -
+      no archetype-style "groups" optimization in this first cut
+- [x] F1005 — `Transform` component (`glm`-backed position/rotation-
+      quaternion/scale) and `MeshRenderer` component (opaque
+      `std::uint64_t` vertex/index-buffer-id references + a non-owning
+      `aurore::materials::MaterialInstance*`) - `engine/ecs` has no
+      dependency on `engine/rhi`/`engine/render_graph` (R6); its only
+      dependency beyond `aurore_core` is `aurore_materials`, reusing
+      M6's `MaterialInstance` type unmodified
+- [x] F1006 — Deferred-destruction discipline (R5) confirmed by
+      construction + targeted tests: `MeshRenderer::material` being a
+      raw, non-owning pointer means `Registry::remove<T>`/
+      `destroy(Entity)` never dereference or free a component's
+      referenced external resource - that resource's actual (deferred,
+      `DeferredDeletionQueue`-based) destruction stays entirely the
+      owning code's responsibility, unchanged from pre-ECS per-sample
+      hand-rolled object destruction
+- [x] F1007 — `samples/pbr_demo` migrated to be ECS-backed (R7's demo/
+      proof): one `Registry` entity per sphere (`Transform` +
+      `MeshRenderer`) replaces the sample's previous hand-rolled
+      parallel `sphere_index_offsets`/`sphere_index_counts`/`materials`
+      arrays; an inline per-frame `View<Transform, MeshRenderer>` render-
+      sync loop issues the identical push-constant upload + draw call as
+      before - a pure data-source swap, zero render graph/RHI change

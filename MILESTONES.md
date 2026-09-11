@@ -719,4 +719,110 @@ number).
 
 ---
 
+## M10 - ECS (Phase 9: entity/component architecture)
+
+**Status:** DONE (2026-09-11)
+
+**Objective:** Give the engine its first entity/component storage and
+query system - a foundation that Scene (Phase 10), Editor (Phase 11),
+Physics (Phase 13), and Animation (Phase 14) will all be built directly
+on top of. Two architecture decisions were required and human-approved
+before implementation (2026-09-10, see `.specify/specs/0010-ecs/
+tasks.md` T001): (1) **sparse-set-per-component storage** (not
+archetype/table) - a fit judgment for this project's near-term profile
+(editor-driven component add/remove churn favored over massive-entity-
+count dense-iteration throughput), not a general performance claim; (2)
+**build a minimal ECS from scratch** rather than vendor EnTT (a new-
+major-dependency question per AGENTS.md Section 7). A `Parent`/
+hierarchy component was explicitly deferred to Phase 10 (Scene System).
+
+**What was built:**
+
+- New `engine/ecs/` module (mirrors `engine/shadows`'s M9 module-
+  layout precedent): `Entity` handle (packed `index`/`generation`,
+  `kNullEntity` sentinel), `SparseSet<T>` (paged sparse array + packed
+  dense arrays, O(1) `emplace`/`erase` via swap-and-pop, page-boundary-
+  safe for far-apart entity indices), `Registry` (entity create/
+  destroy/recycling via a LIFO free-list + generation bump on reuse,
+  type-erased per-component-type `SparseSet<T>` pools keyed by
+  `std::type_index`), `View<Ts...>` (drives iteration from the smallest
+  requested pool, tests membership in the rest - no archetype-style
+  "groups" optimization in this first cut, per research.md), and the
+  first two real components: `Transform` (`glm`-backed position/
+  rotation-quaternion/scale) and `MeshRenderer` (mesh/buffer reference +
+  a non-owning `aurore::materials::MaterialInstance*`).
+- Per R6 (`engine/ecs` has **no dependency on `engine/rhi` or
+  `engine/render_graph`**), `MeshRenderer` stores its vertex/index
+  buffer references as opaque `std::uint64_t` ids (mirroring
+  `rhi::BufferHandle::id`) rather than `rhi::BufferHandle` itself -
+  `engine/ecs`'s only dependency beyond `aurore_core` is
+  `aurore_materials` (for the existing, unmodified `MaterialInstance`
+  type), which itself already depends on `engine/rhi`/
+  `engine/render_graph` transitively - an explicitly sanctioned single
+  exception (mirrors M6's `MaterialInstance` reference pattern), not a
+  violation of R6's intent that `engine/ecs`'s own headers never
+  `#include` an RHI/render-graph header or name an RHI type directly.
+- `samples/pbr_demo` migrated (R7's demo/proof): one `Registry` entity
+  per sphere (`Transform` + `MeshRenderer`) replaces the sample's
+  previous hand-rolled parallel `sphere_index_offsets`/
+  `sphere_index_counts`/`materials` arrays; an inline per-frame
+  `View<Transform, MeshRenderer>` loop in the render pass's `execute`
+  lambda issues the identical push-constant upload + `draw_indexed()`
+  call as before - a pure data-source swap, no render graph/RHI/draw-
+  call-mechanism change (confirmed directly via `git diff --stat --
+  engine/rhi engine/render_graph` showing zero changes to either
+  module). `triangle_demo`, `textured_mesh_demo`, `lighting_demo` were
+  not migrated (spec.md's open-questions recommendation - only one
+  sample needed for R7's proof).
+- Deferred-destruction discipline (R5) confirmed by construction +
+  targeted tests, not a new mechanism: `MeshRenderer::material` is a
+  raw, non-owning pointer, so `Registry::remove<T>`/`destroy(Entity)`
+  (which only erase `SparseSet<T>` dense-array entries) never
+  dereference or free the pointee - a `MaterialInstance`'s actual
+  (deferred, `DeferredDeletionQueue`-based) GPU-resource destruction
+  remains entirely the responsibility of whichever code owns it by
+  value, exactly as before ECS existed.
+
+**Tests:** 556 assertions / 102 test cases (net +117/+22 from M9's
+439/80): `Entity` size/layout/equality sanity, `SparseSet<T>` basic
+emplace/erase/contains/get correctness, the swap-and-pop "erase doesn't
+disturb other entities' dense positions" property, and a large-entity-
+index paging edge case; `Registry` entity lifecycle + index recycling
+with generation bump, stale-handle detection after recycling, and R3's
+"component attach/detach touches only its own pool" property (inspected
+directly, not just via `has<T>()`); `View<Ts...>` 2- and 3-component
+exact-intersection queries, empty-intersection, and mutation-through-
+view; `Transform`/`MeshRenderer` default-value and Registry-storage
+sanity; and three targeted deferred-destruction tests (T008) proving
+component/entity removal never touches a referenced external resource.
+No GPU-dependent unit test was needed for the storage/query mechanism
+itself (plan.md's testing strategy) - only `pbr_demo`'s sample migration
+needed a real-hardware run.
+
+**Manual verification (2026-09-11):** all four samples (`triangle_demo`,
+`textured_mesh_demo`, `pbr_demo`, `lighting_demo`) launched individually
+on real hardware (AMD Radeon RX 7900 XTX) with no crashes and no
+`[error]`/validation-layer output in their logs. `pbr_demo`'s ECS-backed
+run (`docs/performance/renderdoc/pbr_demo_ecs_migration_screenshot.png`)
+shows the identical 6-sphere roughness x metallic grid as M7's original
+baseline (`docs/performance/renderdoc/
+pbr_demo_roughness_metallic_grid_screenshot.png`) - no visual
+regression.
+
+**Exit criteria:** See `.specify/specs/0010-ecs/spec.md` "Acceptance
+criteria" - all met. No deviations from plan.md's module layout, data
+layout, or testing strategy. No scope creep into scene hierarchy,
+serialization, or job-system-parallel iteration (all explicit non-goals
+per plan.md's "Risks / open watch-items").
+
+**Known risks:** carried over from plan.md, none newly discovered
+during implementation - `std::uint32_t` generation-counter wraparound
+under extreme, long-lived per-index recycling churn remains a
+documented, accepted limitation (not mitigated this milestone); no
+archetype-style "groups" query optimization exists yet (research.md's
+deliberate first-cut scope, revisitable if `View<Ts...>` iteration cost
+ever becomes a measured bottleneck).
+
+---
+
 ## M10+ (Future milestones)

@@ -23,9 +23,26 @@
 // index buffer, drawn via 6 draw_indexed() calls using absolute vertex
 // indices (CommandList::draw_indexed's first_index, added in M6 T009,
 // selects each sphere's index range).
+//
+// M10 (spec 0010-ecs) T009: the sphere grid's scene data (one entity
+// per sphere, `Transform` + `MeshRenderer` components) is sourced from
+// an `aurore::ecs::Registry` instead of the parallel
+// `sphere_index_offsets`/`sphere_index_counts`/`materials` arrays this
+// sample previously hand-rolled directly. A per-frame "render sync"
+// step queries `registry.view<Transform, MeshRenderer>()` and issues
+// the exact same draw calls/push-constant uploads as before - a
+// replacement of the data source only; the render graph, draw-call
+// mechanism, and every RHI type are unchanged (spec 0010 R6). `Transform`
+// is populated with each sphere's baked-in world position for
+// informational/demonstration purposes - it is not applied as a model
+// matrix (this sample's shader has none, see above), consistent with
+// this sample's existing "no per-object model matrix" design.
 
 #include <aurore/core/camera.hpp>
 #include <aurore/core/logging.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/registry.hpp>
+#include <aurore/ecs/view.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/materials/material_instance.hpp>
 #include <aurore/platform/application.hpp>
@@ -50,6 +67,7 @@ using aurore::platform::WindowDesc;
 namespace rhi = aurore::rhi;
 namespace rg = aurore::render_graph;
 namespace core = aurore::core;
+namespace ecs = aurore::ecs;
 
 namespace {
 
@@ -317,6 +335,7 @@ int main() {
     std::vector<std::uint32_t> all_indices;
     std::vector<std::uint32_t> sphere_index_offsets;
     std::vector<std::uint32_t> sphere_index_counts;
+    std::vector<core::Vec3> sphere_centers;
     std::vector<aurore::materials::MaterialInstance> materials;
     materials.reserve(std::size(kRoughnessValues) * std::size(kMetallicValues));
 
@@ -327,6 +346,7 @@ int main() {
                 (static_cast<float>(row) - 0.5F) * kRowSpacing,
                 0.0F,
             };
+            sphere_centers.push_back(center);
             sphere_index_offsets.push_back(static_cast<std::uint32_t>(all_indices.size()));
             append_uv_sphere(all_vertices, all_indices, center, kSphereRadius, kRings, kSectors);
             sphere_index_counts.push_back(static_cast<std::uint32_t>(all_indices.size()) -
@@ -358,6 +378,27 @@ int main() {
     const rhi::BufferHandle index_buffer = device->create_buffer(ibo_desc);
     device->upload_buffer_data(index_buffer, 0, all_indices.data(),
                                static_cast<std::size_t>(ibo_desc.size));
+
+    // ECS-backed scene data (spec 0010 T009): one entity per sphere,
+    // Transform (informational world position) + MeshRenderer (this
+    // sphere's slice of the shared vertex/index buffers + a non-owning
+    // pointer to its MaterialInstance, still owned by the `materials`
+    // vector above). Replaces the sample's previous direct reliance on
+    // sphere_index_offsets/sphere_index_counts/materials being iterated
+    // in lockstep - the render-sync loop below queries the registry
+    // instead.
+    ecs::Registry registry;
+    for (std::size_t i = 0; i < materials.size(); ++i) {
+        const ecs::Entity sphere = registry.create();
+        registry.emplace<ecs::Transform>(sphere, ecs::Transform{.position = sphere_centers[i]});
+        registry.emplace<ecs::MeshRenderer>(sphere, ecs::MeshRenderer{
+                                                        .vertex_buffer_id = vertex_buffer.id,
+                                                        .index_buffer_id = index_buffer.id,
+                                                        .index_count = sphere_index_counts[i],
+                                                        .first_index = sphere_index_offsets[i],
+                                                        .material = &materials[i],
+                                                    });
+    }
 
     // One hardcoded directional light (spec 0008 T007 - replaces M7's
     // LightParams with an array of LightData; only index 0 is
@@ -462,12 +503,16 @@ int main() {
                 c.bind_vertex_buffer(vertex_buffer);
                 c.bind_index_buffer(index_buffer);
 
-                for (std::size_t i = 0; i < materials.size(); ++i) {
+                for (auto [entity, transform, mesh_renderer] :
+                     ecs::View<ecs::Transform, ecs::MeshRenderer>(registry)) {
+                    (void)entity;
+                    (void)transform; // informational only - not used as a model matrix (see header
+                                     // comment).
                     PushConstants push{};
                     std::memcpy(push.view_projection, glm::value_ptr(view_projection),
                                 sizeof(push.view_projection));
                     push.bindless_texture_index = texture.bindless_index;
-                    push.material_index = materials[i].material_index();
+                    push.material_index = mesh_renderer.material->material_index();
                     push.camera_position[0] = camera.position.x;
                     push.camera_position[1] = camera.position.y;
                     push.camera_position[2] = camera.position.z;
@@ -479,7 +524,7 @@ int main() {
                     push.near_plane = camera.near_plane;
                     push.far_plane = camera.far_plane;
                     c.push_constants(pipeline, &push, sizeof(push));
-                    c.draw_indexed(sphere_index_counts[i], sphere_index_offsets[i]);
+                    c.draw_indexed(mesh_renderer.index_count, mesh_renderer.first_index);
                 }
 
                 c.end_rendering();

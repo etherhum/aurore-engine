@@ -29,6 +29,12 @@ add_executable(aurore_tests
     test_shadow_cascade_data.cpp
     test_cascade_math.cpp
     test_cascade_view_projection.cpp
+    test_entity.cpp
+    test_sparse_set.cpp
+    test_registry.cpp
+    test_view.cpp
+    test_components.cpp
+    test_deferred_destruction.cpp
 )
 
 target_compile_definitions(aurore_tests

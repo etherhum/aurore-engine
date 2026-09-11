@@ -13,8 +13,9 @@ add_subdirectory(shader_system)
 add_subdirectory(materials)
 add_subdirectory(lighting)
 add_subdirectory(shadows)
+add_subdirectory(ecs)
 
 # Umbrella target so downstream code (tests, samples) can depend on "the
 # engine" without listing every module individually.
 add_library(aurore_engine INTERFACE)
-target_link_libraries(aurore_engine INTERFACE aurore_core aurore_platform aurore_rhi aurore_render_graph aurore_shader_system aurore_materials aurore_lighting aurore_shadows)
+target_link_libraries(aurore_engine INTERFACE aurore_core aurore_platform aurore_rhi aurore_render_graph aurore_shader_system aurore_materials aurore_lighting aurore_shadows aurore_ecs)
