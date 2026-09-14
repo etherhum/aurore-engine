@@ -1,0 +1,156 @@
+#include "viewport_panel.hpp"
+
+#include <aurore/ecs/view.hpp>
+#include <aurore/rhi/vulkan_native_handles.hpp>
+#include <aurore/scene/world_transform.hpp>
+
+#include <algorithm>
+#include <cstring>
+#include <glm/gtc/type_ptr.hpp>
+#include <imgui_impl_vulkan.h>
+
+namespace aurore::editor {
+
+namespace {
+// Matches shaders/scene_demo.vert.slang / .frag.slang's shared push
+// constants exactly (reused unmodified - this milestone needs no new
+// shader, mirrors samples/scene_demo's identical struct).
+struct PushConstants {
+    float model_view_projection[16];
+    float color[4];
+};
+} // namespace
+
+ViewportPanel::ViewportPanel(rhi::Device& device, rhi::PipelineHandle pipeline,
+                             rhi::BufferHandle vertex_buffer, rhi::BufferHandle index_buffer)
+    : device_(device), pipeline_(pipeline), vertex_buffer_(vertex_buffer),
+      index_buffer_(index_buffer) {}
+
+ViewportPanel::~ViewportPanel() {
+    destroy_images();
+}
+
+void ViewportPanel::destroy_images() {
+    if (texture_id_ == VK_NULL_HANDLE && !color_image_.valid() && !depth_image_.valid()) {
+        return;
+    }
+    // The device has up to 2 frames in flight (VulkanFrameContext) - an
+    // in-flight command buffer may still reference this panel's old
+    // color image's descriptor set (ImGui_ImplVulkan_RemoveTexture) or
+    // sample/write the images themselves. Recreating on every panel
+    // resize (including the first few frames while ImGui's dockspace
+    // layout is still settling, spec 0012 T003) makes this a real,
+    // not just theoretical, race - wait for the GPU to finish with
+    // everything before freeing.
+    device_.wait_idle();
+
+    if (texture_id_ != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(texture_id_);
+        texture_id_ = VK_NULL_HANDLE;
+    }
+    if (color_image_.valid()) {
+        device_.destroy_image(color_image_);
+        color_image_ = rhi::ImageHandle{};
+    }
+    if (depth_image_.valid()) {
+        device_.destroy_image(depth_image_);
+        depth_image_ = rhi::ImageHandle{};
+    }
+}
+
+void ViewportPanel::recreate_images(int width, int height) {
+    destroy_images();
+
+    rhi::ImageDesc color_desc{};
+    color_desc.width = static_cast<std::uint32_t>(width);
+    color_desc.height = static_cast<std::uint32_t>(height);
+    color_desc.format = rhi::Format::R8G8B8A8_UNORM;
+    color_desc.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
+    color_desc.memory = rhi::MemoryUsage::GpuOnly;
+    color_image_ = device_.create_image(color_desc);
+
+    rhi::ImageDesc depth_desc{};
+    depth_desc.width = static_cast<std::uint32_t>(width);
+    depth_desc.height = static_cast<std::uint32_t>(height);
+    depth_desc.format = rhi::Format::D32_SFLOAT;
+    depth_desc.usage = rhi::ImageUsage::DepthStencilAttachment;
+    depth_desc.memory = rhi::MemoryUsage::GpuOnly;
+    depth_image_ = device_.create_image(depth_desc);
+
+    const VkImageView color_view = rhi::vulkan::image_view_handle(device_, color_image_);
+    texture_id_ = ImGui_ImplVulkan_AddTexture(color_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+    width_ = width;
+    height_ = height;
+    // Freshly created images are in ResourceState::Undefined - render()
+    // must transition from there on its first call after (re)creation.
+    color_needs_attachment_transition_ = true;
+}
+
+void ViewportPanel::draw_panel() {
+    ImGui::Begin("Viewport");
+
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const int want_width = std::max(1, static_cast<int>(avail.x));
+    const int want_height = std::max(1, static_cast<int>(avail.y));
+    if (want_width != width_ || want_height != height_) {
+        recreate_images(want_width, want_height);
+    }
+
+    if (texture_id_ != VK_NULL_HANDLE) {
+        ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture_id_)),
+                     ImVec2(static_cast<float>(width_), static_cast<float>(height_)));
+    }
+
+    ImGui::End();
+}
+
+void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
+                           const core::Mat4& view_projection) {
+    if (!color_image_.valid()) {
+        return; // panel not yet measured (e.g. first frame before draw_panel() has run once).
+    }
+
+    const rhi::ResourceState color_before = color_needs_attachment_transition_
+                                                ? rhi::ResourceState::Undefined
+                                                : rhi::ResourceState::ShaderReadOnly;
+    cmd.transition_image(color_image_, color_before, rhi::ResourceState::ColorAttachmentWrite);
+    cmd.transition_image(depth_image_,
+                         color_needs_attachment_transition_
+                             ? rhi::ResourceState::Undefined
+                             : rhi::ResourceState::DepthAttachmentWrite,
+                         rhi::ResourceState::DepthAttachmentWrite);
+    color_needs_attachment_transition_ = false;
+
+    const float clear_color[4] = {0.02F, 0.02F, 0.03F, 1.0F};
+    cmd.begin_offscreen_rendering(color_image_, depth_image_, clear_color, 1.0F);
+    cmd.bind_pipeline(pipeline_);
+    cmd.bind_vertex_buffer(vertex_buffer_);
+    cmd.bind_index_buffer(index_buffer_);
+
+    for (auto [entity, transform, mesh_renderer, color_component] :
+         ecs::View<ecs::Transform, ecs::MeshRenderer, DemoColor>(current_scene.registry())) {
+        (void)transform;
+        if (!current_scene.registry().has<scene::WorldTransform>(entity)) {
+            continue;
+        }
+        const auto& world_transform = current_scene.registry().get<scene::WorldTransform>(entity);
+        const core::Mat4 mvp = view_projection * world_transform.matrix;
+
+        PushConstants push{};
+        std::memcpy(push.model_view_projection, glm::value_ptr(mvp),
+                    sizeof(push.model_view_projection));
+        push.color[0] = color_component.r;
+        push.color[1] = color_component.g;
+        push.color[2] = color_component.b;
+        push.color[3] = 1.0F;
+        cmd.push_constants(pipeline_, &push, sizeof(push));
+        cmd.draw_indexed(mesh_renderer.index_count, mesh_renderer.first_index);
+    }
+
+    cmd.end_rendering();
+    cmd.transition_image(color_image_, rhi::ResourceState::ColorAttachmentWrite,
+                         rhi::ResourceState::ShaderReadOnly);
+}
+
+} // namespace aurore::editor

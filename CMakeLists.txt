@@ -37,6 +37,7 @@ endif()
 option(AURORE_BUILD_TESTS "Build Aurore test suite" ON)
 option(AURORE_BUILD_SAMPLES "Build Aurore sample applications" ON)
 option(AURORE_BUILD_BENCHMARKS "Build Aurore benchmark executables" ON)
+option(AURORE_BUILD_EDITOR "Build the Aurore editor" ON)
 
 include(cmake/AuroreShaders.cmake)
 
@@ -55,4 +56,8 @@ endif()
 
 if (AURORE_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks)
+endif()
+
+if (AURORE_BUILD_EDITOR)
+    add_subdirectory(editor)
 endif()

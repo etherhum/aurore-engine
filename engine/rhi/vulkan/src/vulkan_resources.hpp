@@ -1,14 +1,14 @@
 #pragma once
 
-#include "vulkan_common.hpp"
-
-#include <vk_mem_alloc.h>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/types.hpp>
 
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
+#include <vk_mem_alloc.h>
+
+#include "vulkan_common.hpp"
 
 namespace aurore::rhi {
 
@@ -65,16 +65,24 @@ public:
     // Undefined -> TransferDstOptimal -> ShaderReadOnlyOptimal (T004).
     // Mirrors upload_buffer_data's synchronous staging pattern.
     [[nodiscard]] ImageHandle create_texture_image(std::uint32_t width, std::uint32_t height,
-                                                    const void* pixels, std::size_t size,
-                                                    VkQueue queue, uint32_t queue_family_index);
+                                                   const void* pixels, std::size_t size,
+                                                   VkQueue queue, uint32_t queue_family_index);
 
     // One shared sampler (linear filtering, repeat addressing, no
     // anisotropy) — sufficient while only a handful of textures exist.
-    [[nodiscard]] VkSampler sampler() const noexcept { return sampler_; }
+    [[nodiscard]] VkSampler sampler() const noexcept {
+        return sampler_;
+    }
 
     [[nodiscard]] VkBuffer get_buffer(BufferHandle handle) const;
     [[nodiscard]] VkImage get_image(ImageHandle handle) const;
     [[nodiscard]] VkImageView get_image_view(ImageHandle handle) const;
+
+    // Spec 0012-editor-shell T003: the image's own width/height, needed
+    // by begin_offscreen_rendering (unlike the swapchain-color/depth
+    // paths, whose extent is already known via VulkanCommandList's own
+    // extent_/the shadow cascade's fixed `resolution` parameter).
+    [[nodiscard]] VkExtent2D get_image_extent(ImageHandle handle) const;
 
     // Spec 0009 T006: returns the single-layer view for one layer of an
     // image array created with ImageDesc::array_layers > 1 (used by
@@ -90,7 +98,9 @@ public:
     // the render graph's job, spec 0009 T008, not this raw primitive).
     [[nodiscard]] std::uint32_t get_image_array_layers(ImageHandle handle) const;
 
-    [[nodiscard]] VmaAllocator allocator() const noexcept { return allocator_; }
+    [[nodiscard]] VmaAllocator allocator() const noexcept {
+        return allocator_;
+    }
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;

@@ -2,6 +2,29 @@
 
 Last updated: 2026-09-11
 
+## Roadmap change (2026-09-11, M12 start)
+
+`ROADMAP.md`'s Phase 11 ("Editor — viewport, hierarchy, inspector,
+gizmos — treated as its own product") split into **Phase 11a — Editor
+Shell** (this milestone: dedicated editor executable, viewport,
+hierarchy panel, load/save UI) and **Phase 11b — Editor Inspector &
+Gizmos** (deferred, not yet spec'd), mirroring the Phase 4/4b and 8/8b
+splitting precedent — both halves are concrete, independently-
+demonstrable bodies of work, not a deferral of uncertain-need work.
+M12 (Phase 11a) spec/plan/research/tasks written and human-approved the
+same day M11 closed. Three decisions confirmed: (1) **Dear ImGui via
+vcpkg** (`imgui[vulkan-binding,win32-binding,docking-experimental]`) as
+the engine's first UI toolkit — the de facto standard for engine-
+internal tool UI, a solved/non-differentiating problem per this
+project's own `nlohmann-json`/`spdlog`/`glm` precedent of not
+reinventing commodity infrastructure; (2) **a new, separate `editor/`
+executable** (mirrors `samples/`), not an edit/play-mode toggle inside
+the engine runtime — no existing runtime/mode architecture to extend,
+and inventing one un-scoped would be speculative ahead of a shippable-
+game milestone; (3) the Phase 11a/11b split itself. See
+`.specify/specs/0012-editor-shell/` for full spec/plan/research and
+tasks.md's T001 for the approval record. Human-approved 2026-09-11.
+
 ## Roadmap change (2026-09-11, M11 start)
 
 M11 (Phase 10 — Scene System) spec/plan/research/tasks written and
@@ -130,20 +153,23 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-None currently in progress. M11 (Phase 10 - Scene System) closed
-2026-09-11. Next milestone (Phase 11 - Editor) not yet spec'd.
+None currently in progress. M12 (Phase 11a — Editor Shell) closed
+2026-09-14. Next milestone (Phase 11b — Editor Inspector & Gizmos, or
+another phase per `ROADMAP.md`) not yet spec'd.
 
 ## Current feature
 
-None currently in progress. 0011 - Scene System (see
-`.specify/specs/0011-scene-system/`) is DONE - all tasks T001-T010
+None currently in progress. 0012 - Editor Shell (see
+`.specify/specs/0012-editor-shell/`) is DONE - all tasks T001-T008
 complete.
 
 ## Current task
 
 None currently in progress. Next: write spec/plan/research/tasks for
-the next milestone (Phase 11 - Editor per `ROADMAP.md`), starting with
-the human-approval gate for any architecture-level decisions it raises.
+the next milestone (Phase 11b — Editor Inspector & Gizmos, per
+`ROADMAP.md`), starting with the human-approval gate for any
+architecture-level decisions it raises (e.g. gizmo library choice,
+likely `imguizmo`).
 
 ## Note on demos (human guidance, 2026-09-09)
 
@@ -345,6 +371,7 @@ requiring human approval" section and `MILESTONES.md`'s M9 entry.
 
 ## Next allowed tasks
 
-1. Write spec/plan/research/tasks for the next milestone (Phase 11 -
-   Editor per `ROADMAP.md`), including the human-approval gate for any
-   architecture-level decisions it raises.
+1. Implement `.specify/specs/0012-editor-shell/tasks.md` T002+ in order
+   (`imgui` dependency + executable skeleton, viewport panel, hierarchy
+   panel, load/save UI, convergence criterion check, manual
+   verification, convergence). T001 (human approval) is done.

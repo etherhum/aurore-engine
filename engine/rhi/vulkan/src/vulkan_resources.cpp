@@ -1,9 +1,9 @@
 #include "vulkan_resources.hpp"
 
-#include "vulkan_barriers.hpp"
-
 #include <cstring>
 #include <stdexcept>
+
+#include "vulkan_barriers.hpp"
 
 namespace aurore::rhi {
 
@@ -155,13 +155,9 @@ VulkanResourceManager::~VulkanResourceManager() {
 }
 
 VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noexcept
-    : device_(other.device_),
-      allocator_(other.allocator_),
-      sampler_(other.sampler_),
-      next_buffer_id_(other.next_buffer_id_),
-      next_image_id_(other.next_image_id_),
-      buffers_(std::move(other.buffers_)),
-      images_(std::move(other.images_)) {
+    : device_(other.device_), allocator_(other.allocator_), sampler_(other.sampler_),
+      next_buffer_id_(other.next_buffer_id_), next_image_id_(other.next_image_id_),
+      buffers_(std::move(other.buffers_)), images_(std::move(other.images_)) {
     other.allocator_ = VK_NULL_HANDLE;
     other.sampler_ = VK_NULL_HANDLE;
 }
@@ -201,8 +197,8 @@ BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc) {
         break;
     case MemoryUsage::GpuToCpu:
         alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-        alloc_create_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
-                                  VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        alloc_create_info.flags =
+            VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         break;
     }
 
@@ -212,7 +208,7 @@ BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc) {
     record.memory = desc.memory;
 
     VK_CHECK(vmaCreateBuffer(allocator_, &buffer_info, &alloc_create_info, &record.buffer,
-                            &record.allocation, &record.allocation_info));
+                             &record.allocation, &record.allocation_info));
 
     const uint64_t id = next_buffer_id_++;
     buffers_.emplace(id, record);
@@ -258,14 +254,13 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
 
     VmaAllocationInfo alloc_info{};
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
-                           &record.allocation, &alloc_info));
+                            &record.allocation, &alloc_info));
 
     // Depth/stencil formats need VK_IMAGE_ASPECT_DEPTH_BIT (and, for
     // formats with a stencil component, VK_IMAGE_ASPECT_STENCIL_BIT too —
     // not needed yet, M3 only uses D32_SFLOAT which has no stencil).
-    const VkImageAspectFlags aspect_mask = (desc.format == Format::D32_SFLOAT)
-                                               ? VK_IMAGE_ASPECT_DEPTH_BIT
-                                               : VK_IMAGE_ASPECT_COLOR_BIT;
+    const VkImageAspectFlags aspect_mask =
+        (desc.format == Format::D32_SFLOAT) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 
     // "Whole array" (or, for the array_layers == 1 case, plain 2D) view —
     // used for sampling (e.g. the color pass reading all shadow
@@ -331,7 +326,8 @@ void VulkanResourceManager::destroy_image(ImageHandle handle) {
 
 ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std::uint32_t height,
                                                         const void* pixels, std::size_t size,
-                                                        VkQueue queue, uint32_t queue_family_index) {
+                                                        VkQueue queue,
+                                                        uint32_t queue_family_index) {
     // 1. Create the GPU-resident sampled image (R8G8B8A8_SRGB, T004).
     VkImageCreateInfo image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -358,7 +354,7 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
 
     VmaAllocationInfo alloc_info{};
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
-                           &record.allocation, &alloc_info));
+                            &record.allocation, &alloc_info));
 
     VkImageViewCreateInfo view_info{};
     view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -382,15 +378,15 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
 
     VmaAllocationCreateInfo staging_alloc_info{};
     staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-    staging_alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                               VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    staging_alloc_info.flags =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
     VkBuffer staging_buffer = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = VK_NULL_HANDLE;
     VmaAllocationInfo staging_alloc_result{};
 
-    VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info,
-                            &staging_buffer, &staging_allocation, &staging_alloc_result));
+    VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info, &staging_buffer,
+                             &staging_allocation, &staging_alloc_result));
 
     std::memcpy(staging_alloc_result.pMappedData, pixels, size);
 
@@ -433,7 +429,7 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     copy_region.imageSubresource.layerCount = 1;
     copy_region.imageExtent = {width, height, 1};
     vkCmdCopyBufferToImage(cmd, staging_buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                          1, &copy_region);
+                           1, &copy_region);
 
     const VkImageMemoryBarrier2 to_shader_read =
         make_image_barrier(record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly);
@@ -465,8 +461,8 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
 }
 
 void VulkanResourceManager::upload_buffer_data(BufferHandle buffer, std::size_t offset,
-                                               const void* data, std::size_t size,
-                                               VkQueue queue, uint32_t queue_family_index) {
+                                               const void* data, std::size_t size, VkQueue queue,
+                                               uint32_t queue_family_index) {
     auto it = buffers_.find(buffer.id);
     if (it == buffers_.end()) {
         AURORE_LOG_ERROR("RHI", "upload_buffer_data: Buffer handle {} not found.", buffer.id);
@@ -491,15 +487,15 @@ void VulkanResourceManager::upload_buffer_data(BufferHandle buffer, std::size_t 
 
     VmaAllocationCreateInfo staging_alloc_info{};
     staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-    staging_alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                               VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    staging_alloc_info.flags =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
     VkBuffer staging_buffer = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = VK_NULL_HANDLE;
     VmaAllocationInfo staging_alloc_result{};
 
-    VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info,
-                            &staging_buffer, &staging_allocation, &staging_alloc_result));
+    VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info, &staging_buffer,
+                             &staging_allocation, &staging_alloc_result));
 
     std::memcpy(staging_alloc_result.pMappedData, data, size);
 
@@ -566,6 +562,14 @@ VkImage VulkanResourceManager::get_image(ImageHandle handle) const {
 VkImageView VulkanResourceManager::get_image_view(ImageHandle handle) const {
     auto it = images_.find(handle.id);
     return it != images_.end() ? it->second.view : VK_NULL_HANDLE;
+}
+
+VkExtent2D VulkanResourceManager::get_image_extent(ImageHandle handle) const {
+    auto it = images_.find(handle.id);
+    if (it == images_.end()) {
+        return VkExtent2D{0, 0};
+    }
+    return VkExtent2D{it->second.width, it->second.height};
 }
 
 VkImageView VulkanResourceManager::get_image_layer_view(ImageHandle handle,

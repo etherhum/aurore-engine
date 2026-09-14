@@ -925,4 +925,108 @@ producing milestone) exists.
 
 ---
 
+## M12 - Editor Shell (Phase 11a: dedicated editor executable, viewport, hierarchy panel, load/save UI)
+
+**Status:** DONE (2026-09-14)
+
+**Objective:** Build the engine's first GUI editor - a new, dedicated
+`editor/` executable (not an edit/play-mode toggle inside the engine
+runtime) that boots Aurore, renders a `Scene`'s content into a docked
+viewport panel, shows a navigable hierarchy panel, and exposes load/
+save UI. `ROADMAP.md`'s Phase 11 ("Editor - viewport, hierarchy,
+inspector, gizmos") was split this milestone into Phase 11a (this
+milestone) and Phase 11b (inspector + gizmos, deferred, not yet
+spec'd), mirroring the Phase 4/4b and 8/8b precedent. Three
+architecture decisions were human-approved before implementation
+(2026-09-11): (1) **Dear ImGui via vcpkg**
+(`imgui[vulkan-binding,win32-binding,docking-experimental]`) as the
+engine's first UI toolkit; (2) a new, separate `editor/` executable;
+(3) the Phase 11a/11b split itself.
+
+**What was built:**
+
+- New `editor/` executable (mirrors `samples/`) booting a window +
+  Vulkan device + Dear ImGui (Win32+Vulkan backends, docking enabled).
+  Bridged two real architecture-boundary tensions this required: (1)
+  Dear ImGui's Vulkan backend needs raw `VkInstance`/`VkDevice`/
+  `VkQueue`/`VkCommandBuffer`/`VkImageView` handles that `engine/rhi`'s
+  abstract `Device`/`CommandList` deliberately don't expose (ADR-0003)
+  - resolved via a new, narrowly-scoped public header
+  `engine/rhi/include/aurore/rhi/vulkan_native_handles.hpp`
+  (`aurore::rhi::vulkan` namespace, backed by small accessors on the
+  concrete `VulkanDevice`/`VulkanCommandList` classes) rather than
+  changing the abstract interfaces; (2) Dear ImGui's Win32 backend
+  needs raw window messages forwarded to it - resolved via a new
+  `aurore::platform::Window::set_message_hook()` (generic `void*`/
+  integer-typed signature, mirrors the `Key::G`/`H`/`J`/`K` precedent
+  of small, non-gated platform additions). One real bug found and
+  fixed during T002 verification: Dear ImGui's Win32 backend
+  unconditionally sets `ImGuiBackendFlags_PlatformHasViewports`
+  regardless of whether multi-viewport is requested, making
+  `ImGui_ImplVulkan_Init()` assert - fixed by explicitly clearing the
+  flag (this milestone never enables multi-viewport, an explicit
+  non-goal).
+- **Viewport panel** (`editor/viewport_panel.hpp`/`.cpp`): renders a
+  `Scene`'s `Transform`+`MeshRenderer`+`WorldTransform` entities into
+  an owned, resizable color+depth image pair, displayed via
+  `ImGui_ImplVulkan_AddTexture`/`ImGui::Image()`. Implementation
+  revealed a genuine, unanticipated architecture gap - human-approved
+  (2026-09-11) mid-milestone - `CommandList::begin_rendering()`'s color
+  attachment was hardcoded to the swapchain image; there was no
+  existing way to render color into an arbitrary owned image at all
+  (this spec's own research had incorrectly assumed otherwise). Added
+  `CommandList::begin_offscreen_rendering(color_image, depth_image,
+  clear_color, clear_depth)`, mirroring M9's `begin_shadow_rendering`
+  precedent (a new, purpose-built entry point, zero change to
+  `begin_rendering()`'s existing contract) - bypasses
+  `engine/render_graph` entirely for this single pass. Two further
+  real bugs found and fixed: a pipeline/image color-format mismatch
+  (fixed via `GraphicsPipelineDesc::color_attachment_format`), and a
+  descriptor-set-still-in-use race when recreating viewport images on
+  panel resize (fixed with an explicit `wait_idle()`).
+- **Hierarchy panel** (`editor/hierarchy_panel.hpp`/`.cpp`): a free
+  function walking the `Scene`'s root entities and recursively
+  rendering `Parent`/`Children` as `ImGui::TreeNode`s with
+  click-to-select highlighting - no new `engine/ecs`/`engine/scene`
+  API, reuses `scene::propagate_world_transforms`'s existing
+  root-finding convention.
+- **Load/save UI** (`editor/scene_io_panel.hpp`/`.cpp`): a text input
+  (fixed working-file default) + "Save"/"Load" buttons wired to
+  `Scene::save`/`load`, verified via real mouse clicks on the rendered
+  UI (not a scripted keypress) - a full save/load round-trip through
+  actual user interaction, correctly showing `MeshRenderer`/color *not*
+  surviving the round-trip (spec 0011's documented gap, re-attached
+  with defaults after load).
+
+**Tests:** 624 assertions / 119 test cases (unchanged from M11 - no new
+CPU-only unit-testable logic this milestone; ImGui panel layout/
+rendering is not meaningfully unit-testable, per spec.md R9, mirroring
+M7-M9's BRDF/shadow visual-correctness precedent). Verified green on
+both `clang-debug` and `clang-release` throughout.
+
+**Manual verification (2026-09-14):** full editor sessions on real
+hardware (AMD Radeon RX 7900 XTX) across every task: boot (T002), two
+live window resizes correctly recreating the viewport (T003), hierarchy
+navigation/selection matching the actual scene structure (T004), and a
+real save-then-load round-trip via actual mouse clicks (T005) - zero
+Vulkan validation warnings throughout. Four screenshots captured (see
+`docs/performance/renderdoc/editor_shell_t002..t005_*.png`).
+
+**Exit criteria:** See `.specify/specs/0012-editor-shell/spec.md`
+"Acceptance criteria" - all met. R7 (no new public API to `engine/rhi`/
+`engine/render_graph`/`engine/ecs`/`engine/scene`) was amended
+mid-milestone (human-approved) to exempt exactly one `engine/rhi`
+addition (`begin_offscreen_rendering`) - confirmed via `git diff
+--stat` that no other public API in any of the four modules changed.
+
+**Known risks:** the load/save UI's fixed-text-path input (no native
+file-picker dialog) and the single-window, single-`Scene` editor
+architecture are documented, accepted simplifications for this first
+cut - revisit per spec.md's "Future reconsideration criteria" once a
+concrete need exists. Phase 11b (inspector, gizmos) remains unscheduled
+- entity editing, transform manipulation, and undo/redo are all
+explicit non-goals of this milestone.
+
+---
+
 ## M10+ (Future milestones)

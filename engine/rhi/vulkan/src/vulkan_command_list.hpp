@@ -21,6 +21,8 @@ public:
                          float clear_depth = 1.0F) override;
     void begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
                                 std::uint32_t resolution, float clear_depth = 1.0F) override;
+    void begin_offscreen_rendering(ImageHandle color_image, ImageHandle depth_image,
+                                   const float clear_color[4], float clear_depth = 1.0F) override;
     void end_rendering() override;
 
     void bind_pipeline(PipelineHandle pipeline) override;
@@ -34,6 +36,13 @@ public:
     void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                   std::uint32_t group_count_z) override;
     void memory_barrier(ResourceState before, ResourceState after) override;
+
+    // Narrow accessor backing aurore::rhi::vulkan::command_buffer_handle()
+    // (spec 0012-editor-shell) - not part of the abstract CommandList
+    // interface.
+    [[nodiscard]] VkCommandBuffer native_handle() const noexcept {
+        return cmd_;
+    }
 
 private:
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;

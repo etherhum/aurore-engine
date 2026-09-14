@@ -121,6 +121,10 @@ public:
         return static_cast<void*>(hwnd_);
     }
 
+    void set_message_hook(RawMessageHook hook) override {
+        message_hook_ = std::move(hook);
+    }
+
 private:
     static void register_class_once() {
         static std::once_flag flag;
@@ -158,6 +162,13 @@ private:
     }
 
     LRESULT handle_message(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+        if (message_hook_ &&
+            message_hook_(static_cast<void*>(hwnd), static_cast<std::uint32_t>(msg),
+                          static_cast<std::uintptr_t>(wparam),
+                          static_cast<std::intptr_t>(lparam))) {
+            return 0;
+        }
+
         switch (msg) {
         case WM_CLOSE:
             should_close_ = true;
@@ -212,6 +223,7 @@ private:
     int width_;
     int height_;
     bool should_close_ = false;
+    RawMessageHook message_hook_;
 };
 
 std::unique_ptr<Window> Window::create(const WindowDesc& desc, InputSystem& input) {

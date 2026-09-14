@@ -281,3 +281,51 @@ current — see ROADMAP.md and MILESTONES.md.)*
       re-attached by the sample after load so the reloaded hierarchy
       stays visible - an honest demonstration of exactly what does/
       doesn't survive the round-trip today
+
+## M12 - Editor Shell (Phase 11a: dedicated editor executable, viewport, hierarchy panel, load/save UI)
+
+- [x] F1201 — New `editor/` executable (human-approved: a separate,
+      dedicated product mirroring `samples/`, not an edit/play-mode
+      toggle inside the engine runtime) - boots a window + Vulkan
+      device + Dear ImGui (human-approved first UI toolkit,
+      `imgui[vulkan-binding,win32-binding,docking-experimental]` via
+      vcpkg) with docking enabled
+- [x] F1202 — `aurore::rhi::vulkan::native_handles()`/
+      `command_buffer_handle()`/`image_view_handle()`
+      (`engine/rhi/include/aurore/rhi/vulkan_native_handles.hpp`) - a
+      narrow, clearly-scoped escape hatch bridging the abstract
+      `Device`/`CommandList` to Dear ImGui's Vulkan backend, which
+      needs real Vulkan handles; the abstract RHI interfaces themselves
+      are unchanged
+- [x] F1203 — `aurore::platform::Window::set_message_hook()` - forwards
+      raw Win32 messages to Dear ImGui's Win32 backend (mirrors the
+      `Key::G`/`H`/`J`/`K` precedent of small, non-gated platform
+      additions)
+- [x] F1204 — `CommandList::begin_offscreen_rendering()` (human-approved
+      2026-09-11, discovered during implementation:
+      `begin_rendering()`'s color attachment was hardcoded to the
+      swapchain - there was no way to render color into an arbitrary
+      owned image at all) - mirrors M9's `begin_shadow_rendering`
+      precedent, a new purpose-built entry point with zero change to
+      `begin_rendering()`'s existing contract
+- [x] F1205 — Viewport panel (`editor/viewport_panel.hpp`/`.cpp`):
+      renders a `Scene`'s `Transform`+`MeshRenderer`+`WorldTransform`
+      entities into an owned, resizable color+depth image pair via
+      `begin_offscreen_rendering`, displayed through
+      `ImGui_ImplVulkan_AddTexture`/`ImGui::Image()` inside a docked
+      "Viewport" panel - recreated correctly on panel resize
+- [x] F1206 — Hierarchy panel (`editor/hierarchy_panel.hpp`/`.cpp`): a
+      free function walking the `Scene`'s root entities and
+      recursively rendering `Parent`/`Children` as `ImGui::TreeNode`s
+      with click-to-select highlighting (selection only, no
+      editing - Phase 11b's territory) - no new `engine/ecs`/
+      `engine/scene` API, reuses `scene::propagate_world_transforms`'s
+      existing root-finding convention
+- [x] F1207 — Load/save UI (`editor/scene_io_panel.hpp`/`.cpp`): a text
+      input (defaulting to a fixed working file) + "Save"/"Load"
+      buttons wired to `Scene::save`/`load` (errors caught and logged
+      via `AURORE_LOG_FATAL`/`AURORE_LOG_ERROR`, never crash); verified
+      via real mouse clicks on the rendered UI - a full save/load
+      round-trip through actual user interaction, not a scripted
+      keypress, with `MeshRenderer`/color correctly *not* surviving the
+      round-trip (spec 0011's documented gap) visibly demonstrated

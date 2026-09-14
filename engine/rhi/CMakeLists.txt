@@ -15,6 +15,7 @@ add_library(aurore_rhi STATIC
     vulkan/src/vulkan_pipeline.cpp
     vulkan/src/vulkan_command_list.cpp
     vulkan/src/vulkan_device.cpp
+    vulkan/src/vulkan_native_handles.cpp
 )
 
 target_include_directories(aurore_rhi

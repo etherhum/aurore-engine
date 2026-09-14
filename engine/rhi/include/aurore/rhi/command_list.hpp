@@ -47,6 +47,24 @@ public:
     virtual void begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
                                         std::uint32_t resolution, float clear_depth = 1.0F) = 0;
 
+    // Dynamic rendering into an owned, non-swapchain color image (spec
+    // 0012-editor-shell T003 — the editor's viewport panel; mirrors
+    // begin_shadow_rendering's precedent of a separate, purpose-built
+    // entry point for a new offscreen-rendering shape rather than
+    // overloading begin_rendering's swapchain-only contract, keeping
+    // every existing call site's behavior byte-for-byte unchanged).
+    // `color_image` must already be in ResourceState::ColorAttachmentWrite
+    // (the caller's responsibility, mirrors begin_rendering()/
+    // begin_shadow_rendering()'s identical "already transitioned"
+    // contract — this milestone's single-pass viewport does not route
+    // through the render graph, per spec 0012 plan.md). `depth_image`,
+    // if valid, is bound and cleared exactly as begin_rendering()'s does.
+    // Pair with end_rendering() (shared across all three
+    // begin_*_rendering variants).
+    virtual void begin_offscreen_rendering(ImageHandle color_image, ImageHandle depth_image,
+                                           const float clear_color[4],
+                                           float clear_depth = 1.0F) = 0;
+
     virtual void bind_pipeline(PipelineHandle pipeline) = 0;
     virtual void bind_vertex_buffer(BufferHandle buffer) = 0;
     virtual void bind_index_buffer(BufferHandle buffer) = 0;

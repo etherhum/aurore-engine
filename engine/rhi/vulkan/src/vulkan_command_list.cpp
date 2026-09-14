@@ -72,6 +72,58 @@ void VulkanCommandList::end_rendering() {
     vkCmdEndRendering(cmd_);
 }
 
+void VulkanCommandList::begin_offscreen_rendering(ImageHandle color_image, ImageHandle depth_image,
+                                                  const float clear_color[4], float clear_depth) {
+    VkClearValue clear_value{};
+    clear_value.color = {{clear_color[0], clear_color[1], clear_color[2], clear_color[3]}};
+
+    VkRenderingAttachmentInfo color_attachment{};
+    color_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color_attachment.imageView = resources_.get_image_view(color_image);
+    color_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color_attachment.clearValue = clear_value;
+
+    VkRenderingAttachmentInfo depth_attachment{};
+    const bool has_depth = depth_image.valid();
+    if (has_depth) {
+        depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        depth_attachment.imageView = resources_.get_image_view(depth_image);
+        depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        depth_attachment.clearValue.depthStencil = {clear_depth, 0};
+    }
+
+    const VkExtent2D extent = resources_.get_image_extent(color_image);
+
+    VkRenderingInfo rendering_info{};
+    rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering_info.renderArea.offset = {0, 0};
+    rendering_info.renderArea.extent = extent;
+    rendering_info.layerCount = 1;
+    rendering_info.colorAttachmentCount = 1;
+    rendering_info.pColorAttachments = &color_attachment;
+    rendering_info.pDepthAttachment = has_depth ? &depth_attachment : nullptr;
+
+    vkCmdBeginRendering(cmd_, &rendering_info);
+
+    VkViewport viewport{};
+    viewport.x = 0.0F;
+    viewport.y = 0.0F;
+    viewport.width = static_cast<float>(extent.width);
+    viewport.height = static_cast<float>(extent.height);
+    viewport.minDepth = 0.0F;
+    viewport.maxDepth = 1.0F;
+    vkCmdSetViewport(cmd_, 0, 1, &viewport);
+
+    VkRect2D scissor{};
+    scissor.offset = {0, 0};
+    scissor.extent = extent;
+    vkCmdSetScissor(cmd_, 0, 1, &scissor);
+}
+
 void VulkanCommandList::begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
                                                std::uint32_t resolution, float clear_depth) {
     VkImageView layer_view = resources_.get_image_layer_view(depth_array_image, layer);

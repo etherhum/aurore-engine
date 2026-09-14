@@ -80,8 +80,14 @@ render loop + scene representation; Editor branches off once ECS + Scene
   M9 entry.)
 - **Phase 9 — ECS** (architecture choice researched & ADR'd before coding)
 - **Phase 10 — Scene System** (serialization, scene graph, save/load)
-- **Phase 11 — Editor** (viewport, hierarchy, inspector, gizmos — treated
-  as its own product)
+- **Phase 11a — Editor Shell** (dedicated editor executable using Dear
+  ImGui, viewport rendering the existing render graph output, hierarchy
+  panel reading the Scene system, load/save UI — split from Phase 11
+  for the same reason Phase 4/4b and 8/8b were split: this is a
+  substantial, independently-demonstrable body of work on its own)
+- **Phase 11b — Editor Inspector & Gizmos** (component property editing,
+  transform manipulation gizmos — deferred from Phase 11a; needs the
+  editor shell to exist first)
 - **Phase 12 — Asset Pipeline** (importers, UUIDs, dependency graph, cook)
 - **Phase 13 — Physics** (Jolt integration, see ADR-0004)
 - **Phase 14 — Animation**

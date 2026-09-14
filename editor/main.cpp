@@ -1,0 +1,382 @@
+// editor/main.cpp — Aurore's first GUI editor (spec 0012-editor-shell,
+// Phase 11a). T003: adds the viewport panel - a hardcoded scene (built
+// the same way M11's scene_demo does, reusing that sample's minimal
+// unlit shader) rendered into an owned color+depth image pair via
+// CommandList::begin_offscreen_rendering (spec 0012 T003's human-
+// approved new RHI capability - CommandList::begin_rendering() only
+// ever targets the swapchain; there was previously no way to render
+// color into an arbitrary owned image, an architecture gap discovered
+// and flagged during T003 implementation, see tasks.md's as-built
+// note), displayed via ImGui::Image() inside a docked "Viewport" panel.
+//
+// T002 established the base window/device/Dear ImGui integration - see
+// that task's header comment for the ADR-0003/message-hook bridging
+// notes, unchanged here.
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <aurore/core/camera.hpp>
+#include <aurore/core/logging.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/view.hpp>
+#include <aurore/platform/application.hpp>
+#include <aurore/rhi/device.hpp>
+#include <aurore/rhi/vulkan_native_handles.hpp>
+#include <aurore/scene/scene.hpp>
+#include <aurore/scene/world_transform.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <glm/gtc/quaternion.hpp>
+#include <imgui.h>
+#include <imgui_impl_vulkan.h>
+#include <imgui_impl_win32.h>
+#include <memory>
+#include <vector>
+#include <windows.h>
+
+#include "hierarchy_panel.hpp"
+#include "scene_io_panel.hpp"
+#include "viewport_panel.hpp"
+
+// Per imgui_impl_win32.h's own instructions: this is intentionally not
+// declared in the header (to avoid it dragging <windows.h> into every
+// consumer) - copied here since this file already includes <windows.h>
+// for its own Win32-bridging purposes.
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam,
+                                                             LPARAM lParam);
+
+using aurore::platform::Application;
+using aurore::platform::Key;
+using aurore::platform::WindowDesc;
+namespace rhi = aurore::rhi;
+namespace core = aurore::core;
+namespace ecs = aurore::ecs;
+namespace scene = aurore::scene;
+namespace editor = aurore::editor;
+
+namespace {
+
+struct Vertex {
+    float pos[3];
+};
+
+// Unit cube (-0.5..0.5), CullMode::None below so winding doesn't matter
+// - identical to samples/scene_demo's mesh (no new mesh needed).
+constexpr Vertex kCubeVertices[] = {
+    {{-0.5F, -0.5F, -0.5F}}, {{0.5F, -0.5F, -0.5F}}, {{0.5F, 0.5F, -0.5F}}, {{-0.5F, 0.5F, -0.5F}},
+    {{-0.5F, -0.5F, 0.5F}},  {{0.5F, -0.5F, 0.5F}},  {{0.5F, 0.5F, 0.5F}},  {{-0.5F, 0.5F, 0.5F}},
+};
+constexpr std::uint32_t kCubeIndices[] = {
+    0, 1, 2, 2, 3, 0, // back
+    4, 5, 6, 6, 7, 4, // front
+    0, 3, 7, 7, 4, 0, // left
+    1, 5, 6, 6, 2, 1, // right
+    0, 4, 5, 5, 1, 0, // bottom
+    3, 2, 6, 6, 7, 3, // top
+};
+
+std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    if (!file.is_open()) {
+        AURORE_LOG_FATAL("Editor", "Failed to open file: {}", path.string());
+        throw std::runtime_error("Failed to open file: " + path.string());
+    }
+    const auto file_size = static_cast<std::size_t>(file.tellg());
+    std::vector<std::uint8_t> buffer(file_size);
+    file.seekg(0);
+    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(file_size));
+    return buffer;
+}
+
+std::filesystem::path find_shader_path(const std::string& filename) {
+    return std::filesystem::path(AURORE_SHADERS_DIR) / filename;
+}
+
+// Attaches a default cube MeshRenderer + DemoColor to every entity that
+// has a Transform but no MeshRenderer yet (mirrors samples/scene_demo's
+// identical helper).
+void attach_default_renderables(ecs::Registry& registry, rhi::BufferHandle vertex_buffer,
+                                rhi::BufferHandle index_buffer, std::uint32_t index_count) {
+    std::vector<ecs::Entity> to_fix;
+    for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
+        (void)transform;
+        if (!registry.has<ecs::MeshRenderer>(entity)) {
+            to_fix.push_back(entity);
+        }
+    }
+    for (ecs::Entity entity : to_fix) {
+        registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
+                                                        .vertex_buffer_id = vertex_buffer.id,
+                                                        .index_buffer_id = index_buffer.id,
+                                                        .index_count = index_count,
+                                                        .first_index = 0,
+                                                        .material = nullptr,
+                                                    });
+        registry.emplace<editor::DemoColor>(entity,
+                                            editor::DemoColor{.r = 0.6F, .g = 0.6F, .b = 0.7F});
+    }
+}
+
+} // namespace
+
+int main() {
+    aurore::core::Log::init();
+    AURORE_LOG_INFO("Editor", "Starting Aurore editor (Milestone M12, Phase 11a).");
+
+    WindowDesc win_desc;
+    win_desc.width = 1600;
+    win_desc.height = 900;
+    win_desc.title = "Aurore Editor";
+
+    Application app(win_desc);
+
+    rhi::DeviceDesc device_desc{};
+    device_desc.native_window_handle = app.window().native_handle();
+    device_desc.width = app.window().width();
+    device_desc.height = app.window().height();
+    device_desc.enable_validation = true;
+
+    auto device = rhi::Device::create(device_desc);
+    const rhi::vulkan::NativeHandles native = rhi::vulkan::native_handles(*device);
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    ImGui::StyleColorsDark();
+
+    app.window().set_message_hook(
+        [](void* hwnd, std::uint32_t msg, std::uintptr_t wparam, std::intptr_t lparam) -> bool {
+            const LRESULT result = ImGui_ImplWin32_WndProcHandler(
+                static_cast<HWND>(hwnd), static_cast<UINT>(msg), static_cast<WPARAM>(wparam),
+                static_cast<LPARAM>(lparam));
+            return result != 0;
+        });
+
+    ImGui_ImplWin32_Init(app.window().native_handle());
+    io.BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
+
+    VkFormat color_format = native.swapchain_color_format;
+
+    ImGui_ImplVulkan_InitInfo init_info{};
+    init_info.ApiVersion = VK_API_VERSION_1_3;
+    init_info.Instance = native.instance;
+    init_info.PhysicalDevice = native.physical_device;
+    init_info.Device = native.device;
+    init_info.QueueFamily = native.queue_family_index;
+    init_info.Queue = native.graphics_queue;
+    init_info.DescriptorPoolSize = 16;
+    init_info.MinImageCount = 2;
+    init_info.ImageCount = native.swapchain_image_count;
+    init_info.UseDynamicRendering = true;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &color_format;
+    ImGui_ImplVulkan_Init(&init_info);
+
+    // Reuses M11's scene_demo shader unchanged (no new shader needed -
+    // this milestone's viewport just needs correct, visible rendering,
+    // not materials/PBR, which pbr_demo already proves).
+    const auto vert_spv = read_binary_file(find_shader_path("scene_demo.vert.slang.spv"));
+    const auto frag_spv = read_binary_file(find_shader_path("scene_demo.frag.slang.spv"));
+
+    rhi::GraphicsPipelineDesc pipeline_desc{};
+    pipeline_desc.vertex_shader = {
+        .stage = rhi::ShaderStage::Vertex, .spirv = vert_spv, .entry_point = "main"};
+    pipeline_desc.fragment_shader = {
+        .stage = rhi::ShaderStage::Fragment, .spirv = frag_spv, .entry_point = "main"};
+    pipeline_desc.vertex_input = {
+        .bindings = {rhi::VertexInputBinding{.binding = 0, .stride = sizeof(Vertex)}},
+        .attributes = {rhi::VertexAttribute{.location = 0,
+                                            .binding = 0,
+                                            .format = rhi::Format::R32G32B32_SFLOAT,
+                                            .offset =
+                                                static_cast<std::uint32_t>(offsetof(Vertex, pos))}},
+    };
+    pipeline_desc.topology = rhi::PrimitiveTopology::TriangleList;
+    pipeline_desc.polygon_mode = rhi::PolygonMode::Fill;
+    pipeline_desc.cull_mode = rhi::CullMode::None;
+    pipeline_desc.front_face = rhi::FrontFace::CounterClockwise;
+    pipeline_desc.depth_test_enable = true;
+    pipeline_desc.depth_write_enable = true;
+    pipeline_desc.depth_attachment_format = rhi::Format::D32_SFLOAT;
+    // Explicit (not the "Undefined -> defaults to swapchain format"
+    // fallback every prior sample relies on, vulkan_device.cpp) - this
+    // pipeline renders into the viewport panel's own offscreen color
+    // image (spec 0012 T003), not the swapchain, so it must declare
+    // that image's actual format (ViewportPanel::recreate_images) for
+    // dynamic rendering's format-matching validation to pass.
+    pipeline_desc.color_attachment_format = rhi::Format::R8G8B8A8_UNORM;
+    const rhi::PipelineHandle pipeline = device->create_graphics_pipeline(pipeline_desc);
+
+    rhi::BufferDesc vbo_desc{};
+    vbo_desc.size = sizeof(kCubeVertices);
+    vbo_desc.usage = rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::TransferDst;
+    vbo_desc.memory = rhi::MemoryUsage::GpuOnly;
+    const rhi::BufferHandle vertex_buffer = device->create_buffer(vbo_desc);
+    device->upload_buffer_data(vertex_buffer, 0, kCubeVertices, sizeof(kCubeVertices));
+
+    rhi::BufferDesc ibo_desc{};
+    ibo_desc.size = sizeof(kCubeIndices);
+    ibo_desc.usage = rhi::BufferUsage::IndexBuffer | rhi::BufferUsage::TransferDst;
+    ibo_desc.memory = rhi::MemoryUsage::GpuOnly;
+    const rhi::BufferHandle index_buffer = device->create_buffer(ibo_desc);
+    device->upload_buffer_data(index_buffer, 0, kCubeIndices, sizeof(kCubeIndices));
+    constexpr auto kCubeIndexCount = static_cast<std::uint32_t>(std::size(kCubeIndices));
+
+    // Hardcoded scene (T003 - the editor doesn't yet load a real scene
+    // file; T005 adds load/save UI): a small parent/child hierarchy,
+    // mirroring samples/scene_demo's fixture so the viewport has
+    // something non-trivial to render/hierarchy panel (T004) has
+    // something non-trivial to display.
+    auto editor_scene = std::make_unique<scene::Scene>();
+    ecs::Entity root = editor_scene->registry().create();
+    editor_scene->registry().emplace<ecs::Transform>(root,
+                                                     ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
+
+    ecs::Entity child_x = editor_scene->registry().create();
+    editor_scene->registry().emplace<ecs::Transform>(
+        child_x, ecs::Transform{.position = {2.0F, 0.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
+    editor_scene->set_parent(child_x, root);
+
+    ecs::Entity child_y = editor_scene->registry().create();
+    editor_scene->registry().emplace<ecs::Transform>(
+        child_y, ecs::Transform{.position = {0.0F, 2.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
+    editor_scene->set_parent(child_y, root);
+
+    attach_default_renderables(editor_scene->registry(), vertex_buffer, index_buffer,
+                               kCubeIndexCount);
+    editor_scene->registry().get<editor::DemoColor>(root) = {.r = 0.9F, .g = 0.3F, .b = 0.3F};
+    editor_scene->registry().get<editor::DemoColor>(child_x) = {.r = 0.3F, .g = 0.9F, .b = 0.3F};
+    editor_scene->registry().get<editor::DemoColor>(child_y) = {.r = 0.3F, .g = 0.3F, .b = 0.9F};
+
+    // A unique_ptr (not a plain local) so it can be explicitly destroyed
+    // before ImGui_ImplVulkan_Shutdown() below - ~ViewportPanel() calls
+    // ImGui_ImplVulkan_RemoveTexture(), which must not run after the
+    // backend has been shut down.
+    auto viewport_panel =
+        std::make_unique<editor::ViewportPanel>(*device, pipeline, vertex_buffer, index_buffer);
+
+    core::Camera camera{};
+    camera.position = core::Vec3{0.0F, 2.0F, 6.0F};
+    camera.target = core::Vec3{0.0F, 0.0F, 0.0F};
+    camera.aspect = 16.0F / 9.0F; // recomputed from the viewport panel's own size each frame below.
+
+    // Load/save UI state (T005, spec.md's "Open questions" - a simple
+    // fixed-working-file default, no native file-picker dialog).
+    char scene_path_buffer[512];
+    {
+        const std::string default_path =
+            (std::filesystem::current_path() / "editor_scene.json").string();
+        const std::size_t copy_len = std::min(default_path.size(), sizeof(scene_path_buffer) - 1);
+        std::memcpy(scene_path_buffer, default_path.data(), copy_len);
+        scene_path_buffer[copy_len] = '\0';
+    }
+
+    int last_width = app.window().width();
+    int last_height = app.window().height();
+    float elapsed_seconds = 0.0F;
+
+    app.run([&](float delta_seconds) {
+        const auto& input = app.input().state();
+        if (input.was_pressed(Key::Escape)) {
+            AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
+            app.window().request_close();
+            return;
+        }
+
+        const int cur_width = app.window().width();
+        const int cur_height = app.window().height();
+        if (cur_width != last_width || cur_height != last_height) {
+            last_width = cur_width;
+            last_height = cur_height;
+            device->resize_swapchain(cur_width, cur_height);
+        }
+
+        elapsed_seconds += delta_seconds;
+        if (editor_scene->registry().has<ecs::Transform>(root)) {
+            ecs::Transform& root_transform = editor_scene->registry().get<ecs::Transform>(root);
+            root_transform.rotation =
+                glm::angleAxis(elapsed_seconds * 0.4F, core::Vec3{0.0F, 1.0F, 0.0F});
+        }
+        scene::propagate_world_transforms(editor_scene->registry());
+
+        ImGui_ImplVulkan_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+
+        ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+        viewport_panel->draw_panel();
+        editor::draw_hierarchy_panel(*editor_scene);
+
+        const editor::SceneIoAction io_action =
+            editor::draw_scene_io_panel(scene_path_buffer, sizeof(scene_path_buffer));
+        if (io_action.save_clicked) {
+            try {
+                editor_scene->save(scene_path_buffer);
+                AURORE_LOG_INFO("Editor", "Scene saved to {}", scene_path_buffer);
+            } catch (const std::exception& ex) {
+                AURORE_LOG_ERROR("Editor", "Scene save failed: {}", ex.what());
+            }
+        }
+        if (io_action.load_clicked) {
+            // Scene::load() emplaces newly-created entities into the
+            // existing Registry rather than replacing it (M11) - a
+            // fresh Scene is constructed and loaded into instead
+            // (mirrors samples/scene_demo's Key::K handling exactly).
+            // MeshRenderer/DemoColor never round-trip through the file
+            // (spec 0011's documented gap) - re-attach them so the
+            // reloaded hierarchy remains visible. Scene::load() already
+            // logs via AURORE_LOG_FATAL on failure (M11) and throws -
+            // caught here so a missing/malformed file logs and leaves
+            // the editor running rather than crashing it (spec 0012 R4).
+            try {
+                auto reloaded = std::make_unique<scene::Scene>();
+                reloaded->load(scene_path_buffer);
+                attach_default_renderables(reloaded->registry(), vertex_buffer, index_buffer,
+                                           kCubeIndexCount);
+                editor_scene = std::move(reloaded);
+                AURORE_LOG_INFO("Editor", "Scene reloaded from {}", scene_path_buffer);
+            } catch (const std::exception& ex) {
+                AURORE_LOG_ERROR("Editor", "Scene load failed: {}", ex.what());
+            }
+        }
+
+        ImGui::Render();
+
+        if (viewport_panel->height() > 0) {
+            camera.aspect = static_cast<float>(viewport_panel->width()) /
+                            static_cast<float>(viewport_panel->height());
+        }
+        const core::Mat4 view_projection = camera.view_projection();
+
+        device->render_frame([&](rhi::CommandList& cmd) {
+            viewport_panel->render(cmd, *editor_scene, view_projection);
+
+            const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
+            cmd.begin_rendering(clear_color);
+            ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(),
+                                            rhi::vulkan::command_buffer_handle(cmd));
+            cmd.end_rendering();
+        });
+    });
+
+    device->wait_idle();
+    viewport_panel.reset(); // must run before ImGui_ImplVulkan_Shutdown() below.
+    device->destroy_buffer(index_buffer);
+    device->destroy_buffer(vertex_buffer);
+    device->destroy_pipeline(pipeline);
+
+    ImGui_ImplVulkan_Shutdown();
+    ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+
+    AURORE_LOG_INFO("Editor", "Editor exiting cleanly.");
+    return 0;
+}

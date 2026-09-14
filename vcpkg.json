@@ -9,6 +9,10 @@
     "vulkan-memory-allocator",
     "stb",
     "glm",
-    "nlohmann-json"
+    "nlohmann-json",
+    {
+      "name": "imgui",
+      "features": ["vulkan-binding", "win32-binding", "docking-experimental"]
+    }
   ]
 }
