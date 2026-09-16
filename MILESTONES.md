@@ -1029,4 +1029,131 @@ explicit non-goals of this milestone.
 
 ---
 
+## M13 - Editor Inspector & Gizmos (Phase 11b: component property editing, transform gizmos, hierarchy editing)
+
+**Status:** DONE (2026-09-16)
+
+**Objective:** Complete `ROADMAP.md`'s long-standing "create/edit/save
+a scene" vertical slice by adding the editing capability M12 explicitly
+deferred: an inspector panel for editing the selected entity's
+`Transform`, viewport gizmos (translate/rotate/scale) via ImGuizmo, and
+hierarchy editing (create/delete entities, drag-and-drop reparenting).
+Three architecture decisions were human-approved before implementation
+(2026-09-14): (1) **ImGuizmo via vcpkg** as the gizmo library - "for
+now," a custom implementation remains a possible future
+reconsideration; (2) **hand-written per-component `draw_inspector`
+functions + an explicit registry**, structurally separate from M11's
+serialization registry, not a reflection system - the third
+consecutive milestone (M10, M11, M12) to reconfirm this non-goal; (3)
+**entity create/delete/reparent included in this milestone** (not
+deferred to a further Phase 11c).
+
+**What was built:**
+
+- **Inspector panel** (`editor/inspector_panel.hpp`/`.cpp`): a
+  `ComponentInspectorEntry{name, has, draw}` registry with one entry
+  for `Transform` (`ImGui::DragFloat3` for position/scale, Euler-degree
+  conversion via `glm::eulerAngles`/`glm::quat` for rotation, GTX
+  extension gated locally). `hierarchy_panel.hpp`/`.cpp` gained a
+  `selected_entity()` accessor (M12's selection state was a file-local
+  static, not previously exposed) as the inspector's data source.
+- **Viewport gizmo** (`editor/gizmo.hpp`/`.cpp`, new `imguizmo`
+  dependency): `ImGuizmo::SetDrawlist()`/`SetRect()` scoped to the
+  viewport panel's own screen rectangle (drawn from inside
+  `ViewportPanel::draw_panel()`, since ImGuizmo requires the panel's
+  ImGui window to still be current), `T`/`E`/`R` keys toggle
+  translate/rotate/scale mode, `glm::decompose` converts the gizmo's
+  world-space result back to parent-relative local space when the
+  selected entity has a `Parent`.
+- **Orbit camera controller** (`editor/main.cpp`, added mid-session,
+  human-approved 2026-09-15 - a real gap found during manual
+  verification, not in the original plan: M13's spec never addressed
+  camera controls at all, and a fully static camera made gizmo testing
+  impractical). Right-drag orbits, middle-drag pans, scroll wheel
+  zooms (Blender/Unity-like). `engine/platform` gained its first
+  scroll-wheel input support (`InputState::mouse_scroll_delta()`,
+  `WM_MOUSEWHEEL` in `win32_window.cpp`) and `ViewportPanel` gained
+  `is_hovered()` so camera dragging never fires while interacting with
+  other panels.
+- **Hierarchy panel entity editing** (`editor/hierarchy_panel.cpp`,
+  extends M12): "Create Entity"/"Create Child Entity" actions, a
+  right-click "Delete" implementing plan.md's child-reparenting
+  algorithm (a deleted entity's children are reparented to its own
+  parent, or become roots, never silently destroyed alongside it -
+  matches Unity/Unreal/Godot's own default single-entity-delete
+  behavior), and drag-and-drop reparenting (including dropping onto
+  empty space to become a root) via `Scene::set_parent()`/
+  `clear_parent()`.
+- R6's convergence criterion (no new public API in `engine/rhi`,
+  `engine/render_graph`, `engine/ecs`, or `engine/scene`) confirmed via
+  `git diff --stat` - all new logic lives in `editor/` plus the
+  platform layer's additive scroll-wheel support.
+
+**Bugs found and fixed during manual verification** (three separate
+rounds of human-in-the-loop interactive testing, since this agent's own
+screen-automation attempts to click/drag inside the editor window
+proved unreliable and were abandoned in favor of handing verification
+to the human - misclicks landed on unrelated desktop applications at
+least once):
+
+1. A pre-existing (since M12) Viewport-window auto-collapse bug: with
+   no saved `imgui.ini` layout, the window had no explicit size hint
+   and auto-fit to its empty first-frame content (no texture yet),
+   permanently collapsing to ~32x36px - masked for months by a
+   developer's own saved layout, only exposed when this session's
+   troubleshooting deleted it. Fixed with
+   `ImGui::SetNextWindowSize(ImGuiCond_FirstUseEver)`.
+2. A leftover M12 demo animation (continuous root-entity rotation in
+   `editor/main.cpp`) unconditionally overwrote the selected entity's
+   `Transform` every frame, fighting with and undoing any gizmo edit -
+   removed.
+3. Inverted vertical gizmo-drag direction and visible shape distortion
+   while rotating, both traced to the same root cause:
+   `core::perspective()` bakes in Vulkan's Y-flip (correct for
+   rendering) but ImGuizmo's own screen-space math assumes a standard,
+   un-flipped projection - fixed by giving ImGuizmo a locally
+   un-flipped copy of the projection matrix.
+4. Inverted camera-orbit axes, flipped per human feedback to match
+   Blender/Maya's "grab the world" convention.
+
+A fifth apparent issue (a saved scene file containing default,
+unedited `Transform` values instead of the human's gizmo edit) was
+investigated by this agent directly inspecting the saved JSON - both
+`Scene::save`/`load` round-tripped correctly; the human's edit had
+simply not taken effect on that particular attempt (confirmed working
+on retry) - no code defect, no fix needed.
+
+**Tests:** 624 assertions / 119 test cases (unchanged - ImGui/ImGuizmo
+panel interaction is not meaningfully unit-testable, mirrors M12's R9
+framing; the platform layer's new scroll-delta accumulation is a
+1-line `+=`, not meaningfully separable either). Verified green on both
+`clang-debug` and `clang-release` after every fix.
+
+**Manual verification:** full interactive sessions on real hardware
+across T004/T004b/T005, human-in-the-loop across multiple rounds of
+feedback: gizmo translate/rotate/scale (with correct, non-inverted
+directionality after the fix), orbit/pan/zoom camera (with correct
+axes after the fix), entity create/delete-with-reparenting/drag-and-
+drop reparenting, and a save/gizmo-edit/reload round-trip - zero Vulkan
+validation warnings throughout every session. Screenshots:
+`docs/performance/renderdoc/editor_inspector_gizmos_t002_beginframe_screenshot.png`,
+`..._t003_inspector_panel_screenshot.png`,
+`..._t004_gizmo_screenshot.png`,
+`..._t005_hierarchy_gizmo_screenshot.png`.
+
+**Exit criteria:** See `.specify/specs/0013-editor-inspector-gizmos/
+spec.md` "Acceptance criteria" - all met (R1-R7). R6's "no new public
+API" convergence check passed without needing amendment (unlike M12's
+`begin_offscreen_rendering` exception).
+
+**Known risks:** click-to-select an entity directly in the viewport
+(vs. only via the Hierarchy panel) remains unimplemented - raised by
+the human as a "cool future feature," explicitly not added to this
+milestone's scope (would need CPU ray/AABB picking or a GPU object-ID
+buffer, neither of which exists yet) - tracked as a candidate future
+task. Undo/redo, multi-entity selection, and entity renaming remain
+explicit non-goals, unchanged from spec.md.
+
+---
+
 ## M10+ (Future milestones)

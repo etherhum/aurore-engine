@@ -1,10 +1,13 @@
 find_package(imgui CONFIG REQUIRED)
+find_package(imguizmo CONFIG REQUIRED)
 
 add_executable(aurore_editor
     main.cpp
     viewport_panel.cpp
     hierarchy_panel.cpp
     scene_io_panel.cpp
+    inspector_panel.cpp
+    gizmo.cpp
 )
 
 target_link_libraries(aurore_editor
@@ -12,6 +15,7 @@ target_link_libraries(aurore_editor
         aurore_engine
         aurore_compiler_options
         imgui::imgui
+        imguizmo::imguizmo
 )
 
 aurore_compile_shaders(aurore_editor

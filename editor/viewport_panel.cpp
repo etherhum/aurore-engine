@@ -9,6 +9,8 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui_impl_vulkan.h>
 
+#include "gizmo.hpp"
+
 namespace aurore::editor {
 
 namespace {
@@ -87,8 +89,19 @@ void ViewportPanel::recreate_images(int width, int height) {
     color_needs_attachment_transition_ = true;
 }
 
-void ViewportPanel::draw_panel() {
+void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
+                               const core::Mat4& view, const core::Mat4& projection) {
+    // Pre-existing gap (found during T004 manual verification, unrelated
+    // to the gizmo itself): with no saved imgui.ini layout, this window
+    // has no explicit size hint, so on its very first appearance ImGui
+    // auto-fits it to its content - which is empty on frame 1 (no
+    // texture_id_ yet, below), permanently collapsing the window to a
+    // few pixels since auto-fit only applies once. ImGuiCond_FirstUseEver
+    // gives a sane default that a real saved layout (or a user resize)
+    // still overrides on subsequent runs.
+    ImGui::SetNextWindowSize(ImVec2(1024.0F, 768.0F), ImGuiCond_FirstUseEver);
     ImGui::Begin("Viewport");
+    is_hovered_ = ImGui::IsWindowHovered();
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const int want_width = std::max(1, static_cast<int>(avail.x));
@@ -100,6 +113,15 @@ void ViewportPanel::draw_panel() {
     if (texture_id_ != VK_NULL_HANDLE) {
         ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture_id_)),
                      ImVec2(static_cast<float>(width_), static_cast<float>(height_)));
+
+        // The gizmo must be drawn while this window is still current
+        // (ImGuizmo::SetDrawlist() targets the current window) - scoped
+        // to the image's own screen rect (ImGui::GetItemRect*()), not
+        // the whole panel (which would include the title bar).
+        const ImVec2 image_min = ImGui::GetItemRectMin();
+        const ImVec2 image_size = ImGui::GetItemRectSize();
+        draw_viewport_gizmo(current_scene, selected, view, projection, image_min.x, image_min.y,
+                            image_size.x, image_size.y);
     }
 
     ImGui::End();

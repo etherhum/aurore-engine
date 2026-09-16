@@ -329,3 +329,45 @@ current — see ROADMAP.md and MILESTONES.md.)*
       round-trip through actual user interaction, not a scripted
       keypress, with `MeshRenderer`/color correctly *not* surviving the
       round-trip (spec 0011's documented gap) visibly demonstrated
+
+## M13 - Editor Inspector & Gizmos (Phase 11b: component property editing, transform gizmos, hierarchy editing)
+
+- [x] F1301 — Inspector panel (`editor/inspector_panel.hpp`/`.cpp`): a
+      hand-written `ComponentInspectorEntry{name, has, draw}` registry
+      (human-approved: structurally separate from M11's serialization
+      registry, not a reflection system), with one entry for
+      `Transform` (`ImGui::DragFloat3` for position/scale, quaternion-
+      to-Euler-and-back for rotation) - shows and edits the Hierarchy
+      panel's currently-selected entity
+- [x] F1302 — `imguizmo` dependency (human-approved new dependency,
+      vcpkg `imguizmo::imguizmo`) - the engine/editor's first transform-
+      gizmo library
+- [x] F1303 — Viewport gizmo (`editor/gizmo.hpp`/`.cpp`): ImGuizmo
+      translate/rotate/scale handles on the selected entity's
+      `WorldTransform`, `T`/`E`/`R` keys toggle mode, parent-relative
+      world-to-local write-back via `glm::decompose` when the entity
+      has a `Parent` (research.md Question 4's algorithm)
+- [x] F1304 — Orbit camera controller (`editor/main.cpp`, added
+      mid-session, human-approved 2026-09-15 - not in the original
+      plan, a real gap found during manual verification): right-drag
+      orbit, middle-drag pan, scroll-wheel zoom for the Viewport panel;
+      `engine/platform` gained its first scroll-wheel input support
+      (`InputState::mouse_scroll_delta()`, `WM_MOUSEWHEEL`)
+- [x] F1305 — Hierarchy panel entity editing
+      (`editor/hierarchy_panel.cpp`, extends M12's F1206): "Create
+      Entity"/"Create Child Entity" actions, right-click "Delete"
+      implementing plan.md's child-reparenting algorithm (a deleted
+      entity's children are reparented to its own parent, or become
+      roots, never silently destroyed alongside it), and drag-and-drop
+      reparenting (including dropping onto empty space to become a
+      root) wired to `Scene::set_parent()`/`clear_parent()`
+- [x] F1306 — Two real, unplanned bugs found and fixed during this
+      milestone's manual verification (documented in tasks.md's T004
+      as-built note, not silently absorbed into "it works now"): (1) a
+      pre-existing (since M12) Viewport-window auto-collapse bug on a
+      truly fresh `imgui.ini`-less launch, fixed with an explicit
+      `ImGuiCond_FirstUseEver` size hint; (2) inverted/distorting gizmo
+      drag traced to `core::perspective()`'s Vulkan Y-flip being fed
+      unmodified into ImGuizmo (which assumes a standard projection) -
+      fixed by giving ImGuizmo a locally un-flipped copy, rendering's
+      own projection untouched

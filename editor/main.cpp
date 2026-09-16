@@ -25,14 +25,20 @@
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene/world_transform.hpp>
 
+// ImGuizmo.h requires imgui.h's types (ImDrawList, ImVec2, etc.) to
+// already be visible - clang-format's include-sorting would otherwise
+// alphabetize ImGuizmo.h before imgui.h and break the build.
+// clang-format off
+#include <imgui.h>
+#include <ImGuizmo.h>
+// clang-format on
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <glm/gtc/quaternion.hpp>
-#include <imgui.h>
 #include <imgui_impl_vulkan.h>
 #include <imgui_impl_win32.h>
 #include <memory>
@@ -40,6 +46,7 @@
 #include <windows.h>
 
 #include "hierarchy_panel.hpp"
+#include "inspector_panel.hpp"
 #include "scene_io_panel.hpp"
 #include "viewport_panel.hpp"
 
@@ -58,6 +65,7 @@ namespace core = aurore::core;
 namespace ecs = aurore::ecs;
 namespace scene = aurore::scene;
 namespace editor = aurore::editor;
+namespace platform = aurore::platform;
 
 namespace {
 
@@ -264,9 +272,23 @@ int main() {
         std::make_unique<editor::ViewportPanel>(*device, pipeline, vertex_buffer, index_buffer);
 
     core::Camera camera{};
-    camera.position = core::Vec3{0.0F, 2.0F, 6.0F};
-    camera.target = core::Vec3{0.0F, 0.0F, 0.0F};
     camera.aspect = 16.0F / 9.0F; // recomputed from the viewport panel's own size each frame below.
+
+    // Orbit-camera state (spec 0013-editor-inspector-gizmos T004b - a gap
+    // found during T004 manual verification: M13's spec never addressed
+    // interactive camera controls, and a fully static camera made gizmo
+    // testing impractical. Human-approved 2026-09-15 scheme: right-drag
+    // orbits, middle-drag pans, scroll zooms - Unity/Blender-like, no fly
+    // mode). `camera.position`/`.target` are derived from this every
+    // frame, below - this struct, not Camera's fields, is the source of
+    // truth, avoiding drift from re-deriving spherical angles each frame.
+    struct OrbitCameraState {
+        core::Vec3 target{0.0F, 0.0F, 0.0F};
+        float yaw = 0.0F;
+        float pitch = 0.32F;
+        float distance = 6.32F; // matches the prior hardcoded {0,2,6} camera position's length.
+    };
+    OrbitCameraState orbit_state{};
 
     // Load/save UI state (T005, spec.md's "Open questions" - a simple
     // fixed-working-file default, no native file-picker dialog).
@@ -281,9 +303,14 @@ int main() {
 
     int last_width = app.window().width();
     int last_height = app.window().height();
-    float elapsed_seconds = 0.0F;
+    float last_mouse_x = app.input().state().mouse_x();
+    float last_mouse_y = app.input().state().mouse_y();
 
     app.run([&](float delta_seconds) {
+        (void)delta_seconds; // no longer needed - the demo auto-rotation
+                             // that used it was removed (T004 as-built
+                             // note: it fought with gizmo edits every
+                             // frame, overwriting them unconditionally).
         const auto& input = app.input().state();
         if (input.was_pressed(Key::Escape)) {
             AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
@@ -299,21 +326,85 @@ int main() {
             device->resize_swapchain(cur_width, cur_height);
         }
 
-        elapsed_seconds += delta_seconds;
-        if (editor_scene->registry().has<ecs::Transform>(root)) {
-            ecs::Transform& root_transform = editor_scene->registry().get<ecs::Transform>(root);
-            root_transform.rotation =
-                glm::angleAxis(elapsed_seconds * 0.4F, core::Vec3{0.0F, 1.0F, 0.0F});
-        }
         scene::propagate_world_transforms(editor_scene->registry());
+
+        // Orbit-camera update (T004b) - gated on the Viewport panel
+        // having been hovered *last* frame (one-frame-latency, matching
+        // the aspect-ratio read below) so dragging an Inspector/Hierarchy
+        // widget never also spins the camera. Mouse delta is computed
+        // unconditionally every frame (not just while hovered) so the
+        // first hovered frame after entering the viewport doesn't see a
+        // large spurious jump from stale deltas.
+        const float mouse_x = input.mouse_x();
+        const float mouse_y = input.mouse_y();
+        const float mouse_dx = mouse_x - last_mouse_x;
+        const float mouse_dy = mouse_y - last_mouse_y;
+        last_mouse_x = mouse_x;
+        last_mouse_y = mouse_y;
+
+        if (viewport_panel->is_hovered()) {
+            constexpr float kOrbitSpeed = 0.005F;
+            constexpr float kPanSpeed = 0.0015F;
+            constexpr float kZoomSpeed = 0.5F;
+            constexpr float kMinPitch = -1.5F;
+            constexpr float kMaxPitch = 1.5F;
+            constexpr float kMinDistance = 0.5F;
+            constexpr float kMaxDistance = 50.0F;
+
+            if (input.is_mouse_down(platform::MouseButton::Right)) {
+                // Inverted (matches Blender/Maya-style "grab the world"
+                // orbit, human feedback 2026-09-15): dragging up orbits
+                // the camera down (not up), dragging left orbits it
+                // right (not left).
+                orbit_state.yaw += mouse_dx * kOrbitSpeed;
+                orbit_state.pitch =
+                    std::clamp(orbit_state.pitch + mouse_dy * kOrbitSpeed, kMinPitch, kMaxPitch);
+            }
+            if (input.is_mouse_down(platform::MouseButton::Middle)) {
+                const core::Vec3 forward = glm::normalize(orbit_state.target - camera.position);
+                const core::Vec3 right =
+                    glm::normalize(glm::cross(forward, core::Vec3{0.0F, 1.0F, 0.0F}));
+                const core::Vec3 cam_up = glm::cross(right, forward);
+                orbit_state.target +=
+                    (-right * mouse_dx + cam_up * mouse_dy) * kPanSpeed * orbit_state.distance;
+            }
+            orbit_state.distance =
+                std::clamp(orbit_state.distance - input.mouse_scroll_delta() * kZoomSpeed,
+                           kMinDistance, kMaxDistance);
+        }
+
+        camera.target = orbit_state.target;
+        camera.position = orbit_state.target +
+                          orbit_state.distance *
+                              core::Vec3{std::cos(orbit_state.pitch) * std::sin(orbit_state.yaw),
+                                         std::sin(orbit_state.pitch),
+                                         std::cos(orbit_state.pitch) * std::cos(orbit_state.yaw)};
+
+        // Computed before the panel draws below (using last frame's
+        // viewport size - a one-frame-latency read on resize, matching
+        // ViewportPanel::render()'s own identical, already-accepted
+        // precedent) so the gizmo (drawn inside draw_panel(), which
+        // must run while the Viewport window is still current) has a
+        // view/projection to manipulate against.
+        if (viewport_panel->height() > 0) {
+            camera.aspect = static_cast<float>(viewport_panel->width()) /
+                            static_cast<float>(viewport_panel->height());
+        }
+        const core::Mat4 camera_view = camera.view();
+        const core::Mat4 camera_projection = core::perspective(camera.fov_radians, camera.aspect,
+                                                               camera.near_plane, camera.far_plane);
+        const core::Mat4 view_projection = camera_projection * camera_view;
 
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
 
         ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
-        viewport_panel->draw_panel();
+        viewport_panel->draw_panel(*editor_scene, editor::selected_entity(), camera_view,
+                                   camera_projection);
         editor::draw_hierarchy_panel(*editor_scene);
+        editor::draw_inspector_panel(*editor_scene, editor::selected_entity());
 
         const editor::SceneIoAction io_action =
             editor::draw_scene_io_panel(scene_path_buffer, sizeof(scene_path_buffer));
@@ -349,12 +440,6 @@ int main() {
         }
 
         ImGui::Render();
-
-        if (viewport_panel->height() > 0) {
-            camera.aspect = static_cast<float>(viewport_panel->width()) /
-                            static_cast<float>(viewport_panel->height());
-        }
-        const core::Mat4 view_projection = camera.view_projection();
 
         device->render_frame([&](rhi::CommandList& cmd) {
             viewport_panel->render(cmd, *editor_scene, view_projection);

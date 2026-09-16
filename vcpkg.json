@@ -13,6 +13,7 @@
     {
       "name": "imgui",
       "features": ["vulkan-binding", "win32-binding", "docking-experimental"]
-    }
+    },
+    "imguizmo"
   ]
 }

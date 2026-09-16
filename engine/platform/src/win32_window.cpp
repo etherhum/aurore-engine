@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <windows.h>
+#include <windowsx.h>
 
 namespace aurore::platform {
 
@@ -211,6 +212,11 @@ private:
             return 0;
         case WM_MBUTTONUP:
             input_.on_mouse_button(MouseButton::Middle, false);
+            return 0;
+
+        case WM_MOUSEWHEEL:
+            input_.on_mouse_scroll(static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) /
+                                   static_cast<float>(WHEEL_DELTA));
             return 0;
 
         default:

@@ -58,6 +58,15 @@ public:
         return mouse_y_;
     }
 
+    // Accumulated scroll wheel delta for the current frame (spec
+    // 0013-editor-inspector-gizmos T004b - the editor's orbit camera
+    // needs zoom; no prior consumer needed this). Positive = away from
+    // the user (scroll up/forward), matching WM_MOUSEWHEEL's own sign
+    // convention. Reset to 0 every frame by InputSystem::begin_frame().
+    [[nodiscard]] float mouse_scroll_delta() const noexcept {
+        return mouse_scroll_delta_;
+    }
+
 private:
     friend class InputSystem;
 
@@ -77,6 +86,7 @@ private:
     bool mouse_down_[mouse_button_count] = {};
     float mouse_x_ = 0.0F;
     float mouse_y_ = 0.0F;
+    float mouse_scroll_delta_ = 0.0F;
 };
 
 // Accumulates raw platform events during a frame and exposes a stable
@@ -93,6 +103,7 @@ public:
         for (bool& released : state_.released_) {
             released = false;
         }
+        state_.mouse_scroll_delta_ = 0.0F;
     }
 
     void on_key_event(Key key, bool is_down) noexcept {
@@ -118,6 +129,10 @@ public:
 
     void on_mouse_button(MouseButton button, bool is_down) noexcept {
         state_.mouse_down_[InputState::mouse_index(button)] = is_down;
+    }
+
+    void on_mouse_scroll(float delta) noexcept {
+        state_.mouse_scroll_delta_ += delta;
     }
 
     [[nodiscard]] const InputState& state() const noexcept {

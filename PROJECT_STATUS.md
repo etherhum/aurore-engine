@@ -1,6 +1,24 @@
 # Aurore Engine — Project Status
 
-Last updated: 2026-09-11
+Last updated: 2026-09-14
+
+## Roadmap change (2026-09-14, M13 start)
+
+M13 (Phase 11b — Editor Inspector & Gizmos) spec/plan/research/tasks
+written and human-approved the same day M12 closed. Three decisions
+confirmed: (1) **ImGuizmo via vcpkg** (depends only on `imgui`, already
+present since M12) as the viewport's transform-manipulation gizmo
+library — "for now," a custom gizmo implementation remains a possible
+future reconsideration, not ruled out permanently; (2) **hand-written
+per-component `draw_inspector` functions + an explicit registry**,
+structurally separate from M11's serialization registry, not a
+reflection system — the third consecutive milestone (M10, M11, M12) to
+reconfirm this non-goal; (3) **entity create/delete/reparent included
+in this milestone** (not deferred to a further Phase 11c) — completes
+`ROADMAP.md`'s long-standing "create/edit/save a scene" vertical slice.
+See `.specify/specs/0013-editor-inspector-gizmos/` for full spec/plan/
+research and tasks.md's T001 for the approval record. Human-approved
+2026-09-14.
 
 ## Roadmap change (2026-09-11, M12 start)
 
@@ -153,23 +171,43 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-None currently in progress. M12 (Phase 11a — Editor Shell) closed
-2026-09-14. Next milestone (Phase 11b — Editor Inspector & Gizmos, or
-another phase per `ROADMAP.md`) not yet spec'd.
+M13 — Editor Inspector & Gizmos (Phase 11b) — DONE (2026-09-16). See
+`MILESTONES.md`'s M13 entry for the full as-built summary. This
+completes `ROADMAP.md`'s vertical slice #4 ("Editor: create/edit/save
+a scene", end of Phase 11 - both 11a/M12 and 11b/M13). Next milestone
+(Phase 12 - Asset Pipeline, per `ROADMAP.md`) not yet spec'd - requires
+a fresh spec/plan/research/tasks pass and human approval before
+starting (AGENTS.md Section 1), not yet begun.
 
 ## Current feature
 
-None currently in progress. 0012 - Editor Shell (see
-`.specify/specs/0012-editor-shell/`) is DONE - all tasks T001-T008
-complete.
+None in progress - M13 (0013-editor-inspector-gizmos) is complete and
+merged. Awaiting the next milestone's spec (Phase 12 - Asset Pipeline)
+to be written and human-approved before a new feature begins.
 
 ## Current task
 
-None currently in progress. Next: write spec/plan/research/tasks for
-the next milestone (Phase 11b — Editor Inspector & Gizmos, per
-`ROADMAP.md`), starting with the human-approval gate for any
-architecture-level decisions it raises (e.g. gizmo library choice,
-likely `imguizmo`).
+None in progress. See "Next allowed tasks" below.
+
+## Note on T004/T004b's manual-verification approach (2026-09-15/16)
+
+Both tasks needed real, interactive mouse-drag verification (does the
+gizmo actually drag correctly, does the camera orbit feel right).
+This agent's own screen-automation attempts (blind `SetCursorPos`/
+`mouse_event` clicks) proved unreliable - imprecise coordinate mapping
+caused at least one misclick to land on an unrelated desktop
+application instead of the editor window. Rather than continue
+automating unreliably (with a real risk of interacting with the
+human's other open applications), verification was handed to the
+human directly, across two rounds of feedback that surfaced and led to
+fixing four real bugs (see tasks.md's T004/T004b as-built notes for
+the full list: a pre-existing viewport-window-collapse bug unmasked by
+this session's `imgui.ini` deletion, a leftover M12 demo animation
+fighting with gizmo edits, an inverted-and-distorting gizmo drag from
+an un-accounted-for Vulkan Y-flip, and inverted camera-orbit axes).
+This - human-in-the-loop interactive verification instead of automated
+screenshots - is the intended pattern for any future editor-UI task
+this agent cannot reliably click through itself.
 
 ## Note on demos (human guidance, 2026-09-09)
 
@@ -272,6 +310,37 @@ pass count, zero Vulkan validation errors on a real-hardware run).
   new `Key::J`/`Key::K` bindings; `MeshRenderer` is deliberately not
   serialized this milestone (no asset-UUID system until Phase 12) - a
   documented gap. See `MILESTONES.md` for detail.
+- M12 — Editor Shell (2026-09-14). New, dedicated `editor/` executable
+  (mirrors `samples/`, not an edit/play-mode toggle inside the engine
+  runtime) - the engine's first GUI editor. Dear ImGui via vcpkg
+  (human-approved first UI toolkit), a viewport panel rendering a
+  `Scene` into an owned offscreen color+depth image pair (via a new,
+  human-approved `CommandList::begin_offscreen_rendering()`,
+  discovered mid-milestone to be a real architecture gap - there was no
+  existing way to render color into an arbitrary owned image), a
+  read-only hierarchy panel, and load/save UI. `ROADMAP.md`'s Phase 11
+  split into 11a (this milestone) and 11b (M13). One real bug found and
+  fixed: Dear ImGui's Win32 backend unconditionally sets
+  `ImGuiBackendFlags_PlatformHasViewports`, making `ImGui_ImplVulkan_
+  Init()` assert - fixed by explicitly clearing the flag. See
+  `MILESTONES.md` for detail.
+- M13 — Editor Inspector & Gizmos (2026-09-16). Completes `ROADMAP.md`'s
+  "create/edit/save a scene" vertical slice (Phase 11, both halves).
+  Inspector panel (`editor/inspector_panel.hpp`/`.cpp`) editing the
+  selected entity's `Transform`; viewport gizmos (`editor/gizmo.hpp`/
+  `.cpp`, new `imguizmo` dependency) with parent-relative world-to-
+  local write-back; an orbit camera controller (added mid-session,
+  human-approved - a real gap the original spec never addressed,
+  `engine/platform`'s first scroll-wheel input support); hierarchy
+  panel entity create/delete-with-child-reparenting/drag-and-drop
+  reparenting. Four real bugs found and fixed during human-in-the-loop
+  manual verification (this agent's own screen-automation attempts
+  proved unreliable and were abandoned): a pre-existing (since M12)
+  Viewport-window auto-collapse bug on a fresh `imgui.ini`-less launch,
+  a leftover M12 demo animation fighting with gizmo edits, an
+  inverted/distorting gizmo drag from an unaccounted-for Vulkan Y-flip
+  reaching ImGuizmo, and inverted camera-orbit axes. See
+  `MILESTONES.md` for detail.
 
 ## Blockers
 
@@ -368,10 +437,22 @@ requiring human approval" section and `MILESTONES.md`'s M9 entry.
   confirming `WorldTransform` propagation and a real `Scene::save`/
   `load` round-trip (`Key::J`/`Key::K`) both work correctly on real
   hardware with zero Vulkan validation warnings.
+- `docs/performance/renderdoc/editor_inspector_gizmos_t004_gizmo_screenshot.png`
+  — M13 manual-verification screenshot (T004) of the editor's Viewport
+  panel rendering correctly post-fix (does not itself show the gizmo -
+  capturing that requires a live mouse selection this agent cannot
+  reliably automate; see below for a screenshot that does).
+- `docs/performance/renderdoc/editor_inspector_gizmos_t005_hierarchy_gizmo_screenshot.png`
+  — M13 manual-verification screenshot (T005): Entity 0 selected in the
+  Hierarchy panel, its `Transform` shown in the Inspector panel, and
+  the translate gizmo mid-manipulation visible in the Viewport -
+  confirms R1/R2/R3's inspector/gizmo/hierarchy-selection integration
+  all working together correctly.
 
 ## Next allowed tasks
 
-1. Implement `.specify/specs/0012-editor-shell/tasks.md` T002+ in order
-   (`imgui` dependency + executable skeleton, viewport panel, hierarchy
-   panel, load/save UI, convergence criterion check, manual
-   verification, convergence). T001 (human approval) is done.
+M13 (0013-editor-inspector-gizmos) is complete (T001-T008 all done).
+Per AGENTS.md Section 1, the next milestone (Phase 12 - Asset
+Pipeline, per `ROADMAP.md`) requires a fresh spec/plan/research/tasks
+pass and human approval before any implementation task may begin - no
+task is currently "allowed" until that spec exists and is approved.

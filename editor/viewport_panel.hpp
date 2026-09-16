@@ -43,9 +43,13 @@ public:
     // Draws the docked "Viewport" ImGui panel: measures the panel's
     // current available content region, recreates the owned images (and
     // re-registers the Dear ImGui texture) if that size changed, then
-    // displays the most recently rendered frame via ImGui::Image(). Call
-    // once per frame, between ImGui::NewFrame() and ImGui::Render().
-    void draw_panel();
+    // displays the most recently rendered frame via ImGui::Image(),
+    // followed by the viewport gizmo (spec 0013-editor-inspector-gizmos
+    // T004 - drawn here, not by the caller, because ImGuizmo::SetDrawlist()
+    // requires the viewport panel's own ImGui window to still be current).
+    // Call once per frame, between ImGui::NewFrame() and ImGui::Render().
+    void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
+                    const core::Mat4& projection);
 
     // Records the offscreen color+depth pass rendering `current_scene`'s
     // Transform+MeshRenderer+DemoColor-shaped entities into this
@@ -66,6 +70,16 @@ public:
         return height_;
     }
 
+    // Whether the "Viewport" window was hovered as of the last
+    // draw_panel() call (spec 0013 T004b - the editor's orbit camera
+    // controller reads this, one-frame-latency, so mouse-driven camera
+    // input only applies while actually over the 3D view and not, e.g.,
+    // while dragging an Inspector field). Matches this class's existing
+    // one-frame-latency precedent for width()/height() above.
+    [[nodiscard]] bool is_hovered() const noexcept {
+        return is_hovered_;
+    }
+
 private:
     void recreate_images(int width, int height);
     void destroy_images();
@@ -81,6 +95,7 @@ private:
     bool color_needs_attachment_transition_ = true;
     int width_ = 0;
     int height_ = 0;
+    bool is_hovered_ = false;
 };
 
 } // namespace aurore::editor
