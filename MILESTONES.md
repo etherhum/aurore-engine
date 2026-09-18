@@ -1156,4 +1156,140 @@ explicit non-goals, unchanged from spec.md.
 
 ---
 
+## M14 - Asset Pipeline Foundation (Phase 12a: asset UUIDs, glTF mesh import, MeshRenderer serialization)
+
+**Status:** DONE (2026-09-18)
+
+**Objective:** Give Aurore its first real asset-identity system and
+its first external mesh importer - every entity in every sample/demo/
+editor scene previously rendered a hand-authored, hardcoded cube (or,
+for `pbr_demo`, procedurally-generated spheres); there was no way to
+load an actual authored 3D model. `ROADMAP.md`'s one-line Phase 12
+("importers, UUIDs, dependency graph, cook") was split into **Phase
+12a** (this milestone) and **Phase 12b** (dependency graph, a cook/
+offline-processing step, texture-asset UUIDs, hot-reload - deferred,
+unscheduled), mirroring the Phase 4/4b, 8/8b, and 11a/11b split
+precedent. Three architecture decisions were human-approved before
+implementation (2026-09-16): (1) **`tinygltf` via vcpkg** as the glTF
+2.0 parsing library - depends only on `nlohmann-json`/`stb`, both
+already vendored (M11, M3), zero new transitive dependency surface;
+(2) **UUID + JSON sidecar** (`<source>.meta.json`) as the asset-
+identity model, mirroring this project's own M11 `nlohmann-json`
+precedent rather than a central registry; (3) **`ecs::MeshRenderer`
+gains an `assets::AssetId` field**, replacing its existing opaque
+buffer-id fields outright - a real public API change to an M10
+component, and a new `engine/ecs` -> `engine/assets` module
+dependency (the same kind M6 already established for `::material`).
+
+**What was built:**
+
+- New `engine/assets` module: `assets::AssetId` (128-bit UUID, random
+  v4, hex-string/JSON round-trip, `std::hash` specialization),
+  `assets::AssetMetadata` (the `.meta.json` sidecar - mints a new
+  `AssetId` + FNV-1a64 content hash on first import, otherwise reads
+  the existing sidecar unmodified), a glTF 2.0 mesh importer
+  (`gltf_mesh_importer.cpp`, via the new `tinygltf` dependency) that
+  reads a `.gltf`/`.glb` file's first mesh primitive's POSITION + index
+  buffer and uploads via the existing `rhi::Device::create_buffer()`
+  API (no new RHI capability needed - the first milestone since M2 to
+  not require one), and `assets::AssetManager` tying these together
+  with an `AssetId -> MeshAsset` in-memory cache.
+- `ecs::MeshRenderer`'s `vertex_buffer_id`/`index_buffer_id`/
+  `index_count` fields replaced outright with a single `assets::
+  AssetId mesh` field (`first_index`/`material` unchanged) - migrated
+  every existing call site (`samples/pbr_demo`, `samples/scene_demo`,
+  the editor). `engine/scene` gained a `MeshRenderer` `to_json`/
+  `from_json` + registry entry, closing M11/M13's long-documented
+  `MeshRenderer`-serialization gap.
+- The editor's hardcoded demo scene now loads and renders
+  `assets/sphere.glb` (a committed CC0 test asset) via `AssetManager`
+  - the concrete, demonstrable proof this milestone exists to produce:
+  a real imported mesh alongside the pre-existing hardcoded cube
+  hierarchy, visually distinct (a genuinely round shape) so the
+  screenshot itself makes "this is not the hardcoded cube" legible.
+
+**Real, unplanned issues found and fixed along the way** (documented
+in tasks.md's per-task as-built notes, not silently absorbed into "it
+works now"):
+
+1. `tinygltf` ships no CMake package config at all (unlike `stb`,
+   which ships its own `FindStb.cmake`) - fixed with `find_path()`,
+   independently confirmed correct by vcpkg's own post-install usage
+   banner.
+2. vcpkg's pinned registry SHA512 for `tinygltf` v3.0.0 did not match
+   what GitHub actually serves for that release tarball - fixed with a
+   minimal local overlay port (`vcpkg-overlays/tinygltf/`), not a
+   broad `builtin-baseline` bump.
+3. A wrong assumption in this milestone's own plan.md: it assumed a
+   shared position+normal+UV vertex layout across samples; the actual
+   integration target (the editor/`scene_demo`) turned out to use a
+   position-only layout - caught by reading the actual pipeline
+   vertex-input configuration before writing the importer, not after.
+4. The first candidate test asset sourced for `assets/` (Khronos's own
+   `Box.glb`) was rejected after downloading it - CC-BY 4.0, not CC0,
+   and itself a cube, which would have silently defeated the later
+   "visually distinct from the existing hardcoded cube" verification
+   goal. Replaced with `assets/sphere.glb` (CC0, ~291KB) before
+   anything was committed.
+5. Migrating `samples/pbr_demo`'s 6-sphere grid (which shares one
+   combined vertex/index buffer, sliced per-entity via `first_index`)
+   to the new `AssetId`-only `MeshRenderer` only remains correct
+   because every sphere's slice happens to have the same index count
+   - confirmed by reading the generation loop before assuming it.
+6. A real regression bug in `attach_default_renderables` (both
+   `scene_demo` and the editor): once `MeshRenderer` correctly round-
+   trips through save/load on its own, gating `DemoColor` re-
+   attachment behind "this entity is missing a `MeshRenderer`" would
+   have silently left every reloaded entity colorless and invisible -
+   found and fixed before it ever shipped.
+7. The real imported sphere asset initially rendered invisible in the
+   editor - its source geometry is authored in tiny CAD units
+   (~0.001-unit radius, confirmed by inspecting the glTF JSON's
+   accessor min/max directly), not this project's usual ~1-unit scale;
+   fixed with a documented, deliberately large `Transform::scale`.
+
+**Tests:** 674 assertions / 135 test cases in `clang-debug` (up from
+624/119 at M13's close - 50 new assertions / 16 new test cases this
+milestone: `AssetId`, `AssetMetadata`, and `MeshRenderer` serialization
+round-trips), 659/132 in `clang-release`. GPU-touching code (the
+importer, `AssetManager`, the editor's render-sync integration) has no
+meaningful standalone unit test short of actually rendering it (spec.md
+R7's own framing, mirrors this project's established GPU-vs-CPU testing
+split) - verified via real-hardware manual runs instead.
+
+**Manual verification:** the editor's real-imported-sphere rendering
+was verified on real hardware (`clang-debug`), zero Vulkan validation
+warnings (full log inspected, not just absence of a crash). Screenshot:
+`docs/performance/renderdoc/
+editor_asset_pipeline_t009_real_gltf_mesh_screenshot.png`. The save/
+reload half of the full workflow was **not** re-verified via an actual
+live UI click-through this session (this agent's own screen-automation
+attempts proved unreliable in the previous milestone and were not
+repeated here) - argued correct by construction instead (the JSON
+round-trip is already unit-tested; the sphere's `AssetId` is always
+loaded at editor startup before any `Scene::load()` can run, so
+`AssetManager::find()` is guaranteed to succeed for it even across a
+fresh relaunch) - a real, acknowledged verification gap, not claimed as
+done dishonestly, and a good candidate for the human to spot-check
+directly if firmer confidence is wanted.
+
+**Exit criteria:** See `.specify/specs/0014-asset-pipeline-foundation/
+spec.md` "Acceptance criteria" - all met. `git diff --stat` confirms
+zero changes to `engine/rhi`, `engine/render_graph`, or `engine/
+materials` across the entire milestone - the first milestone since M2
+not to require a human-approved RHI/render-graph addition.
+
+**Known risks:** a procedurally-registered mesh's `AssetId` (the
+editor's/`scene_demo`'s hardcoded cube, `pbr_demo`'s sphere grid) is
+only valid within the process run that minted it - never persisted to
+a sidecar, unlike a real imported asset - so a scene saved in one
+session referencing such a mesh would silently fail to render it if
+reloaded in a separate, later launch (not a crash, documented in
+`AssetManager::find()`'s own doc comment). Phase 12b (dependency
+graph, cook step, texture-asset UUIDs, hot-reload) remains unscheduled
+- only mesh geometry has asset-UUID identity this milestone; materials/
+textures are untouched.
+
+---
+
 ## M10+ (Future milestones)

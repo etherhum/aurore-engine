@@ -91,7 +91,7 @@ TEST_CASE(
     auto* fake_material_ptr =
         reinterpret_cast<aurore::materials::MaterialInstance*>(&fake_material_marker);
 
-    registry.emplace<MeshRenderer>(e, MeshRenderer{.material = fake_material_ptr});
+    registry.emplace<MeshRenderer>(e, MeshRenderer{.mesh = {}, .material = fake_material_ptr});
     const bool material_matches = registry.get<MeshRenderer>(e).material == fake_material_ptr;
     CHECK(material_matches);
     registry.remove<MeshRenderer>(e);

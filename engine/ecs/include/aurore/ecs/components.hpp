@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/assets/asset_id.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/materials/material_instance.hpp>
 
@@ -25,19 +26,34 @@ struct Transform {
     core::Vec3 scale{1.0F, 1.0F, 1.0F};
 };
 
-// References the GPU-side mesh data (shared vertex/index buffers, this
-// entity's slice of the index buffer) and a material. This is
-// engine/ecs's one dependency on another engine module beyond
-// aurore_core (spec.md R6) - MaterialInstance is M6's existing type,
-// reused unmodified.
+// References an imported/registered mesh asset (spec 0014-asset-
+// pipeline-foundation T007, human-approved 2026-09-16) and a material.
+// `engine/ecs` gains a dependency on the new `engine/assets` module -
+// the same *kind* of cross-module dependency M6 already established
+// for `MaterialInstance` below, not a new category of exception, but
+// still a real public API change (this replaces M10's original
+// `vertex_buffer_id`/`index_buffer_id`/`index_count` fields outright,
+// not additively - spec 0014's "Open questions" recommendation: an
+// entity's MeshRenderer should mean "render this asset," with buffer
+// resolution becoming AssetManager's internal concern, not this
+// component's public shape).
 //
-// Per R6, `engine/ecs` has no dependency on `engine/rhi` - the mesh's
-// vertex/index buffers are referenced by opaque numeric id
-// (`rhi::BufferHandle::id`, mirrored here without including any RHI
-// header), not by `rhi::BufferHandle` itself. A render-sync step
-// outside this module (T009 - already depends on `engine/rhi`)
-// reconstructs `rhi::BufferHandle{.id = vertex_buffer_id}` from these
-// ids to bind/draw.
+// `engine/ecs` still has no dependency on `engine/rhi` directly -
+// `assets::AssetId` is a plain 128-bit value with no RHI type in its
+// own public shape either; a render-sync step outside this module
+// (mirrors M10 T009's original buffer-id-resolution pattern) resolves
+// `mesh` to actual `rhi::BufferHandle`s via `assets::AssetManager::
+// find()` immediately before binding/drawing.
+//
+// `first_index` is kept (not folded into the asset itself) - a
+// sub-range into the referenced asset's own index buffer remains
+// meaningful: multiple entities can share one `AssetId` (one physical
+// GPU buffer pair) while each drawing a different slice of it, e.g.
+// samples/pbr_demo's uniform grid of identically-shaped spheres packed
+// into one combined buffer, sliced per-entity by `first_index` alone
+// (T007's as-built note - every slice happens to share the same
+// count too, which is why no per-entity count field is needed here;
+// MeshAsset::index_count already covers it).
 //
 // `material` is a non-owning observer pointer only - MeshRenderer never
 // owns or is responsible for destroying the MaterialInstance it points
@@ -46,9 +62,7 @@ struct Transform {
 // responsible for that lifetime, exactly as it is today for hand-rolled
 // per-sample object destruction).
 struct MeshRenderer {
-    std::uint64_t vertex_buffer_id = 0;
-    std::uint64_t index_buffer_id = 0;
-    std::uint32_t index_count = 0;
+    assets::AssetId mesh;
     std::uint32_t first_index = 0;
     materials::MaterialInstance* material = nullptr;
 };

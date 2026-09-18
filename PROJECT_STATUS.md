@@ -1,6 +1,55 @@
 # Aurore Engine — Project Status
 
-Last updated: 2026-09-14
+Last updated: 2026-09-18
+
+## Roadmap change (2026-09-18, M14 close)
+
+M14 (Phase 12a — Asset Pipeline Foundation) closed (DONE). Convergence
+(T012) confirms implementation matches spec/plan/tasks with no
+unexplained deviations: `assets::AssetId`/`AssetMetadata`/`AssetManager`
+built exactly per plan.md's module layout (`engine/assets`, new),
+`tinygltf`'s glTF 2.0 mesh importer reads POSITION + index data
+(corrected from plan.md's original position+normal+UV assumption once
+the actual integration target's - the editor/`scene_demo` - true
+vertex layout was checked), `ecs::MeshRenderer` now carries an
+`assets::AssetId` (human-approved, replacing its opaque buffer-id
+fields outright) and is serializable (closing M11/M13's long-
+documented gap), and the editor's demo scene renders a real, committed
+`.glb` file via `AssetManager` (T009's concrete demonstrable proof).
+`git diff --stat` confirms zero changes to `engine/rhi`/
+`engine/render_graph`/`engine/materials` across the whole milestone -
+the first milestone since M2 not needing a human-approved RHI/render-
+graph addition. 674 assertions / 135 test cases (up from 624/119 at
+M13's close). One acknowledged, undischarged verification gap: the
+save/reload half of T011's full workflow was argued correct by
+construction rather than re-verified via a live UI click-through (see
+`MILESTONES.md`'s M14 entry and tasks.md's T011 as-built note for the
+full reasoning) - flagged for the human to spot-check if firmer
+confidence is wanted. See `MILESTONES.md`'s M14 entry for the full
+as-built summary and `FEATURES.md`'s F14xx entries.
+
+## Roadmap change (2026-09-16, M14 start)
+
+M14 (Phase 12a — Asset Pipeline Foundation) spec/plan/research/tasks
+written the same day M13 closed. `ROADMAP.md`'s one-line Phase 12
+("importers, UUIDs, dependency graph, cook") is split into **Phase
+12a** (this milestone: asset UUIDs + JSON sidecar metadata, a glTF 2.0
+mesh importer via new dependency `tinygltf`, and closing M11/M13's
+long-documented `MeshRenderer`-serialization gap) and **Phase 12b**
+(dependency graph, a cook/offline-processing step, texture-asset
+UUIDs, hot-reload — deferred, unscheduled), mirroring the Phase 4/4b,
+8/8b, and 11a/11b split precedent. Three decisions human-approved
+2026-09-16: (1) **`tinygltf` via vcpkg** as the glTF parsing library —
+depends only on `nlohmann-json`/`stb`, both already vendored (zero new
+transitive dependency surface); (2) **UUID + JSON sidecar**
+(`<source>.meta.json`) as the asset-identity model, mirroring this
+project's own M11 `nlohmann-json` precedent rather than a central
+registry; (3) **`ecs::MeshRenderer` gains an `assets::AssetId` field**,
+replacing its existing opaque buffer-id fields outright — a real public
+API change, and a new `engine/ecs` → `engine/assets` module dependency
+(the same kind M6 already established for `::material`). See
+`.specify/specs/0014-asset-pipeline-foundation/` for full spec/plan/
+research and tasks.md's T001 for the approval record.
 
 ## Roadmap change (2026-09-14, M13 start)
 
@@ -171,19 +220,18 @@ resource create/destroy lifetime scope). Human-approved 2026-08-26.
 
 ## Current milestone
 
-M13 — Editor Inspector & Gizmos (Phase 11b) — DONE (2026-09-16). See
-`MILESTONES.md`'s M13 entry for the full as-built summary. This
-completes `ROADMAP.md`'s vertical slice #4 ("Editor: create/edit/save
-a scene", end of Phase 11 - both 11a/M12 and 11b/M13). Next milestone
-(Phase 12 - Asset Pipeline, per `ROADMAP.md`) not yet spec'd - requires
-a fresh spec/plan/research/tasks pass and human approval before
-starting (AGENTS.md Section 1), not yet begun.
+M14 — Asset Pipeline Foundation (Phase 12a) — DONE (2026-09-18). See
+`MILESTONES.md`'s M14 entry for the full as-built summary. This closes
+`ROADMAP.md`'s Phase 12a; Phase 12b (dependency graph, cook step,
+texture-asset UUIDs, hot-reload) remains unscheduled. Next milestone
+not yet spec'd - requires a fresh spec/plan/research/tasks pass and
+human approval before starting (AGENTS.md Section 1), not yet begun.
 
 ## Current feature
 
-None in progress - M13 (0013-editor-inspector-gizmos) is complete and
-merged. Awaiting the next milestone's spec (Phase 12 - Asset Pipeline)
-to be written and human-approved before a new feature begins.
+None in progress - M14 (0014-asset-pipeline-foundation) is complete.
+Awaiting the next milestone's spec to be written and human-approved
+before a new feature begins.
 
 ## Current task
 
@@ -341,6 +389,29 @@ pass count, zero Vulkan validation errors on a real-hardware run).
   inverted/distorting gizmo drag from an unaccounted-for Vulkan Y-flip
   reaching ImGuizmo, and inverted camera-orbit axes. See
   `MILESTONES.md` for detail.
+- M14 — Asset Pipeline Foundation (2026-09-18). New `engine/assets`
+  module: `assets::AssetId` (128-bit UUID), `assets::AssetMetadata`
+  (`.meta.json` sidecar, human-approved UUID+JSON-sidecar identity
+  model), a glTF 2.0 mesh importer (human-approved `tinygltf`
+  dependency, zero new transitive dependency surface), and
+  `assets::AssetManager` (`AssetId -> MeshAsset` cache).
+  `ecs::MeshRenderer`'s opaque buffer-id fields replaced outright with
+  a single `assets::AssetId` (human-approved), migrated across
+  `pbr_demo`/`scene_demo`/the editor, and made serializable - closing
+  M11/M13's long-documented gap. The editor's demo scene now renders a
+  real, committed `.glb` file (`assets/sphere.glb`, CC0) via
+  `AssetManager`. Seven real, unplanned issues found and fixed along
+  the way (a stale vcpkg registry hash, a wrong vertex-layout
+  assumption in this milestone's own plan, a rejected first test-asset
+  candidate that was itself a cube, a shared-buffer migration subtlety
+  in `pbr_demo`, a real `DemoColor` regression bug, and a tiny-CAD-
+  units scale issue) - see `MILESTONES.md` for the full list. Zero
+  changes to `engine/rhi`/`engine/render_graph`/`engine/materials` -
+  the first milestone since M2 not needing a human-approved RHI/
+  render-graph addition. One acknowledged verification gap: the save/
+  reload half of the full workflow was argued correct by construction,
+  not re-verified via a live UI click-through. See `MILESTONES.md` for
+  detail.
 
 ## Blockers
 
@@ -443,16 +514,25 @@ requiring human approval" section and `MILESTONES.md`'s M9 entry.
   capturing that requires a live mouse selection this agent cannot
   reliably automate; see below for a screenshot that does).
 - `docs/performance/renderdoc/editor_inspector_gizmos_t005_hierarchy_gizmo_screenshot.png`
-  — M13 manual-verification screenshot (T005): Entity 0 selected in the
+  - M13 manual-verification screenshot (T005): Entity 0 selected in the
   Hierarchy panel, its `Transform` shown in the Inspector panel, and
   the translate gizmo mid-manipulation visible in the Viewport -
   confirms R1/R2/R3's inspector/gizmo/hierarchy-selection integration
   all working together correctly.
+- `docs/performance/renderdoc/editor_asset_pipeline_t009_real_gltf_mesh_screenshot.png`
+  — M14 manual-verification screenshot (T009): the editor's demo scene
+  rendering a real, committed `.glb` file (`assets/sphere.glb`) via
+  `AssetManager` alongside the pre-existing hardcoded cube hierarchy -
+  the sphere renders as a genuinely round shape, visually distinct
+  from every cube in the scene, confirming the glTF mesh importer/
+  `AssetManager`/`MeshRenderer` migration all work together correctly
+  on real hardware with zero Vulkan validation warnings.
 
 ## Next allowed tasks
 
 M13 (0013-editor-inspector-gizmos) is complete (T001-T008 all done).
-Per AGENTS.md Section 1, the next milestone (Phase 12 - Asset
-Pipeline, per `ROADMAP.md`) requires a fresh spec/plan/research/tasks
-pass and human approval before any implementation task may begin - no
-task is currently "allowed" until that spec exists and is approved.
+M14 (0014-asset-pipeline-foundation) is complete (T001-T012 all done,
+DONE 2026-09-18). Next milestone (Phase 12b or the next `ROADMAP.md`
+phase) not yet spec'd - requires a fresh spec/plan/research/tasks pass
+and human approval before starting (AGENTS.md Section 1), not yet
+begun.

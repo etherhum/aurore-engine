@@ -15,6 +15,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/camera.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/ecs/components.hpp>
@@ -66,6 +67,7 @@ namespace ecs = aurore::ecs;
 namespace scene = aurore::scene;
 namespace editor = aurore::editor;
 namespace platform = aurore::platform;
+namespace assets = aurore::assets;
 
 namespace {
 
@@ -106,27 +108,36 @@ std::filesystem::path find_shader_path(const std::string& filename) {
 }
 
 // Attaches a default cube MeshRenderer + DemoColor to every entity that
-// has a Transform but no MeshRenderer yet (mirrors samples/scene_demo's
-// identical helper).
-void attach_default_renderables(ecs::Registry& registry, rhi::BufferHandle vertex_buffer,
-                                rhi::BufferHandle index_buffer, std::uint32_t index_count) {
-    std::vector<ecs::Entity> to_fix;
+// needs one (mirrors samples/scene_demo's identical helper). `mesh` is
+// an AssetId already registered with an AssetManager (spec 0014-
+// asset-pipeline-foundation T007 - replaces the raw vertex/index
+// buffer handles this function previously took directly).
+//
+// MeshRenderer and DemoColor are fixed up independently (T007's
+// as-built note): now that MeshRenderer correctly round-trips through
+// save/load on its own (T008), a reloaded entity can legitimately
+// already have one while still lacking a DemoColor (never
+// serialized) - gating DemoColor's re-attachment behind "this entity
+// is missing a MeshRenderer" would silently leave every reloaded
+// entity colorless.
+void attach_default_renderables(ecs::Registry& registry, assets::AssetId mesh) {
+    std::vector<ecs::Entity> entities;
     for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
         (void)transform;
-        if (!registry.has<ecs::MeshRenderer>(entity)) {
-            to_fix.push_back(entity);
-        }
+        entities.push_back(entity);
     }
-    for (ecs::Entity entity : to_fix) {
-        registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
-                                                        .vertex_buffer_id = vertex_buffer.id,
-                                                        .index_buffer_id = index_buffer.id,
-                                                        .index_count = index_count,
-                                                        .first_index = 0,
-                                                        .material = nullptr,
-                                                    });
-        registry.emplace<editor::DemoColor>(entity,
-                                            editor::DemoColor{.r = 0.6F, .g = 0.6F, .b = 0.7F});
+    for (ecs::Entity entity : entities) {
+        if (!registry.has<ecs::MeshRenderer>(entity)) {
+            registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
+                                                            .mesh = mesh,
+                                                            .first_index = 0,
+                                                            .material = nullptr,
+                                                        });
+        }
+        if (!registry.has<editor::DemoColor>(entity)) {
+            registry.emplace<editor::DemoColor>(entity,
+                                                editor::DemoColor{.r = 0.6F, .g = 0.6F, .b = 0.7F});
+        }
     }
 }
 
@@ -238,6 +249,31 @@ int main() {
     device->upload_buffer_data(index_buffer, 0, kCubeIndices, sizeof(kCubeIndices));
     constexpr auto kCubeIndexCount = static_cast<std::uint32_t>(std::size(kCubeIndices));
 
+    // The editor's first AssetManager (spec 0014-asset-pipeline-
+    // foundation T007) - the hardcoded cube's already-uploaded buffers
+    // are adopted as a procedural mesh asset (AssetManager::
+    // register_procedural_mesh, T007's as-built addition - this cube
+    // has no source glTF file to import from) so every entity can
+    // reference it the same way a real imported mesh is referenced
+    // (an assets::AssetId, ecs::MeshRenderer::mesh).
+    assets::AssetManager asset_manager(*device);
+    const assets::AssetId cube_mesh = asset_manager.register_procedural_mesh(assets::MeshAsset{
+        .vertex_buffer = vertex_buffer,
+        .index_buffer = index_buffer,
+        .index_count = kCubeIndexCount,
+    });
+
+    // spec 0014-asset-pipeline-foundation T009 - the concrete,
+    // demonstrable proof this milestone exists to produce: a real
+    // `.glb` file (not a hand-authored cube) imported and rendered via
+    // AssetManager. `assets/sphere.glb` was committed for exactly this
+    // purpose (T004) - a CC0 sphere, deliberately visually distinct
+    // from every other entity in this hardcoded scene (all of which
+    // are cubes), so a screenshot alone makes "this is a real imported
+    // mesh, not the hardcoded cube" legible.
+    const assets::AssetId sphere_mesh =
+        asset_manager.load_mesh(std::filesystem::path(AURORE_ASSETS_DIR) / "sphere.glb");
+
     // Hardcoded scene (T003 - the editor doesn't yet load a real scene
     // file; T005 adds load/save UI): a small parent/child hierarchy,
     // mirroring samples/scene_demo's fixture so the viewport has
@@ -258,8 +294,23 @@ int main() {
         child_y, ecs::Transform{.position = {0.0F, 2.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
     editor_scene->set_parent(child_y, root);
 
-    attach_default_renderables(editor_scene->registry(), vertex_buffer, index_buffer,
-                               kCubeIndexCount);
+    // The real imported mesh (T009) - a root entity of its own,
+    // off to one side so it doesn't overlap the cube hierarchy. The
+    // source glTF's own geometry is authored in tiny CAD units (this
+    // specific asset's sphere radius is ~0.001 units, confirmed by
+    // inspecting its accessor min/max directly - not assumed) rather
+    // than this project's usual ~1-unit scale, hence the unusually
+    // large Transform::scale below to make it visible at the same
+    // camera distance as the cube hierarchy.
+    ecs::Entity sphere = editor_scene->registry().create();
+    editor_scene->registry().emplace<ecs::Transform>(
+        sphere, ecs::Transform{.position = {-3.0F, 0.0F, 0.0F}, .scale = {800.0F, 800.0F, 800.0F}});
+    editor_scene->registry().emplace<ecs::MeshRenderer>(
+        sphere, ecs::MeshRenderer{.mesh = sphere_mesh, .first_index = 0, .material = nullptr});
+    editor_scene->registry().emplace<editor::DemoColor>(
+        sphere, editor::DemoColor{.r = 0.9F, .g = 0.7F, .b = 0.2F});
+
+    attach_default_renderables(editor_scene->registry(), cube_mesh);
     editor_scene->registry().get<editor::DemoColor>(root) = {.r = 0.9F, .g = 0.3F, .b = 0.3F};
     editor_scene->registry().get<editor::DemoColor>(child_x) = {.r = 0.3F, .g = 0.9F, .b = 0.3F};
     editor_scene->registry().get<editor::DemoColor>(child_y) = {.r = 0.3F, .g = 0.3F, .b = 0.9F};
@@ -268,8 +319,7 @@ int main() {
     // before ImGui_ImplVulkan_Shutdown() below - ~ViewportPanel() calls
     // ImGui_ImplVulkan_RemoveTexture(), which must not run after the
     // backend has been shut down.
-    auto viewport_panel =
-        std::make_unique<editor::ViewportPanel>(*device, pipeline, vertex_buffer, index_buffer);
+    auto viewport_panel = std::make_unique<editor::ViewportPanel>(*device, pipeline, asset_manager);
 
     core::Camera camera{};
     camera.aspect = 16.0F / 9.0F; // recomputed from the viewport panel's own size each frame below.
@@ -430,8 +480,7 @@ int main() {
             try {
                 auto reloaded = std::make_unique<scene::Scene>();
                 reloaded->load(scene_path_buffer);
-                attach_default_renderables(reloaded->registry(), vertex_buffer, index_buffer,
-                                           kCubeIndexCount);
+                attach_default_renderables(reloaded->registry(), cube_mesh);
                 editor_scene = std::move(reloaded);
                 AURORE_LOG_INFO("Editor", "Scene reloaded from {}", scene_path_buffer);
             } catch (const std::exception& ex) {

@@ -28,4 +28,5 @@ aurore_compile_shaders(aurore_editor
 target_compile_definitions(aurore_editor
     PRIVATE
         AURORE_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        AURORE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
 )

@@ -20,6 +20,19 @@ namespace aurore::ecs {
 void to_json(nlohmann::json& j, const Transform& t);
 void from_json(const nlohmann::json& j, Transform& t);
 
+// MeshRenderer serialization (spec 0014-asset-pipeline-foundation T008,
+// human-approved 2026-09-16 - closes M11/M13's long-documented gap):
+// only `mesh` (the assets::AssetId, itself serialized via
+// assets::to_json/from_json's hex-string form) and `first_index` are
+// persisted. `material` is a non-owning MaterialInstance* with no
+// asset-file representation yet (spec.md's non-goals) - a loaded
+// MeshRenderer always gets `material = nullptr`, mirroring
+// `attach_default_renderables`'s existing M11/M13 re-attachment
+// pattern (the loading code, e.g. a sample/editor, must explicitly
+// assign a real material afterward).
+void to_json(nlohmann::json& j, const MeshRenderer& mesh_renderer);
+void from_json(const nlohmann::json& j, MeshRenderer& mesh_renderer);
+
 } // namespace aurore::ecs
 
 namespace aurore::scene {
@@ -47,9 +60,9 @@ struct ComponentTypeEntry {
 // Parent/Children/WorldTransform are deliberately NOT registered here -
 // hierarchy is expressed structurally via "parent_ref" (plan.md's "Data
 // layout"), and WorldTransform is derived/recomputed, never serialized.
-// MeshRenderer is deliberately not registered this milestone (spec.md's
-// "Open questions" - no asset-UUID system exists yet to serialize its
-// GPU-resource references against).
+// MeshRenderer is registered as of spec 0014-asset-pipeline-foundation
+// T008 (M11/M13's previously-documented gap, closed now that
+// assets::AssetId gives it something meaningful to serialize).
 [[nodiscard]] const std::vector<ComponentTypeEntry>& component_registry();
 
 } // namespace aurore::scene

@@ -22,9 +22,7 @@ TEST_CASE("Transform default values", "[ecs]") {
 
 TEST_CASE("MeshRenderer default values and no RHI dependency needed to construct", "[ecs]") {
     MeshRenderer mr{};
-    CHECK(mr.vertex_buffer_id == 0);
-    CHECK(mr.index_buffer_id == 0);
-    CHECK(mr.index_count == 0);
+    CHECK(mr.mesh.is_null());
     CHECK(mr.first_index == 0);
     CHECK(mr.material == nullptr);
 }
@@ -33,14 +31,12 @@ TEST_CASE("Registry can store Transform + MeshRenderer components together", "[e
     Registry registry;
     Entity e = registry.create();
 
+    const aurore::assets::AssetId mesh_id = aurore::assets::AssetId::generate();
     registry.emplace<Transform>(e, Transform{.position = {1.0F, 2.0F, 3.0F}});
-    registry.emplace<MeshRenderer>(
-        e, MeshRenderer{
-               .vertex_buffer_id = 10, .index_buffer_id = 20, .index_count = 36, .first_index = 0});
+    registry.emplace<MeshRenderer>(e, MeshRenderer{.mesh = mesh_id, .first_index = 0});
 
     CHECK(registry.has<Transform>(e));
     CHECK(registry.has<MeshRenderer>(e));
     CHECK(registry.get<Transform>(e).position.x == 1.0F);
-    CHECK(registry.get<MeshRenderer>(e).vertex_buffer_id == 10);
-    CHECK(registry.get<MeshRenderer>(e).index_count == 36);
+    CHECK(registry.get<MeshRenderer>(e).mesh == mesh_id);
 }

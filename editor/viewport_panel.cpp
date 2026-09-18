@@ -24,9 +24,8 @@ struct PushConstants {
 } // namespace
 
 ViewportPanel::ViewportPanel(rhi::Device& device, rhi::PipelineHandle pipeline,
-                             rhi::BufferHandle vertex_buffer, rhi::BufferHandle index_buffer)
-    : device_(device), pipeline_(pipeline), vertex_buffer_(vertex_buffer),
-      index_buffer_(index_buffer) {}
+                             assets::AssetManager& asset_manager)
+    : device_(device), pipeline_(pipeline), asset_manager_(asset_manager) {}
 
 ViewportPanel::~ViewportPanel() {
     destroy_images();
@@ -147,8 +146,6 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
     const float clear_color[4] = {0.02F, 0.02F, 0.03F, 1.0F};
     cmd.begin_offscreen_rendering(color_image_, depth_image_, clear_color, 1.0F);
     cmd.bind_pipeline(pipeline_);
-    cmd.bind_vertex_buffer(vertex_buffer_);
-    cmd.bind_index_buffer(index_buffer_);
 
     for (auto [entity, transform, mesh_renderer, color_component] :
          ecs::View<ecs::Transform, ecs::MeshRenderer, DemoColor>(current_scene.registry())) {
@@ -156,6 +153,18 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
         if (!current_scene.registry().has<scene::WorldTransform>(entity)) {
             continue;
         }
+
+        // Resolves this entity's mesh AssetId to actual GPU buffers
+        // (spec 0014-asset-pipeline-foundation T007 - mirrors M10 T009's
+        // original buffer-id-resolution pattern). An id not yet loaded
+        // this session (e.g. a Scene::load() referencing an asset never
+        // explicitly load_mesh()'d) is a documented gap, not a crash -
+        // skip drawing that entity and move on.
+        const assets::MeshAsset* mesh_asset = asset_manager_.find(mesh_renderer.mesh);
+        if (mesh_asset == nullptr) {
+            continue;
+        }
+
         const auto& world_transform = current_scene.registry().get<scene::WorldTransform>(entity);
         const core::Mat4 mvp = view_projection * world_transform.matrix;
 
@@ -167,7 +176,9 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
         push.color[2] = color_component.b;
         push.color[3] = 1.0F;
         cmd.push_constants(pipeline_, &push, sizeof(push));
-        cmd.draw_indexed(mesh_renderer.index_count, mesh_renderer.first_index);
+        cmd.bind_vertex_buffer(mesh_asset->vertex_buffer);
+        cmd.bind_index_buffer(mesh_asset->index_buffer);
+        cmd.draw_indexed(mesh_asset->index_count, mesh_renderer.first_index);
     }
 
     cmd.end_rendering();

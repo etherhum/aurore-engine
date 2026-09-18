@@ -39,12 +39,15 @@ add_executable(aurore_tests
     test_world_transform.cpp
     test_component_serialization.cpp
     test_scene_save_load.cpp
+    test_asset_id.cpp
+    test_asset_metadata.cpp
 )
 
 target_compile_definitions(aurore_tests
     PRIVATE
         AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
         AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
+        AURORE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
 )
 
 target_link_libraries(aurore_tests

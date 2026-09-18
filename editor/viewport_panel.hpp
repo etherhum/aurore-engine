@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/camera.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/rhi/device.hpp>
@@ -33,8 +34,16 @@ struct DemoColor {
 // dependency derivation).
 class ViewportPanel {
 public:
+    // `asset_manager` is a non-owning reference - owned by the caller
+    // (editor/main.cpp), which also drives asset loading; this panel
+    // only ever reads it (AssetManager::find()) to resolve each
+    // entity's MeshRenderer::mesh to actual GPU buffers immediately
+    // before binding/drawing (spec 0014-asset-pipeline-foundation T007
+    // - replaces the fixed single vertex/index buffer pair this
+    // constructor previously took, since entities can now reference
+    // different mesh assets, not just one hardcoded cube).
     ViewportPanel(rhi::Device& device, rhi::PipelineHandle pipeline,
-                  rhi::BufferHandle vertex_buffer, rhi::BufferHandle index_buffer);
+                  assets::AssetManager& asset_manager);
     ~ViewportPanel();
 
     ViewportPanel(const ViewportPanel&) = delete;
@@ -86,8 +95,7 @@ private:
 
     rhi::Device& device_;
     rhi::PipelineHandle pipeline_;
-    rhi::BufferHandle vertex_buffer_;
-    rhi::BufferHandle index_buffer_;
+    assets::AssetManager& asset_manager_;
 
     rhi::ImageHandle color_image_;
     rhi::ImageHandle depth_image_;

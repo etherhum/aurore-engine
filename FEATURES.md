@@ -371,3 +371,50 @@ current — see ROADMAP.md and MILESTONES.md.)*
       unmodified into ImGuizmo (which assumes a standard projection) -
       fixed by giving ImGuizmo a locally un-flipped copy, rendering's
       own projection untouched
+
+## M14 - Asset Pipeline Foundation (Phase 12a: asset UUIDs, glTF mesh import, MeshRenderer serialization)
+
+- [x] F1401 — `assets::AssetId` (`engine/assets`, new module): a
+      128-bit UUID (random v4, RFC 4122 version/variant bits set),
+      `null()` sentinel, `to_string()`/`from_string()` (canonical
+      hex form) + `to_json`/`from_json`, and a `std::hash`
+      specialization for use as an `unordered_map`/`set` key
+- [x] F1402 — `assets::AssetMetadata` sidecar (`<source>.meta.json`,
+      human-approved UUID+JSON-sidecar identity model): mints a new
+      `AssetId` + FNV-1a64 content hash on first import, otherwise
+      reads the existing sidecar unmodified - the only place a new
+      `AssetId` is ever minted
+- [x] F1403 — `tinygltf` dependency (human-approved, vcpkg, zero new
+      transitive dependency surface - depends only on already-vendored
+      `nlohmann-json`/`stb`) and a glTF 2.0 mesh importer
+      (`gltf_mesh_importer.cpp`): reads a `.gltf`/`.glb` file's first
+      mesh primitive's POSITION + index buffer, uploads via the
+      existing `rhi::Device::create_buffer()` API - no new `engine/rhi`
+      capability needed
+- [x] F1404 — `assets::AssetManager`: ties the sidecar + importer
+      together with an `AssetId -> MeshAsset` in-memory cache (R3);
+      `register_procedural_mesh()` additionally adopts an already-built
+      `MeshAsset` with no source file (found necessary migrating
+      procedurally-generated meshes - `samples/pbr_demo`'s sphere grid,
+      the editor's/`scene_demo`'s hardcoded cube)
+- [x] F1405 — `ecs::MeshRenderer` gains an `assets::AssetId mesh` field
+      (human-approved, replaces its opaque `vertex_buffer_id`/
+      `index_buffer_id`/`index_count` fields outright) and becomes
+      serializable (`to_json`/`from_json` + registry entry) - closes
+      M11/M13's long-documented `MeshRenderer`-serialization gap.
+      Migrated every existing call site (`pbr_demo`, `scene_demo`, the
+      editor)
+- [x] F1406 — The editor's demo scene loads and renders a real,
+      committed `.glb` file (`assets/sphere.glb`, CC0) via
+      `AssetManager` - the concrete, demonstrable proof this milestone
+      exists to produce, replacing a hand-authored hardcoded cube with
+      an actually-imported mesh
+- [x] F1407 — Two real, unplanned issues found and fixed during this
+      milestone (documented in tasks.md's T002/T005/T007/T009 as-built
+      notes): (1) `tinygltf`'s vcpkg registry SHA512 was stale, fixed
+      with a minimal local overlay port; (2) a real regression in
+      `attach_default_renderables` (both `scene_demo` and the editor) -
+      once `MeshRenderer` correctly round-trips through save/load on
+      its own, gating `DemoColor` re-attachment behind "this entity is
+      missing a `MeshRenderer`" would have silently left every reloaded
+      entity colorless/invisible, found and fixed before it shipped

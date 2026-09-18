@@ -15,13 +15,25 @@
 // Key::J saves the current scene to `scene_demo_save.json` (working
 // directory). Key::K replaces the live Scene with a brand new one
 // loaded from that file - demonstrating a real save/load round-trip,
-// not just an in-memory unit test. MeshRenderer/color are NOT part of
-// the saved file (spec.md's "Open questions" - no asset-UUID system
-// exists yet): after a load, this sample re-attaches a default
-// MeshRenderer + DemoColor to every loaded Transform entity so the
-// reloaded hierarchy is visible again - an honest demonstration of
-// exactly what does and doesn't survive a save/load round-trip today.
+// not just an in-memory unit test.
+//
+// Updated for spec 0014-asset-pipeline-foundation T007: MeshRenderer
+// now DOES round-trip through save/load (closes M11/M13's previously-
+// documented gap - `ecs::MeshRenderer` now references a mesh by
+// `assets::AssetId` instead of raw buffer ids, and is a registered,
+// serializable component as of T008). This sample's cube mesh has no
+// source glTF file (`assets::AssetManager::register_procedural_mesh`,
+// T007's as-built addition for exactly this case) - its AssetId is
+// only valid within the current process run, so a saved file loaded in
+// a *separate*, later launch would reference an unknown id and
+// silently fail to render (a documented, accepted limitation of
+// procedural, non-file-backed mesh assets, not a bug) - within one
+// continuous Key::J-then-Key::K session, as demonstrated here, it
+// round-trips correctly. DemoColor still never round-trips (never
+// registered) - `attach_default_renderables` below still re-attaches
+// it after every load, same as before.
 
+#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/camera.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/ecs/components.hpp>
@@ -53,6 +65,7 @@ namespace core = aurore::core;
 namespace ecs = aurore::ecs;
 namespace scene = aurore::scene;
 namespace rg = aurore::render_graph;
+namespace assets = aurore::assets;
 
 namespace {
 
@@ -110,26 +123,39 @@ std::filesystem::path find_shader_path(const std::string& filename) {
 
 // Attaches a default cube MeshRenderer + DemoColor to every entity that
 // has a Transform but no MeshRenderer yet - used once at initial scene
-// construction, and again after a Scene::load() (whose file never
-// contains MeshRenderer/DemoColor data, spec.md's documented gap).
-void attach_default_renderables(ecs::Registry& registry, rhi::BufferHandle vertex_buffer,
-                                rhi::BufferHandle index_buffer, std::uint32_t index_count) {
-    std::vector<ecs::Entity> to_fix;
+// construction, and again after a Scene::load() that produced an
+// entity with no MeshRenderer at all (e.g. a hand-edited/malformed
+// save file, or a genuinely new-since-last-save entity - as of spec
+// 0014-asset-pipeline-foundation T007/T008, a normally-saved
+// MeshRenderer now round-trips on its own and does NOT need this
+// re-attachment). `mesh` is an AssetId already registered with an
+// AssetManager (T007 - replaces the raw vertex/index buffer handles
+// this function previously took directly).
+void attach_default_renderables(ecs::Registry& registry, assets::AssetId mesh) {
+    // MeshRenderer and DemoColor are fixed up independently (T007's
+    // as-built note): now that MeshRenderer correctly round-trips
+    // through save/load on its own (T008), an entity can legitimately
+    // already have one (from the loaded file) while still lacking a
+    // DemoColor (never serialized) - gating DemoColor's re-attachment
+    // behind "this entity is missing a MeshRenderer" (the original,
+    // pre-T007 check, back when MeshRenderer never round-tripped
+    // either) would silently leave every reloaded entity colorless.
+    std::vector<ecs::Entity> entities;
     for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
         (void)transform;
-        if (!registry.has<ecs::MeshRenderer>(entity)) {
-            to_fix.push_back(entity);
-        }
+        entities.push_back(entity);
     }
-    for (ecs::Entity entity : to_fix) {
-        registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
-                                                        .vertex_buffer_id = vertex_buffer.id,
-                                                        .index_buffer_id = index_buffer.id,
-                                                        .index_count = index_count,
-                                                        .first_index = 0,
-                                                        .material = nullptr,
-                                                    });
-        registry.emplace<DemoColor>(entity, DemoColor{.r = 0.6F, .g = 0.6F, .b = 0.7F});
+    for (ecs::Entity entity : entities) {
+        if (!registry.has<ecs::MeshRenderer>(entity)) {
+            registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
+                                                            .mesh = mesh,
+                                                            .first_index = 0,
+                                                            .material = nullptr,
+                                                        });
+        }
+        if (!registry.has<DemoColor>(entity)) {
+            registry.emplace<DemoColor>(entity, DemoColor{.r = 0.6F, .g = 0.6F, .b = 0.7F});
+        }
     }
 }
 
@@ -195,6 +221,17 @@ int main() {
     device->upload_buffer_data(index_buffer, 0, kCubeIndices, sizeof(kCubeIndices));
     constexpr auto kCubeIndexCount = static_cast<std::uint32_t>(std::size(kCubeIndices));
 
+    // spec 0014-asset-pipeline-foundation T007: the cube's already-
+    // uploaded buffers are adopted as a procedural mesh asset (no
+    // source glTF file to import from) so every entity can reference
+    // it the same way a real imported mesh is referenced.
+    assets::AssetManager asset_manager(*device);
+    const assets::AssetId cube_mesh = asset_manager.register_procedural_mesh(assets::MeshAsset{
+        .vertex_buffer = vertex_buffer,
+        .index_buffer = index_buffer,
+        .index_count = kCubeIndexCount,
+    });
+
     // Build the initial scene: a spinning root cube with three children
     // offset along each axis (each additionally spinning locally) and
     // one grandchild - deep enough to exercise multi-level propagation
@@ -224,8 +261,7 @@ int main() {
         grandchild, ecs::Transform{.position = {0.0F, 1.2F, 0.0F}, .scale = {0.4F, 0.4F, 0.4F}});
     build_scene->set_parent(grandchild, child_x);
 
-    attach_default_renderables(build_scene->registry(), vertex_buffer, index_buffer,
-                               kCubeIndexCount);
+    attach_default_renderables(build_scene->registry(), cube_mesh);
     // Give each entity a distinct color so the hierarchy is visually
     // legible (overwriting attach_default_renderables' uniform default).
     build_scene->registry().get<DemoColor>(root) = {.r = 0.9F, .g = 0.3F, .b = 0.3F};
@@ -292,12 +328,11 @@ int main() {
         if (input.was_pressed(Key::K)) {
             auto reloaded = std::make_unique<scene::Scene>();
             reloaded->load(save_path);
-            // The save file never contains MeshRenderer/DemoColor (spec
-            // 0011's documented gap) - re-attach default renderables so
-            // the reloaded hierarchy is visible again, an honest
-            // demonstration of exactly what does/doesn't round-trip.
-            attach_default_renderables(reloaded->registry(), vertex_buffer, index_buffer,
-                                       kCubeIndexCount);
+            // MeshRenderer now round-trips on its own (T007/T008) -
+            // this only fills in any entity that still lacks one
+            // (DemoColor never round-trips, so it's always
+            // re-attached alongside).
+            attach_default_renderables(reloaded->registry(), cube_mesh);
             live_scene = std::move(reloaded);
             AURORE_LOG_INFO("Sample", "Scene reloaded from {}", save_path.string());
         }
@@ -352,6 +387,12 @@ int main() {
                      ecs::View<ecs::Transform, ecs::MeshRenderer, DemoColor>(
                          live_scene->registry())) {
                     (void)transform;
+
+                    const assets::MeshAsset* mesh_asset = asset_manager.find(mesh_renderer.mesh);
+                    if (mesh_asset == nullptr) {
+                        continue; // stale/unknown AssetId - see attach_default_renderables' note.
+                    }
+
                     const auto& world_transform =
                         live_scene->registry().get<scene::WorldTransform>(entity);
                     const core::Mat4 mvp = view_projection * world_transform.matrix;
@@ -364,7 +405,7 @@ int main() {
                     push.color[2] = color_component.b;
                     push.color[3] = 1.0F;
                     c.push_constants(pipeline, &push, sizeof(push));
-                    c.draw_indexed(mesh_renderer.index_count, mesh_renderer.first_index);
+                    c.draw_indexed(mesh_asset->index_count, mesh_renderer.first_index);
                 }
 
                 c.end_rendering();
