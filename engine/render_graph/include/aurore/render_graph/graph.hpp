@@ -1,15 +1,15 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <vector>
-
 #include <aurore/render_graph/pass.hpp>
 #include <aurore/render_graph/resource.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/sync.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
 
 namespace aurore::render_graph {
 

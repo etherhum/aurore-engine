@@ -1,7 +1,12 @@
 # Technical Debt Registry
 
-Each entry: ID, problem, impact, severity, affected systems, proposed
-solution, reason deferred.
+Reconciled: 2026-10-06 under the current user-authorized architectural audit.
+Amended: 2026-10-09 — preserve the resolved ownership decision while
+indexing its viewport exception and historical authorization boundary.
+Entries record deferred corrective work, its impact, evidence, and exit
+trigger. Accepted architecture limits live in [known-issues](known-issues.md);
+planned product scope lives in [ROADMAP](../ROADMAP.md) / [FEATURES](../FEATURES.md).
+Capability/provenance gaps below are not reported as engine runtime bugs.
 
 ---
 
@@ -12,10 +17,19 @@ solution, reason deferred.
 - **Problem:** ADR-0003 intentionally deferred the exact split of
   responsibility for Vulkan synchronization (barriers, semaphores) between
   the future Render Graph and the RHI layer.
-- **Resolution:** ADR-0006 decided the Render Graph (Phase 3) owns all
-  synchronization scheduling; the RHI (Phase 2/M2) exposes only raw
-  Synchronization2 primitives with no automatic behavior. See ADR-0006
-  for full rationale and research backing.
+- **Resolution:** [ADR-0006](decisions/ADR-0006-render-graph-synchronization.md)
+  decided the graph owns scheduling for declared graph resources while
+  RHI exposes raw synchronization primitives. The 2026-10-06 reconciliation
+  and 2026-10-09 correction bound existing swapchain, synchronous-upload,
+  and editor-viewport paths; see
+  [KI-0003](known-issues.md#ki-0003--out-of-graph-swapchain-and-upload-synchronization).
+  The original ownership question remains resolved; it does not prove
+  all current synchronization is graph-owned or promise general ping-pong /
+  multi-queue scheduling. ADR-0006 preserves original intent, as-built
+  evidence, and the distinction between approval of the offscreen RHI
+  capability and unestablished separate historical bypass approval.
+  Current approved reconciliation is not retroactive approval, nor a
+  scheduled renderer migration.
 
 ---
 
@@ -49,3 +63,94 @@ solution, reason deferred.
   keeps running (not just at shutdown) — bindless slots correctly
   alternate/reuse, zero Vulkan validation warnings across many
   destroy/recreate cycles.
+
+---
+
+### TD-0003 — Analysis and sanitizer execution capability needs recorded proof
+
+**Status: RESOLVED locally (2026-10-09). Classification: verification capability
+debt, not a reproduced engine bug. CI publication evidence remains in 0016:T007.**
+
+- **Problem / impact:** the ordinary compiler/test matrix does not establish
+  a completed clang-tidy, AddressSanitizer, or UndefinedBehaviorSanitizer
+  execution. New adapters/presets are configuration until actually exercised;
+  do not backdate their introduction as historical milestone proof.
+- **Owner / path:** [toolchain capability instructions](setup/toolchain.md),
+  [quality adapter](../scripts/verify_quality.ps1), and [CMake presets](../CMakePresets.json).
+- **Resolution / exit:** run analysis against its real compile database and
+  run each supported sanitizer configuration. Record tool/runtime versions,
+  exact command, scope, and pass/failure. If a check cannot run, record the
+  concrete missing runtime/tool support and a revisit condition rather than
+  claiming a pass or silently skipping it. A supported-but-not-run check is
+  distinct from an unsupported platform capability.
+- **Observed resolution:** MSVC/Clang Debug/Release and both Debug sanitizer
+  builds/tests ran on Windows x64 VS19.51/LLVM22.1.8; sanitizer fault probes
+  distinguish clean exit0 from detected heap-use-after-free / signed-overflow
+  exit1. Real clang-analysis ran all configured families with the approved
+  blocking/advisory classification. Commands/results and durable publication
+  references belong to [0016 tasks](../.specify/specs/0016-development-protocol/tasks.md).
+  This does not backdate old gates or establish GPU/UI correctness.
+- **Revisit:** compiler/runtime/CI changes; retain independent rendering
+  acceptance ([KI-0001](known-issues.md#ki-0001--automated-gpu-coverage-remains-unproven)).
+
+---
+
+### TD-0004 — Job-system baseline lacks self-contained provenance
+
+**Status: OPEN (2026-10-06). Classification: measurement provenance debt.
+Severity: low.**
+
+- **Problem / impact:** [job-system-baseline.json](performance/job-system-baseline.json)
+  records dimensions/timings/worker count but no measurement date, hardware,
+  compiler/build configuration, source revision, or run methodology. Its
+  numbers are preserved historical data, not a portable performance promise.
+- **Owner:** platform/core job-system measurement
+  ([0001 feature bundle](../.specify/specs/0001-platform-layer/)).
+- **Resolution / exit:** recover provenance only from a real existing record
+  or perform a new controlled measurement. Future baselines should carry
+  date, machine/CPU, compiler and configuration, revision, command/workload,
+  and sampling methodology. Never infer hardware from the current workstation
+  or invent a historical run date.
+- **Reason deferred / trigger:** no new performance measurement is requested
+  by this protocol maintenance. Revisit at the next baseline comparison or
+  job-system optimization; until then comparisons must disclose missing
+  historical provenance.
+
+### TD-0005 — Windows clang-cl ASan exception-cleanup compatibility workaround
+
+**Status: TEMPORARY_WORKAROUND (2026-10-09). Severity: medium. Owner:
+shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
+
+- **Observed:** LLVM22.1.8 / MSVC19.51 / Windowsx64 ASan passed 134/135
+  tests but fast-failed on malformed reflection JSON. Native WinDbg observed
+  two C++ throws then an AV during temporary-string cleanup in the reflection
+  translation funclet. This is stronger than the original exit code; the
+  precise upstream codegen defect is not established as a known fixed issue.
+- **Workaround:** [reflection translation](../engine/shader_system/src/reflection_json.cpp)
+  formats the same std::runtime_error in an ordinary, fully instrumented
+  private frame, explicitly non-inlined only under Windows Clang ASan. Parsing,
+  exception type/message and the original regression test are unchanged.
+  The complete ASan suite then passed 135/135. An outlined-instrumentation
+  comparison did not fix the failure and was removed; no annotation, test,
+  ABI check or sanitizer check was disabled.
+- **Evidence / exit:** 0016:T004b owns native stacks, before/after results and
+  fault probes. On a matched LLVM/compiler-rt upgrade, reproduce the original
+  inline form in an isolated build; remove this workaround only after the
+  original malformed-JSON scenario, full suite and memory-fault probe pass.
+
+### TD-0006 — Retained static-analysis advice needs scoped triage
+
+**Status: OPEN (2026-10-09). Severity: low. Owner: quality and affected modules.**
+
+- The first full analysis emitted 3,815 diagnostics with repeated header
+  reports. The human approved an explicit blocking/advisory distinction,
+  not blanket suppression or a declaration that every warning is harmless.
+- All original families remain enabled. [.clang-tidy](../.clang-tidy) owns
+  the blocking list; CI retains native advisory output with its revision/tool
+  context. Review relevant advice when a module changes, especially before
+  public API, layout, memory/threading or cost tradeoffs; do not mass-autofix
+  enums, array APIs or signatures merely to satisfy a generic suggestion.
+- Exit is evidence-backed module-local triage/disposition with applicable
+  behavior/performance proof, not deleting the report or rewriting the policy
+  without approval. This backlog does not weaken tests/sanitizers/format gates.
+

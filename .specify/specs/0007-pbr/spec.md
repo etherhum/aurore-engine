@@ -1,10 +1,6 @@
 # Spec: 0007 — PBR (M7)
 
-Status: DONE (2026-08-27). All requirements and acceptance criteria
-met — see plan.md, research.md, and MILESTONES.md for full as-built
-detail. One implementation refinement beyond R1's literal wording
-(diffuse energy conservation also scaled by `(1-F)`, not just
-`(1-metallic)`) — a strict improvement, not a scope deviation.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
 
 ## Summary
 

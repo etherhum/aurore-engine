@@ -1,15 +1,17 @@
 # Spec: 0006 — Materials (M6)
 
-Status: DONE (2026-08-27). All requirements and acceptance criteria
-met — see plan.md, research.md, and MILESTONES.md for full as-built
-detail, including two real Vulkan validation bugs found and fixed
-while adding the material descriptor binding (T005), and two
-documented, deliberate deviations from plan.md's original wording
-(T006: `MaterialSlotAllocator` implemented but not wired into the
-production path — slot ownership had to move behind `Device` instead;
-T009: the two-material sample splits one mesh's draw calls rather
-than using two separate mesh objects, since no per-object model matrix
-exists in this sample yet).
+Status: COMPLETE — historical as-delivered milestone; see dated scope amendment below and tasks.md for evidence (reconciled 2026-10-06).
+
+## As-delivered amendment (2026-10-06)
+
+Authorized documentation reconciliation: original R6/acceptance required
+two separate drawable objects and excluded one mesh with mixed materials.
+T009/T011 instead recorded two `draw_indexed` calls over distinct index
+ranges of one cube, with visibly distinct materials sharing a pipeline.
+R6 below accepts that narrower per-draw selection demonstration; no
+reusable submesh-assignment system or separate-object demonstration is
+claimed. This amendment is dated today, not attributed to earlier human
+approval. T006's allocator ownership refinement remains in tasks.md.
 
 ## Summary
 
@@ -86,11 +88,11 @@ layout generation remains explicitly out of scope (see Non-goals).
   compiled shader's own reflection data at load time, the same way M5's
   T015 validated the bindless texture binding — mismatches fail loudly
   at startup, not silently at render time.
-- R6: At least one sample demonstrates two or more objects, sharing the
-  same pipeline/shader, rendered with distinct `MaterialInstance`s
-  (different scalar parameters and/or different bound textures) in the
-  same frame — proving `material_index` actually selects distinct data
-  per draw call, not just a single hardcoded material.
+- R6: At least one sample demonstrates two or more draw calls sharing
+  the same pipeline/shader with distinct `MaterialInstance`s in the same
+  frame. As delivered, these draw distinct index ranges of one cube,
+  proving per-draw `material_index` selection rather than distinct objects
+  (amendment 2026-10-06).
 - R7: Validation layers remain enabled unconditionally in Debug builds
   (same standard as M2-M5); zero unexplained validation warnings caused
   by this milestone's changes.
@@ -129,15 +131,11 @@ layout generation remains explicitly out of scope (see Non-goals).
 - **Texture streaming / async transfer at scale** — Phase 4b, deferred
   per `PROJECT_STATUS.md`'s 2026-08-26 roadmap-change note; unaffected
   by M6.
-- **Multi-material meshes / per-submesh material assignment** — M6
-  assigns exactly one `MaterialInstance` per draw call (one mesh, one
-  material). Splitting a single mesh into submeshes each with their own
-  material is deferred; the sample proving R6 uses two *separate*
-  drawable objects (e.g. two cubes), not one mesh with mixed materials,
-  to keep this milestone's scope to the material-binding mechanism
-  itself rather than mesh/submesh data structures. Revisit if a
-  concrete asset/content need for multi-material meshes arises (likely
-  around Phase 9/asset pipeline work).
+- **Reusable multi-material mesh / per-submesh assignment system** —
+  deferred. The delivered R6 demonstration makes two explicit draws over
+  one cube's index ranges, one `MaterialInstance` per draw; it does not
+  provide general mesh/submesh structures or asset material mapping
+  (amendment 2026-10-06).
 - **Material parameter hot-reload as a first-class feature** — M5's
   shader hot reload continues to work unmodified underneath (a
   recompiled shader still reads `material_index` and the parameter
@@ -164,10 +162,10 @@ before implementation starts.
 - `engine/materials/` builds as a new module, depending on
   `aurore_shader_system`, `aurore_rhi`, and `aurore_render_graph` (not
   the reverse — those modules do not depend on `engine/materials`).
-- A sample (extended `textured_mesh_demo` or a new sample) renders 2+
-  objects sharing one pipeline with visibly distinct materials
-  (different color and/or different bound texture), confirmed by
-  manual run + screenshot/RenderDoc capture.
+- A sample renders 2+ index-range draws sharing one pipeline with visibly
+  distinct materials (different color and/or bound texture), confirmed by
+  the recorded manual run + screenshot/RenderDoc evidence; two separate
+  objects are not claimed (amended R6).
 - The extended push constant's `static_assert`-checked size stays
   within Vulkan's guaranteed 128-byte minimum push constant size,
   documented alongside the existing 80-byte assertion's comment style.

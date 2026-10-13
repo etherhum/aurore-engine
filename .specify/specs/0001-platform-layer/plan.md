@@ -1,6 +1,6 @@
 # Plan: 0001 — Platform Layer (M1)
 
-Status: READY — Q1/Q2 resolved (2026-08-18). Implementation may begin.
+Status: APPROVED (2026-08-18, Q1/Q2 per tasks.md T001); COMPLETE — historical milestone closed 2026-08-18; reconciled 2026-10-06.
 
 ## Module layout (proposed)
 
@@ -35,7 +35,7 @@ ADR-0003's rule for Vulkan, applied here to OS calls).
   types appear in its public header.
 - `InputState` is a plain data snapshot produced once per frame from the
   platform's raw event queue; consumers never touch raw Win32 messages.
-- `JobSystem` (pending Q1 answer) starts as: `submit(Fn)` returns a handle;
+- `JobSystem` (Q1 resolved 2026-08-18) starts as: `submit(Fn)` returns a handle;
   `wait_all()` blocks until the pool drains. No priorities, no
   dependencies in v0.
 - `TrackedAllocator` wraps `operator new/delete` in Debug builds only,
@@ -52,7 +52,7 @@ ADR-0003's rule for Vulkan, applied here to OS calls).
 - Benchmark: parallel array-sum job vs single-threaded baseline, recorded
   to `docs/performance/job-system-baseline.json`.
 
-## Dependencies to add (pending approval)
+## Approved dependencies
 
 - spdlog — APPROVED (2026-08-18, human decision, Q2). Added to
   `vcpkg.json`.

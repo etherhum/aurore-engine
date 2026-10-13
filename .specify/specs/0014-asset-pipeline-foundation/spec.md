@@ -1,7 +1,44 @@
 # Spec: 0014 - Asset Pipeline Foundation (Phase 12a: asset UUIDs, glTF mesh import, MeshRenderer serialization)
 
-Status: APPROVED (2026-09-16). All three architecture decisions below
-confirmed by the human. See tasks.md for implementation.
+Status: APPROVED (2026-09-16); COMPLETE (2026-10-12) — human full-workflow acceptance and T011/T012 documentary convergence delivered in PR #62 with observed CI; implementation remains 260de38 / PR #61.
+
+## As-delivered amendment and validation boundary (2026-10-06)
+
+Authorized documentation reconciliation of merged implementation
+`260de38` (PR #61), not retroactive approval or proof of live acceptance:
+original R2 requested POSITION/NORMAL/UV under an assumed shared layout.
+T005/T007 delivered POSITION-only (12-byte stride) plus uint32 indices
+for the editor/scene_demo; richer layouts remain deferred. Tinygltf uses
+`find_path` and the corrected-hash local overlay, not a CMake package target.
+File-backed IDs remain sidecar-persistent; `register_procedural_mesh`
+also mints IDs, valid only in the creating session, without sidecars.
+
+At the 2026-10-06 reconciliation, R6 imported-mesh live save/reload and
+T006 repeated-load upload-count evidence were absent. Registry-entry
+serialization tests were not `Scene::save`/`load` file/UI evidence.
+That historical finding remains true; the subsequent human receipt below
+supplies current acceptance without rewriting the original evidence.
+
+## Subsequent human acceptance receipt (2026-10-12)
+
+In the current human/assistant conversation, the human selected **"Full
+workflow manually verified"**: import → render → save → reload restored
+the same mesh, Vulkan validation was clean, and repeated loading uploaded
+only once. This is human manual attestation, not an agent-witnessed GPU
+run or a serializer-test surrogate. It accepts R6 and the outstanding R3
+observation for the as-delivered scope; T011/T012 completion and observed
+documentary publication/CI are recorded in tasks.md.
+
+The human expressly waived missing historical captures for pre-M15
+acceptance. No new screenshot, raw validation log, runtime revision,
+preset, GPU/driver, or saved-scene/sidecar identity was supplied or is
+claimed. `e58d7e2` is only the repository revision reviewed for this
+documentary receipt, not the attested runtime revision. Historical T009
+rendering evidence remains separate. The waiver applies to historical
+acceptance only, not future validation requirements; all delivered
+boundaries and non-goals below remain unchanged. See tasks.md T011 for
+the exact selected option and T012 for source/ledger convergence review.
+
 
 ## Summary
 
@@ -46,25 +83,26 @@ foundational piece.
   alongside the source file. The sidecar also records a content hash
   (staleness detection - informational only this milestone, no
   automatic reimport-on-change/hot-reload, Phase 12b) and the importer
-  name/version that produced it.
+  name/version that produced it. Non-file-backed procedural mesh IDs are
+  minted by `register_procedural_mesh` without a sidecar and are only
+  resolvable within the creating session (amendment 2026-10-06).
 - R2: **glTF 2.0 mesh importer** (`engine/assets`, new module,
   `tinygltf` new dependency, research.md Question 3): reads a
-  `.gltf`/`.glb` file's first mesh primitive (position + normal + UV,
-  matching every existing sample shader's vertex layout unchanged -
-  `textured_mesh.vert.slang` is not modified), uploads vertex/index
-  data via `rhi::Device::create_buffer()` (existing public API,
-  unmodified), and produces a `MeshAsset{vertex_buffer, index_buffer,
-  index_count}`. Static geometry only - skinning/animation data is
-  explicitly out of scope (Phase 14).
+  `.gltf`/`.glb` file's first mesh primitive's POSITION attribute (12-byte
+  float3 stride) and indices (uint32 after widening), matching the
+  delivered editor/scene_demo position-only shaders. Upload through
+  existing `rhi::Device::create_buffer()` to produce
+  `MeshAsset{vertex_buffer, index_buffer, index_count}`. NORMAL/UV import
+  and skinning/animation are not delivered (amendment 2026-10-06).
 - R3: **In-memory asset cache** - a simple `AssetId -> MeshAsset`
   cache (not the full dependency-graph/streaming system Phase 12b will
   need) so importing/referencing the same mesh UUID twice in one
   session reuses the already-uploaded GPU buffers rather than
   duplicating them.
 - R4: **`ecs::MeshRenderer` becomes serializable** - gains an
-  `assets::AssetId mesh` field (replacing or alongside its existing
-  opaque `vertex_buffer_id`/`index_buffer_id`/`index_count` fields, a
-  design detail for plan.md) and a `to_json`/`from_json` +
+  `assets::AssetId mesh` field replacing its former opaque
+  `vertex_buffer_id`/`index_buffer_id`/`index_count` fields outright;
+  `first_index`/`material` remain. A `to_json`/`from_json` +
   `component_registry()` entry (mirrors `Transform`'s existing M11
   pattern exactly) so `Scene::save`/`load` can persist it. This is the
   human-approved boundary change from research.md Question 5:
@@ -154,7 +192,8 @@ half-supported ones").
   here - flagged explicitly so it is a documented gap, not a silent
   omission.
 - **Skinning / animation import** - Phase 14 (Animation)'s territory.
-  Only static mesh geometry (position/normal/UV) is imported.
+  Only static POSITION/index geometry is imported; NORMAL/UV are deferred
+  until a richer import target exists (amendment 2026-10-06).
 - **A visual asset browser / drag-and-drop-into-editor UI** - this
   milestone's import path is programmatic (a function call given a
   file path), not an editor panel. A future editor-facing "Assets"
@@ -173,25 +212,11 @@ half-supported ones").
 
 ## Open questions
 
-- **Exact `MeshRenderer` field shape** (replace `vertex_buffer_id`/
-  `index_buffer_id`/`index_count` outright with just an `AssetId`, or
-  keep both and let a render-sync step resolve one from the other?) -
-  a plan.md-level implementation detail, not requiring further human
-  input per AGENTS.md Section 8 - recommendation: replace outright: an
-  entity's `MeshRenderer` should mean "render this asset," with buffer
-  ids becoming the asset cache's internal concern, not the component's
-  public shape (cleaner, and every other component in this project
-  favors "least data needed to express intent" - e.g. `Transform`
-  stores position/rotation/scale, not a precomputed matrix).
-- **Where do imported/cached test assets live on disk for samples/
-  editor to reference?** Recommendation: a new top-level `assets/`
-  directory (mirrors `samples/`, `editor/`, `docs/` as a top-level,
-  clearly-named concern), containing at least one small, real,
-  license-clear `.glb` test file (a CC0 asset from Khronos's own
-  `glTF-Sample-Assets` repository, or a Blender-exported primitive
-  authored for this project) plus its `.meta.json` sidecar (committed
-  to version control, per every surveyed engine's own documented
-  convention of committing sidecars alongside source assets).
+- **MeshRenderer shape:** resolved by existing 2026-09-16 approval
+  (tasks.md T001): replace buffer-id fields outright with `AssetId`.
+- **Test asset location:** resolved as delivered (tasks.md T004): the
+  existing `assets/` directory contains CC0 `sphere.glb`, attribution in
+  `assets/README.md`, and its committed UUID sidecar.
 
 ## Acceptance criteria
 

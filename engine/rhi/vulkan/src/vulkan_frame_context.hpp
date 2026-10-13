@@ -1,9 +1,9 @@
 #pragma once
 
-#include "vulkan_common.hpp"
-
 #include <array>
 #include <cstdint>
+
+#include "vulkan_common.hpp"
 
 namespace aurore::rhi {
 
@@ -26,9 +26,15 @@ public:
     VulkanFrameContext(VulkanFrameContext&& other) noexcept;
     VulkanFrameContext& operator=(VulkanFrameContext&& other) noexcept;
 
-    [[nodiscard]] FrameData& current_frame() noexcept { return frames_[current_frame_index_]; }
-    [[nodiscard]] const FrameData& current_frame() const noexcept { return frames_[current_frame_index_]; }
-    [[nodiscard]] uint32_t current_frame_index() const noexcept { return current_frame_index_; }
+    [[nodiscard]] FrameData& current_frame() noexcept {
+        return frames_[current_frame_index_];
+    }
+    [[nodiscard]] const FrameData& current_frame() const noexcept {
+        return frames_[current_frame_index_];
+    }
+    [[nodiscard]] uint32_t current_frame_index() const noexcept {
+        return current_frame_index_;
+    }
 
     void advance_frame() noexcept {
         current_frame_index_ = (current_frame_index_ + 1) % kMaxFramesInFlight;

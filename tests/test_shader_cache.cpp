@@ -22,7 +22,10 @@ TEST_CASE("is_stale is false when content_hash and compiler_flags are unchanged"
                           .defines_suffix = "",
                           .content_hash = "hash-a",
                           .compiler_flags = "flags-a"};
-    const CacheKey current = cached;
+    const CacheKey current{.source_path = "shaders/tri.frag.slang",
+                           .defines_suffix = "",
+                           .content_hash = "hash-a",
+                           .compiler_flags = "flags-a"};
 
     CHECK_FALSE(is_stale(cached, current));
 }

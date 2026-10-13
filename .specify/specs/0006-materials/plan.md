@@ -1,9 +1,14 @@
 # Plan: 0006 — Materials (M6)
 
-Status: DONE (2026-08-27). Implemented as described below, with two
-documented deviations recorded in spec.md's status line and tasks.md
-(T006, T009) — neither changes architecture, public API, or
-requirements.
+Status: COMPLETE — historical as-delivered milestone; see dated scope amendment below and tasks.md for evidence (reconciled 2026-10-06).
+
+## As-delivered amendment (2026-10-06)
+
+Spec.md R6 records two material draws over one cube's index ranges, not
+the originally required separate objects (tasks.md T009/T011). No reusable
+submesh-assignment system is delivered. This authorized reconciliation
+changes recorded acceptance scope today; no earlier approval is fabricated.
+T006's backend slot-ownership refinement remains recorded in tasks.md.
 
 ## Module layout
 
@@ -215,20 +220,14 @@ validation, applied to the new binding (R5).
 
 ## Sample integration
 
-Two credible options, decided during implementation based on which
-stays smallest:
+As delivered (spec.md R6 amendment, 2026-10-06), extend
+`samples/textured_mesh_demo` with two `draw_indexed` calls over separate
+index ranges of the same cube, each selecting its own `MaterialInstance`.
+Original planning proposed separate cubes or a new `materials_demo`;
+neither was delivered. Existing camera/mesh/render-graph plumbing is
+reused, and no general submesh-assignment system is introduced.
 
-1. Extend `samples/textured_mesh_demo` to draw two cubes, each with its
-   own `MaterialInstance` (e.g. differing albedo color, same texture;
-   or differing texture, same color) — reuses the existing camera/mesh/
-   render-graph plumbing, adds only the second draw call + two
-   `MaterialInstance`s.
-2. A new `samples/materials_demo` if extending `textured_mesh_demo`
-   would make its `main.cpp` unreasonably large/mixed-concern (it
-   already carries M4's texture-reload-loop demo and M5's hot-reload
-   wiring).
-
-Either way, the sample must also exercise R4's runtime create/destroy
+The sample also exercises R4's runtime create/destroy
 requirement (a loop that creates and destroys a `MaterialInstance`
 periodically while rendering, mirroring M4's texture-reload-loop
 pattern) — not just two materials created once at startup and never

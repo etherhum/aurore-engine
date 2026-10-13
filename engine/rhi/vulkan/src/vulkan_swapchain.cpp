@@ -7,7 +7,8 @@ namespace aurore::rhi {
 
 namespace {
 
-VkSurfaceFormatKHR choose_swapchain_surface_format(const std::vector<VkSurfaceFormatKHR>& available_formats) {
+VkSurfaceFormatKHR
+choose_swapchain_surface_format(const std::vector<VkSurfaceFormatKHR>& available_formats) {
     for (const auto& format : available_formats) {
         if (format.format == VK_FORMAT_B8G8R8A8_SRGB &&
             format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
@@ -23,7 +24,8 @@ VkSurfaceFormatKHR choose_swapchain_surface_format(const std::vector<VkSurfaceFo
     return available_formats[0];
 }
 
-VkPresentModeKHR choose_swapchain_present_mode(const std::vector<VkPresentModeKHR>& available_modes) {
+VkPresentModeKHR
+choose_swapchain_present_mode(const std::vector<VkPresentModeKHR>& available_modes) {
     for (const auto& mode : available_modes) {
         if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
             return mode;
@@ -33,7 +35,8 @@ VkPresentModeKHR choose_swapchain_present_mode(const std::vector<VkPresentModeKH
     return VK_PRESENT_MODE_FIFO_KHR;
 }
 
-VkExtent2D choose_swapchain_extent(const VkSurfaceCapabilitiesKHR& capabilities, int width, int height) {
+VkExtent2D choose_swapchain_extent(const VkSurfaceCapabilitiesKHR& capabilities, int width,
+                                   int height) {
     if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max()) {
         return capabilities.currentExtent;
     }
@@ -53,8 +56,8 @@ VkExtent2D choose_swapchain_extent(const VkSurfaceCapabilitiesKHR& capabilities,
 
 } // namespace
 
-VulkanSwapchain::VulkanSwapchain(VkInstance instance, VkPhysicalDevice physical_device, VkDevice device,
-                                 void* native_window_handle, int width, int height)
+VulkanSwapchain::VulkanSwapchain(VkInstance instance, VkPhysicalDevice physical_device,
+                                 VkDevice device, void* native_window_handle, int width, int height)
     : instance_(instance), physical_device_(physical_device), device_(device) {
     create_surface(native_window_handle);
     create_swapchain_and_views(width, height);
@@ -69,15 +72,9 @@ VulkanSwapchain::~VulkanSwapchain() {
 }
 
 VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
-    : instance_(other.instance_),
-      physical_device_(other.physical_device_),
-      device_(other.device_),
-      surface_(other.surface_),
-      swapchain_(other.swapchain_),
-      format_(other.format_),
-      color_space_(other.color_space_),
-      extent_(other.extent_),
-      images_(std::move(other.images_)),
+    : instance_(other.instance_), physical_device_(other.physical_device_), device_(other.device_),
+      surface_(other.surface_), swapchain_(other.swapchain_), format_(other.format_),
+      color_space_(other.color_space_), extent_(other.extent_), images_(std::move(other.images_)),
       image_views_(std::move(other.image_views_)) {
     other.surface_ = VK_NULL_HANDLE;
     other.swapchain_ = VK_NULL_HANDLE;
@@ -122,15 +119,18 @@ void VulkanSwapchain::create_swapchain_and_views(int width, int height) {
     VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_device_, surface_, &capabilities));
 
     uint32_t format_count = 0;
-    VK_CHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device_, surface_, &format_count, nullptr));
+    VK_CHECK(
+        vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device_, surface_, &format_count, nullptr));
     std::vector<VkSurfaceFormatKHR> formats(format_count);
-    VK_CHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device_, surface_, &format_count, formats.data()));
+    VK_CHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(physical_device_, surface_, &format_count,
+                                                  formats.data()));
 
     uint32_t present_mode_count = 0;
-    VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device_, surface_, &present_mode_count, nullptr));
+    VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device_, surface_,
+                                                       &present_mode_count, nullptr));
     std::vector<VkPresentModeKHR> present_modes(present_mode_count);
-    VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device_, surface_, &present_mode_count,
-                                                       present_modes.data()));
+    VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(physical_device_, surface_,
+                                                       &present_mode_count, present_modes.data()));
 
     const VkSurfaceFormatKHR surface_format = choose_swapchain_surface_format(formats);
     const VkPresentModeKHR present_mode = choose_swapchain_present_mode(present_modes);
@@ -196,7 +196,8 @@ void VulkanSwapchain::create_swapchain_and_views(int width, int height) {
     VkSemaphoreCreateInfo semaphore_info{};
     semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     for (size_t i = 0; i < actual_image_count; ++i) {
-        VK_CHECK(vkCreateSemaphore(device_, &semaphore_info, nullptr, &render_finished_semaphores_[i]));
+        VK_CHECK(
+            vkCreateSemaphore(device_, &semaphore_info, nullptr, &render_finished_semaphores_[i]));
     }
 
     AURORE_LOG_INFO("RHI", "Vulkan swapchain created (extent={}x{}, images={}, format={})",
@@ -233,9 +234,10 @@ void VulkanSwapchain::recreate(int width, int height) {
     create_swapchain_and_views(width, height);
 }
 
-VkResult VulkanSwapchain::acquire_next_image(VkSemaphore semaphore, VkFence fence, uint32_t& image_index) {
-    return vkAcquireNextImageKHR(device_, swapchain_, std::numeric_limits<uint64_t>::max(), semaphore, fence,
-                                 &image_index);
+VkResult VulkanSwapchain::acquire_next_image(VkSemaphore semaphore, VkFence fence,
+                                             uint32_t& image_index) {
+    return vkAcquireNextImageKHR(device_, swapchain_, std::numeric_limits<uint64_t>::max(),
+                                 semaphore, fence, &image_index);
 }
 
 VkResult VulkanSwapchain::present(VkQueue queue, uint32_t image_index, VkSemaphore wait_semaphore) {

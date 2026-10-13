@@ -1,14 +1,105 @@
 # Aurore Engine — Milestones
 
-Each milestone below follows the required shape: objective, scope,
-dependencies, features, architecture notes, tests, benchmarks, exit
-criteria / Definition of Done, known risks. A milestone is DONE only when
-its exit criteria are satisfied (Constitution Section 6 applies on top of
-the exit criteria below).
+The execution index below owns current closure and dependency state.
+Feature task ledgers own atomic completion evidence. `PROJECT_STATUS.md`
+owns the selected execution checkpoint; ROADMAP owns long-term direction.
 
-Only **M0** is detailed in full right now; later milestones get this same
-treatment when they become current, per the "don't pretend to know every
-future decision" rule in `ROADMAP.md`.
+Milestone narratives are **historical as-delivered snapshots**. Their test
+counts, limitations and initial scope describe that revision, not today's
+API or evidence that later quality gates ran. Follow subsequent-resolution
+links and the index for current state. A COMPLETE milestone has no open
+required tasks; missing acceptance stays VALIDATION_PENDING.
+
+## Execution index
+
+| Work item | Phase | Feature | State | Depends on |
+|---|---|---|---|---|
+| M0 | 0 | 0000-project-foundation | COMPLETE | none |
+| M1 | 1 | 0001-platform-layer | COMPLETE | M0 |
+| M2 | 2 | 0002-vulkan-rhi | COMPLETE | M1 |
+| M3 | 3 | 0003-rendering-foundation | COMPLETE | M2 |
+| M4 | 4 | 0004-resource-lifetime-correctness | COMPLETE | M3 |
+| M5 | 5 | 0005-shader-system | COMPLETE | M4 |
+| M6 | 6 | 0006-materials | COMPLETE | M5 |
+| M7 | 7 | 0007-pbr | COMPLETE | M6 |
+| M8 | 8 | 0008-lighting | COMPLETE | M7 |
+| M9 | 8b | 0009-shadows | COMPLETE | M8 |
+| M10 | 9 | 0010-ecs | COMPLETE | M9 |
+| M11 | 10 | 0011-scene-system | COMPLETE | M10 |
+| M12 | 11a | 0012-editor-shell | COMPLETE | M11 |
+| M13 | 11b | 0013-editor-inspector-gizmos | COMPLETE | M12 |
+| M14 | 12a | 0014-asset-pipeline-foundation | COMPLETE | M13 |
+| M15 | 13a | 0015-physics-foundation | VALIDATION_PENDING | M14 |
+| MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
+| MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |
+
+Human-approved2026-10-13 maintenance0017:T006 replaces the active separate
+receipt/closure PR procedure with one PR plus a same-private-repository
+durable native evidence release (ADR-0015). T001-T006 are delivered: PR#83
+MERGED at f3b01e82, current full run38404578817 all11 jobs/gate accepted,
+owned cleanup observed, and published prerelease/nonlatest evidence-0017-T006
+assets/native identities/digests/CRC independently re-downloaded and verified
+twice with the tag at the exact merge. Archived review plus actual T001-T006
+evidence establish code/spec/plan/tasks convergence and maintenance COMPLETE.
+Recovery dated2026-10-13 qualifies former pending/[v] facts as prepublication;
+these late clerical records travel in the next ordinary0015:T006 PR, never a
+separate closure PR/direct main write. Prior multi-PR records below retain
+historical original acceptance. No GPU demo applies to maintenance, no new
+product approval is supplied, M15 remains incomplete and T007/T008 are not
+completed. Exact identities and durable evidence links are owned by0017 tasks.
+
+Order is deterministic, not permission to skip an incomplete dependency.
+M15's Phase 13a/13b split and complete integration contract were explicitly
+approved on 2026-10-12 in 0015:T001; its documentary approval is delivered
+with observed PR #63 CI, not physics implementation. T002 dependency/private
+registration integration is delivered in PRs #67/#68; M15 remains incomplete.
+Human-requested 0017:T005 guarded merge clarification is delivered in PRs #69/#70
+with full/source and lightweight/receipt CI, native exact-head merges and owned
+cleanup observed. Completion bookkeeping PR #71 is MERGED at e6ad4283 after
+its own lightweight run38272002345 scope/state/quality-gate pass and owned
+cleanup. T003 public types/abstract interface is delivered in PRs #72/#73
+with full source and lightweight receipt CI; T004 backend/local CPU/quality
+acceptance, fresh full CI and clean source/receipt delivery observed in
+PRs #76/#77 after verified bridge shutdown/replacement (KI-0014); owned cleanup
+observed. Completion bookkeeping PR #78 is MERGED at f51feee after its own
+lightweight run38391742849 scope/state/quality-gate pass; owned closure local/
+remote branches are absent. Recovery #79 is MERGED at0bcd546 after its own
+run38393182977 scope/state/gate pass and owned cleanup. T005 approved ECS
+components/sample sync is delivered in PRs #80/#81 with local/full source
+CI and lightweight receipt acceptance, exact-head merges and owned cleanup.
+T006 actual physics_demo/live acceptance is delivered in PR#84 at2b63a8b1;
+full run38412500293 all11 jobs/gate pass, owned cleanup and published native
+evidence-0015-T006 receipt/assets/digests/CRC verified. The user's2026-10-13
+one-PR request consolidates remaining T007 architecture and former T008 final
+convergence/closure into one bounded atomic T007, preserving all criteria and
+T008 provenance in the owning ledger. Final approved-boundary/behavior and
+code/spec/plan/tasks/DoD convergence pass; all implementation/CPU/quality/live
+acceptance is observed. M15 is VALIDATION_PENDING only for this atomic
+closure's current applicable protected CI/native merge/owned cleanup and
+verified evidence-0015-T007 receipt. A declared destination is not completion;
+the receipt may qualify only actual late terminal facts under ADR-0015.
+MAINT-0016 is maintenance, not engine milestone M16.
+`COMPLETE` means the recorded milestone acceptance at its delivered
+revision; no historical sanitizer/static-analysis run is invented.
+
+2026-10-09 recovery: M5's original RenderDoc parity comparison was explicitly
+unperformed (0005:T012). The human waived only that historical comparison;
+0005:T012b records amended acceptance, not a passing capture result.
+On 2026-10-12 the human authorized completion of manually checked milestones
+before M15 and accepted the missing M8/M9 historical captures. Their owning
+spec/plan/task receipts preserve the absence of GPU pass/content inspection.
+The human separately confirmed M14's full import/render/save/reload, same
+mesh, clean validation and repeated-load single-upload workflow in 0014:T011.
+T017 and 0014:T012 close the documentary convergence with amendment `50edba4`
+in PR #62 and all nine checks passing in run 38230977712. M5-M14 closure is
+restored from owning ledgers and current human acceptance; no delivered code
+or historical tests were replayed. PR #62 was subsequently human-merged at
+`55b331f` on 2026-10-12 after all nine head checks passed at `30eaa73`
+(run 38233586078). M15 T001 now records a separate explicit architecture
+approval; T002-T008 remain unstarted. Later quality gates are not backdated
+into historical milestone evidence or revisions preceding their runs.
+
+## Historical milestone records
 
 ---
 
@@ -1158,7 +1249,9 @@ explicit non-goals, unchanged from spec.md.
 
 ## M14 - Asset Pipeline Foundation (Phase 12a: asset UUIDs, glTF mesh import, MeshRenderer serialization)
 
-**Status:** DONE (2026-09-18)
+**Status:** COMPLETE (2026-10-12 human acceptance/convergence recovery).
+Implementation was delivered in `260de38` (PR #61, 2026-09-18); T011/T012
+record the full-workflow human confirmation and current documentary CI delivery.
 
 **Objective:** Give Aurore its first real asset-identity system and
 its first external mesh importer - every entity in every sample/demo/
@@ -1265,19 +1358,18 @@ editor_asset_pipeline_t009_real_gltf_mesh_screenshot.png`. The save/
 reload half of the full workflow was **not** re-verified via an actual
 live UI click-through this session (this agent's own screen-automation
 attempts proved unreliable in the previous milestone and were not
-repeated here) - argued correct by construction instead (the JSON
-round-trip is already unit-tested; the sphere's `AssetId` is always
-loaded at editor startup before any `Scene::load()` can run, so
-`AssetManager::find()` is guaranteed to succeed for it even across a
-fresh relaunch) - a real, acknowledged verification gap, not claimed as
-done dishonestly, and a good candidate for the human to spot-check
-directly if firmer confidence is wanted.
+repeated there). The 2026-10-06/09 reconciliation correctly retained that
+required gap; component serialization did not establish live UI integration.
+On 2026-10-12 the human explicitly selected **Full workflow manually verified**:
+import/render/save/reload, the same mesh, clean Vulkan validation and repeated
+loading with one upload. T011 records this current human attestation without
+inventing a runtime revision/environment, raw logs, or new agent observation.
+Missing historical captures are explicitly accepted, not reported performed.
 
-**Exit criteria:** See `.specify/specs/0014-asset-pipeline-foundation/
-spec.md` "Acceptance criteria" - all met. `git diff --stat` confirms
-zero changes to `engine/rhi`, `engine/render_graph`, or `engine/
-materials` across the entire milestone - the first milestone since M2
-not to require a human-approved RHI/render-graph addition.
+**Exit criteria:** `.specify/specs/0014-asset-pipeline-foundation/spec.md`
+acceptance is satisfied by the unchanged delivered evidence and T011's
+2026-10-12 human receipt; T012 reviews the as-delivered contract. Documentary
+amendment `50edba4` is published in PR #62 with all nine CI checks passing.
 
 **Known risks:** a procedurally-registered mesh's `AssetId` (the
 editor's/`scene_demo`'s hardcoded cube, `pbr_demo`'s sphere grid) is
@@ -1292,4 +1384,57 @@ textures are untouched.
 
 ---
 
-## M10+ (Future milestones)
+## M15 - Physics Foundation (Phase 13a)
+
+**Status:** IN_PROGRESS — T001 approval, T002 dependency/private registration
+and T003 public types/abstract interface delivered; T004 backend/local CPU/
+quality, fresh full CI and clean source/receipt delivery observed in PRs
+#76/#77 after verified bridge shutdown/replacement (KI-0014); owned cleanup
+observed. Components/sync/demo remain pending; M15 incomplete.
+See `.specify/specs/0015-physics-foundation/`.
+**Dependency:** M14's required acceptance/convergence complete.
+**Scope:** Approved Jolt-backed physics abstraction, rigid-body/collider
+components, sample-local ECS synchronization and a falling-boxes sample.
+T001's actual three-scope human receipt approves independent workers and
+oversubscription risk, exact public APIs/dependencies, behavioral invariants
+and the Phase 13 split; ADR-0013 indexes the decision. T005-T008 are unstarted.
+Phase 13b's playable character controller is the approved next physics
+milestone; vertical slice #5 remains unsatisfied by falling boxes.
+
+## MAINT-0016 - Development protocol maintenance
+
+**Status:** IN_PROGRESS. Human-authorized audit remediation (2026-10-06).
+See `.specify/specs/0016-development-protocol/spec.md`, `plan.md` and
+`tasks.md`; this is not engine milestone M16.
+**Scope:** Reconcile evidence/authority, add deterministic one-task resume,
+compact state/read-only checks, and executable quality/adapter safety.
+**Exit:** Recorded applicable validation/review, scoped Conventional
+Commits and PR/required CI; restore the first incomplete engine checkpoint.
+Missing M14 UI evidence and M15 approvals remain explicit engine blockers,
+not failure to preserve their state correctly.
+
+Subsequent engine-boundary resolution (2026-10-12): M14 T011/T012 record
+human acceptance and delivered closure, and 0015:T001 records actual
+physics architecture approval. The maintenance narrative above retains its
+historical delivery scope; those earlier engine blockers are not current.
+
+## MAINT-0017 - Task-final CI and clean delivery
+
+**Status:** COMPLETE (2026-10-12), human-authorized tooling maintenance.
+Not engine milestone M17 or physics implementation.
+**Scope:** two isolated local runner services, draft/final and change-adaptive
+CI with a required fail-closed aggregate, governed native merge/head cleanup,
+and same-task docs-only evidence receipt publication. See feature 0017 and
+ADR-0014 for actual selected options, bounded units and acceptance.
+**Exit observed:** native 56-classifier/49-state and 13 gate scenarios;
+real cancelled dependencies rejected; full run38252478379 passes all 11
+checks, documentary run38254757185 executes scope/state/gate without builds.
+Actual STATION/id22 and STATION-2/id23 build overlap and both eight-worker
+caps observed. Actual UAC elevation installed the second isolated NETWORK
+SERVICE service without changing STATION. Strict Actions-app quality-gate,
+no bypass and native exact-head PR #64/#65 merges with remote/local owned
+cleanup observed. Raw archives and convergence are owned by 0017 tasks.
+Completion bookkeeping requires its own fresh lightweight CI, not copied
+source checks. No engine/GPU demo; inspect `gh run view 38252478379` from
+the repository root and the runner API/service inventory in setup docs.
+

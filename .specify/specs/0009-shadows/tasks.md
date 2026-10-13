@@ -1,7 +1,10 @@
 # Tasks: 0009 — Shadows (M9, Phase 8b: shadow mapping)
 
-Status: DONE (2026-09-10). All tasks T001-T017 complete. See
-`MILESTONES.md`'s M9 entry for the full as-built summary.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
+
+The COMPLETE header and `[x]` tasks record historical delivery. The
+2026-10-12 acceptance amendment is recorded under T016/T017 below;
+`MILESTONES.md` owns current index closure, not this historical ledger.
 
 - [x] T001 — **Go/no-go checkpoint (human approval required, do not
       proceed past this task without explicit confirmation):** present
@@ -527,6 +530,25 @@ Status: DONE (2026-09-10). All tasks T001-T017 complete. See
       screenshots' clarity and the toggle's already-confirmed log-level
       verification (T013).
 
+      **Subsequent human acceptance receipt — 2026-10-12:** The human
+      authorized pre-M15 completion on manual verification: "For the
+      milestones before M15, which requires a validation with a capture
+      or something, we can just pass them to completed si I manually
+      checked." This accepts the existing M9 manual evidence/attestation
+      and explicitly waives missing historical RenderDoc shadow-pass
+      inspection (ordering/barriers and individual cascade depth content)
+      and capture evidence per cascade boundary. No such captures were
+      performed; T010's deferred depth inspection was not subsequently
+      performed in T016. The original "No RenderDoc capture taken" record,
+      screenshot pair and Vulkan observations remain intact. Screenshots
+      show visible output, not GPU pass contents or independent proof of
+      clean validation. Historical "conclusive"/"all met" statements do
+      not establish capture-based acceptance at the historical date.
+      Runtime and validation requirements remain unchanged. No new agent
+      run, log or artifact was produced; no human-run revision, preset,
+      GPU or driver is inferred. `e58d7e2` is only the repository revision
+      reviewed for this amendment.
+
 - [x] T017 — Convergence check: compare implementation against this
       spec/plan/tasks; update `PROJECT_STATUS.md`, `FEATURES.md` (new
       F09xx entries), `MILESTONES.md` (M9 entry, following M4-M8's
@@ -558,3 +580,14 @@ Status: DONE (2026-09-10). All tasks T001-T017 complete. See
       `ROADMAP.md`'s Phase 8b wording updated to reflect M9's actual
       (not just planned) scope, including the still-deferred point/
       spot-light fast-follow.
+
+      **Subsequent convergence acceptance — 2026-10-12:** T016's human
+      receipt resolves the historical shadow-pass/per-cascade capture gap
+      by explicit waiver, not a claimed capture or backdated acceptance.
+      spec.md and plan.md retain runtime/validation obligations while
+      recording the waived inspection and boundary-capture requirements.
+      T016/T017 remain historically delivered tasks; no new ID,
+      implementation or verification run is added. Current milestone
+      closure/publication is owned by the shared index, not the historical
+      "all met" claim above. No API, renderer, threading, roadmap or
+      future M15 capture policy changes are authorized by this receipt.

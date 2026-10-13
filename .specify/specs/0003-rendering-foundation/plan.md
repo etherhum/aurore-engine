@@ -1,7 +1,13 @@
 # Plan: 0003 — Rendering Foundation (M3)
 
-Status: READY — Q1 (stb_image approved), Q2 (Descriptor Indexing),
-Q3 (cube) resolved 2026-08-25. Implementation may begin.
+Status: COMPLETE — historical as-delivered milestone; see dated scope amendment below and tasks.md for evidence (reconciled 2026-10-06).
+
+## As-delivered amendment (2026-10-06)
+
+The original R7 BDA vertex-pulling requirement is reconciled to standard
+vertex attributes in spec.md; tasks.md T010 and this plan's as-built
+record are the historical evidence. This is today's authorized scope
+reconciliation, not an invented historical approval. BDA remains deferred.
 
 ## Module layout (proposed)
 
@@ -133,8 +139,8 @@ existing public types.
   an architectural decision).
 - View-projection matrix uploaded via a push constant (small, 64-128
   bytes — well within the guaranteed 128-byte push constant minimum),
-  consistent with R7's "avoid descriptors for buffers where possible"
-  principle from research.md.
+  consistent with research.md's preference for avoiding unnecessary
+  buffer descriptors; this is separate from deferred BDA vertex pulling.
 
 ### Cube mesh (R6, Q3)
 
@@ -142,19 +148,10 @@ existing public types.
   per face-corner combination so each face gets correct UV mapping,
   not a shared-vertex cube) + an index buffer (36 indices, 12
   triangles), exactly like M2's triangle but larger. Uploaded via the
-  same vertex/index buffer path M2 already established, now also
-  exposing a buffer device address (R7) for the shader to read
-  position/UV via a raw pointer instead of a vertex-attribute
-  descriptor (per "How to Vulkan in 2026" pattern, research.md) — or,
-  if buffer-device-address vertex pulling proves to add meaningfully
-  more complexity than standard vertex-input-state attributes for a
-  single hardcoded mesh, standard vertex attributes remain acceptable
-  for M3 and R7 is satisfied at the next milestone that actually needs
-  multiple differently-laid-out meshes (implementation-detail decision,
-  not architectural — record whichever is chosen in a short note in
-  `docs/decisions/` only if it turns out to set a precedent other
-  systems must follow; otherwise just document in this plan's "as
-  built" update at convergence time).
+  vertex/index buffer path M2 established and read via standard vertex
+  attributes as delivered. Original planning considered BDA vertex
+  pulling; it remains deferred, not presumed completed by a later
+  milestone (spec.md R7 amendment, 2026-10-06).
 
 ## Testing plan
 
@@ -190,9 +187,9 @@ See `tasks.md`.
   (and quadrant-distinguishable) in a RenderDoc capture. Not hand-drawn or
   downloaded; regenerate by re-running an equivalent script if the asset
   is ever lost.
-- Cube mesh vertex-pulling via buffer device address (R7) is deferred to
-  T010/T012 (not yet implemented as part of T002–T004) — standard vertex
-  attributes remain acceptable for M3 per this plan's cube-mesh note;
+- Historical T002–T004 note: BDA vertex pulling had not yet been built
+  and was left for T010/T012 to evaluate. Final delivery used standard
+  attributes; BDA remains deferred (spec.md amendment, 2026-10-06).
   `bufferDeviceAddress` is verified/enabled at device level (T002) but no
   RHI/shader code exercises it yet.
 - The bindless descriptor set is bound once per `bind_pipeline()` call

@@ -1,3 +1,11 @@
+> **Historical originating brief — reference only (classified 2026-10-06).**
+> This prompt preserves the initial project vision; its illustrative phase,
+> ADR, setup, and workflow suggestions are not current instructions or approval.
+> Follow [AGENTS.md](AGENTS.md), the [constitution](.specify/memory/constitution.md),
+> [PROJECT_STATUS.md](PROJECT_STATUS.md), and the
+> [current architecture map](docs/architecture/overview.md) for authoritative
+> decisions and the next checkpoint. The original brief below is unchanged.
+
 est-ce que tu peux analyser / est-ce que tu comprends ce prompt, dis moi ensuite si il est bien ou si je peux le completer ou autre pour commencer le projet, et ensuite dit moi si le prompt demande le meilleur workflow / un workflow car c'est ce que je recherche:
 
 

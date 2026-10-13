@@ -14,8 +14,8 @@ constexpr int kSceneFileVersion = 1;
 } // namespace
 
 // Persists every entity that has at least one registered serializable
-// component (currently just Transform - MeshRenderer is deliberately
-// excluded this milestone, spec.md's "Open questions"). Entities with
+// component (Transform and MeshRenderer; runtime material observers are not
+// serialized). Entities with
 // no serializable component (e.g. a bare, component-less entity) are
 // not part of the saved file - there would be nothing meaningful to
 // reconstruct for them on load anyway.

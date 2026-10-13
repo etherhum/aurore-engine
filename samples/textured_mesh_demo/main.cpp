@@ -511,8 +511,8 @@ int main() {
 
     app.run([&](float delta_seconds) {
 #if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
-        // Drains any shader source changes detected since the last
-        // frame and recompiles/swaps the pipeline if needed (T016).
+        // Drains completed shader reloads and swaps the pipeline (T016);
+        // compilation has already finished on the watcher thread.
         shader_watcher.poll();
 #endif
         const auto& input = app.input().state();

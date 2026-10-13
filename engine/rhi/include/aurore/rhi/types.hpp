@@ -28,11 +28,13 @@ enum class BufferUsage : std::uint32_t {
 };
 
 [[nodiscard]] constexpr BufferUsage operator|(BufferUsage lhs, BufferUsage rhs) noexcept {
-    return static_cast<BufferUsage>(static_cast<std::uint32_t>(lhs) | static_cast<std::uint32_t>(rhs));
+    return static_cast<BufferUsage>(static_cast<std::uint32_t>(lhs) |
+                                    static_cast<std::uint32_t>(rhs));
 }
 
 [[nodiscard]] constexpr BufferUsage operator&(BufferUsage lhs, BufferUsage rhs) noexcept {
-    return static_cast<BufferUsage>(static_cast<std::uint32_t>(lhs) & static_cast<std::uint32_t>(rhs));
+    return static_cast<BufferUsage>(static_cast<std::uint32_t>(lhs) &
+                                    static_cast<std::uint32_t>(rhs));
 }
 
 [[nodiscard]] constexpr bool has_flag(BufferUsage flags, BufferUsage flag) noexcept {
@@ -50,11 +52,13 @@ enum class ImageUsage : std::uint32_t {
 };
 
 [[nodiscard]] constexpr ImageUsage operator|(ImageUsage lhs, ImageUsage rhs) noexcept {
-    return static_cast<ImageUsage>(static_cast<std::uint32_t>(lhs) | static_cast<std::uint32_t>(rhs));
+    return static_cast<ImageUsage>(static_cast<std::uint32_t>(lhs) |
+                                   static_cast<std::uint32_t>(rhs));
 }
 
 [[nodiscard]] constexpr ImageUsage operator&(ImageUsage lhs, ImageUsage rhs) noexcept {
-    return static_cast<ImageUsage>(static_cast<std::uint32_t>(lhs) & static_cast<std::uint32_t>(rhs));
+    return static_cast<ImageUsage>(static_cast<std::uint32_t>(lhs) &
+                                   static_cast<std::uint32_t>(rhs));
 }
 
 [[nodiscard]] constexpr bool has_flag(ImageUsage flags, ImageUsage flag) noexcept {

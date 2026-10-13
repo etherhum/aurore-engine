@@ -1,14 +1,14 @@
 # Plan: 0012 - Editor Shell (Phase 11a: dedicated editor executable, viewport, hierarchy panel, load/save UI)
 
-Status: APPROVED (2026-09-11). All three architecture decisions
-confirmed by the human. Module layout/data layout apply as written.
+Status: APPROVED (2026-09-11); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
-**Read `research.md` and `spec.md` first** - this plan implements
-research.md's recommendations: Dear ImGui via vcpkg (Question 1), a
-separate `editor/` executable (Question 2), viewport-into-owned-image
-via the existing render graph + ImGui's own Vulkan backend texture
-registration (Question 3), a hierarchy panel reading `Scene::registry()`
-directly (Question 4), and the Phase 11a/11b scope split (Question 5).
+The original plan followed research.md: Dear ImGui, a separate executable,
+graph-rendered offscreen content, hierarchy navigation and the 11a/11b split.
+The delivered viewport records one offscreen pass directly through
+`CommandList`. Human disposition on 2026-10-09 (“Conserver et documenter”)
+approves retention of this bounded path without a renderer change; it does
+not backdate approval. See spec.md R2 and
+[ADR-0010](../../../docs/decisions/ADR-0010-editor-architecture.md#viewport-deviation-and-approval-boundary).
 
 ## Architecture approval gate (resolved)
 
@@ -61,8 +61,8 @@ Contents:
   images (recreated on panel resize, mirrors every sample's
   `recreate_depth_image_if_needed` pattern exactly), renders the
   `Scene`'s `Transform`+`MeshRenderer`+`WorldTransform` entities into
-  them via the existing render graph (mirrors `scene_demo`'s render-
-  sync loop, reusing the same minimal unlit shader from M11's
+  them through the delivered direct `CommandList` offscreen pass (the
+  bounded exception above, reusing the same minimal unlit shader from M11's
   `shaders/scene_demo.vert/frag.slang` - no new shader needed for this
   milestone, since R2 does not require materials/PBR, only a correct,
   visible viewport), registers the resulting image with
@@ -82,8 +82,8 @@ Contents:
   not silently swallowed; not required to show an in-UI error dialog
   this first cut).
 
-No changes to any `engine/*` module - the editor is purely a new
-consumer, exactly mirroring how samples consume `aurore_engine` (R7).
+No further engine API expansion: the delivered RHI offscreen-color entry
+point is the separately approved addition in spec.md R7/T003.
 
 ## Dear ImGui integration details
 
@@ -107,10 +107,9 @@ consumer, exactly mirroring how samples consume `aurore_engine` (R7).
   Render()`, then record ImGui's draw data into the same command buffer
   used for the swapchain-present pass via `ImGui_ImplVulkan_RenderDrawData()`
   (mirrors every Dear-ImGui-Vulkan-backend sample's standard integration
-  shape) - the editor's own render-graph pass structure otherwise mirrors
-  `scene_demo`'s (color+depth pass into the *viewport's own* image,
-  not the swapchain, plus a final pass that renders ImGui's draw data,
-  which includes the swapchain-presented viewport texture inside it).
+  shape). The actual callback records the direct viewport pass first,
+  transitions its color image for sampling, then renders ImGui into the
+  Device-owned swapchain rendering pass; it does not compile a viewport graph.
 - **Texture registration:** `ImGui_ImplVulkan_AddTexture(sampler,
   image_view, layout)` returns a `VkDescriptorSet` usable directly as
   an `ImTextureID` - called once whenever the viewport image is

@@ -1,6 +1,11 @@
 # ADR-0006: Render Graph owns synchronization (resolves TD-0001)
 
 Status: ACCEPTED (2026-08-18)
+Amended: 2026-10-06 — user-authorized architectural-audit reconciliation
+records bounded as-built ownership; not proof of original exception approval.
+Amended: 2026-10-09 — include the editor viewport, current compiler limits,
+and historical approval boundaries under the same approved reconciliation.
+Amendment record: [0016 maintenance spec](../../.specify/specs/0016-development-protocol/spec.md).
 
 ## Context
 
@@ -45,20 +50,81 @@ deferred/Forward+ pipelines, temporal techniques).
 
 Concretely:
 
-- The **RHI** (Phase 2 / M2, this milestone) exposes only raw primitives:
-  `VkImageMemoryBarrier2`/`VkBufferMemoryBarrier2`-equivalent barrier
-  commands, semaphores (binary + timeline), fences, and command
-  submission. It has no concept of "passes" or automatic scheduling.
-- The **Render Graph** (Phase 3) is a DAG compiler built *on top of* the
-  RHI: passes declare reads/writes, the graph performs topological sort,
-  lifetime analysis, transient resource aliasing, and barrier-schedule
-  compilation, then plays back precomputed barriers via the RHI's raw
-  primitives at execution time.
-- Until the Render Graph exists (i.e. during M2), any rendering code
-  (the M2 triangle) issues its own explicit barriers directly through the
-  RHI's raw primitives — this is expected and acceptable for a scope this
-  small, and is exactly the kind of manual synchronization the Render
-  Graph will later eliminate.
+- The **RHI** exposes raw barrier commands, semaphores, fences, and
+  command submission. It does not infer pass dependencies or schedule
+  declared graph-resource usages automatically.
+- The **Render Graph** compiles the dependencies and resource-state
+  transitions declared by its passes, then plays back that schedule
+  through RHI primitives. This is the authority boundary, not a claim
+  that every lifetime/aliasing optimization envisioned above exists.
+- The supported compiler domain is **writers, then readers per resource**:
+  writers are ordered by declaration (WAW), and every reader depends on
+  the last declared writer (RAW), even if the reader was declared first.
+  State transitions are tracked for whole images; cascade layer writes
+  followed by one array read do not imply independent per-layer tracking.
+  [Compiler](../../engine/render_graph/src/render_graph.cpp) and
+  [CPU tests](../../tests/test_render_graph.cpp) establish this limited
+  shape, not general read/write/read ping-pong generations or multi-queue
+  scheduling. Same-state usages generate no extra barrier; this is not a
+  general same-layout memory-hazard solver. Cycles fall back to declaration
+  order, not a validated schedule, so callers must stay within the domain.
+- M2's manual sample barriers were a pre-graph bootstrap mechanism.
+  The current implementation retains three bounded out-of-graph paths:
+  1. **Device-owned swapchain boundary.** `VulkanDevice::render_frame`
+     acquires the image, records `Undefined -> ColorAttachmentWrite`
+     before the callback and `ColorAttachmentWrite -> PresentSrc`
+     afterward, and owns acquire/submit/present semaphore/fence flow.
+     The graph exposes `import_swapchain_image`, but current Device frame
+     orchestration does not delegate acquire/present transitions to it.
+     M3's present pass is a no-op sink, not a graph-derived present barrier.
+     Do not add a second graph transition for that same boundary.
+  2. **Synchronous uploads.** `VulkanResourceManager` records one-time
+     staging copies outside frame-graph execution and waits on their
+     submission fence before returning. Its texture upload owns
+     `Undefined -> TransferDst -> ShaderReadOnly` transitions; the
+     buffer staging upload likewise completes synchronously. This
+     does not authorize hidden per-pass synchronization or asynchronous
+     resource-state tracking in the RHI.
+  3. **Editor-owned offscreen viewport.** `ViewportPanel::render` records
+     directly into the Device callback's CommandList, not a graph pass.
+     It transitions color from `Undefined` after creation (otherwise
+     `ShaderReadOnly`) to `ColorAttachmentWrite`, and back to
+     `ShaderReadOnly` for ImGui sampling; depth becomes/remains
+     `DepthAttachmentWrite`. This is one offscreen scene pass followed by
+     tool-UI sampling on the same frame/queue, not a general renderer
+     synchronization policy. Resize/destruction waits idle before removing
+     the ImGui descriptor registration and destroying the old images.
+
+As-built evidence: [M3 plan, 2026-08-25](../../.specify/specs/0003-rendering-foundation/plan.md#as-built-t005t014-2026-08-25),
+[`VulkanDevice::render_frame`](../../engine/rhi/vulkan/src/vulkan_device.cpp),
+[`VulkanResourceManager` upload paths](../../engine/rhi/vulkan/src/vulkan_resources.cpp),
+and [graph compiler/playback](../../engine/render_graph/src/render_graph.cpp).
+The reconciliation preserves this code; it does not move ownership.
+
+### Provenance and authorization boundary
+
+The original Option A remains the graph-resource ownership decision.
+[M3's as-built note](../../.specify/specs/0003-rendering-foundation/plan.md#as-built-t005t014-2026-08-25)
+records the device-owned swapchain simplification, not a separate historical
+human approval; uploads reuse [M2's synchronous path](../../.specify/specs/0002-vulkan-rhi/spec.md).
+[0012 T003](../../.specify/specs/0012-editor-shell/tasks.md) explicitly records
+the viewport bypass alongside the 2026-09-11 human-approved
+`begin_offscreen_rendering` addition. Its approval text names that RHI
+capability; it does **not separately establish approval of a general
+graph-bypass policy**. The original 0012 spec/plan described graph rendering;
+[ADR-0010](ADR-0010-editor-architecture.md) preserves that discrepancy and
+the actual implementation evidence.
+
+[0016's approved reconciliation](../../.specify/specs/0016-development-protocol/spec.md#approval-and-architectural-boundaries)
+authorizes accurately documenting and retaining these bounded implemented
+paths without a scheduling change. It is not retrospective proof that the
+original requirements were met or authorization to widen the exceptions.
+Separate historical approval of the viewport bypass remains unestablished.
+Current retention of this simple viewport was explicitly approved on
+2026-10-09 (“Conserver et documenter”); [ADR-0010](ADR-0010-editor-architecture.md#viewport-deviation-and-approval-boundary)
+records the scope and conversation provenance. That approval neither
+backdates acceptance nor authorizes a general bypass. Any migration or
+expansion of these boundaries needs explicit disposition before code.
 
 ## Consequences
 
@@ -66,8 +132,10 @@ Concretely:
   faithful mapping of Vulkan Synchronization2 concepts (stage masks,
   access masks, layouts) rather than a bespoke abstraction — keeping it
   usable by both hand-written M2 code and the future Render Graph.
-- No rework of the RHI is anticipated when the Render Graph is built in
-  Phase 3; the Render Graph consumes the same primitives M2 uses by hand.
+- Graph swapchain import/export must coordinate removal of the current
+  device-owned transitions rather than duplicating them. Uploads that
+  become graph-visible/asynchronous require explicit initial-state and
+  queue-ownership contracts first.
 
 ## Rejected alternatives
 
@@ -79,6 +147,13 @@ bugs and duplicated logic in the researched prior art.
 
 ## Future reconsideration criteria
 
-Revisit only if Render Graph implementation (Phase 3) reveals that raw
-RHI primitives are insufficient or actively get in the way — this would
-need concrete evidence from that implementation attempt, not speculation.
+Revisit when a milestone touches frame orchestration, introduces a
+first-class graph swapchain import / `Present` usage, adds multi-queue /
+asynchronous uploads, or adds viewport postprocessing/multiple dependent
+passes. General ping-pong usage or independent subresource hazards also
+require reconsidering the compiler domain. Define one owner per transition
+and queue hand-off, and obtain approval for changed boundaries before
+implementation; do not duplicate graph and manual barriers.
+Also revisit if concrete graph work proves raw RHI primitives insufficient.
+The current exceptions are indexed as
+[KI-0003](../known-issues.md#ki-0003--out-of-graph-swapchain-and-upload-synchronization).

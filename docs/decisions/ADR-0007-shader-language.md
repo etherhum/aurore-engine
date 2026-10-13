@@ -1,6 +1,10 @@
 # ADR-0007: Adopt Slang as the shading language for M5's shader system
 
 Status: ACCEPTED (2026-08-26)
+Amended: 2026-10-06 — current user-authorized architectural-audit reconciliation
+accepts M5's as-built reflection validation and Debug subprocess hot reload;
+this does not fabricate approval of those differences on 2026-08-26.
+Amendment record: [0016 maintenance spec](../../.specify/specs/0016-development-protocol/spec.md).
 
 ## Context
 
@@ -61,10 +65,28 @@ project?
 
 ## Decision
 
-Adopt **Slang** (Option C) as Aurore's shading language for M5 onward,
-compiled offline (build-time, not runtime) to SPIR-V via `slangc` from
-the Vulkan SDK, with reflection consumed through the Slang reflection
-API to drive descriptor layout generation and permutation management.
+Adopt **Slang** (Option C) as Aurore's shading language for M5 onward.
+`slangc` from the Vulkan SDK produces SPIR-V and reflection JSON at build
+time for shipped/Release shaders. Debug development additionally permits
+background `slangc` subprocess compilation for hot reload. No Slang
+compiler-library integration or compiler types in engine-facing APIs are
+part of this decision.
+
+Reflection JSON is parsed into engine-owned types and used to **validate
+hand-maintained descriptor layouts/binding constants**, not generate
+backend layouts dynamically. Shader binding changes still require the
+corresponding C++ layout update. M5's shipped bindless validation is a
+consumer check, not a guarantee that every later binding is reflected and
+validated automatically. Permutations and caching remain part of the
+shader system; reflection-driven layout generation is not implemented or
+required by this reconciled contract.
+
+As-built evidence: [0005 tasks T015–T017](../../.specify/specs/0005-shader-system/tasks.md),
+[`vulkan_descriptors.cpp`](../../engine/rhi/vulkan/src/vulkan_descriptors.cpp),
+[`AuroreShaders.cmake`](../../cmake/AuroreShaders.cmake),
+[`reflection_json.cpp`](../../engine/shader_system/src/reflection_json.cpp),
+[`shader_compiler.cpp`](../../engine/shader_system/src/shader_compiler.cpp),
+and [`hot_reload_watcher.cpp`](../../engine/shader_system/src/hot_reload_watcher.cpp).
 
 Rationale: Slang's reflection API and module system map directly onto
 M5's stated requirements (reflection, permutations, caching) in a way
@@ -75,26 +97,26 @@ current tutorial/samples make it the direction the wider Vulkan
 ecosystem is visibly moving, which matters for a multi-year project's
 long-term maintainability (Constitution priority #3) and available
 reference material. The known stability risk is real but mitigated by
-scope: Aurore compiles shaders offline at build time (never at
-runtime via the Slang Compiler API in this decision), so a compiler
-crash is a build-time failure caught immediately, not a runtime one.
+scope: Release uses build outputs rather than runtime compilation; Debug
+hot reload compiles on its watcher thread, reports failure, and leaves
+the previous pipeline active. A compiler failure is therefore a build
+error or a rejected development reload, not a reason to integrate the
+Slang compiler library into the runtime.
 
 ## Consequences
 
 - Shader source files are authored in Slang (`.slang`), not GLSL/HLSL.
-  Existing M3 GLSL shaders (`shaders/*.vert`, `shaders/*.frag`) must be
-  ported to Slang as part of M5 (small — the four existing shaders are
-  simple triangle/textured-mesh shaders).
-- Build system gains a new build step: `slangc` invocation to produce
-  `.spv` (and a reflection sidecar/JSON or in-process reflection query)
-  per shader, replacing the current manual/checked-in `.spv` files.
+  The M3 GLSL sources were ported in M5; the historical port work and
+  validation are recorded in the linked tasks.
+- Build-system `slangc` invocation produces `.spv` and reflection `.json`
+  in the build tree, replacing manual/checked-in SPIR-V artifacts.
   This requires the Vulkan SDK's `slangc` to be present — already a
   transitive requirement since Aurore depends on the Vulkan SDK
   (ADR-0001/toolchain).
-- Reflection-driven descriptor layout generation becomes possible,
-  reducing manual binding-index bookkeeping at the RHI/render-graph
-  boundary (still behind the RHI abstraction — ADR-0003 is unaffected:
-  no Vulkan or Slang types leak into engine/gameplay code).
+- Reflection detects checked binding mismatches while the backend owns
+  explicit layouts. It does not remove manual binding bookkeeping.
+  No Vulkan or Slang types leak into backend-agnostic engine/gameplay
+  shader contracts (ADR-0003 is unaffected).
 - Adds a new toolchain dependency surface (`slangc` version pinning)
   that must be tracked in `docs/setup/toolchain.md` alongside the
   Vulkan SDK version already pinned there.

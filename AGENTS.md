@@ -2,42 +2,69 @@
 
 This file is generic on purpose: it must be usable by any AI coding tool
 (opencode, Claude Code, Cursor, GitHub Copilot in JetBrains/CLion, etc.).
-Tool-specific wiring (opencode subagents, skills, commands) lives under
-`.opencode/` and mirrors the rules here — it does not replace them.
-
+Tool-specific adapters live under `.opencode/` and `.omp/`; they mirror
+the rules here and never replace the tool-agnostic project memory.
 Read this file, `.specify/memory/constitution.md`, and `PROJECT_STATUS.md`
 before doing anything non-trivial. Do not assume conversation memory is
 sufficient. The repository is the source of truth (Constitution, Section 4).
 
 ## 0. Before any significant task
 
-Read, in order:
-1. `AGENTS.md` (this file)
-2. `.specify/memory/constitution.md`
-3. `PROJECT_STATUS.md`
-4. `ROADMAP.md` / the current milestone in `MILESTONES.md`
-5. The feature's `spec.md`
-6. The feature's `plan.md`
-7. The feature's `tasks.md`
-8. Relevant ADRs in `docs/decisions/`
-9. Relevant skills/agent files under `.opencode/`
+Use applicable instruction files already injected by the harness. Read:
+1. `.specify/memory/constitution.md` and `PROJECT_STATUS.md`.
+2. `MILESTONES.md`'s execution index and the relevant `ROADMAP.md` phase.
+3. The active feature's entire `spec.md`, selected task/prerequisite
+   records in `tasks.md`, and relevant `plan.md` sections.
+4. Referenced ADRs, architecture contracts, issue/debt entries, setup
+   procedures and affected source/callers as needed.
+
+Read research and historical feature/milestone sections conditionally,
+not the entire documentation tree. `start.md` is historical only.
+`docs/architecture/overview.md` navigates current contracts; it does not
+override accepted ADRs. Tool-agent files apply only to available agents.
+Do not duplicate or inline-import the complete project context.
 
 ## 1. Core workflow (spec-driven)
 
 ```
-ROADMAP -> MILESTONE -> FEATURE -> SPEC -> PLAN -> TASKS -> IMPLEMENT
-   -> TEST -> REVIEW -> CONVERGE -> UPDATE DOCS -> NEXT TASK
+ROADMAP -> MILESTONE -> FEATURE -> SPEC -> PLAN -> ONE TASK -> IMPLEMENT
+   -> VALIDATE -> REVIEW -> COMMIT/DRAFT PR -> FINAL CI -> MERGE/CLEANUP -> STOP
 ```
 
-Never work from "continue the engine" or "implement whatever's next and
-interesting". The next task is determined by the roadmap's dependency graph
-and the current milestone's task list — see `PROJECT_STATUS.md` for
-"Next allowed tasks".
+For `/next`, or an unqualified request to "go"/"continue", execute
+`.omp/commands/next.md`'s protocol. Other tools may read that Markdown
+directly; OMP command discovery is not required to understand it.
 
-For large features, use "spec of specs": each feature under
-`.specify/specs/<NNNN>-<slug>/` gets its own `spec.md`, `plan.md`,
-`research.md`, `checklist.md`, `tasks.md`. Keep each feature small enough to
-stay understandable in one sitting.
+`PROJECT_STATUS.md` owns the selected execution checkpoint;
+`MILESTONES.md` owns the ordered milestone/maintenance index and
+dependencies; feature `tasks.md` owns atomic task state and evidence.
+Recover an interrupted task's validation/publication before selecting
+another. Under [ADR-0015](docs/decisions/ADR-0015-single-pr-task-delivery.md),
+first fetch and verify the selected task's linked
+native delivery receipt and evidence assets; a committed `[v]` publication
+snapshot stays truthful at its revision. Only verified acceptance, current
+CI, exact-head merge and owned cleanup permit treating it as delivered.
+Missing/mismatched proof pins the same task in publication, never skips it.
+Otherwise choose the first incomplete task in the active ledger's declared
+order. A blocked/approval task is not permission to skip ahead. Never choose
+a global first unchecked historical item.
+
+Reconcile verified late `[x]`/checkpoint facts on the next ordinary task's
+branch before its readiness check, then include them in that task's sole PR.
+Run `scripts/verify_project_state.ps1` before successor execution; it remains
+offline and must validate the reconciled Git snapshot, not a fabricated
+status cache. No bookkeeping PR or direct main update. A consistent blocked
+checkpoint is valid memory, not permission to implement. Conflicts follow
+constitution ownership: correct evidence-backed clerical errors; ask for
+material product/architecture disposition. "Newest wins" and precedent-based
+approval are forbidden.
+
+Features use `.specify/specs/<NNNN>-<slug>/spec.md`, `plan.md`, `tasks.md`
+and research when needed. Keep applicable validation/evidence in the
+task ledger rather than a duplicate per-feature checklist. Reuse
+`.specify/templates/task-template.md`. Explicit human maintenance batches
+may contain independent tasks, but `/next` always executes one task only.
+
 
 ## 2. Tasks
 
@@ -55,6 +82,20 @@ pushing through as one giant change. When delegating to subagents
 scoped delegations over one large one covering an entire milestone —
 this keeps each step reviewable and makes partial progress safe to
 commit incrementally.
+
+Each task needs a stable local ID, objective/requirement references,
+bounded scope, explicit dependencies and approval references, minimum
+read set, observable acceptance, required validation, and completion
+evidence. Cross-feature IDs are qualified (`0014:T011`); preserve suffixes
+such as `T004b`. Checklist states: `[ ]` pending, `[~]` in progress,
+`[!]` blocked, `[v]` validated awaiting delivery, `[x]` complete.
+
+Evidence records the actual command/scenario, revision/environment,
+observed result and durable artifact/CI/approval reference. A build is
+not a GUI/GPU scenario; a serializer test is not an editor round-trip;
+a screenshot is not proof of clean validation. Missing required evidence
+remains pending. Task completion is not feature/milestone closure.
+
 
 ## 3. Convergence
 
@@ -104,15 +145,25 @@ feature's `research.md`.
 
 ## 7. Human approval gates
 
-Agents are autonomous for: local implementation, tests, documentation,
-local refactoring, debugging, boilerplate, and small *measured*
-optimizations.
+Three decision classes apply:
+- **Autonomous:** naming, established local patterns, private helpers,
+  diagnostics, scoped tests/refactoring and faithful clerical corrections
+  within approved requirements.
+- **Autonomous, recorded in plan/task:** reversible internal choices,
+  scoped decomposition, small measured optimizations, and temporary
+  workarounds with an owner and revisit condition. Record constraints,
+  not a new ADR for every local choice.
+- **Human approval required:** material product ambiguity or destructive
+  behavior, architecture/public API/data-model changes, renderer,
+  memory/threading/module ownership, major dependencies, core technology,
+  asset/serialization formats or irreversible migrations, compatibility,
+  security/trust boundaries, consequential performance/correctness
+  tradeoffs, important-system removal, roadmap or constitution changes.
 
-Human approval is REQUIRED before: changing architecture, changing the
-constitution, large roadmap changes, changing public API, changing renderer
-architecture, changing the memory model, changing the threading model,
-adding a major new dependency, migrating a core technology, changing an
-asset/serialization format, or removing an important system.
+Research narrows questions; precedent never supplies approval. Do not
+reopen an approved choice without relevant new evidence. Record actual
+approval scope/date/reference before implementing it. A draft proposal,
+"as built" note, or silence is not approval.
 
 ## 8. Question priority
 
@@ -159,6 +210,23 @@ Enforced starting 2026-08-25 (M3 onward). Prior history (M0-M2, all
 commits directly on `main`) is left untouched — no rebase/force-push to
 "fix" past commits or branches.
 
+Before mutation/commit, inventory HEAD, branch, staged and unstaged work.
+Preserve other actors' changes; overlapping ownership or unexplained
+staged changes blocks mutation/commit. Stage explicit owned paths/hunks,
+never blanket staging or `git commit -a`. Before final CI, record interrupted
+validation/publication in PROJECT_STATUS and resume the same task. After
+final CI, retain its committed publication snapshot and capture late failures
+in local/native evidence for the same release, not a new commit or PR.
+Never force-push or bypass protection. The 2026-10-12 human-approved delivery
+policy (ADR-0014),
+with the 2026-10-13 single-PR/evidence amendment (ADR-0015), authorizes native
+exact-reviewed-head merge without final human merge approval after local
+acceptance, required human/GPU approvals, review and applicable protected CI.
+Complete the same task's native evidence-release publication and owned cleanup
+without another end approval. Missing/failed CI, merge, published receipt or
+cleanup is not completion; this authority never waives another gate.
+
+
 ### Commit message convention (Conventional Commits)
 
 Format: `type(scope): short summary` (imperative, lowercase summary, no
@@ -185,10 +253,57 @@ Examples:
 
 Starting with M3, every non-trivial feature/fix/chore gets its own
 branch (`feature/000X-slug`, `fix/slug`, `chore/slug`), pushed and
-opened as a PR against `main` (solo-dev PRs are fine — the point is CI
-running on the branch and a recorded review step, per Section 1's
-workflow), even without another human reviewer. Trivial one-line docs
-fixes may go directly to `main` at the agent's discretion.
+opened initially as a **draft** PR against `main`. Intermediate draft pushes
+must not consume self-hosted CI jobs. Finalize implementation/docs/local
+acceptance/review before Ready for review and arming native protected merge.
+After push, require `gh pr view <number> --json headRefOid,isDraft` to show
+the reviewed local HEAD while still draft before Ready for review. GitHub
+may admit synchronize events asynchronously; do not combine push/Ready
+without observing that head. If an older Ready run is superseded by a draft
+event, record cancellation and return to draft/Ready only after the remote
+head is observed, then require a fresh successful current-head run.
+CI classifies the complete PR delta: documented non-executable documentation
+uses mandatory state/documentation checks; code/build/dependency/CI/script/
+instruction/unknown changes require the full existing matrix. Main requires
+the fail-closed `quality-gate`; a nonapplicable check is not a passing test.
+
+Use merge commits and the exact reviewed head guard; never bypass checks,
+auto-rebase or force-push. Observe MERGED and remote head deletion, fetch main
+and fast-forward only with a clean owned worktree, then use safe `git branch -d`
+only for the owned merged branch. Preserve unrelated local changes/branches.
+Native merge closes the PR; close an issue only through its actual closing
+reference. Do not invent a ticket or close another actor's issue.
+
+ADR-0015 requires exactly one owned draft-to-Ready-to-MERGED PR per task.
+Put code/contracts/local acceptance evidence and the actual PR reference in
+that PR; declare the same private repository's deterministic release link
+(`evidence-<feature>-<task>`, e.g. `evidence-0017-T006`) in its ledger before
+final CI. After final CI, do not mutate the reviewed source head to append
+CI/merge/cleanup proof. Any necessary implementation correction invalidates
+that finalization and requires draft/head observation, acceptance/review and
+fresh applicable current-head CI again. Never copy statuses onto a new head.
+
+Using existing maintainer native `gh` credentials outside CI, publish raw
+final CI/local evidence and actual merge/cleanup proof in `evidence.zip`,
+plus the schema-1 `delivery.json` outside that archive, as assets of the
+dedicated non-product evidence release. The release must be prerelease,
+not latest, and its tag must resolve the actual merge. Re-download the
+published assets; verify native identities, current successful gate/scope/
+dependencies, receipt and locally calculated archive SHA256 as documented
+in ADR-0015 and `docs/setup/toolchain.md`. Keep runner `contents:read`;
+do not change repository-wide immutability settings or rely solely on
+expiring Actions artifacts.
+
+Failed upload/download/hash/receipt verification keeps this task publication-
+blocked. Resume that same native release, never open a receipt/closure/
+recovery bookkeeping PR, commit directly to main or start another task.
+Keep the committed `[v]` publication snapshot; actual completion requires
+observed acceptance and all published delivery proof, not future success.
+The next `/next` verifies it before selection and folds only observed late
+`[x]`/rollup/checkpoint facts into the next ordinary task's PR. Preserve
+historical snapshots/archives. For the last task or milestone, the receipt
+does not supply convergence or GPU acceptance; refresh rollups only for
+actually completed contracts and never create an extra closure PR.
 
 ## 12. Definition of Done
 
@@ -196,7 +311,7 @@ See `.specify/memory/constitution.md` Section 6. Non-negotiable.
 
 ## 13. Toolchain quick reference
 
-See `docs/setup/toolchain.md` for the full, versioned toolchain. Summary:
-Visual Studio 2026 (MSVC v145, C++23 via `/std:c++23preview`), Clang 20.x as
-secondary compiler, CMake + Ninja + CMake Presets, vcpkg manifest mode,
-Vulkan SDK 1.4.35x, RenderDoc, Tracy, Catch2.
+See `docs/setup/toolchain.md` for versioned tools and executable quality
+commands; `docs/setup/windows.md` for the developer environment. Do not
+copy tool versions into agent instructions or infer validation from
+installed-tool presence.

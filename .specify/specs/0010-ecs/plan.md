@@ -1,8 +1,6 @@
 # Plan: 0010 - ECS (Phase 9: entity/component architecture)
 
-Status: APPROVED (2026-09-10). Both architecture decisions below
-confirmed by the human. Module layout/data layout sections apply as
-written (from-scratch, not vendored).
+Status: APPROVED (2026-09-10); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 **Read `research.md` and `spec.md` first** - this plan implements
 research.md's recommendations, all confirmed: sparse-set-per-component
@@ -166,10 +164,10 @@ pre-ECS baseline), tracked as its own task.
 
 ## Risks / open watch-items during implementation
 
-- **The build-vs-vendor and storage-model gates are both unresolved as
-  of this plan's authoring** - this is the dominant risk; no
-  implementation task should start before both are confirmed (see
-  "Architecture approval gate" above).
+- **Historical authoring-time risk:** the build-vs-vendor and
+  storage-model gates were pending when drafted. Both were confirmed
+  2026-09-10 (tasks.md T001); no active approval blocker remains
+  (clarified 2026-10-06).
 - **Entity generation-counter width/wraparound:** a `std::uint32_t`
   generation counter is effectively unbounded for any plausible entity
   churn this engine will see in its lifetime, but the wraparound

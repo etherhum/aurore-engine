@@ -27,11 +27,17 @@ using Vec3 = glm::vec3;
 // constant/uniform buffer.
 using Mat4 = glm::mat4;
 
-[[nodiscard]] inline float dot(const Vec3& a, const Vec3& b) noexcept { return glm::dot(a, b); }
+[[nodiscard]] inline float dot(const Vec3& a, const Vec3& b) noexcept {
+    return glm::dot(a, b);
+}
 
-[[nodiscard]] inline Vec3 cross(const Vec3& a, const Vec3& b) noexcept { return glm::cross(a, b); }
+[[nodiscard]] inline Vec3 cross(const Vec3& a, const Vec3& b) noexcept {
+    return glm::cross(a, b);
+}
 
-[[nodiscard]] inline Vec3 normalize(const Vec3& v) noexcept { return glm::normalize(v); }
+[[nodiscard]] inline Vec3 normalize(const Vec3& v) noexcept {
+    return glm::normalize(v);
+}
 
 // Right-handed view matrix looking from `eye` toward `target`.
 [[nodiscard]] inline Mat4 look_at(const Vec3& eye, const Vec3& target, const Vec3& up) noexcept {

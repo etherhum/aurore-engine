@@ -1,8 +1,11 @@
 # Tasks: 0003 — Rendering Foundation (M3)
 
-Status: T001-T014 done, verified by build + unit tests + manual GPU
-run (RenderDoc capture confirms correct textured cube rendering). T015
-(this convergence pass) in progress.
+Status: COMPLETE — historical as-delivered milestone; see dated scope amendment below and tasks.md for evidence (reconciled 2026-10-06).
+
+**Scope amendment (2026-10-06):** spec.md R7 now records the standard
+vertex attributes delivered by T010. BDA vertex pulling remains deferred;
+T015's closure is as-delivered, not proof of the original R7. No new
+historical approval or validation run is asserted.
 
 - [x] T001 — Human decision (2026-08-25): Q1 -> adopt stb_image. Q2 ->
       classic Descriptor Indexing (Vulkan 1.2 core), not

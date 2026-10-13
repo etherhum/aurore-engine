@@ -1,6 +1,14 @@
 # ADR-0003: Renderer / RHI abstraction
 
 Status: ACCEPTED (2026-08-18)
+Amended: 2026-10-06 — current user-authorized architectural-audit reconciliation;
+original layering decision retained, resolved synchronization and tooling
+exception linked. No new backend or runtime change.
+Amendment record: [0016 maintenance spec](../../.specify/specs/0016-development-protocol/spec.md).
+Amended: 2026-10-09 — correct runtime/SDK and synchronization baseline
+facts; index viewport and CPU-cache/GPU-allocation ownership. The approved
+0016 audit reconciliation preserves implementation, not a new API minimum
+or retrospective approval of every as-built deviation.
 
 ## Context
 
@@ -15,8 +23,8 @@ live?
 
 ## Decision
 
-Layering (see `docs/rendering/architecture.md` for full detail, to be
-authored in the Phase 2 spec):
+Layering (see the current [architecture map](../architecture/overview.md)
+and [M3 as-built plan](../../.specify/specs/0003-rendering-foundation/plan.md#as-built-t005t014-2026-08-25)):
 
 ```
 Engine
@@ -28,19 +36,60 @@ Engine
 - The RHI defines API-agnostic abstractions: device, queue, buffer,
   texture, pipeline, descriptor/bindless model, command list, sync
   primitives, swapchain.
-- No Vulkan (or future DX12) types/headers may leak outside
-  `engine/rhi/vulkan/` (the backend module). Engine and gameplay code only
-  ever include RHI headers.
-- A Render Graph / Frame Graph sits above the RHI and owns pass
-  scheduling, resource lifetime within a frame, and barrier/synchronization
-  derivation. Precise ownership split between Render Graph and RHI for
-  synchronization is intentionally deferred to the Phase 3 ("Rendering
-  Foundation") spec/ADR, since it requires prototyping to answer well —
-  flagged in `docs/technical-debt.md` as an open design question, not
-  guessed at here.
-- First backend: **Vulkan**, targeting Vulkan 1.4 core (SDK 1.4.35x as of
-  2026-08), using dynamic rendering (core in 1.4), bindless-style descriptor
-  indexing, and timeline semaphores as baseline assumptions.
+- No Vulkan (or future DX12) types/headers may leak into backend-agnostic
+  RHI, engine, or gameplay contracts. The editor's narrowly isolated
+  Vulkan-native bridge for Dear ImGui is the accepted tooling exception;
+  see [ADR-0010](ADR-0010-editor-architecture.md) and
+  [`vulkan_native_handles.hpp`](../../engine/rhi/include/aurore/rhi/vulkan_native_handles.hpp).
+- A Render Graph / Frame Graph sits above the RHI and owns declared
+  graph-resource pass scheduling and barrier derivation. The original
+  synchronization question was resolved by
+  [ADR-0006](ADR-0006-render-graph-synchronization.md) and
+  [TD-0001](../technical-debt.md#td-0001--render-graph-vs-rhi-synchronization-ownership-undecided).
+  ADR-0006 inventories the swapchain-boundary, synchronous-upload and
+  editor-viewport exceptions; these do not supersede the layering decision.
+- First backend: **Vulkan**. The implemented runtime API declaration is
+  **1.3** in [instance creation](../../engine/rhi/vulkan/src/vulkan_instance.cpp)
+  and [VMA setup](../../engine/rhi/vulkan/src/vulkan_resources.cpp), not the
+  installed SDK version. Dynamic rendering was
+  [promoted to core in Vulkan 1.3](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_dynamic_rendering.html),
+  not 1.4. [Device creation](../../engine/rhi/vulkan/src/vulkan_device_selection.cpp)
+  enables dynamic rendering/Synchronization2 and Vulkan 1.2 descriptor
+  indexing features on one universal queue.
+- Frame submission uses per-frame **fences and binary semaphores**, not
+  timeline semaphores: [frame context](../../engine/rhi/vulkan/src/vulkan_frame_context.cpp)
+  and [submission](../../engine/rhi/vulkan/src/vulkan_device.cpp).
+  This matches [M2 R3](../../.specify/specs/0002-vulkan-rhi/spec.md).
+  The original 1.4/timeline wording was an intended baseline, not proof of
+  delivery. Its correction under 0016 neither raises the API requirement
+  nor authorizes a synchronization migration; those need a new approved
+  decision if required by concrete renderer work.
+
+## Resource ownership and teardown
+
+The [asset identity decision](ADR-0011-asset-identity.md) owns UUID/cache
+semantics; GPU allocation and destruction remain in Device/backend:
+
+- [AssetManager](../../engine/assets/include/aurore/assets/asset_manager.hpp)
+  owns CPU cache entries containing
+  [MeshAsset](../../engine/assets/include/aurore/assets/mesh_asset.hpp) handle
+  values. These values are not RAII GPU owners. Destroying the manager
+  releases its map, not its vertex/index buffers; there is no cache unload
+  API or per-manager GPU reclamation contract.
+- Device owns actual GPU records. Explicit `destroy_buffer`/`destroy_image`/
+  `destroy_pipeline`/`destroy_texture` calls use the existing deferred
+  deletion discipline ([TD-0002](../technical-debt.md#td-0002--bindless-descriptor-slot-reuse-vs-in-flight-command-buffers)).
+  [Device teardown](../../engine/rhi/vulkan/src/vulkan_device.cpp) waits idle
+  and flushes pending deletion before releasing backend managers;
+  [resource-manager teardown](../../engine/rhi/vulkan/src/vulkan_resources.cpp)
+  frees remaining buffer/image records before the VMA allocator.
+- ECS mesh/material values are observers. Rendering requires live cache
+  entries and GPU handles; callers must stop using them before destroying
+  their resources. Device must outlive operations through AssetManager and
+  resource-owning tools. [Editor teardown](../../editor/main.cpp) destroys
+  the viewport/ImGui texture registration before shutting down ImGui and
+  before Device teardown. This documents existing lifetime boundaries,
+  not a new ownership transfer or unload mechanism.
 
 ## Consequences
 

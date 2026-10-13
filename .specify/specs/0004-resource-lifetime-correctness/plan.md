@@ -1,6 +1,6 @@
 # Plan: 0004 — Resource Lifetime Correctness (M4)
 
-Status: READY — no open questions, implementation may begin.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
 
 ## Module layout (proposed)
 

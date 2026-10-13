@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
+#include <glm/gtc/type_ptr.hpp>
 
 using namespace aurore::shadows;
 using Catch::Matchers::WithinAbs;
@@ -64,10 +65,7 @@ TEST_CASE("compute_cascade_view_projection frames the camera frustum slice withi
     const ShadowCascadeData cascade =
         compute_cascade_view_projection(camera, cascade_near, cascade_far, light_direction, 2048);
 
-    aurore::core::Mat4 view_projection{};
-    for (int i = 0; i < 16; ++i) {
-        (&view_projection[0][0])[i] = cascade.view_projection[i];
-    }
+    const aurore::core::Mat4 view_projection = glm::make_mat4(cascade.view_projection);
 
     const auto corners = compute_frustum_corners(camera, cascade_near, cascade_far);
     for (const auto& corner : corners) {

@@ -1,7 +1,11 @@
 # Tasks: 0006 — Materials (M6)
 
-Status: T001-T010 done. T011 (convergence) in progress below. M6
-CLOSED (2026-08-27) once this convergence pass completes.
+Status: COMPLETE — historical as-delivered milestone; see dated scope amendment below and tasks.md for evidence (reconciled 2026-10-06).
+
+**Scope amendment (2026-10-06):** spec.md R6/non-goals/acceptance now
+record T009's two distinct material draws over one cube's index ranges,
+not separate drawable objects. T011's ledger is reconciled below to this
+as-delivered scope; no earlier approval or new validation is asserted.
 
 - [x] T001 - Scaffold `engine/materials/` module (`CMakeLists.txt`,
       `src/`), linked into the `aurore_engine` umbrella target
@@ -234,14 +238,13 @@ CLOSED (2026-08-27) once this convergence pass completes.
       validation glue lives in sample code, not a reusable library,
       same as T015). clang-format clean.
 
-- [x] T009 - Sample integration (R6): extend `samples/
-      textured_mesh_demo` (or add `samples/materials_demo` — decided
-      during implementation per plan.md) to draw two or more objects
-      sharing one pipeline, each with a distinct `MaterialInstance`
-      (differing albedo color and/or differing bound texture). Manual
-      verification: both objects visibly differ as expected, zero
-      Vulkan validation warnings, RenderDoc capture taken for the
-      milestone's baseline record.
+- [x] T009 - Sample integration (amended R6, 2026-10-06): extend
+      `samples/textured_mesh_demo` with two index-range draws over one
+      cube, sharing one pipeline and selecting distinct `MaterialInstance`s.
+      Manual verification: distinct colors are visible in the same frame,
+      zero Vulkan validation warnings; screenshot/RenderDoc evidence below.
+      Original task required separate objects; this is the as-delivered
+      scope amendment, not an assertion that those objects were rendered.
 
       Implemented in `samples/textured_mesh_demo` (extended, not a new
       sample — smaller change, per plan.md's guidance). Rather than
@@ -313,8 +316,8 @@ CLOSED (2026-08-27) once this convergence pass completes.
       same as M4's equivalent texture-reload validation).
 
 - [x] T011 — Convergence pass: compared implementation against
-      spec.md/plan.md/research.md. All of R1-R8 and all acceptance
-      criteria confirmed met:
+      spec.md/plan.md/research.md. Historical closure is as-delivered;
+      original R6 scope is narrowed by the 2026-10-06 amendment:
       - R1 (`MaterialInstance` data type): done, T006.
       - R2 (GPU-indexable material parameters, one buffer binding, not
         per-material descriptors): done, T005/T007 (Option A, single
@@ -329,9 +332,9 @@ CLOSED (2026-08-27) once this convergence pass completes.
       - R5 (hand-maintained binding + reflection validation, not
         dynamic generation): done, T005/T008; both positive and
         negative (deliberately mismatched) cases verified manually.
-      - R6 (2+ objects, one pipeline, distinct materials, same frame):
-        done, T009; visually confirmed via screenshot (distinct
-        colors on different cube faces).
+      - R6 (2+ draws, one pipeline, distinct materials, same frame):
+        delivered via T009's two cube index-range draws; visually recorded
+        distinct face colors, not separate objects (amended 2026-10-06).
       - R7 (validation layers clean): confirmed at every manual run
         throughout T005-T010, zero unexplained Vulkan validation
         warnings.
@@ -341,10 +344,10 @@ CLOSED (2026-08-27) once this convergence pass completes.
         `FakeDevice`). 264 assertions / 63 test cases total (up from
         M5's 231/56).
 
-      Two deliberate, honestly-documented deviations from plan.md's
-      original wording (neither changes architecture, public API, or
-      the requirements themselves — recorded in T006/T009 above,
-      spec.md's status line, and MILESTONES.md's M6 entry):
+      Two deliberate deviations from original wording, recorded in
+      T006/T009 below. The second changes R6's acceptance scope and is
+      reconciled by the dated spec.md amendment (2026-10-06); neither
+      introduces a new public API:
       1. `MaterialSlotAllocator` (T003) is correctly implemented and
          unit-tested but is not the production-path slot authority —
          slot allocation/deferred-free had to move behind `Device`

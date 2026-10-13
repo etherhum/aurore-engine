@@ -1,7 +1,10 @@
 # Tasks: 0008 — Lighting (M8, Phase 8: multi-light storage + culling)
 
-Status: DONE (2026-08-27). All tasks T001-T015 complete. See
-MILESTONES.md's M8 entry for the full as-built summary.
+Status: APPROVED (2026-08-27, compute capability per tasks.md T001); COMPLETE — tasks T001-T015 and closure recorded 2026-08-27; reconciled 2026-10-06.
+
+The COMPLETE header and `[x]` tasks record historical delivery. The
+2026-10-12 acceptance amendment is recorded under T014/T015 below;
+`MILESTONES.md` owns current index closure, not this historical ledger.
 
 - [x] T001 — **Go/no-go checkpoint (human approval required, do not
       proceed past this task without explicit confirmation):** present
@@ -66,7 +69,7 @@ MILESTONES.md's M8 entry for the full as-built summary.
       (`pipeline.hpp`), `Device::create_compute_pipeline()`, and
       `CommandList::dispatch()` (+ compute pipeline bind). Vulkan backend
       implementation in `vulkan_pipeline.*`/`vulkan_command_list.*`.
-      Depends on T001 approval.
+      Depends on: T001
 
       Implemented per plan.md's "Architecture approval gate": new
       `ComputePipelineDesc` (single `ShaderModuleDesc`, no push
@@ -425,6 +428,23 @@ MILESTONES.md's M8 entry for the full as-built summary.
       unchanged since T012), clang-format clean on every file touched
       across T009-T013.
 
+      **Subsequent human acceptance receipt — 2026-10-12:** The human
+      authorized pre-M15 completion on manual verification: "For the
+      milestones before M15, which requires a validation with a capture
+      or something, we can just pass them to completed si I manually
+      checked." This accepts the existing M8 manual evidence/attestation
+      and explicitly waives the missing historical RenderDoc compute-pass
+      and cluster/index-buffer inspection, including ordering/barriers
+      and buffer contents. No RenderDoc capture was performed. The
+      original screenshots, heatmap and Vulkan observations above remain
+      historical evidence; screenshots do not inspect GPU pass contents
+      or independently prove clean validation. Earlier "conclusive"/"all
+      met" wording is historical reporting, not proof that capture-based
+      criteria were met then. Runtime and validation requirements remain
+      unchanged. No new agent run, log or artifact was produced; no
+      human-run revision, preset, GPU or driver is inferred. `e58d7e2`
+      is only the repository revision reviewed for this amendment.
+
 - [x] T015 — Convergence check: compare implementation against this
       spec/plan/tasks; update `PROJECT_STATUS.md`, `FEATURES.md`
       (new F08xx entries), `MILESTONES.md` (M8 entry, following M4-M7's
@@ -451,3 +471,14 @@ MILESTONES.md's M8 entry for the full as-built summary.
       Phase 8/8b split from the 2026-08-27 architect review predating
       this implementation - no further edit needed (not this task's
       call to make regardless, per AGENTS.md).
+
+      **Subsequent convergence acceptance — 2026-10-12:** T014's human
+      receipt resolves the historical capture-evidence gap by explicit
+      waiver, not by claiming a capture or backdating acceptance. spec.md
+      and plan.md now distinguish unchanged runtime/validation obligations
+      from the waived compute-pass/buffer capture. T014/T015 remain
+      historically delivered tasks; this adds no task ID, implementation
+      or new verification run. Current milestone closure/publication is
+      owned by the shared index, not the original "all met" claim above.
+      No API, renderer, threading, roadmap or future M15 capture policy
+      changes are authorized by this receipt.

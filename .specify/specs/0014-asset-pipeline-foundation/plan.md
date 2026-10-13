@@ -1,6 +1,41 @@
 # Plan: 0014 - Asset Pipeline Foundation (Phase 12a)
 
-## Decisions confirmed (pending human approval, see spec.md)
+Status: APPROVED (2026-09-16); COMPLETE (2026-10-12) — human full-workflow acceptance and T011/T012 documentary convergence delivered in PR #62 with observed CI; implementation remains 260de38 / PR #61.
+
+## As-delivered amendment (2026-10-06)
+
+Original planning guessed a tinygltf CMake package/target and a shared
+POSITION/NORMAL/UV layout. Tasks.md T002/T005 record the delivered
+`find_path`/corrected-hash overlay and POSITION-only importer. T006/T007
+also required procedural mesh registration with session-only minted IDs.
+This authorized reconciliation records those actual boundaries without
+inventing historical approval. At that reconciliation, T011 live
+save/reload/cache-count evidence and T012 closure remained pending;
+merge `260de38` (#61) was not that evidence.
+
+## Subsequent human acceptance (2026-10-12)
+
+The human selected "Full workflow manually verified" in the current
+conversation: import → render → save → reload showed the same mesh,
+clean Vulkan validation, and only one upload on repeated loading.
+Tasks.md T011 records the exact selected option and its description.
+This human attestation, not a new agent run or component-serializer test,
+satisfies current live-workflow/cache acceptance. Missing historical
+captures are expressly waived for historical pre-M15 acceptance only;
+future validation requirements and this plan's scope are unchanged.
+No runtime revision, preset, machine/driver, saved scene/sidecar identity,
+raw log, or new capture was supplied. `e58d7e2` is the repository revision
+reviewed, not an asserted human-run revision. Existing historical
+rendering/test evidence remains distinct and unchanged.
+
+T012's source/ledger review confirms POSITION-only first-primitive import,
+sidecar-backed file IDs, session-only procedural IDs/cache, and serialization
+of `mesh`/`first_index` without material persistence or automatic asset
+loading. T011/T012 are complete with observed documentary delivery/CI;
+no M15 task is authorized or started by this receipt.
+
+
+## Decisions confirmed (approved 2026-09-16, see spec.md/tasks.md T001)
 
 1. `tinygltf` via vcpkg for glTF 2.0 parsing (research.md Question 3).
 2. UUID + JSON sidecar (`<source>.meta.json`) for asset identity
@@ -48,7 +83,10 @@ engine/assets/
 
 ```cmake
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(tinygltf CONFIG REQUIRED) # exact target name confirmed during T002
+find_path(TINYGLTF_INCLUDE_DIR NAMES tiny_gltf.h)
+if(NOT TINYGLTF_INCLUDE_DIR)
+    message(FATAL_ERROR "tinygltf headers not found")
+endif()
 
 add_library(aurore_assets STATIC
     src/asset_id.cpp
@@ -56,25 +94,32 @@ add_library(aurore_assets STATIC
     src/gltf_mesh_importer.cpp
     src/asset_manager.cpp
 )
-target_include_directories(aurore_assets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(aurore_assets
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE ${TINYGLTF_INCLUDE_DIR}
+)
 target_link_libraries(aurore_assets
     PUBLIC
         aurore_core
         aurore_rhi        # create_buffer() for GPU upload - existing public API
         nlohmann_json::nlohmann_json
-    PRIVATE
-        tinygltf::tinygltf # confirm exact target name during T002
 )
 target_compile_features(aurore_assets PUBLIC cxx_std_23)
 target_link_libraries(aurore_assets PRIVATE aurore_compiler_options)
 ```
 
-`tinygltf` is a `PRIVATE` link - only `gltf_mesh_importer.cpp` includes
-`tiny_gltf.h`; the public `MeshAsset`/`AssetId`/`AssetManager` headers
-never expose tinygltf's own types, matching this project's existing
-"vendored parser stays an implementation detail" precedent (M5's Slang
-compiler, M11's `nlohmann::json` usage inside `.cpp` files only where
-avoidable).
+Tinygltf's raw headers are a private include path, not a link target.
+`gltf_mesh_importer.cpp` provides its implementation with
+`TINYGLTF_NO_STB_IMAGE` / `TINYGLTF_NO_STB_IMAGE_WRITE` to avoid duplicating
+the existing stb implementation. `vcpkg-overlays/tinygltf/` corrects the
+pinned archive SHA512 and is wired by `vcpkg-configuration.json`; revisit
+the overlay once upstream registry metadata is fixed (tasks.md T002).
+No tinygltf type appears in public asset headers.
+
+The importer reads only POSITION plus indices: float3 / 12-byte vertex
+stride and uint32 indices, matching editor/scene_demo's delivered layout.
+NORMAL/TEXCOORD_0 are not extracted; richer targets remain deferred
+(spec.md R2 amendment, 2026-10-06).
 
 ## Data layout
 
@@ -114,8 +159,10 @@ struct AssetMetadata {
 };
 // Reads <path>.meta.json if present (returns it); otherwise mints a new
 // AssetId, computes content_hash, writes a fresh sidecar, and returns
-// the new metadata - this is the ONLY place a new AssetId is minted.
-AssetMetadata load_or_create_sidecar(const std::filesystem::path& source_path);
+// new metadata - the UUID-minting path for file-backed import only.
+AssetMetadata load_or_create_sidecar(const std::filesystem::path& source_path,
+                                    const std::string& importer_name,
+                                    int importer_version);
 }
 
 // aurore/assets/asset_manager.hpp
@@ -127,14 +174,15 @@ public:
     // AssetId isn't already cached, uploads via device_.create_buffer(),
     // returns the AssetId (spec.md R1/R2/R3).
     AssetId load_mesh(const std::filesystem::path& gltf_path);
+    // Adopts a procedural mesh under a fresh, session-only UUID; no sidecar.
+    AssetId register_procedural_mesh(MeshAsset asset);
     // Looks up an already-loaded mesh by id - used by the render-sync
     // step (mirrors M10 T009's existing MeshRenderer-buffer-id-resolution
     // pattern) to get actual rhi::BufferHandles to bind/draw. Returns
-    // nullptr if the id isn't loaded (e.g. a Scene::load() referenced an
-    // asset never explicitly load_mesh()'d this session - a documented
-    // gap, not silently handled: the render-sync step skips drawing that
-    // entity and logs a warning, mirrors this project's general
-    // fail-loud-not-silent discipline).
+    // nullptr if the id is unknown (e.g. a Scene::load() reference to an
+    // asset not loaded this session or a procedural ID from a previous
+    // session). Callers skip drawing; find() does not log per occurrence.
+    // The sidecar path is NOT the only UUID-minting site (amended 2026-10-06).
     const MeshAsset* find(AssetId id) const;
 private:
     rhi::Device& device_;
@@ -190,11 +238,10 @@ precedent in `editor/main.cpp`/`samples/scene_demo`).
 
 ## Test asset
 
-A new top-level `assets/` directory (spec.md's "Open questions"
-recommendation), containing one small `.glb` file (a CC0 primitive,
-either hand-authored via Blender's native glTF export or sourced from
-Khronos's own `glTF-Sample-Assets` repository - license-clear,
-verified during T004) plus its committed `.meta.json` sidecar.
+The existing top-level `assets/` directory contains `sphere.glb`
+(Khronos `MetalRoughSpheresNoTextures.glb`, CC0), its committed
+`.meta.json` sidecar, and attribution in `assets/README.md` (T004).
+The earlier plan to create a new directory was corrected during delivery.
 
 ## Testing strategy
 
@@ -209,10 +256,10 @@ GPU-touching code.
 
 ## Risks / open watch-items during implementation
 
-- **Confirm `tinygltf`'s exported vcpkg CMake target name** during T002
-  (likely `tinygltf::tinygltf` following this project's existing
-  `imgui::imgui`/`imguizmo::imguizmo` naming precedent, but not yet
-  verified against the actual port).
+- **Resolved tinygltf integration:** no exported CMake package/target;
+  `find_path(TINYGLTF_INCLUDE_DIR NAMES tiny_gltf.h)` plus private include
+  path and the corrected-SHA512 overlay are the delivered solution
+  (tasks.md T002; amendment 2026-10-06).
 - **glTF coordinate/winding conventions**: glTF uses a right-handed,
   Y-up coordinate system with counter-clockwise front-facing winding -
   matches this project's existing `core::Mat4`/`glm` conventions

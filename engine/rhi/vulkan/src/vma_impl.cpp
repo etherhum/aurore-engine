@@ -6,6 +6,7 @@
 #endif
 
 #include <windows.h>
+
 #include <vulkan/vulkan.h>
 
 #define VMA_IMPLEMENTATION

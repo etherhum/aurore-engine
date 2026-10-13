@@ -1,6 +1,6 @@
 # Spec: 0002 — Vulkan RHI (M2)
 
-Status: DONE (2026-08-25). All requirements and acceptance criteria met.
+Status: APPROVED (2026-08-25, Q1/Q2 per tasks.md T001); COMPLETE — milestone closed 2026-08-25; reconciled 2026-10-06.
 
 ## Summary
 
@@ -35,7 +35,7 @@ renders into.
 - R4: A thin Synchronization2-based barrier API on the RHI (raw
   primitives only — see ADR-0006; no automatic scheduling in M2).
 - R5: GPU resource creation for buffers and images, backed by VMA (see
-  research.md, pending approval — Q1 below). Scope limited to what R6
+  research.md, Q1 approved 2026-08-25). Scope limited to what R6
   needs: a single vertex buffer upload path (staging buffer -> device-local
   vertex buffer via transfer).
 - R6: Render a single hardcoded triangle using dynamic rendering

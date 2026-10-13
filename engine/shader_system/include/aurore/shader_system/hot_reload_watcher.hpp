@@ -27,17 +27,13 @@ struct WatchedShader {
 };
 
 // Watches a directory tree (Win32 `ReadDirectoryChangesW`, on a
-// dedicated background thread) for changes to `.slang` files, and
-// recompiles any registered WatchedShader whose source file changed
-// (directly, or transitively via an imported module it depends on -
-// see plan.md's depfile-based invalidation note; T008's watcher itself
-// only reacts to changes under the watched directory, matching the
-// scope needed for Aurore's small, flat shader set today).
+// dedicated background thread) and recompiles registered WatchedShader
+// source files when they change. Runtime matching does not track imported
+// modules; transitive depfile invalidation belongs to the build-time path.
 //
-// Recompilation happens synchronously on the thread that calls poll()
-// (typically the main/render thread, once per frame in a Debug run),
-// never on the background watcher thread - the watcher thread only
-// detects changes and hands them to poll().
+// Recompilation happens on the background watcher thread. poll() drains
+// completed reloads and invokes callbacks on its calling thread
+// (typically the main/render thread, once per frame in a Debug run).
 //
 // On successful recompilation, the caller-supplied callback is invoked
 // with the new CompiledShader. On failure (a slangc compile error), the
@@ -64,10 +60,9 @@ public:
     // seeds the cache with the result.
     [[nodiscard]] CompiledShader watch(WatchedShader shader);
 
-    // Call once per frame. Drains any filesystem changes detected since
-    // the last call and recompiles affected watched shaders. Never
-    // blocks on the background thread (only a short-lived, already-
-    // populated queue is drained).
+    // Call once per frame. Drains completed reloads and invokes callbacks;
+    // does not perform file I/O or compilation. The completed-results queue
+    // is protected by a short-lived lock.
     void poll();
 
 private:

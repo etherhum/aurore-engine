@@ -1,6 +1,6 @@
 # Tasks: 0002 — Vulkan RHI (M2)
 
-Status: DONE — all tasks complete, milestone closed 2026-08-25.
+Status: APPROVED (2026-08-25, Q1/Q2 per tasks.md T001); COMPLETE — milestone closed 2026-08-25; reconciled 2026-10-06.
 
 - [x] T001 — Human decision (2026-08-25): Q1 -> adopt VMA. Q2 ->
       swapchain recreation/resize is in scope for M2. `vcpkg.json`

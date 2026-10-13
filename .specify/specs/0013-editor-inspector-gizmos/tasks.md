@@ -1,6 +1,6 @@
-# Tasks: 0013 - Editor Inspector & Gizmos (M13?, Phase 11b: component property editing, transform gizmos, hierarchy editing)
+# Tasks: 0013 - Editor Inspector & Gizmos (M13, Phase 11b: component property editing, transform gizmos, hierarchy editing)
 
-Status: T001 human-approved (2026-09-14). T002-T004b done. T005+ not started.
+Status: APPROVED (2026-09-14); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 - [x] T001 — **Go/no-go checkpoint (human approval required, do not
       proceed past this task without explicit confirmation):** present
@@ -282,7 +282,13 @@ Status: T001 human-approved (2026-09-14). T002-T004b done. T005+ not started.
       visible in the Viewport):
       `docs/performance/renderdoc/editor_inspector_gizmos_t005_hierarchy_gizmo_screenshot.png`.
 
-- [ ] T008 — Convergence check: compare implementation against this
+- [x] T008 — Convergence check: compare implementation against this
       spec/plan/tasks; update `PROJECT_STATUS.md`, `FEATURES.md` (new
       F13xx entries), `MILESTONES.md` (M13 entry, following M9-M12's
       established summary format) per AGENTS.md Section 4.
+
+      **Ledger reconciliation (2026-10-06):** checked as a clerical repair
+      using merged closure commit `cd55465` (PR #56). T007's existing
+      human verification spans multiple sessions, including a successful
+      save/reload retry, not a newly performed single-session pass. No
+      new validation run or historical CI check is asserted.

@@ -27,8 +27,8 @@ abstraction), and the current feature's spec/plan/tasks before starting.
 
 ## Validation requirements
 
-- Vulkan validation layers must be clean (or the warning explicitly
-  understood and justified in a code comment + known-issues entry) before
-  a task is considered done.
+- Vulkan validation layers must be clean before a task is considered done.
+  A code comment or known-issues entry records an unresolved failure; it
+  does not authorize an exception to the constitution's validation gate.
 - Prefer RenderDoc captures to confirm behavior for anything touching
   rendering output.

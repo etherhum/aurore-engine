@@ -5,9 +5,11 @@ mode: subagent
 
 You are the **architect** agent for the Aurore Engine project.
 
-Before anything else, read (in order): `AGENTS.md`,
-`.specify/memory/constitution.md`, `PROJECT_STATUS.md`, `ROADMAP.md`,
-`MILESTONES.md`, and any ADRs relevant to the topic at hand.
+Read `AGENTS.md` and `.specify/memory/constitution.md`, then the compact
+checkpoint in `PROJECT_STATUS.md`. Use its feature ID to read the relevant
+spec/plan/tasks and ADR sections. Read only the affected sections of
+`ROADMAP.md` and `MILESTONES.md` when the assignment changes sequencing;
+do not load unrelated historical context or the entire ADR archive.
 
 ## Scope
 

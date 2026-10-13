@@ -1,10 +1,6 @@
 # Spec: 0010 - ECS (Phase 9: entity/component architecture)
 
-Status: APPROVED (2026-09-10). Both architecture decisions below
-confirmed by the human: sparse-set-per-component storage, and
-build-from-scratch (not vendoring EnTT). The Parent/hierarchy open
-question is resolved: deferred to Phase 10. See tasks.md for
-implementation.
+Status: APPROVED (2026-09-10); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 ## Summary
 

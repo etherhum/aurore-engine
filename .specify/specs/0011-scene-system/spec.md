@@ -1,7 +1,6 @@
 # Spec: 0011 - Scene System (Phase 10: serialization, scene graph, save/load)
 
-Status: APPROVED (2026-09-11). All three architecture decisions below
-confirmed by the human. See tasks.md for implementation.
+Status: APPROVED (2026-09-11); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 ## Summary
 

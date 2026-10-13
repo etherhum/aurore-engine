@@ -1,7 +1,16 @@
 # Spec: 0013 - Editor Inspector & Gizmos (Phase 11b: component property editing, transform gizmos, hierarchy editing)
 
-Status: APPROVED (2026-09-14). All three architecture decisions below
-confirmed by the human. See tasks.md for implementation.
+Status: APPROVED (2026-09-14); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
+
+## Approved scope addition (recorded 2026-10-06)
+
+Tasks.md T004b records human approval on 2026-09-15 for a viewport orbit
+camera: right-drag orbit, middle-drag pan, wheel zoom, viewport-hover
+gated, with no fly/WASD mode. It also records the additive
+`engine/platform` scroll-input APIs and `WM_MOUSEWHEEL` handler.
+This dated propagation preserves that existing approval rather than
+inventing one today; the original design omitted camera controls.
+R6's named RHI/render-graph/ECS/scene exclusions remain unchanged.
 
 ## Summary
 
@@ -58,14 +67,11 @@ gap, completing the vertical slice.
   re-parenting correctly, M11).
 - R6: No new public API added to `engine/rhi` (the abstract interface),
   `engine/render_graph`, `engine/ecs`, or `engine/scene` - all of R1-R5
-  are new `editor/`-local code (inspector/gizmo panels) plus, if needed,
-  small additive uses of already-public M10/M11 APIs (`Registry::create`/
-  `destroy`/`emplace`, `Scene::set_parent`/`clear_parent`) - a
-  convergence check, not just a design intent, mirrors M12's identical
-  R7 criterion (amended once there for `begin_offscreen_rendering`;
-  this milestone's plan does not anticipate needing a similar
-  amendment, but the same "stop and ask" discipline applies if
-  implementation reveals otherwise).
+  are `editor/`-local inspector/gizmo/hierarchy code using existing
+  M10/M11 APIs (`Registry::create`/`destroy`/`emplace`,
+  `Scene::set_parent`/`clear_parent`). The separately approved camera
+  addition also changes `engine/platform` scroll-input APIs, outside
+  this exclusion list (tasks.md T004b, approved 2026-09-15).
 - R7: Manual verification on real hardware: create an entity, select
   it, edit its `Transform` via the inspector, manipulate it via a
   gizmo, reparent it via drag-and-drop, delete it (with children
@@ -78,6 +84,9 @@ gap, completing the vertical slice.
   matrix conversion in research.md Question 4, if factored into a
   standalone function) should still be unit-tested per this project's
   general testing philosophy.
+- R8: Viewport-hover-gated orbit/pan/zoom camera controls as approved in
+  tasks.md T004b; right-drag orbits, middle-drag pans, wheel zooms. Input
+  over other editor panels must not move the camera; no fly/WASD mode.
 
 ## Architecture decisions requiring human approval
 

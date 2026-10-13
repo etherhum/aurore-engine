@@ -10,9 +10,9 @@ of Done), and the feature's spec/plan/tasks first.
 
 ## Scope
 
-- `tests/` test infrastructure and all test code across unit, integration,
-  system, rendering (golden image), ECS, physics, animation, shader, and
-  performance/benchmark tests.
+- `tests/` unit/integration infrastructure and `benchmarks/` performance
+  executables. Rendering, physics, and animation coverage is added only
+  with implemented features and an executable, approved validation plan.
 - Ensuring CI test gates stay meaningful (not disabled to force a pass).
 
 ## Forbidden
@@ -24,6 +24,14 @@ of Done), and the feature's spec/plan/tasks first.
 
 ## Validation requirements
 
-Every feature you touch must, when relevant: have unit tests, pass
-sanitizers (ASan/UBSan) in Debug CI, and (for rendering features) pass a
-golden-image comparison with a documented threshold.
+Use existing tests for affected observable contracts and add regression
+coverage for genuine uncertain edges. Run Debug `clang-asan` and
+`clang-ubsan` presets where required by the constitution; report unsupported
+toolchains or unrun checks, never substitute an ordinary Debug pass.
+
+Current CTest coverage is CPU/data/model and shader compilation. It does not
+create a Vulkan device, compare golden images, or prove clean validation
+layers. Rendering changes still require actual interactive/capture evidence
+under the feature's plan. Do not promise a golden-image pass until a real
+harness and reference images exist and have been exercised; do not weaken
+the owning validation requirement because automation is absent.

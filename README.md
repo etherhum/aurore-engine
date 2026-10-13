@@ -4,8 +4,9 @@ Aurore is a from-scratch, C++23, Vulkan-first game engine developed as a
 long-term (multi-year) portfolio project, built with heavy AI assistance
 under a strict spec-driven, research-first engineering process.
 
-**Status:** Milestone M0 — Project Foundation. No engine code exists yet.
-See `PROJECT_STATUS.md` for the live state of the project.
+See `PROJECT_STATUS.md` for the active task/checkpoint and `MILESTONES.md`'s
+execution index for current delivery/acceptance state. This README does not
+duplicate live status.
 
 ## Start here
 
@@ -17,6 +18,23 @@ See `PROJECT_STATUS.md` for the live state of the project.
 - `PROJECT_STATUS.md` — current state, blockers, next allowed tasks.
 - `docs/decisions/` — Architecture Decision Records (ADRs).
 - `docs/setup/` — Windows development environment setup.
+- `docs/architecture/overview.md` — current subsystem-contract navigation.
+- `.omp/commands/next.md` — conservative one-task resume protocol.
+
+## Resume development
+
+Start OMP from the repository root in a fresh session, verify `/next` is
+listed, then invoke it. It reads repository state, recovers/selects one
+task, checks approval/acceptance, validates/publishes only owned work, and
+stops. Other tools can follow the same Markdown protocol through
+`AGENTS.md`; unqualified "go"/"continue" means that protocol, not an
+invitation to invent scope. Unknown OMP slash input can fall through as
+ordinary text, so command discovery must be verified.
+
+Run `pwsh -NoProfile -File scripts/verify_project_state.ps1` for read-only
+state consistency. Add `-RequireReady` to reject a correctly recorded
+blocked checkpoint, or `-CheckTracked` to verify durable feature files are
+in Git. Quality/environment procedures are in `docs/setup/`.
 
 ## Repository is the memory
 

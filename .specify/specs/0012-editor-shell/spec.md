@@ -1,10 +1,6 @@
 # Spec: 0012 - Editor Shell (Phase 11a: dedicated editor executable, viewport, hierarchy panel, load/save UI)
 
-Status: APPROVED (2026-09-11). All three architecture decisions below
-confirmed by the human. A fourth, unanticipated architecture decision
-was discovered and approved during T003 implementation (see "Architecture
-decisions requiring human approval" item 4). See tasks.md for
-implementation.
+Status: APPROVED (2026-09-11); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 ## Summary
 
@@ -36,11 +32,17 @@ code.
   window + Vulkan device exactly as any sample does, plus Dear ImGui's
   Vulkan+Win32 backend (research.md Question 1/2).
 - R2: A **viewport panel** renders the current `Scene`'s content
-  (entities with `Transform`+`MeshRenderer`, exactly like M11's
-  `scene_demo` render-sync step) into an owned color image via the
-  existing render graph, displayed inside a docked ImGui panel via
-  `ImGui_ImplVulkan_AddTexture`/`ImGui::Image()` (research.md Question
-  3) - no new `engine/rhi`/`engine/render_graph` public API.
+  (entities with `Transform`+`MeshRenderer`, as in the render-sync step)
+  into owned color/depth images and displays color in a docked ImGui panel
+  through `ImGui_ImplVulkan_AddTexture`/`ImGui::Image()`. The original
+  2026-09-11 requirement requested the existing render graph. The delivered
+  single-pass viewport instead records directly through `CommandList`;
+  current retention of this bounded exception was human-approved
+  2026-10-09 (“Conserver et documenter”), not retrospectively inferred.
+  [ADR-0010](../../../docs/decisions/ADR-0010-editor-architecture.md#viewport-deviation-and-approval-boundary)
+  owns the approval boundary; [ADR-0006](../../../docs/decisions/ADR-0006-render-graph-synchronization.md)
+  owns synchronization/revisit criteria. The only approved RHI addition
+  remains `begin_offscreen_rendering` (R7); no general bypass is authorized.
 - R3: A **hierarchy panel** displays the scene's entities as a tree
   (root entities from `Scene::registry()`, expanding via `Children`,
   mirrors research.md Question 4) - read-only navigation this
@@ -86,9 +88,10 @@ code.
 
 ## Architecture decisions requiring human approval
 
-Three decisions in this spec are gated per AGENTS.md Section 7 /
-Constitution Section 7 and were confirmed by the human before
-implementation began:
+The original three decisions below were gated per AGENTS.md Section 7 /
+Constitution Section 7 and confirmed before implementation. The fourth
+offscreen capability was approved during T003; R2 records the separate
+2026-10-09 approval to retain the delivered viewport exception.
 
 1. **UI toolkit: Dear ImGui via vcpkg**
    (`imgui[vulkan-binding,win32-binding,docking-experimental]`) - a new
@@ -115,12 +118,9 @@ implementation began:
    regressing any existing sample). See tasks.md T003's as-built note
    for the full resolution.
 
-None of these three change the RHI, render graph, ECS, or Scene
-System's own public APIs (R7) - the gate here is "adding a major new
-dependency" (Dear ImGui) plus two structural/scoping decisions
-(a new kind of executable; a roadmap-phase split), mirroring M8-M11's
-precedent of gating first-of-their-kind additions even when the
-specific choice is well-supported by research.
+The toolkit/process/split approvals do not authorize arbitrary engine API
+changes. The fourth decision supplies only R7's bounded RHI addition;
+the 2026-10-09 viewport disposition changes no code or public API.
 
 ## Non-goals (explicitly out of scope for this spec)
 
@@ -144,9 +144,9 @@ specific choice is well-supported by research.
 - **Multi-viewport (multiple 3D camera views) or multi-window editor
   layouts** - a single viewport + hierarchy panel, docked in one
   window, is this milestone's scope.
-- **Any changes to `engine/rhi`, `engine/render_graph`, `engine/ecs`,
-  or `engine/scene`'s public APIs** - R7 makes this an explicit
-  non-goal; the editor only consumes existing capabilities.
+- **Other changes to `engine/rhi`, `engine/render_graph`, `engine/ecs`,
+  or `engine/scene` public APIs** — R7 permits only the separately approved
+  `begin_offscreen_rendering` addition; all other expansion remains out of scope.
 
 ## Open questions
 

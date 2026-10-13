@@ -1,13 +1,20 @@
 # Plan: 0007 — PBR (M7)
 
-Status: DONE (2026-08-27). Implemented as described below.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
+
+## As-delivered amendment (2026-10-06)
+
+The original leading decision sentence selected push constants, but the
+same section's size analysis rejected that choice and selected a UBO.
+Reconciled to the delivered UBO design below; no new API or historical
+approval is claimed.
 
 ## Module layout — where new code lives
 
 **Decision: no new `engine/lighting/` module for M7.** The single
 hardcoded directional light + ambient color is treated as shader input
 data owned by the same layer that already owns per-draw shader inputs —
-the RHI's push constant / a new small uniform buffer (see below), wired
+the RHI's small light uniform buffer (see below), wired
 up from sample code (`samples/pbr_demo` or extended `textured_mesh_demo`)
 — exactly the same pattern M3's camera (view/projection) and M6's
 material buffer already use. A dedicated `engine/lighting/` module is
@@ -28,13 +35,13 @@ mirrors M6's shading logic living in the shader, not in `engine/materials`.
 **`engine/materials/`** is touched only if a struct (e.g. a new
 `LightParams`-style POD for the light/ambient data) needs a C++-side home
 for `static_assert`/reflection-validation purposes, mirroring
-`MaterialParams`'s existing treatment — decided during T0xx based on
-which push/uniform mechanism is chosen below.
+`MaterialParams`'s existing treatment — the delivered `LightParams` POD
+uses the UBO mechanism selected below.
 
 ## Light + ambient data — mechanism and layout
 
-**Decision: extend the existing push constant, not a new descriptor/
-uniform buffer.** Current push constant (post-M6, `vulkan_pipeline.cpp`,
+**Decision: a dedicated light/ambient UBO, not an expanded push constant.**
+Baseline push constant (post-M6, `vulkan_pipeline.cpp`,
 80 bytes, 48 bytes of headroom below Vulkan's guaranteed 128-byte
 minimum):
 

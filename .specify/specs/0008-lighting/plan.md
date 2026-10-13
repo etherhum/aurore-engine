@@ -1,14 +1,24 @@
 # Plan: 0008 — Lighting (M8, Phase 8: multi-light storage + culling)
 
-Status: PLANNED. Not yet implemented, not yet human-approved.
+Status: APPROVED (2026-08-27, compute capability per tasks.md T001); COMPLETE — tasks T001-T015 and closure recorded 2026-08-27; reconciled 2026-10-06.
+
+**Acceptance amendment — 2026-10-12:** The human's pre-M15 manual
+verification authorization (quoted in spec.md) accepts the historical M8
+manual evidence and waives the missing RenderDoc compute-pass/buffer
+capture, including inspection of ordering, barriers and buffer contents.
+The capture was not performed; screenshots/heatmap are visible-output
+evidence, not inspection of GPU pass contents. Runtime, test and
+Vulkan-validation requirements are unchanged. This dated acceptance is
+not a new run or backdated evidence; see tasks.md T014/T015. The COMPLETE
+header is historical delivery; `MILESTONES.md` owns current index closure.
 
 **Read `research.md` first** — this plan implements its decisions:
 clustered forward shading, `kMaxLights = 64`, directional + point lights
 only, and — critically — **a new compute-pipeline capability in the RHI
-and render graph, flagged for human approval before implementation
-begins** (see "Architecture approval gate" below, first).
+and render graph, explicitly human-approved on 2026-08-27** (see the
+resolved architecture approval gate and tasks.md T001).
 
-## Architecture approval gate (resolve before any implementation task)
+## Architecture approval gate (resolved 2026-08-27)
 
 This is the one item in this plan that changes the RHI's public API
 surface (AGENTS.md Section 7 / Constitution Section 7): adding a
@@ -38,13 +48,9 @@ compute<->fragment hazards (no new synchronization model). Concretely:
   light-list build pass and the main color pass, exactly as it already
   does for the existing color/depth->present ordering.
 
-**This must be explicitly confirmed by the human before T0xx below
-begins implementation** (see spec.md Open Questions and tasks.md T001).
-If rejected, the fallback (CPU-side light-list build, uploaded as a
-regular storage buffer write, no compute pipeline) is documented in
-research.md Question 4 as a strictly worse but architecturally
-non-invasive alternative — plan.md's task breakdown below assumes
-approval is granted; T001 is the explicit go/no-go checkpoint.
+**Resolved:** human approval recorded 2026-08-27 in tasks.md T001 before
+implementation. The CPU-side fallback in research.md Question 4 remains
+historical rejected-alternative analysis, not an active pending gate.
 
 ## Module layout
 
@@ -241,9 +247,10 @@ style):
 Manual/GPU-dependent validation (not CI): `slangc -target glsl` layout
 verification of the new structs (mirrors M5 T012/M6 T007/M7's technique),
 `samples/lighting_demo`'s visual output + the debug heatmap view +
-RenderDoc capture showing the compute pass populating the cluster/index
-buffers and the fragment pass consuming them, Vulkan-validation-clean
-run.
+the originally required RenderDoc inspection of compute-populated
+cluster/index buffers and fragment consumption (capture not performed;
+explicitly waived by the 2026-10-12 amendment above), and a
+Vulkan-validation-clean run.
 
 ## Risks / open watch-items during implementation
 

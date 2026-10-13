@@ -2,6 +2,8 @@
 
 #if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
 
+#include <windows.h>
+
 #include <aurore/core/logging.hpp>
 #include <aurore/shader_system/permutation.hpp>
 #include <aurore/shader_system/shader_compiler.hpp>
@@ -15,7 +17,6 @@
 #include <sstream>
 #include <thread>
 #include <vector>
-#include <windows.h>
 
 namespace aurore::shader_system {
 

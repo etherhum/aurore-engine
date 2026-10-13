@@ -1,0 +1,114 @@
+# ADR-0010: Separate ImGui editor and explicit inspector registry
+
+Status: ACCEPTED (original decisions: 2026-09-11 and 2026-09-14)
+Recorded: 2026-10-06 — retrospective indexing authorized by the current
+architectural-audit maintenance request; no reapproval or new editor scope.
+Approval evidence: [0012 spec](../../.specify/specs/0012-editor-shell/spec.md#architecture-decisions-requiring-human-approval)
+and [0012 tasks T001/T003](../../.specify/specs/0012-editor-shell/tasks.md)
+(2026-09-11); [0013 spec](../../.specify/specs/0013-editor-inspector-gizmos/spec.md#architecture-decisions-requiring-human-approval)
+and [0013 tasks T001](../../.specify/specs/0013-editor-inspector-gizmos/tasks.md)
+(2026-09-14). The camera addition's separate approval is recorded in
+0013 tasks T004b (2026-09-15), not inferred from the original spec.
+Amended: 2026-10-09 — approved 0016 audit reconciliation corrects the
+viewport graph claim and records the bounded exception/provenance below;
+no renderer scheduling or public API change.
+
+## Context and problem
+
+Build an interactive scene authoring tool above the delivered engine
+rather than embedding edit/play behavior into gameplay. Choose UI/gizmo
+dependencies and component-inspector extensibility while retaining narrow
+engine interfaces.
+
+## Decision
+
+- `editor/` is a separate executable consuming `aurore_engine`, not an
+  engine runtime mode. Dear ImGui with docking and Win32/Vulkan bindings
+  is the UI toolkit. Phase 11a delivered viewport/hierarchy/save-load;
+  Phase 11b delivered inspector/gizmos/create-delete-reparent, through
+  feature bundles [0012](../../.specify/specs/0012-editor-shell/) and
+  [0013](../../.specify/specs/0013-editor-inspector-gizmos/).
+- The viewport owns offscreen color/depth images and registers its color
+  view with ImGui. Actual scene rendering uses **direct CommandList
+  recording and manual image transitions**, not the render graph; the
+  Device callback renders the viewport before the ImGui draw pass.
+  [ADR-0006](ADR-0006-render-graph-synchronization.md) owns this bounded
+  synchronization exception and its revisit criteria.
+- The missing offscreen-color capability was separately human-approved
+  on 2026-09-11 in 0012 T003: `CommandList::begin_offscreen_rendering`.
+  This is the bounded RHI addition, not authorization for arbitrary API
+  expansion or a general graph-bypass policy.
+- Dear ImGui's Vulkan backend needs native handles. The isolated
+  `aurore::rhi::vulkan` bridge is tool-only backend integration; the
+  backend-agnostic RHI and engine/gameplay contracts remain free of
+  Vulkan types ([ADR-0003](ADR-0003-renderer-rhi-abstraction.md)).
+- Inspectors are hand-written per-component draw functions in an
+  editor-local explicit registry, **separate** from scene serialization.
+  There is no shared reflection system. Current inspection edits
+  `Transform`; this record does not add asset/material inspector scope.
+- ImGuizmo is the approved transform gizmo dependency **for now**, not a
+  permanent rejection of custom gizmos. World-space edits convert back
+  into local space for parented entities. Hierarchy changes use the Scene
+  API; deleting a selected entity reparents its children to its parent
+  (or roots), rather than recursively deleting the subtree.
+
+As-built sources: [editor target](../../editor/CMakeLists.txt),
+[viewport](../../editor/viewport_panel.cpp),
+[native bridge](../../engine/rhi/include/aurore/rhi/vulkan_native_handles.hpp),
+[inspector registry](../../editor/inspector_panel.cpp),
+[gizmo](../../editor/gizmo.cpp), and
+[hierarchy panel](../../editor/hierarchy_panel.cpp).
+Historical UI evidence stays in [0012 tasks](../../.specify/specs/0012-editor-shell/tasks.md)
+and [0013 tasks](../../.specify/specs/0013-editor-inspector-gizmos/tasks.md);
+this record makes no new live-verification claim.
+
+### Viewport deviation and approval boundary
+
+[0012's original spec R2](../../.specify/specs/0012-editor-shell/spec.md) and
+[plan](../../.specify/specs/0012-editor-shell/plan.md) described rendering
+through the existing graph. [T003's dated as-built note](../../.specify/specs/0012-editor-shell/tasks.md)
+instead explicitly records the single-pass bypass, the approved offscreen
+RHI entry point, format correction, and idle wait needed for safe resize.
+[Viewport recording](../../editor/viewport_panel.cpp) and
+[editor frame/teardown](../../editor/main.cpp) match that note.
+
+The historical approval wording establishes the new RHI capability, not
+separate approval of the bypass as a durable general architecture rule.
+No separate historical bypass approval is reachable in those records;
+that provenance remains unestablished, rather than invented from the
+as-built note or closure. On **2026-10-09**, after being presented with
+conserving this bounded path versus leaving the discrepancy open, the human
+selected **“Conserver et documenter”** in the audit-maintenance conversation.
+This is current approval to retain direct recording for this simple
+viewport, not retrospective approval or a general graph-bypass policy.
+The accepted editor/toolkit/inspector decisions above are unchanged.
+Expanding or migrating viewport synchronization still requires a concrete,
+human-approved boundary decision; no implementation change is scheduled.
+
+## Consequences and rejected alternatives
+
+A standalone tool keeps UI/tool dependencies out of gameplay execution.
+Explicit serializers and inspectors can evolve independently, at the cost
+of intentional per-component registration. A generic reflection framework,
+edit/play runtime integration, and a custom gizmo implementation were not
+adopted for these approved slices. Single-window/single-scene operation
+and text-path save/load remain accepted bounds
+([KI-0009](../known-issues.md#ki-0009--editor-working-scope)).
+
+## Future reconsideration criteria
+
+Revisit native integration when a second RHI backend is actually needed;
+do not expose Vulkan in generic contracts to anticipate it. Revisit toolkit,
+gizmos, registry design, or editor process boundaries only when concrete
+authoring requirements demonstrate a gap. Picking, undo/redo, multi-select,
+renaming, asset browsing, and edit/play are product scope to schedule in
+[ROADMAP](../../ROADMAP.md) / [FEATURES](../../FEATURES.md), not automatically
+technical debt or newly approved work.
+
+Revisit the viewport exception when postprocessing or multiple dependent
+offscreen passes are required, or graph/frame orchestration changes. Keep
+exactly one transition owner and an explicit attachment-to-ImGui-sampling
+handoff; a graph migration must remove the corresponding manual barriers,
+not layer new ones on top. Cache/GPU teardown ownership is indexed in
+[ADR-0003](ADR-0003-renderer-rhi-abstraction.md#resource-ownership-and-teardown).
+

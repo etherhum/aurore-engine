@@ -1,6 +1,12 @@
 # Tasks: 0005 — Shader System (M5)
 
-Status: T001-T017 done. M5 CLOSED (2026-08-27).
+Status: COMPLETE (2026-10-12) — delivered M5 plus explicit historical capture waiver; T017 convergence and observed documentary CI delivery recorded below.
+
+**Scope amendment (2026-10-06):** spec.md R2 and plan.md now describe
+T015's reflection validation of named, hand-maintained binding constants.
+Originally required descriptor-layout generation was not delivered;
+closure is scoped as-delivered. No historical approval or validation run
+is added.
 
 - [x] T001 - Confirm `slangc` toolchain availability and pin its
       version in `docs/setup/toolchain.md` (already confirmed present
@@ -195,13 +201,61 @@ Status: T001-T017 done. M5 CLOSED (2026-08-27).
       renders as before, textured cube renders as a full 3D cube with
       correct depth occlusion and the UV-checker texture applied.
       RenderDoc frame capture/comparison against the M2/M3 baseline
-      captures was not additionally performed - the direct visual +
-      zero-Vulkan-validation-warnings confirmation on real hardware
-      was judged sufficient given the bug found and fixed here was
-      already caught by that exact method; revisit if a future
-      regression proves harder to diagnose without a capture.
+      captures was not performed. The delivery agent's judgement that
+      manual visual/validation confirmation sufficed did not establish
+      human approval to waive the spec's capture requirement. On
+      2026-10-09 the human initially retained it; the later explicit waiver
+      is recorded separately in T012b, not backdated into this manual run.
       aurore_tests (228/55) re-verified green on both clang-debug and
       msvc-debug after the fix.
+
+- [x] T012b — Resolve the historical M5 RenderDoc comparison requirement.
+      Depends on: T012
+      Requirements: spec.md R7 and visual-parity acceptance, amended by
+      explicit human approval on 2026-10-09.
+      Scope: acceptance disposition of the delivered M5 shader port at
+      `d60b5ce` / PR #21; no rendering code or new GPU validation.
+      Read: spec/plan, T012 manual evidence, original M2/M3 capture records,
+      and the human's subsequent remaining-work/waiver conversation.
+      Original acceptance: run triangle_demo and textured_mesh_demo at M5,
+      compare Slang captures with GLSL baselines and retain full GPU logs.
+      Approval: after the remaining checks and waiver tradeoff were listed,
+      the human stated “Pour M5 oui c'est bon j'accepte de renoncer” and
+      agreed to retain the other checks. This supersedes the earlier same-day
+      “Maintenir la capture requise” decision, for this comparison only.
+      Amended acceptance: record the explicit waiver consistently in the
+      owning spec/plan, current checkpoint/index and issue registry; preserve
+      T012's actual manual evidence and leave the unperformed comparison
+      identified as waived, not passed. No fabricated capture or GPU logs.
+      Validation: execute the real project-state checker with tracked context;
+      review the bounded documentary amendment and observe PR publication.
+      Evidence: human approval above; documentation-only amendment on
+      `chore/ai-development-protocol`, based on `1c74589`. Real command
+      `pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json -CheckTracked`
+      exits 0: consistent=true, ready=false, selected=0005:T012b, 193 tasks,
+      no errors; the only blocker is documentary publication, not a capture.
+      No build, CTest or capture run was repeated. Catalog implementation
+      markers, ROADMAP, ADRs, architecture/research/debt and performance
+      baselines need no change: no API, runtime or milestone closure changed.
+      Delivery: amendment `99e2ca9` pushed in PR #62; its scope/body and
+      https://github.com/etherhum/aurore-engine/pull/62#issuecomment-6084122167
+      record the explicit waiver. Run
+      https://github.com/etherhum/aurore-engine/actions/runs/37953109800
+      passes all nine checks after the targeted analysis-job recovery below;
+      `gh run watch 37953109800 --exit-status --interval 30` exits 0.
+      Initial attempt: eight checks passed; clang-tidy's prerequisite build
+      failed linking lighting_demo.exe (“The process cannot access the file
+      because it is being used by another process”), before any tidy analysis.
+      Native probe found no live lighting_demo.exe, and subsequent CI checkouts
+      had removed the old output. Only failed job 113896706647 was retried
+      after that changed external condition; the other eight were not rerun.
+      The successful replacement analysis job is 113903529083. No code fix,
+      suppression or test disabling was needed; the original failure remains
+      in attempt 1. Scoped document check resolves 34 local links across nine
+      amended documents, with no missing paths. No new GUI/GPU proof is claimed.
+      Record-only delivery receipts do not backdate CI results at 99e2ca9.
+      Non-goals: executing T017 or restoring dependent closure in this task;
+      waiving M14 live round-trip/cache evidence or approving M15 physics.
 
 - [x] T013 - Removed the old checked-in `.spv`/GLSL files from
       `shaders/` (R8) now that T012 confirmed visual parity - only
@@ -314,22 +368,72 @@ Status: T001-T017 done. M5 CLOSED (2026-08-27).
       broken frame" requirement, now actually verified rather than
       just asserted).
 
-- [x] T017 — Convergence pass: code vs spec.md/plan.md/ADR-0007. All
-      R1-R9 and all acceptance criteria confirmed met, with one
-      deliberate scope note recorded (imported-Slang-module
-      invalidation is mechanically implemented and verified via a
-      throwaway fixture, T002, but no shipped shader actually uses
-      Slang's `import` yet, so it's untested against a real
-      cross-shader scenario — revisit once Phase 6/7 shaders share
-      modules). Updated `PROJECT_STATUS.md` (M5 closed, M6 not yet
-      planned), `FEATURES.md` (F0501-F0506 marked done), `MILESTONES.md`
-      (M5 full as-built detail, M4 trimmed to a summary per the
-      roadmap's "detail only the current milestone" rule),
-      `spec.md` (status DONE). Confirmed `docs/setup/toolchain.md`'s
-      `slangc` entry still accurate (unchanged). Checked
-      `docs/technical-debt.md`/`docs/known-issues.md`: no new entries
-      needed — the two real bugs found during this milestone (T012's
-      `mul()` operand order, T016's hot-reload TDR risk) were both
-      found and fixed within the milestone itself, with the
-      investigation and fix documented in research.md/MILESTONES.md,
-      not left open as debt/known issues. M5 closed.
+- [x] T017 — Complete convergence after T012b's acceptance disposition.
+      Depends on: T012b, T016
+      Requirements: spec.md R1-R9 and amended acceptance; ADR-0007.
+      Scope: documentary convergence of delivered M5 and evidence-backed
+      pre-M15 closure; no new renderer/asset/physics implementation.
+      Read: spec/plan, T002-T016/T012b, ADR-0007, build/compiler/watcher
+      implementation and sample integration; dependent final task evidence.
+      Acceptance: match delivered requirements and observed evidence; update
+      current milestone closure without claiming later quality gates ran
+      historically. Preserve the imported-module scope note in the record.
+      Validation: real tracked-state checker and rejection fixtures; scoped
+      documentary/source-comment review; observe publication and required CI.
+      Historical delivery: `d60b5ce` / PR #21 closed M5 and updated the
+      catalog/dashboard, claiming all acceptance met. T012's own record
+      contradicts that claim for the capture comparison; 2026-10-09 review
+      restored this task to pending without undoing its implementation.
+      Imported-module invalidation was exercised with a throwaway fixture,
+      not a shipped cross-shader import; that historical limitation remains.
+      Approval (2026-10-12): the human authorized completed status for
+      manually checked milestones before M15 and accepted missing historical
+      captures. M8/M9 own their capture-waiver receipts; M14 separately owns
+      the selected full-workflow human confirmation. M15 is not approved.
+      Convergence: R1/R3/R4/R8 map to AuroreShaders.cmake and T002/T009/
+      T011/T013/T014; R2 to reflection parsing and T015 mismatch checks;
+      R5 to T008/T016 watcher-thread compilation and sample pipeline swap;
+      R6 to engine-owned public types/private parser and compiler subprocess;
+      R7/R9 to T012's actual rendering/validation plus T012b's explicit waiver.
+      Existing tests and historical manual records were inspected, not rerun
+      or relabeled as current GPU/quality proof. Corrected obsolete plan and
+      public-header/sample comments that still claimed poll-thread compiling
+      or runtime imported-module tracking; runtime code remains unchanged.
+      Reviewed repository baseline: `e58d7e2`; no human-run revision inferred.
+      Validation evidence (2026-10-12, documentary working tree at baseline
+      `e58d7e2`): `pwsh -NoProfile -File scripts/verify_project_state.ps1
+      -Json -CheckTracked` exits 0, consistent=true/ready=true, 17 work items,
+      193 tasks, selected=0005:T017, no errors/blockers. Native
+      `pwsh -NoProfile -File scripts/test_project_state.ps1` passes all 49
+      rejection/transition fixtures. In an x64 VS developer shell, LLVM
+      clang-format 22.1.8 and `pwsh -NoProfile -File scripts/verify_quality.ps1
+      -Check Format` pass all 147 project files. A throwaway Markdown smoke
+      resolves 109 local links/anchors across 21 amended documents, none
+      missing. Main reviewed Code vs amended Spec vs Plan vs Tasks and the
+      history/delivery evidence; source edits change comments only. Existing
+      runtime tests/GPU scenarios were not replayed; current CI is separate
+      delivery evidence, not proof of historical GPU inspection.
+      Durable local evidence: `validation-evidence-2026-10-12.zip` beside this
+      ledger retains actual state/fixture/format/link output and receipt.
+      Publication-state check initially rejected three M5 headers using
+      unsupported first-token `VALIDATED`; changed those document headers to
+      the existing `VALIDATION_PENDING` grammar while retaining task [v].
+      The failure is retained in local evidence; checker rules were not changed.
+      ROADMAP, technical debt, research and performance baselines were checked
+      for impact and remain unchanged: no new feature/API/format/runtime or
+      measured performance change. Architecture/issue/catalog/navigation and
+      owning acceptance ledgers are synchronized. M15 stays DRAFT/unstarted.
+      Delivery: amendment `50edba4` pushed to existing PR #62, OPEN/unmerged.
+      `gh pr checks 62 --watch --interval 30` exits 0; all nine checks in
+      https://github.com/etherhum/aurore-engine/actions/runs/38230977712 pass:
+      project-state, MSVC/Clang Debug/Release, ASan, UBSan, tidy and format.
+      `ci-evidence-38230977712.zip` beside this ledger durably retains all nine
+      evidence artifacts/native logs/JUnit, run/job/artifact receipts and the
+      native fresh-archive checker result at `50edba4` (exit 0, consistent=true,
+      selected=0005:T017, truthful publication blocker). This current CI is
+      not backdated into historical GPU/quality proof; no new capture is claimed.
+      Restored dependent closure from already-complete own ledgers: 0006:T011,
+      0007:T010, 0008:T015 and 0009:T017 with their new human capture acceptance,
+      0010:T012, 0011:T010, 0012:T008 and 0013:T008. M14's T011 human receipt
+      and T012 convergence also close before M15. No delivered task was replayed.
+      Final completion/idle receipts are record-only, not CI results at 50edba4.

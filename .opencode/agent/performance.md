@@ -10,7 +10,7 @@ Read `AGENTS.md`, `.specify/memory/constitution.md`, and
 
 ## Scope
 
-- Benchmark suite (`tests/` performance tests), Tracy integration, GPU
+- Benchmark executables under `benchmarks/`, Tracy integration, GPU
   profiling (RenderDoc/AMD tooling), baseline files under
   `docs/performance/*.json`.
 

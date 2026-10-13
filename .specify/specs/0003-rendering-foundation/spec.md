@@ -1,9 +1,15 @@
 # Spec: 0003 — Rendering Foundation (M3)
 
-Status: DONE (2026-08-25). All requirements and acceptance criteria
-met (see plan.md "as built" for implementation notes and one
-documented, deliberate scope simplification re: swapchain
-present-barrier ownership).
+Status: COMPLETE — historical as-delivered milestone; see dated scope amendment below and tasks.md for evidence (reconciled 2026-10-06).
+
+## As-delivered amendment (2026-10-06)
+
+Authorized documentation reconciliation, not a claim of approval in 2026-08-25:
+the original R7 required buffer-device-address vertex pulling. M3 delivered
+standard vertex attributes (tasks.md T010; plan.md "As built"), with BDA
+vertex pulling deferred. R5's device-feature check is distinct and remains
+in scope. R7 below records the delivered boundary; the present-barrier
+ownership simplification remains documented in plan.md. No runtime changes.
 
 ## Summary
 
@@ -53,9 +59,9 @@ depth).
   quad — see plan.md) using a basic camera (view + projection matrix,
   static or trivially orbiting — no input-driven camera controller
   required), through the render graph's color + depth passes.
-- R7: Buffer access for the mesh's vertex data uses buffer device
-  address (per research.md), consistent with the "How to Vulkan in
-  2026" pattern already chosen for the descriptor model.
+- R7: As delivered (amendment 2026-10-06), mesh vertex access uses
+  standard vertex attributes. The originally specified BDA vertex-pulling
+  path is deferred, not claimed implemented.
 - R8: Validation layers (including synchronization validation) remain
   enabled unconditionally in Debug builds; zero unexplained validation
   warnings at the end of this milestone (same standard as M2).

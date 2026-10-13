@@ -10,10 +10,8 @@ namespace {
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
 
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
-    VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-    VkDebugUtilsMessageTypeFlagsEXT /*type*/,
-    const VkDebugUtilsMessengerCallbackDataEXT* callback_data,
-    void* /*user_data*/) {
+    VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT /*type*/,
+    const VkDebugUtilsMessengerCallbackDataEXT* callback_data, void* /*user_data*/) {
     if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
         AURORE_LOG_ERROR("VulkanValidation", "{}", callback_data->pMessage);
     } else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
@@ -45,7 +43,8 @@ bool check_validation_layer_support() {
 VulkanInstance::VulkanInstance(bool enable_validation) {
     validation_enabled_ = enable_validation && check_validation_layer_support();
     if (enable_validation && !validation_enabled_) {
-        AURORE_LOG_WARN("RHI", "Validation layers requested but VK_LAYER_KHRONOS_validation not found.");
+        AURORE_LOG_WARN("RHI",
+                        "Validation layers requested but VK_LAYER_KHRONOS_validation not found.");
     }
 
     VkApplicationInfo app_info{};
@@ -86,13 +85,15 @@ VulkanInstance::VulkanInstance(bool enable_validation) {
 
     if (validation_enabled_) {
         validation_features.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT;
-        validation_features.enabledValidationFeatureCount = static_cast<uint32_t>(std::size(enables));
+        validation_features.enabledValidationFeatureCount =
+            static_cast<uint32_t>(std::size(enables));
         validation_features.pEnabledValidationFeatures = enables;
         create_info.pNext = &validation_features;
     }
 
     VK_CHECK(vkCreateInstance(&create_info, nullptr, &instance_));
-    AURORE_LOG_INFO("RHI", "Vulkan instance created (Vulkan 1.3/1.4 baseline, validation={})", validation_enabled_);
+    AURORE_LOG_INFO("RHI", "Vulkan instance created (Vulkan 1.3/1.4 baseline, validation={})",
+                    validation_enabled_);
 
     if (validation_enabled_) {
         setup_debug_messenger();
@@ -109,8 +110,7 @@ VulkanInstance::~VulkanInstance() {
 }
 
 VulkanInstance::VulkanInstance(VulkanInstance&& other) noexcept
-    : instance_(other.instance_),
-      debug_messenger_(other.debug_messenger_),
+    : instance_(other.instance_), debug_messenger_(other.debug_messenger_),
       validation_enabled_(other.validation_enabled_) {
     other.instance_ = VK_NULL_HANDLE;
     other.debug_messenger_ = VK_NULL_HANDLE;

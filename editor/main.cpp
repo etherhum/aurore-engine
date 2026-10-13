@@ -33,6 +33,8 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 // clang-format on
+#include <windows.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -44,7 +46,6 @@
 #include <imgui_impl_win32.h>
 #include <memory>
 #include <vector>
-#include <windows.h>
 
 #include "hierarchy_panel.hpp"
 #include "inspector_panel.hpp"
@@ -471,8 +472,8 @@ int main() {
             // existing Registry rather than replacing it (M11) - a
             // fresh Scene is constructed and loaded into instead
             // (mirrors samples/scene_demo's Key::K handling exactly).
-            // MeshRenderer/DemoColor never round-trip through the file
-            // (spec 0011's documented gap) - re-attach them so the
+            // MeshRenderer now round-trips through Scene serialization;
+            // DemoColor/material observers remain session-local - re-attach so the
             // reloaded hierarchy remains visible. Scene::load() already
             // logs via AURORE_LOG_FATAL on failure (M11) and throws -
             // caught here so a missing/malformed file logs and leaves

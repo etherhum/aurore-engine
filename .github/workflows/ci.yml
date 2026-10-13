@@ -1,75 +1,365 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  workflow_dispatch:
+
+# This workflow executes only trusted repository changes on a persistent
+# development-machine runner; see docs/setup/self-hosted-runner.md.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 8
+  VCPKG_MAX_CONCURRENCY: 8
 
 jobs:
-  build:
-    name: ${{ matrix.compiler }}-${{ matrix.config }}
+  scope:
+    name: change-scope
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 10
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+      full_required: ${{ steps.classify.outputs.full_required }}
+      base: ${{ steps.classify.outputs.base }}
+      tested: ${{ steps.classify.outputs.tested }}
+      changed_paths: ${{ steps.classify.outputs.changed_paths }}
+      mode: ${{ steps.classify.outputs.mode }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified official tag
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify entire base-to-tested-merge delta
+        id: classify
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          New-Item -ItemType Directory -Path build/ci-scope -Force | Out-Null
+          Start-Transcript -Path build/ci-scope/scope.log
+          try {
+            $arguments = @('-NoProfile', '-NonInteractive', '-File', 'scripts/ci_change_scope.ps1',
+              '-TestedRef', $env:GITHUB_SHA, '-OutputPath', 'build/ci-scope/scope.json',
+              '-GitHubOutputPath', $env:GITHUB_OUTPUT)
+            if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $arguments += '-Full' }
+            else { $arguments += @('-BaseRef', $env:BASE_SHA) }
+            pwsh @arguments
+            if ($LASTEXITCODE -ne 0) { throw "Change classification failed: $LASTEXITCODE" }
+            $scope = Get-Content -LiteralPath build/ci-scope/scope.json -Raw | ConvertFrom-Json
+            $summary = @("## CI applicability", "Tested commit: $($scope.tested)",
+              "Base: $($scope.base); mode: $($scope.mode); changed paths: $($scope.changedPaths)",
+              "Scope: $($scope.scope); full checks required: $($scope.fullRequired)")
+            $summary += if ($scope.fullRequired) { 'All six build/test presets, analysis and formatting are required.' }
+              else { 'Build/test presets, analysis and formatting are NOT APPLICABLE (not executed, not reported passing).' }
+            $summary -join "`n`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          } finally { Stop-Transcript }
+      - name: Retain applicability proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified official tag
+        with:
+          name: evidence-ci-scope
+          path: build/ci-scope/
+          if-no-files-found: error
+          retention-days: 14
+
+  project-state:
+    name: project-state
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified official tag
+        with:
+          persist-credentials: false
+      - name: Check tracked project state and rejection fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
+          Start-Transcript -Path build/evidence/project-state.log
+          try {
+            Write-Host "Commit: $env:GITHUB_SHA; PowerShell: $($PSVersionTable.PSVersion)"
+            pwsh -NoProfile -File scripts/verify_project_state.ps1 -CheckTracked
+            if ($LASTEXITCODE -ne 0) { throw "Project-state consistency failed: $LASTEXITCODE" }
+            pwsh -NoProfile -File scripts/test_project_state.ps1
+            if ($LASTEXITCODE -ne 0) { throw "Project-state fixtures failed: $LASTEXITCODE" }
+            pwsh -NoProfile -File scripts/test_ci_change_scope.ps1
+            if ($LASTEXITCODE -ne 0) { throw "CI scope fixtures failed: $LASTEXITCODE" }
+          } finally { Stop-Transcript }
+      - name: Retain project-state evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified official tag
+        with:
+          name: evidence-project-state
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  build:
+    name: ${{ matrix.preset }}
+    needs: scope
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        compiler: [msvc, clang]
-        config: [debug, release]
+        preset: [msvc-debug, msvc-release, clang-debug, clang-release, clang-asan, clang-ubsan]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified official tag
+        with:
+          persist-credentials: false
 
       - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6, verified repository tag
         with:
           vcpkgGitCommitId: 'b81cab76a175645e047601da8f982ad86bff1cc3'
 
-      - name: Configure (MSVC)
-        if: matrix.compiler == 'msvc'
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -property installationPath
-          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
-          cmd /c "`"$vcvars`" x64 && cmake --preset msvc-${{ matrix.config }}"
+      - name: Verify environment and configure
         shell: pwsh
         env:
           VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-
-      - name: Configure (Clang)
-        if: matrix.compiler == 'clang'
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -property installationPath
-          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
-          cmd /c "`"$vcvars`" x64 && cmake --preset clang-${{ matrix.config }}"
-        shell: pwsh
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
+          Start-Transcript -Path build/evidence/${{ matrix.preset }}-configure.log
+          try {
+            Write-Host "Commit: $env:GITHUB_SHA; preset: ${{ matrix.preset }}"
+            Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
+            $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
+            if (-not (Test-Path $vcvars)) { throw "Missing $vcvars" }
+            "AURORE_VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
+            "AURORE_LLVM_BIN=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 && cmake --preset ${{ matrix.preset }}" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-configure-native.log
+            if ($LASTEXITCODE -ne 0) { throw "Environment/configure failed: $LASTEXITCODE" }
+            if ('${{ matrix.preset }}' -eq 'clang-asan') {
+              $compilerEntry = @(Select-String -Path build/clang-asan/CMakeCache.txt -Pattern '^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING)=(.+)$')
+              if ($compilerEntry.Count -ne 1) { throw 'Cannot read the configured ASan compiler.' }
+              $compiler = $compilerEntry[0].Matches[0].Groups[1].Value
+              $resource = @(& $compiler /clang:-print-resource-dir)
+              if ($LASTEXITCODE -ne 0 -or $resource.Count -ne 1) { throw 'Cannot locate ASan runtime.' }
+              $runtimeDirectory = Join-Path $resource[0].Trim() 'lib/windows'
+              if (-not (Test-Path (Join-Path $runtimeDirectory 'clang_rt.asan_dynamic-x86_64.dll') -PathType Leaf)) {
+                throw "Missing ASan runtime DLL in $runtimeDirectory"
+              }
+              # Catch2 executes tests during build-time discovery, not only CTest.
+              # GITHUB_PATH makes the configured compiler's runtime available to both later steps.
+              Write-Host "ASan compiler: $compiler; runtime: $runtimeDirectory"
+              $runtimeDirectory | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+              "AURORE_ASAN_RUNTIME=$runtimeDirectory" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          } finally { Stop-Transcript }
 
       - name: Build
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -property installationPath
-          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
-          cmd /c "`"$vcvars`" x64 && cmake --build --preset ${{ matrix.compiler }}-${{ matrix.config }}"
         shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Transcript -Path build/evidence/${{ matrix.preset }}-build.log
+          try {
+            Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
+            # vcvars prepends the MSVC bin directory, which ships another DLL
+            # with the same ASan filename; select the configured LLVM runtime last.
+            $runtimePrefix = if ($env:AURORE_ASAN_RUNTIME) { "$env:AURORE_ASAN_RUNTIME;" } else { '' }
+            cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && cmake --build --preset ${{ matrix.preset }}" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-build-native.log
+            if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
+          } finally { Stop-Transcript }
 
       - name: Test
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -property installationPath
-          $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
-          cmd /c "`"$vcvars`" x64 && ctest --preset ${{ matrix.compiler }}-${{ matrix.config }} --output-on-failure"
         shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Transcript -Path build/evidence/${{ matrix.preset }}-test.log
+          try {
+            $report = Join-Path $env:GITHUB_WORKSPACE 'build/evidence/${{ matrix.preset }}.junit.xml'
+            $runtimePrefix = if ($env:AURORE_ASAN_RUNTIME) { "$env:AURORE_ASAN_RUNTIME;" } else { '' }
+            cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && ctest --preset ${{ matrix.preset }} --output-on-failure --output-junit `"$report`"" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-test-native.log
+            if ($LASTEXITCODE -ne 0) { throw "CTest failed: $LASTEXITCODE" }
+          } finally { Stop-Transcript }
+
+      - name: Retain build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified official tag
+        with:
+          name: evidence-${{ matrix.preset }}
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  analysis:
+    name: clang-tidy
+    needs: scope
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified official tag
+        with:
+          persist-credentials: false
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6, verified repository tag
+        with:
+          vcpkgGitCommitId: 'b81cab76a175645e047601da8f982ad86bff1cc3'
+      - name: Configure, build and analyze project translation units
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
+          Start-Transcript -Path build/evidence/clang-tidy.log
+          try {
+            Write-Host "Commit: $env:GITHUB_SHA; preset: clang-analysis"
+            Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
+            $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
+            $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
+            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 && cmake --preset clang-analysis && cmake --build --preset clang-analysis && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
+            if ($LASTEXITCODE -ne 0) { throw "Static analysis failed: $LASTEXITCODE" }
+          } finally { Stop-Transcript }
+      - name: Retain analysis evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified official tag
+        with:
+          name: evidence-clang-tidy
+          path: |
+            build/evidence/
+            build/clang-analysis/compile_commands.json
+          if-no-files-found: error
+          retention-days: 14
 
   format-check:
     name: clang-format
+    needs: scope
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
     runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Check formatting
-        run: |
-          $paths = @("engine","editor","runtime","game","tests") | Where-Object { Test-Path $_ }
-          $files = Get-ChildItem -Recurse -Include *.cpp,*.hpp,*.h -Path $paths -ErrorAction SilentlyContinue
-          foreach ($f in $files) { clang-format --dry-run --Werror $f.FullName }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified official tag
+        with:
+          persist-credentials: false
+      - name: Check all maintained project C++ formatting
         shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
+          Start-Transcript -Path build/evidence/clang-format.log
+          try {
+            Write-Host "Commit: $env:GITHUB_SHA"
+            $formatTool = (Get-Command clang-format -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+            Write-Host "clang-format executable: $formatTool"
+            & $formatTool --version
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot read clang-format version.' }
+            ./scripts/verify_quality.ps1 -Check Format
+          } finally { Stop-Transcript }
+      - name: Retain formatting evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified official tag
+        with:
+          name: evidence-clang-format
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  # The only required protection context after the first observed full pass.
+  # A skipped build matrix has no six individual preset contexts on docs runs.
+  quality-gate:
+    name: quality-gate
+    needs: [scope, project-state, build, analysis, format-check]
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 10
+    steps:
+      - name: Require every applicable current-run result
+        shell: pwsh
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path build/ci-gate -Force | Out-Null
+          $failures = [System.Collections.Generic.List[string]]::new()
+          $rows = [System.Collections.Generic.List[string]]::new()
+          $rows.Add('## Quality gate')
+          $rows.Add("Tested commit: $env:GITHUB_SHA; event: $env:GITHUB_EVENT_NAME")
+          $rows.Add('| Check | Applicability | Actual result |')
+          $rows.Add('| --- | --- | --- |')
+          $needs = $env:NEEDS_JSON | ConvertFrom-Json -AsHashtable
+          foreach ($job in @('scope', 'project-state', 'build', 'analysis', 'format-check')) {
+            if (-not $needs.ContainsKey($job) -or -not $needs[$job].ContainsKey('result')) {
+              $failures.Add("Missing dependency result: $job")
+            }
+          }
+          $outputs = if ($needs.ContainsKey('scope') -and $needs.scope.ContainsKey('outputs')) { $needs.scope.outputs } else { @{} }
+          $scope = [string]$outputs['scope']
+          $full = [string]$outputs['full_required']
+          $mode = [string]$outputs['mode']
+          $base = [string]$outputs['base']
+          $tested = [string]$outputs['tested']
+          $changed = [string]$outputs['changed_paths']
+          if ($scope -cnotin @('full', 'documentation') -or $full -cnotin @('true', 'false') -or
+              ($scope -ceq 'full') -ne ($full -ceq 'true')) {
+            $failures.Add('Missing or inconsistent scope/applicability metadata.')
+          }
+          if ($tested -cne $env:GITHUB_SHA) { $failures.Add('Scope does not describe this tested commit.') }
+          if ($changed -cnotmatch '^(?:0|[1-9][0-9]*)$') { $failures.Add('Missing or invalid changed-path count.') }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            if ($mode -cne 'manual-full' -or $scope -cne 'full' -or $full -cne 'true') {
+              $failures.Add('Manual dispatch must require full validation.')
+            }
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            if ($mode -cne 'delta' -or $base -cne $env:BASE_SHA) { $failures.Add('Scope does not describe the current PR base-to-tested-merge delta.') }
+          } else { $failures.Add('Unsupported event.') }
+          if ($scope -ceq 'documentation' -and ($changed -cnotmatch '^[1-9][0-9]*$')) {
+            $failures.Add('Empty or invalid comparison cannot be documentation-only.')
+          }
+          foreach ($job in @('scope', 'project-state', 'build', 'analysis', 'format-check')) {
+            $actual = if ($needs.ContainsKey($job) -and $needs[$job].ContainsKey('result')) { [string]$needs[$job].result } else { 'missing' }
+            $required = $job -in @('scope', 'project-state') -or $full -cne 'false'
+            $applicability = if ($required) { 'required' } else { 'NOT APPLICABLE (not executed)' }
+            $rows.Add("| $job | $applicability | $actual |")
+            $expected = if ($required) { 'success' } else { 'skipped' }
+            if ($actual -cne $expected) { $failures.Add("${job}: expected $expected, observed $actual") }
+          }
+          # GitHub's build dependency is the aggregate of all six matrix jobs;
+          # fail-fast:false preserves every result and any failure blocks success.
+          $rows.Add("Scope: $scope; mode: $mode; base: $base; changed paths: $changed")
+          $rows.Add('Full build applicability covers msvc-debug, msvc-release, clang-debug, clang-release, clang-asan and clang-ubsan.')
+          $passed = $failures.Count -eq 0
+          $rows.Add("Gate accepted: $passed")
+          foreach ($failure in $failures) { $rows.Add("REJECTED: $failure") }
+          $proof = [ordered]@{ tested = $env:GITHUB_SHA; event = $env:GITHUB_EVENT_NAME; accepted = $passed; dependencies = $needs; errors = $failures.ToArray() }
+          $proof | ConvertTo-Json -Depth 10 | Out-File -FilePath build/ci-gate/gate.json -Encoding utf8
+          $summary = $rows -join "`n"
+          $summary | Out-File -FilePath build/ci-gate/gate.md -Encoding utf8
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Host $summary
+          if (-not $passed) { throw 'Quality gate rejected missing, failed, cancelled or inconsistent applicable checks.' }
+      - name: Retain aggregate proof
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified official tag
+        with:
+          name: evidence-quality-gate
+          path: |
+            build/ci-gate/gate.json
+            build/ci-gate/gate.md
+          if-no-files-found: error
+          retention-days: 14

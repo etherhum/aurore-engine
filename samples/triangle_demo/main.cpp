@@ -40,7 +40,9 @@ std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     return buffer;
 }
 
-std::filesystem::path find_shader_path(const std::string& filename) { return std::filesystem::path(AURORE_SHADERS_DIR) / filename; }
+std::filesystem::path find_shader_path(const std::string& filename) {
+    return std::filesystem::path(AURORE_SHADERS_DIR) / filename;
+}
 
 } // namespace
 
@@ -80,26 +82,28 @@ int main() {
         .entry_point = "main",
     };
     pipeline_desc.vertex_input = {
-        .bindings = {
-            rhi::VertexInputBinding{
-                .binding = 0,
-                .stride = sizeof(Vertex),
+        .bindings =
+            {
+                rhi::VertexInputBinding{
+                    .binding = 0,
+                    .stride = sizeof(Vertex),
+                },
             },
-        },
-        .attributes = {
-            rhi::VertexAttribute{
-                .location = 0,
-                .binding = 0,
-                .format = rhi::Format::R32G32B32_SFLOAT,
-                .offset = static_cast<std::uint32_t>(offsetof(Vertex, pos)),
+        .attributes =
+            {
+                rhi::VertexAttribute{
+                    .location = 0,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32B32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, pos)),
+                },
+                rhi::VertexAttribute{
+                    .location = 1,
+                    .binding = 0,
+                    .format = rhi::Format::R32G32B32_SFLOAT,
+                    .offset = static_cast<std::uint32_t>(offsetof(Vertex, col)),
+                },
             },
-            rhi::VertexAttribute{
-                .location = 1,
-                .binding = 0,
-                .format = rhi::Format::R32G32B32_SFLOAT,
-                .offset = static_cast<std::uint32_t>(offsetof(Vertex, col)),
-            },
-        },
     };
     pipeline_desc.topology = rhi::PrimitiveTopology::TriangleList;
     pipeline_desc.polygon_mode = rhi::PolygonMode::Fill;

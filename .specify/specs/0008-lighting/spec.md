@@ -1,6 +1,19 @@
 # Spec: 0008 — Lighting (M8, Phase 8: multi-light storage + culling)
 
-Status: PLANNED.
+Status: APPROVED (2026-08-27, compute capability per tasks.md T001); COMPLETE — tasks T001-T015 and closure recorded 2026-08-27; reconciled 2026-10-06.
+
+**Acceptance amendment — 2026-10-12:** The human authorized completion
+of pre-M15 milestones on their manual verification: "For the milestones
+before M15, which requires a validation with a capture or something, we
+can just pass them to completed si I manually checked." For M8, this
+accepts human manual attestation and explicitly waives the missing
+historical RenderDoc compute-pass/buffer capture. No such capture was
+performed; screenshots/heatmap demonstrate visible lighting/count
+variation, not GPU pass ordering, barriers or buffer contents. Runtime,
+test and Vulkan-validation requirements remain unchanged. This is a
+new acceptance on this date, not backdated evidence; receipts are in
+tasks.md T014/T015. The COMPLETE header records historical delivery,
+not the current index closure owned by `MILESTONES.md`.
 
 ## Summary
 
@@ -157,9 +170,10 @@ with rejected alternatives recorded, consistent with this project's
   point) replaces M7's single-instance `LightParams`; `LightParams` and
   its dedicated descriptor binding are removed, not left dangling.
 - A compute pass builds per-cluster light index lists once per frame,
-  correctly scheduled (barriers) by the render graph, verified via
-  RenderDoc capture showing the compute pass execute before the color
-  pass with correct buffer contents.
+  correctly scheduled (barriers) by the render graph. The originally
+  required RenderDoc capture of compute-before-color execution and correct
+  buffer contents is explicitly waived by the 2026-10-12 acceptance
+  amendment above, not reported as performed.
 - The fragment shader correctly accumulates the always-on directional
   light plus only the culled point lights for its cluster, verified by:
   (a) visual correctness (multiple visibly distinct point lights

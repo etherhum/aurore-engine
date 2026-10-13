@@ -41,7 +41,8 @@ void RenderGraph::compile() {
     // (write-after-read). This is the DAG edge set Compile() derives
     // (T006) — deliberately resource-driven, not just declaration order,
     // so a reordered/hand-built pass list still compiles correctly.
-    std::vector<std::vector<std::size_t>> adjacency(pass_count); // pass -> passes that must run after it
+    std::vector<std::vector<std::size_t>> adjacency(
+        pass_count); // pass -> passes that must run after it
     std::vector<std::size_t> in_degree(pass_count, 0);
     std::vector<std::unordered_set<std::size_t>> edge_seen(pass_count);
 

@@ -1,6 +1,6 @@
-# Tasks: 0012 - Editor Shell (M12?, Phase 11a: dedicated editor executable, viewport, hierarchy panel, load/save UI)
+# Tasks: 0012 - Editor Shell (M12, Phase 11a: dedicated editor executable, viewport, hierarchy panel, load/save UI)
 
-Status: T001 human-approved (2026-09-11). T002-T005 done. T006+ not started.
+Status: APPROVED (2026-09-11); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 - [x] T001 — **Go/no-go checkpoint (human approval required, do not
       proceed past this task without explicit confirmation):** present
@@ -231,7 +231,12 @@ Status: T001 human-approved (2026-09-11). T002-T005 done. T006+ not started.
       `editor_shell_t005_scene_io_panel_screenshot.png` (all in
       `docs/performance/renderdoc/`).
 
-- [ ] T008 — Convergence check: compare implementation against this
+- [x] T008 — Convergence check: compare implementation against this
       spec/plan/tasks; update `PROJECT_STATUS.md`, `FEATURES.md` (new
       F12xx entries), `MILESTONES.md` (M12 entry, following M9-M11's
       established summary format) per AGENTS.md Section 4.
+
+      **Ledger reconciliation (2026-10-06):** checked as a clerical repair
+      using merged closure commits `9085168` / `584b369` (T005–T008).
+      Existing T005–T007 notes record actual UI/hardware evidence; this
+      note does not assert any new run or historical CI check.

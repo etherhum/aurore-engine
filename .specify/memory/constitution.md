@@ -1,8 +1,8 @@
 # Aurore Engine — Constitution
 
 Status: ACTIVE
-Version: 1.0.0
-Last updated: 2026-08-18
+Version: 1.2.0
+Last updated: 2026-10-13
 
 This document defines the non-negotiable rules of the Aurore project. It is
 the highest-authority document in the repository. If any other document
@@ -46,9 +46,9 @@ faster.
 - Source control: Git + GitHub. Repository is currently **private**.
 - Physics: abstraction over a pluggable backend; initial backend is Jolt
   Physics (see ADR-0004).
-- AI workflow: spec-driven development executed primarily through opencode,
-  documented generically enough to remain usable from JetBrains/CLion and
-  other tools (see ADR-0005).
+- AI workflow: tool-agnostic spec-driven development, with OMP `/next`
+  and OpenCode as adapters over repository memory (see ADR-0005 and
+  ADR-0012). No tool session or adapter owns product/architecture truth.
 
 Any change to a decision in this section is an **architecture change** and
 requires the process in Section 7.
@@ -56,9 +56,12 @@ requires the process in Section 7.
 ## 4. Repository is the memory
 
 The conversation with any AI agent is NOT the project's memory. The
-repository — code, docs, ADRs, specs, status files — is the only source of
-truth. Any agent (or human) must be able to resume the project after months
-away by reading the repository alone.
+repository — code, docs, ADRs, specs, status files and explicitly linked
+same-repository native delivery evidence — is the source of truth. Any agent
+or human must be able to recover actual delivery after months away. Under
+ADR-0015, a committed [v] publication snapshot is supplemented only by its
+verified published evidence-release receipt; the next ordinary task PR
+refreshes observed late completion facts without a separate bookkeeping PR.
 
 ## 5. Document ownership (no duplication of truth)
 
@@ -67,17 +70,20 @@ away by reading the repository alone.
 | `constitution.md` (this file) | Fundamental, rarely-changing rules |
 | `AGENTS.md` | Operational rules for AI agents |
 | `ROADMAP.md` | Long-term direction, phases, dependency graph |
-| `MILESTONES.md` | Concrete milestone definitions and exit criteria |
-| `FEATURES.md` | Global feature catalog with stable IDs and status |
-| `PROJECT_STATUS.md` | Current state: milestone, task, blockers, debt |
+| `MILESTONES.md` | Milestone/maintenance index, dependencies, scope and exit criteria |
+| `FEATURES.md` | Global feature catalog with stable IDs and implementation rollups |
+| `PROJECT_STATUS.md` | Selected execution checkpoint, blockers and exact resume action |
 | `docs/decisions/ADR-*.md` | Individual architecture decisions |
 | `.specify/specs/<id>/spec.md` | Requirements for one feature |
 | `.specify/specs/<id>/plan.md` | Implementation design for that feature |
-| `.specify/specs/<id>/tasks.md` | Atomic tasks for that feature |
+| `.specify/specs/<id>/tasks.md` | Atomic task definitions, acceptance/evidence and committed task-state snapshot; declared ADR-0015 receipt qualifies only late delivery facts |
 | `.specify/specs/<id>/research.md` | Research backing the feature's decisions |
 | `docs/technical-debt.md` | Registry of known technical debt |
 | `docs/known-issues.md` | Registry of known bugs/limitations |
 | `docs/performance/*.json` | Performance baselines |
+| `docs/architecture/overview.md` | Navigation to current contracts; no competing decisions |
+| `.omp/commands/next.md` | Tool adapter for AGENTS.md's one-task execution protocol |
+| Declared same-repository evidence release | Raw final CI evidence and verified actual merge/cleanup receipt under ADR-0015; never requirements, approvals or unperformed acceptance |
 
 If two documents disagree: stop, identify the owning document, fix the
 others, and write/update an ADR if the disagreement stems from an
@@ -100,6 +106,18 @@ A feature is DONE only when, as applicable to that feature:
 - No known critical bugs introduced.
 - Convergence check performed (code vs spec vs plan vs tasks).
 - `PROJECT_STATUS.md` and `FEATURES.md` updated.
+
+Individual tasks satisfy their own acceptance and applicable checks;
+only final feature convergence evaluates the complete feature DoD.
+Historical delivery records are evidence at their recorded revision, not
+claims that newly introduced gates passed retroactively. An unmet
+required check remains pending even if implementation is delivered.
+Single-PR delivery does not assert future success: [v] plus a verified
+published ADR-0015 receipt establishes observed terminal delivery. Missing
+or mismatched receipt/CI/merge/cleanup remains pending. Refresh committed
+snapshots from that evidence in the next ordinary task PR, not through a
+receipt/closure PR or direct main write. Feature/milestone closure still
+requires every applicable DoD and recorded final convergence.
 
 ## 7. Architecture change control
 
@@ -148,3 +166,10 @@ corresponding ADR.
 ### Changelog
 
 - 1.0.0 (2026-08-18): Initial constitution.
+- 1.1.0 (2026-10-06): Human-authorized audit remediation; clarify
+  tool-agnostic OMP/OpenCode adapters, task-evidence/checkpoint ownership,
+  and task versus feature closure. ADR-0012 records the protocol decision.
+- 1.2.0 (2026-10-13): Human-authorized one-PR-per-task delivery and exact
+  selection "Durable GitHub evidence release" in 0017:T006. Qualify late
+  native receipt/snapshot ownership under ADR-0015; preserve all acceptance,
+  approval, current-head protected CI, merge and cleanup gates.

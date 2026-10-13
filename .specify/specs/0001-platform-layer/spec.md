@@ -1,6 +1,6 @@
 # Spec: 0001 — Platform Layer (M1)
 
-Status: DRAFT
+Status: APPROVED (2026-08-18, Q1/Q2 per tasks.md T001); COMPLETE — historical milestone closed 2026-08-18; reconciled 2026-10-06.
 
 ## Summary
 

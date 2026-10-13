@@ -1,6 +1,6 @@
 # Tasks: 0004 — Resource Lifetime Correctness (M4)
 
-Status: DONE — all tasks complete, milestone closed 2026-08-26.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
 
 - [x] T001 — `engine/rhi/vulkan/src/vulkan_deletion_queue.hpp`: implement
       the generic, Vulkan-free `DeferredDeletionQueue` (schedule /

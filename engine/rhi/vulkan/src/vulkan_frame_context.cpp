@@ -31,10 +31,12 @@ VulkanFrameContext::VulkanFrameContext(VkDevice device, uint32_t queue_family_in
         VK_CHECK(vkAllocateCommandBuffers(device_, &alloc_info, &frame.command_buffer));
 
         VK_CHECK(vkCreateFence(device_, &fence_info, nullptr, &frame.in_flight_fence));
-        VK_CHECK(vkCreateSemaphore(device_, &semaphore_info, nullptr, &frame.image_available_semaphore));
+        VK_CHECK(
+            vkCreateSemaphore(device_, &semaphore_info, nullptr, &frame.image_available_semaphore));
     }
 
-    AURORE_LOG_INFO("RHI", "Vulkan frame context initialized ({} frames in flight).", kMaxFramesInFlight);
+    AURORE_LOG_INFO("RHI", "Vulkan frame context initialized ({} frames in flight).",
+                    kMaxFramesInFlight);
 }
 
 VulkanFrameContext::~VulkanFrameContext() {
@@ -59,8 +61,7 @@ VulkanFrameContext::~VulkanFrameContext() {
 }
 
 VulkanFrameContext::VulkanFrameContext(VulkanFrameContext&& other) noexcept
-    : device_(other.device_),
-      frames_(other.frames_),
+    : device_(other.device_), frames_(other.frames_),
       current_frame_index_(other.current_frame_index_) {
     other.device_ = VK_NULL_HANDLE;
     for (auto& f : other.frames_) {
@@ -85,7 +86,7 @@ VulkanFrameContext& VulkanFrameContext::operator=(VulkanFrameContext&& other) no
 void VulkanFrameContext::wait_and_reset_in_flight_fence() {
     auto& frame = frames_[current_frame_index_];
     VK_CHECK(vkWaitForFences(device_, 1, &frame.in_flight_fence, VK_TRUE,
-                            std::numeric_limits<uint64_t>::max()));
+                             std::numeric_limits<uint64_t>::max()));
     VK_CHECK(vkResetFences(device_, 1, &frame.in_flight_fence));
 }
 

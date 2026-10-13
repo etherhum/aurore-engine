@@ -1,7 +1,17 @@
 # Plan: 0009 — Shadows (M9, Phase 8b: shadow mapping)
 
-Status: DONE (2026-09-10). Implemented and human-approved (T001,
-2026-08-28). See `MILESTONES.md`'s M9 entry.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
+
+**Acceptance amendment — 2026-10-12:** The human's pre-M15 manual
+verification authorization (quoted in spec.md) accepts the historical M9
+manual evidence and waives missing RenderDoc shadow-pass/per-cascade
+depth inspection and capture evidence per cascade boundary. These
+captures were not performed; shadows-on/off screenshots show visible
+output, not GPU pass ordering, barriers or individual cascade depth
+contents. Runtime, test and Vulkan-validation requirements are unchanged.
+This is dated acceptance, not a new run or backdated evidence; see
+tasks.md T016/T017. The COMPLETE header is historical delivery;
+`MILESTONES.md` owns current index closure. Future capture policy is unchanged.
 
 **Read `research.md` first** — this plan implements its decisions:
 4-cascade CSM with the practical split scheme, 3x3 PCF + slope-scaled
@@ -257,9 +267,10 @@ Manual/GPU-dependent validation (not CI): `slangc -target glsl` layout
 verification of `ShadowCascadeData` (mirrors M5 T012/M6 T007/M7/M8's
 technique), `samples/lighting_demo`'s visual output (shadows visibly
 present, moving correctly with light direction and camera), before/after
-toggle screenshots, RenderDoc capture showing the 4-layer shadow pass
-executing before the color pass with plausible per-cascade depth
-content, Vulkan-validation-clean run.
+toggle screenshots, the originally required RenderDoc inspection of the
+4-layer shadow pass executing before color with plausible per-cascade
+depth content (capture not performed; explicitly waived by the
+2026-10-12 amendment above), and a Vulkan-validation-clean run.
 
 ## Risks / open watch-items during implementation
 

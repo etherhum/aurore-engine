@@ -1,6 +1,6 @@
 # Tasks: 0007 — PBR (M7)
 
-Status: T001-T009 done. M7 CLOSED (2026-08-27).
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
 
 - [x] T001 — Investigate and document current state of: (a) whether
       per-vertex world-space normal is passed from vertex to fragment

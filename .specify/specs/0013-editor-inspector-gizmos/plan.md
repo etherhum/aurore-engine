@@ -1,7 +1,13 @@
 # Plan: 0013 - Editor Inspector & Gizmos (Phase 11b: component property editing, transform gizmos, hierarchy editing)
 
-Status: APPROVED (2026-09-14). All three architecture decisions
-confirmed by the human. Module layout/data layout apply as written.
+Status: APPROVED (2026-09-14); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
+
+## Approved scope addition (recorded 2026-10-06)
+
+Original layout assumed all work was editor-local. Tasks.md T004b records
+human approval on 2026-09-15 for viewport orbit/pan/zoom and additive
+platform scroll input. This plan propagates that approval without
+claiming an earlier camera design existed.
 
 **Read `research.md` and `spec.md` first** - this plan implements
 research.md's recommendations: ImGuizmo via vcpkg (Question 1), a
@@ -37,8 +43,20 @@ changes.
 
 ## Module/executable layout
 
-All new code lives in `editor/` (no `engine/*` changes anticipated -
-R6). New/changed files:
+Inspector/gizmo/hierarchy logic lives in `editor/`; the approved camera
+addition also changes `engine/platform` input (spec.md R8, tasks.md T004b).
+R6's named RHI/render-graph/ECS/scene boundaries remain unchanged.
+New/changed files:
+
+- `engine/platform` input headers/implementation: add per-frame
+  `mouse_scroll_delta()`/`on_mouse_scroll()`, reset in `begin_frame()`,
+  and `WM_MOUSEWHEEL` handling in `win32_window.cpp` (approved T004b).
+- `editor/main.cpp`: file-local `OrbitCameraState{target, yaw, pitch,
+  distance}` is authoritative; right-drag orbit, middle-drag pan, wheel
+  zoom. Keep the delivered human-confirmed "grab the world" directions.
+- `editor/viewport_panel.hpp`/`.cpp`: expose viewport hover state for
+  camera input, following existing one-frame-latency panel-size state;
+  Inspector/Hierarchy/Scene interaction does not move the camera.
 
 - `editor/CMakeLists.txt` - add `imguizmo::imguizmo` (or the vcpkg
   port's actual exported target name, confirmed during T002) to

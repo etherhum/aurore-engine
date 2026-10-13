@@ -1,6 +1,6 @@
 # Tasks: 0014 - Asset Pipeline Foundation (Phase 12a: asset UUIDs, glTF mesh import, MeshRenderer serialization)
 
-Status: T001 human-approved (2026-09-16). T002+ not started.
+Status: APPROVED (2026-09-16); COMPLETE (2026-10-12) — human full-workflow acceptance and T011/T012 documentary convergence delivered in PR #62 with observed CI; implementation remains 260de38 / PR #61.
 
 - [x] T001 — **Go/no-go checkpoint (human approval required, do not
       proceed past this task without explicit confirmation):** present
@@ -204,6 +204,12 @@ Status: T001 human-approved (2026-09-16). T002+ not started.
       id for such a mesh and silently skip rendering it (not a crash,
       documented in `AssetManager::find()`'s own doc comment).
 
+      **Validation reconciliation (2026-10-09, maintenance 0016:T002):**
+      this historical completion records implementation delivery, not an
+      observed upload-count pass. The then-outstanding repeated-load GPU-upload
+      observation was carried by T011 per spec.md's 2026-10-06 amendment.
+      T011's subsequent 2026-10-12 human receipt supplies current acceptance.
+
 - [x] T007 — Change `ecs::MeshRenderer`'s shape (plan.md's data-layout
       section, human-approved in T001): replace `vertex_buffer_id`/
       `index_buffer_id`/`index_count` with a single `assets::AssetId
@@ -350,35 +356,91 @@ Status: T001 human-approved (2026-09-16). T002+ not started.
       rendering correctly (visually distinct from a cube, to make the
       "this is not the hardcoded cube" proof legible in the
       screenshot itself).
+      Depends on: T010
+      Acceptance: also call `load_mesh()` twice for the same file/UUID in
+      one real-device session and observe that importer/GPU upload happens
+      once (log or breakpoint count), preserving T006's missing R3 evidence.
+      Record revision, preset, machine/driver, saved scene/sidecar identity,
+      observed reload result and complete Vulkan validation output; a
+      screenshot or registry serializer test alone is not sufficient.
 
-      **As-built note:** the import/render half of this workflow is
-      fully verified on real hardware (T009's screenshot/log). The
-      save/reload half was **not** re-verified via an actual live
-      UI click-through this session - this agent's own screen-
-      automation attempts in the previous milestone (M13) proved
-      unreliable (misclicks landing on unrelated desktop applications)
-      and were abandoned there in favor of human-in-the-loop
-      verification; the same risk applies here, and no human
-      verification pass was requested for this specific step. Instead,
-      correctness is argued by construction, which this note makes
-      explicit rather than silently assuming: (1) `Scene::save()`/
-      `load()`'s JSON round-trip for `MeshRenderer` is already unit-
-      tested end-to-end (T008's `test_component_serialization.cpp`
-      case); (2) the editor always calls `asset_manager.load_mesh()`
-      for `assets/sphere.glb` unconditionally at startup, before any
-      `Scene::load()` can run - so the sphere's `AssetId` is
-      guaranteed already cached and `AssetManager::find()` guaranteed
-      to succeed for it, regardless of whether the reload happens in
-      the same process run or a completely fresh launch (unlike the
-      procedural cube's session-scoped id, T006's as-built note).
-      This is a real, acknowledged verification gap (not claimed as
-      "done" dishonestly) - a good candidate for the human to spot-
-      check directly (press the editor's Save then Load buttons with
-      the sphere visible) if firmer confidence is wanted before
-      considering this milestone fully closed.
+      **Historical evidence and reconciliation (2026-10-09):** T009's
+      screenshot/log established imported-mesh rendering at the delivered
+      revision `260de38` / PR #61. The original delivery note explicitly
+      acknowledged that live UI save/reload was not witnessed; its reasoning
+      about startup asset caching and component serialization does not
+      discharge R6 or prove a Scene file/UI round-trip. No human verification
+      for this acceptance was recorded at that time; T011 remained pending.
+      The subsequent receipt below resolves current acceptance, not that
+      historical absence.
+
+      **Subsequent human acceptance receipt (2026-10-12):** source is the
+      human's selection in the current human/assistant conversation, after
+      authorizing manual acceptance of pre-M15 milestones and expressly
+      waiving missing historical captures. Selected option, verbatim:
+      **"Full workflow manually verified"**. Selected option description,
+      verbatim: **"You checked import → render → save → reload, confirmed
+      the same mesh, clean Vulkan validation, and that repeated loading
+      uploads only once. Record human verification; waive missing captures."**
+
+      This records the human's full workflow and single-upload confirmation
+      as current R6/R3 acceptance, not an agent-witnessed run, a newly
+      observed GPU result, or a serializer surrogate. Human session metadata
+      was not supplied: actual runtime revision, preset, machine/GPU/driver,
+      saved scene and sidecar identity, and raw validation output are unknown.
+      No new capture or raw log is claimed; no log/breakpoint counting method
+      is inferred. `e58d7e2` is solely the repository revision reviewed for
+      this documentary amendment, not the human-run revision. The missing-
+      capture waiver applies only to historical acceptance, not future
+      validation. Original T009 evidence and the September/October missing
+      proof findings remain intact. Documentary delivery/CI is recorded in
+      T012 below; complete by human acceptance, with no M15 authorization/work.
 
 
-- [ ] T012 — Convergence check: compare implementation against this
+- [x] T012 — Convergence check: compare implementation against this
       spec/plan/tasks; update `PROJECT_STATUS.md`, `FEATURES.md` (new
       F14xx entries), `MILESTONES.md` (M14 entry, following M9-M13's
       established summary format) per AGENTS.md Section 4.
+      Depends on: T011
+      Acceptance: T011's 2026-10-12 human receipt satisfies current live,
+      cache-upload and validation acceptance; delivered implementation alone
+      remains insufficient. Publication and CI must precede [x]/COMPLETE.
+
+      **Convergence review (2026-10-12):** reviewed this entire spec and the
+      delivered plan/T002-T010 ledger against current source at repository
+      baseline `e58d7e2` (read-only documentary review, no runtime checks).
+      `engine/assets/src/gltf_mesh_importer.cpp` uses float3 POSITION-only
+      vertices, the first mesh/primitive, uint32 indices and existing device
+      buffer/upload calls; no NORMAL/UV/material import was added.
+      `engine/assets/src/asset_manager.cpp` reads/creates the file sidecar,
+      imports only on a UUID cache miss, and registers procedural IDs without
+      sidecars. `engine/assets/include/aurore/assets/asset_manager.hpp`
+      documents session-only resolution and unknown-ID nullptr behavior.
+      `engine/scene/src/component_serialization.cpp` persists `mesh` and
+      `first_index` and resets `material` to nullptr; it does not load assets.
+      `editor/main.cpp` retains independent MeshRenderer/DemoColor fixup.
+      No cross-session procedural persistence, automatic asset discovery,
+      richer layouts or material serialization is implied by human acceptance.
+
+      T002's dependency/overlay evidence, T003/T004's CPU identity/sidecar
+      evidence, T005/T007's migration/rendering evidence, T008's registry-only
+      tests, T009's genuine imported-mesh screenshot/log, and T010's historical
+      no-change public-API review retain their original scope. None is recast
+      as live save/reload or single-upload proof; those are accepted from
+      T011's human receipt. The plan's test-asset location and incomplete
+      nullptr comment were reconciled with delivered source/ledger; non-goals
+      and accepted limits remain unchanged. PROJECT_STATUS/FEATURES/MILESTONES
+      and architecture/issue navigation are synchronized; all pre-M15 milestone
+      dependencies are complete without replaying historical implementation.
+      This source/ledger review performed no GPU run or historical test replay.
+      Delivery: documentary amendment `50edba4` pushed to PR #62, OPEN/unmerged.
+      All nine checks in run
+      https://github.com/etherhum/aurore-engine/actions/runs/38230977712 pass;
+      `gh pr checks 62 --watch --interval 30` exits 0. Exact local state,
+      49-fixture, 147-file formatting, 109-link and fresh-checkout receipts are
+      retained by 0005:T017 with `validation-evidence-2026-10-12.zip` and
+      `ci-evidence-38230977712.zip` in the 0005 bundle. CI builds/tests are
+      current documentary delivery evidence, not a substitute for the human
+      live/cache attestation or historical capture inspection. T011/T012 and
+      M14 are COMPLETE; M15:T001 is next, unapproved/unstarted. Subsequent
+      completion receipts do not backdate CI results at `50edba4`.

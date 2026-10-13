@@ -143,9 +143,12 @@ compute_cascade_view_projection(const core::Camera& camera, float cascade_near, 
 
     ShadowCascadeData data{};
     const core::Mat4 view_projection = light_projection * light_view;
-    const float* matrix_ptr = &view_projection[0][0];
-    for (int i = 0; i < 16; ++i) {
-        data.view_projection[i] = matrix_ptr[i];
+    // GLM stores columns; index each column/row rather than walking a
+    // pointer originating from one scalar subobject across the matrix.
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            data.view_projection[column * 4 + row] = view_projection[column][row];
+        }
     }
     data.far_split_depth = cascade_far;
     return data;

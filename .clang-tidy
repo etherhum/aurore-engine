@@ -9,6 +9,37 @@ Checks: >
   -modernize-use-trailing-return-type,
   -readability-identifier-length
 
-WarningsAsErrors: ''
-HeaderFilterRegex: '^(engine|editor|runtime|game)/.*'
+# Approved 2026-10-09: all configured checks still run and are reported.
+# These correctness/security/local-copy checks block delivery; generic API,
+# layout and style recommendations remain advisory, not silently suppressed.
+WarningsAsErrors: >
+  clang-diagnostic-*,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-deadcode.*,
+  clang-analyzer-security.*,
+  bugprone-assert-side-effect,
+  bugprone-dangling-handle,
+  bugprone-fold-init-type,
+  bugprone-infinite-loop,
+  bugprone-integer-division,
+  bugprone-misplaced-operator-in-strlen-in-alloc,
+  bugprone-move-forwarding-reference,
+  bugprone-multiple-statement-macro,
+  bugprone-narrowing-conversions,
+  bugprone-null-dereference,
+  bugprone-sizeof-expression,
+  bugprone-suspicious-enum-usage,
+  bugprone-suspicious-memory-comparison,
+  bugprone-suspicious-memset-usage,
+  bugprone-suspicious-realloc-usage,
+  bugprone-swapped-arguments,
+  bugprone-undefined-memory-manipulation,
+  bugprone-use-after-move,
+  performance-inefficient-algorithm,
+  performance-inefficient-string-concatenation,
+  performance-inefficient-vector-operation,
+  performance-move-const-arg,
+  performance-unnecessary-copy-initialization
+HeaderFilterRegex: '(^|[/\\])(engine|editor|runtime|game|tests|samples|benchmarks)[/\\]'
 FormatStyle: file

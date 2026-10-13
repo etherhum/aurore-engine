@@ -23,7 +23,7 @@ void write_file(const std::filesystem::path& path, const std::string& contents) 
 // destroyed - keeps each TEST_CASE below tidy even on assertion failure.
 struct ScopedTestFile {
     std::filesystem::path source;
-    explicit ScopedTestFile(std::string name) : source(temp_source_path(std::move(name))) {}
+    explicit ScopedTestFile(const std::string& name) : source(temp_source_path(name)) {}
     ~ScopedTestFile() {
         std::filesystem::remove(source);
         std::filesystem::path sidecar = source;

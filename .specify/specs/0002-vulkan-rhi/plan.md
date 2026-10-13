@@ -1,7 +1,10 @@
 # Plan: 0002 — Vulkan RHI (M2)
 
-Status: READY — Q1 (VMA approved) and Q2 (swapchain recreation in scope)
-resolved 2026-08-18. Implementation may begin.
+Status: APPROVED (2026-08-25, Q1/Q2 per tasks.md T001); COMPLETE — milestone closed 2026-08-25; reconciled 2026-10-06.
+
+**Approval-date reconciliation (2026-10-06):** the original plan said
+2026-08-18. The owning spec.md Q1/Q2 and tasks.md T001 record 2026-08-25;
+that date governs. No new approval is inferred.
 
 ## Module layout (proposed)
 
@@ -23,9 +26,9 @@ engine/
         vulkan_swapchain.cpp
         vulkan_command_list.cpp
         vulkan_sync.cpp
-        vulkan_buffer.cpp   # VMA-backed, pending Q1
-        vulkan_image.cpp    # VMA-backed, pending Q1
-      src/vma_impl.cpp       # single TU defining VMA_IMPLEMENTATION, pending Q1
+        vulkan_buffer.cpp   # VMA-backed, Q1 approved 2026-08-25
+        vulkan_image.cpp    # VMA-backed, Q1 approved 2026-08-25
+      src/vma_impl.cpp       # single TU defining VMA_IMPLEMENTATION
 ```
 
 Mirrors the `engine/platform` precedent from M1: a small, focused module
@@ -69,10 +72,10 @@ with a clean public interface (`aurore/rhi/*.hpp`) and an isolated backend
   works with our RHI" (this becomes far more valuable as complexity
   grows, so worth establishing the habit now).
 
-## Dependencies to add (pending approval)
+## Approved dependencies
 
-- Vulkan Memory Allocator (VMA) — pending Q1 approval. If approved, add
-  `vulkan-memory-allocator` to `vcpkg.json`.
+- Vulkan Memory Allocator (VMA) — APPROVED (2026-08-25, spec.md Q1 and
+  tasks.md T001). `vulkan-memory-allocator` added to `vcpkg.json`.
 - The Vulkan SDK itself is a system dependency (not vcpkg-managed);
   `find_package(Vulkan REQUIRED)` via CMake's built-in Vulkan finder,
   using `VULKAN_SDK` (already required/verified by

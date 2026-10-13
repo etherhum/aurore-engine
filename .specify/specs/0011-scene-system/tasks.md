@@ -1,6 +1,6 @@
-# Tasks: 0011 - Scene System (M11?, Phase 10: serialization, scene graph, save/load)
+# Tasks: 0011 - Scene System (M11, Phase 10: serialization, scene graph, save/load)
 
-Status: T001 human-approved (2026-09-11). Implementation starting.
+Status: APPROVED (2026-09-11); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 - [x] T001 — **Go/no-go checkpoint (human approval required, do not
       proceed past this task without explicit confirmation):** present

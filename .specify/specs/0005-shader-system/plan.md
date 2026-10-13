@@ -1,5 +1,28 @@
 # Plan: 0005 — Shader System (M5)
 
+Status: COMPLETE (2026-10-12) — delivered M5 plus explicit historical capture waiver; T017 convergence/CI delivery recorded in tasks.md. No new threading/runtime design.
+
+## As-delivered amendment (2026-10-06)
+
+Spec.md R2 is reconciled to M5 T015's startup reflection validation of
+hand-maintained bindings, not generated layouts. Original planning
+selected generation; implementation did not deliver it. This dated,
+authorized reconciliation does not invent approval at implementation time.
+
+2026-10-09 acceptance disposition: the human initially retained the original
+manual-run plus RenderDoc requirement, then explicitly waived only the
+historical M5 capture comparison after reviewing the remaining work and
+tradeoff (“Pour M5 oui c'est bon j'accepte de renoncer”). Spec.md and T012b
+record the amended acceptance. Preserve T012's actual manual rendering,
+GLSL/SPIR-V substitution and validation evidence; no new capture or GPU
+validation is claimed. T017 remains a separate convergence task; M14's live
+round-trip/cache checks and M15's architecture approval gate are unchanged.
+
+2026-10-12 continuation: the human accepted manually checked pre-M15
+milestones and missing historical captures; M14's full workflow was separately
+confirmed. T017's documentary convergence and justified closure are delivered
+with observed CI in PR #62; M15 remains unapproved/unstarted.
+
 ## Module layout
 
 New module `engine/shader_system/` (mirrors the existing
@@ -102,13 +125,13 @@ each).
 
 ## Reflection consumption
 
-`shader_compiler.cpp` parses the JSON emitted by `slangc
--reflection-json` into `reflection.hpp` types (binding index, set
-index, resource kind, name). A small utility (in
-`engine/shader_system` or wherever proves cleanest — decide during
-implementation) converts this into the descriptor-layout information
-the M3 bindless model already expects, replacing any hand-maintained
-binding index constants in `textured_mesh.frag`/`.vert` call sites.
+`shader_compiler.cpp` parses `slangc -reflection-json` into
+`reflection.hpp` types (binding index, set index, resource kind, name).
+As delivered, `textured_mesh_demo` loads fragment reflection JSON and
+`validate_bindless_texture_binding()` checks it against the RHI's named
+`kBindlessDescriptorSet`/`kBindlessDescriptorBinding` constants, throwing
+on mismatch. Vulkan layouts remain hand-maintained; no layout-generation
+utility was delivered (tasks.md T015; amendment 2026-10-06).
 
 ## Caching
 
@@ -126,20 +149,20 @@ used directly.
 
 ## Hot reload
 
-`hot_reload_watcher.hpp`/`.cpp`, Debug-only (guarded by
-`AURORE_DEBUG`/`NDEBUG` consistent with existing Debug-only patterns in
-the repo), using Win32 `ReadDirectoryChangesW` (consistent with
-`engine/platform`'s existing Win32-first approach — no new
-cross-platform abstraction introduced here since the platform layer
-doesn't yet have one for file watching; this is scoped narrowly to
-shader hot reload, not a general file-watching subsystem). On a
-relevant change: recompute the cache key, shell out to `slangc`
-synchronously (compilation is fast enough per research.md's benchmark
-data — Slang was measured faster than DXC), and on success invoke a
-caller-supplied callback with the new `CompiledShader` (the render
-graph / sample owns pipeline recreation, not the shader system itself
-— keeps R6's boundary intact). On failure, log and do not invoke the
-callback (previous `CompiledShader`/pipeline stays live).
+`hot_reload_watcher.hpp`/`.cpp` is enabled only by
+`AURORE_SHADER_HOT_RELOAD_ENABLED` in Debug CMake configurations. Win32
+`ReadDirectoryChangesW` watches the directory tree on a dedicated thread.
+As delivered in T016, changes to registered shader source files trigger
+cache-key recomputation and synchronous `slangc` subprocess compilation on
+that background thread, not the main/render thread. Successful results are
+queued; per-frame `poll()` only drains completed reloads and invokes the
+caller-supplied callback. The render graph/sample owns pipeline recreation,
+keeping R6's boundary intact. Failure logs an error without queuing a callback,
+so the previous pipeline remains live. `watch()` performs its initial compile
+synchronously during setup. Runtime matching tracks registered source files,
+not imported-module dependencies; transitive invalidation is the build-time
+CMake/Ninja depfile path. This records T016's existing behavior, not a new
+threading or invalidation design.
 
 ## Sample integration
 
@@ -147,9 +170,10 @@ callback (previous `CompiledShader`/pipeline stays live).
 to: (a) use `.slang` sources instead of `.glsl`-family sources, (b)
 use the new `aurore_compile_shaders` CMake function instead of the
 current manual/checked-in `.spv`, (c) load `.spv` from the build-tree
-output path instead of `${CMAKE_SOURCE_DIR}/shaders`. Both samples
-must be visually verified against their existing RenderDoc-captured
-M2/M3 baselines to confirm the port introduced no regression.
+output path instead of `${CMAKE_SOURCE_DIR}/shaders`. Manual rendering and
+GLSL/SPIR-V substitution in T012 establish the recorded visual-parity
+evidence. The additional M2/M3-to-M5 RenderDoc comparison was not performed
+and is explicitly waived by the human on 2026-10-09, not reported as passed.
 
 ## Testing strategy
 
@@ -167,9 +191,9 @@ GPU/`slangc`-independent unit tests (run in CI, consistent with
   `slangc`-independent).
 
 Manual/GPU-dependent validation (not CI): the two samples' visual
-output, RenderDoc capture comparison, and the hot-reload
-edit-while-running workflow described in spec.md's acceptance
-criteria.
+output and the hot-reload edit-while-running workflow described in
+spec.md's acceptance criteria. The original historical RenderDoc capture
+comparison is waived by the human's 2026-10-09 amendment, not performed.
 
 ## Toolchain documentation
 

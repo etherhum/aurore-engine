@@ -1,8 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
+#include <vector>
 
 #include "../engine/rhi/vulkan/src/vulkan_deletion_queue.hpp"
-
-#include <vector>
 
 using namespace aurore::rhi;
 

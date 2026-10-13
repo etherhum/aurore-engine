@@ -1,6 +1,6 @@
 # Tasks: 0010 — ECS (M10, Phase 9: entity/component architecture)
 
-Status: T001-T012 all complete. M10 CLOSED (2026-09-11).
+Status: APPROVED (2026-09-10); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 - [x] T001 — **Go/no-go checkpoint (human approval required, do not
       proceed past this task without explicit confirmation):** present

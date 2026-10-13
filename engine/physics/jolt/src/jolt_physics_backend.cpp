@@ -1,0 +1,305 @@
+#include "jolt_physics_backend.hpp"
+
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/PhysicsSettings.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+namespace aurore::physics {
+namespace {
+
+constexpr double fixed_step_seconds = 1.0 / 60.0;
+constexpr float jolt_step_seconds = static_cast<float>(fixed_step_seconds);
+constexpr double max_frame_seconds = 0.25;
+constexpr int max_ticks_per_call = 15;
+constexpr JPH::uint max_bodies = 1024;
+constexpr JPH::uint max_body_pairs = 1024;
+constexpr JPH::uint max_contact_constraints = 1024;
+constexpr std::size_t temp_allocator_bytes = 10 * 1024 * 1024;
+
+bool is_finite(const core::Vec3& value) noexcept {
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+JPH::RVec3 jolt_position(const core::Vec3& position) {
+    if (!is_finite(position)) {
+        throw std::invalid_argument("Body position must be finite");
+    }
+    return {position.x, position.y, position.z};
+}
+
+JPH::Quat jolt_rotation(const glm::quat& rotation) {
+    if (!std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) ||
+        !std::isfinite(rotation.w)) {
+        throw std::invalid_argument("Body rotation must be finite and nonzero");
+    }
+    // Every finite float component can be squared and summed safely in double,
+    // including subnormal and near-FLT_MAX inputs.
+    const double x = rotation.x;
+    const double y = rotation.y;
+    const double z = rotation.z;
+    const double w = rotation.w;
+    const double length = std::sqrt(x * x + y * y + z * z + w * w);
+    if (length == 0.0) {
+        throw std::invalid_argument("Body rotation must be finite and nonzero");
+    }
+    return {static_cast<float>(x / length), static_cast<float>(y / length),
+            static_cast<float>(z / length), static_cast<float>(w / length)};
+}
+
+JPH::EMotionType validate_desc(const BodyDesc& desc) {
+    if (desc.box_half_extents.has_value() == desc.sphere_radius.has_value()) {
+        throw std::invalid_argument("Body requires exactly one box or sphere collider");
+    }
+    if (desc.box_half_extents) {
+        const auto& extents = *desc.box_half_extents;
+        if (!is_finite(extents) || extents.x <= 0.0F || extents.y <= 0.0F || extents.z <= 0.0F) {
+            throw std::invalid_argument("Box half extents must be finite and positive");
+        }
+    } else if (!std::isfinite(*desc.sphere_radius) || *desc.sphere_radius <= 0.0F) {
+        throw std::invalid_argument("Sphere radius must be finite and positive");
+    }
+    if (!std::isfinite(desc.friction) || desc.friction < 0.0F) {
+        throw std::invalid_argument("Body friction must be finite and nonnegative");
+    }
+    if (!std::isfinite(desc.restitution) || desc.restitution < 0.0F || desc.restitution > 1.0F) {
+        throw std::invalid_argument("Body restitution must be finite and in [0, 1]");
+    }
+    switch (desc.motion_type) {
+    case MotionType::Static:
+        return JPH::EMotionType::Static;
+    case MotionType::Kinematic:
+        return JPH::EMotionType::Kinematic;
+    case MotionType::Dynamic:
+        if (!std::isfinite(desc.mass) || desc.mass <= 0.0F) {
+            throw std::invalid_argument("Dynamic body mass must be finite and positive");
+        }
+        return JPH::EMotionType::Dynamic;
+    }
+    throw std::invalid_argument("Body motion type is invalid");
+}
+
+JPH::ShapeRefC create_shape(const BodyDesc& desc) {
+    if (desc.box_half_extents) {
+        const auto& extents = *desc.box_half_extents;
+        const JPH::Vec3 half_extents{extents.x, extents.y, extents.z};
+        // Keep the requested outer dimensions, even below the default radius.
+        const float convex_radius = std::min(JPH::cDefaultConvexRadius, half_extents.ReduceMin());
+        JPH::BoxShapeSettings settings(half_extents, convex_radius);
+        settings.SetEmbedded();
+        const auto result = settings.Create();
+        if (result.HasError()) {
+            throw std::invalid_argument(result.GetError().c_str());
+        }
+        return result.Get();
+    }
+    JPH::SphereShapeSettings settings(*desc.sphere_radius);
+    settings.SetEmbedded();
+    const auto result = settings.Create();
+    if (result.HasError()) {
+        throw std::invalid_argument(result.GetError().c_str());
+    }
+    return result.Get();
+}
+
+BodyHandle next_body_handle() {
+    // Process-wide, never-reused identities prevent foreign/stale handles from
+    // aliasing Jolt's recycled body indices or its bounded sequence numbers.
+    static std::atomic<std::uint64_t> next{1};
+    auto value = next.load(std::memory_order_relaxed);
+    for (;;) {
+        if (value == 0) {
+            throw std::overflow_error("Physics body handle identities exhausted");
+        }
+        const auto successor = value == std::numeric_limits<std::uint64_t>::max() ? 0 : value + 1;
+        if (next.compare_exchange_weak(value, successor, std::memory_order_relaxed)) {
+            return {value};
+        }
+    }
+}
+
+int worker_count() noexcept {
+    const auto cores = std::thread::hardware_concurrency();
+    // Keep independent worlds cheap while retaining an actual worker pool even
+    // when hardware concurrency is unknown or only one core is reported.
+    return static_cast<int>(cores > 1 ? std::min(2U, cores - 1U) : 1U);
+}
+
+} // namespace
+
+std::unique_ptr<PhysicsBackend> PhysicsBackend::create() {
+    return std::make_unique<JoltPhysicsBackend>();
+}
+
+JoltPhysicsBackend::JoltPhysicsBackend()
+    : temp_allocator_(temp_allocator_bytes),
+      job_system_(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, worker_count()) {
+    physics_system_.Init(max_bodies, 0, max_body_pairs, max_contact_constraints,
+                         broad_phase_layers_, broad_phase_filter_, object_pair_filter_);
+}
+
+JoltPhysicsBackend::~JoltPhysicsBackend() {
+    auto& body_interface = physics_system_.GetBodyInterface();
+    for (const auto& [handle, record] : bodies_) {
+        body_interface.RemoveBody(record.id);
+        body_interface.DestroyBody(record.id);
+    }
+}
+
+BodyHandle JoltPhysicsBackend::create_body(const BodyDesc& desc) {
+    const auto motion_type = validate_desc(desc);
+    const auto position = jolt_position(desc.position);
+    const auto rotation = jolt_rotation(desc.rotation);
+    const auto shape = create_shape(desc);
+    const auto layer =
+        desc.motion_type == MotionType::Static ? jolt_layers::non_moving : jolt_layers::moving;
+    JPH::BodyCreationSettings settings(shape.GetPtr(), position, rotation, motion_type, layer);
+    settings.mFriction = desc.friction;
+    settings.mRestitution = desc.restitution;
+    if (desc.motion_type == MotionType::Dynamic) {
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        settings.mMassPropertiesOverride.mMass = desc.mass;
+    }
+
+    const auto handle = next_body_handle();
+    auto& body_interface = physics_system_.GetBodyInterface();
+    const auto* body = body_interface.CreateBody(settings);
+    if (body == nullptr) {
+        throw std::runtime_error("Jolt physics body capacity exhausted");
+    }
+    const auto id = body->GetID();
+    try {
+        bodies_.emplace(handle.value, BodyRecord{id, desc.motion_type, position, rotation});
+        body_interface.AddBody(id, desc.motion_type == MotionType::Static
+                                       ? JPH::EActivation::DontActivate
+                                       : JPH::EActivation::Activate);
+    } catch (...) {
+        // Failed bookkeeping cannot leave a ghost body or consume a body slot.
+        // RemoveBody requires prior addition; insertion may have thrown first.
+        if (body_interface.IsAdded(id)) {
+            body_interface.RemoveBody(id);
+        }
+        body_interface.DestroyBody(id);
+        bodies_.erase(handle.value);
+        throw;
+    }
+    return handle;
+}
+
+JoltPhysicsBackend::BodyRecord& JoltPhysicsBackend::body_record(BodyHandle body) {
+    const auto found = bodies_.find(body.value);
+    if (found == bodies_.end()) {
+        throw std::invalid_argument("Physics body handle is invalid, stale, or foreign");
+    }
+    return found->second;
+}
+
+const JoltPhysicsBackend::BodyRecord& JoltPhysicsBackend::body_record(BodyHandle body) const {
+    const auto found = bodies_.find(body.value);
+    if (found == bodies_.end()) {
+        throw std::invalid_argument("Physics body handle is invalid, stale, or foreign");
+    }
+    return found->second;
+}
+
+JPH::AABox JoltPhysicsBackend::body_bounds(const JPH::BodyID& id) const {
+    const JPH::BodyLockRead lock(physics_system_.GetBodyLockInterface(), id);
+    if (!lock.Succeeded()) {
+        throw std::logic_error("Jolt body resource is missing");
+    }
+    return lock.GetBody().GetWorldSpaceBounds();
+}
+
+void JoltPhysicsBackend::wake_bodies_near(JPH::AABox bounds) {
+    // Resting bodies may have a small speculative-contact gap above support.
+    bounds.ExpandBy(
+        JPH::Vec3::sReplicate(physics_system_.GetPhysicsSettings().mSpeculativeContactDistance));
+    physics_system_.GetBodyInterface().ActivateBodiesInAABox(
+        bounds, physics_system_.GetDefaultBroadPhaseLayerFilter(jolt_layers::non_moving),
+        physics_system_.GetDefaultLayerFilter(jolt_layers::non_moving));
+}
+
+void JoltPhysicsBackend::destroy_body(BodyHandle body) {
+    const auto& record = body_record(body);
+    wake_bodies_near(body_bounds(record.id));
+    auto& body_interface = physics_system_.GetBodyInterface();
+    body_interface.RemoveBody(record.id);
+    body_interface.DestroyBody(record.id);
+    bodies_.erase(body.value);
+}
+
+void JoltPhysicsBackend::set_driven_transform(BodyHandle body, const BodyTransform& target) {
+    auto& record = body_record(body);
+    if (record.motion_type == MotionType::Dynamic) {
+        throw std::invalid_argument("Dynamic bodies cannot be driven");
+    }
+    const auto position = jolt_position(target.position);
+    const auto rotation = jolt_rotation(target.rotation);
+    if (record.motion_type == MotionType::Static) {
+        if (record.target_position == position && record.target_rotation == rotation) {
+            return;
+        }
+        // Jolt does not wake other bodies when a static pose changes. Wake
+        // sleepers at both the removed support and the newly occupied pose.
+        wake_bodies_near(body_bounds(record.id));
+        physics_system_.GetBodyInterface().SetPositionAndRotation(record.id, position, rotation,
+                                                                  JPH::EActivation::DontActivate);
+        record.target_position = position;
+        record.target_rotation = rotation;
+        wake_bodies_near(body_bounds(record.id));
+    } else {
+        record.target_position = position;
+        record.target_rotation = rotation;
+    }
+}
+
+void JoltPhysicsBackend::step(float frame_delta_seconds) {
+    if (!std::isfinite(frame_delta_seconds) || frame_delta_seconds < 0.0F) {
+        throw std::invalid_argument("Physics frame delta must be finite and nonnegative");
+    }
+    accumulated_seconds_ += std::min(static_cast<double>(frame_delta_seconds), max_frame_seconds);
+    // This tolerance only absorbs double arithmetic roundoff at the exact tick
+    // boundary; it is far below the spacing of float frame deltas near h.
+    constexpr double boundary_tolerance =
+        fixed_step_seconds * 8.0 * std::numeric_limits<double>::epsilon();
+    auto& body_interface = physics_system_.GetBodyInterface();
+    for (int tick = 0; tick < max_ticks_per_call &&
+                       accumulated_seconds_ + boundary_tolerance >= fixed_step_seconds;
+         ++tick) {
+        for (const auto& [handle, record] : bodies_) {
+            if (record.motion_type == MotionType::Kinematic) {
+                // Re-submit every tick so a completed move holds the target
+                // rather than retaining the previous tick's nonzero velocity.
+                body_interface.MoveKinematic(record.id, record.target_position,
+                                             record.target_rotation, jolt_step_seconds);
+            }
+        }
+        const auto error =
+            physics_system_.Update(jolt_step_seconds, 1, &temp_allocator_, &job_system_);
+        accumulated_seconds_ = std::max(0.0, accumulated_seconds_ - fixed_step_seconds);
+        if (error != JPH::EPhysicsUpdateError::None) {
+            throw std::runtime_error("Jolt physics update failed with error flags " +
+                                     std::to_string(static_cast<JPH::uint32>(error)));
+        }
+    }
+}
+
+BodyTransform JoltPhysicsBackend::get_transform(BodyHandle body) const {
+    const auto& record = body_record(body);
+    JPH::RVec3 position;
+    JPH::Quat rotation;
+    physics_system_.GetBodyInterface().GetPositionAndRotation(record.id, position, rotation);
+    return {{static_cast<float>(position.GetX()), static_cast<float>(position.GetY()),
+             static_cast<float>(position.GetZ())},
+            {rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ()}};
+}
+
+} // namespace aurore::physics

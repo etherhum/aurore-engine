@@ -1,7 +1,6 @@
 # Spec: 0004 — Resource Lifetime Correctness (M4)
 
-Status: DONE (2026-08-26). All requirements and acceptance criteria
-met.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
 
 ## Summary
 

@@ -2,12 +2,13 @@
 #define NOMINMAX
 #define UNICODE
 #define _UNICODE
+#include <windows.h>
+
 #include <aurore/core/logging.hpp>
 #include <aurore/platform/window.hpp>
 
 #include <mutex>
 #include <string>
-#include <windows.h>
 #include <windowsx.h>
 
 namespace aurore::platform {

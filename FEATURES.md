@@ -5,6 +5,13 @@ Status legend: `[ ]` Planned · `[~]` In Progress · `[x]` Implemented ·
 
 IDs are stable once assigned. Never renumber/rename an existing ID.
 
+Markers describe **implementation**, not feature/milestone acceptance.
+Current closure is in `MILESTONES.md`'s execution index; atomic evidence is
+in feature task ledgers. Sections below are as-delivered historical
+snapshots unless explicitly amended. Follow resolution links for today's
+API instead of interpreting old fields/non-goals as current constraints.
+
+
 ## M0 — Project Foundation
 
 - [x] F0001 — Repository structure & documentation system
@@ -68,9 +75,9 @@ current — see ROADMAP.md and MILESTONES.md.)*
 
 - [x] F0501 — Slang-to-SPIR-V build-time compilation pipeline
       (`slangc` via CMake, per ADR-0007)
-- [x] F0502 — Reflection JSON consumption for descriptor-layout
-      generation (validated against RHI's bindless descriptor
-      constants at sample startup)
+- [x] F0502 — Reflection JSON validates hand-maintained descriptor binding
+      constants at sample startup; layouts are not reflection-generated
+      (0005 spec's dated amendment, T015).
 - [x] F0503 — `#define`-based shader permutation mechanism (CMake
       build-time enumeration + C++ runtime enumeration for hot reload)
 - [x] F0504 — Build-tree shader artifact caching with depfile-based
@@ -93,8 +100,8 @@ current — see ROADMAP.md and MILESTONES.md.)*
       `DeferredDeletionQueue` (mirrors bindless texture slot lifetime)
 - [x] F0604 — Reflection-validated material buffer binding (mirrors M5's
       bindless texture binding validation)
-- [x] F0605 — Sample proving 2+ objects with distinct materials sharing
-      one pipeline, including a runtime create/destroy loop
+- [x] F0605 — Sample proves two material draws over one cube's index ranges
+      sharing one pipeline, including runtime create/destroy (0006 amendment).
 
 ## M7 — PBR
 
@@ -223,6 +230,8 @@ current — see ROADMAP.md and MILESTONES.md.)*
       dependency on `engine/rhi`/`engine/render_graph` (R6); its only
       dependency beyond `aurore_core` is `aurore_materials`, reusing
       M6's `MaterialInstance` type unmodified
+      As delivered in M10; buffer identity was subsequently replaced by
+      F1405 / ADR-0011. `engine/ecs` now also depends on `engine/assets`.
 - [x] F1006 — Deferred-destruction discipline (R5) confirmed by
       construction + targeted tests: `MeshRenderer::material` being a
       raw, non-owning pointer means `Registry::remove<T>`/
@@ -280,7 +289,9 @@ current — see ROADMAP.md and MILESTONES.md.)*
       not serialized, no asset-UUID system exists until Phase 12) is
       re-attached by the sample after load so the reloaded hierarchy
       stays visible - an honest demonstration of exactly what does/
-      doesn't survive the round-trip today
+      doesn't survive the round-trip at M11 close. Mesh persistence was
+      subsequently added by F1405; procedural IDs still have KI-0002's
+      cross-launch limitation.
 
 ## M12 - Editor Shell (Phase 11a: dedicated editor executable, viewport, hierarchy panel, load/save UI)
 
@@ -329,6 +340,9 @@ current — see ROADMAP.md and MILESTONES.md.)*
       round-trip through actual user interaction, not a scripted
       keypress, with `MeshRenderer`/color correctly *not* surviving the
       round-trip (spec 0011's documented gap) visibly demonstrated
+      Historical M12 evidence; F1405 subsequently added mesh persistence.
+      M14's newer imported-mesh workflow is human-confirmed in spec 0014 T011
+      (2026-10-12); this old M12 UI run is not that newer-path evidence.
 
 ## M13 - Editor Inspector & Gizmos (Phase 11b: component property editing, transform gizmos, hierarchy editing)
 
@@ -374,6 +388,10 @@ current — see ROADMAP.md and MILESTONES.md.)*
 
 ## M14 - Asset Pipeline Foundation (Phase 12a: asset UUIDs, glTF mesh import, MeshRenderer serialization)
 
+Implementation delivered; full live/cache acceptance is human-confirmed in
+0014:T011 (2026-10-12). T012 records documentary convergence; current closure
+and publication state remain owned by its ledger and the milestone index.
+
 - [x] F1401 — `assets::AssetId` (`engine/assets`, new module): a
       128-bit UUID (random v4, RFC 4122 version/variant bits set),
       `null()` sentinel, `to_string()`/`from_string()` (canonical
@@ -382,8 +400,9 @@ current — see ROADMAP.md and MILESTONES.md.)*
 - [x] F1402 — `assets::AssetMetadata` sidecar (`<source>.meta.json`,
       human-approved UUID+JSON-sidecar identity model): mints a new
       `AssetId` + FNV-1a64 content hash on first import, otherwise
-      reads the existing sidecar unmodified - the only place a new
-      `AssetId` is ever minted
+      reads the existing sidecar unmodified - the UUID-minting site for
+      file-backed imports. Procedural registration (F1404) mints
+      session-only IDs separately; see KI-0002 / ADR-0011.
 - [x] F1403 — `tinygltf` dependency (human-approved, vcpkg, zero new
       transitive dependency surface - depends only on already-vendored
       `nlohmann-json`/`stb`) and a glTF 2.0 mesh importer
@@ -407,8 +426,8 @@ current — see ROADMAP.md and MILESTONES.md.)*
 - [x] F1406 — The editor's demo scene loads and renders a real,
       committed `.glb` file (`assets/sphere.glb`, CC0) via
       `AssetManager` - the concrete, demonstrable proof this milestone
-      exists to produce, replacing a hand-authored hardcoded cube with
-      an actually-imported mesh
+      exists to produce, adding an actually-imported sphere alongside
+      the pre-existing hardcoded cube hierarchy
 - [x] F1407 — Two real, unplanned issues found and fixed during this
       milestone (documented in tasks.md's T002/T005/T007/T009 as-built
       notes): (1) `tinygltf`'s vcpkg registry SHA512 was stale, fixed
@@ -418,3 +437,88 @@ current — see ROADMAP.md and MILESTONES.md.)*
       its own, gating `DemoColor` re-attachment behind "this entity is
       missing a `MeshRenderer`" would have silently left every reloaded
       entity colorless/invisible, found and fixed before it shipped
+
+## M15 - Physics Foundation (Phase 13a)
+
+Architecture and scope approved 2026-10-12 in `0015:T001` / ADR-0013;
+T001 delivered in PR #63 with observed CI. T002's pinned Jolt dependency/private
+registration owner is delivered in PRs #67/#68. T003 delivers the approved
+Jolt-free public types/abstract interface in PRs #72/#73 with full source CI
+and documentary receipt CI. T004 implements the concrete factory/body/solver,
+independent workers and approved driving/fixed-step policies with complete
+local CPU/quality and fresh full CI acceptance. T004 source/receipt delivered
+in PRs #76/#77 after verified bridge shutdown/replacement (KI-0014); owned
+cleanup observed. T005 ECS components/sample sync are delivered in PRs #80/#81
+with actual local/full source CI and lightweight receipt acceptance, exact-head
+merges and owned cleanup. T006 actual physics_demo/live acceptance is delivered
+in PR#84 with verified native evidence-0015-T006. All F15xx implementation
+and required CPU/quality/live acceptance are delivered; final architecture/
+code/spec/plan/tasks/DoD convergence passes. M15 closure is VALIDATION_PENDING
+only for consolidated T007's current protected/native delivery and receipt.
+
+- [x] F1501 — Jolt-backed, Jolt-free physics module/API and independent
+      workers, with opaque backend-owned body handles (R1/R2; T004 delivered
+      in PRs #76/#77, not feature/milestone acceptance).
+- [x] F1502 — Public RigidBody/BoxCollider/SphereCollider components and
+      approved ECS -> physics dependency (R3).
+- [x] F1503 — Sample-owned generation-aware root-entity synchronization,
+      body lifetime/configuration reconciliation and motion driving (R4).
+- [x] F1504 — Real-hardware falling/collision/settling physics_demo with
+      clean validation/shutdown logs and screenshot evidence (R5/R6). T006
+      actual local GPU/quality/review and full run38412500293 all11 checks pass;
+      PR#84 exact-head merged at2b63a8b1, owned cleanup and published native
+      evidence-0015-T006 receipt/assets/digests/CRC verified before closure.
+- [x] F1505 — Real-Jolt CPU behavior validation for fixed accumulation,
+      bounded delta, invalid input, sync lifetime and driving (R7). T004 backend
+      smoke/regressions plus T005 sync17 cases/262 assertions and independent
+      CPU smoke pass with observed protected source/receipt delivery in #80/#81.
+
+Owning requirements/design/evidence: `.specify/specs/0015-physics-foundation/`.
+Phase 13b playable controller is the next approved physics milestone,
+not delivered by these foundation features.
+
+## Development protocol maintenance (0016; not engine milestone M16)
+
+- [x] F1601 — Evidence-backed task/requirement/architecture reconciliation.
+- [x] F1602 — Preserved coherent, explicitly unapproved M15 drafts at maintenance delivery; subsequently approved separately in 0015:T001 on 2026-10-12.
+- [x] F1603 — OMP one-task resume protocol and minimal task template.
+- [x] F1604 — Compact checkpoint/index and read-only state consistency.
+- [x] F1605 — Executable quality gates, explicit blocking/advisory policy and native adapter safety.
+- [x] F1606 — Scoped verification/review and convention-compliant PR #62; nine CI checks observed green at a88205b.
+- [x] F1607 — Active main ruleset24792104 requires PR/nine strict checks, blocks force push/deletion and has no administrator bypass.
+
+Owning requirements/evidence: `.specify/specs/0016-development-protocol/`.
+
+## Task-final CI and clean delivery maintenance (0017; not engine M17)
+
+Original two-runner/applicable CI and guarded merge delivered2026-10-12 in
+T001-T005/PRs#64-#71. Human-approved2026-10-13 T006 changes publication
+to one PR plus same-private-repository durable evidence release (ADR-0015),
+preserving all actual acceptance/approval/CI/merge/cleanup gates. COMPLETE
+(2026-10-13), with verified T001-T006 evidence and recorded convergence;
+no engine/physics change.
+
+- [x] F1701 — Draft-gated task-final CI without duplicate main push runs.
+- [x] F1702 — Conservative documentation applicability and mandatory
+      fail-closed quality-gate; retain all existing full-code checks.
+- [x] F1703 — Two isolated local NETWORK SERVICE runners and measured
+      overlapping jobs, with eight build workers per runner job.
+- [x] F1704 — Native protected exact-head merge and remote/local branch
+      cleanup; T001-T005's historical receipt deliveries remain preserved.
+- [x] F1705 — One PR per atomic task with durable same-repository final CI/
+      actual delivery receipt; verify terminal proof before successor recovery.
+      No receipt/closure PR, direct main bookkeeping or fabricated future pass.
+      T006 PR#83 MERGED at f3b01e82; full run38404578817 all11 jobs/gate
+      accepted; owned cleanup observed. Published prerelease/nonlatest
+      evidence-0017-T006 assets/native identities/digests/CRC independently
+      re-downloaded and verified twice; exact tag/merge match.
+
+Delivery/convergence recovery (2026-10-13): archived review and verified
+T001-T006 evidence establish code/spec/plan/tasks convergence. The former
+[v]/pending record was a prepublication snapshot. Late clerical rollups are
+carried in the next ordinary0015:T006 PR under ADR-0015, not a closure PR or
+direct main write. No GPU demo applies to maintenance; M15 remains incomplete
+and no T007/T008 completion or new product approval is implied.
+
+Owning requirements/evidence: `.specify/specs/0017-ci-task-delivery/`.
+

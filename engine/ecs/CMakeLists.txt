@@ -12,6 +12,7 @@ target_link_libraries(aurore_ecs
         aurore_core
         aurore_materials
         aurore_assets
+        aurore_physics
 )
 
 target_compile_features(aurore_ecs PUBLIC cxx_std_23)

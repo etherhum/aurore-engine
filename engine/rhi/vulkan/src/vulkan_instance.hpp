@@ -1,8 +1,8 @@
 #pragma once
 
-#include "vulkan_common.hpp"
-
 #include <vector>
+
+#include "vulkan_common.hpp"
 
 namespace aurore::rhi {
 
@@ -16,8 +16,12 @@ public:
     VulkanInstance(VulkanInstance&& other) noexcept;
     VulkanInstance& operator=(VulkanInstance&& other) noexcept;
 
-    [[nodiscard]] VkInstance handle() const noexcept { return instance_; }
-    [[nodiscard]] bool validation_enabled() const noexcept { return validation_enabled_; }
+    [[nodiscard]] VkInstance handle() const noexcept {
+        return instance_;
+    }
+    [[nodiscard]] bool validation_enabled() const noexcept {
+        return validation_enabled_;
+    }
 
 private:
     void setup_debug_messenger();

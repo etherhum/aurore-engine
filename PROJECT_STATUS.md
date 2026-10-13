@@ -1,538 +1,252 @@
-# Aurore Engine — Project Status
+# Aurore Engine - Project Status
 
-Last updated: 2026-09-18
+Last updated: 2026-10-13
 
-## Roadmap change (2026-09-18, M14 close)
+This dashboard owns the selected execution checkpoint, not a duplicate task
+ledger or history. `MILESTONES.md`'s execution index owns milestone closure;
+feature `tasks.md` owns task state/evidence. Earlier dashboard history is
+preserved in Git and referenced feature/milestone records.
 
-M14 (Phase 12a — Asset Pipeline Foundation) closed (DONE). Convergence
-(T012) confirms implementation matches spec/plan/tasks with no
-unexplained deviations: `assets::AssetId`/`AssetMetadata`/`AssetManager`
-built exactly per plan.md's module layout (`engine/assets`, new),
-`tinygltf`'s glTF 2.0 mesh importer reads POSITION + index data
-(corrected from plan.md's original position+normal+UV assumption once
-the actual integration target's - the editor/`scene_demo` - true
-vertex layout was checked), `ecs::MeshRenderer` now carries an
-`assets::AssetId` (human-approved, replacing its opaque buffer-id
-fields outright) and is serializable (closing M11/M13's long-
-documented gap), and the editor's demo scene renders a real, committed
-`.glb` file via `AssetManager` (T009's concrete demonstrable proof).
-`git diff --stat` confirms zero changes to `engine/rhi`/
-`engine/render_graph`/`engine/materials` across the whole milestone -
-the first milestone since M2 not needing a human-approved RHI/render-
-graph addition. 674 assertions / 135 test cases (up from 624/119 at
-M13's close). One acknowledged, undischarged verification gap: the
-save/reload half of T011's full workflow was argued correct by
-construction rather than re-verified via a live UI click-through (see
-`MILESTONES.md`'s M14 entry and tasks.md's T011 as-built note for the
-full reasoning) - flagged for the human to spot-check if firmer
-confidence is wanted. See `MILESTONES.md`'s M14 entry for the full
-as-built summary and `FEATURES.md`'s F14xx entries.
+## Execution checkpoint
 
-## Roadmap change (2026-09-16, M14 start)
+- Milestone: M15
+- Feature: 0015-physics-foundation
+- Task: 0015:T007
+- Phase: publication
+- Branch: chore/0015-physics-convergence
+- Integration base: 2b63a8b1c41d355ba0647c976b1ced9ff486b616
+- Checkpoint: 2468f34960b8520521ebb864285a43353ec7c7cc
+- Blocked by: none
+- Resume: Finalize sole consolidated 0015:T007 PR#85: observed exact reviewed draft head, fresh applicable documentary state/scope/quality-gate CI, native exact-head merge/owned cleanup, then evidence-0015-T007 published asset re-download/identity/hash verification. Original T007 and former T008 convergence/DoD and all source acceptance pass. Keep [v]/VALIDATION_PENDING source snapshot; no engine/capture retry, second closure PR/direct main update or Phase13b implementation.
 
-M14 (Phase 12a — Asset Pipeline Foundation) spec/plan/research/tasks
-written the same day M13 closed. `ROADMAP.md`'s one-line Phase 12
-("importers, UUIDs, dependency graph, cook") is split into **Phase
-12a** (this milestone: asset UUIDs + JSON sidecar metadata, a glTF 2.0
-mesh importer via new dependency `tinygltf`, and closing M11/M13's
-long-documented `MeshRenderer`-serialization gap) and **Phase 12b**
-(dependency graph, a cook/offline-processing step, texture-asset
-UUIDs, hot-reload — deferred, unscheduled), mirroring the Phase 4/4b,
-8/8b, and 11a/11b split precedent. Three decisions human-approved
-2026-09-16: (1) **`tinygltf` via vcpkg** as the glTF parsing library —
-depends only on `nlohmann-json`/`stb`, both already vendored (zero new
-transitive dependency surface); (2) **UUID + JSON sidecar**
-(`<source>.meta.json`) as the asset-identity model, mirroring this
-project's own M11 `nlohmann-json` precedent rather than a central
-registry; (3) **`ecs::MeshRenderer` gains an `assets::AssetId` field**,
-replacing its existing opaque buffer-id fields outright — a real public
-API change, and a new `engine/ecs` → `engine/assets` module dependency
-(the same kind M6 already established for `::material`). See
-`.specify/specs/0014-asset-pipeline-foundation/` for full spec/plan/
-research and tasks.md's T001 for the approval record.
+## Current scope
 
-## Roadmap change (2026-09-14, M13 start)
+**M15 local convergence complete (2026-10-13):** independent approved-boundary
+and behavior reviews find no gap. Original T007 and former T008 criteria are
+preserved in one user-authorized atomic T007/one PR. Current CPU31 cases/768
+assertions and actual3s sample smoke pass; prior exact-source all-six/analysis/
+format/sanitizer/live evidence verified. M15 is VALIDATION_PENDING solely
+for current applicable documentary protected/native publication and receipt.
 
-M13 (Phase 11b — Editor Inspector & Gizmos) spec/plan/research/tasks
-written and human-approved the same day M12 closed. Three decisions
-confirmed: (1) **ImGuizmo via vcpkg** (depends only on `imgui`, already
-present since M12) as the viewport's transform-manipulation gizmo
-library — "for now," a custom gizmo implementation remains a possible
-future reconsideration, not ruled out permanently; (2) **hand-written
-per-component `draw_inspector` functions + an explicit registry**,
-structurally separate from M11's serialization registry, not a
-reflection system — the third consecutive milestone (M10, M11, M12) to
-reconfirm this non-goal; (3) **entity create/delete/reparent included
-in this milestone** (not deferred to a further Phase 11c) — completes
-`ROADMAP.md`'s long-standing "create/edit/save a scene" vertical slice.
-See `.specify/specs/0013-editor-inspector-gizmos/` for full spec/plan/
-research and tasks.md's T001 for the approval record. Human-approved
-2026-09-14.
+**0015:T006 delivered/recovered:** PR#84 MERGED at2b63a8b1, reviewed2393ce2;
+full run38412500293 all11 checks/gate pass, actual owned cleanup observed.
+Published evidence-0015-T006 receipt/assets re-downloaded and verified against
+native PR/head/base/tested/run/tag/gate/cleanup, SHA256, raw artifact digests
+and nested CRC. Current source hashes match retained actual GPU/CPU/quality
+proof. Late completion facts are reconciled in this ordinary closure PR.
 
-## Roadmap change (2026-09-11, M12 start)
+**0017:T006 delivery recovered (2026-10-13):** PR #83 MERGED at f3b01e82,
+reviewed d5709cf; full run38404578817 passes all 11 checks. Published
+evidence-0017-T006 receipt/assets were re-downloaded and verified against
+native identities, SHA-256, gate, tested ancestry and cleanup. Both owned
+branches absent, clean main matched the merge. Observed late completion
+records are carried in this ordinary T006 branch, never a bookkeeping PR.
 
-`ROADMAP.md`'s Phase 11 ("Editor — viewport, hierarchy, inspector,
-gizmos — treated as its own product") split into **Phase 11a — Editor
-Shell** (this milestone: dedicated editor executable, viewport,
-hierarchy panel, load/save UI) and **Phase 11b — Editor Inspector &
-Gizmos** (deferred, not yet spec'd), mirroring the Phase 4/4b and 8/8b
-splitting precedent — both halves are concrete, independently-
-demonstrable bodies of work, not a deferral of uncertain-need work.
-M12 (Phase 11a) spec/plan/research/tasks written and human-approved the
-same day M11 closed. Three decisions confirmed: (1) **Dear ImGui via
-vcpkg** (`imgui[vulkan-binding,win32-binding,docking-experimental]`) as
-the engine's first UI toolkit — the de facto standard for engine-
-internal tool UI, a solved/non-differentiating problem per this
-project's own `nlohmann-json`/`spdlog`/`glm` precedent of not
-reinventing commodity infrastructure; (2) **a new, separate `editor/`
-executable** (mirrors `samples/`), not an edit/play-mode toggle inside
-the engine runtime — no existing runtime/mode architecture to extend,
-and inventing one un-scoped would be speculative ahead of a shippable-
-game milestone; (3) the Phase 11a/11b split itself. See
-`.specify/specs/0012-editor-shell/` for full spec/plan/research and
-tasks.md's T001 for the approval record. Human-approved 2026-09-11.
+**0015:T005 delivered (2026-10-13):** approved public ECS components
+and sample-local generation-aware PhysicsSync implemented without physics->ECS,
+Jolt leakage or serialization changes. Independent real-Jolt CPU smoke passes:
+root settles0.48m with scale2/3/4 unchanged, moved support settles-0.52m,
+deleted support drops box-19.6493m, generation reuse/reset pass. Focused17
+sync cases/262 assertions pass; all six final configure/build/CTest pass166
+each Debug/ASan/UBSan and163 each Release, zero failures/skips. Tidy85,
+Format158/state49/scope56 pass. Strict Clang initializer failure corrected
+without suppression; raw failure/new advisory findings retained. Local
+commands/JUnit/source/review plus predecessor#79 native delivery proof in
+validation-evidence-t005-2026-10-13.zip. PR #80 observed exact final draft
+head after synchronization, then Ready run38396708737 passes all11 checks
+at tested merge79b7ca0d (native166/163, no failures/skips). Exact-reviewed
+1bb0c2d is MERGED at76ed2f4; source remote/local branch absent, clean main
+fast-forwarded. Raw11 artifact ZIPs/workflow/head/jobs/gate/scope/native
+JUnit/merge/cleanup in ci-evidence-38396708737.zip. Receipt #81 is MERGED
+ataf91f68, exact reviewed36c870d; run38398870476 passes current scope/state/
+gate at tested mergec2bb810e. Engine checks were NOT APPLICABLE/skipped,
+not passing tests. Native receipt state49/scope56 plus three raw artifact
+ZIPs/workflow/head/jobs/gate/scope/merge/cleanup in ci-evidence-38398870476.zip.
+Receipt remote/local owned branches absent; clean main fast-forwarded.
+T005[x]; T006-T008 remain unstarted. Completion bookkeeping versions the
+late receipt proof and idle checkpoint; its own future CI/merge/cleanup
+is not asserted here. No runnable/GPU demo or milestone closure is claimed.
 
-## Roadmap change (2026-09-11, M11 start)
 
-M11 (Phase 10 — Scene System) spec/plan/research/tasks written and
-human-approved the same day M10 closed. Three decisions confirmed:
-(1) **JSON via the already-linked `nlohmann-json` dependency** as the
-engine's first serialization format (no new dependency) — the
-industry-standard, diffable, VCS-friendly choice for editor-facing
-scene files, matching Unity's/Godot's own documented rationale; (2)
-**`Parent`+`Children` component pair** for the scene graph (not
-`Parent`-only) — O(1) child enumeration, needed for Phase 11 Editor's
-imminent hierarchy-panel requirement; (3) **hand-written per-component
-`to_json`/`from_json` + an explicit component-type registry**, not a
-reflection/introspection system — matches this project's existing
-hand-written-per-type style, revisitable once Phase 11's editor
-inspector has its own concrete reflection requirement.
-`MeshRenderer` is deliberately excluded from serialization this
-milestone (no asset-UUID system exists until Phase 12) — a documented
-gap, not an oversight; the sample proof (T007) uses a `Transform`-only
-hierarchy instead. See `.specify/specs/0011-scene-system/` for full
-spec/plan/research and tasks.md's T001 for the approval record.
-Human-approved 2026-09-11.
+**0015:T004 is delivered; closure bookkeeping recovered**: real factory/body operations,
+two-layer collision, independent worker pools, shared registration leases,
+static/velocity-aware kinematic driving and approved fixed-step/clamp policies.
+Standalone real CPU smoke passes: box/sphere settle at 0.48/0.23 m within
+3 cm of expected 0.5/0.25; moved static support yields box -0.52 m;
+sub-tick/no-early-step, latest kinematic target at x=2, invalid delta,
+coexisting world teardown/recreation pass. Fourteen [physics] cases pass
+506 assertions on MSVC Debug. Final configure/full build/smoke/CTest passes
+all six presets: 149 each Debug/ASan/UBSan, 146 each Release, zero failures/
+skips. Tidy83 plus consumer, format155/state49/scope56 and tracked readiness
+pass. Original environment/file-lock/analysis failures and corrections,
+advisory reports and native/JUnit/source proof are retained in the current
+sanitized validation-evidence-t004-2026-10-13.zip (119 files, CRC checked).
+Earlier archive versions committed at 112ecf9/pushed0796491 included an
+overbroad environment dump with PI_TOOL_BRIDGE_TOKEN; sanitizing the current
+file does not erase prior Git history or invalidate the credential. Actual
+host restart is now verified: PID22368/listener61983 absent; replacement
+OMP PID19360/server50424 created after exposure. Per-server random bearer
+authority ended with the old host. PR #75 is CLOSED; its local/remote branch
+is preserved/quarantined. Sanitized final content transferred from observed
+main d4ae321 onto feature/0015-jolt-backend-clean without unsafe ancestry.
+Cancelled run38378320406 proof remains historical, not passing acceptance.
+Fresh full protected CI run38389162824 passes all11 checks; PR #76 MERGED
+at8f7194e with exact reviewed74a93ff. Owned source local/remote branch absent,
+clean main fast-forwarded. Raw11 artifacts/native JUnit149/146/gate/scope/
+workflow/head/job/log/merge proof retained in ci-evidence-38389162824.zip.
+Initial successful38387217692/cancelled draft38387217736 race and blocked
+native merge are preserved in ci-evidence-38387217692.zip; final Ready
+followed observed completed draft38389130079, not a bypass. Documentary
+PR #77 MERGED at67d202e, exact reviewed9b93de7; run38391140145 passes
+scope/state/quality-gate at tested merge00b6af79. Engine matrix/Tidy/Format
+were NOT APPLICABLE/skipped, not passing tests. Receipt local/remote owned
+branches absent; clean main fast-forwarded. Raw three artifacts/native
+workflow/head/jobs/log/gate/scope/merge/cleanup proof retained in
+ci-evidence-38391140145.zip; publication/security/review diagnostics in
+validation-evidence-2026-10-13.zip. T004[x]; T005-T008 unstarted. Completion
+bookkeeping PR #78 is MERGED at f51feee, exact reviewed05bf272; its own
+run38391742849 passes scope/state/quality-gate at tested mergeff1cc64c.
+Native state49/scope56 logs and three raw artifacts are retained in
+ci-evidence-38391742849.zip (16 files, CRC pass). Engine matrix/Tidy/Format
+were NOT APPLICABLE/skipped, not passing tests. Owned closure local/remote
+branches are absent; clean main matches origin/main. This invocation only
+publishes that recovery proof and reconciled checkpoint; its own receipt
+CI/merge/cleanup is not asserted in advance. No ECS/sync/GPU demo is claimed.
 
-## Roadmap change (2026-09-11, M10 close)
+Recovery verified the eight current T004 code/CMake/test hashes against retained
+validated source and inspected all six final native JUnit reports (149/146,
+zero failures/errors/skips). The current real `[physics]` executable again
+passes 14 cases/506 assertions. Bridge lifecycle/authentication proof and this
+recovery evidence are retained in security-recovery-t004-2026-10-13.zip.
+The new shutdown/replacement proof and repeated real physics smoke pass
+are retained in clean-publication-recovery-t004-2026-10-13.zip. No old
+credential dump extracted or full local matrix rerun is claimed.
 
-M10 (Phase 9 — ECS) closed (DONE). Convergence (T012) confirms
-implementation matches spec/plan/tasks with no deviations: `Entity`/
-`SparseSet<T>`/`Registry`/`View<Ts...>` built from scratch exactly per
-plan.md's module/data layout, `Transform`/`MeshRenderer` components
-added (R7), `engine/ecs` confirmed to have zero dependency on
-`engine/rhi`/`engine/render_graph` (R6 — `git diff --stat` against
-those modules shows no changes this milestone; `MeshRenderer` stores
-opaque `std::uint64_t` buffer ids, not `rhi::BufferHandle`, precisely
-to preserve this), deferred-destruction discipline (R5) confirmed by
-construction + targeted tests, and `samples/pbr_demo` migrated to be
-ECS-backed (R7's demo/proof) with a real-hardware run confirming no
-visual regression against the M7 baseline screenshot. 556 assertions /
-102 test cases (from M9's 439/80). See `MILESTONES.md`'s M10 entry for
-the full as-built summary and `FEATURES.md`'s F10xx entries.
+**0015:T003 is delivered**: approved public
+BodyHandle/MotionType/BodyDesc/BodyTransform/abstract PhysicsBackend and PUBLIC
+include directory, without concrete factory/simulation/ECS changes. Both
+independent header consumers compile/link/run on all six presets. Full native
+configure/build/CTest passes: 135 each Debug/ASan/UBSan, 132 each Release,
+zero failures/skips. Tidy passes 81 TUs plus both consumer TUs; formatting
+passes 151 files; state49/scope56 pass. New advisory API advice and the
+classifier's original tool-deadline failure are retained, not suppressed.
+Local evidence: validation-evidence-t003-2026-10-12.zip in the owning bundle.
+PR #72 full current-head run38277590926 passes all 11 checks at reviewed
+2c9e34510f5acfa604bf606f03ee87b1b2d21bb2/base e6ad4283, tested merge eef75d45.
+Actual CI six configure/build/CTest jobs match the local 135/132 counts;
+tidy81/format151/state49/scope56 and full gate pass. Raw 11 artifacts/native
+workflow/log/job/head/JUnit/gate/scope proof is retained in
+ci-evidence-38277590926.zip (CRC checked), versioned through receipt PR #73.
 
-## Roadmap change (2026-09-10, M10 start)
+Source PR #72 is MERGED by etherhum at 06b05cb1 (2026-10-12 19:48:43Z),
+reviewed source head unchanged. Receipt PR #73 is MERGED at 97672954
+(2026-10-13 08:59:52Z), exact reviewed a9fbd647; run38372908159 passes
+scope/state/quality-gate at tested merge 1c60351e. Engine matrix/tidy/format
+were explicitly NOT APPLICABLE, not passing tests. Native receipt artifacts/
+workflow/head/job/gate/scope/merge proof are retained in
+ci-evidence-38372908159.zip; recovery state49/scope56/native commands in
+validation-evidence-t003-2026-10-13.zip. Source/receipt remote/local owned
+branches are absent; clean main was fast-forwarded. Completion-bookkeeping
+PR #74 is MERGED at d4ae321 with run38373464722 scope/state/quality-gate
+passing and owned cleanup observed. T004 is now selected; T005-T008 unstarted.
 
-M10 (Phase 9 — ECS) spec/plan/research/tasks written and human-approved
-the same day M9 closed. Three decisions confirmed: (1) storage model is
-**sparse-set-per-component** (EnTT-shaped), not archetype/table — a fit
-judgment for this project's near-term profile (editor-driven component
-add/remove churn favored over massive-entity-count dense-iteration
-throughput), not a general performance claim, revisitable per
-research.md's future-reconsideration criteria; (2) **build a minimal
-ECS from scratch** rather than vendor EnTT (a new-major-dependency
-question per AGENTS.md Section 7) — both paths were legitimate per
-this project's own precedent (build-it-ourselves ethos vs. avoiding
-re-deriving correctness-hazard-prone sparse-set/versioning code), human
-confirmed the from-scratch recommendation; (3) a `Parent`/hierarchy
-component is deferred to Phase 10 (Scene System), not included in
-Phase 9's initial component set. See `.specify/specs/0010-ecs/` for
-full spec/plan/research and tasks.md's T001 for the approval record.
-Human-approved 2026-09-10.
+**0015:T003 was selected** from the first incomplete M15 ledger item after
+recovering completion-bookkeeping PR #71: MERGED at e6ad4283, reviewed head
+45d5e564, run38272002345 scope/state/quality-gate pass; engine/analysis/format
+are explicitly not applicable. Its owned local/remote branch is absent.
+Initial worktree/index were clean on main; no open PR or competing selected
+task was observed. No preceding implementation is repeated.
 
-## Roadmap change (2026-09-10, M9 close)
+**0017:T005 is delivered** through instruction PR #69 (95886f6) and evidence
+receipt PR #70 (78690d2), both exact-reviewed-head native merges without final
+end approval after actual applicable CI. Full run38269422344 at 9ce5218 passes
+all 11 checks, including six configure/build/CTest presets and ASan/UBSan.
+Documentary run38271504357 at 83b8291 passes scope/state/quality-gate; engine
+jobs are explicitly NOT APPLICABLE, not passing tests. Raw native artifacts,
+logs, head/job/JUnit/gate/scope/merge proof are versioned in the owning bundle.
+Both owned source/receipt remote/local branches are absent; clean main was
+fast-forwarded. All approval/acceptance/review/protected-CI/exact-head and
+same-task receipt/one-task guards remain binding. Completion bookkeeping
+PR #71 is MERGED at e6ad4283 with its own passing lightweight CI and cleanup.
 
-M9 (Phase 8b — Shadows) closed (DONE). Convergence (T017) reconfirms
-both decisions from the 2026-08-28 entry below now that implementation
-is complete: (1) the depth-only offscreen render target RHI/render-
-graph addition was implemented exactly as approved, purely additively;
-(2) point-light and spot-light shadow casting remain deferred to a
-future fast-follow milestone — not yet numbered/scheduled, no ADR or
-roadmap phase assigned yet, tracked only as a known gap (`MILESTONES.md`
-M9 entry's "Known risks"). `ROADMAP.md`'s Phase 8b entry updated to
-reflect M9's actual (not just planned) scope. See `MILESTONES.md`'s M9
-entry for the full as-built summary, including two real bugs found and
-fixed along the way (a pre-existing M8 clustered-light-culling Y-flip
-bug, and a zero-sized-window crash unrelated to shadows).
+**0015:T002 is delivered** in source PR #67 (eea44eb) and receipt PR #68
+(084cb11). Source run38263287906 passes all 11 checks at e52e941;
+receipt run38268441158 passes scope/state/gate at 5e732e0, with nonapplicable
+engine jobs skipped, not passed. Both exact reviewed heads merged; owned
+remote/local source/receipt branches are absent. Raw source and documentary
+CI/merge proof are versioned in the 0015 bundle. Physics
+T005-T008/ECS sync/demo remain unstarted; T004 is now selected.
 
-## Roadmap change (2026-08-28)
+**0017:T001-T004 are delivered** under their approved requirements and
+observed source/proof delivery in PRs #64/#65. Full run38252478379 at
+`b888550` passes all 11 checks; documentation-only run38254757185 at
+`a6acbd3` passes scope/state/gate with builds/analysis/format not executed.
+Both runner services use NETWORK SERVICE and isolated workspaces; actual
+build overlap and both eight-worker caps are retained in the 0017 archives.
+Main requires strict Actions-app quality-gate without bypass; source and
+evidence-receipt remote/local owned branches are absent. Owning tasks hold
+raw proof and timing caveats. Closure bookkeeping PR #66 is MERGED at
+d63157b with its own scope/state/quality-gate pass in run38255545431;
+nonapplicable engine checks were skipped, and its owned branches are absent.
 
-M9 (Phase 8b — Shadows) spec/plan/research/tasks written and
-human-approved. Two decisions confirmed: (1) the engine's first
-depth-only offscreen render target capability is added to the RHI and
-render graph (`ImageDesc::array_layers`, depth-only
-`GraphicsPipelineDesc`/`begin_rendering` mode, render-graph layer-write/
-array-read resource access) — purely additive, no existing
-graphics-pipeline API used by prior samples changes, larger surface
-than M8's compute-pipeline addition but following the same "flag for
-human approval before implementation" precedent (AGENTS.md Section 7);
-(2) point-light and spot-light shadow casting is deferred to a future
-fast-follow milestone (not yet numbered/scheduled) — M9 implements
-cascaded shadow maps for the directional light only. See
-`.specify/specs/0009-shadows/` for full spec/plan/research and
-tasks.md's T001 for the approval record. Human-approved 2026-08-28.
+**0015:T001 is delivered** at `5950629` on feature/0015-physics-foundation,
+PR #63 is now MERGED at 6cdcd93 after the new human-authorized exact-head
+native delivery, with its remote/local 0015 branches removed. All nine
+approval-head checks pass in run 38238044364; final receipt-head checks pass
+in run 38241199538. No physics code was added.
+Original CI artifacts and local state/49-fixture/67-link evidence are versioned in the
+0015 bundle. Later completion/idle receipts do not backdate that CI result.
+The human explicitly approved all three scopes on 2026-10-12; T001 owns
+the exact receipt and ADR-0013 indexes integration. No physics code started.
 
-## Roadmap change (2026-08-27)
+Publication reconciliation (2026-10-12): `gh pr view 62` reports MERGED at
+10:30:11Z, merge `55b331f0ab362eb6876070f63bb36779383beff9`;
+`gh pr checks 62` reports all nine checks passing at head `30eaa73` in run
+38233586078. `git ls-remote origin refs/heads/main` confirms the merge hash.
+This corrects the prior OPEN/unmerged dashboard, not historical receipts;
+no automatic merge or engine implementation was performed.
 
-Phase 8 ("Lighting") split into **Phase 8** (multi-light storage +
-culling, e.g. clustered/tiled forward shading) and **Phase 8b**
-(Shadows — shadow mapping techniques), with Phase 8b deferred until
-after Phase 8's multi-light model exists. Rationale: same as the
-Phase 4/4b split precedent below — multi-light storage/culling and
-shadow mapping are each substantial enough to warrant their own
-scoped milestone (M8, M9) rather than one giant "Lighting" milestone
-mixing two different, individually-reviewable bodies of work. Neither is
-speculative — both are real, already-planned work from the original
-Phase 8 scope; this is a sequencing/scoping split, not a deferral of
-uncertain-need work (unlike Phase 4b). Human-approved 2026-08-27.
+The human authorized completion of manually checked milestones before M15
+on 2026-10-12, accepting the missing historical captures rather than
+claiming they were performed. This extends the earlier M5-only waiver to
+the M8/M9 historical capture requirements; future verification is unchanged.
+For M14 the human explicitly selected **Full workflow manually verified**:
+import/render/save/reload, the same mesh, clean Vulkan validation, and
+repeated loading with one upload. The owning ledgers retain this human
+attestation; no new agent GPU observation or raw session evidence is claimed.
 
-## Roadmap change (2026-08-26)
+## Delivery boundary
 
-Phase 4 ("GPU Resource System deepening") split into **Phase 4**
-(Resource Lifetime Correctness — safe bindless slot reuse under
-in-flight command buffers, resolves TD-0002) and **Phase 4b** (GPU
-Resource Streaming — staging at scale, async transfer queue), with
-Phase 4b deferred to after Phase 7 (PBR). Rationale: TD-0002 and
-`MILESTONES.md` (M3 entry) already documented that Phase 6 (Materials)
-cannot safely create/destroy textures at runtime without this fix — it
-is a real, diagnosed dependency, not a nice-to-have. Streaming/async
-transfer, however, have no concrete use case yet (engine has exactly
-one static texture and one static mesh) and would be speculative,
-unvalidatable engineering built ahead of need — same rationale
-previously applied to job-system v0 (simple thread pool) and to
-rejecting `VK_EXT_descriptor_heap` in M3. The original Phase 4 wording
-conflated these two very different kinds of work; splitting them
-resolves this without skipping either. See architect review
-(2026-08-26; no ADR filed — recorded here per `ROADMAP.md`'s "minor
-reorderings via git blame + PROJECT_STATUS note" rule; this does not
-reverse ADR-0006 territory — no synchronization-ownership change, only
-resource create/destroy lifetime scope). Human-approved 2026-08-26.
+- **M0-M14:** COMPLETE under delivered contracts and explicit current human
+  acceptance; missing historical captures are waived, not performed.
+- **0005:T017 and 0014:T011/T012:** complete. Native state/49-fixture/
+  147-file-format/109-link/fresh-checkout and CI evidence are retained in
+  the owning task ledgers. No historical implementation was repeated.
+- **0015:T001:** COMPLETE — independent pool/oversubscription, Phase 13a/13b
+  scope/schedule and full public API/dependency/sync/timing contract approved
+  and delivered with observed CI. Corrected research does not claim a shared
+  adapter impossible. M15 implementation and applicable CPU/quality/live/DoD
+  convergence pass; T001-T006 delivered. Consolidated T007 protected/native
+  closure is VALIDATION_PENDING; no unperformed acceptance is claimed.
+- **MAINT-0017:** COMPLETE from actually delivered T001-T006 contracts and
+  verified native evidence release under ADR-0015. Its policy-only work has
+  no engine/GPU demo; guarded merge authority and every actual gate remain.
 
-## Current milestone
+## Navigation
 
-M14 — Asset Pipeline Foundation (Phase 12a) — DONE (2026-09-18). See
-`MILESTONES.md`'s M14 entry for the full as-built summary. This closes
-`ROADMAP.md`'s Phase 12a; Phase 12b (dependency graph, cook step,
-texture-asset UUIDs, hot-reload) remains unscheduled. Next milestone
-not yet spec'd - requires a fresh spec/plan/research/tasks pass and
-human approval before starting (AGENTS.md Section 1), not yet begun.
+- `MILESTONES.md` - execution index and historical as-delivered summaries.
+- `.specify/specs/0015-physics-foundation/tasks.md` - T001's actual human approval, native validation and PR/CI delivery evidence; pre-M15 historical acceptance remains in the 0005/0008/0009/0014 ledgers and audit evidence in 0016.
+- `.specify/specs/0017-ci-task-delivery/tasks.md` - actual CI/runner/protection/native delivery evidence and merge-authority clarification.
+- `docs/architecture/overview.md` and `docs/decisions/` - current contracts.
+- `docs/known-issues.md` / `docs/technical-debt.md` - persistent constraints.
+- `docs/setup/toolchain.md` - environment and executable validation.
+- `ROADMAP.md` / `FEATURES.md` - direction and stable implementation catalog.
 
-## Current feature
+## Next allowed action
 
-None in progress - M14 (0014-asset-pipeline-foundation) is complete.
-Awaiting the next milestone's spec to be written and human-approved
-before a new feature begins.
-
-## Current task
-
-None in progress. See "Next allowed tasks" below.
-
-## Note on T004/T004b's manual-verification approach (2026-09-15/16)
-
-Both tasks needed real, interactive mouse-drag verification (does the
-gizmo actually drag correctly, does the camera orbit feel right).
-This agent's own screen-automation attempts (blind `SetCursorPos`/
-`mouse_event` clicks) proved unreliable - imprecise coordinate mapping
-caused at least one misclick to land on an unrelated desktop
-application instead of the editor window. Rather than continue
-automating unreliably (with a real risk of interacting with the
-human's other open applications), verification was handed to the
-human directly, across two rounds of feedback that surfaced and led to
-fixing four real bugs (see tasks.md's T004/T004b as-built notes for
-the full list: a pre-existing viewport-window-collapse bug unmasked by
-this session's `imgui.ini` deletion, a leftover M12 demo animation
-fighting with gizmo edits, an inverted-and-distorting gizmo drag from
-an un-accounted-for Vulkan Y-flip, and inverted camera-orbit axes).
-This - human-in-the-loop interactive verification instead of automated
-screenshots - is the intended pattern for any future editor-UI task
-this agent cannot reliably click through itself.
-
-## Note on demos (human guidance, 2026-09-09)
-
-Per-task self-demos are not warranted mid-milestone — visual/RenderDoc
-demonstration is reserved for milestone completion (AGENTS.md Section
-3bis's intent), not individual tasks. Verification for in-progress
-tasks is build/test/real-hardware-run based (rebuild success, `ctest`
-pass count, zero Vulkan validation errors on a real-hardware run).
-
-## Completed milestones
-
-- M0 — Project Foundation (2026-08-18).
-- M1 — Platform Layer (2026-08-18). See git history / MILESTONES.md for
-  detail.
-- M2 — Vulkan RHI (2026-08-25). See `MILESTONES.md` for detail.
-- M3 — Rendering Foundation (2026-08-25). See `MILESTONES.md` for
-  detail.
-- M4 — Resource Lifetime Correctness (2026-08-26). See `MILESTONES.md`
-  for detail.
-- M5 — Shader System (2026-08-27). Adopted Slang (ADR-0007) for
-  build-time Slang-to-SPIR-V compilation, reflection-driven
-  descriptor-layout validation, permutations, caching, and Debug-only
-  hot reload. Two real Slang-specific bugs found and fixed during
-  manual validation (matrix `mul()` operand order; hot-reload
-  thread-affinity/TDR risk) — see `MILESTONES.md` for detail.
-- M6 — Materials (2026-08-27). New `engine/materials/` module
-  (`MaterialInstance`, `MaterialParams`, `MaterialSlotAllocator`)
-  backed by a single fixed-capacity GPU storage buffer indexed by a
-  `material_index` push constant field. Runtime create/destroy reuses
-  M4's `DeferredDeletionQueue` unmodified; any new Vulkan descriptor
-  binding stays hand-maintained, validated against shader reflection
-  (mirrors M5 T015). Two real Vulkan validation issues found and fixed
-  while adding the second descriptor binding — see `MILESTONES.md` for
-  detail.
-- M7 — PBR (2026-08-27). Cook-Torrance BRDF (GGX/Smith/Schlick +
-  Lambertian diffuse) implemented in `textured_mesh.frag.slang`,
-  finally consuming M6's `MaterialParams::roughness`/`::metallic`. One
-  hardcoded directional light + constant ambient via a new `LightParams`
-  uniform buffer (`Device::update_light`) — explicit Phase 8 boundary
-  (no multi-light/clustered/shadows). Approximated ACES tone mapping.
-  New `samples/pbr_demo` (6-sphere roughness x metallic grid) confirms
-  physically correct BRDF behavior on real hardware — see
-  `MILESTONES.md` for detail.
-- M8 — Lighting (2026-08-27). Replaced M7's single-instance
-  `LightParams` with a GPU-resident `LightData` storage buffer
-  (directional + point, `kMaxLights = 64`) and clustered forward-shading
-  culling: engine's first compute pipeline (human-approved new RHI
-  public API) plus `light_culling.comp.slang` (16x9x24 screen-tile x
-  logarithmic-depth grid). `textured_mesh.frag.slang` extended with
-  real per-cluster lookup/multi-light BRDF accumulation and a
-  `DEBUG_HEATMAP` debug permutation. New `samples/lighting_demo`
-  (32 animated point lights). Two real bugs found and fixed
-  (`push_constants()`'s hardcoded graphics-stage flags never exercised
-  with a compute pipeline; cluster/light-index buffers needed to be
-  host-visible/zero-initialized for samples that never dispatch
-  culling). Explicit Phase 8b boundary — no shadow mapping. See
-  `MILESTONES.md` for detail.
-- M9 — Shadows (2026-09-10). Cascaded shadow maps (4 cascades) for the
-  directional light: new `engine/shadows/` module (pure, unit-tested
-  cascade split/view-projection math), the engine's first depth-only
-  offscreen render target capability (human-approved new RHI public
-  API — `ImageDesc::array_layers`, `GraphicsPipelineDesc::depth_only`,
-  `CommandList::begin_shadow_rendering()`), a device-owned shadow map
-  image array + `ShadowCascadeData` buffer, and
-  `textured_mesh.frag.slang` extended with per-fragment cascade
-  selection + 3x3 hardware PCF + slope-scaled bias/normal offset,
-  gated behind a new `ENABLE_SHADOWS` shader permutation (`Key::G`
-  toggle in `samples/lighting_demo`, which also gained a ground
-  plane). Point/spot-light shadows explicitly deferred (non-goal,
-  research-backed). Three real bugs found and fixed during manual
-  verification: a pre-existing M8 clustered-light-culling Y-flip bug
-  (cluster AABBs built with an unflipped view-space Y axis, causing
-  wrong-cluster light-list reads — present since M8, only exposed by
-  M9's ground plane), a ground-plane texture-tiling issue initially
-  mistaken for the same bug, and an unrelated zero-sized-window crash.
-  See `MILESTONES.md` for detail.
-- M10 — ECS (2026-09-11). New `engine/ecs/` module built entirely
-  from scratch (human-approved 2026-09-10: sparse-set-per-component
-  storage, not archetype/table; no EnTT vendoring) - `Entity` handle,
-  paged `SparseSet<T>`, `Registry` (recycling + type-erased
-  per-component pools), `View<Ts...>` query mechanism, and the first
-  two real components (`Transform`, `MeshRenderer`). Confirmed zero
-  dependency on `engine/rhi`/`engine/render_graph` (R6) -
-  `MeshRenderer` stores opaque `std::uint64_t` buffer ids rather than
-  `rhi::BufferHandle`. `samples/pbr_demo` migrated to be ECS-backed,
-  verified visually unchanged against the M7 baseline on real
-  hardware. See `MILESTONES.md` for detail.
-- M11 — Scene System (2026-09-11). New `engine/scene/` module:
-  `Parent`/`Children` hierarchy components (human-approved 2026-09-11:
-  component pair, not `Parent`-only), `WorldTransform` computed every
-  frame by a depth-first propagation system (`Transform` is now the
-  parent-relative local transform), hand-written `Transform`
-  `to_json`/`from_json` + an explicit component-type registry
-  (human-approved: not a reflection system), and `Scene::save`/`load`
-  via JSON (human-approved: the already-linked `nlohmann-json`
-  dependency, no new dependency) with file-local sequential entity IDs
-  (not raw `Entity` handles, unstable across a round-trip). New
-  `samples/scene_demo` (a 5-cube animated hierarchy) proves
-  `WorldTransform`-driven rendering and a real save/load round-trip via
-  new `Key::J`/`Key::K` bindings; `MeshRenderer` is deliberately not
-  serialized this milestone (no asset-UUID system until Phase 12) - a
-  documented gap. See `MILESTONES.md` for detail.
-- M12 — Editor Shell (2026-09-14). New, dedicated `editor/` executable
-  (mirrors `samples/`, not an edit/play-mode toggle inside the engine
-  runtime) - the engine's first GUI editor. Dear ImGui via vcpkg
-  (human-approved first UI toolkit), a viewport panel rendering a
-  `Scene` into an owned offscreen color+depth image pair (via a new,
-  human-approved `CommandList::begin_offscreen_rendering()`,
-  discovered mid-milestone to be a real architecture gap - there was no
-  existing way to render color into an arbitrary owned image), a
-  read-only hierarchy panel, and load/save UI. `ROADMAP.md`'s Phase 11
-  split into 11a (this milestone) and 11b (M13). One real bug found and
-  fixed: Dear ImGui's Win32 backend unconditionally sets
-  `ImGuiBackendFlags_PlatformHasViewports`, making `ImGui_ImplVulkan_
-  Init()` assert - fixed by explicitly clearing the flag. See
-  `MILESTONES.md` for detail.
-- M13 — Editor Inspector & Gizmos (2026-09-16). Completes `ROADMAP.md`'s
-  "create/edit/save a scene" vertical slice (Phase 11, both halves).
-  Inspector panel (`editor/inspector_panel.hpp`/`.cpp`) editing the
-  selected entity's `Transform`; viewport gizmos (`editor/gizmo.hpp`/
-  `.cpp`, new `imguizmo` dependency) with parent-relative world-to-
-  local write-back; an orbit camera controller (added mid-session,
-  human-approved - a real gap the original spec never addressed,
-  `engine/platform`'s first scroll-wheel input support); hierarchy
-  panel entity create/delete-with-child-reparenting/drag-and-drop
-  reparenting. Four real bugs found and fixed during human-in-the-loop
-  manual verification (this agent's own screen-automation attempts
-  proved unreliable and were abandoned): a pre-existing (since M12)
-  Viewport-window auto-collapse bug on a fresh `imgui.ini`-less launch,
-  a leftover M12 demo animation fighting with gizmo edits, an
-  inverted/distorting gizmo drag from an unaccounted-for Vulkan Y-flip
-  reaching ImGuizmo, and inverted camera-orbit axes. See
-  `MILESTONES.md` for detail.
-- M14 — Asset Pipeline Foundation (2026-09-18). New `engine/assets`
-  module: `assets::AssetId` (128-bit UUID), `assets::AssetMetadata`
-  (`.meta.json` sidecar, human-approved UUID+JSON-sidecar identity
-  model), a glTF 2.0 mesh importer (human-approved `tinygltf`
-  dependency, zero new transitive dependency surface), and
-  `assets::AssetManager` (`AssetId -> MeshAsset` cache).
-  `ecs::MeshRenderer`'s opaque buffer-id fields replaced outright with
-  a single `assets::AssetId` (human-approved), migrated across
-  `pbr_demo`/`scene_demo`/the editor, and made serializable - closing
-  M11/M13's long-documented gap. The editor's demo scene now renders a
-  real, committed `.glb` file (`assets/sphere.glb`, CC0) via
-  `AssetManager`. Seven real, unplanned issues found and fixed along
-  the way (a stale vcpkg registry hash, a wrong vertex-layout
-  assumption in this milestone's own plan, a rejected first test-asset
-  candidate that was itself a cube, a shared-buffer migration subtlety
-  in `pbr_demo`, a real `DemoColor` regression bug, and a tiny-CAD-
-  units scale issue) - see `MILESTONES.md` for the full list. Zero
-  changes to `engine/rhi`/`engine/render_graph`/`engine/materials` -
-  the first milestone since M2 not needing a human-approved RHI/
-  render-graph addition. One acknowledged verification gap: the save/
-  reload half of the full workflow was argued correct by construction,
-  not re-verified via a live UI click-through. See `MILESTONES.md` for
-  detail.
-
-## Blockers
-
-None currently open. Resolved (2026-08-27): GitHub-hosted Actions
-runners (`windows-latest`) became unusable on this account ("recent
-account payments have failed or your spending limit needs to be
-increased" — GitHub Actions billing error, unrelated to code).
-Resolved by registering a self-hosted Windows runner on the primary
-dev machine and pointing `.github/workflows/ci.yml` at it instead —
-see `docs/setup/self-hosted-runner.md` for the full setup/
-troubleshooting record. All 5 CI checks (clang/msvc x debug/release,
-clang-format) verified green on the self-hosted runner (PR #22).
-
-## Known bugs
-
-None currently open. See `docs/known-issues.md`.
-
-## Technical debt
-
-See `docs/technical-debt.md`. TD-0001 RESOLVED via ADR-0006
-(2026-08-18). TD-0002 RESOLVED (2026-08-26) via spec 0004's
-`DeferredDeletionQueue`. No open technical debt items currently. Note
-(not yet a tracked debt item): the shared push-constant struct used by
-`textured_mesh.vert/frag.slang` and its samples is now at Vulkan's
-128-byte guaranteed-minimum ceiling (M8) — the next feature needing a
-new per-draw field must use a uniform/storage buffer instead.
-
-## Active architectural decisions
-
-ADR-0001 (C++23/platform), ADR-0002 (build/deps), ADR-0003 (RHI
-abstraction), ADR-0004 (physics backend: Jolt), ADR-0005 (AI workflow),
-ADR-0006 (Render Graph owns synchronization, now implemented by M3's
-render graph v0). ADR-0007 (shading language: Slang, 2026-08-26, for
-M5's shader system). Plus M1's two decisions (job system v0 = thread pool;
-logging = spdlog), M2's two decisions (VMA for GPU memory allocation;
-swapchain recreation in scope for M2), M3's three decisions
-(stb_image for texture loading; classic Descriptor Indexing over
-`VK_EXT_descriptor_heap`; cube as first textured mesh), a post-M3
-fast-follow decision (2026-08-26): adopt **glm** to replace M3's
-hand-rolled `engine/core/include/aurore/core/math.hpp`, with
-`Vec3`/`Mat4` kept as thin aliases so call sites were unaffected, and
-M8's human-approved architecture change (2026-08-27): add the engine's
-first compute pipeline capability to the RHI/render graph (purely
-additive, no existing graphics-pipeline API changed) — see
-`.specify/specs/0008-lighting/spec.md`'s "Architecture decision
-requiring human approval" section and `MILESTONES.md`'s M8 entry.
-M9's human-approved architecture change (2026-08-28): add the engine's
-first depth-only offscreen render target capability to the RHI/render
-graph (`ImageDesc::array_layers`, `GraphicsPipelineDesc::depth_only`,
-`CommandList::begin_shadow_rendering()`, render-graph `Usage::
-DepthAttachmentLayer`/`SampledArray`) — purely additive, no existing
-graphics-pipeline API changed, larger surface than M8's compute-
-pipeline addition but following the same precedent — see
-`.specify/specs/0009-shadows/spec.md`'s "Architecture decision
-requiring human approval" section and `MILESTONES.md`'s M9 entry.
-
-## Performance baseline
-
-- `docs/performance/job-system-baseline.json` — job system array-sum
-  benchmark (M1), ~3.4x speedup vs single-threaded on the dev machine.
-- `docs/performance/renderdoc/triangle_demo_frame1257.rdc` — M2
-  RenderDoc frame capture of `samples/triangle_demo`.
-- `docs/performance/renderdoc/textured_mesh_demo_frame2322.rdc` — M3
-  RenderDoc frame capture of `samples/textured_mesh_demo`.
-- `docs/performance/renderdoc/materials_demo_two_materials_screenshot.png`
-  — M6 manual-verification screenshot of `samples/textured_mesh_demo`
-  extended with two distinct materials sharing one pipeline.
-- `docs/performance/renderdoc/pbr_demo_roughness_metallic_grid_screenshot.png`
-  — M7 manual-verification screenshot of `samples/pbr_demo` (6-sphere
-  roughness x metallic grid), confirming physically correct BRDF
-  behavior.
-- `docs/performance/renderdoc/lighting_demo_clustered_culling_screenshot.png`
-  — M8 manual-verification screenshots (two captures ~2s apart) of
-  `samples/lighting_demo`, proving live, non-uniform, animated
-  per-cluster light culling.
-- `docs/performance/renderdoc/lighting_demo_cluster_heatmap_screenshot.png`
-  — M8 per-cluster light-count heatmap (`H` key toggle in
-  `samples/lighting_demo`), showing real per-cluster count variation.
-- `docs/performance/renderdoc/lighting_demo_shadows_on_screenshot.png` /
-  `lighting_demo_shadows_off_screenshot.png` — M9 manual-verification
-  screenshots of `samples/lighting_demo` with cascaded shadow mapping
-  toggled via `Key::G` (T013/T016), confirming clean rendering (zero
-  Vulkan validation errors) and the T014 fixes (ground plane texture
-  tiling, M8 cluster Y-flip bug) hold.
-- `docs/performance/renderdoc/pbr_demo_ecs_migration_screenshot.png` —
-  M10 manual-verification screenshot of the ECS-backed
-  `samples/pbr_demo` (T011), confirming the identical 6-sphere
-  roughness x metallic grid as M7's baseline screenshot above - no
-  visual regression from the data-source migration to `engine/ecs`.
-- `docs/performance/renderdoc/scene_demo_hierarchy_screenshot.png` —
-  M11 manual-verification screenshot of `samples/scene_demo` (T009): a
-  5-cube hierarchy (root + 3 children + 1 grandchild) rendering with
-  distinct per-entity colors at correct composed world positions,
-  confirming `WorldTransform` propagation and a real `Scene::save`/
-  `load` round-trip (`Key::J`/`Key::K`) both work correctly on real
-  hardware with zero Vulkan validation warnings.
-- `docs/performance/renderdoc/editor_inspector_gizmos_t004_gizmo_screenshot.png`
-  — M13 manual-verification screenshot (T004) of the editor's Viewport
-  panel rendering correctly post-fix (does not itself show the gizmo -
-  capturing that requires a live mouse selection this agent cannot
-  reliably automate; see below for a screenshot that does).
-- `docs/performance/renderdoc/editor_inspector_gizmos_t005_hierarchy_gizmo_screenshot.png`
-  - M13 manual-verification screenshot (T005): Entity 0 selected in the
-  Hierarchy panel, its `Transform` shown in the Inspector panel, and
-  the translate gizmo mid-manipulation visible in the Viewport -
-  confirms R1/R2/R3's inspector/gizmo/hierarchy-selection integration
-  all working together correctly.
-- `docs/performance/renderdoc/editor_asset_pipeline_t009_real_gltf_mesh_screenshot.png`
-  — M14 manual-verification screenshot (T009): the editor's demo scene
-  rendering a real, committed `.glb` file (`assets/sphere.glb`) via
-  `AssetManager` alongside the pre-existing hardcoded cube hierarchy -
-  the sphere renders as a genuinely round shape, visually distinct
-  from every cube in the scene, confirming the glTF mesh importer/
-  `AssetManager`/`MeshRenderer` migration all work together correctly
-  on real hardware with zero Vulkan validation warnings.
-
-## Next allowed tasks
-
-M13 (0013-editor-inspector-gizmos) is complete (T001-T008 all done).
-M14 (0014-asset-pipeline-foundation) is complete (T001-T012 all done,
-DONE 2026-09-18). Next milestone (Phase 12b or the next `ROADMAP.md`
-phase) not yet spec'd - requires a fresh spec/plan/research/tasks pass
-and human approval before starting (AGENTS.md Section 1), not yet
-begun.
+Finish **0015:T007 consolidated M15 convergence/closure** in one owned PR on
+chore/0015-physics-convergence. Require original T007 public-boundary review,
+former T008 complete acceptance/DoD reconciliation, current applicable
+protected CI/native merge/owned cleanup and verified evidence-0015-T007.
+Phase13b is approved direction but has no assigned successor feature bundle;
+do not invent or begin it here.

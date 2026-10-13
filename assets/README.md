@@ -25,8 +25,15 @@ Harness" script using Open CASCADE Technology. Licensed under
 [Creative Commons Zero v1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode)
 (public domain / CC0).
 
-`sphere.glb.meta.json` is this project's own generated asset-identity
-sidecar (spec 0014-asset-pipeline-foundation R1) - not part of the
-original asset, safe to regenerate if ever lost (a fresh
-`AssetId`/content hash would be minted, per spec.md's documented
-accepted limitation for a lost sidecar).
+`sphere.glb.meta.json` is this project's generated **persistent asset-identity
+sidecar**, not part of the original upstream asset. It is reference data,
+not disposable build output: deleting it makes the next import mint a new
+`AssetId`, breaking existing scene references to the old UUID. Preserve it
+alongside the source when moving/renaming the asset; restore the original
+sidecar from version control if referenced identity must survive. Regenerate
+only when no existing references need preservation (or they are deliberately
+updated to the new UUID). See [ADR-0011](../docs/decisions/ADR-0011-asset-identity.md)
+and [KI-0010](../docs/known-issues.md#ki-0010--mesh-reference-resolution-is-session-scoped).
+
+Reconciled 2026-10-06 under the user-authorized architectural audit; asset
+identity generation and formats are unchanged.

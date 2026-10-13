@@ -1,6 +1,6 @@
 # Tasks: 0001 — Platform Layer (M1)
 
-Status: DONE (2026-08-18)
+Status: APPROVED (2026-08-18, Q1/Q2 per tasks.md T001); COMPLETE — historical milestone closed 2026-08-18; reconciled 2026-10-06.
 
 - [x] T001 — Human decision (2026-08-18): Q1 -> simple thread pool for job
       system v0. Q2 -> adopt spdlog. `vcpkg.json` updated accordingly.

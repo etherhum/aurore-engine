@@ -4,9 +4,19 @@ set(FETCHCONTENT_QUIET OFF)
 FetchContent_Declare(
     catch2
     GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-    GIT_TAG        v3.7.1
+    GIT_TAG        fa43b77429ba76c462b1898d6cd2f2d7a9416b14 # v3.7.1, official annotated tag resolved 2026-10-09
 )
 FetchContent_MakeAvailable(catch2)
+
+if (AURORE_ENABLE_ASAN)
+    # MSVC STL container annotations must agree across linked static objects.
+    # Instrument the fetched test harness too; do not disable annotations or
+    # impose project warning policy on this third-party library.
+    foreach (_catch_target Catch2 Catch2WithMain)
+        target_compile_options(${_catch_target} PRIVATE
+            -fsanitize=address /clang:-fno-omit-frame-pointer)
+    endforeach()
+endif()
 
 add_executable(aurore_tests
     smoke_test.cpp
@@ -41,6 +51,9 @@ add_executable(aurore_tests
     test_scene_save_load.cpp
     test_asset_id.cpp
     test_asset_metadata.cpp
+    test_physics_backend.cpp
+    test_physics_sync.cpp
+    ../samples/physics_demo/physics_sync.cpp
 )
 
 target_compile_definitions(aurore_tests

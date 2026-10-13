@@ -3,9 +3,11 @@
   "instructions": ["AGENTS.md", ".specify/memory/constitution.md", "PROJECT_STATUS.md"],
   "permission": {
     "bash": {
-      "git push --force*": "deny",
-      "git push -f*": "deny",
-      "*": "ask"
+      "*": "ask",
+      "*git *push *--force*": "deny",
+      "*git *push *-f*": "deny",
+      "*git *push *-?f*": "deny",
+      "*git *push *-??f*": "deny"
     }
   }
 }

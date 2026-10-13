@@ -1,9 +1,9 @@
 #pragma once
 
-#include "vulkan_common.hpp"
-
 #include <cstdint>
 #include <vector>
+
+#include "vulkan_common.hpp"
 
 namespace aurore::rhi {
 
@@ -20,16 +20,31 @@ public:
 
     void recreate(int width, int height);
 
-    [[nodiscard]] VkResult acquire_next_image(VkSemaphore semaphore, VkFence fence, uint32_t& image_index);
+    [[nodiscard]] VkResult acquire_next_image(VkSemaphore semaphore, VkFence fence,
+                                              uint32_t& image_index);
     [[nodiscard]] VkResult present(VkQueue queue, uint32_t image_index, VkSemaphore wait_semaphore);
 
-    [[nodiscard]] VkSurfaceKHR surface() const noexcept { return surface_; }
-    [[nodiscard]] VkSwapchainKHR handle() const noexcept { return swapchain_; }
-    [[nodiscard]] VkFormat format() const noexcept { return format_; }
-    [[nodiscard]] VkExtent2D extent() const noexcept { return extent_; }
-    [[nodiscard]] uint32_t image_count() const noexcept { return static_cast<uint32_t>(images_.size()); }
-    [[nodiscard]] VkImage image(uint32_t index) const noexcept { return images_[index]; }
-    [[nodiscard]] VkImageView image_view(uint32_t index) const noexcept { return image_views_[index]; }
+    [[nodiscard]] VkSurfaceKHR surface() const noexcept {
+        return surface_;
+    }
+    [[nodiscard]] VkSwapchainKHR handle() const noexcept {
+        return swapchain_;
+    }
+    [[nodiscard]] VkFormat format() const noexcept {
+        return format_;
+    }
+    [[nodiscard]] VkExtent2D extent() const noexcept {
+        return extent_;
+    }
+    [[nodiscard]] uint32_t image_count() const noexcept {
+        return static_cast<uint32_t>(images_.size());
+    }
+    [[nodiscard]] VkImage image(uint32_t index) const noexcept {
+        return images_[index];
+    }
+    [[nodiscard]] VkImageView image_view(uint32_t index) const noexcept {
+        return image_views_[index];
+    }
     [[nodiscard]] VkSemaphore render_finished_semaphore(uint32_t index) const noexcept {
         return render_finished_semaphores_[index];
     }

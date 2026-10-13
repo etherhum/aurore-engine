@@ -1,6 +1,9 @@
 # ADR-0005: AI-assisted workflow and agent architecture
 
 Status: ACCEPTED (2026-08-18)
+Amended: 2026-10-06 — current user-authorized architectural-audit reconciliation;
+Oh My Pi added as a tool adapter, not a new source of project authority.
+Amendment record: [0016 maintenance spec](../../.specify/specs/0016-development-protocol/spec.md).
 
 ## Context
 
@@ -28,26 +31,27 @@ Two layers:
    cross-tool convention (recognized by opencode and several other agent
    tools), which is why it is used verbatim rather than a tool-specific
    filename.
-2. **opencode-native layer** (`.opencode/agent/*.md`, `.opencode/skill/*/
-   SKILL.md`, project `opencode.json`): gives opencode real specialized
-   subagents (architect, renderer, vulkan, testing, reviewer, docs, etc.)
-   with scoped permissions, mirroring the roles described in `AGENTS.md`
-   Section 10. These files are convenience wiring on top of layer 1, not a
-   replacement — every opencode agent's prompt tells it to read the
-   tool-agnostic docs first.
+2. **Tool-native adapters:** OpenCode's `.opencode/agent/*.md`,
+   `.opencode/skill/*/SKILL.md`, and project `opencode.json` wire its
+   specialized roles to layer 1. Oh My Pi's `.omp/commands/*.md` provides
+   command adapters to the same portable protocol. Adapter presence does
+   not confer approval, change architecture, or replace layer 1.
 
-When using CLion/another tool, the human (or that tool's agent) reads
-`AGENTS.md` + the `.specify/` tree directly; no opencode-specific
-functionality is required to understand or continue the project.
+OpenCode agent definitions are OpenCode-specific configuration: Oh My Pi
+does **not** automatically discover `.opencode/agent/*.md` as its own
+agents. Available harness agents and capabilities must be checked in the
+active tool; portable project roles can still be followed by a single
+agent or a human. When using CLion/another tool, read `AGENTS.md` and the
+`.specify/` tree directly; no OpenCode- or OMP-specific functionality is
+required to understand or continue the project.
 
 ## Consequences
 
 - No vendor lock-in for the project's memory/process.
-- Slight duplication of "agent roles" between `AGENTS.md` prose and
-  `.opencode/agent/*.md` frontmatter — acceptable and intentional per this
-  ADR; if they drift, `AGENTS.md` is the owning source (per the
-  constitution's document-ownership rule), and `.opencode/agent/*` files
-  must be corrected to match.
+- Adapter prompts may repeat portable roles for tool wiring; if they
+  drift, the owning tool-agnostic document governs and the adapter must
+  be corrected. Commands must report unavailable capabilities honestly,
+  not imply automatic cross-tool agent discovery.
 
 ## Rejected alternatives
 

@@ -1,6 +1,20 @@
 # Spec: 0009 — Shadows (M9, Phase 8b: shadow mapping)
 
-Status: DONE (2026-09-10). See `MILESTONES.md`'s M9 entry.
+Status: COMPLETE — historical implementation and closure per tasks.md; approval records remain below (reconciled 2026-10-06).
+
+**Acceptance amendment — 2026-10-12:** The human authorized completion
+of pre-M15 milestones on their manual verification: "For the milestones
+before M15, which requires a validation with a capture or something, we
+can just pass them to completed si I manually checked." For M9, this
+accepts human manual attestation and explicitly waives missing historical
+RenderDoc shadow-pass/per-cascade depth inspection and capture evidence
+per cascade boundary. No such capture was performed; the historical
+shadows-on/off screenshots show visible output, not GPU pass ordering,
+barriers or individual cascade depth contents. Runtime, test and
+Vulkan-validation requirements remain unchanged. This is acceptance on
+this date, not backdated evidence; see tasks.md T016/T017. The COMPLETE
+header records historical delivery, not the current index closure owned
+by `MILESTONES.md`. No future milestone capture policy is changed.
 
 ## Summary
 
@@ -77,8 +91,9 @@ sample C++ code rather than inventing scene infrastructure ahead of need.
   cast/receive visible shadows onto/from in a way a viewer can easily
   judge) and a runtime toggle to enable/disable shadow sampling (for
   before/after comparison), demonstrating cascade-covered shadows across
-  the visible depth range with a real-hardware screenshot/RenderDoc
-  capture per cascade boundary.
+  the visible depth range. The original real-hardware screenshot/RenderDoc
+  capture requirement per cascade boundary is explicitly waived by the
+  2026-10-12 acceptance amendment above, not reported as performed.
 - R7: Validation layers remain enabled unconditionally in Debug builds;
   zero unexplained Vulkan validation warnings introduced by this
   milestone's changes, including the new depth-only shadow pass and
@@ -216,10 +231,11 @@ task) — mirroring M8's T001 precedent exactly.
 
 - A 4-cascade shadow map texture array (2048x2048 per layer) is rendered
   once per frame via a new depth-only render-graph pass, correctly
-  scheduled (barriers) before the main color pass — verified via
-  RenderDoc capture showing the shadow pass execute first with
-  plausible per-cascade depth content (near cascades tightly framing
-  nearby geometry, far cascades covering the full visible range).
+  scheduled (barriers) before the main color pass, with plausible
+  per-cascade depth content (near cascades tightly framing nearby geometry,
+  far cascades covering the full visible range). The originally required
+  RenderDoc inspection of that ordering and depth content is explicitly
+  waived by the 2026-10-12 amendment above; no capture is claimed.
 - The fragment shader correctly selects a cascade per-fragment and
   produces a soft (3x3 PCF), correctly biased shadow factor — verified
   by: (a) visual correctness (`samples/lighting_demo`'s ground plane and

@@ -1,7 +1,6 @@
 # Plan: 0011 - Scene System (Phase 10: serialization, scene graph, save/load)
 
-Status: APPROVED (2026-09-11). All three architecture decisions
-confirmed by the human. Module layout/data layout apply as written.
+Status: APPROVED (2026-09-11); COMPLETE — historical implementation and closure per tasks.md; reconciled 2026-10-06.
 
 **Read `research.md` and `spec.md` first** - this plan implements
 research.md's recommendations: `Parent`+`Children` hierarchy (Question

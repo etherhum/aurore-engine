@@ -3,6 +3,7 @@
 #include <aurore/assets/asset_id.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/materials/material_instance.hpp>
+#include <aurore/physics/physics_backend.hpp>
 
 #include <cstdint>
 #include <glm/gtc/quaternion.hpp>
@@ -24,6 +25,23 @@ struct Transform {
     core::Vec3 position{0.0F, 0.0F, 0.0F};
     glm::quat rotation{1.0F, 0.0F, 0.0F, 0.0F}; // identity (w, x, y, z)
     core::Vec3 scale{1.0F, 1.0F, 1.0F};
+};
+
+// Physics dimensions are meters, independent of Transform scale (ADR-0013).
+// Runtime body ownership stays in the sample-local synchronization owner.
+struct RigidBody {
+    physics::MotionType motion_type = physics::MotionType::Static;
+    float mass = 1.0F;
+    float friction = 0.5F;
+    float restitution = 0.0F;
+};
+
+struct BoxCollider {
+    core::Vec3 half_extents{0.5F, 0.5F, 0.5F};
+};
+
+struct SphereCollider {
+    float radius = 0.5F;
 };
 
 // References an imported/registered mesh asset (spec 0014-asset-

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "vulkan_common.hpp"
-
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "vulkan_common.hpp"
 
 namespace aurore::rhi {
 

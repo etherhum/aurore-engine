@@ -1,23 +1,319 @@
 # Known Issues Registry
 
-Severity levels: critical, high, medium, low.
+Reconciled: 2026-10-06 under the current user-authorized architectural audit.
+Amended: 2026-10-09 — bounded viewport/graph and cache/GPU lifetime facts;
+same approved reconciliation, no new runtime verification or feature scope.
+Acceptance receipt: 2026-10-12 — human verification of M14's full live/cache
+workflow and acceptance of missing historical pre-M15 captures; no new agent
+runtime observation or future validation-policy change.
+Severity levels: critical, high, medium, low. Entries distinguish verified
+bugs, accepted limitations, architectural constraints, and validation gaps.
+A pending proof is not a runtime bug; a prospective risk is not a reproduced
+failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
+[FEATURES](../FEATURES.md), not automatically in this registry or debt.
+[Architecture navigation](architecture/overview.md) links the owning decisions.
 
-## KI-0001 — No real GPU on GitHub Actions Windows runners (severity: medium)
+## KI-0001 — Automated GPU coverage remains unproven
 
-GitHub Actions Windows runners do not expose a real GPU with Vulkan
-driver support. As a consequence, for M2 (Vulkan RHI) onward:
+- **Classification / status / severity:** validation capability gap; OPEN; medium.
+- **Owner:** rendering verification, [runner setup](setup/self-hosted-runner.md).
+- GitHub-hosted Windows runners' lack of a real Vulkan GPU motivated manual
+  verification. CI now targets self-hosted Windows/X64 machines; that
+  infrastructure change does **not** establish automated instance/device,
+  swapchain, rendering, interaction, or validation-layer coverage.
+- [CI](../.github/workflows/ci.yml) build/CTest jobs alone are not evidence
+  of a GPU scenario. A rendering feature still needs the real-hardware
+  checks required by its spec before closure.
+- **Existing evidence:** M2's 2026-08-25 RX 7900 XTX triangle run and
+  [RenderDoc capture](performance/renderdoc/triangle_demo_frame1257.rdc)
+  remain historical evidence, not a pass for later features.
+- **Revisit / exit:** a safe, explicit real-GPU scenario runs on the
+  self-hosted machine, records interactions and validation output, and
+  documents which features it covers. Runner availability alone is not exit.
 
-- CI covers: build (MSVC + Clang, Debug/Release) and GPU-independent
-  unit tests (e.g. `test_rhi_types.cpp`: handle/type correctness,
-  barrier-description translation logic — no device/instance creation).
-- CI does NOT cover: Vulkan instance/device creation, swapchain,
-  rendering, or validation-layer output. These require manual
-  verification on a machine with a real GPU before a rendering feature
-  can be declared DONE (Constitution Section 6).
-- Manual verification performed for M2 (2026-08-25): `triangle_demo`
-  sample run on real hardware (AMD RX 7900 XTX), zero Vulkan validation
-  warnings, clean shutdown (no leaked objects reported). RenderDoc frame
-  capture also performed successfully (2026-08-25): see
-  `docs/performance/renderdoc/triangle_demo_frame1257.rdc`.
+## KI-0002 — M14 live save-reload verification human-confirmed
 
-Revisit if/when self-hosted runners with a real GPU become available.
+- **Classification / status / severity:** historical validation gap; RESOLVED by
+  human full-workflow acceptance on 2026-10-12; medium.
+- **Owner:** [0014 tasks T011/T012](../.specify/specs/0014-asset-pipeline-foundation/tasks.md).
+- T009's genuine import/render evidence remains historical. At the audit,
+  live save/reload and repeated-load upload count were not established;
+  component JSON checks and construction arguments were not substitutes.
+- **Resolution:** the human selected **Full workflow manually verified**:
+  import/render/save/reload, same mesh, clean Vulkan validation and repeated
+  loading with only one upload. T011 retains the exact option/description.
+  Missing historical captures are waived. No agent-witnessed run, raw log,
+  runtime revision/preset/GPU/driver or saved-scene identity is fabricated.
+- T012 records completed documentary delivery/CI and milestone closure. The human
+  confirmation does not add cross-session procedural-ID resolution or
+  automatic asset discovery; [ADR-0011](decisions/ADR-0011-asset-identity.md)
+  retains the unchanged architecture and known limitations.
+
+## KI-0003 — Out-of-graph swapchain and upload synchronization
+
+- **Classification / status / severity:** bounded as-built synchronization exceptions; ACTIVE; medium.
+- **Owner:** [ADR-0006](decisions/ADR-0006-render-graph-synchronization.md),
+  including its historical approval boundary; viewport detail in
+  [ADR-0010](decisions/ADR-0010-editor-architecture.md#viewport-deviation-and-approval-boundary).
+- Device frame orchestration owns swapchain acquire/present transitions
+  and binary semaphore/fence flow. Synchronous uploads own one-time
+  transitions/copies and wait outside graph execution.
+- The editor viewport is a third exception: one direct CommandList
+  offscreen scene pass transitions color attachment -> sampled image for
+  ImGui, with manual depth transitions and an idle wait on resize/teardown.
+  It is not a graph pass. 0012 T003 records the approved offscreen RHI
+  addition and as-built bypass, but separate historical bypass approval
+  remains unestablished. The human explicitly approved current bounded
+  retention on 2026-10-09 (“Conserver et documenter”), not a general
+  graph-bypass policy or retroactive acceptance.
+- **Supported graph domain:** ordered writers then readers per resource;
+  readers depend on the last writer. Whole-image state tracking covers
+  the shipped cascade-write/array-read shape, not general ping-pong,
+  independent subresource hazards, or multi-queue scheduling. Same-state
+  usages do not add barriers; cycle fallback is not a validated schedule.
+  [CPU tests](../tests/test_render_graph.cpp) cover the bounded shapes,
+  not viewport integration or a GPU correctness guarantee.
+- **Revisit:** frame-orchestration changes, graph swapchain imports/Present,
+  multi-queue/asynchronous upload work, viewport postprocessing/dependent
+  passes, or access patterns outside that graph domain. Define a single
+  owner and initial/final-state contract before removing/adding transitions;
+  obtain approval for changed boundaries. No duplicate graph/RHI barriers
+  or automatic migration is authorized.
+
+## KI-0004 — Push-constant headroom and hand-maintained layouts
+
+- **Classification / status / severity:** renderer constraints; ACCEPTED; low.
+- **Owner:** [0008 lighting](../.specify/specs/0008-lighting/spec.md),
+  [ADR-0007](decisions/ADR-0007-shader-language.md).
+- The textured-mesh graphics push-constant shape occupies the 128-byte
+  guaranteed-minimum range ([pipeline source](../engine/rhi/vulkan/src/vulkan_pipeline.cpp));
+  not every shader uses this exact shape. New per-draw fields cannot
+  assume spare guaranteed capacity: use an approved uniform/storage
+  representation when this path needs more data.
+- Backend descriptor layouts remain explicit C++ declarations. M5
+  reflection validates the shipped bindless contract, not dynamically
+  generating or automatically validating every later binding.
+- **Revisit:** a new per-draw payload or binding change; update the owning
+  layout and shader together. Generation needs its own approved design,
+  not an assumption that M5 already provides it.
+
+## KI-0005 — Shadow bias is not cascade-scale aware
+
+- **Classification / status / severity:** accepted visual-quality limitation; ACCEPTED; low.
+- **Owner:** [0009 shadows](../.specify/specs/0009-shadows/spec.md),
+  [shader source](../shaders/textured_mesh.frag.slang).
+- Directional cascades use flat bias/normal-offset constants, not values
+  scaled to each cascade's world-space texel size. Adequate at the
+  delivered scene scale; no new artifact is claimed or reproduced here.
+- **Revisit:** a larger scene / cascade scale exposes measurable acne or
+  peter-panning. Point/spot shadows are deferred product scope, not this
+  limitation's debt resolution.
+
+## KI-0006 — Finite ECS generation counters
+
+- **Classification / status / severity:** accepted handle-lifetime limitation; ACCEPTED; low.
+- **Owner:** [ADR-0008](decisions/ADR-0008-ecs-storage.md),
+  [0010 ECS](../.specify/specs/0010-ecs/spec.md),
+  [entity source](../engine/ecs/include/aurore/ecs/entity.hpp).
+- `uint32_t` generation values eventually wrap under extreme per-index
+  recycling churn; stale-handle detection is not infinite-lifetime identity.
+- **Revisit:** a measured long-lived workload approaches that boundary.
+  Sparse-set query grouping/parallelism remains a measured-performance
+  design option, not an existing bug or a promised optimization.
+
+## KI-0007 — World transforms recompute every frame
+
+- **Classification / status / severity:** accepted performance limitation; ACCEPTED; low.
+- **Owner:** [ADR-0009](decisions/ADR-0009-scene-serialization-hierarchy.md),
+  [0011 scene](../.specify/specs/0011-scene-system/spec.md),
+  [propagation source](../engine/scene/src/world_transform.cpp).
+- Root/child traversal fully recomputes reachable Transform-bearing
+  entities' WorldTransforms; there is no dirty/change-detection scheme.
+- **Revisit:** profiling identifies propagation as a real scene workload
+  bottleneck. No new benchmark or inferred performance regression is claimed.
+
+## KI-0008 — Scene persistence boundaries
+
+- **Classification / status / severity:** accepted persistence limitations; ACCEPTED; medium.
+- **Owner:** [ADR-0009](decisions/ADR-0009-scene-serialization-hierarchy.md),
+  [save/load source](../engine/scene/src/scene.cpp).
+- Version `1` is checked; no migration strategy exists. Future schema
+  changes cannot assume old scene files migrate automatically.
+- Save enumerates entities with `Transform`, not every entity in the
+  Registry. Non-Transform/component-less entities are omitted; references
+  to an omitted parent become roots. Adding a component serializer alone
+  does not broaden this enumeration.
+- Current registered fields include Transform and MeshRenderer; derived
+  WorldTransform and material observers are not serialized.
+- **Revisit:** retained saves need an actual schema change, or an approved
+  consumer requires non-Transform entities/hierarchy persistence. Preserve
+  existing formats until that design is approved.
+
+## KI-0009 — Editor working scope
+
+- **Classification / status / severity:** accepted authoring limitations; ACCEPTED; low.
+- **Owner:** [ADR-0010](decisions/ADR-0010-editor-architecture.md),
+  [0012 editor shell](../.specify/specs/0012-editor-shell/spec.md),
+  [0013 inspector/gizmos](../.specify/specs/0013-editor-inspector-gizmos/spec.md).
+- The editor is one window, one loaded Scene, and text-path save/load
+  (not a native file picker). Selection/inspection is single-entity and
+  the inspector edits Transform; edits have no undo/redo history.
+- **Revisit:** a concrete authoring workflow needs additional capabilities;
+  approve/schedule those features via the roadmap/catalog. Viewport picking,
+  multiselect, naming, asset browser, and edit/play are not open runtime bugs
+  merely because the delivered slice does not implement them.
+
+## KI-0010 — Mesh-reference resolution is session-scoped
+
+- **Classification / status / severity:** accepted persistence limitation; ACCEPTED; medium.
+- **Owner:** [ADR-0011](decisions/ADR-0011-asset-identity.md),
+  [AssetManager contract](../engine/assets/include/aurore/assets/asset_manager.hpp).
+- File-backed UUIDs persist only with their sidecars. Lost/deleted sidecars
+  mint new identity; restore the original when scenes must retain references.
+- Loading a Scene does not automatically resolve UUIDs to source paths.
+  Callers explicitly load source assets. Procedural meshes mint fresh
+  session-only IDs, so saved procedural references can fail to draw after
+  relaunch. `find` returns null for unloaded IDs; consumers skip those draws.
+- Material observers are restored by loading/render code, not JSON.
+- **Lifetime:** AssetManager owns CPU map entries/mesh handle values, not
+  RAII GPU allocations. Its destruction does not destroy cached buffers;
+  Device/backend retains and frees remaining GPU records at teardown.
+  Consumers must stop using destroyed handles; Device must outlive cache
+  operations. There is no cache-unload/per-manager GPU-reclamation API.
+  See [ADR-0003 ownership](decisions/ADR-0003-renderer-rhi-abstraction.md#resource-ownership-and-teardown).
+- **Revisit:** cross-launch procedural content or general scene-asset
+  resolution is required by an approved feature. Do not call a generated
+  sidecar disposable or promise recovery that does not exist.
+  Revisit GPU reclamation separately when an approved workload needs
+  manager replacement/asset eviction before Device shutdown; document the
+  ownership/observer boundary first, rather than assuming CPU-map removal
+  releases GPU memory. No unload API is introduced by this registry.
+
+## KI-0011 — glTF import is a bounded geometry slice
+
+- **Classification / status / severity:** accepted import limitation; ACCEPTED; low.
+- **Owner:** [0014 assets](../.specify/specs/0014-asset-pipeline-foundation/spec.md),
+  [importer source](../engine/assets/src/gltf_mesh_importer.cpp).
+- Only the first mesh's first primitive is imported as static geometry.
+  This is not full glTF scene/material/texture/skinning import.
+- **Revisit:** real authored content needs more than that slice; schedule
+  the requirement through the asset/animation roadmap, with format and
+  ownership approval where needed. A limitation is not proof of malformed
+  rendering for currently supported assets.
+
+## KI-0012 — Historical pre-M15 captures waived
+
+- **Classification / status / severity:** accepted historical validation gap;
+  ACCEPTED; medium. No reproduced shader runtime bug is claimed.
+- **Owner:** [0005 T012b/T017](../.specify/specs/0005-shader-system/tasks.md).
+- T012 records real-GPU visual/validation and old-SPIR-V substitution checks,
+  but the original RenderDoc baseline comparison was never performed.
+- **Disposition (2026-10-09):** the human initially retained the requirement,
+  then explicitly superseded that choice after reviewing the remaining work:
+  “Pour M5 oui c'est bon j'accepte de renoncer”. Only the historical M5
+  comparison is waived; the missing capture is not reported as passing proof.
+- **Subsequent disposition (2026-10-12):** the human authorized completed
+  status for manually checked pre-M15 milestones and accepted missing
+  historical captures. [M8 T014/T015](../.specify/specs/0008-lighting/tasks.md)
+  and [M9 T016/T017](../.specify/specs/0009-shadows/tasks.md) retain the
+  compute-pass/buffer and shadow-pass/per-cascade capture waivers; screenshots
+  are not relabeled as GPU pass/content inspection. M14's full live/cache
+  workflow is separately human-confirmed in T011. No new capture is claimed.
+- **Boundary:** pre-M15 closure is complete under the owning dated acceptance.
+  Vulkan validation and future feature verification remain required; M15's
+  approved T002 integration now exposes the separate sanitizer issue below.
+
+
+## KI-0013 — Prebuilt Jolt static STL annotations conflict with ASan
+
+- **Classification / status / severity:** dependency-build incompatibility;
+  FIX_DELIVERED in source PR #67 and receipt PR #68 (2026-10-12); high.
+- **Owner:** [0015:T002](../.specify/specs/0015-physics-foundation/tasks.md).
+- **Observed:** Windows x64, LLVM 22.1.8/MSVC 19.51, pinned joltphysics 5.6.0;
+  real clang-asan lifecycle smoke fails at link with annotate_string=1 in
+  aurore_physics runtime versus 0 in Jolt.lib(BoxShape.cpp.obj). Ordinary
+  tests that do not pull Jolt archive objects are not backend ASan proof.
+- **Disposition (2026-10-12):** human selected "Approve vcpkg ASan variant";
+  same pinned source, Jolt-only compiler/sanitizer settings, full annotations
+  and checks. Real-Jolt ASan smoke and all 11 current-head source CI checks
+  pass at e52e941/run38263287906; source merged at eea44eb in PR #67.
+  Receipt PR #68 merged at 084cb113 after run38268441158's applicable checks;
+  owning source/receipt delivery and cleanup are complete. This evidence-backed
+  clerical correction replaces the stale pending-receipt wording, not runtime
+  or historical validation evidence.
+- **Exit:** real-Jolt ASan registration/shape/teardown smoke plus applicable
+  full quality/CI checks pass using the approved build; retain raw receipts.
+  [Microsoft's static-object annotation requirement](https://learn.microsoft.com/en-us/cpp/sanitizers/error-container-overflow) explains the mismatch.
+
+## KI-0014 — Sensitive tool credential captured in task validation history
+
+- **Classification / status / severity:** evidence-collection security incident;
+  RESOLVED (2026-10-13); high incident; old bridge lifetime ended, approved
+  clean source/receipt delivery and owned cleanup observed. Old history quarantined.
+- **Owner:** [0015:T004](../.specify/specs/0015-physics-foundation/tasks.md).
+- **Observed:** `developer-environment-bootstrap.log` inside the original
+  `validation-evidence-t004-2026-10-13.zip` contained a full environment JSON,
+  including `PI_TOOL_BRIDGE_TOKEN`. Archive first committed at `112ecf9`,
+  pushed in reviewed source head `0796491` on private PR #75, not merged main.
+  No token value is copied here. Original scope/lifetime was unverified;
+  actual old-host shutdown/replacement is now observed below.
+- **Mitigation observed:** PR #75 returned to draft, autoMergeRequest=null;
+  Ready run38378320406 cancelled. Current archive rebuilt with only allowlisted
+  non-secret toolchain setup metadata; CRC passes and the value is absent from
+  every current ZIP member. Backend/test source and local acceptance unchanged.
+  Current sanitation does not erase earlier Git commits or revoke a token.
+- **Human disposition (2026-10-13):** explicit grouped-question answer
+  **"Clean replacement branch"** approves closing owned PR #75, quarantining/
+  preserving its old branch and publishing sanitized final content from main
+  on a new owned branch with fresh full CI. No force-push or erasure claim.
+  Old private PR/refs may retain blobs even after closure. Do not re-ask this
+  approved history choice; actual credential invalidation/expiry remains required.
+  The user did not know the credential and plans `/new`; neither is proof
+  of revocation, bridge restart or expiry. Available native helper tools expose
+  no credential-revocation action; determine real lifecycle/host action before
+  asking for an unfamiliar-tool attestation or resuming publication.
+- **Lifecycle recovery (2026-10-13):** installed OMP18.10.3 executable's
+  `eval/py/tool-bridge.ts` creates one random UUID per loopback HTTP server
+  and caches that server globally; no expiry/token rotation exists in that
+  module. Current listener127.0.0.1:61983 is owned by original omp.exe PID22368,
+  created10:51:38+02:00 before exposure. Non-dispatching POST `/v1/tool` with
+  body `{}` returns403 for an incorrect bearer and400 for the current bearer
+  (authentication accepted, required fields missing). This is not an old-token
+  rejection test: the historical credential dump was never extracted.
+  Sanitized static-source/hash/probe/native proof is versioned in the owning
+  bundle's `security-recovery-t004-2026-10-13.zip`. No shutdown is observed.
+- **Prior concrete host action (now completed):** exit the owning OMP host with
+  double Ctrl+C. From an external PowerShell confirm PID22368 and the TCP
+  listener on61983 are absent; retain that output, restart `omp --continue`
+  from the repository root, then invoke `/next`. Recovery must inspect that
+  shutdown proof and the new bridge lifetime before publication. This local
+  tool-bridge bearer is not an Aurore or GitHub credential. Do not kill the
+  running assistant process mid-handoff or claim `/new` revokes the token.
+- **Verified shutdown/replacement (2026-10-13):** human confirms actual OMP
+  restart. Native observation12:54:03+02:00 finds PID22368 and listener61983
+  absent; new bridge127.0.0.1:50424 belongs to omp.exe PID19360, created
+  12:53:21+02:00. The retained installed bridge source creates a new random
+  UUID bearer in each server closure: old process/server termination ends
+  that bearer authority. Historical token never extracted/submitted. PR #75
+  is CLOSED/autoMergeRequest=null; old local/remote branch preserved/quarantined.
+  Sanitized final content transferred onto feature/0015-jolt-backend-clean
+  from observed main d4ae321 without old archive ancestry or force-push.
+  Native lifecycle/transfer/current-source/smoke/quality evidence retained in
+  the owning clean-publication-recovery-t004-2026-10-13.zip. Preserved private
+  Git blobs are not claimed erased. Fresh full CI/source delivery now observed.
+- **Clean source delivery (2026-10-13):** PR #76 is MERGED at8f7194e,
+  exact reviewed74a93ff, after fresh full run38389162824 passes all11 jobs
+  including protected quality-gate on tested merge20c6993. Unsafe112ecf9 is
+  not an ancestor of the replacement source. Owned source local/remote
+  branches absent; old branch remains preserved/quarantined. Full/source
+  and earlier draft-event race proof are retained in the owning bundle's
+  ci-evidence-38389162824.zip and ci-evidence-38387217692.zip. Documentary
+  receipt CI/merge/proof and owned cleanup remain this same T004.
+- **Exit observed (2026-10-13):** ended old bearer authority plus approved
+  clean history delivered in source PR #76 (8f7194e) and documentary receipt
+  PR #77 (67d202e). Receipt run38391140145 passes scope/state/quality-gate;
+  engine checks explicitly NOT APPLICABLE, not passing tests. Raw native
+  proof in ci-evidence-38391140145.zip; both owned source/receipt branches
+  absent and clean main fast-forwarded. No force-push/private-blob erasure
+  claim. Late documentary completion bookkeeping remains pinned to T004
+  until its own CI/merge/cleanup; no T005 work in this invocation.

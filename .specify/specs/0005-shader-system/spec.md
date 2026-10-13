@@ -1,20 +1,49 @@
 # Spec: 0005 — Shader System (M5)
 
-Status: DONE (2026-08-27). All requirements and acceptance criteria
-met — see plan.md and MILESTONES.md for as-built detail, including two
-real Slang-specific bugs found and fixed during manual validation
-(matrix `mul()` operand order, T012; hot-reload thread-affinity/TDR
-risk, T016) and one documented, deliberate scope note (the
-imported-Slang-module invalidation criterion is mechanically verified
-but not yet exercised by a real cross-shader import, since no current
-shader uses one).
+Status: COMPLETE (2026-10-12) — delivered M5 plus explicit historical capture waiver; T017 convergence/CI delivery recorded in tasks.md. No capture result is claimed.
+
+## As-delivered amendment (2026-10-06)
+
+Authorized documentation reconciliation: original R2 and the summary
+required reflection-generated descriptor layouts. M5 T015 instead
+delivered hand-maintained named binding constants validated against
+shader reflection at startup, with recorded positive/negative mismatch
+verification. Dynamic layout generation was not delivered and is deferred.
+R2/acceptance now record that boundary; this does not claim the amendment
+was approved at the time of M5.
+
+## Acceptance recovery (2026-10-09)
+
+T012 records genuine real-hardware manual rendering and GLSL/SPIR-V
+substitution evidence, but explicitly states that the original RenderDoc
+capture comparison was not performed. During the resumed audit the human
+initially selected **“Maintenir la capture requise”**. In the subsequent
+continuation conversation on 2026-10-09, after the remaining checks and
+tradeoffs were listed, the human explicitly superseded that choice:
+**“Pour M5 oui c'est bon j'accepte de renoncer”**.
+
+This approval waives only the historical M5 RenderDoc baseline comparison.
+The absence of that comparison is accepted, not converted into a passing
+capture result. R7's manual visual-parity evidence in T012 and the Vulkan
+validation requirement remain unchanged; no new GPU run is claimed.
+T012b records this disposition. At that receipt T017's convergence and
+dependent milestone closure remained separate pending work; M14's live
+checks and M15's approval were not waived or approved.
+
+2026-10-12 continuation: the human authorized completion of manually checked
+milestones before M15 and accepted missing historical captures. T017 now
+reconciles the delivered requirements/evidence without repeating rendering
+implementation or historical tests. M8/M9 own the extended capture waiver;
+M14 owns the separately confirmed full manual workflow. This does not approve
+M15 or change future capture/validation requirements.
+
 
 ## Summary
 
 Build a real shader system (Phase 5 per `ROADMAP.md`) on top of the M3
 render graph and M2/M3 RHI: a build-time Slang-to-SPIR-V compilation
-pipeline (per ADR-0007), reflection-driven descriptor layout
-generation, `#define`-based permutations, on-disk caching with
+pipeline (per ADR-0007), reflection-based validation of hand-maintained
+descriptor layouts, `#define`-based permutations, on-disk caching with
 dependency-aware invalidation, and Debug-only hot reload. Port the
 existing M2/M3 GLSL shaders to Slang as part of this work, retiring the
 current hand-compiled, checked-in `.spv` model.
@@ -37,9 +66,9 @@ dependency spine.
   into the CMake build (not a manual/checked-in-`.spv` step as in
   M2/M3).
 - R2: Reflection data is extracted per compiled shader (via `slangc
-  -reflection-json`, per research.md) and consumed by engine code to
-  generate descriptor set layout information, rather than hand-writing
-  binding indices in C++.
+  -reflection-json`, per research.md) and consumed at startup to validate
+  hand-maintained descriptor binding constants; mismatches fail loudly.
+  Reflection-generated layouts remain deferred (amendment 2026-10-06).
 - R3: A permutation mechanism: shaders declare permutation keys (a
   small, explicit metadata format — see plan.md), and the build step
   compiles one `.spv` per combination of key values actually requested
@@ -112,10 +141,12 @@ Section 8.
   checked into `shaders/` in version control.
 - `samples/triangle_demo` and `samples/textured_mesh_demo` render
   identically (visually) to their M3 baselines using the ported Slang
-  shaders, confirmed by manual run + RenderDoc capture comparison.
-- Reflection JSON is generated per compiled shader and is consumed by
-  at least one piece of engine code (e.g. descriptor layout
-  generation) rather than existing purely as an unused build artifact.
+  shaders, confirmed by the manual rendering and GLSL/SPIR-V substitution
+  recorded in T012. The additional historical RenderDoc capture comparison
+  is waived by explicit human approval on 2026-10-09; it was not performed.
+- Reflection JSON is generated per compiled shader and consumed by
+  startup validation of hand-maintained descriptor bindings; a mismatch
+  is rejected rather than silently rendering (amended R2).
 - Editing a `.slang` file while a Debug sample is running and
   triggering a rebuild-and-reload results in the visual change
   appearing without restarting the sample; a deliberately-introduced
