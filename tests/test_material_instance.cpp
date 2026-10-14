@@ -29,6 +29,11 @@ public:
     }
     void destroy_image(ImageHandle) override {}
 
+    std::optional<std::array<std::uint32_t, 2>>
+    read_image_pixel_uint2_sync(ImageHandle, std::uint32_t, std::uint32_t) override {
+        return std::nullopt;
+    }
+
     PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc&) override {
         return {};
     }

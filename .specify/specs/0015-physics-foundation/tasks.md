@@ -1,6 +1,6 @@
 # Tasks: 0015 - Physics Foundation (Phase 13a)
 
-Status: VALIDATION_PENDING (2026-10-13) — T001-T006 delivered. Consolidated T007 architecture review and former T008 final code/spec/plan/tasks/DoD convergence pass with no remaining implementation or acceptance gap; user-authorized single-PR closure is awaiting applicable current-head protected CI, native merge/cleanup and verified evidence release. This publication snapshot does not claim future completion.
+Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 acceptance delivered with recorded final convergence/DoD. The committed [v]/VALIDATION_PENDING closure snapshot is reconciled from its published, independently re-downloaded and verified native evidence-0015-T007 receipt. No future acceptance or separate bookkeeping PR is inferred.
 
 - [x] T001 — **Go/no-go checkpoint; explicit human approval required.**
       Depends on: 0014:T012
@@ -1083,7 +1083,7 @@ Status: VALIDATION_PENDING (2026-10-13) — T001-T006 delivered. Consolidated T0
       Observed late[x]/rollup/checkpoint facts travel in this ordinary closure
       PR, not another T006 receipt/closure PR or direct main completion write.
 
-- [v] T007 — Approved architecture, final convergence and M15 closure.
+- [x] T007 — Approved architecture, final convergence and M15 closure.
       Depends on: T004, T005, T006
       Requirements: spec R1-R7/all acceptance; constitution DoD; original T007
       public-boundary review and former T008 final-convergence/closure acceptance.
@@ -1158,24 +1158,39 @@ Status: VALIDATION_PENDING (2026-10-13) — T001-T006 delivered. Consolidated T0
       or optimization is specified/changed; no performance-baseline or timing
       improvement claimed. Existing unrelated debt/limitations remain recorded.
       Code vs Spec vs Plan vs Tasks converges; every original T007/T008
-      criterion is accounted for. Only this closure's current applicable
-      documentary CI/native publication remains, not engine/GPU acceptance.
-      Final source snapshot stays[v]/VALIDATION_PENDING until the actual
-      single-PR protected merge/owned cleanup/published receipt verifies terminal
-      delivery and qualifies late task/M15 completion under ADR-0015.
+      criterion is accounted for. At the prepublication snapshot only this
+      closure's current documentary CI/native delivery remained, not engine/
+      GPU acceptance; [v]/VALIDATION_PENDING was truthful then. The verified
+      terminal recovery below records late task/M15 completion under ADR-0015.
       Delivery evidence: https://github.com/etherhum/aurore-engine/releases/tag/evidence-0015-T007
       PR: #85 https://github.com/etherhum/aurore-engine/pull/85
       Owned2468f34960b8520521ebb864285a43353ec7c7cc head observed draft;
-      final reviewed head still requires actual current applicable native CI.
+      final reviewed head still required native CI at that snapshot.
       Local closure validation: native state49/scope56 fixtures pass; tracked
       RequireReady exits0, consistent=true/ready=true selected0015:T007,
       18workitems/198tasks. Raw reviewer/CPU/sample/native predecessor evidence
       and actual fixture-result summary in validation-evidence-t007-2026-10-13.zip.
       Completed Bash fixture stdout is observed; later proc transport fetch
       is unavailable, so no raw local-fixture transcript or rerun is claimed.
-      Full actual current-head native CI output remains required separately.
-      Declared destination is pending, not published acceptance; actual PR
-      reference and local evidence are finalized before Ready/current CI.
+      Full actual current-head native CI output was still required separately
+      and the declared destination remained pending at that source revision.
+      Native terminal recovery (2026-10-13): PR#85 MERGED at
+      987bb32504e45ef8911a77cafac70b9a0559f2b0, reviewed
+      138169d50de38e5f438b05a153e72145c853ce83, base
+      2b63a8b1c41d355ba0647c976b1ced9ff486b616, tested
+      33d289c9f9b37caa4f79fc5df22b54c220a24b8a, run38421987761.
+      Actual current documentary scope/state/quality-gate succeed; build/
+      analysis/format are explicitly NOT APPLICABLE/skipped, not passing tests.
+      Published prerelease/nonlatest evidence-0015-T007 tag resolves actual
+      merge. delivery.json/evidence.zip independently re-downloaded: native
+      PR/head/base/tested/run/tag/gate/checks/cleanup identities, GitHub asset
+      digests, archive SHA256
+      cc7b0ce7ca882ea3895090f18722f89f5aa1c57264c4769c892d47ff3e01c27a,
+      all three raw artifact digests and recursive five ZIP CRC checks pass.
+      Both owned source refs absent; clean main fast-forward at actual merge.
+      Recorded pre-CI convergence/DoD plus this verified terminal receipt
+      establishes M15 COMPLETE. Late records fold into the ordinary approved
+      0018:T000 roadmap PR, not a second M15 closure PR/direct main update.
 
 ### T008 — Consolidated final-convergence/closure provenance
 

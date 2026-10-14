@@ -6,6 +6,10 @@ records bounded as-built ownership; not proof of original exception approval.
 Amended: 2026-10-09 — include the editor viewport, current compiler limits,
 and historical approval boundaries under the same approved reconciliation.
 Amendment record: [0016 maintenance spec](../../.specify/specs/0016-development-protocol/spec.md).
+Amended: 2026-10-13 — explicit [0018:T001 human receipt](../../.specify/specs/0018-editor-viewport-selection/tasks.md#t001-architecture-approval-receipt-2026-10-13)
+accepts only [ADR-0017](ADR-0017-viewport-picking.md)'s auxiliary viewport output
+and named synchronous pixel-readback exception; no general graph bypass,
+implicit resource-state tracking, queue/thread migration or runtime claim.
 
 ## Context
 
@@ -94,6 +98,19 @@ Concretely:
      tool-UI sampling on the same frame/queue, not a general renderer
      synchronization policy. Resize/destruction waits idle before removing
      the ImGui descriptor registration and destroying the old images.
+
+**Approved viewport/readback extension (2026-10-13):** bounded RHI capability
+implementation is recorded in [0018:T003](../../.specify/specs/0018-editor-viewport-selection/tasks.md#atomic-tasks)
+(2026-10-14); T003a implements the editor ID image/draw/submitted-frame path;
+its ledger owns actual scoped acceptance and publication, not this navigation.
+[ADR-0017](ADR-0017-viewport-picking.md) defines exactly one auxiliary RG32
+attachment within the same scene draw. Viewport owns its first-use and
+explicit attachment write-to-write reuse dependencies; the synchronous
+backend readback transaction alone owns attachment-to-transfer-source-to-
+attachment restoration, staging transfer-to-host visibility, private fence
+wait and noncoherent invalidation. Caller does not duplicate these barriers.
+The existing queue/frame/swapchain boundaries remain. This explicit accepted
+exception does not alter synchronization authority for graph resources.
 
 As-built evidence: [M3 plan, 2026-08-25](../../.specify/specs/0003-rendering-foundation/plan.md#as-built-t005t014-2026-08-25),
 [`VulkanDevice::render_frame`](../../engine/rhi/vulkan/src/vulkan_device.cpp),

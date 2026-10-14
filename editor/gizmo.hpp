@@ -11,7 +11,7 @@ namespace aurore::editor {
 // viewport panel's own image rect, not the whole application window
 // (spec 0013-editor-inspector-gizmos T004, R2; plan.md's "Risks" flags
 // this as the detail to get right). No-op if `selected` is invalid or
-// lacks a `Transform`/`WorldTransform` (nothing to manipulate).
+// lacks a `Transform`/`WorldTransform` (nothing to manipulate; returns false).
 //
 // On a detected change (`ImGuizmo::IsUsing()`), converts the gizmo's
 // resulting *world* matrix back into `selected`'s parent-relative
@@ -21,14 +21,17 @@ namespace aurore::editor {
 //
 // A keyboard shortcut (T/E/R, mirrors ImGuizmo's own documented
 // example) toggles translate/rotate/scale mode, persisted across calls
-// in a file-local static (single-window, single-selection editor,
-// mirrors hierarchy_panel's identical selection-state pattern).
+// in a file-local static. This operation mode is independent of the
+// main-owned SelectionState (single-window, single-selection editor).
 //
 // Must be called while the viewport panel's own ImGui window is still
 // the current one (`ImGuizmo::SetDrawlist()` targets whatever window
 // is current) - i.e. between that window's `Begin()` and `End()`.
-void draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
-                         const core::Mat4& projection, float rect_x, float rect_y, float rect_width,
-                         float rect_height);
+// Returns whether the pointer belongs to the gizmo after this call's submission
+// (hovering a handle or manipulating), so viewport picking can exclude it.
+[[nodiscard]] bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected,
+                                       const core::Mat4& view, const core::Mat4& projection,
+                                       float rect_x, float rect_y, float rect_width,
+                                       float rect_height);
 
 } // namespace aurore::editor

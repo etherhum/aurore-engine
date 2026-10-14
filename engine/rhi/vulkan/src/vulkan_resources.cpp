@@ -29,6 +29,8 @@ VkFormat to_vk_format(Format format) noexcept {
         return VK_FORMAT_R32G32B32A32_SFLOAT;
     case Format::D32_SFLOAT:
         return VK_FORMAT_D32_SFLOAT;
+    case Format::R32G32_UINT:
+        return VK_FORMAT_R32G32_UINT;
     }
     return VK_FORMAT_UNDEFINED;
 }
@@ -83,7 +85,13 @@ VkImageUsageFlags to_vk_image_usage(ImageUsage usage) noexcept {
 
 VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevice physical_device,
                                              VkDevice device)
-    : device_(device) {
+    : physical_device_(physical_device), device_(device) {
+    VkFormatProperties uint2_properties{};
+    vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R32G32_UINT, &uint2_properties);
+    uint2_optimal_features_ = uint2_properties.optimalTilingFeatures;
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(physical_device_, &properties);
+    max_color_attachments_ = properties.limits.maxColorAttachments;
     VmaVulkanFunctions vulkan_functions{};
     vulkan_functions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
     vulkan_functions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
@@ -155,7 +163,10 @@ VulkanResourceManager::~VulkanResourceManager() {
 }
 
 VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noexcept
-    : device_(other.device_), allocator_(other.allocator_), sampler_(other.sampler_),
+    : physical_device_(other.physical_device_),
+      uint2_optimal_features_(other.uint2_optimal_features_),
+      max_color_attachments_(other.max_color_attachments_), device_(other.device_),
+      allocator_(other.allocator_), sampler_(other.sampler_),
       next_buffer_id_(other.next_buffer_id_), next_image_id_(other.next_image_id_),
       buffers_(std::move(other.buffers_)), images_(std::move(other.images_)) {
     other.allocator_ = VK_NULL_HANDLE;
@@ -165,6 +176,9 @@ VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noex
 VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& other) noexcept {
     if (this != &other) {
         this->~VulkanResourceManager();
+        physical_device_ = other.physical_device_;
+        uint2_optimal_features_ = other.uint2_optimal_features_;
+        max_color_attachments_ = other.max_color_attachments_;
         device_ = other.device_;
         allocator_ = other.allocator_;
         sampler_ = other.sampler_;
@@ -224,6 +238,18 @@ void VulkanResourceManager::destroy_buffer(BufferHandle handle) {
     }
 }
 
+void VulkanResourceManager::require_uint2_attachment_support() const {
+    constexpr VkFormatFeatureFlags required =
+        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+    if ((uint2_optimal_features_ & required) != required) {
+        AURORE_LOG_ERROR("RHI",
+                         "R32G32_UINT requires optimal color-attachment/transfer-source "
+                         "features (required={}, available={}).",
+                         required, uint2_optimal_features_);
+        throw std::runtime_error("R32G32_UINT color-attachment/transfer-source unsupported");
+    }
+}
+
 ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     const std::uint32_t array_layers = desc.array_layers > 0 ? desc.array_layers : 1;
     const bool is_array = array_layers > 1;
@@ -243,6 +269,42 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
+    if (desc.format == Format::R32G32_UINT) {
+        require_uint2_attachment_support();
+        if (max_color_attachments_ < 2) {
+            AURORE_LOG_ERROR("RHI",
+                             "RG32 auxiliary images require two color outputs; device "
+                             "maxColorAttachments={}. Image creation rejected.",
+                             max_color_attachments_);
+            throw std::runtime_error("RG32 auxiliary images require two color outputs");
+        }
+
+        VkImageFormatProperties supported{};
+        const VkResult support_result = vkGetPhysicalDeviceImageFormatProperties(
+            physical_device_, image_info.format, image_info.imageType, image_info.tiling,
+            image_info.usage, image_info.flags, &supported);
+        if (support_result == VK_ERROR_FORMAT_NOT_SUPPORTED) {
+            AURORE_LOG_ERROR("RHI", "R32G32_UINT optimal image usage={} is unsupported.",
+                             image_info.usage);
+            throw std::runtime_error("R32G32_UINT requested image usage unsupported");
+        }
+        VK_CHECK(support_result);
+        if (desc.width == 0 || desc.height == 0 || desc.width > supported.maxExtent.width ||
+            desc.height > supported.maxExtent.height || supported.maxExtent.depth < 1 ||
+            array_layers > supported.maxArrayLayers || supported.maxMipLevels < 1 ||
+            (supported.sampleCounts & image_info.samples) == 0) {
+            AURORE_LOG_ERROR("RHI",
+                             "R32G32_UINT image {}x{}, layers={}, samples={} exceeds "
+                             "supported extent={}x{}x{}, layers={}, mips={}, samples={}.",
+                             desc.width, desc.height, array_layers,
+                             static_cast<std::uint32_t>(image_info.samples),
+                             supported.maxExtent.width, supported.maxExtent.height,
+                             supported.maxExtent.depth, supported.maxArrayLayers,
+                             supported.maxMipLevels, supported.sampleCounts);
+            throw std::runtime_error("R32G32_UINT requested image dimensions/samples unsupported");
+        }
+    }
+
     VmaAllocationCreateInfo alloc_create_info{};
     alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 
@@ -250,11 +312,16 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     record.width = desc.width;
     record.height = desc.height;
     record.format = desc.format;
+    record.usage = desc.usage;
     record.array_layers = array_layers;
 
     VmaAllocationInfo alloc_info{};
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
                             &record.allocation, &alloc_info));
+    if (desc.format == Format::R32G32_UINT) {
+        AURORE_LOG_INFO("RHI", "RG32 image allocation: bytes={}, extent={}x{}, layers={}.",
+                        alloc_info.size, desc.width, desc.height, array_layers);
+    }
 
     // Depth/stencil formats need VK_IMAGE_ASPECT_DEPTH_BIT (and, for
     // formats with a stencil component, VK_IMAGE_ASPECT_STENCIL_BIT too —
@@ -308,6 +375,18 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     return ImageHandle{.id = id};
 }
 
+void VulkanResourceManager::retire_image(ImageHandle handle) noexcept {
+    const auto it = images_.find(handle.id);
+    if (it != images_.end()) {
+        it->second.retired = true;
+    }
+}
+
+const VulkanImageRecord* VulkanResourceManager::find_image(ImageHandle handle) const noexcept {
+    const auto it = images_.find(handle.id);
+    return it != images_.end() && !it->second.retired ? &it->second : nullptr;
+}
+
 void VulkanResourceManager::destroy_image(ImageHandle handle) {
     auto it = images_.find(handle.id);
     if (it != images_.end()) {
@@ -351,6 +430,7 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     record.width = width;
     record.height = height;
     record.format = Format::R8G8B8A8_SRGB;
+    record.usage = ImageUsage::Sampled | ImageUsage::TransferDst;
 
     VmaAllocationInfo alloc_info{};
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,

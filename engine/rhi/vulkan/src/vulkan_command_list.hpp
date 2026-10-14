@@ -21,8 +21,7 @@ public:
                          float clear_depth = 1.0F) override;
     void begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
                                 std::uint32_t resolution, float clear_depth = 1.0F) override;
-    void begin_offscreen_rendering(ImageHandle color_image, ImageHandle depth_image,
-                                   const float clear_color[4], float clear_depth = 1.0F) override;
+    void begin_offscreen_rendering(const OffscreenRenderingDesc& desc) override;
     void end_rendering() override;
 
     void bind_pipeline(PipelineHandle pipeline) override;

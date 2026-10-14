@@ -1,5 +1,6 @@
 #include "vulkan_pipeline.hpp"
 
+#include <array>
 #include <stdexcept>
 
 namespace aurore::rhi {
@@ -26,6 +27,8 @@ VkFormat to_vk_format(Format format) noexcept {
         return VK_FORMAT_R32G32B32A32_SFLOAT;
     case Format::D32_SFLOAT:
         return VK_FORMAT_D32_SFLOAT;
+    case Format::R32G32_UINT:
+        return VK_FORMAT_R32G32_UINT;
     }
     return VK_FORMAT_UNDEFINED;
 }
@@ -126,6 +129,15 @@ VkShaderModule VulkanPipelineManager::create_shader_module(std::span<const std::
 }
 
 PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
+    const bool has_auxiliary = desc.auxiliary_color_attachment_format != Format::Undefined;
+    if (has_auxiliary && desc.depth_only) {
+        throw std::invalid_argument(
+            "Depth-only pipelines cannot have an auxiliary color attachment");
+    }
+    if (has_auxiliary && desc.auxiliary_color_attachment_format != Format::R32G32_UINT) {
+        throw std::invalid_argument("Auxiliary color attachments require R32G32_UINT");
+    }
+    const uint32_t color_attachment_count = desc.depth_only ? 0U : (has_auxiliary ? 2U : 1U);
     VkShaderModule vert_module = create_shader_module(desc.vertex_shader.spirv);
     // Spec 0009 T006: a depth-only pipeline may have no fragment shader
     // at all (a pure depth pass has nothing to write color output).
@@ -229,12 +241,15 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     color_blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     color_blend_attachment.blendEnable = VK_FALSE;
+    // Identical states avoid requiring the independentBlend device feature.
+    const std::array<VkPipelineColorBlendAttachmentState, 2> color_blend_attachments = {
+        color_blend_attachment, color_blend_attachment};
 
     VkPipelineColorBlendStateCreateInfo color_blending{};
     color_blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     color_blending.logicOpEnable = VK_FALSE;
-    color_blending.attachmentCount = desc.depth_only ? 0 : 1;
-    color_blending.pAttachments = desc.depth_only ? nullptr : &color_blend_attachment;
+    color_blending.attachmentCount = color_attachment_count;
+    color_blending.pAttachments = desc.depth_only ? nullptr : color_blend_attachments.data();
 
     // Depth/stencil state (M3, render graph depth+color pass, R2/R6).
     VkPipelineDepthStencilStateCreateInfo depth_stencil{};
@@ -324,16 +339,13 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     // stays Format::Undefined/VK_FORMAT_UNDEFINED here and is simply
     // not referenced.
     const VkFormat color_format = to_vk_format(desc.color_attachment_format);
+    const std::array<VkFormat, 2> color_formats = {
+        color_format, to_vk_format(desc.auxiliary_color_attachment_format)};
     const VkFormat depth_format = to_vk_format(desc.depth_attachment_format);
     VkPipelineRenderingCreateInfo rendering_info{};
     rendering_info.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    if (desc.depth_only) {
-        rendering_info.colorAttachmentCount = 0;
-        rendering_info.pColorAttachmentFormats = nullptr;
-    } else {
-        rendering_info.colorAttachmentCount = 1;
-        rendering_info.pColorAttachmentFormats = &color_format;
-    }
+    rendering_info.colorAttachmentCount = color_attachment_count;
+    rendering_info.pColorAttachmentFormats = desc.depth_only ? nullptr : color_formats.data();
     rendering_info.depthAttachmentFormat = depth_format;
 
     // Pipeline create info

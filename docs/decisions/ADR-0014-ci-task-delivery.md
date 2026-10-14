@@ -5,6 +5,7 @@ Approval evidence: [0017 spec receipt](../../.specify/specs/0017-ci-task-deliver
 Amends: [ADR-0012](ADR-0012-resumable-task-protocol.md)'s former prohibition of auto-merge, not one-task selection, human architecture/GPU gates, constitution DoD or private trusted-code ownership.
 Clarification approval (2026-10-12): the human states "You can merge if everything is good" and requests explicit /next authority without end approval; recorded in [0015:T002](../../.specify/specs/0015-physics-foundation/tasks.md) and [0017:T005](../../.specify/specs/0017-ci-task-delivery/tasks.md). This clarifies existing trusted native delivery authority, not a new approval waiver.
 Amended: 2026-10-13 — [ADR-0015](ADR-0015-single-pr-task-delivery.md) replaces only the separate receipt-PR/Git-only post-CI storage policy with human-approved one-PR delivery and same-repository durable evidence releases. Historical receipts remain evidence, not current procedure.
+Amended: 2026-10-14 — human-approved [0017:T007](../../.specify/specs/0017-ci-task-delivery/tasks.md) removes routine local duplication of protected CI and repeated context/evidence audits only. Full protected CI, approval/live acceptance and ADR-0015 delivery stay unchanged; exact approval is in the owning spec.
 
 ## Context
 
@@ -32,6 +33,7 @@ Reduce needless CI queue/rebuild work while preserving actual applicable quality
 5. Enable native GitHub auto-merge and remote merged-head deletion. Arm merge only after task-local acceptance/review and actual human/GPU gates are met, against the exact reviewed head. Use merge commits to preserve referenced commit ancestry. Never bypass protections, automatically rebase, force-push or delete unrelated work. Observe actual merge, remote deletion and safe main/local branch cleanup. Linked issue closure requires a real closing reference.
 6. As amended by ADR-0015, generated final evidence and actual merge/cleanup receipt use a dedicated same-repository evidence release linked from the single task PR. No receipt/closure PR or direct main mutation; verified late completion facts refresh in the next ordinary task PR. Keep historical Git archives and all actual approval/acceptance/CI gates.
 7. After required acceptance, actual human/GPU approvals, review and current-head protected CI pass, the assistant performs exact-reviewed-head native merge and owned cleanup without requesting final human merge approval. Complete the same task's declared durable evidence release; missing prerequisites still block. ADR-0015 changes publication structure/storage only.
+8. Routine source acceptance uses one relevant local Debug build, affected behavioral tests and actual changed-path smoke. Add local compiler/Release/sanitizer/analysis checks for affected risks and record why; full applicable protected CI remains mandatory once at finalization. Required task-specific/live/performance acceptance and constitutional DoD are not waived. Read current required context and verify the selected predecessor once per invocation until relevant inputs change; restart recovery still verifies proof. Keep coherent code/callers/tests/docs together rather than splitting by file count; no new automation framework or status cache.
 
 ## Consequences
 
@@ -41,6 +43,7 @@ Reduce needless CI queue/rebuild work while preserving actual applicable quality
 - Workflow GITHUB_TOKEN remains contents:read. Existing maintainer publication credentials arm native merge outside checked-out runner jobs; no privileged merge workflow executes repository code.
 - Installing a Windows runner service needs actual administrator privileges. The current assistant shell is not elevated; unavailable elevation keeps required deployment/proof pending, not a privileged-user fallback.
 - Code CI, manual GPU validation and architecture approval remain different evidence. Auto-merge cannot waive an unfinished task acceptance or approval.
+- The 2026-10-14 amendment removes duplicate local matrix work, not coverage: CI still supplies all six presets, sanitizers, Tidy and Format. Local smoke/GPU/UI acceptance cannot be deferred to CI. Compiler/configuration/memory/performance risks may justify additional focused local checks; no timing improvement is claimed without measurement.
 
 ## Rejected alternatives
 

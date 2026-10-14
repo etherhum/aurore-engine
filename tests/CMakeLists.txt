@@ -54,6 +54,12 @@ add_executable(aurore_tests
     test_physics_backend.cpp
     test_physics_sync.cpp
     ../samples/physics_demo/physics_sync.cpp
+    test_editor_selection.cpp
+    ../editor/selection_state.cpp
+    test_editor_viewport_pick.cpp
+    ../editor/viewport_pick.cpp
+    test_editor_dock_settings.cpp
+    ../editor/dock_settings.cpp
 )
 
 target_compile_definitions(aurore_tests

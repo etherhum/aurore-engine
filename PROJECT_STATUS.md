@@ -1,6 +1,6 @@
 # Aurore Engine - Project Status
 
-Last updated: 2026-10-13
+Last updated: 2026-10-14
 
 This dashboard owns the selected execution checkpoint, not a duplicate task
 ledger or history. `MILESTONES.md`'s execution index owns milestone closure;
@@ -9,31 +9,127 @@ preserved in Git and referenced feature/milestone records.
 
 ## Execution checkpoint
 
-- Milestone: M15
-- Feature: 0015-physics-foundation
-- Task: 0015:T007
+- Milestone: M16
+- Feature: 0018-editor-viewport-selection
+- Task: 0018:T005
 - Phase: publication
-- Branch: chore/0015-physics-convergence
-- Integration base: 2b63a8b1c41d355ba0647c976b1ced9ff486b616
-- Checkpoint: 2468f34960b8520521ebb864285a43353ec7c7cc
+- Branch: feature/0018-m16-closeout
+- Integration base: 480501ea79b23575fb13d793e9260af27ef2e2cd
+- Checkpoint: HEAD
 - Blocked by: none
-- Resume: Finalize sole consolidated 0015:T007 PR#85: observed exact reviewed draft head, fresh applicable documentary state/scope/quality-gate CI, native exact-head merge/owned cleanup, then evidence-0015-T007 published asset re-download/identity/hash verification. Original T007 and former T008 convergence/DoD and all source acceptance pass. Keep [v]/VALIDATION_PENDING source snapshot; no engine/capture retry, second closure PR/direct main update or Phase13b implementation.
+- Resume: Finish only the validated M16 close-out on sole PR#93 (0018:T005, T006 and T007 on ONE PR under the human-approved one-time ADR-0015 amendment of 2026-10-14; T005 is the checkpoint-selected first incomplete task): observe the final reviewed remote draft head, Ready/current full protected CI, guarded exact-head merge, owned cleanup and evidence-0018-T007 published re-download/identity/hash verification. Local acceptance (186/186, Format170, agent live matrix, human manual pass, independent review fixed) is recorded. No 0019 execution, second PR or post-CI source/main bookkeeping; the next ordinary task 0019:T000 folds the verified late facts and M16 closure.
 
 ## Current scope
 
-**M15 local convergence complete (2026-10-13):** independent approved-boundary
-and behavior reviews find no gap. Original T007 and former T008 criteria are
-preserved in one user-authorized atomic T007/one PR. Current CPU31 cases/768
-assertions and actual3s sample smoke pass; prior exact-source all-six/analysis/
-format/sanitizer/live evidence verified. M15 is VALIDATION_PENDING solely
-for current applicable documentary protected/native publication and receipt.
+**Scene authoring priority approved (2026-10-13):** the human accepts the
+recommended selection/import/lit-editor/materials/browser/skylight/spotlight
+order plus authoring essentials, default docking, explicit collision authoring
+and persistent reference-scene acceptance before the playable character.
+ROADMAP owns priority; MILESTONES owns active/reserved stage mapping;
+ADR-0016 records product approval versus unchosen technical design gates.
+Only M16/0018 has an active executable engine bundle. T000-T004 and maintenance
+0017:T007 are delivered; T005-T007 are validated on the single M16 close-out PR
+awaiting native delivery. M17/0019 is prepared as a DRAFT bundle (not started).
 
-**0015:T006 delivered/recovered:** PR#84 MERGED at2b63a8b1, reviewed2393ce2;
-full run38412500293 all11 checks/gate pass, actual owned cleanup observed.
-Published evidence-0015-T006 receipt/assets re-downloaded and verified against
-native PR/head/base/tested/run/tag/gate/cleanup, SHA256, raw artifact digests
-and nested CRC. Current source hashes match retained actual GPU/CPU/quality
-proof. Late completion facts are reconciled in this ordinary closure PR.
+**T000 delivery recovered:** PR #86 MERGED at `3837a2a3`, exact reviewed
+`62b787c2`; run `38430710026` passes current documentary scope/state/gate.
+Engine/analysis/format were explicitly skipped, not passing tests. Published
+`evidence-0018-T000` receipt/archive re-downloaded and verified against native
+PR/run/jobs/tag, retained tested ancestry, gate/dependencies, cleanup, GitHub
+digests, SHA256 and outer/nested ZIP CRC. Both owned refs remain absent; initial
+main/index/worktree are clean at the merge with no open PR or other worktree.
+Observed late completion is reconciled here on the ordinary T001 branch.
+
+**0018:T003a delivery recovered (2026-10-14):** sole PR#91 reviewed `7b916915`
+MERGED at `5334025a`; full run `38582024166` all11 checks/gate accepted at tested
+merge `419a5956` (parents base `07d7b870` + reviewed head). Published prerelease/
+nonlatest `evidence-0018-T003a` receipt/assets re-downloaded: GitHub digests and
+SHA256 match, outer + 12 nested ZIP CRC pass, native PR/run/jobs/gate/scope/tag
+(resolves the exact merge)/cleanup match, both owned refs absent, clean main at
+the merge, no open PR. Observed late completion is reconciled on this ordinary
+T004 branch, not a bookkeeping PR.
+
+**0018:T004 delivery recovered (2026-10-14):** sole PR#92 reviewed `49fa0746`
+MERGED at `480501ea`; full run `38591956291` all11 checks/gate accepted at tested
+merge `78f2dc49`. Published prerelease/nonlatest `evidence-0018-T004` receipt/
+assets re-downloaded: GitHub digests and SHA256 match, outer + 12 nested ZIP CRC
+pass, native identities/tag/cleanup match, both owned refs absent, clean main at
+the merge. Observed late completion is reconciled on this ordinary close-out
+branch. The human accepted T004's display-scale record without exact numbers.
+
+**M16 close-out (2026-10-14):** the human approved a one-time ADR-0015 exception
+(one PR for T005-T007). T005: `dock_settings`/`dock_layout` give a fresh install a
+docked layout, never replacing an existing ini (3 CTest cases; fresh/customized/
+existing live runs; human persist run). T006: live matrix incl. occlusion, camera/
+gizmo/popup exclusions, resize, load/delete lifecycle; KI-0015 minimize bug fixed
+in the Vulkan backend (recreate deferral, fence reset after acquire, found by
+independent review) and editor loop, zero validation lines over repeated
+minimize/restore. Human reported "I ran the pass: everything passes"; DPI proof
+rests on that attestation (no exact percentages; human logs show no picks). T007:
+convergence record, 0019 bundle (DRAFT). msvc-debug 186/186, Format170. Terminal
+delivery of T005-T007 is pending the single PR/CI/receipt.
+
+**0017:T007 delivery recovered (2026-10-14):** PR#90 reviewed2b14b509,
+MERGED at07d7b870; full run38569639917 all11 checks/gate accepted. Both owned
+refs absent and clean main at merge. Published evidence-0017-T007 receipt/assets
+re-downloaded; native identities/tag/tested ancestry/cleanup, SHA256/GitHub
+digests and outer/12 nested ZIP CRC pass. Retained14 source hashes match;
+state49/scope56/link58 and contract review plus native177/174/Tidy88/Format162
+proof inspected. Only observed late completion folds into this ordinary task;
+no bookkeeping PR or direct main write. Focused local policy is now delivered.
+
+**T003 local acceptance (2026-10-14):** approved bounded capability and sole
+caller/FakeDevice cutover pass real validation-enabled GPU240copies/24frames/
+three extents with normal teardown, full six-preset177/174/Tidy88/Format162
+and both scoped reviews. Source manifest13 and exact native proof are retained
+in the owning T003 archive. Actual staging is coherent; zero suitable
+noncoherent types are observed, not a claimed noncoherent execution pass.
+T003 terminal delivery is verified: sole PR#89 MERGED atae35a075, full
+run38562528464 all11 checks pass, both owned refs absent, clean main at merge;
+published evidence-0018-T003 receipt/assets/native identities/SHA256/CRC match.
+No editor picking/click/layout or new meaningful editor demo is claimed.
+
+**T002 local acceptance recorded (2026-10-14):** original human PASS reports
+cover Hierarchy/Inspector number editing, successful-load clearing, failed-load
+preservation and delete/recreate. The reported direct gizmo/window-drag conflict
+is corrected with Main's existing title-bar-only movement option. The human's
+exact follow-up, **"I confirm it is now working."**, accepts the requested
+corrected direct gizmo/title-bar check. Both original and corrected full logs
+are inspected through normal shutdown with validation=true on RX7900XTX;
+only expected missing-file/first-primitive diagnostics occur, no Vulkan warning.
+The owned corrected test process exits0 after a normal close request.
+
+All11 compiled source hashes and the exact corrected Debug executable SHA256
+match retained native/GUI provenance. All six configure/build/CTest pass177
+Debug/ASan/UBSan and174 Release, zero failures/errors/skips; Tidy88/Format162
+pass. Current source-vs-task/approved-plan review finds no selection/lifetime/
+caller gap; recorded native mouse-frame smoke proves the failure and correction.
+Acceptance evidence is in the owning ledger's archives. T002 terminal delivery
+is now verified: PR#88 reviewed8e62e9c merged6e5cefa, full run38551236589 all11
+jobs accepted; native published receipt/assets/cleanup/tag/digests/CRC pass.
+These observed late facts travel on this ordinary T003 branch, not a bookkeeping
+PR. No whole-feature closure, picking/layout or new authoring scope is inferred.
+
+
+**T001 delivery recovered before selection:** PR#87 MERGED at `5ab9363`,
+exact reviewed `7d8533d`; run38438333580 documentary scope/state/gate passes.
+Published evidence-0018-T001 was freshly re-downloaded and checked against
+native PR/run/jobs/tag, retained tested ancestry, gate/dependencies, actual
+owned cleanup, GitHub digests/SHA256 and outer/nested ZIP CRC. Both source
+refs absent; initial main/index/worktree clean at merge, one worktree/no open
+PR. Observed late[x]/checkpoint facts are carried in this ordinary branch.
+
+Accepted T003/T003a decomposition and nine ordered contracts remain intact;
+only T003 is selected. Conditional batching requests do not amend ADR-0015's
+one-task/one-PR or /next boundary. Future M17-M25 reservations and the
+authoring-before-controller queue stay unchanged.
+
+**M15 COMPLETE recovered:** source/CPU/quality/live and final convergence/DoD
+were recorded before PR#85; actual current documentary scope/state/gate,
+exact reviewed138169d merge987bb325, owned cleanup and published
+evidence-0015-T007 receipt/assets/digests/CRC are now independently verified.
+Its late[x]/rollup/checkpoint facts are carried in this ordinary0018:T000 PR,
+not an extra closure PR or direct main write. Technical physics contract stays.
 
 **0017:T006 delivery recovered (2026-10-13):** PR #83 MERGED at f3b01e82,
 reviewed d5709cf; full run38404578817 passes all 11 checks. Published
@@ -222,14 +318,17 @@ attestation; no new agent GPU observation or raw session evidence is claimed.
 - **0005:T017 and 0014:T011/T012:** complete. Native state/49-fixture/
   147-file-format/109-link/fresh-checkout and CI evidence are retained in
   the owning task ledgers. No historical implementation was repeated.
-- **0015:T001:** COMPLETE — independent pool/oversubscription, Phase 13a/13b
-  scope/schedule and full public API/dependency/sync/timing contract approved
-  and delivered with observed CI. Corrected research does not claim a shared
-  adapter impossible. M15 implementation and applicable CPU/quality/live/DoD
-  convergence pass; T001-T006 delivered. Consolidated T007 protected/native
-  closure is VALIDATION_PENDING; no unperformed acceptance is claimed.
-- **MAINT-0017:** COMPLETE from actually delivered T001-T006 contracts and
-  verified native evidence release under ADR-0015. Its policy-only work has
+- **M15 /0015:** COMPLETE under all recorded approved source/CPU/quality/live
+  acceptance and final convergence plus verified native terminal receipt.
+  The new authoring-before-controller priority changes future scheduling only;
+  delivered threading, memory, API, collision and fixed-step policies stay.
+- **M16 /0018:** T000-T004 terminal delivery and accepted ADR-0017 are verified.
+  T005 (fresh layout), T006 (live acceptance, KI-0015 fix) and T007 (convergence,
+  0019 bundle) are validated on one close-out PR under the one-time ADR-0015
+  amendment, awaiting native delivery; M16 is VALIDATION_PENDING until the verified
+  receipt is folded by the next ordinary task. M17/0019 is a DRAFT bundle only.
+- **MAINT-0017:** COMPLETE from actually delivered T001-T007 contracts and
+  verified native evidence releases under ADR-0015. Its policy-only work has
   no engine/GPU demo; guarded merge authority and every actual gate remain.
 
 ## Navigation
@@ -244,9 +343,7 @@ attestation; no new agent GPU observation or raw session evidence is claimed.
 
 ## Next allowed action
 
-Finish **0015:T007 consolidated M15 convergence/closure** in one owned PR on
-chore/0015-physics-convergence. Require original T007 public-boundary review,
-former T008 complete acceptance/DoD reconciliation, current applicable
-protected CI/native merge/owned cleanup and verified evidence-0015-T007.
-Phase13b is approved direction but has no assigned successor feature bundle;
-do not invent or begin it here.
+**Only allowed action:** finish the validated M16 close-out (0018:T005-T007, one
+PR) through current full protected CI, guarded native merge/owned cleanup and
+published evidence-0018-T007 re-download verification. Preserve this[v] snapshot
+after final CI; no source/main bookkeeping, second PR or 0019 execution.

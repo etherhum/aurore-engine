@@ -453,8 +453,18 @@ with actual local/full source CI and lightweight receipt acceptance, exact-head
 merges and owned cleanup. T006 actual physics_demo/live acceptance is delivered
 in PR#84 with verified native evidence-0015-T006. All F15xx implementation
 and required CPU/quality/live acceptance are delivered; final architecture/
-code/spec/plan/tasks/DoD convergence passes. M15 closure is VALIDATION_PENDING
-only for consolidated T007's current protected/native delivery and receipt.
+code/spec/plan/tasks/DoD convergence passes. M15 is COMPLETE (2026-10-13):
+consolidated T007 (including former T008 acceptance/provenance) delivered
+in PR #85, reviewed at `138169d50de38e5f438b05a153e72145c853ce83`, tested
+at `33d289c9f9b37caa4f79fc5df22b54c220a24b8a`, merged at
+`987bb32504e45ef8911a77cafac70b9a0559f2b0`. Documentation CI run
+38421987761 observed applicable scope/state/gate success; engine/Tidy/Format
+were NOT_APPLICABLE/skipped, not newly exercised engine checks. Published
+prerelease/nonlatest [evidence-0015-T007](https://github.com/etherhum/aurore-engine/releases/tag/evidence-0015-T007)
+matches the merge; re-downloaded assets' native identities, jobs/gate,
+owned cleanup, SHA256 and recursive CRC were verified. Its task ledger owns
+the complete receipt/digests; the earlier validation-pending header was a
+prepublication snapshot, not current closure.
 
 - [x] F1501 — Jolt-backed, Jolt-free physics module/API and independent
       workers, with opaque backend-owned body handles (R1/R2; T004 delivered
@@ -474,8 +484,11 @@ only for consolidated T007's current protected/native delivery and receipt.
       CPU smoke pass with observed protected source/receipt delivery in #80/#81.
 
 Owning requirements/design/evidence: `.specify/specs/0015-physics-foundation/`.
-Phase 13b playable controller is the next approved physics milestone,
-not delivered by these foundation features.
+Phase 13b playable controller remains an approved later physics milestone;
+the older immediate-next wording is historical. Approved M16-M25 authoring,
+visual quality and collision authoring precede it ([ROADMAP](ROADMAP.md) /
+[ADR-0016](docs/decisions/ADR-0016-scene-authoring-priority.md)). Controller
+is not delivered by these foundation features.
 
 ## Development protocol maintenance (0016; not engine milestone M16)
 
@@ -494,9 +507,12 @@ Owning requirements/evidence: `.specify/specs/0016-development-protocol/`.
 Original two-runner/applicable CI and guarded merge delivered2026-10-12 in
 T001-T005/PRs#64-#71. Human-approved2026-10-13 T006 changes publication
 to one PR plus same-private-repository durable evidence release (ADR-0015),
-preserving all actual acceptance/approval/CI/merge/cleanup gates. COMPLETE
-(2026-10-13), with verified T001-T006 evidence and recorded convergence;
-no engine/physics change.
+preserving all actual acceptance/approval/CI/merge/cleanup gates. T001-T006
+remain COMPLETE (2026-10-13), with verified evidence and convergence.
+Human-approved2026-10-14 T007 is COMPLETE: focused local validation and
+single-pass context/evidence handling, unchanged full protected CI/delivery.
+Local contract review plus observed terminal delivery converge the amendment.
+No engine/physics change or new product approval.
 
 - [x] F1701 — Draft-gated task-final CI without duplicate main push runs.
 - [x] F1702 — Conservative documentation applicability and mandatory
@@ -512,6 +528,13 @@ no engine/physics change.
       accepted; owned cleanup observed. Published prerelease/nonlatest
       evidence-0017-T006 assets/native identities/digests/CRC independently
       re-downloaded and verified twice; exact tag/merge match.
+- [x] F1706 — Focused local build/tests/real smoke with risk-triggered
+      expansion; unchanged full protected CI, live acceptance and approvals.
+      T007 PR#90 reviewed2b14b509 merged07d7b870; full run38569639917 all11
+      checks/gate accepted, owned cleanup and published re-downloaded
+      evidence-0017-T007 native identities/assets/digests/CRC verified.
+      Exact identities and convergence are owned by the task ledger; these
+      observed late facts travel only on ordinary0018:T003a.
 
 Delivery/convergence recovery (2026-10-13): archived review and verified
 T001-T006 evidence establish code/spec/plan/tasks convergence. The former
@@ -519,6 +542,144 @@ T001-T006 evidence establish code/spec/plan/tasks convergence. The former
 carried in the next ordinary0015:T006 PR under ADR-0015, not a closure PR or
 direct main write. No GPU demo applies to maintenance; M15 remains incomplete
 and no T007/T008 completion or new product approval is implied.
+This paragraph is the older maintenance-delivery record: “M15 remains
+incomplete” described that checkpoint, not today's state. M15 T007 is now
+complete as recorded above; the original maintenance proof is unchanged.
 
 Owning requirements/evidence: `.specify/specs/0017-ci-task-delivery/`.
 
+## Approved scene-authoring catalog — pending implementation (2026-10-13)
+
+Human approval: “Alright seems good to me, document all of this (roadmap,
+project status, ETC) so we can start work on it at the next /new and /next.”
+This approves product scope/order, not unchosen API, memory/ownership,
+renderer or serialization designs. [ROADMAP](ROADMAP.md) owns ordering and
+long-term non-goals; [ADR-0016](docs/decisions/ADR-0016-scene-authoring-priority.md)
+records approval boundaries. Each future bundle must preserve explicit human
+design gates. No entry below is implemented. Historical catalog counts/IDs
+above remain as delivered; maintenance features 0016/0017 are not engine M16/M17.
+
+### M16 / Phase 11c — Viewport selection (feature 0018)
+
+- [ ] F1801 — Real viewport click picking and one shared entity selection
+      synchronized with hierarchy, inspector and transform gizmo.
+- [ ] F1802 — Exclude gizmo/UI/camera input; stale entity and scene-change
+      guards; no collider-only selection or mock hit-test substitute.
+- [ ] F1803 — Sane fresh default dock layout; real GUI/edge acceptance.
+
+First executable bundle: [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md).
+T000 documentation/handoff delivery is independently verified through PR#86
+and evidence-0018-T000. T001's exact human receipt accepts ADR-0017's bounded
+GPU synchronous packet/submitted-frame behavior; PR#87/evidence-0018-T001
+terminal delivery is independently verified before T002. Shared-selection/
+lifecycle and corrected gizmo interaction are delivered through sole PR#88,
+reviewed8e62e9c/merge6e5cefa, full run38551236589 all11 checks and verified
+published evidence-0018-T002 receipt/assets/owned cleanup. [Owning acceptance receipt](.specify/specs/0018-editor-viewport-selection/tasks.md#t002-final-local-acceptance-receipt-2026-10-14)
+qualifies only T002, not whole-feature completion. T003 bounded RHI capability
+is delivered through sole PR#89, reviewed16d3ca89/mergeae35a075, full
+run38562528464 all11 checks and verified evidence-0018-T003 receipt/assets/
+owned cleanup. T003a's production full-handle ID mesh/frame path is delivered
+through sole PR#91, reviewed7b916915/merge5334025a, full run38582024166 all11
+checks and verified evidence-0018-T003a receipt/assets/owned cleanup. T004's
+image-local left-click routing is delivered through sole PR#92, reviewed
+49fa0746/merge480501ea, full run38591956291 all11 checks and verified
+evidence-0018-T004 receipt/assets/owned cleanup. T005 (fresh dock layout that
+never replaces an existing ini), T006 (live acceptance, KI-0015 minimize fix) and
+T007 (convergence, 0019 bundle) are validated on one close-out PR under the one-
+time ADR-0015 amendment, awaiting current protected CI/native delivery, so
+F1801-F1803 stay unchecked until the verified receipt is folded by 0019:T000.
+
+### M17 / Phase 11d — Authoring essentials (feature 0019 reservation)
+
+- [ ] F1901 — Persistent entity names, duplicate and frame selection.
+- [ ] F1902 — Undo/redo covering create/delete/transform edits, split into
+      bounded tasks with explicit architecture gates; duplication's
+      parent-child policy is not silently selected.
+
+Prepared bundle (DRAFT, not started, nothing approved): `.specify/specs/0019-editor-authoring-essentials/`.
+
+### M18 / Phase 12b-import — Project assets/static import (feature 0020 reservation)
+
+- [ ] F2001 — User-facing import/project-managed external files; UUID→path
+      catalog and restart resolution, including built-in assets.
+- [ ] F2002 — Richer static opaque glTF 2.0, preferred self-contained GLB
+      with .gltf/tinygltf and sidecar identity retained; node transforms,
+      multiple needed primitives, normals/UVs; explicit unsupported
+      input/extension diagnostics. No FBX/OBJ/skinning/animation.
+
+Reserved path: `.specify/specs/0020-project-assets-static-import/`.
+
+### M19 / Phase 12c-lit — Editor lit scenes (feature 0021 reservation)
+
+- [ ] F2101 — Reusable editor scene-rendering integration of delivered
+      sample PBR/directional/point/clustered-light/directional-CSM capability,
+      not a duplicate sample renderer or claim it is already in the editor.
+- [ ] F2102 — Editor light authoring and persistent lights.
+
+Reserved path: `.specify/specs/0021-editor-lit-scene-rendering/`.
+
+### M20 / Phase 12d-materials — Textured PBR assets (feature 0022 reservation)
+
+- [ ] F2201 — Persistent material/texture references, assignment/inspector;
+      base-color, normal, roughness, metallic and AO maps.
+- [ ] F2202 — Normals/UVs/tangents, sRGB color versus linear data maps and
+      mipmaps; PNG/JPEG/u8 ordinary-image path distinguished from float HDR
+      IBL. An RGBA8-sRGB source path is not HDR/linear-data support.
+- [ ] F2203 — Small real licensed rock/wood/metal/calibration content;
+      CC0 recommended, not automated website import or assumed permission.
+
+Reserved path: `.specify/specs/0022-textured-pbr-material-assets/`.
+
+### M21 / Phase 12b-browser — Asset browser placement (feature 0023 reservation)
+
+- [ ] F2301 — Searchable mesh/material/texture catalog, renderer-backed
+      thumbnails and preview pane; basic lists may appear earlier.
+- [ ] F2302 — Asset drag/drop into viewport, explicit placement rule and
+      create-selected entity; hierarchy reparenting is not asset instancing.
+
+Reserved path: `.specify/specs/0023-asset-browser-placement/`.
+
+### M22 / Phase 12e-skylight — HDR skylight (feature 0024 reservation)
+
+- [ ] F2401 — Float-preserving HDR load and actual diffuse/specular IBL,
+      roughness filtering/BRDF support; optional visible environment is not
+      a substitute for lighting.
+- [ ] F2402 — Environment intensity/orientation authoring; exposure-control
+      scope at human design gate, no mandatory autoexposure/full GI.
+
+Reserved path: `.specify/specs/0024-hdr-skylight/`.
+
+### M23 / Phase 8c — Spotlights (feature 0025 reservation)
+
+- [ ] F2501 — Unshadowed spot position/direction/range/cone falloff,
+      shading/culling, editor authoring and persistence first.
+
+Reserved path: `.specify/specs/0025-spotlights/`. Optional spot shadows and
+point shadows remain separate unscheduled follow-ons, not this stage.
+
+### M24 / Phase 13a-authoring — Collision authoring (feature 0026 reservation)
+
+- [ ] F2601 — Explicit collision authoring before controller; visible
+      imported meshes are not automatically physical. Preserve root-entity,
+      meter, box/sphere and runtime-ID nonserialization boundaries.
+- [ ] F2602 — Approve broader collider/physics-component persistence designs
+      explicitly before implementing them; final reference acceptance must
+      exercise preserved collider references under the approved design.
+
+Reserved path: `.specify/specs/0026-collision-authoring/`. Play/Stop physics
+preview is an optional follow-on, not a mandatory controller gate.
+
+### M25 / Phase 12f-reference — Reference scene acceptance (feature 0027 reservation)
+
+- [ ] F2701 — Incrementally developed persistent floor/rocks/props scene,
+      dielectric/metal materials and controlled lighting; use it throughout
+      earlier stage acceptance, not only at the capstone.
+- [ ] F2702 — Import/place/edit/save/restart/reload preserves mesh/material/
+      texture/light/collider references; inspect actual logs, final capstone
+      before Phase 13b controller.
+
+Reserved path: `.specify/specs/0027-reference-scene-acceptance/`. M17–M25
+paths are reservations, not existing implementation plans. M16's final
+handoff prepares the real 0019 bundle. Phase 12b cooking/streaming/broad hot
+reload, terrain, full GI, ray tracing and all-format import remain deferred;
+Phase 14+ direction and historical acceptance are unchanged.

@@ -1,6 +1,6 @@
 # Spec: 0015 - Physics Foundation (Phase 13a)
 
-Status: VALIDATION_PENDING (2026-10-13) — all approved R1-R7 implementation/CPU/quality/live acceptance and final convergence pass. T001's 2026-10-12 architecture/API/scope approval is unchanged. The user's one-PR request consolidates remaining T007/former T008 closure acceptance into atomic T007; only its current protected/native publication remains pending. ADR-0004 selects Jolt; ADR-0013 records integration; no future completion is claimed.
+Status: COMPLETE (2026-10-13) — all approved R1-R7 implementation/CPU/quality/live acceptance and final convergence/DoD are delivered. T001's 2026-10-12 architecture/API/scope approval is unchanged; consolidated T007/former T008 closes through PR#85 and its verified native evidence-0015-T007 terminal receipt. The prior publication snapshot remains truthful at its revision. ADR-0004/0013 technical decisions are unchanged; ADR-0016 records the later authoring-before-controller priority.
 
 ## Summary
 

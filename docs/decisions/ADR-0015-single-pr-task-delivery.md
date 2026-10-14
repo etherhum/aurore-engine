@@ -68,3 +68,9 @@ Expiring-only evidence was not selected. Source-head mutation, extra closure PRs
 ## Future reconsideration criteria
 
 Revisit native release retention/integrity only if actual availability, storage or trust changes require it. Immutable evidence storage, additional automation or changing snapshot ownership needs a scoped approved amendment. Preserve one-PR delivery and every actual acceptance/approval/protected-CI gate unless the human explicitly changes them.
+
+## Amendment (2026-10-14): one-time M16 close-out batch exception
+
+**Human approval:** asked how to proceed after requesting that the remaining M16 tasks "in one PR which will end the milestone", the human selected **"Approve one-PR exception"** (alternatives offered: three sequential PRs; two PRs T005+T006 then T007). Scope: exactly `0018:T005`, `0018:T006` and `0018:T007` on one owned draft-to-Ready PR, one applicable current-head CI cycle, one exact-head merge, and one evidence release `evidence-0018-T007`. This is **not** a standing policy change: every other task, feature and invocation keeps one atomic task per PR, and `/next` still executes one task.
+
+Unchanged: each of the three tasks keeps its own ledger record, acceptance, human gates, review and evidence; the dependency order T005 → T006 → T007 is preserved inside the PR; `[v]` snapshots only before final CI; no `[x]` before the verified published receipt; the declared `evidence-0018-T005`/`T006` destinations are not published, and the shared release covers all three. Accepted consequence: a late failure in any of the three blocks all three, and T007's convergence rests on this PR's local evidence (not on separately merged T005/T006 receipts), so the receipt is the only source of T005/T006/T007 terminal delivery facts. The next ordinary task folds the observed late facts.

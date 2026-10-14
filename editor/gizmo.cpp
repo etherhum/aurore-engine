@@ -16,20 +16,19 @@
 namespace aurore::editor {
 
 namespace {
-// Persists the current gizmo mode across frames/calls - mirrors
-// hierarchy_panel.cpp's identical file-local-static selection-state
-// pattern (single-window, single-selection editor, spec.md non-goals).
+// Persists only the gizmo operation across frames. The selected entity comes
+// from Main's SelectionState, not from a panel-owned persistent selection.
 ImGuizmo::OPERATION g_operation = ImGuizmo::TRANSLATE;
 } // namespace
 
-void draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
+bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                          const core::Mat4& projection, float rect_x, float rect_y, float rect_width,
                          float rect_height) {
     ecs::Registry& registry = current_scene.registry();
 
     if (!registry.valid(selected) || !registry.has<ecs::Transform>(selected) ||
         !registry.has<scene::WorldTransform>(selected)) {
-        return;
+        return false;
     }
 
     // Keyboard shortcuts - mirrors ImGuizmo's own documented T/E/R
@@ -64,8 +63,11 @@ void draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, cons
     ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(gizmo_projection), g_operation,
                          ImGuizmo::WORLD, glm::value_ptr(world_matrix));
 
+    // Evaluated after this frame's submission so a press that starts a gizmo
+    // drag or lands on a gizmo handle is never also a viewport pick.
+    const bool owns_pointer = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
     if (!ImGuizmo::IsUsing()) {
-        return;
+        return owns_pointer;
     }
 
     // Convert the gizmo's resulting world matrix back to a parent-
@@ -86,13 +88,15 @@ void draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, cons
     glm::vec3 skew{};
     glm::vec4 perspective{};
     if (!glm::decompose(local_matrix, scale, rotation, translation, skew, perspective)) {
-        return; // degenerate matrix (e.g. zero scale mid-drag) - skip this frame's write-back.
+        return owns_pointer; // degenerate matrix (e.g. zero scale mid-drag) - skip this frame's
+                             // write-back.
     }
 
     ecs::Transform& transform = registry.get<ecs::Transform>(selected);
     transform.position = translation;
     transform.rotation = rotation;
     transform.scale = scale;
+    return owns_pointer;
 }
 
 } // namespace aurore::editor

@@ -8,6 +8,10 @@ add_executable(aurore_editor
     scene_io_panel.cpp
     inspector_panel.cpp
     gizmo.cpp
+    selection_state.cpp
+    viewport_pick.cpp
+    dock_settings.cpp
+    dock_layout.cpp
 )
 
 target_link_libraries(aurore_editor
@@ -21,8 +25,8 @@ target_link_libraries(aurore_editor
 aurore_compile_shaders(aurore_editor
     ENTRY_POINT main
     SOURCES
-        "${CMAKE_SOURCE_DIR}/shaders/scene_demo.vert.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/scene_demo.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/editor_viewport.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/editor_viewport.frag.slang"
 )
 
 target_compile_definitions(aurore_editor

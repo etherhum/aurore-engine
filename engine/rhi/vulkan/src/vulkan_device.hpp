@@ -31,6 +31,8 @@ public:
 
     ImageHandle create_image(const ImageDesc& desc) override;
     void destroy_image(ImageHandle image) override;
+    [[nodiscard]] std::optional<std::array<std::uint32_t, 2>>
+    read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, std::uint32_t y) override;
 
     PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc) override;
     PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc) override;
@@ -80,6 +82,9 @@ public:
     }
 
 private:
+    void initialize_pixel_readback();
+    void destroy_pixel_readback() noexcept;
+
     VulkanInstance instance_;
     VulkanDeviceInfo device_info_{};
     std::unique_ptr<VulkanSwapchain> swapchain_;
@@ -91,6 +96,13 @@ private:
     // array (spec 0009 T009) - created at device-init time, destroyed
     // in ~VulkanDevice() before resources_.reset().
     ImageHandle shadow_map_image_{};
+    VkBuffer readback_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation readback_allocation_ = VK_NULL_HANDLE;
+    VmaAllocationInfo readback_allocation_info_{};
+    VkCommandPool readback_command_pool_ = VK_NULL_HANDLE;
+    VkCommandBuffer readback_command_buffer_ = VK_NULL_HANDLE;
+    VkFence readback_fence_ = VK_NULL_HANDLE;
+    bool recording_frame_ = false;
     // Declared last (after resources_/bindless_/pipelines_) so it is
     // destroyed FIRST during ~VulkanDevice() (reverse declaration
     // order). By the time member destruction runs, wait_idle() has

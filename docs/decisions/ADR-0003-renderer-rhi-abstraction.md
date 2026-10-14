@@ -9,6 +9,16 @@ Amended: 2026-10-09 — correct runtime/SDK and synchronization baseline
 facts; index viewport and CPU-cache/GPU-allocation ownership. The approved
 0016 audit reconciliation preserves implementation, not a new API minimum
 or retrospective approval of every as-built deviation.
+Amended: 2026-10-13 — explicit [0018:T001 human receipt](../../.specify/specs/0018-editor-viewport-selection/tasks.md#t001-architecture-approval-receipt-2026-10-13)
+accepts [ADR-0017](ADR-0017-viewport-picking.md)'s bounded optional unsigned
+auxiliary attachment and Vulkan-free synchronous RG32 pixel readback, with
+backend-owned reusable staging/private completion and no native bridge leak.
+This is approved future implementation, not a runtime/ownership cutover claim;
+existing asset GPU allocation, ECS/Scene data and dependencies stay unchanged.
+Implementation record (2026-10-14): [0018:T003](../../.specify/specs/0018-editor-viewport-selection/tasks.md#atomic-tasks)
+implements the bounded RHI capability and sole offscreen caller cutover;
+its ledger owns actual validation/publication state. The editor ID mesh path
+remains T003a; no new native bridge, asset/ECS/Scene or queue ownership changes.
 
 ## Context
 

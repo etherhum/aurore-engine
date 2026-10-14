@@ -12,6 +12,11 @@ and [0013 tasks T001](../../.specify/specs/0013-editor-inspector-gizmos/tasks.md
 Amended: 2026-10-09 — approved 0016 audit reconciliation corrects the
 viewport graph claim and records the bounded exception/provenance below;
 no renderer scheduling or public API change.
+Amended: 2026-10-13 — explicit [0018:T001 human receipt](../../.specify/specs/0018-editor-viewport-selection/tasks.md#t001-architecture-approval-receipt-2026-10-13)
+accepts [ADR-0017](ADR-0017-viewport-picking.md)'s bounded full-handle GPU IDs,
+synchronous readback, logical submitted-frame/texel/input policies and one
+editor-local main-owned selection/scene-epoch authority. No implementation,
+GPU acceptance, serialization change or new toolkit dependency is claimed.
 
 ## Context and problem
 
@@ -51,6 +56,15 @@ engine interfaces.
   into local space for parented entities. Hierarchy changes use the Scene
   API; deleting a selected entity reparents its children to its parent
   (or roots), rather than recursively deleting the subtree.
+- The approved M16 extension is defined solely by
+  [ADR-0017](ADR-0017-viewport-picking.md): T003a implements color/depth plus one unsigned ID
+  attachment in the same draw; main-owned selection with generation/scene
+  identity; synchronous read-before-overwrite on the last submitted logical
+  viewport frame, not physical compositor scanout. Preserve current controls,
+  explicit unavailable-versus-background behavior and saved docking. This is
+  a scoped expansion of the retained viewport exception, not a blanket bypass.
+  T004 still owns image-click/input integration and T006 complete live GUI/DPI
+  acceptance; the implementation does not imply those future scenarios passed.
 
 As-built sources: [editor target](../../editor/CMakeLists.txt),
 [viewport](../../editor/viewport_panel.cpp),

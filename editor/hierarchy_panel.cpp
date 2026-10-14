@@ -8,18 +8,11 @@
 #include <imgui.h>
 #include <vector>
 
+#include "selection_state.hpp"
+
 namespace aurore::editor {
 
 namespace {
-
-// Persists the currently-selected entity across frames (selection-only,
-// spec.md's "Open questions" recommendation - no editing beyond T005's
-// create/delete/reparent). A single file-local static is sufficient for
-// this milestone's single-window, single-Scene editor; exposed read-only
-// via selected_entity() so the inspector panel (spec 0013 T003) can use
-// it as its data source without a second, separately-tracked selection
-// state.
-ecs::Entity g_selected_entity = ecs::kNullEntity;
 
 // Drag-and-drop payload identifier (spec 0013 T005, R5) - carries the
 // dragged entity's raw handle, not a pointer/index into anything that
@@ -32,11 +25,13 @@ constexpr const char* kEntityDragDropPayloadType = "AURORE_HIERARCHY_ENTITY";
 // become roots if it had none), never silently orphaned or destroyed
 // alongside it - matches every researched editor's (Unity/Unreal/
 // Godot) default single-entity-delete behavior (research.md).
-void delete_entity(scene::Scene& current_scene, ecs::Entity entity) {
+void delete_entity(scene::Scene& current_scene, ecs::Entity entity, SelectionState& selection) {
     ecs::Registry& registry = current_scene.registry();
     if (!registry.valid(entity)) {
         return;
     }
+
+    const bool is_selected = selection.selected(registry) == entity;
 
     const ecs::Entity grandparent = registry.has<scene::Parent>(entity)
                                         ? registry.get<scene::Parent>(entity).parent
@@ -60,12 +55,13 @@ void delete_entity(scene::Scene& current_scene, ecs::Entity entity) {
     current_scene.clear_parent(entity); // detach from its own parent's Children first.
     registry.destroy(entity);
 
-    if (g_selected_entity == entity) {
-        g_selected_entity = ecs::kNullEntity;
+    if (is_selected) {
+        selection.clear();
     }
 }
 
-void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Entity& to_delete) {
+void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Entity& to_delete,
+                      SelectionState& selection, ecs::Entity& frame_selected) {
     ecs::Registry& registry = current_scene.registry();
 
     ImGui::PushID(static_cast<int>(entity.index));
@@ -78,7 +74,7 @@ void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Enti
     if (!has_children) {
         flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     }
-    if (entity == g_selected_entity) {
+    if (entity == frame_selected) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
 
@@ -87,7 +83,8 @@ void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Enti
 
     const bool node_open = ImGui::TreeNodeEx(label, flags);
     if (ImGui::IsItemClicked()) {
-        g_selected_entity = entity;
+        selection.select(registry, entity);
+        frame_selected = entity;
     }
 
     // Drag-and-drop reparenting (R5) - source: any node can be dragged.
@@ -118,7 +115,8 @@ void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Enti
             const ecs::Entity created = registry.create();
             registry.emplace<ecs::Transform>(created);
             current_scene.set_parent(created, entity);
-            g_selected_entity = created;
+            selection.select(registry, created);
+            frame_selected = created;
         }
         if (ImGui::MenuItem("Delete")) {
             to_delete = entity;
@@ -133,7 +131,7 @@ void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Enti
         // frame).
         const std::vector<ecs::Entity> children = registry.get<scene::Children>(entity).children;
         for (ecs::Entity child : children) {
-            draw_entity_node(current_scene, child, to_delete);
+            draw_entity_node(current_scene, child, to_delete, selection, frame_selected);
         }
         ImGui::TreePop();
     }
@@ -143,18 +141,21 @@ void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Enti
 
 } // namespace
 
-void draw_hierarchy_panel(scene::Scene& current_scene) {
+void draw_hierarchy_panel(scene::Scene& current_scene, SelectionState& selection) {
     ImGui::Begin("Hierarchy");
 
     ecs::Registry& registry = current_scene.registry();
+    // Cache only this draw's validated value; SelectionState remains the authority.
+    ecs::Entity frame_selected = selection.selected(registry);
 
     if (ImGui::Button("Create Entity")) {
         const ecs::Entity created = registry.create();
         registry.emplace<ecs::Transform>(created);
-        if (g_selected_entity != ecs::kNullEntity && registry.valid(g_selected_entity)) {
-            current_scene.set_parent(created, g_selected_entity);
+        if (frame_selected != ecs::kNullEntity) {
+            current_scene.set_parent(created, frame_selected);
         }
-        g_selected_entity = created;
+        selection.select(registry, created);
+        frame_selected = created;
     }
 
     // Root entities: candidates are anything with a Transform (mirrors
@@ -174,7 +175,7 @@ void draw_hierarchy_panel(scene::Scene& current_scene) {
 
     ecs::Entity to_delete = ecs::kNullEntity;
     for (ecs::Entity root : roots) {
-        draw_entity_node(current_scene, root, to_delete);
+        draw_entity_node(current_scene, root, to_delete, selection, frame_selected);
     }
 
     // A blank area below the tree also accepts drops, to reparent an
@@ -192,14 +193,10 @@ void draw_hierarchy_panel(scene::Scene& current_scene) {
     }
 
     if (to_delete != ecs::kNullEntity) {
-        delete_entity(current_scene, to_delete);
+        delete_entity(current_scene, to_delete, selection);
     }
 
     ImGui::End();
-}
-
-ecs::Entity selected_entity() {
-    return g_selected_entity;
 }
 
 } // namespace aurore::editor

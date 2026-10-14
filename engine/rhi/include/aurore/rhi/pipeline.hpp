@@ -72,6 +72,9 @@ struct GraphicsPipelineDesc {
     CullMode cull_mode = CullMode::None;
     FrontFace front_face = FrontFace::CounterClockwise;
     Format color_attachment_format = Format::Undefined;
+    // One optional unsigned output (ADR-0017); absent when Undefined.
+    // Only R32G32_UINT is supported; depth-only pipelines cannot use it.
+    Format auxiliary_color_attachment_format = Format::Undefined;
 
     // Depth testing (M3, render graph combined depth+color pass, R2/R6).
     // Defaults preserve M2 behavior (no depth attachment/testing) for

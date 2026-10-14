@@ -6,8 +6,12 @@
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene/scene.hpp>
 
+#include <cstdint>
 #include <imgui.h>
+#include <optional>
 #include <vulkan/vulkan.h>
+
+#include "viewport_pick.hpp"
 
 namespace aurore::editor {
 
@@ -23,15 +27,22 @@ struct DemoColor {
     float b = 1.0F;
 };
 
-// Owns the color+depth image pair the editor's 3D viewport renders
-// into, recreated whenever the docked "Viewport" panel's available
-// content region size changes (spec 0012-editor-shell T003, R2/R6).
-// Renders via CommandList::begin_offscreen_rendering (spec 0012 T003's
-// human-approved RHI addition) - a single explicit pass, not routed
-// through engine/render_graph (spec.md R7 - no new render_graph API;
-// a single pass with one straightforward attachment-then-sample
-// dependency does not need the render graph's automatic multi-pass
-// dependency derivation).
+// Short-lived value observations of the current image item and last submitted
+// logical frame (ViewportImageRegion, viewport_pick.hpp). They never retain
+// Scene/Registry/component/asset observers.
+struct ViewportFrame {
+    std::uint64_t scene_epoch = 0;
+    std::uint64_t image_generation = 0;
+    std::uint64_t serial = 0;
+    ViewportImageRegion image;
+    core::Mat4 view{1.0F};
+    core::Mat4 projection{1.0F};
+};
+
+// Owns matching color, depth and full-Entity ID images. The same explicit
+// viewport pass writes color/IDs with identical geometry and depth coverage;
+// color is then sampled by ImGui. ADR-0017 defines the bounded readback and
+// submitted-frame exception to the render graph's normal ownership.
 class ViewportPanel {
 public:
     // `asset_manager` is a non-owning reference - owned by the caller
@@ -49,28 +60,49 @@ public:
     ViewportPanel(const ViewportPanel&) = delete;
     ViewportPanel& operator=(const ViewportPanel&) = delete;
 
-    // Draws the docked "Viewport" ImGui panel: measures the panel's
-    // current available content region, recreates the owned images (and
-    // re-registers the Dear ImGui texture) if that size changed, then
-    // displays the most recently rendered frame via ImGui::Image(),
-    // followed by the viewport gizmo (spec 0013-editor-inspector-gizmos
-    // T004 - drawn here, not by the caller, because ImGuizmo::SetDrawlist()
-    // requires the viewport panel's own ImGui window to still be current).
-    // Call once per frame, between ImGui::NewFrame() and ImGui::Render().
+    // Captures this frame's actual ImGui image item before drawing its gizmo.
+    // Hidden/collapsed/clipped/zero-area or changed image facts invalidate old
+    // picking admission. A fresh image-local left press that no UI, camera
+    // gesture or gizmo owns records one texel request, evaluated after the gizmo's
+    // current submission. Call between ImGui::NewFrame() and ImGui::Render().
     void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                     const core::Mat4& projection);
 
-    // Records the offscreen color+depth pass rendering `current_scene`'s
-    // Transform+MeshRenderer+DemoColor-shaped entities into this
-    // viewport's owned color image, using `view_projection`. Call once
-    // per frame inside Device::render_frame()'s callback, before any
-    // pass that renders Dear ImGui's own draw data into the swapchain
-    // (so the newly-rendered viewport image is ready to be sampled by
-    // this frame's ImGui::Image() call - a one-frame-latency read of
-    // "last frame's" panel size is acceptable and matches how every
-    // ImGui-Vulkan integration handles panel-driven render targets).
-    void render(rhi::CommandList& cmd, scene::Scene& current_scene,
-                const core::Mat4& view_projection);
+    // Hands this frame's admitted click to Main exactly once. Call right after
+    // draw_panel(), before Hierarchy/Inspector and the frame's render; an
+    // unconsumed request never survives into a later frame.
+    [[nodiscard]] std::optional<ViewportTexel> take_pick_request() noexcept {
+        const std::optional<ViewportTexel> request = pick_request_;
+        pick_request_.reset();
+        return request;
+    }
+
+    // Records the same-draw color/depth/ID pass and a value-only candidate using
+    // the actual scene epoch and camera. Invalidates old admission before any
+    // ID overwrite. Call in Device::render_frame(), before the ImGui pass.
+    void render(rhi::CommandList& cmd, scene::Scene& current_scene, const core::Mat4& view,
+                const core::Mat4& projection, std::uint64_t scene_epoch);
+
+    // Call immediately after Device::render_frame(). Only a submitted frame
+    // whose viewport actually rendered may publish its recorded candidate.
+    void finish_frame(bool submitted);
+
+    // Call before swapchain resize/minimize or image teardown. Admission remains
+    // unavailable until a matching visible image frame is submitted again.
+    void invalidate_picking() noexcept;
+
+    // Outside frame recording, read the last submitted ID pixels before the
+    // next render overwrites them. nullopt is unavailable, kNullEntity is genuine
+    // background; Main's SelectionState validates full handles and intent.
+    [[nodiscard]] std::optional<ecs::Entity> read_pixel(std::uint32_t x, std::uint32_t y,
+                                                        std::uint64_t current_scene_epoch);
+
+    [[nodiscard]] const ViewportImageRegion& image_region() const noexcept {
+        return image_region_;
+    }
+    [[nodiscard]] const std::optional<ViewportFrame>& submitted_frame() const noexcept {
+        return submitted_frame_;
+    }
 
     [[nodiscard]] int width() const noexcept {
         return width_;
@@ -97,13 +129,20 @@ private:
     rhi::PipelineHandle pipeline_;
     assets::AssetManager& asset_manager_;
 
-    rhi::ImageHandle color_image_;
-    rhi::ImageHandle depth_image_;
+    rhi::ImageHandle color_image_{};
+    rhi::ImageHandle depth_image_{};
+    rhi::ImageHandle id_image_{};
     VkDescriptorSet texture_id_ = VK_NULL_HANDLE;
-    bool color_needs_attachment_transition_ = true;
+    bool images_need_initial_transition_ = true;
     int width_ = 0;
     int height_ = 0;
     bool is_hovered_ = false;
+    std::uint64_t image_generation_ = 0;
+    std::uint64_t frame_serial_ = 0;
+    ViewportImageRegion image_region_{};
+    std::optional<ViewportFrame> candidate_frame_;
+    std::optional<ViewportFrame> submitted_frame_;
+    std::optional<ViewportTexel> pick_request_;
 };
 
 } // namespace aurore::editor

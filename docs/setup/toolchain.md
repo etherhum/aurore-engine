@@ -68,10 +68,23 @@ nonzero exits. See [Microsoft's native-error semantics](https://learn.microsoft.
 
 ## Exact quality commands
 
-Run from the repository root in the x64 developer shell. Each command must
-succeed before advancing; preserve diagnostics and command exit statuses in
-the owning task's evidence. All presets explicitly enable tests, samples,
+Run applicable commands from the repository root in the x64 developer shell.
+This is the command catalog, not a requirement to run every configuration
+locally on every task. Preserve diagnostics and actual command exit statuses
+in the owning task's evidence. All presets explicitly enable tests, samples,
 benchmarks and the editor, and CTest fails when no tests are discovered.
+
+Human-approved2026-10-14 local policy (0017:T007): routine source work uses
+one relevant Debug configure/build (normally msvc-debug), affected behavioral
+tests and an actual changed-path smoke. Use an existing CTest `-R` selector
+when it covers the affected behavior; otherwise run that preset's suite.
+Expand local compiler/Release/sanitizer/analysis checks for affected configuration,
+memory/UB, dependency/build, diagnostic or performance risk, recording why.
+Do not routinely duplicate all six presets/Tidy before final full protected CI.
+CI still runs all applicable checks below before merge. Required GPU/UI scenarios,
+approvals, explicit task acceptance and feature DoD are unchanged; no omitted
+local command is reported as executed. Documentation-only acceptance uses
+state/link/contract checks; changed instructions still trigger full protected CI.
 
 ### Compiler/test matrix
 

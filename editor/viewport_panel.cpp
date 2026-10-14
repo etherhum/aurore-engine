@@ -4,23 +4,25 @@
 #include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene/world_transform.hpp>
 
-#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui_impl_vulkan.h>
+#include <limits>
 
 #include "gizmo.hpp"
 
 namespace aurore::editor {
 
 namespace {
-// Matches shaders/scene_demo.vert.slang / .frag.slang's shared push
-// constants exactly (reused unmodified - this milestone needs no new
-// shader, mirrors samples/scene_demo's identical struct).
+// Matches the editor-specific viewport vertex/fragment push constants.
 struct PushConstants {
     float model_view_projection[16];
     float color[4];
+    std::uint32_t entity_index;
+    std::uint32_t entity_generation;
 };
+static_assert(sizeof(PushConstants) == 88);
 } // namespace
 
 ViewportPanel::ViewportPanel(rhi::Device& device, rhi::PipelineHandle pipeline,
@@ -32,7 +34,9 @@ ViewportPanel::~ViewportPanel() {
 }
 
 void ViewportPanel::destroy_images() {
-    if (texture_id_ == VK_NULL_HANDLE && !color_image_.valid() && !depth_image_.valid()) {
+    invalidate_picking();
+    if (texture_id_ == VK_NULL_HANDLE && !color_image_.valid() && !depth_image_.valid() &&
+        !id_image_.valid()) {
         return;
     }
     // The device has up to 2 frames in flight (VulkanFrameContext) - an
@@ -57,6 +61,12 @@ void ViewportPanel::destroy_images() {
         device_.destroy_image(depth_image_);
         depth_image_ = rhi::ImageHandle{};
     }
+    if (id_image_.valid()) {
+        device_.destroy_image(id_image_);
+        id_image_ = rhi::ImageHandle{};
+    }
+    width_ = 0;
+    height_ = 0;
 }
 
 void ViewportPanel::recreate_images(int width, int height) {
@@ -78,6 +88,14 @@ void ViewportPanel::recreate_images(int width, int height) {
     depth_desc.memory = rhi::MemoryUsage::GpuOnly;
     depth_image_ = device_.create_image(depth_desc);
 
+    rhi::ImageDesc id_desc{};
+    id_desc.width = static_cast<std::uint32_t>(width);
+    id_desc.height = static_cast<std::uint32_t>(height);
+    id_desc.format = rhi::Format::R32G32_UINT;
+    id_desc.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::TransferSrc;
+    id_desc.memory = rhi::MemoryUsage::GpuOnly;
+    id_image_ = device_.create_image(id_desc);
+
     const VkImageView color_view = rhi::vulkan::image_view_handle(device_, color_image_);
     texture_id_ = ImGui_ImplVulkan_AddTexture(color_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
@@ -85,11 +103,13 @@ void ViewportPanel::recreate_images(int width, int height) {
     height_ = height;
     // Freshly created images are in ResourceState::Undefined - render()
     // must transition from there on its first call after (re)creation.
-    color_needs_attachment_transition_ = true;
+    images_need_initial_transition_ = true;
+    ++image_generation_;
 }
 
 void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
                                const core::Mat4& view, const core::Mat4& projection) {
+    pick_request_.reset();
     // Pre-existing gap (found during T004 manual verification, unrelated
     // to the gizmo itself): with no saved imgui.ini layout, this window
     // has no explicit size hint, so on its very first appearance ImGui
@@ -99,12 +119,25 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
     // gives a sane default that a real saved layout (or a user resize)
     // still overrides on subsequent runs.
     ImGui::SetNextWindowSize(ImVec2(1024.0F, 768.0F), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Viewport");
+    if (!ImGui::Begin("Viewport")) {
+        is_hovered_ = false;
+        invalidate_picking();
+        ImGui::End();
+        return;
+    }
     is_hovered_ = ImGui::IsWindowHovered();
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const int want_width = std::max(1, static_cast<int>(avail.x));
-    const int want_height = std::max(1, static_cast<int>(avail.y));
+    if (!std::isfinite(avail.x) || !std::isfinite(avail.y) || avail.x < 1.0F || avail.y < 1.0F ||
+        static_cast<double>(avail.x) > static_cast<double>(std::numeric_limits<int>::max()) ||
+        static_cast<double>(avail.y) > static_cast<double>(std::numeric_limits<int>::max())) {
+        is_hovered_ = false;
+        invalidate_picking();
+        ImGui::End();
+        return;
+    }
+    const int want_width = static_cast<int>(avail.x);
+    const int want_height = static_cast<int>(avail.y);
     if (want_width != width_ || want_height != height_) {
         recreate_images(want_width, want_height);
     }
@@ -113,39 +146,93 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
         ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture_id_)),
                      ImVec2(static_cast<float>(width_), static_cast<float>(height_)));
 
+        ViewportImageRegion image{
+            .min = {.x = ImGui::GetItemRectMin().x, .y = ImGui::GetItemRectMin().y},
+            .max = {.x = ImGui::GetItemRectMax().x, .y = ImGui::GetItemRectMax().y},
+            .width = static_cast<std::uint32_t>(width_),
+            .height = static_cast<std::uint32_t>(height_),
+            .visible = ImGui::IsItemVisible(),
+        };
+        if (!viewport_image_available(image)) {
+            image.visible = false;
+        }
+        // Default-flag hover keeps ImGui's popup, active-widget (including resize
+        // grips/splitters) and overlapping-window blocking; read it directly after
+        // the image item and before the gizmo adds anything.
+        const bool image_item_hovered = image.visible && ImGui::IsItemHovered();
+        if (!image.visible || !same_viewport_image(image_region_, image)) {
+            invalidate_picking();
+        }
+        image_region_ = image;
+
         // The gizmo must be drawn while this window is still current
         // (ImGuizmo::SetDrawlist() targets the current window) - scoped
         // to the image's own screen rect (ImGui::GetItemRect*()), not
         // the whole panel (which would include the title bar).
-        const ImVec2 image_min = ImGui::GetItemRectMin();
-        const ImVec2 image_size = ImGui::GetItemRectSize();
-        draw_viewport_gizmo(current_scene, selected, view, projection, image_min.x, image_min.y,
-                            image_size.x, image_size.y);
+        bool gizmo_owns_pointer = false;
+        if (image.visible) {
+            const ImVec2 image_size = ImGui::GetItemRectSize();
+            gizmo_owns_pointer =
+                draw_viewport_gizmo(current_scene, selected, view, projection, image.min.x,
+                                    image.min.y, image_size.x, image_size.y);
+        }
+
+        const ImGuiIO& io = ImGui::GetIO();
+        pick_request_ = admit_viewport_pick(
+            image, ViewportPickInput{
+                       .left_pressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left, false),
+                       .press_position = {.x = io.MouseClickedPos[ImGuiMouseButton_Left].x,
+                                          .y = io.MouseClickedPos[ImGuiMouseButton_Left].y},
+                       .image_item_hovered = image_item_hovered,
+                       .drag_drop_active = ImGui::GetDragDropPayload() != nullptr,
+                       .right_down = ImGui::IsMouseDown(ImGuiMouseButton_Right),
+                       .middle_down = ImGui::IsMouseDown(ImGuiMouseButton_Middle),
+                       .wheel_active = io.MouseWheel != 0.0F || io.MouseWheelH != 0.0F,
+                       .gizmo_owns_pointer = gizmo_owns_pointer,
+                   });
+    } else {
+        invalidate_picking();
     }
 
     ImGui::End();
 }
 
 void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
-                           const core::Mat4& view_projection) {
-    if (!color_image_.valid()) {
-        return; // panel not yet measured (e.g. first frame before draw_panel() has run once).
+                           const core::Mat4& view, const core::Mat4& projection,
+                           std::uint64_t scene_epoch) {
+    // The previous snapshot cannot describe pixels after this pass overwrites
+    // them, even while this new recording is not yet a submitted frame.
+    submitted_frame_.reset();
+    candidate_frame_.reset();
+    if (!viewport_image_available(image_region_) || !color_image_.valid() ||
+        !depth_image_.valid() || !id_image_.valid()) {
+        return;
     }
 
-    const rhi::ResourceState color_before = color_needs_attachment_transition_
+    const rhi::ResourceState color_before = images_need_initial_transition_
                                                 ? rhi::ResourceState::Undefined
                                                 : rhi::ResourceState::ShaderReadOnly;
     cmd.transition_image(color_image_, color_before, rhi::ResourceState::ColorAttachmentWrite);
     cmd.transition_image(depth_image_,
-                         color_needs_attachment_transition_
-                             ? rhi::ResourceState::Undefined
-                             : rhi::ResourceState::DepthAttachmentWrite,
+                         images_need_initial_transition_ ? rhi::ResourceState::Undefined
+                                                         : rhi::ResourceState::DepthAttachmentWrite,
                          rhi::ResourceState::DepthAttachmentWrite);
-    color_needs_attachment_transition_ = false;
+    cmd.transition_image(id_image_,
+                         images_need_initial_transition_ ? rhi::ResourceState::Undefined
+                                                         : rhi::ResourceState::ColorAttachmentWrite,
+                         rhi::ResourceState::ColorAttachmentWrite);
+    images_need_initial_transition_ = false;
 
-    const float clear_color[4] = {0.02F, 0.02F, 0.03F, 1.0F};
-    cmd.begin_offscreen_rendering(color_image_, depth_image_, clear_color, 1.0F);
+    const rhi::OffscreenRenderingDesc rendering{
+        .color_image = color_image_,
+        .depth_image = depth_image_,
+        .clear_color = {0.02F, 0.02F, 0.03F, 1.0F},
+        .auxiliary_color_image = id_image_,
+        .auxiliary_clear_color = {ecs::kNullEntity.index, ecs::kNullEntity.generation, 0, 0},
+    };
+    cmd.begin_offscreen_rendering(rendering);
     cmd.bind_pipeline(pipeline_);
+    const core::Mat4 view_projection = projection * view;
 
     for (auto [entity, transform, mesh_renderer, color_component] :
          ecs::View<ecs::Transform, ecs::MeshRenderer, DemoColor>(current_scene.registry())) {
@@ -175,6 +262,8 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
         push.color[1] = color_component.g;
         push.color[2] = color_component.b;
         push.color[3] = 1.0F;
+        push.entity_index = entity.index;
+        push.entity_generation = entity.generation;
         cmd.push_constants(pipeline_, &push, sizeof(push));
         cmd.bind_vertex_buffer(mesh_asset->vertex_buffer);
         cmd.bind_index_buffer(mesh_asset->index_buffer);
@@ -184,6 +273,58 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
     cmd.end_rendering();
     cmd.transition_image(color_image_, rhi::ResourceState::ColorAttachmentWrite,
                          rhi::ResourceState::ShaderReadOnly);
+
+    candidate_frame_ = ViewportFrame{
+        .scene_epoch = scene_epoch,
+        .image_generation = image_generation_,
+        .serial = ++frame_serial_,
+        .image = image_region_,
+        .view = view,
+        .projection = projection,
+    };
+}
+
+void ViewportPanel::finish_frame(bool submitted) {
+    if (submitted && candidate_frame_ && viewport_image_available(image_region_) &&
+        candidate_frame_->image_generation == image_generation_ &&
+        candidate_frame_->serial == frame_serial_ &&
+        same_viewport_image(candidate_frame_->image, image_region_) &&
+        image_region_.width == static_cast<std::uint32_t>(width_) &&
+        image_region_.height == static_cast<std::uint32_t>(height_) && id_image_.valid()) {
+        submitted_frame_ = candidate_frame_;
+    } else {
+        submitted_frame_.reset();
+    }
+    candidate_frame_.reset();
+}
+
+void ViewportPanel::invalidate_picking() noexcept {
+    submitted_frame_.reset();
+    candidate_frame_.reset();
+    image_region_ = ViewportImageRegion{};
+}
+
+std::optional<ecs::Entity> ViewportPanel::read_pixel(std::uint32_t x, std::uint32_t y,
+                                                     std::uint64_t current_scene_epoch) {
+    if (!submitted_frame_ || candidate_frame_ || !viewport_image_available(image_region_) ||
+        !id_image_.valid() || submitted_frame_->scene_epoch != current_scene_epoch ||
+        submitted_frame_->image_generation != image_generation_ ||
+        submitted_frame_->serial != frame_serial_ ||
+        !same_viewport_image(submitted_frame_->image, image_region_) ||
+        image_region_.width != static_cast<std::uint32_t>(width_) ||
+        image_region_.height != static_cast<std::uint32_t>(height_) || x >= image_region_.width ||
+        y >= image_region_.height) {
+        return std::nullopt;
+    }
+
+    // The backend exclusively owns the transfer round trip and recording guard.
+    // Return the original words, including live {0,0} and typed null; never
+    // reconstruct a generation from the Registry currently occupying a slot.
+    const auto pixel = device_.read_image_pixel_uint2_sync(id_image_, x, y);
+    if (!pixel) {
+        return std::nullopt;
+    }
+    return ecs::Entity{(*pixel)[0], (*pixel)[1]};
 }
 
 } // namespace aurore::editor

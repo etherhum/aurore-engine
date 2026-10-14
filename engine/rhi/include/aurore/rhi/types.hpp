@@ -15,6 +15,7 @@ enum class Format {
     R32G32B32_SFLOAT,
     R32G32B32A32_SFLOAT,
     D32_SFLOAT,
+    R32G32_UINT,
 };
 
 enum class BufferUsage : std::uint32_t {

@@ -226,12 +226,23 @@ void VulkanSwapchain::cleanup_swapchain_and_views() {
     }
 }
 
-void VulkanSwapchain::recreate(int width, int height) {
+bool VulkanSwapchain::recreate(int width, int height) {
     if (width <= 0 || height <= 0) {
-        return;
+        return false;
+    }
+    // A minimized window reports a zero surface extent (KI-0015). Creating a swapchain
+    // from it is invalid, so keep the existing one and report that nothing was recreated;
+    // the device keeps its needs-recreation state and retries once the surface has a
+    // real extent again.
+    VkSurfaceCapabilitiesKHR capabilities;
+    VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_device_, surface_, &capabilities));
+    if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max() &&
+        (capabilities.currentExtent.width == 0 || capabilities.currentExtent.height == 0)) {
+        return false;
     }
     vkDeviceWaitIdle(device_);
     create_swapchain_and_views(width, height);
+    return true;
 }
 
 VkResult VulkanSwapchain::acquire_next_image(VkSemaphore semaphore, VkFence fence,

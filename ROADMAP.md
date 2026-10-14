@@ -94,15 +94,21 @@ render loop + scene representation; Editor branches off once ECS + Scene
   editor shell to exist first)
 - **Phase 12a — Asset Pipeline Foundation** (asset UUID sidecars, glTF
   mesh import/cache, MeshRenderer serialization; ADR-0011)
-- **Phase 12b — Asset Pipeline Deepening** (dependency graph, cook,
-  texture asset identity, hot reload; deferred, unscheduled)
-- **Phase 13a — Physics Foundation** (M15, Jolt backend ADR-0004;
-  integration ADR-0013). Rigid bodies, box/sphere colliders and a live
-  falling-boxes sample; split and complete integration contract approved
-  on 2026-10-12 in 0015:T001. Approval is not implementation.
-- **Phase 13b — Playable Character Controller** (approved as the next
-  physics milestone by 0015:T001; not implemented or assigned a feature
-  bundle here). This remains vertical slice #5; falling boxes do not satisfy it.
+- **Phase 12b — Asset Pipeline Deepening** (partially scheduled below:
+  project catalog/import, persistent texture/material assets and browser;
+  cooking, streaming, dependency-graph deepening and broad hot reload remain
+  deferred, unscheduled; not blanket Phase 12b implementation approval).
+- **Phase 13a — Physics Foundation** (M15 COMPLETE; Jolt backend ADR-0004,
+  integration ADR-0013). Rigid bodies, box/sphere colliders and live
+  falling-boxes sample delivered. The 2026-10-12 technical contract remains
+  intact; foundation delivery is not a playable controller.
+- **Bounded scene-authoring / visual-quality block — before Phase 13b**:
+  the ordered M16–M25 stages below are approved product scope, not approval
+  of unchosen implementation designs.
+- **Phase 13b — Playable Character Controller** (approved later playable
+  physics milestone, after the authoring/visual-quality and collision-authoring
+  block; no assigned feature bundle). This remains vertical slice #5,
+  distinct from delivered 13a and the intervening authoring work.
 - **Phase 14 — Animation**
 - **Phase 15 — Audio**
 - **Phase 16 — VFX / Particles**
@@ -114,6 +120,49 @@ render loop + scene representation; Editor branches off once ECS + Scene
 - **Phase 21 — Gameplay Framework**
 - **Phase 22 — Complete Game** (first shippable vertical game slice)
 - **Phase 23+ — Research / Experimental / AAA-tier stretch features**
+
+## Approved scene-authoring sequence (2026-10-13)
+
+Human approval: “Alright seems good to me, document all of this (roadmap,
+project status, ETC) so we can start work on it at the next /new and /next.”
+This approves product priority/scope only. Public API, ownership/memory,
+renderer integration and serialization choices still require their bounded
+research/design and explicit human approval gates. Feature folder numbers
+are not engine milestone numbers: feature 0018 is M16; 0016/0017 were
+maintenance, not engine M16/M17.
+
+The seven primary stages retain this order: viewport selection → project
+assets/import → lit editor scenes → textured PBR materials → asset browser
+placement → HDR skylight → spotlights. Essentials, collision authoring and
+reference-scene acceptance are explicitly inserted below, before controller.
+
+| Order / engine milestone / phase | Feature ID and path reservation | Approved bounded scope |
+| --- | --- | --- |
+| 1 / M16 / 11c | 0018-editor-viewport-selection | Viewport click picking, one shared selection synchronized with hierarchy/inspector/gizmo, input exclusion and stale-entity/scene safety; sane fresh default dock layout. |
+| 2 / M17 / 11d | 0019-editor-authoring-essentials | Persistent entity names, duplicate, frame selection and undo/redo for create/delete/transform; separate bounded tasks/design gates, no silently chosen parent-child duplication policy. |
+| 3 / M18 / 12b-import | 0020-project-assets-static-import | User-facing import and project-managed external files; persistent UUID→path catalog/relaunch resolution including built-ins; richer static opaque glTF 2.0, preferably self-contained GLB while retaining .gltf/tinygltf/sidecar identity; node transforms, multiple needed primitives, normals and UVs; reject unsupported inputs/extensions clearly. |
+| 4 / M19 / 12c-lit | 0021-editor-lit-scene-rendering | Reuse delivered sample PBR, directional/point lights, clustered culling and directional CSM in reusable scene rendering; editor light authoring/persistence. These capabilities are delivered in samples, not yet integrated in the editor; no duplicate sample renderer. |
+| 5 / M20 / 12d-materials | 0022-textured-pbr-material-assets | Persistent material/texture references, assignment and inspector; base-color, normal, roughness, metallic and AO maps; normals/UVs/tangents, sRGB color versus linear data maps and mipmaps. PNG/JPEG/u8 ordinary images first; preserve the distinction from float HDR IBL. Small licensed rock/wood/metal/calibration content, CC0 recommended. |
+| 6 / M21 / 12b-browser | 0023-asset-browser-placement | Searchable mesh/material/texture catalog, rendered thumbnails and preview pane reusing the renderer; viewport asset drag/drop with explicit placement rule and create-selected entity. A basic list may arrive earlier; hierarchy reparent drag/drop is not asset instancing. |
+| 7 / M22 / 12e-skylight | 0024-hdr-skylight | Preserve float HDR environment data; actual diffuse/specular IBL with roughness filtering and BRDF support, intensity/orientation authoring. Visible environment optional; sky-image-only is not lighting. Exposure controls require a design gate; no mandatory autoexposure/full GI. |
+| 8 / M23 / 8c | 0025-spotlights | Position/direction/range/cone falloff, shading/culling, editor authoring and persistence. Unshadowed spots first; optional spot shadows and point shadows are separate unscheduled follow-ons. |
+| 9 / M24 / 13a-authoring | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; broader colliders or physics-component persistence require explicit design approval. Editor Play/Stop physics preview is an optional follow-on, not a mandatory controller gate. |
+| 10 / M25 / 12f-reference | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for earlier stage acceptance; final capstone before controller. |
+
+Only the [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md)
+is an executable first bundle now; [ADR-0016](docs/decisions/ADR-0016-scene-authoring-priority.md)
+records approval boundaries. M17–M25 names above reserve directories under
+`.specify/specs/`; they are not links to existing bundles or approved plans.
+M16's final task prepares the real 0019 bundle and its first research/approval
+task. A fresh /new then /next recovers through the execution index and 0018
+task ledger, verifies T000 delivery and executes only the T001 architecture
+approval checkpoint before any implementation task.
+
+No FBX/OBJ, skinning/animation, automated website import or blanket import
+format expansion is approved. Obtain real assets with recorded licenses;
+CC0 is a recommendation, not permission to scrape/import websites. Terrain,
+full GI, ray tracing, cooking/streaming and broad hot reload remain deferred.
+Existing Phase 14+ direction is unchanged.
 
 ## Vertical slices (functional checkpoints, cut across phases)
 
@@ -160,3 +209,9 @@ gets a note in `PROJECT_STATUS.md` and, if it reverses an ADR, a new ADR).
   milestone, plus independent Jolt workers and complete API/dependency/
   sync/timing contracts. ADR-0013 records integration; no implementation or
   successor bundle is started by this approval checkpoint.
+- 2026-10-13: The quoted approval above amends the 2026-10-12 immediate
+  product priority: M16–M25 authoring/visual-quality stages now precede 13b.
+  The old “controller next” wording is historical, not today's selected
+  checkpoint. ADR-0016 amends priority only, not ADR-0013's physics ABI,
+  ownership or worker-scheduling contract. No technical design choice or additional
+  scheduling change beyond the approved product order is implied.

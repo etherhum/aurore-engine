@@ -24,6 +24,13 @@ not the entire documentation tree. `start.md` is historical only.
 override accepted ADRs. Tool-agent files apply only to available agents.
 Do not duplicate or inline-import the complete project context.
 
+Read the required set once per invocation; re-read only changed inputs,
+newly relevant contracts or the exact failure context. Verify the selected
+predecessor's native delivery once until relevant proof changes; a restarted
+invocation still performs recovery. Do not re-audit unrelated completed tasks
+or replay their accepted scenarios. Collect acceptance/delivery evidence once;
+reuse observed proof without inventing a status cache or skipping required checks.
+
 ## 1. Core workflow (spec-driven)
 
 ```
@@ -72,16 +79,11 @@ Tasks must be small, atomic, dependency-ordered, and each one should be
 understandable, testable, reviewable, revertible, and scoped. Avoid
 "implement the entire X system"; prefer a chain of narrow tasks.
 
-This applies during execution, not just at planning time: if a task or
-a group of tasks turns out to be larger/riskier than it looked when
-written down (e.g. touches many files, mixes unrelated concerns, would
-produce a very large diff, or is hard for a single agent/subagent call
-to keep coherent), split it further before implementing rather than
-pushing through as one giant change. When delegating to subagents
-(opencode Task tool or equivalent), prefer several smaller, clearly-
-scoped delegations over one large one covering an entire milestone —
-this keeps each step reviewable and makes partial progress safe to
-commit incrementally.
+Split a task before implementation when it mixes independent behavior,
+approval/ownership boundaries or is no longer reviewable/revertible. Keep
+closely related code, callers, tests and documentation together; file count
+alone or a small helper is not a reason for another task/PR. Delegations use
+bounded slices of that task; Main retains integration and delivery.
 
 Each task needs a stable local ID, objective/requirement references,
 bounded scope, explicit dependencies and approval references, minimum
@@ -96,6 +98,20 @@ not a GUI/GPU scenario; a serializer test is not an editor round-trip;
 a screenshot is not proof of clean validation. Missing required evidence
 remains pending. Task completion is not feature/milestone closure.
 
+
+## 2bis. Focused local validation
+
+Human-approved 2026-10-14 in0017:T007: for routine source changes, configure/
+build one relevant Debug preset (normally msvc-debug), run affected behavioral
+tests and exercise the actual changed CLI/editor/GPU path. Full protected CI
+still runs all applicable compiler/test/sanitizer/Tidy/Format checks once at
+finalization; do not duplicate that entire matrix locally by default.
+Broaden local checks for an affected compiler/Release configuration, memory/UB,
+dependency/build change, diagnostic or performance risk; record the reason and
+commands. Task-specific acceptance, GPU/UI scenarios, approvals and constitution
+DoD remain mandatory. Explicit requirements beyond routine duplicated quality
+are not waived. Documentation-only work uses state/link/contract checks, not
+an engine build; instruction changes still require full protected CI.
 
 ## 3. Convergence
 

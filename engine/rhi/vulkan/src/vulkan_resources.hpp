@@ -28,6 +28,8 @@ struct VulkanImageRecord {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     Format format = Format::Undefined;
+    ImageUsage usage = ImageUsage::None;
+    bool retired = false;
 
     // Spec 0009 T006: when array_layers > 1, `view` above is the "whole
     // array" view (VK_IMAGE_VIEW_TYPE_2D_ARRAY, layerCount =
@@ -55,6 +57,11 @@ public:
 
     [[nodiscard]] ImageHandle create_image(const ImageDesc& desc);
     void destroy_image(ImageHandle handle);
+    void retire_image(ImageHandle handle) noexcept;
+
+    // Backend-only, immediate-call observer; never retain across resource mutations.
+    [[nodiscard]] const VulkanImageRecord* find_image(ImageHandle handle) const noexcept;
+    void require_uint2_attachment_support() const;
 
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                             std::size_t size, VkQueue queue, uint32_t queue_family_index);
@@ -103,6 +110,9 @@ public:
     }
 
 private:
+    VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
+    VkFormatFeatureFlags uint2_optimal_features_ = 0;
+    std::uint32_t max_color_attachments_ = 0;
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;

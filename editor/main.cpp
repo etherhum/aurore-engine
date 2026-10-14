@@ -1,17 +1,7 @@
-// editor/main.cpp — Aurore's first GUI editor (spec 0012-editor-shell,
-// Phase 11a). T003: adds the viewport panel - a hardcoded scene (built
-// the same way M11's scene_demo does, reusing that sample's minimal
-// unlit shader) rendered into an owned color+depth image pair via
-// CommandList::begin_offscreen_rendering (spec 0012 T003's human-
-// approved new RHI capability - CommandList::begin_rendering() only
-// ever targets the swapchain; there was previously no way to render
-// color into an arbitrary owned image, an architecture gap discovered
-// and flagged during T003 implementation, see tasks.md's as-built
-// note), displayed via ImGui::Image() inside a docked "Viewport" panel.
-//
-// T002 established the base window/device/Dear ImGui integration - see
-// that task's header comment for the ADR-0003/message-hook bridging
-// notes, unchanged here.
+// The editor's direct opaque viewport pass writes color and full Entity IDs
+// together (ADR-0017). Viewport metadata is published only after actual frame
+// submission; an admitted image-local left click reads those pixels before the
+// next overwrite and applies the result to the one shared SelectionState.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -36,6 +26,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -45,12 +36,17 @@
 #include <imgui_impl_vulkan.h>
 #include <imgui_impl_win32.h>
 #include <memory>
+#include <thread>
 #include <vector>
 
+#include "dock_layout.hpp"
+#include "dock_settings.hpp"
 #include "hierarchy_panel.hpp"
 #include "inspector_panel.hpp"
 #include "scene_io_panel.hpp"
+#include "selection_state.hpp"
 #include "viewport_panel.hpp"
+#include "viewport_pick.hpp"
 
 // Per imgui_impl_win32.h's own instructions: this is intentionally not
 // declared in the header (to avoid it dragging <windows.h> into every
@@ -168,7 +164,13 @@ int main() {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    // Image/gizmo drags edit scene content; title bars and tabs still move panels.
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
     ImGui::StyleColorsDark();
+    // Only a genuinely fresh settings state gets the initial dock arrangement; any
+    // existing imgui.ini (even a floating-only one) is a user layout, left untouched.
+    bool apply_initial_layout =
+        editor::dock_settings_are_fresh(io.IniFilename != nullptr ? io.IniFilename : "");
 
     app.window().set_message_hook(
         [](void* hwnd, std::uint32_t msg, std::uintptr_t wparam, std::intptr_t lparam) -> bool {
@@ -200,11 +202,8 @@ int main() {
     init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &color_format;
     ImGui_ImplVulkan_Init(&init_info);
 
-    // Reuses M11's scene_demo shader unchanged (no new shader needed -
-    // this milestone's viewport just needs correct, visible rendering,
-    // not materials/PBR, which pbr_demo already proves).
-    const auto vert_spv = read_binary_file(find_shader_path("scene_demo.vert.slang.spv"));
-    const auto frag_spv = read_binary_file(find_shader_path("scene_demo.frag.slang.spv"));
+    const auto vert_spv = read_binary_file(find_shader_path("editor_viewport.vert.slang.spv"));
+    const auto frag_spv = read_binary_file(find_shader_path("editor_viewport.frag.slang.spv"));
 
     rhi::GraphicsPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader = {
@@ -233,6 +232,7 @@ int main() {
     // that image's actual format (ViewportPanel::recreate_images) for
     // dynamic rendering's format-matching validation to pass.
     pipeline_desc.color_attachment_format = rhi::Format::R8G8B8A8_UNORM;
+    pipeline_desc.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
     const rhi::PipelineHandle pipeline = device->create_graphics_pipeline(pipeline_desc);
 
     rhi::BufferDesc vbo_desc{};
@@ -281,6 +281,7 @@ int main() {
     // something non-trivial to render/hierarchy panel (T004) has
     // something non-trivial to display.
     auto editor_scene = std::make_unique<scene::Scene>();
+    editor::SelectionState selection;
     ecs::Entity root = editor_scene->registry().create();
     editor_scene->registry().emplace<ecs::Transform>(root,
                                                      ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
@@ -371,9 +372,19 @@ int main() {
 
         const int cur_width = app.window().width();
         const int cur_height = app.window().height();
+        if (cur_width <= 0 || cur_height <= 0) {
+            // Minimized: a zero-extent swapchain is invalid (KI-0015), so neither resize nor
+            // render. last_width/last_height keep the last real size, so restoring resizes
+            // only if the size actually changed. Picking is unavailable until a matching
+            // submitted frame exists again.
+            viewport_panel->invalidate_picking();
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            return;
+        }
         if (cur_width != last_width || cur_height != last_height) {
             last_width = cur_width;
             last_height = cur_height;
+            viewport_panel->invalidate_picking();
             device->resize_swapchain(cur_width, cur_height);
         }
 
@@ -444,18 +455,42 @@ int main() {
         const core::Mat4 camera_view = camera.view();
         const core::Mat4 camera_projection = core::perspective(camera.fov_radians, camera.aspect,
                                                                camera.near_plane, camera.far_plane);
-        const core::Mat4 view_projection = camera_projection * camera_view;
 
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
 
-        ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
-        viewport_panel->draw_panel(*editor_scene, editor::selected_entity(), camera_view,
-                                   camera_projection);
-        editor::draw_hierarchy_panel(*editor_scene);
-        editor::draw_inspector_panel(*editor_scene, editor::selected_entity());
+        const ImGuiID dockspace_id =
+            ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+        if (apply_initial_layout && editor::apply_fresh_dock_layout(dockspace_id)) {
+            apply_initial_layout = false;
+        }
+        viewport_panel->draw_panel(*editor_scene, selection.selected(editor_scene->registry()),
+                                   camera_view, camera_projection);
+        // Applied before Hierarchy/Inspector and this frame's render so both show
+        // the pick immediately; the gizmo target converges by the next UI frame.
+        if (const auto texel = viewport_panel->take_pick_request()) {
+            const bool applied = editor::apply_viewport_pick(
+                selection, editor_scene->registry(), *texel,
+                [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
+                    return viewport_panel->read_pixel(x, y, scene_epoch);
+                });
+            const ecs::Entity picked = selection.selected(editor_scene->registry());
+            const auto& image = viewport_panel->image_region();
+            const std::string selected_text =
+                picked == ecs::kNullEntity
+                    ? "none"
+                    : std::to_string(picked.index) + ":" + std::to_string(picked.generation);
+            AURORE_LOG_INFO("Editor",
+                            "Viewport pick texel ({}, {}) of {}x{} at image origin ({}, {}): {}; "
+                            "selected entity {}",
+                            texel->x, texel->y, image.width, image.height, image.min.x, image.min.y,
+                            applied ? "applied" : "unavailable/stale, selection preserved",
+                            selected_text);
+        }
+        editor::draw_hierarchy_panel(*editor_scene, selection);
+        editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()));
 
         const editor::SceneIoAction io_action =
             editor::draw_scene_io_panel(scene_path_buffer, sizeof(scene_path_buffer));
@@ -479,10 +514,10 @@ int main() {
             // caught here so a missing/malformed file logs and leaves
             // the editor running rather than crashing it (spec 0012 R4).
             try {
-                auto reloaded = std::make_unique<scene::Scene>();
-                reloaded->load(scene_path_buffer);
-                attach_default_renderables(reloaded->registry(), cube_mesh);
-                editor_scene = std::move(reloaded);
+                editor::load_scene_preserving_selection(
+                    editor_scene, selection, scene_path_buffer, [&](scene::Scene& reloaded) {
+                        attach_default_renderables(reloaded.registry(), cube_mesh);
+                    });
                 AURORE_LOG_INFO("Editor", "Scene reloaded from {}", scene_path_buffer);
             } catch (const std::exception& ex) {
                 AURORE_LOG_ERROR("Editor", "Scene load failed: {}", ex.what());
@@ -491,8 +526,9 @@ int main() {
 
         ImGui::Render();
 
-        device->render_frame([&](rhi::CommandList& cmd) {
-            viewport_panel->render(cmd, *editor_scene, view_projection);
+        const bool submitted = device->render_frame([&](rhi::CommandList& cmd) {
+            viewport_panel->render(cmd, *editor_scene, camera_view, camera_projection,
+                                   selection.scene_epoch());
 
             const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
             cmd.begin_rendering(clear_color);
@@ -500,6 +536,7 @@ int main() {
                                             rhi::vulkan::command_buffer_handle(cmd));
             cmd.end_rendering();
         });
+        viewport_panel->finish_frame(submitted);
     });
 
     device->wait_idle();

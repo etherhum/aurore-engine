@@ -40,7 +40,11 @@ public:
         current_frame_index_ = (current_frame_index_ + 1) % kMaxFramesInFlight;
     }
 
-    void wait_and_reset_in_flight_fence();
+    // Wait for this slot's previous submission. The fence is reset only once the frame is
+    // certain to be submitted (after a successful acquire), so an out-of-date acquire
+    // cannot leave an unsignaled, never-submitted fence behind.
+    void wait_for_in_flight_fence();
+    void reset_in_flight_fence();
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;

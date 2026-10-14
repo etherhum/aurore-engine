@@ -6,11 +6,13 @@
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/rhi/types.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace aurore::rhi {
 
@@ -43,6 +45,15 @@ public:
     // Image lifecycle.
     virtual ImageHandle create_image(const ImageDesc& desc) = 0;
     virtual void destroy_image(ImageHandle image) = 0;
+
+    // ADR-0017's bounded synchronous readback. Requires a live, single-layer
+    // R32G32_UINT image with ColorAttachment|TransferSrc usage resting in
+    // ColorAttachmentWrite, outside render_frame recording on the render
+    // thread. The backend restores that state and returns both raw words
+    // after private fence completion and host visibility/invalidation.
+    // Invalid/unavailable input returns nullopt, not a background value.
+    [[nodiscard]] virtual std::optional<std::array<std::uint32_t, 2>>
+    read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, std::uint32_t y) = 0;
 
     // Pipeline lifecycle.
     virtual PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc) = 0;

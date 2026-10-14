@@ -13,7 +13,7 @@ including suffixes. Cross-feature task references are fully qualified.
   Scope: affected systems/files; inherited or task-specific non-goals.
   Read: spec.md; relevant plan heading; affected contract/source references.
   Acceptance: observable behavior/boundary; not merely fields copied or compilation.
-  Validation: exact command/preset or actual UI/GPU scenario; expected outcome.
+  Validation: focused local command/preset/tests and actual changed-path smoke; risk-triggered extra checks with reason; full applicable final CI. State expected outcomes.
   Evidence: date, command/scenario, revision/environment, observed result and durable reference.
   PR: actual owned PR number and URL; declare before final CI, not a guessed future PR.
   Delivery evidence: https://github.com/<owner>/<repo>/releases/tag/evidence-<feature>-<task>
@@ -27,6 +27,12 @@ prerequisites. A blocked task adds its exact blocker and unblock condition.
 Add migration, ABI/shader layout, security, performance, or documentation
 requirements only when the task affects those contracts. Link the owning
 spec/ADR; do not repeat its decisions or invent a separate approval rule.
+
+Use AGENTS's focused-local-validation rule for routine quality commands, not
+a copied six-preset local checklist. Preserve explicit behavioral/GPU/UI/
+performance acceptance and approval gates. One coherent task includes its
+necessary callers/tests/docs; split only independent behavior or material
+approval/ownership/review boundaries, not small helpers or file count alone.
 
 A task is complete only after required acceptance/review/validation and actual
 delivery under ADR-0015. Code/contracts/local evidence belong to exactly one

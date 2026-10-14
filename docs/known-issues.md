@@ -27,6 +27,19 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Existing evidence:** M2's 2026-08-25 RX 7900 XTX triangle run and
   [RenderDoc capture](performance/renderdoc/triangle_demo_frame1257.rdc)
   remain historical evidence, not a pass for later features.
+- **Scoped capability evidence (2026-10-14):** [0018:T003](../.specify/specs/0018-editor-viewport-selection/tasks.md#atomic-tasks)
+  exercises the real validation-enabled integer MRT/synchronous readback,
+  repeated reuse and image recreation on RX7900XTX, not automated CI GPU or
+  whole-editor picking acceptance. Actual staging is host coherent; the
+  device exposes no host-visible noncoherent memory type, so no noncoherent
+  execution coverage is asserted. Future suitable-hardware validation remains
+  conditional on actual memory availability, not source inspection.
+- **Real mesh-path evidence (2026-10-14):** [0018:T003a](../.specify/specs/0018-editor-viewport-selection/tasks.md#atomic-tasks)
+  exercises production ViewportPanel/shaders on real Vulkan hardware: actual
+  procedural/imported/world/index/depth/clip/tie/hole IDs, old-texel reads,
+  scene/generation/intent and image/submission lifetime boundaries. This is
+  task-scoped GPU evidence, not a CI GPU harness or interactive mouse/DPI/layout
+  acceptance. T004/T006 retain those scenarios; no noncoherent pass is inferred.
 - **Revisit / exit:** a safe, explicit real-GPU scenario runs on the
   self-hosted machine, records interactions and validation output, and
   documents which features it covers. Runner availability alone is not exit.
@@ -66,6 +79,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   remains unestablished. The human explicitly approved current bounded
   retention on 2026-10-09 (“Conserver et documenter”), not a general
   graph-bypass policy or retroactive acceptance.
+- **Named readback exception:** [ADR-0017](decisions/ADR-0017-viewport-picking.md)
+  explicitly approves the bounded synchronous RG32 pixel transaction added
+  in 0018:T003. Backend alone restores attachment/transfer state, establishes
+  staging host visibility, waits its reusable private fence and invalidates
+  through VMA. The caller owns initial/write-reuse attachment transitions;
+  no automatic state inference or general graph bypass is added.
 - **Supported graph domain:** ordered writers then readers per resource;
   readers depend on the last writer. Whole-image state tracking covers
   the shipped cascade-write/array-read shape, not general ping-pong,
@@ -158,10 +177,22 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - The editor is one window, one loaded Scene, and text-path save/load
   (not a native file picker). Selection/inspection is single-entity and
   the inspector edits Transform; edits have no undo/redo history.
+- DemoColor is editor/session-local and not serialized. Reload reattaches
+  default RGB0.6/0.6/0.7; the resulting pale meshes are not lost texture assets.
+- **Human requests (2026-10-14, unscheduled):** native Windows Open/Save file
+  dialogs and menu-bar Save/Load rather than typed Scene-panel paths. Product
+  placement/native UI integration still need a bounded approved design/task;
+  these requests do not expand 0018:T002 or authorize serialization changes.
 - **Revisit:** a concrete authoring workflow needs additional capabilities;
   approve/schedule those features via the roadmap/catalog. Viewport picking,
   multiselect, naming, asset browser, and edit/play are not open runtime bugs
   merely because the delivered slice does not implement them.
+- **Approved scheduling (2026-10-13):** [ADR-0016](decisions/ADR-0016-scene-authoring-priority.md)
+  and the milestone queue schedule viewport selection/default layout first,
+  then authoring essentials and the scene/visual workflow before controller.
+  [0018](../.specify/specs/0018-editor-viewport-selection/spec.md) owns the
+  first approved requirements and research/architecture gate; no UI fix or
+  new runtime acceptance is claimed by this documentation.
 
 ## KI-0010 — Mesh-reference resolution is session-scoped
 
@@ -175,6 +206,11 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   session-only IDs, so saved procedural references can fail to draw after
   relaunch. `find` returns null for unloaded IDs; consumers skip those draws.
 - Material observers are restored by loading/render code, not JSON.
+- **Approved scheduling (2026-10-13):** M18/project assets and M20/material
+  assets in the [approved queue](../MILESTONES.md#approved-scene-authoring-queue-2026-10-13)
+  must resolve authored mesh/material/texture references after restart.
+  Catalog/import ownership and serialization designs remain human gates;
+  existing session-scoped behavior is not marked fixed.
 - **Lifetime:** AssetManager owns CPU map entries/mesh handle values, not
   RAII GPU allocations. Its destruction does not destroy cached buffers;
   Device/backend retains and frees remaining GPU records at teardown.
@@ -317,3 +353,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   absent and clean main fast-forwarded. No force-push/private-blob erasure
   claim. Late documentary completion bookkeeping remains pinned to T004
   until its own CI/merge/cleanup; no T005 work in this invocation.
+
+## KI-0015 — Editor minimize creates a zero-extent swapchain with validation errors
+
+- **Classification / status / severity:** reproduced pre-existing editor/device lifecycle bug; RESOLVED (2026-10-14, validated awaiting native delivery in the M16 close-out PR); medium. Not introduced by 0018.
+- **Owner:** [0018 T006](../.specify/specs/0018-editor-viewport-selection/tasks.md#atomic-tasks) bounded correction; Vulkan backend swapchain/frame context and editor frame loop.
+- **Observed (2026-10-14, 0018:T004 branch, Windows x64, RX7900XTX driver2.0.395/API1.4.349, validation=true):** minimizing the editor window makes `main.cpp` call `Device::resize_swapchain(0, 0)`; the log shows `vkCreateSwapchainKHR(): imageExtent (width = 0, height = 0) is invalid` (VUID-VkSwapchainCreateInfoKHR-imageExtent-01689), `swapchain created (extent=0x0)`, then repeated `vkCmdBeginRendering` zero renderArea and `vkCmdSetViewport` zero width errors. Restore recreates a 1184x661 swapchain and picking works again; the process exits0 with a normal teardown.
+- ADR-0017's picking path already treated a minimized/zero-size window as unavailable (no spurious deselect); the defect was the separate swapchain/frame orchestration. **Resolution:** `VulkanSwapchain::recreate` returns `bool` and skips while the surface's current extent is zero; `VulkanDevice` keeps its needs-recreation request and `render_frame` returns `false` before touching the in-flight fence while deferred; the fence reset moved after a successful acquire (this also removes a latent never-submitted-fence deadlock found in review); the editor frame loop skips resize/render while minimized. Re-verified live: three minimize/restore cycles, resizes and picks give zero validation lines, no hang, clean exit. Not covered: starting the editor already minimized (initial swapchain creation is unguarded). Exact evidence in the 0018 T006 ledger and `validation-evidence-m16-closeout-2026-10-14.zip`.

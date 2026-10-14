@@ -1,6 +1,6 @@
 # Plan: 0017 - Task-final CI and clean delivery
 
-Status: APPROVED (2026-10-13 amendment) — original bounded two-runner/change-adaptive CI design remains delivered; T006 implements the explicit human single-PR/evidence-release choice under ADR-0015. /next still executes one atomic task.
+Status: COMPLETE (2026-10-14) — T001-T007 acceptance, contract convergence and native delivery verified in tasks.md. T007 applies the human-approved focused-local-validation amendment without changing protected CI or ADR-0015 delivery. /next still executes one atomic task.
 
 ## Baseline and ownership
 
@@ -77,3 +77,28 @@ includes release publication/download failure blocking recovery, not a
 pretend green status. Following /next verifies linked terminal receipt,
 reconciles prior snapshots on its next ordinary task branch, then runs the
 offline checker before successor execution; no second bookkeeping PR.
+
+## Focused local validation (0017:T007, 2026-10-14)
+
+Start clean main at ae35a075f305807313240b3b9ab7bf1d1b336e1e; owned branch
+chore/focused-local-validation. The preceding0018:T003 delivery was already
+published and verified in this invocation; carry only those observed late
+facts here, without replaying its implementation or GPU acceptance.
+
+Amend AGENTS, OMP /next, task template and toolchain local-validation guidance;
+align the active0018 V-CODE contract and justify this operational amendment
+in ADR-0014. Default source acceptance is one relevant Debug build, affected
+existing behavioral tests and real smoke, not six local presets plus full
+CI again. Additional local compiler/Release/sanitizer/analysis checks are
+risk-triggered and recorded; full protected CI still supplies every applicable
+compiler/test/sanitizer/Tidy/Format result before merge. GPU/UI/performance
+acceptance, approval gates and feature DoD are unchanged. Read required
+context and verify the selected predecessor once until relevant facts change;
+collect evidence once without a new framework or weakening recovery.
+
+Validate existing state/scope fixtures, the actual tracked checkpoint and
+complete PR delta, local Markdown targets and contract convergence. Instruction
+changes require actual full protected CI even though no engine source changes.
+Use exactly one PR and evidence-0017-T007 under unchanged ADR-0015. No new
+wording tests, workflow/scripts/classifier/protection/dependency changes or
+engine task execution. T003a remains the next engine task after maintenance.

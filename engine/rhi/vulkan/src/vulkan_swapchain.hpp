@@ -18,7 +18,9 @@ public:
     VulkanSwapchain(VulkanSwapchain&& other) noexcept;
     VulkanSwapchain& operator=(VulkanSwapchain&& other) noexcept;
 
-    void recreate(int width, int height);
+    // Returns whether a new swapchain was created; false (existing one kept) for a
+    // non-positive size or a zero-extent surface such as a minimized window.
+    [[nodiscard]] bool recreate(int width, int height);
 
     [[nodiscard]] VkResult acquire_next_image(VkSemaphore semaphore, VkFence fence,
                                               uint32_t& image_index);

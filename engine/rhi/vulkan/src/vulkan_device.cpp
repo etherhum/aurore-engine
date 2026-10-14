@@ -1,5 +1,7 @@
 #include "vulkan_device.hpp"
 
+#include <cstring>
+#include <limits>
 #include <stb_image.h>
 
 namespace aurore::rhi {
@@ -92,6 +94,7 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
 
 VulkanDevice::~VulkanDevice() {
     wait_idle();
+    destroy_pixel_readback();
 
     pipelines_.reset();
     bindless_.reset();
@@ -125,8 +128,8 @@ void VulkanDevice::resize_swapchain(int width, int height) {
     current_width_ = width;
     current_height_ = height;
     if (swapchain_ && width > 0 && height > 0) {
-        swapchain_->recreate(width, height);
-        swapchain_needs_recreation_ = false;
+        // A deferred recreation (zero-extent surface) keeps the retry request alive.
+        swapchain_needs_recreation_ = !swapchain_->recreate(width, height);
     }
 }
 
@@ -154,11 +157,166 @@ void VulkanDevice::destroy_image(ImageHandle image) {
     // ImageHandle (e.g. samples/textured_mesh_demo's depth buffer,
     // recreated via destroy_image()+create_image() on window resize
     // while frames may still be in flight) — see report for rationale.
+    resources_->retire_image(image);
     deletion_queue_->schedule(
         [resources = resources_.get(), image]() { resources->destroy_image(image); });
 }
 
+void VulkanDevice::initialize_pixel_readback() {
+    if (readback_fence_ != VK_NULL_HANDLE) {
+        return;
+    }
+
+    try {
+        VkBufferCreateInfo buffer_info{};
+        buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        buffer_info.size = 2 * sizeof(std::uint32_t);
+        buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VmaAllocationCreateInfo allocation_info{};
+        allocation_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+        allocation_info.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+        allocation_info.flags =
+            VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VK_CHECK(vmaCreateBuffer(resources_->allocator(), &buffer_info, &allocation_info,
+                                 &readback_buffer_, &readback_allocation_,
+                                 &readback_allocation_info_));
+
+        VkCommandPoolCreateInfo pool_info{};
+        pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        pool_info.queueFamilyIndex = device_info_.queue_family_index;
+        VK_CHECK(
+            vkCreateCommandPool(device_info_.device, &pool_info, nullptr, &readback_command_pool_));
+
+        VkCommandBufferAllocateInfo command_info{};
+        command_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        command_info.commandPool = readback_command_pool_;
+        command_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        command_info.commandBufferCount = 1;
+        VK_CHECK(vkAllocateCommandBuffers(device_info_.device, &command_info,
+                                          &readback_command_buffer_));
+
+        VkFenceCreateInfo fence_info{};
+        fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        VK_CHECK(vkCreateFence(device_info_.device, &fence_info, nullptr, &readback_fence_));
+
+        VkMemoryPropertyFlags memory_properties = 0;
+        vmaGetAllocationMemoryProperties(resources_->allocator(), readback_allocation_,
+                                         &memory_properties);
+        AURORE_LOG_INFO("RHI",
+                        "Pixel readback staging: payload_bytes={}, allocation_bytes={}, "
+                        "memory_type={}, memory_flags={}, host_coherent={}.",
+                        buffer_info.size, readback_allocation_info_.size,
+                        readback_allocation_info_.memoryType, memory_properties,
+                        (memory_properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0);
+    } catch (...) {
+        destroy_pixel_readback();
+        throw;
+    }
+}
+
+void VulkanDevice::destroy_pixel_readback() noexcept {
+    if (readback_fence_ != VK_NULL_HANDLE) {
+        vkDestroyFence(device_info_.device, readback_fence_, nullptr);
+        readback_fence_ = VK_NULL_HANDLE;
+    }
+    if (readback_command_pool_ != VK_NULL_HANDLE) {
+        vkDestroyCommandPool(device_info_.device, readback_command_pool_, nullptr);
+        readback_command_pool_ = VK_NULL_HANDLE;
+        readback_command_buffer_ = VK_NULL_HANDLE;
+    }
+    if (readback_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(resources_->allocator(), readback_buffer_, readback_allocation_);
+        readback_buffer_ = VK_NULL_HANDLE;
+        readback_allocation_ = VK_NULL_HANDLE;
+        readback_allocation_info_ = {};
+    }
+}
+
+std::optional<std::array<std::uint32_t, 2>>
+VulkanDevice::read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, std::uint32_t y) {
+    if (recording_frame_) {
+        return std::nullopt;
+    }
+    const VulkanImageRecord* record = resources_->find_image(image);
+    if (record == nullptr || record->format != Format::R32G32_UINT || record->array_layers != 1 ||
+        !has_flag(record->usage, ImageUsage::ColorAttachment) ||
+        !has_flag(record->usage, ImageUsage::TransferSrc) || x >= record->width ||
+        y >= record->height) {
+        return std::nullopt;
+    }
+
+    initialize_pixel_readback();
+    // Every previous read waited to completion before returning. Reset only
+    // this transaction's private resources, never a frame's reused fence/pool.
+    VK_CHECK(vkResetCommandPool(device_info_.device, readback_command_pool_, 0));
+    VkCommandBufferBeginInfo begin_info{};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    VK_CHECK(vkBeginCommandBuffer(readback_command_buffer_, &begin_info));
+
+    // ColorAttachmentWrite is the caller's declared resting-state precondition;
+    // this bounded round trip does not track or infer image state.
+    const VkImageMemoryBarrier2 to_transfer = make_image_barrier(
+        record->image, ResourceState::ColorAttachmentWrite, ResourceState::TransferSrc);
+    cmd_pipeline_barrier2(readback_command_buffer_, {&to_transfer, 1});
+
+    VkBufferImageCopy copy{};
+    copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    copy.imageSubresource.mipLevel = 0;
+    copy.imageSubresource.baseArrayLayer = 0;
+    copy.imageSubresource.layerCount = 1;
+    copy.imageOffset = {static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), 0};
+    copy.imageExtent = {1, 1, 1};
+    vkCmdCopyImageToBuffer(readback_command_buffer_, record->image,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_buffer_, 1, &copy);
+
+    const VkImageMemoryBarrier2 to_attachment = make_image_barrier(
+        record->image, ResourceState::TransferSrc, ResourceState::ColorAttachmentWrite);
+    VkBufferMemoryBarrier2 to_host{};
+    to_host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+    to_host.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    to_host.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    to_host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    to_host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_host.buffer = readback_buffer_;
+    to_host.size = 2 * sizeof(std::uint32_t);
+    cmd_pipeline_barrier2(readback_command_buffer_, {&to_attachment, 1}, {&to_host, 1});
+    VK_CHECK(vkEndCommandBuffer(readback_command_buffer_));
+
+    VkSubmitInfo submit_info{};
+    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit_info.commandBufferCount = 1;
+    submit_info.pCommandBuffers = &readback_command_buffer_;
+    VK_CHECK(vkResetFences(device_info_.device, 1, &readback_fence_));
+    VK_CHECK(vkQueueSubmit(device_info_.graphics_queue, 1, &submit_info, readback_fence_));
+    VK_CHECK(vkWaitForFences(device_info_.device, 1, &readback_fence_, VK_TRUE,
+                             std::numeric_limits<std::uint64_t>::max()));
+
+    // VMA aligns this allocation-relative range to nonCoherentAtomSize and
+    // skips invalidation on coherent memory. Fence completion alone is not enough.
+    VK_CHECK(vmaInvalidateAllocation(resources_->allocator(), readback_allocation_, 0,
+                                     2 * sizeof(std::uint32_t)));
+    std::optional<std::array<std::uint32_t, 2>> words{std::in_place};
+    std::memcpy(words->data(), readback_allocation_info_.pMappedData, 2 * sizeof(std::uint32_t));
+    return words;
+}
+
 PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
+    if (desc.auxiliary_color_attachment_format != Format::Undefined) {
+        if (device_info_.properties.limits.maxColorAttachments < 2) {
+            AURORE_LOG_ERROR("RHI",
+                             "Auxiliary color output requires maxColorAttachments >= 2; "
+                             "device reports {}.",
+                             device_info_.properties.limits.maxColorAttachments);
+            throw std::runtime_error("Device does not support two color outputs");
+        }
+        resources_->require_uint2_attachment_support();
+    }
     GraphicsPipelineDesc final_desc = desc;
     if (!final_desc.depth_only && final_desc.color_attachment_format == Format::Undefined &&
         swapchain_) {
@@ -225,6 +383,7 @@ void VulkanDevice::destroy_texture(Texture texture) {
     // happen together, in the SAME deferred callback, so that the
     // slot cannot be reallocated to a new texture while the GPU might
     // still be reading the old image through that slot index.
+    resources_->retire_image(texture.image);
     deletion_queue_->schedule(
         [bindless = bindless_.get(), resources = resources_.get(), texture]() {
             if (texture.bindless_index != kInvalidBindlessIndex) {
@@ -274,9 +433,12 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
 
     if (swapchain_needs_recreation_) {
         resize_swapchain(current_width_, current_height_);
+        if (swapchain_needs_recreation_) {
+            return false; // surface has no real extent yet (minimized): retry next frame
+        }
     }
 
-    frame_context_->wait_and_reset_in_flight_fence();
+    frame_context_->wait_for_in_flight_fence();
 
     // Safe point: this frame slot's in-flight fence has just been
     // waited on, so any resource scheduled for deletion far enough in
@@ -297,6 +459,9 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
         VK_CHECK(result);
     }
 
+    // Only now is this frame certain to be submitted, so the slot's fence may be reset.
+    frame_context_->reset_in_flight_fence();
+
     VK_CHECK(vkResetCommandBuffer(frame.command_buffer, 0));
 
     VkCommandBufferBeginInfo begin_info{};
@@ -316,6 +481,15 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     });
 
     if (record_commands) {
+        struct RecordingScope {
+            bool& recording;
+            explicit RecordingScope(bool& flag) : recording(flag) {
+                recording = true;
+            }
+            ~RecordingScope() {
+                recording = false;
+            }
+        } recording_scope(recording_frame_);
         record_commands(cmd_list);
     }
 

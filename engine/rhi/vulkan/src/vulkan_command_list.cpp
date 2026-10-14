@@ -1,5 +1,8 @@
 #include "vulkan_command_list.hpp"
 
+#include <array>
+#include <stdexcept>
+
 #include "vulkan_barriers.hpp"
 
 namespace aurore::rhi {
@@ -72,39 +75,67 @@ void VulkanCommandList::end_rendering() {
     vkCmdEndRendering(cmd_);
 }
 
-void VulkanCommandList::begin_offscreen_rendering(ImageHandle color_image, ImageHandle depth_image,
-                                                  const float clear_color[4], float clear_depth) {
-    VkClearValue clear_value{};
-    clear_value.color = {{clear_color[0], clear_color[1], clear_color[2], clear_color[3]}};
+void VulkanCommandList::begin_offscreen_rendering(const OffscreenRenderingDesc& desc) {
+    const bool has_auxiliary = desc.auxiliary_color_image.valid();
+    VkImageView auxiliary_view = VK_NULL_HANDLE;
+    if (has_auxiliary) {
+        // Lookup pointers are scoped to this call and never retained by the command list.
+        const auto* primary = resources_.find_image(desc.color_image);
+        const auto* auxiliary = resources_.find_image(desc.auxiliary_color_image);
+        if (primary == nullptr || auxiliary == nullptr || primary->view == VK_NULL_HANDLE ||
+            auxiliary->view == VK_NULL_HANDLE || auxiliary->format != Format::R32G32_UINT ||
+            !has_flag(auxiliary->usage, ImageUsage::ColorAttachment) ||
+            primary->width != auxiliary->width || primary->height != auxiliary->height ||
+            primary->array_layers != 1 || auxiliary->array_layers != 1) {
+            throw std::invalid_argument(
+                "Auxiliary offscreen attachment requires live matching single-layer R32G32_UINT");
+        }
+        auxiliary_view = auxiliary->view;
+    }
 
-    VkRenderingAttachmentInfo color_attachment{};
+    std::array<VkRenderingAttachmentInfo, 2> color_attachments{};
+    auto& color_attachment = color_attachments[0];
     color_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color_attachment.imageView = resources_.get_image_view(color_image);
+    color_attachment.imageView = resources_.get_image_view(desc.color_image);
     color_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     color_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    color_attachment.clearValue = clear_value;
+    for (std::size_t i = 0; i < desc.clear_color.size(); ++i) {
+        color_attachment.clearValue.color.float32[i] = desc.clear_color[i];
+    }
+
+    if (has_auxiliary) {
+        auto& auxiliary_attachment = color_attachments[1];
+        auxiliary_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        auxiliary_attachment.imageView = auxiliary_view;
+        auxiliary_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        auxiliary_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        auxiliary_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        for (std::size_t i = 0; i < desc.auxiliary_clear_color.size(); ++i) {
+            auxiliary_attachment.clearValue.color.uint32[i] = desc.auxiliary_clear_color[i];
+        }
+    }
 
     VkRenderingAttachmentInfo depth_attachment{};
-    const bool has_depth = depth_image.valid();
+    const bool has_depth = desc.depth_image.valid();
     if (has_depth) {
         depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        depth_attachment.imageView = resources_.get_image_view(depth_image);
+        depth_attachment.imageView = resources_.get_image_view(desc.depth_image);
         depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
         depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        depth_attachment.clearValue.depthStencil = {clear_depth, 0};
+        depth_attachment.clearValue.depthStencil = {desc.clear_depth, 0};
     }
 
-    const VkExtent2D extent = resources_.get_image_extent(color_image);
+    const VkExtent2D extent = resources_.get_image_extent(desc.color_image);
 
     VkRenderingInfo rendering_info{};
     rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     rendering_info.renderArea.offset = {0, 0};
     rendering_info.renderArea.extent = extent;
     rendering_info.layerCount = 1;
-    rendering_info.colorAttachmentCount = 1;
-    rendering_info.pColorAttachments = &color_attachment;
+    rendering_info.colorAttachmentCount = has_auxiliary ? 2U : 1U;
+    rendering_info.pColorAttachments = color_attachments.data();
     rendering_info.pDepthAttachment = has_depth ? &depth_attachment : nullptr;
 
     vkCmdBeginRendering(cmd_, &rendering_info);

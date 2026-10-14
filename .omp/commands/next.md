@@ -79,6 +79,10 @@ Actions run/check page. Still verify the repository's native historical PR,
 reviewed head/merge and published release/tag association. This is historical
 delivery recovery, never passing checks for a new source head.
 
+Within this invocation, reuse the verified selected predecessor proof until
+relevant receipt/native identity changes. Restarted recovery still verifies it;
+do not expand recovery into unrelated historical delivery audits.
+
 `[ ]`, `[~]` or `[!]` cannot become complete from a release alone. Missing,
 mismatched or inaccessible published proof keeps the same task publication-
 blocked. Resume its native release upload/download/verification, not a new
@@ -141,6 +145,9 @@ entire docs tree or assume OpenCode specialist files are executable OMP
 agents. Use only available agents, with independent slices of this same
 task; Main owns integration, final validation, state and delivery.
 
+Read this required set once; re-read only changed inputs, newly relevant
+contracts or exact failure context. Do not replay completed acceptance.
+
 ## 6. Establish the task contract and decisions
 
 Identify objective, approved requirements, affected scope/non-goals,
@@ -188,13 +195,13 @@ spec/plan amendment before implementing changed scope.
 
 ## 8. Validate and review actual behavior
 
-Run the task's validation and applicable constitutional checks using
-`docs/setup/toolchain.md`'s executable commands and required developer
-environment. Existing command families are `cmake --preset <preset>`,
-`cmake --build --preset <preset>`, and
-`ctest --preset <preset> --output-on-failure`. Do not assume one compiler
-or preset covers every required configuration. Run state consistency and
-quality procedures for affected surfaces.
+Apply AGENTS's focused-local-validation rule and the owning task's acceptance
+using `docs/setup/toolchain.md` commands in the required developer environment.
+Routine source work uses one relevant Debug configure/build, affected behavioral
+tests and actual changed-path smoke. Add local compiler/Release/sanitizer/analysis
+checks for the affected risk and record why; do not routinely repeat the full
+protected CI matrix locally. Full applicable current-head CI, state consistency,
+constitutional DoD and every required task-specific/live scenario still apply.
 
 A build is not GUI/GPU proof. A screenshot is not clean-validation proof.
 A component serializer is not Scene file/asset-resolution/UI proof. Exercise

@@ -40,7 +40,7 @@ struct ComponentInspectorEntry {
 // gizmos T003, R1): shows every registered component `selected` has,
 // with editable widgets for each. Shows a placeholder message if
 // `selected` is `ecs::kNullEntity`/invalid (nothing selected in the
-// hierarchy panel, M12/T003). Call once per frame, between
+// shared authority). Call once per frame, between
 // `ImGui::NewFrame()` and `ImGui::Render()`.
 void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected);
 

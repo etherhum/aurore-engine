@@ -29,7 +29,9 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M12 | 11a | 0012-editor-shell | COMPLETE | M11 |
 | M13 | 11b | 0013-editor-inspector-gizmos | COMPLETE | M12 |
 | M14 | 12a | 0014-asset-pipeline-foundation | COMPLETE | M13 |
-| M15 | 13a | 0015-physics-foundation | VALIDATION_PENDING | M14 |
+| M15 | 13a | 0015-physics-foundation | COMPLETE | M14 |
+| M16 | 11c | 0018-editor-viewport-selection | VALIDATION_PENDING | M15 |
+| M17 | 11d | 0019-editor-authoring-essentials | DRAFT | M16 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
 | MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |
 
@@ -44,15 +46,25 @@ evidence establish code/spec/plan/tasks convergence and maintenance COMPLETE.
 Recovery dated2026-10-13 qualifies former pending/[v] facts as prepublication;
 these late clerical records travel in the next ordinary0015:T006 PR, never a
 separate closure PR/direct main write. Prior multi-PR records below retain
-historical original acceptance. No GPU demo applies to maintenance, no new
-product approval is supplied, M15 remains incomplete and T007/T008 are not
-completed. Exact identities and durable evidence links are owned by0017 tasks.
+historical original acceptance. No GPU demo applied to maintenance and no new
+product approval was supplied by that receipt. M15's later closure is recorded
+below; exact identities and durable evidence links remain owned by0017 tasks.
+
+Human-approved2026-10-14 maintenance0017:T007 removes routine local full-matrix
+duplication and repeated context/evidence handling; protected CI, live/GPU
+acceptance, approval and durable single-PR delivery remain unchanged. T001-T007
+are delivered: T007 PR#90 reviewed2b14b509 merged07d7b870, full run38569639917
+all11 checks/gate accepted, owned cleanup and published re-downloaded
+evidence-0017-T007 native identities/assets/digests/CRC verified. Its owning
+ledger records exact proof and contract convergence; no new GPU demo applies.
+Only these late facts reconcile on ordinary0018:T003a before readiness;
+T003a and T004 delivery are verified (below); T005-T007 are the M16 close-out PR.
 
 Order is deterministic, not permission to skip an incomplete dependency.
 M15's Phase 13a/13b split and complete integration contract were explicitly
 approved on 2026-10-12 in 0015:T001; its documentary approval is delivered
-with observed PR #63 CI, not physics implementation. T002 dependency/private
-registration integration is delivered in PRs #67/#68; M15 remains incomplete.
+with observed PR#63 CI, not physics implementation at that revision. T002
+dependency/private registration integration is delivered in PRs#67/#68.
 Human-requested 0017:T005 guarded merge clarification is delivered in PRs #69/#70
 with full/source and lightweight/receipt CI, native exact-head merges and owned
 cleanup observed. Completion bookkeeping PR #71 is MERGED at e6ad4283 after
@@ -70,14 +82,18 @@ CI and lightweight receipt acceptance, exact-head merges and owned cleanup.
 T006 actual physics_demo/live acceptance is delivered in PR#84 at2b63a8b1;
 full run38412500293 all11 jobs/gate pass, owned cleanup and published native
 evidence-0015-T006 receipt/assets/digests/CRC verified. The user's2026-10-13
-one-PR request consolidates remaining T007 architecture and former T008 final
-convergence/closure into one bounded atomic T007, preserving all criteria and
-T008 provenance in the owning ledger. Final approved-boundary/behavior and
-code/spec/plan/tasks/DoD convergence pass; all implementation/CPU/quality/live
-acceptance is observed. M15 is VALIDATION_PENDING only for this atomic
-closure's current applicable protected CI/native merge/owned cleanup and
-verified evidence-0015-T007 receipt. A declared destination is not completion;
-the receipt may qualify only actual late terminal facts under ADR-0015.
+one-PR request consolidated T007 architecture and former T008 convergence/
+closure into one atomic T007, preserving all criteria and T008 provenance.
+Pre-CI final code/spec/plan/tasks/DoD convergence is recorded in the ledger.
+PR#85 is MERGED at987bb325, reviewed138169d; run38421987761 documentary
+scope/state/quality-gate succeeds, engine/analysis/format explicitly NOT
+APPLICABLE/skipped, not passing tests. Published evidence-0015-T007 receipt/
+assets re-downloaded and verified against native identities/gate/tag/cleanup,
+SHA256/raw artifact digests/CRC; both owned refs absent, clean main at merge.
+These observed facts establish M15 COMPLETE and reconcile its historical
+[v]/VALIDATION_PENDING snapshot in this ordinary0018:T000 approval/roadmap PR.
+No second M15 closure PR or direct main completion write. The human now
+approves scene authoring/visual quality before controller (ADR-0016).
 MAINT-0016 is maintenance, not engine milestone M16.
 `COMPLETE` means the recorded milestone acceptance at its delivered
 revision; no historical sanitizer/static-analysis run is invented.
@@ -98,6 +114,71 @@ or historical tests were replayed. PR #62 was subsequently human-merged at
 (run 38233586078). M15 T001 now records a separate explicit architecture
 approval; T002-T008 remain unstarted. Later quality gates are not backdated
 into historical milestone evidence or revisions preceding their runs.
+
+## Approved scene-authoring queue (2026-10-13)
+
+Approval: the user accepts the preceding recommendation and requests all
+roadmap/status/context documentation for the next `/new` and `/next`;
+[ADR-0016](docs/decisions/ADR-0016-scene-authoring-priority.md) records exact
+scope versus still-required technical approval gates. Priority is approved,
+not implementation. Milestone numbers and feature IDs are independent.
+
+Only M16 has an active complete bundle in the execution index. Later IDs and
+slugs below are reservations, not links to nonexistent files or permission
+to choose arbitrary unchecked tasks. Work proceeds in table order; prepare
+the next reserved bundle from this approved scope during current-stage final
+convergence, with its own first research/architecture-approval checkpoint.
+Activate that successor only after current delivery/dependencies are verified;
+reconcile actual prior completion in its ordinary branch before offline
+readiness checks. Never infer renderer/API/serialization approval from order.
+
+| Work item / feature | Phase | Approved scope and dependency | Observable exit before successor |
+|---|---|---|---|
+| M16 / 0018-editor-viewport-selection | 11c | After M15: viewport click picking, shared selection, input/lifetime/DPI safety; sane fresh dock layout. [Active spec](.specify/specs/0018-editor-viewport-selection/spec.md). | Visible supported geometry selects the nearest covered entity, empty click deselects, hierarchy/inspector/gizmo agree, input is not stolen, stale results never select recycled/reloaded entities; actual GUI/validation proof. |
+| M17 / 0019-editor-authoring-essentials (reserved) | 11d | After M16: names, duplicate, frame-selection, undo/redo for creation/deletion/transforms. Ownership, persistence and hierarchy-duplication semantics require research/approval. | Names persist; duplication and undo/redo preserve approved hierarchy/reference semantics; framing works for imported and builtin bounds. |
+| M18 / 0020-project-assets-static-import (reserved) | 12b-import | After M17/M14: user-facing project-managed glTF2 import, GLB preferred/.gltf retained; catalog/relaunch UUID resolution incl. builtin content; node transforms, required primitives, normals/UVs. Import ownership/catalog format/schema gates. | Import a non-hardcoded static opaque asset; meaningful errors for unsupported data; save/restart/reload resolves the same mesh without manual preloading or lost sidecars. |
+| M19 / 0021-editor-lit-scene-rendering (reserved) | 12c-lit | After M18/M7/M8/M9: reusable editor scene renderer, existing PBR/directional/point/cluster/directional-shadow integration, editable persistent scene lights. Module/render-graph/API/ownership gates. | Editor meshes respond to authored lights and directional shadows; save/restart/reload preserves light state; clean actual rendering validation. |
+| M20 / 0022-textured-pbr-material-assets (reserved) | 12d-materials | After M19: stable material/texture assets and inspector/assignment; basecolour/normal/roughness/metallic/AO maps, tangent basis, correct colour space and mipmaps; small licensed PNG/JPEG rock/wood/metal assets. Data-format/GPU-layout/texture-lifetime gates. | Material maps visibly affect supported geometry correctly; colour vs data maps differ correctly; references/authoring survive restart, no transient GPU slots/pointers serialized. |
+| M21 / 0023-asset-browser-placement (reserved) | 12b-browser | After M20/M16: searchable catalog, rendered thumbnails/preview pane using scene renderer, drag/drop creating selected entities with explicit placement. Preview/cache/resource and placement gates. Basic list may appear earlier. | Browse/preview mesh/material/texture assets, place and edit them without hardcoded paths; saved placements reload with original references. Hierarchy reparent drag/drop is not this capability. |
+| M22 / 0024-hdr-skylight (reserved) | 12e-skylight | After M21: preserved floating-point HDR environments, diffuse/specular IBL with roughness filtering/BRDF support, authoring controls; visible sky optional. Texture/cubemap/prefilter/memory/renderer gates. | Environment actually illuminates diffuse objects and rough/metal reflections; correct HDR/exposure handling under approved design; authored environment survives reload. A sky image alone cannot pass. |
+| M23 / 0025-spotlights (reserved) | 8c-spotlights | After M22: spotlight position/direction/range/inner-outer cones, falloff, culling, authoring/persistence. GPU ABI/shader/culling gates. Unshadowed first. | Editor spot illumination/culling matches authored cones and reloads correctly; optional spot shadows are not silently bundled or reported implemented. |
+| M24 / 0026-collision-authoring (reserved) | 13a-authoring | After M23/M15: explicit collision authoring before controller. Existing root/meter/box-sphere/runtime-ID boundaries stay until approved extension; broader shapes/persistence/ownership gates. | Visible models are not assumed collidable; authored collision dimensions/poses and references remain correct across the approved scene workflow. Editor Play/Stop physics preview is a separately gated optional follow-on. |
+| M25 / 0027-reference-scene-acceptance (reserved) | 12f-reference | After M24: final persistent reference scene acceptance, developed incrementally throughout prior stages: floor, rocks/props, dielectric/metal and controlled lighting. | Import/place/edit/save/exit/restart/reload preserves meshes, materials, textures, lights and authored colliders; inspect real GPU/full logs. No screenshot-only, serializer-only or code-reading substitute. |
+
+Then resume approved Phase13b playable-character work through its own future
+feature bundle/approval tasks; no controller bundle is invented here. The
+reference scene does not satisfy the playable-controller vertical slice.
+Terrain, full GI, ray tracing, all import formats, cooking/streaming and broad
+hot reload remain deferred. Optional spot/point shadows and editor physics
+preview do not silently become mandatory controller gates.
+
+0018:T000 and T001 documentary/architecture deliveries are independently
+verified through PR#86/#87 and their published native evidence releases.
+T001 reviewed7d8533d merged5ab9363; run38438333580 documentary scope/state/
+gate, exact native identities/ancestry/cleanup, asset SHA256 and ZIP CRC pass.
+This ordinary T002 branch carries observed late T001[x]/checkpoint facts.
+T002 accepted shared-selection/lifecycle/gizmo correction is delivered through
+sole PR#88, reviewed8e62e9c/merge6e5cefa, full run38551236589 all11 jobs accepted,
+owned cleanup and published re-downloaded evidence-0018-T002 identities/hash/CRC
+verified. Observed late completion is reconciled on this ordinary T003 branch;
+T003 bounded RHI capability is delivered through sole PR#89, reviewed16d3ca89/
+mergeae35a075, full run38562528464 all11 jobs accepted, owned cleanup and
+published re-downloaded evidence-0018-T003 identities/digests/CRC verified.
+These already observed late facts travel in the ordinary0017:T007 maintenance
+PR. T003a's full-handle path is delivered through sole PR#91, reviewed7b916915/
+merge5334025a, full run38582024166 all11 checks/gate accepted, owned cleanup and
+published re-downloaded evidence-0018-T003a identities/digests/CRC verified;
+those facts travel on the ordinary M16 close-out branch. T004 image-click routing
+is delivered through sole PR#92, reviewed49fa0746/merge480501ea, full
+run38591956291 all11 checks/gate accepted, owned cleanup and published
+re-downloaded evidence-0018-T004 identities/digests/CRC verified. **M16 close-out
+(2026-10-14):** under the human-approved one-time ADR-0015 amendment, T005 fresh
+dock layout, T006 live acceptance (incl. the KI-0015 minimize correction) and T007
+convergence/0019 bundle preparation share one PR with one release
+(evidence-0018-T007). They are validated awaiting current protected CI/native
+delivery; M16 is VALIDATION_PENDING, not COMPLETE, until the verified receipt is
+folded by the next ordinary task (0019:T000). M17/0019 is prepared as DRAFT only:
+no design is approved and nothing is implemented.
 
 ## Historical milestone records
 

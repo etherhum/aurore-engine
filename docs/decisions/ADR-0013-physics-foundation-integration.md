@@ -26,7 +26,7 @@ Choose a bounded first physics integration without exposing Jolt to gameplay/ECS
 The human explicitly approved all three T001 scopes on 2026-10-12:
 
 1. Use Jolt's independent JobSystemThreadPool. Accept possible CPU oversubscription, leave core::JobSystem unchanged, and do not implement a custom scheduler adapter in this feature.
-2. Deliver M15 as Phase 13a physics foundation. Phase 13b playable character controller is the next physics milestone; the falling-boxes demo does not satisfy vertical slice #5. No successor feature bundle or implementation is created by this checkpoint.
+2. Deliver M15 as Phase 13a physics foundation. The 2026-10-12 decision scheduled Phase 13b playable character controller as the next physics milestone; the human's 2026-10-13 [ADR-0016](ADR-0016-scene-authoring-priority.md) priority amendment inserts scene authoring/visual quality and collision authoring before it. The falling-boxes demo does not satisfy vertical slice #5; all technical contracts below remain unchanged.
 3. Approve the complete spec/plan API/dependency/policy contract:
    - Public Jolt-free PhysicsBackend/BodyHandle/MotionType/BodyDesc/BodyTransform; create/destroy/drive/step/read operations. Physics depends publicly on core math and privately on Jolt, never ECS/RHI.
    - Public RigidBody/BoxCollider/SphereCollider components; ECS -> physics for MotionType. No runtime body ID/handle in components or scene serialization.

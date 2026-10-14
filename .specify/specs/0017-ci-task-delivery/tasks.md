@@ -1,6 +1,6 @@
 # Tasks: 0017 - Task-final CI and clean delivery
 
-Status: COMPLETE (2026-10-13) — T001-T005 retain delivered historical evidence; T006's committed prepublication [v] snapshot is reconciled from its independently re-downloaded and verified native receipt. All T001-T006 applicable acceptance and recorded code/spec/plan/tasks convergence are delivered. No physics implementation or GPU demo applies to this maintenance.
+Status: COMPLETE (2026-10-14) — T001-T007 delivered. T007 local contract review and verified exact-head protected CI/native merge/cleanup/published evidence establish amendment convergence. Historical T001-T006 acceptance is preserved; no engine task or new approval is supplied by this receipt.
 
 - [x] T001 — Final, change-adaptive, fail-closed CI.
   Depends on: none
@@ -146,3 +146,73 @@ Status: COMPLETE (2026-10-13) — T001-T005 retain delivered historical evidence
   ordinary0015:T006 PR under ADR-0015, not a separate closure PR or direct
   main write. This maintenance needs no GPU demo and supplies no new product
   approval, physics milestone closure or T007/T008 completion.
+
+- [x] T007 — Remove routine local validation duplication without weakening delivery.
+  Depends on: T006, 0018:T003
+  Requirements: R7/R6; exact human2026-10-14 reduction request in spec.md.
+  Scope: owning operational instructions, ADR-0014 justification, template,
+  toolchain and active0018 V-CODE; checkpoint/index/catalog and verified late
+  T003 facts. No engine, workflow, scripts, classifier, protection or dependency
+  change; no removal of GPU/UI acceptance, approvals or durable receipts.
+  Read: constitution; checkpoint/index; full0017 spec and T007 plan; AGENTS;
+  OMP /next; template; ADR-0014/0015; toolchain;0018 validation and T003 proof.
+  Acceptance: one relevant local Debug build/affected tests/real smoke by
+  default, with risk-triggered expansion; unchanged full applicable protected
+  CI and every required live scenario/approval. Required context and selected
+  predecessor recovery are single-pass until relevant inputs change or restart.
+  Historical acceptance/receipts remain intact; no new framework or status cache.
+  Validation: native state/scope fixtures, actual offline readiness/tracked
+  snapshot and complete-delta classifier; local Markdown targets; contract
+  review; actual draft/Ready/full protected CI and native guarded merge/owned
+  cleanup plus published release re-download/identity/hash verification.
+  Approval: exact human request quoted in spec.md authorizes this bounded
+  operational amendment, not renderer/API/data-model changes or CI waivers.
+  Selection: clean main/index/worktree at ae35a075f305807313240b3b9ab7bf1d1b336e1e,
+  no open PR/other worktree; owned chore/focused-local-validation. Prior T003
+  published delivery was verified before this maintenance request; no re-audit
+  of unrelated historical receipts or replay of accepted GPU scenarios.
+  Local acceptance/review (2026-10-14, Windows x64/PowerShell7.6.6): native
+  state49 and scope56 behavioral fixtures pass. Offline preimplementation
+  -RequireReady and current -CheckTracked checks exit0, consistent=true/
+  ready=true, selected0017:T007,208 tasks. Actual complete PR delta at
+  3b81d4a45400d87a2c65e4d77eda50c5a81a1acd classifies full because AGENTS,
+  OMP next and template are instructions, not documentation-only.58 local
+  Markdown file targets resolve; external/fragment semantics are not checked.
+  Main's requirement-to-owner review finds no contract gap: focused local
+  checks/risk expansion agree with unchanged protected CI/live/approval/DoD/
+  delivery rules. No engine source or validation waiver, new framework,
+  wording tests or changed CI/scripts/protection/dependencies. No local engine
+  matrix/GPU run or timing improvement is claimed for this policy-only change.
+  Documentation-impact review: owning operational/bundle/checkpoint/index/
+  catalog and active0018 validation are updated; constitution, product ROADMAP,
+  ADR0012/0015/0017, architecture/research/issues/debt/performance intentionally
+  unchanged. Historical records/archives retained; only verified late T003 facts
+  reconcile here. Raw commands/link/scope/state/review evidence is retained in
+  validation-evidence-t007-2026-10-14.zip. No new runnable product/demo applies.
+  PR: #90 https://github.com/etherhum/aurore-engine/pull/90 ; sole owned
+  chore/focused-local-validation draft; final remote reviewed-head observation,
+  Ready/current full CI/native merge/cleanup/publication remain pending.
+  Delivery evidence: https://github.com/etherhum/aurore-engine/releases/tag/evidence-0017-T007
+  Publication: pending actual current protected full CI, exact-reviewed-head
+  native merge, owned cleanup and published prerelease/nonlatest evidence-0017-T007
+  re-download/identity/hash verification. Keep this truthful[v] snapshot after
+  final CI; no post-CI source/main bookkeeping, second PR or engine task.
+  Native delivery/recovery (2026-10-14): PR#90 reviewed head
+  `2b14b5093d76360c773b66ffde4e7d0def16ed25`, base
+  `ae35a075f305807313240b3b9ab7bf1d1b336e1e`, tested merge
+  `e24fa3cb8ee97b5875b3989829bfdb18ad7a9167`, MERGED at
+  `07d7b8701cc4af2cdd4ee26a9f408a0391e397a0`. Full run38569639917 all11
+  jobs and gate accepted, all five dependencies success; native JUnit177 each
+  Debug/ASan/UBSan and174 each Release, zero failures/errors/skips; Tidy88/
+  Format162 pass. Both owned refs absent; clean main at merge. Published
+  prerelease/nonlatest evidence-0017-T007 tag resolves exact merge; receipt
+  re-download/native PR/run/jobs/gate/tested ancestry/cleanup/assets match.
+  evidence.zip SHA256 `411682f00a8e5f511e98d9f35f41544af9ecd38b3fabf1772d3a8e3451d3de72`;
+  delivery.json SHA256 `7e4bbbd978a55c3c99874cef18cd01293546f9974d9ff1735705817a8573801f`.
+  Native asset/raw artifact digests and outer/12 nested ZIP CRC pass. Release
+  download HTTP500 recovered through native asset API; no source-head change.
+  All14 retained source hashes match and required local acceptance/review was
+  already recorded. Original pending/[v] wording above is the committed
+  publication snapshot, not current failure. Contract review plus observed
+  delivery converge T007/R7 and maintenance; no new product demo applies.
+  These evidence-backed late facts reconcile only in ordinary0018:T003a PR.
