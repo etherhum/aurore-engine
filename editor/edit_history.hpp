@@ -1,0 +1,164 @@
+#pragma once
+
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/entity.hpp>
+#include <aurore/ecs/registry.hpp>
+#include <aurore/scene/scene.hpp>
+
+#include <cstddef>
+#include <deque>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "entity_ops.hpp"
+
+namespace aurore::editor {
+
+class SelectionState;
+
+// The two bounds of the undo stack (ADR-0018 section 3): unmeasured initial constants, oldest
+// entries are evicted first and the newest entry is always kept, even if it alone exceeds
+// `max_bytes`. Tests use small values; the editor uses the defaults.
+struct EditHistoryLimits {
+    std::size_t max_entries = 256;
+    std::size_t max_bytes = static_cast<std::size_t>(16) * 1024 * 1024;
+};
+
+// The editor-local, bounded, linear undo/redo history (ADR-0018 section 3, U3). It records
+// edits that were already applied (value entries) or applies and records them itself
+// (structural entries), and replays them through entity_ops and the shared SelectionState.
+//
+// Lifetime: entries are plain values (handles, snapshots, strings); nothing points into a
+// Scene, Registry, component or asset, and the Scene is passed to every replay. A restored
+// entity gets a new handle from Registry::create(); every handle that referred to the old one
+// is rewritten across both stacks at that moment, so a later entry can never resolve to a
+// recycled replacement. The editor clears the history when a scene replacement commits
+// (load_scene_preserving_selection).
+//
+// Only the owner of an edit calls record_*/create/erase/duplicate; each mutation has exactly
+// one recorder. Not thread-safe (editor main thread only).
+class EditHistory {
+public:
+    explicit EditHistory(EditHistoryLimits limits = {});
+
+    // Value entries: the edit is already applied. An edit whose before and after are equal
+    // records nothing. Every recorded edit clears the redo stack.
+    void record_transform(ecs::Entity entity, const ecs::Transform& before,
+                          const ecs::Transform& after);
+    // A name is its normalized text; nullopt means unnamed.
+    void record_name(ecs::Entity entity, std::optional<std::string> before,
+                     std::optional<std::string> after);
+    void record_reparent(ecs::Entity entity, const ParentSlot& before, const ParentSlot& after);
+
+    // Interaction coalescing for transforms (one gizmo drag or Inspector scrub is one entry).
+    // begin captures the entity's Transform (or the given value, for a widget that may already
+    // have changed it this frame); end records one entry if the Transform changed since, and
+    // nothing otherwise (also when the entity is gone). A begin while another interaction is
+    // open first ends the open one. cancel drops the open interaction without recording.
+    // These take plain values, no ImGui.
+    void begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity);
+    void begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity,
+                              const ecs::Transform& before);
+    void end_transform_edit(const ecs::Registry& registry);
+    void cancel_transform_edit() noexcept;
+    [[nodiscard]] bool transform_edit_open() const noexcept;
+
+    // Structural entries: performed through entity_ops, recorded, and the shared selection
+    // follows (created/duplicated entity selected). Return the same results as the entity_ops
+    // function they wrap; nothing is recorded when they do nothing.
+    ecs::Entity create(scene::Scene& current_scene, SelectionState& selection, ecs::Entity parent);
+    bool erase(scene::Scene& current_scene, SelectionState& selection, ecs::Entity entity);
+    // Moves `entity` to be the last child of `new_parent` (kNullEntity: a root) and records
+    // it. Refused (false, nothing changed or recorded) for an invalid entity or parent, the
+    // entity itself, or one of its descendants (KI-0016): that would build a Parent cycle.
+    bool reparent(scene::Scene& current_scene, ecs::Entity entity, ecs::Entity new_parent);
+    ecs::Entity duplicate(scene::Scene& current_scene, SelectionState& selection,
+                          ecs::Entity source);
+
+    // Replays the newest undo entry backwards / the newest redo entry forwards and moves it to
+    // the other stack. The selection follows the affected entity when it exists afterwards and
+    // is cleared when the replay removed entities (undone create/duplicate, redone delete).
+    // An interaction still open is ended first, like any other recorded edit: it becomes the
+    // newest entry (and so ends the redo branch, which makes a redo with a changed open
+    // interaction return false). Returns false when there is nothing to replay, or when an
+    // entry's entities are no longer valid: that is an invariant violation under linear
+    // history, so it is logged, nothing is mutated and the whole history is cleared.
+    bool undo(scene::Scene& current_scene, SelectionState& selection);
+    bool redo(scene::Scene& current_scene, SelectionState& selection);
+
+    void clear() noexcept;
+
+    [[nodiscard]] bool can_undo() const noexcept {
+        return !undo_stack_.empty();
+    }
+    [[nodiscard]] bool can_redo() const noexcept {
+        return !redo_stack_.empty();
+    }
+    [[nodiscard]] std::size_t undo_count() const noexcept {
+        return undo_stack_.size();
+    }
+    [[nodiscard]] std::size_t redo_count() const noexcept {
+        return redo_stack_.size();
+    }
+    // The estimated bytes held by the undo stack (what the byte bound limits).
+    [[nodiscard]] std::size_t undo_bytes() const noexcept {
+        return undo_bytes_;
+    }
+
+private:
+    struct TransformEdit {
+        ecs::Entity entity;
+        ecs::Transform before;
+        ecs::Transform after;
+    };
+    struct NameEdit {
+        ecs::Entity entity;
+        std::optional<std::string> before;
+        std::optional<std::string> after;
+    };
+    struct ReparentEdit {
+        ecs::Entity entity;
+        ParentSlot before;
+        ParentSlot after;
+    };
+    // A subtree that was created (create, create-child) or duplicated: undo destroys the whole
+    // subtree, redo recreates it from the snapshot at `slot`.
+    struct InsertEdit {
+        ecs::Entity root;
+        EntitySnapshot snapshot;
+        ParentSlot slot;
+    };
+    // One deleted entity: its children were reparented, not destroyed. Undo recreates the
+    // entity at `slot` and re-adopts `children` in their original order; redo deletes it again.
+    struct DeleteEdit {
+        ecs::Entity entity;
+        EntitySnapshot snapshot;
+        ParentSlot slot;
+        std::vector<ecs::Entity> children;
+    };
+    using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit>;
+
+    struct Stored {
+        Entry entry;
+        std::size_t bytes = 0;
+    };
+
+    void push(Entry entry);
+    bool replay(scene::Scene& current_scene, SelectionState& selection, bool undoing);
+    void rewrite_handles(const std::vector<HandleRemap>& remap);
+
+    EditHistoryLimits limits_;
+    std::deque<Stored> undo_stack_;  // oldest first
+    std::vector<Stored> redo_stack_; // newest (next redo) last
+    std::size_t undo_bytes_ = 0;
+
+    struct OpenTransformEdit {
+        ecs::Entity entity;
+        ecs::Transform before;
+    };
+    std::optional<OpenTransformEdit> open_edit_;
+};
+
+} // namespace aurore::editor

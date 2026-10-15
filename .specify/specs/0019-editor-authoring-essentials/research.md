@@ -1,6 +1,6 @@
 # Research: 0019 - Editor authoring essentials
 
-Source baseline: repository working tree on branch `feature/0018-m16-closeout`, read 2026-10-14 while M16/0018 T004 is validated and T005-T007 are pending. These facts must be re-verified against the actual main revision when T000 starts; later 0018 tasks (layout, convergence) may change editor files. Nothing here is a measurement, a prototype result or an approval.
+Source baseline: initial facts read 2026-10-14 on `feature/0018-m16-closeout`; **re-verified 2026-10-15 at main `8696fff39af684b41507b05063406ce17084eac4`** by 0019:T000 (corrections and additions in "T000 verification" below). Nothing here is a measurement, a prototype result or an approval; the human disposition lives in the tasks ledger receipt and ADR-0018.
 
 ## Reading rules
 
@@ -22,7 +22,7 @@ Facts below cite current source files and are observations only. Every "option" 
 
 ### Editor structure
 
-- `editor/hierarchy_panel.cpp` (202 lines): labels entities as `Entity %u` (index only); creates via `registry.create()` plus `emplace<ecs::Transform>` (root, child and menu paths); delete reparents children to the grandparent (or roots) before `registry.destroy` and clears selection if selected; drag-and-drop reparent via `Scene::set_parent` with a local ancestor-cycle guard because `Scene::set_parent` has no cycle detection. All these mutations call `Scene`/`Registry` directly: there is no command layer, so undo/redo requires either routing them through one or capturing state around them.
+- `editor/hierarchy_panel.cpp` (202 lines): labels entities as `Entity %u` (index only); creates via `registry.create()` plus `emplace<ecs::Transform>` (root, child and menu paths); delete reparents children to the grandparent (or roots) before `registry.destroy` and clears selection if selected; drag-and-drop reparent via `Scene::set_parent` guarded only against dropping an entity onto itself — **there is no ancestor-cycle guard** (the 2026-10-14 text claiming one was wrong; see [KI-0016](../../../docs/known-issues.md#ki-0016--hierarchy-drag-drop-can-create-parent-cycles)). All these mutations call `Scene`/`Registry` directly: there is no command layer, so undo/redo requires either routing them through one or capturing state around them.
 - `editor/main.cpp`: owns `std::unique_ptr<scene::Scene>` and `SelectionState`; initial sample scene creation (root, children, sphere) via `registry().create()`; scene load goes through `load_scene_preserving_selection` (temporary load, prepare callback, commit, `selection.scene_replaced()`).
 - `editor/selection_state.hpp`: full `ecs::Entity` plus `scene_epoch` and intent counters; `selected(registry)` clears destroyed/recycled handles; `select`, `clear`, `scene_replaced`, `begin_intent`, `apply_result`. It holds no Registry/Scene observers and nothing serialized. History restoring entities will have to interact with these generation/epoch rules.
 - `editor/gizmo.*`, `editor/inspector_panel.*` mutate `Transform` directly (gizmo drag is continuous; Inspector edits are widget-driven), which defines the coalescing problem for history.
@@ -87,6 +87,20 @@ Candidates only: history memory per entry/bound at representative scene sizes; s
 3. History model, handle policy on restore, ownership/lifetime, memory bound, scene-replacement policy, coverage beyond create/delete/transform.
 4. Bounds source/ownership and whether a small retained-bounds record is acceptable under ADR-0011/0017's no-retained-geometry stance.
 5. Shortcut/menu surface and input-ownership interaction with text fields and the viewport.
+
+## T000 verification (2026-10-15, main `8696fff3`)
+
+Observations from reading current source; none is a measurement.
+
+- **Handles cannot be resurrected.** `Registry::destroy` bumps the slot generation and pushes the index on a LIFO free list; `create` reuses the most recent free index with the bumped generation. There is no API to create at a given `{index, generation}`; an undone delete therefore yields a new handle, and `valid()` rejects the old one. Any history must remap handles or amend ADR-0008.
+- **Serializable set is `Transform` and `MeshRenderer` only.** `RigidBody`, `BoxCollider`, `SphereCollider`, the editor-local `DemoColor` (`editor/viewport_panel.hpp`) and `MeshRenderer::material` are not in `component_registry()`. `Scene::save` enumerates `ecs::View<Transform>` only (KI-0008). A registry-driven copy/snapshot is exactly "what save/reload keeps"; `DemoColor` needs an editor-side copy and physics components are dropped.
+- **Loader tolerance.** `Scene::load` throws unless `version == 1`, but iterates `component_registry()` and reads a component only if its key exists; an unknown key in an entity's `components` is ignored and an absent key is skipped. An additive optional `"Name"` entry therefore loads in old files and is ignored by old binaries without a version bump.
+- **Hierarchy mutation is append-only.** `Scene::set_parent` appends to the parent's `Children`; delete's reparent-to-grandparent appends children to the grandparent, losing their original order. Restoring sibling order on undo requires clear-and-reappend through the existing API; root order is Registry pool order and is not authored data.
+- **Text-input hazards that names introduce.** `gizmo.cpp` reads `ImGuiKey_T/E/R` unconditionally and `main.cpp` closes the editor on `Key::Escape` unconditionally; neither consults `WantTextInput`. Today no text field exists in the editor; a name field makes both reachable.
+- **Orbit camera** is a local `OrbitCameraState {target, yaw, pitch, distance}` in `main()` with distance clamped to `[0.5, 50]`; camera far plane is `100`. Frame selection changes only `target`/`distance`.
+- **Procedural AssetIds are session-local.** `register_procedural_mesh` mints a fresh id each run; a scene saved in an earlier session references an id that `AssetManager::find` returns `nullptr` for after relaunch, so a framing no-bounds fallback is reachable in normal use.
+- **Bounds sources.** The glTF importer already builds a `std::vector<Vertex>` of positions in `import_gltf_mesh`; the four `MeshAsset{...}` construction sites are the importer, the editor cube and the `pbr_demo`/`physics_demo`/`scene_demo` samples. No `Aabb` type exists in `engine/core`.
+- **Peer-editor references** with access date 2026-10-15 are listed in ADR-0018; Godot `Node.duplicate` documents recursive child copying, Godot `UndoRedo` documents `MERGE_ENDS`/`max_steps`, Unity `Undo` documents delta stacks with mouse-down group splitting and recreate-on-undo of destroyed objects.
 
 ## References
 

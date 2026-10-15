@@ -1,5 +1,9 @@
 #include <aurore/assets/asset_id.hpp>
+#include <aurore/core/logging.hpp>
+#include <aurore/ecs/name.hpp>
 #include <aurore/scene/component_serialization.hpp>
+
+#include <string>
 
 namespace aurore::ecs {
 
@@ -74,6 +78,45 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                     ecs::MeshRenderer mesh_renderer{};
                     ecs::from_json(j, mesh_renderer);
                     registry.emplace<ecs::MeshRenderer>(entity, mesh_renderer);
+                },
+        },
+        // Optional, additive entry (ADR-0018 section 1 / ADR-0009 amendment): scene
+        // version stays 1. Saved normalized so a file never carries text the loader
+        // would reject; loaded through the same ecs::normalize_name, and a value that
+        // is not a string or normalizes to empty leaves the entity unnamed (a warning,
+        // never a load error - names are display data, not identity).
+        ComponentTypeEntry{
+            .name = "Name",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::Name>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                return ecs::normalize_name(registry.get<ecs::Name>(entity).value);
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    if (!j.is_string()) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring non-string Name component; entity {} "
+                                        "left unnamed",
+                                        entity.index);
+                        return;
+                    }
+                    const std::string& raw = j.get_ref<const std::string&>();
+                    std::string normalized = ecs::normalize_name(raw);
+                    if (normalized.empty()) {
+                        if (!raw.empty()) {
+                            AURORE_LOG_WARN("Scene",
+                                            "Rejected invalid Name for entity {}; left "
+                                            "unnamed",
+                                            entity.index);
+                        }
+                        return;
+                    }
+                    if (normalized != raw) {
+                        AURORE_LOG_WARN("Scene", "Normalized Name for entity {}", entity.index);
+                    }
+                    registry.emplace<ecs::Name>(entity, ecs::Name{.value = std::move(normalized)});
                 },
         },
     };

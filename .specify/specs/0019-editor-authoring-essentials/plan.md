@@ -1,6 +1,6 @@
 # Plan: 0019 - Editor authoring essentials
 
-Status: DRAFT (2026-10-14) — PREPARED, not started. Product scope is approved by ADR-0016; technical design is NOT approved and every design below is an option list for T000, not a decision. Activation only after verified M16/0018 terminal delivery (T007 receipt). Nothing here was executed, validated or measured.
+Status: VALIDATION_PENDING (2026-10-15) — T000-T005 delivered; T006 and T007 validated awaiting delivery (PR#102). The human approved the designs recorded in [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) (receipt in the tasks ledger); the conditional boundaries below were the approved handoff and are now implemented and validated by each task's own evidence.
 
 ## Authority and starting boundary
 
@@ -11,7 +11,7 @@ This bundle builds on delivered 0018 contracts: the single main-owned `Selection
 ## Fresh-session recovery
 
 1. Read the constitution and injected repository instructions, PROJECT_STATUS checkpoint, MILESTONES execution index, this feature's spec, and the selected task record. Follow the existing `/next` protocol and ADR-0015, not an unchecked historical-task scan.
-2. Verify 0018:T007's published terminal evidence (`evidence-0018-T007`) per the [toolchain procedure](../../../docs/setup/toolchain.md#one-pr-evidence-release-lifecycle). Missing or mismatched M16 evidence keeps this feature unselected; do not start T000 early.
+2. Verify the predecessor's PR is MERGED with a successful run and cleaned-up branch per the [toolchain delivery record](../../../docs/setup/toolchain.md#one-pr-evidence-release-lifecycle) (ADR-0015 2026-10-15 amendment). A missing/unmerged predecessor keeps that task selected.
 3. Create the ordinary owned **0019:T000** branch; reconcile only observed M16 `[x]`/index/checkpoint facts there (never a bookkeeping PR), then run `pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json`.
 4. Execute only first-incomplete **0019:T000**. Research, present options and record the human decision. If no decision is available, stay at T000 with its exact unanswered questions. If approved now, finish/deliver T000 and stop; T001 belongs to a later `/next`.
 
@@ -28,9 +28,13 @@ Minimum packet, based on actual source and official/peer-editor references rathe
 
 **Gate:** T001-T005 cannot start until T000's actual architecture approval, plan amendments, concrete affected-file/read-set lists and behavioral test contracts are recorded and T000 delivery is verified. If an approved approach does not fit a bounded task, revise decomposition under the repository task protocol; do not hide new systems in a later task. No source implementation or prototype belongs to T000.
 
+## Approved design (T000 receipt, 2026-10-15)
+
+[ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) owns the exact clauses; this plan records the execution consequences. Candidate paths below are now the concrete handoff: T001 `ecs::Name`/`normalize_name` + registry entry + Inspector/Hierarchy + text-input gating; T002 `MeshBounds` on `MeshAsset` + `frame_selection` + camera/`F`; T003 `entity_ops` (`EntitySnapshot`, create/delete/duplicate) + `Ctrl+D`/Duplicate; T004 `EditHistory` (value/structural entries, handle rewrite, 256 entries/~16 MiB, coalescing primitive, clear-on-successful-load); T005 integration of every editor mutation incl. reparent cycle refusal ([KI-0016](../../../docs/known-issues.md#ki-0016--hierarchy-drag-drop-can-create-parent-cycles)), shortcuts and Undo/Redo buttons. ADR-0009/0010/0011 carry the dated amendments. The decomposition T001-T005 and IDs are unchanged; if an approved clause does not fit a bounded task, revise decomposition under the repository task protocol rather than hiding scope. Measurement scenarios (snapshot bytes/time, large-subtree duplicate and delete-undo time, importer bounds cost, frame latency) are recorded later with real environments and no invented thresholds.
+
 ## Conditional implementation boundaries
 
-All sections below are conditional on T000's approval. File names are candidates grounded in the current source, not approved designs.
+All sections below implement the designs approved by T000's receipt (ADR-0018). File names are concrete handoff candidates grounded in the baseline; a clause change returns to human disposition.
 
 ### T001 — Persistent names
 
@@ -104,4 +108,4 @@ Expected: all R1-R7 outcomes, no crash/assert/dangling access, clean actual Vulk
 
 ## Per-task evidence and terminal delivery
 
-Follow [ADR-0015](../../../docs/decisions/ADR-0015-single-pr-task-delivery.md) and the [native toolchain lifecycle](../../../docs/setup/toolchain.md#one-pr-evidence-release-lifecycle). Each atomic task has one owned draft-to-Ready PR containing its code/contracts/local evidence; declare the actual PR and deterministic task-specific release before final CI. Record dates, revision/environment, exact commands/scenarios, observed outcomes, approvals/reviews and durable local evidence. Use truthful `[v]` pending-terminal snapshots only after actual required acceptance; native current-head CI, exact-reviewed-head protected merge, owned cleanup and re-downloaded published prerelease/non-latest release assets/identities/hash are required before `[x]`. Late receipts travel in the next ordinary task's PR, never a bookkeeping PR or direct main commit.
+Follow [ADR-0015](../../../docs/decisions/ADR-0015-single-pr-task-delivery.md) (2026-10-15 amendment) and the [toolchain delivery record](../../../docs/setup/toolchain.md#one-pr-evidence-release-lifecycle). Each atomic task has one owned draft-to-Ready PR containing its code/contracts/local evidence; record the actual PR before final CI. Record dates, revision/environment, exact commands/scenarios, observed outcomes and approvals/reviews concisely. Use truthful `[v]` pending-terminal snapshots only after actual required acceptance; native current-head CI and the exact-reviewed-head protected merge with owned cleanup are required before `[x]`. The delivery line (PR, reviewed head, merge commit, CI run id) is folded in by the next ordinary task's PR, never a bookkeeping PR or direct main commit. No evidence release is published.

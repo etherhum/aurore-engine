@@ -1,6 +1,6 @@
 # Spec: 0019 - Editor authoring essentials (M17 / Phase 11d)
 
-Status: DRAFT (2026-10-14) — PREPARED, not started. Product scope (names, duplicate, frame-selection, undo/redo for create/delete/transform) is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the MILESTONES M17 reservation. Technical design (name storage/serialization, duplicate parent-child and reference semantics, history model/ownership/lifetime, framing bounds source) is NOT approved: T000 must research it and obtain explicit human approval. Activation is allowed only after verified M16/0018 terminal delivery. No authoring code, schema change or design decision exists in this bundle.
+Status: VALIDATION_PENDING (2026-10-15) — M16/0018 and 0019:T000-T005 terminal delivery verified; T006 (live acceptance) and T007 (convergence/M18 handoff) are validated awaiting native delivery (sole PR#102 under the one-time ADR-0015 exception). Product scope is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the technical design by the human's exact 2026-10-15 receipt in the T000 ledger, recorded in [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) (ACCEPTED). M17 is COMPLETE only after PR#102 is MERGED and its delivery is folded.
 
 ## Purpose and ownership
 
@@ -12,7 +12,7 @@ Give the existing editor the minimum authoring comforts needed before static imp
 
 The approved scope is recorded in ADR-0016 and spec 0018's bounded non-goals, which assign naming, duplicate, frame-selection and undo/redo to this reservation "including separate architecture gates and an explicit duplication/parent-child policy before implementation". The originating 2026-10-13 user approval is quoted in [spec 0018](../0018-editor-viewport-selection/spec.md#t000-product-approval-receipt). No new approval is created by this preparation (2026-10-14).
 
-Not approved: any name component/field/schema shape or version policy, any duplicate algorithm for hierarchy or asset references, any command/snapshot history design, history ownership/lifetime/memory bound, any retained CPU bounds or `MeshAsset` representation change, new dependencies, or public engine API change. Prior editor/asset/scene approvals do not supply these decisions.
+Approved by the T000 receipt (2026-10-15, [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md)): the optional `"Name"` component with scene version unchanged, subtree duplicate semantics, the editor-local command+snapshot history with handle rewrite (no ECS API change), the retained `MeshBounds` on `MeshAsset` and the shortcut/Hierarchy command surface, each with its exact clauses and unmeasured constants. Still not approved: any dependency, public engine API change beyond `Name`/`MeshBounds`, persistent history, multi-select, clipboard/prefab, or any behavior outside those clauses; prior editor/asset/scene approvals do not extend them.
 
 ## Requirements
 
@@ -31,6 +31,8 @@ Not approved: any name component/field/schema shape or version policy, any dupli
 
 T000 must present, per decision area, the viable options against the current source, a recommendation, rejected alternatives, consequences, costs as unmeasured hypotheses and revisit criteria; the human must explicitly approve each material choice before T001+. Decision areas: (1) name storage and scene serialization/version policy; (2) duplicate semantics including parent-child/subtree and asset-reference handling; (3) undo/redo command/snapshot model, ownership, lifetime, memory bound and interaction with `SelectionState` and scene epochs; (4) framing math and bounds source given GPU-only `MeshAsset`. T000 records the exact date, accepted/rejected scope and approval reference in the task ledger and reconciles plan/ADRs/task read sets. A product approval never substitutes for this receipt.
 
+**T000 disposition (2026-10-15):** all four decision areas plus the command surface were approved as proposed; the duplicate parent-child policy is the human-approved subtree duplicate, not an inference. Later tasks implement exactly ADR-0018; a change to a clause returns to human disposition.
+
 Retain existing accepted contracts unless a specifically approved amendment changes them: [editor ADR-0010](../../../docs/decisions/ADR-0010-editor-architecture.md), [asset ADR-0011](../../../docs/decisions/ADR-0011-asset-identity.md), [ECS ADR-0008](../../../docs/decisions/ADR-0008-ecs-storage.md), [scene ADR-0009](../../../docs/decisions/ADR-0009-scene-serialization-hierarchy.md), [viewport picking ADR-0017](../../../docs/decisions/ADR-0017-viewport-picking.md) and [RHI ADR-0003](../../../docs/decisions/ADR-0003-renderer-rhi-abstraction.md).
 
 ## Bounded non-goals
@@ -43,4 +45,4 @@ Retain existing accepted contracts unless a specifically approved amendment chan
 
 ## Feature exit criteria
 
-R1-R7 work end-to-end through the designs approved in T000; R8 behavioral/live GUI/full-log acceptance with durable evidence and applicable quality pass; full Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all eight ordered tasks T000-T007 have verified native delivery. Observable exit (MILESTONES M17): names persist; duplication and undo/redo preserve the approved hierarchy/reference semantics; framing works for imported and builtin bounds. This feature is not started; no stage or design approval is invented.
+R1-R7 work end-to-end through the designs approved in T000; R8 behavioral/live GUI/full-log acceptance with durable evidence and applicable quality pass; full Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all eight ordered tasks T000-T007 have verified native delivery. Observable exit (MILESTONES M17): names persist; duplication and undo/redo preserve the approved hierarchy/reference semantics; framing works for imported and builtin bounds. T000-T005 are delivered; T006 (live acceptance) and T007 (convergence) are validated awaiting delivery (PR#102), and no stage or design approval beyond ADR-0018 is invented. The next bundle, 0020-project-assets-static-import (M18), is prepared as DRAFT with its own first research/approval task.

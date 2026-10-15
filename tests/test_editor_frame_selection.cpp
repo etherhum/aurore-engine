@@ -1,0 +1,292 @@
+#include <aurore/assets/asset_manager.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/scene/scene.hpp>
+#include <aurore/scene/world_transform.hpp>
+
+#include <algorithm>
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <limits>
+
+#include "../editor/frame_selection.hpp"
+#include "null_device.hpp"
+
+using aurore::assets::AssetId;
+using aurore::assets::AssetManager;
+using aurore::assets::MeshAsset;
+using aurore::core::Vec3;
+using aurore::ecs::Entity;
+using aurore::ecs::MeshRenderer;
+using aurore::ecs::Transform;
+using aurore::editor::frame_entity;
+using aurore::editor::FrameCamera;
+using aurore::editor::kFrameFallbackRadius;
+using aurore::editor::kFrameMargin;
+using aurore::scene::Scene;
+using aurore::scene::WorldTransform;
+using Catch::Approx;
+
+namespace {
+
+constexpr float kVerticalFov = glm::pi<float>() / 3.0F; // 60 degrees: sin(half-angle) == 0.5
+
+FrameCamera make_camera(float aspect = 1.0F) {
+    return FrameCamera{.vertical_fov_radians = kVerticalFov,
+                       .aspect = aspect,
+                       .min_distance = 0.5F,
+                       .max_distance = 1000.0F};
+}
+
+// The distance the contract prescribes for a sphere of `radius`, recomputed here from
+// the documented formula rather than read back from the implementation.
+float expected_distance(float radius, float aspect) {
+    const float horizontal = 2.0F * std::atan(std::tan(kVerticalFov / 2.0F) * aspect);
+    return radius / std::sin(std::min(kVerticalFov, horizontal) / 2.0F) * kFrameMargin;
+}
+
+// A real AssetManager (over a no-op device) and Scene; entities reference a unit cube with
+// valid +-0.5 bounds, or other procedural meshes registered by the test.
+struct World {
+    aurore::test::NullDevice device;
+    AssetManager assets{device};
+    Scene scene;
+    AssetId cube = assets.register_procedural_mesh(MeshAsset{
+        .vertex_buffer = {},
+        .index_buffer = {},
+        .index_count = 0,
+        .bounds = {.min = {-0.5F, -0.5F, -0.5F}, .max = {0.5F, 0.5F, 0.5F}, .valid = true},
+    });
+
+    Entity make_entity(const Transform& transform) {
+        const Entity entity = scene.registry().create();
+        scene.registry().emplace<Transform>(entity, transform);
+        return entity;
+    }
+    Entity make_cube(const Transform& transform) {
+        const Entity entity = make_entity(transform);
+        scene.registry().emplace<MeshRenderer>(entity, MeshRenderer{.mesh = cube});
+        return entity;
+    }
+    void propagate() {
+        aurore::scene::propagate_world_transforms(scene.registry());
+    }
+    [[nodiscard]] auto frame(Entity entity, const FrameCamera& cam = make_camera()) const {
+        return frame_entity(scene.registry(), assets, entity, cam);
+    }
+};
+
+} // namespace
+
+TEST_CASE("frame_entity fits a unit cube at its world position", "[editor][frame]") {
+    World world;
+    const Entity cube = world.make_cube(Transform{.position = {10.0F, -2.0F, 3.0F}});
+    world.propagate();
+
+    const auto fit = world.frame(cube);
+
+    REQUIRE(fit.has_value());
+    CHECK(fit->target.x == Approx(10.0F));
+    CHECK(fit->target.y == Approx(-2.0F));
+    CHECK(fit->target.z == Approx(3.0F));
+    CHECK(fit->distance == Approx(expected_distance(std::sqrt(3.0F) / 2.0F, 1.0F)));
+}
+
+TEST_CASE("frame_entity covers rotated, non-uniform and reflected transforms", "[editor][frame]") {
+    World world;
+
+    SECTION("a non-uniform scale rotated a quarter turn extends along the other axis") {
+        // 4x1x1 about Z by 90 degrees: world half-extents (0.5, 2, 0.5).
+        const Entity cube = world.make_cube(
+            Transform{.rotation = glm::angleAxis(glm::half_pi<float>(), Vec3{0.0F, 0.0F, 1.0F}),
+                      .scale = {4.0F, 1.0F, 1.0F}});
+        world.propagate();
+
+        const auto fit = world.frame(cube);
+
+        REQUIRE(fit.has_value());
+        CHECK(fit->target.x == Approx(0.0F).margin(1e-5F));
+        CHECK(fit->target.y == Approx(0.0F).margin(1e-5F));
+        CHECK(fit->distance == Approx(expected_distance(0.5F * std::sqrt(18.0F), 1.0F)));
+    }
+
+    SECTION("a reflected scale keeps the box ordered and centred") {
+        const Entity cube = world.make_cube(
+            Transform{.position = {5.0F, 0.0F, 0.0F}, .scale = {-2.0F, 1.0F, 1.0F}});
+        world.propagate();
+
+        const auto fit = world.frame(cube);
+
+        REQUIRE(fit.has_value());
+        CHECK(fit->target.x == Approx(5.0F));
+        CHECK(fit->distance == Approx(expected_distance(0.5F * std::sqrt(6.0F), 1.0F)));
+    }
+
+    SECTION("an arbitrary rotation is bounded by its eight corners, not its axes") {
+        // Rotating a unit cube 45 degrees about Z widens its world box to sqrt(2) in x and y.
+        const Entity cube = world.make_cube(Transform{
+            .rotation = glm::angleAxis(glm::quarter_pi<float>(), Vec3{0.0F, 0.0F, 1.0F})});
+        world.propagate();
+
+        const auto fit = world.frame(cube);
+
+        REQUIRE(fit.has_value());
+        CHECK(fit->distance ==
+              Approx(expected_distance(0.5F * std::sqrt(2.0F + 2.0F + 1.0F), 1.0F)));
+    }
+}
+
+TEST_CASE("frame_entity frames the subtree, through the parent transform", "[editor][frame]") {
+    World world;
+    const Entity parent =
+        world.make_entity(Transform{.position = {0.0F, 10.0F, 0.0F}, .scale = {2.0F, 2.0F, 2.0F}});
+    const Entity left = world.make_cube(Transform{.position = {-1.5F, 0.0F, 0.0F}});
+    const Entity right = world.make_cube(Transform{.position = {1.5F, 0.0F, 0.0F}});
+    world.scene.set_parent(left, parent);
+    world.scene.set_parent(right, parent);
+    world.propagate();
+
+    SECTION("an empty parent frames the union of its children") {
+        const auto fit = world.frame(parent);
+
+        // Children sit at world x = +-3 with world size 1 * 2: union x in [-4, 4], y and z +-1.
+        REQUIRE(fit.has_value());
+        CHECK(fit->target.x == Approx(0.0F).margin(1e-5F));
+        CHECK(fit->target.y == Approx(10.0F));
+        CHECK(fit->distance ==
+              Approx(expected_distance(0.5F * std::sqrt(64.0F + 4.0F + 4.0F), 1.0F)));
+    }
+
+    SECTION("a child frames only itself") {
+        const auto fit = world.frame(right);
+
+        REQUIRE(fit.has_value());
+        CHECK(fit->target.x == Approx(3.0F));
+        CHECK(fit->target.y == Approx(10.0F));
+        CHECK(fit->distance == Approx(expected_distance(0.5F * std::sqrt(12.0F), 1.0F)));
+    }
+}
+
+TEST_CASE("frame_entity distance is decided by the narrower field of view", "[editor][frame]") {
+    World world;
+    const Entity cube = world.make_cube(Transform{});
+    world.propagate();
+    const float radius = std::sqrt(3.0F) / 2.0F;
+
+    const auto tall = world.frame(cube, make_camera(0.5F));
+    const auto wide = world.frame(cube, make_camera(2.0F));
+
+    REQUIRE(tall.has_value());
+    REQUIRE(wide.has_value());
+    CHECK(tall->distance == Approx(expected_distance(radius, 0.5F)));
+    CHECK(wide->distance == Approx(expected_distance(radius, 2.0F)));
+    CHECK(tall->distance > wide->distance);
+    // A wide viewport is limited by the vertical field of view, exactly as a square one.
+    CHECK(wide->distance == Approx(expected_distance(radius, 1.0F)));
+}
+
+TEST_CASE("frame_entity without usable bounds centres on the world position", "[editor][frame]") {
+    World world;
+    const AssetId unmeasured = world.assets.register_procedural_mesh(MeshAsset{});
+    const Entity empty = world.make_entity(Transform{.position = {1.0F, 2.0F, 3.0F}});
+    const Entity unmeasured_mesh = world.make_entity(Transform{.position = {4.0F, 5.0F, 6.0F}});
+    world.scene.registry().emplace<MeshRenderer>(unmeasured_mesh, MeshRenderer{.mesh = unmeasured});
+    const Entity stale_asset = world.make_entity(Transform{.position = {7.0F, 8.0F, 9.0F}});
+    world.scene.registry().emplace<MeshRenderer>(stale_asset,
+                                                 MeshRenderer{.mesh = AssetId::generate()});
+    world.propagate();
+
+    for (const auto& [entity, expected] : {std::pair{empty, Vec3{1.0F, 2.0F, 3.0F}},
+                                           std::pair{unmeasured_mesh, Vec3{4.0F, 5.0F, 6.0F}},
+                                           std::pair{stale_asset, Vec3{7.0F, 8.0F, 9.0F}}}) {
+        const auto fit = world.frame(entity);
+        REQUIRE(fit.has_value());
+        CHECK(fit->target.x == Approx(expected.x));
+        CHECK(fit->target.y == Approx(expected.y));
+        CHECK(fit->target.z == Approx(expected.z));
+        CHECK(fit->distance == Approx(expected_distance(kFrameFallbackRadius, 1.0F)));
+    }
+}
+
+TEST_CASE("frame_entity clamps to the orbit limits", "[editor][frame]") {
+    World world;
+    const Entity huge = world.make_cube(Transform{.scale = {5000.0F, 5000.0F, 5000.0F}});
+    const Entity tiny = world.make_cube(Transform{.scale = {0.001F, 0.001F, 0.001F}});
+    world.propagate();
+    FrameCamera cam = make_camera();
+    cam.min_distance = 0.5F;
+    cam.max_distance = 50.0F;
+
+    const auto far = world.frame(huge, cam);
+    const auto near = world.frame(tiny, cam);
+
+    REQUIRE(far.has_value());
+    REQUIRE(near.has_value());
+    CHECK(far->distance == 50.0F);
+    CHECK(near->distance == 0.5F);
+}
+
+TEST_CASE("frame_entity is a no-op for an invalid selection or unusable input", "[editor][frame]") {
+    World world;
+    const Entity cube = world.make_cube(Transform{});
+
+    SECTION("an entity that has not been propagated yet has no world position") {
+        CHECK_FALSE(world.frame(cube).has_value());
+    }
+
+    world.propagate();
+
+    SECTION("the null entity") {
+        CHECK_FALSE(world.frame(aurore::ecs::kNullEntity).has_value());
+    }
+    SECTION("a destroyed entity, even after its slot is reused") {
+        world.scene.registry().destroy(cube);
+        const Entity replacement = world.make_cube(Transform{.position = {9.0F, 9.0F, 9.0F}});
+        world.propagate();
+        REQUIRE(replacement.index == cube.index);
+
+        CHECK_FALSE(world.frame(cube).has_value());
+        CHECK(world.frame(replacement).has_value());
+    }
+    SECTION("camera facts that cannot produce a distance") {
+        FrameCamera bad = make_camera();
+        bad.aspect = 0.0F;
+        CHECK_FALSE(world.frame(cube, bad).has_value());
+        bad = make_camera();
+        bad.min_distance = 10.0F;
+        bad.max_distance = 1.0F;
+        CHECK_FALSE(world.frame(cube, bad).has_value());
+        bad = make_camera();
+        bad.vertical_fov_radians = std::numeric_limits<float>::quiet_NaN();
+        CHECK_FALSE(world.frame(cube, bad).has_value());
+    }
+    SECTION("a non-finite transform never yields a camera") {
+        world.scene.registry().get<Transform>(cube).position.x =
+            std::numeric_limits<float>::quiet_NaN();
+        world.propagate();
+        CHECK_FALSE(world.frame(cube).has_value());
+    }
+}
+
+TEST_CASE("frame_entity terminates on a parent cycle", "[editor][frame]") {
+    // KI-0016: drag-drop can currently build a parent cycle; framing must not loop.
+    World world;
+    const Entity a = world.make_cube(Transform{});
+    const Entity b = world.make_cube(Transform{.position = {4.0F, 0.0F, 0.0F}});
+    world.scene.set_parent(b, a);
+    world.scene.set_parent(a, b);
+    world.scene.registry().emplace<WorldTransform>(
+        a, WorldTransform{.matrix = aurore::core::Mat4{1.0F}});
+    world.scene.registry().emplace<WorldTransform>(
+        b,
+        WorldTransform{.matrix = glm::translate(aurore::core::Mat4{1.0F}, Vec3{4.0F, 0.0F, 0.0F})});
+
+    const auto fit = world.frame(a);
+
+    REQUIRE(fit.has_value());
+    CHECK(fit->target.x == Approx(2.0F));
+    CHECK(fit->distance == Approx(expected_distance(0.5F * std::sqrt(25.0F + 1.0F + 1.0F), 1.0F)));
+}

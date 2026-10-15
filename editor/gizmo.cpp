@@ -13,34 +13,45 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/matrix_decompose.hpp>
 
+#include "edit_history.hpp"
+
 namespace aurore::editor {
 
 namespace {
 // Persists only the gizmo operation across frames. The selected entity comes
 // from Main's SelectionState, not from a panel-owned persistent selection.
 ImGuizmo::OPERATION g_operation = ImGuizmo::TRANSLATE;
+// Whether the previous call was inside a drag that opened a history interaction.
+bool g_dragging = false;
 } // namespace
 
 bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                          const core::Mat4& projection, float rect_x, float rect_y, float rect_width,
-                         float rect_height) {
+                         float rect_height, EditHistory& history) {
     ecs::Registry& registry = current_scene.registry();
 
     if (!registry.valid(selected) || !registry.has<ecs::Transform>(selected) ||
         !registry.has<scene::WorldTransform>(selected)) {
+        if (g_dragging) { // the target vanished mid-drag: close the interaction
+            history.end_transform_edit(registry);
+            g_dragging = false;
+        }
         return false;
     }
 
     // Keyboard shortcuts - mirrors ImGuizmo's own documented T/E/R
-    // example exactly.
-    if (ImGui::IsKeyPressed(ImGuiKey_T)) {
-        g_operation = ImGuizmo::TRANSLATE;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_E)) {
-        g_operation = ImGuizmo::ROTATE;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_R)) {
-        g_operation = ImGuizmo::SCALE;
+    // example exactly, but never while a text field owns the keyboard
+    // (typing a name must not switch the gizmo mode; ADR-0018 section 1).
+    if (!ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_T)) {
+            g_operation = ImGuizmo::TRANSLATE;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_E)) {
+            g_operation = ImGuizmo::ROTATE;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_R)) {
+            g_operation = ImGuizmo::SCALE;
+        }
     }
 
     ImGuizmo::SetDrawlist();
@@ -67,7 +78,15 @@ bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, cons
     // drag or lands on a gizmo handle is never also a viewport pick.
     const bool owns_pointer = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
     if (!ImGuizmo::IsUsing()) {
+        if (g_dragging) { // drag ended: one entry for the whole drag
+            history.end_transform_edit(registry);
+            g_dragging = false;
+        }
         return owns_pointer;
+    }
+    if (!g_dragging) { // drag started: the Transform is still the pre-drag value here
+        history.begin_transform_edit(registry, selected);
+        g_dragging = true;
     }
 
     // Convert the gizmo's resulting world matrix back to a parent-

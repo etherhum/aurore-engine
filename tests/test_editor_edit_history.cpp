@@ -1,0 +1,830 @@
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/name.hpp>
+#include <aurore/ecs/view.hpp>
+#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/scene/scene.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "../editor/demo_color.hpp"
+#include "../editor/edit_history.hpp"
+#include "../editor/entity_name.hpp"
+#include "../editor/entity_ops.hpp"
+#include "../editor/selection_state.hpp"
+
+using aurore::assets::AssetId;
+using aurore::core::Vec3;
+using aurore::ecs::Entity;
+using aurore::ecs::kNullEntity;
+using aurore::ecs::MeshRenderer;
+using aurore::ecs::Name;
+using aurore::ecs::Transform;
+using aurore::editor::DemoColor;
+using aurore::editor::EditHistory;
+using aurore::editor::EditHistoryLimits;
+using aurore::editor::parent_slot;
+using aurore::editor::ParentSlot;
+using aurore::editor::SelectionState;
+using aurore::scene::Children;
+using aurore::scene::Parent;
+using aurore::scene::Scene;
+
+namespace {
+
+struct World {
+    Scene scene;
+    SelectionState selection;
+    EditHistory history;
+
+    explicit World(EditHistoryLimits limits = {}) : history(limits) {}
+
+    aurore::ecs::Registry& registry() {
+        return scene.registry();
+    }
+    Entity make(const char* name, Entity parent = kNullEntity) {
+        const Entity entity = aurore::editor::create_entity(scene, parent);
+        if (name != nullptr) {
+            registry().emplace<Name>(entity, Name{.value = name});
+        }
+        return entity;
+    }
+    std::vector<Entity> children(Entity entity) {
+        return registry().has<Children>(entity) ? registry().get<Children>(entity).children
+                                                : std::vector<Entity>{};
+    }
+    std::size_t entity_count() {
+        std::size_t count = 0;
+        for (auto [entity, transform] : aurore::ecs::View<Transform>(registry())) {
+            (void)entity;
+            (void)transform;
+            ++count;
+        }
+        return count;
+    }
+    bool undo() {
+        return history.undo(scene, selection);
+    }
+    bool redo() {
+        return history.redo(scene, selection);
+    }
+    void set_x(Entity entity, float x) {
+        registry().get<Transform>(entity).position.x = x;
+    }
+    // Applies an x change and records it as a finished edit.
+    void edit_x(Entity entity, float x) {
+        const Transform before = registry().get<Transform>(entity);
+        set_x(entity, x);
+        history.record_transform(entity, before, registry().get<Transform>(entity));
+    }
+    float x(Entity entity) {
+        return registry().get<Transform>(entity).position.x;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Transform edits undo and redo in strict linear order and select the entity",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    const Entity b = world.make("B");
+    world.edit_x(a, 1.0F);
+    world.edit_x(b, 2.0F);
+    world.edit_x(a, 3.0F);
+    REQUIRE(world.history.undo_count() == 3);
+
+    REQUIRE(world.undo());
+    CHECK(world.x(a) == 1.0F);
+    CHECK(world.selection.selected(world.registry()) == a);
+    REQUIRE(world.undo());
+    CHECK(world.x(b) == 0.0F);
+    CHECK(world.selection.selected(world.registry()) == b);
+    REQUIRE(world.undo());
+    CHECK(world.x(a) == 0.0F);
+    CHECK_FALSE(world.undo()); // nothing left, nothing changes
+    CHECK(world.x(a) == 0.0F);
+
+    REQUIRE(world.redo());
+    CHECK(world.x(a) == 1.0F);
+    REQUIRE(world.redo());
+    CHECK(world.x(b) == 2.0F);
+    REQUIRE(world.redo());
+    CHECK(world.x(a) == 3.0F);
+    CHECK_FALSE(world.redo());
+    CHECK(world.history.undo_count() == 3);
+    CHECK(world.history.redo_count() == 0);
+}
+
+TEST_CASE("A new edit after an undo clears the redo branch", "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.edit_x(a, 1.0F);
+    world.edit_x(a, 2.0F);
+    REQUIRE(world.undo());
+    REQUIRE(world.history.can_redo());
+
+    world.edit_x(a, 5.0F);
+
+    CHECK_FALSE(world.history.can_redo());
+    CHECK_FALSE(world.redo());
+    CHECK(world.history.undo_count() == 2);
+    REQUIRE(world.undo());
+    CHECK(world.x(a) == 1.0F); // the abandoned 2.0 edit is gone, not replayed
+}
+
+TEST_CASE("An edit that changes nothing records nothing", "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    const Transform same = world.registry().get<Transform>(a);
+
+    world.history.record_transform(a, same, same);
+    world.history.record_name(a, std::string("A"), std::string("A"));
+    world.history.record_reparent(a, ParentSlot{}, ParentSlot{});
+
+    CHECK(world.history.undo_count() == 0);
+}
+
+TEST_CASE("The entry count bound evicts the oldest first and keeps the newest",
+          "[editor][history]") {
+    World world(EditHistoryLimits{.max_entries = 3, .max_bytes = 1U << 30U});
+    const Entity a = world.make("A");
+    for (int i = 1; i <= 5; ++i) {
+        world.edit_x(a, static_cast<float>(i));
+    }
+
+    CHECK(world.history.undo_count() == 3);
+    REQUIRE(world.undo());
+    REQUIRE(world.undo());
+    REQUIRE(world.undo());
+    CHECK_FALSE(world.undo());
+    CHECK(world.x(a) == 2.0F); // edits 1 and 2 were evicted: the oldest reachable state is 2.0
+}
+
+TEST_CASE("The byte bound evicts the oldest first and always keeps the newest",
+          "[editor][history]") {
+    EditHistory probe;
+    probe.record_name(Entity{0, 0}, std::string(100, 'a'), std::string(100, 'b'));
+    const std::size_t per_entry = probe.undo_bytes();
+    REQUIRE(per_entry > 200);
+
+    SECTION("a bound that fits two entries holds two") {
+        World world(
+            EditHistoryLimits{.max_entries = 100, .max_bytes = per_entry * 2 + per_entry / 2});
+        const Entity a = world.make("A");
+        for (char c = 'b'; c <= 'e'; ++c) {
+            world.history.record_name(a, std::string(100, static_cast<char>(c - 1)),
+                                      std::string(100, c));
+        }
+        CHECK(world.history.undo_count() == 2);
+        CHECK(world.history.undo_bytes() <= per_entry * 2 + per_entry / 2);
+    }
+    SECTION("an entry larger than the whole bound is still kept alone") {
+        World world(EditHistoryLimits{.max_entries = 100, .max_bytes = 1});
+        const Entity a = world.make("A");
+        world.history.record_name(a, std::string("x"), std::string(100, 'y'));
+        world.history.record_name(a, std::string(100, 'y'), std::string(100, 'z'));
+        CHECK(world.history.undo_count() == 1);
+        CHECK(world.history.undo_bytes() > 1);
+    }
+}
+
+TEST_CASE("One interaction is one entry and an unchanged interaction is none",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.set_x(a, 1.0F);
+
+    world.history.begin_transform_edit(world.registry(), a);
+    REQUIRE(world.history.transform_edit_open());
+    for (int i = 2; i <= 40; ++i) { // a drag: many frames, one logical edit
+        world.set_x(a, static_cast<float>(i));
+    }
+    world.history.end_transform_edit(world.registry());
+    CHECK_FALSE(world.history.transform_edit_open());
+    REQUIRE(world.history.undo_count() == 1);
+
+    world.history.begin_transform_edit(world.registry(), a);
+    world.history.end_transform_edit(world.registry()); // a click without a change
+    CHECK(world.history.undo_count() == 1);
+
+    world.history.begin_transform_edit(world.registry(), a);
+    world.set_x(a, 99.0F);
+    world.history.cancel_transform_edit(); // dropped interaction records nothing
+    CHECK(world.history.undo_count() == 1);
+
+    REQUIRE(world.undo());
+    CHECK(world.x(a) == 1.0F); // back to where the drag began, not to its first frame
+    REQUIRE(world.redo());
+    CHECK(world.x(a) == 40.0F);
+}
+
+TEST_CASE("Starting an interaction ends the open one, and a deleted target records nothing",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    const Entity b = world.make("B");
+
+    world.history.begin_transform_edit(world.registry(), a);
+    world.set_x(a, 4.0F);
+    world.history.begin_transform_edit(world.registry(), b);
+    CHECK(world.history.undo_count() == 1); // a's edit was ended by b's begin
+    world.set_x(b, 6.0F);
+    world.registry().destroy(b);
+    world.history.end_transform_edit(world.registry());
+
+    CHECK(world.history.undo_count() == 1);
+    CHECK_FALSE(world.history.transform_edit_open());
+}
+
+TEST_CASE("Name edits undo to the previous text or to unnamed", "[editor][history]") {
+    World world;
+    const Entity a = world.make(nullptr);
+    REQUIRE(aurore::editor::set_entity_name(world.registry(), a, "First"));
+    world.history.record_name(a, std::nullopt, std::string("First"));
+    REQUIRE(aurore::editor::set_entity_name(world.registry(), a, "Second"));
+    world.history.record_name(a, std::string("First"), std::string("Second"));
+
+    REQUIRE(world.undo());
+    CHECK(world.registry().get<Name>(a).value == "First");
+    REQUIRE(world.undo());
+    CHECK_FALSE(world.registry().has<Name>(a));
+    REQUIRE(world.redo());
+    CHECK(world.registry().get<Name>(a).value == "First");
+    REQUIRE(world.redo());
+    CHECK(world.registry().get<Name>(a).value == "Second");
+}
+
+TEST_CASE("Reparent undo restores the parent and the sibling position", "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity q = world.make("Q");
+    const Entity a = world.make("A", p);
+    const Entity b = world.make("B", p);
+    const Entity c = world.make("C", p);
+
+    const ParentSlot before = parent_slot(world.registry(), a);
+    REQUIRE(before.parent == p);
+    REQUIRE(before.index == 0);
+    world.scene.set_parent(a, q);
+    world.history.record_reparent(a, before, parent_slot(world.registry(), a));
+    REQUIRE(world.children(p) == std::vector<Entity>{b, c});
+
+    REQUIRE(world.undo());
+    CHECK(world.children(p) == std::vector<Entity>{a, b, c}); // back at index 0, not the end
+    CHECK(world.children(q).empty());
+    CHECK(world.registry().get<Parent>(a).parent == p);
+    REQUIRE(world.redo());
+    CHECK(world.children(q) == std::vector<Entity>{a});
+
+    SECTION("a child made a root and put back in the middle") {
+        const ParentSlot mid = parent_slot(world.registry(), b);
+        REQUIRE(mid.index == 0); // a left p, so b is first
+        world.scene.clear_parent(b);
+        world.history.record_reparent(b, mid, parent_slot(world.registry(), b));
+        CHECK_FALSE(world.registry().has<Parent>(b));
+        REQUIRE(world.undo());
+        CHECK(world.children(p) == std::vector<Entity>{b, c});
+    }
+}
+
+TEST_CASE("Create undoes to nothing and redo recreates it with the same parent and position",
+          "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity first = world.make("First", p);
+    const Entity created = world.history.create(world.scene, world.selection, p);
+    REQUIRE(world.children(p) == std::vector<Entity>{first, created});
+    CHECK(world.selection.selected(world.registry()) == created);
+
+    REQUIRE(world.undo());
+    CHECK_FALSE(world.registry().valid(created));
+    CHECK(world.children(p) == std::vector<Entity>{first});
+    CHECK(world.selection.selected(world.registry()) == kNullEntity);
+
+    REQUIRE(world.redo());
+    const Entity recreated = world.selection.selected(world.registry());
+    CHECK(recreated != kNullEntity);
+    CHECK(recreated != created); // a new handle
+    CHECK(world.children(p) == std::vector<Entity>{first, recreated});
+    CHECK(world.registry().has<Transform>(recreated));
+}
+
+TEST_CASE("Entries recorded before a recreation follow the entity to its new handle",
+          "[editor][history]") {
+    World world;
+    const Entity created = world.history.create(world.scene, world.selection, kNullEntity);
+    world.edit_x(created, 5.0F);
+    REQUIRE(world.undo());
+    REQUIRE(world.undo()); // the entity is gone
+    REQUIRE_FALSE(world.registry().valid(created));
+
+    REQUIRE(world.redo()); // recreated under a new handle
+    const Entity recreated = world.selection.selected(world.registry());
+    REQUIRE(recreated != created);
+    REQUIRE(world.redo()); // the transform edit, recorded against the old handle
+
+    CHECK(world.x(recreated) == 5.0F);
+    CHECK(world.selection.selected(world.registry()) == recreated);
+}
+
+TEST_CASE("Delete undo restores components, parent, sibling order and children under a new handle",
+          "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity a = world.make("A", p);
+    const Entity b = world.make("B", p);
+    const Entity c = world.make("C", p);
+    const Entity b1 = world.make("B1", b);
+    const Entity b2 = world.make("B2", b);
+    const AssetId mesh = AssetId::generate();
+    world.registry().emplace<MeshRenderer>(b, MeshRenderer{.mesh = mesh, .first_index = 3});
+    world.registry().emplace<DemoColor>(b, DemoColor{.r = 0.25F, .g = 0.5F, .b = 0.75F});
+    world.set_x(b, 7.0F);
+
+    REQUIRE(world.history.erase(world.scene, world.selection, b));
+    CHECK_FALSE(world.registry().valid(b));
+    CHECK(world.children(p) == std::vector<Entity>{a, c, b1, b2}); // children moved up
+
+    REQUIRE(world.undo());
+    const Entity restored = world.selection.selected(world.registry());
+    REQUIRE(world.registry().valid(restored));
+    CHECK(restored != b);
+    CHECK(world.children(p) == std::vector<Entity>{a, restored, c});
+    CHECK(world.children(restored) == std::vector<Entity>{b1, b2});
+    CHECK(world.registry().get<Parent>(b1).parent == restored);
+    CHECK(world.registry().get<Name>(restored).value == "B");
+    CHECK(world.x(restored) == 7.0F);
+    CHECK(world.registry().get<MeshRenderer>(restored).mesh == mesh);
+    CHECK(world.registry().get<MeshRenderer>(restored).first_index == 3);
+    CHECK(world.registry().get<DemoColor>(restored).g == 0.5F);
+
+    REQUIRE(world.redo()); // deleted again
+    CHECK_FALSE(world.registry().valid(restored));
+    CHECK(world.children(p) == std::vector<Entity>{a, c, b1, b2});
+}
+
+TEST_CASE("Deleting a root restores it as a root with its children in order", "[editor][history]") {
+    World world;
+    const Entity root = world.make("Root");
+    const Entity x = world.make("X", root);
+    const Entity y = world.make("Y", root);
+
+    REQUIRE(world.history.erase(world.scene, world.selection, root));
+    CHECK_FALSE(world.registry().has<Parent>(x));
+    CHECK_FALSE(world.registry().has<Parent>(y));
+
+    REQUIRE(world.undo());
+    const Entity restored = world.selection.selected(world.registry());
+    CHECK_FALSE(world.registry().has<Parent>(restored));
+    CHECK(world.children(restored) == std::vector<Entity>{x, y});
+}
+
+TEST_CASE("Handle rewrite survives slot reuse between the delete and its undo",
+          "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity victim = world.make("Victim", p);
+    world.edit_x(victim, 8.0F); // an older entry that names the victim
+
+    REQUIRE(world.history.erase(world.scene, world.selection, victim));
+    const Entity squatter = world.history.create(world.scene, world.selection, kNullEntity);
+    REQUIRE(squatter.index == victim.index); // the freed slot is reused by a new entity
+    REQUIRE(squatter != victim);
+    world.edit_x(squatter, 123.0F);
+
+    REQUIRE(world.undo()); // squatter's edit
+    REQUIRE(world.undo()); // squatter created
+    REQUIRE_FALSE(world.registry().valid(squatter));
+    REQUIRE(world.undo()); // victim restored
+    const Entity restored = world.selection.selected(world.registry());
+    REQUIRE(world.registry().valid(restored));
+
+    REQUIRE(world.undo()); // the old edit must land on the restored victim, nothing else
+    CHECK(world.x(restored) == 0.0F);
+    CHECK(world.selection.selected(world.registry()) == restored);
+    CHECK(world.registry().get<Name>(restored).value == "Victim");
+    CHECK_FALSE(world.undo());
+}
+
+TEST_CASE("Duplicate undo removes the copied subtree and redo restores it", "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity c = world.make("C", p);
+    static_cast<void>(c);
+    const std::size_t original_count = world.entity_count();
+
+    const Entity copy = world.history.duplicate(world.scene, world.selection, p);
+    REQUIRE(copy != kNullEntity);
+    REQUIRE(world.entity_count() == original_count * 2);
+    REQUIRE(world.children(copy).size() == 1);
+    const Entity copy_child = world.children(copy)[0];
+    world.edit_x(copy_child, 9.0F);
+
+    REQUIRE(world.undo()); // the edit on the copy's child
+    REQUIRE(world.undo()); // the whole copy
+    CHECK(world.entity_count() == original_count);
+    CHECK_FALSE(world.registry().valid(copy));
+    CHECK_FALSE(world.registry().valid(copy_child));
+    CHECK(world.selection.selected(world.registry()) == kNullEntity);
+
+    REQUIRE(world.redo());
+    const Entity recopy = world.selection.selected(world.registry());
+    REQUIRE(world.entity_count() == original_count * 2);
+    CHECK(world.registry().get<Name>(recopy).value == "P (Copy)");
+    REQUIRE(world.children(recopy).size() == 1);
+    const Entity recopy_child = world.children(recopy)[0];
+    REQUIRE(world.redo()); // the edit recorded against the old copy child
+    CHECK(world.x(recopy_child) == 9.0F);
+}
+
+TEST_CASE("An entry whose entity is gone logs, clears the history and mutates nothing",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    const Entity b = world.make("B");
+    world.edit_x(a, 1.0F);
+    world.edit_x(b, 2.0F);
+    world.registry().destroy(b); // bypasses the history: an invariant violation
+
+    CHECK_FALSE(world.undo());
+
+    CHECK_FALSE(world.history.can_undo());
+    CHECK_FALSE(world.history.can_redo());
+    CHECK(world.x(a) == 1.0F); // the older entry was not applied either
+}
+
+TEST_CASE("A stale handle whose slot was reused is never edited or selected", "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.edit_x(a, 1.0F);
+    world.registry().destroy(a);
+    const Entity replacement = world.make("Replacement");
+    REQUIRE(replacement.index == a.index);
+    world.selection.select(world.registry(), replacement);
+
+    CHECK_FALSE(world.undo());
+
+    CHECK(world.x(replacement) == 0.0F);
+    CHECK(world.selection.selected(world.registry()) == replacement);
+}
+
+TEST_CASE("A reparent entry that would build a cycle is refused", "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity child = world.make("Child", p);
+    // A corrupt entry: undoing puts p under its own descendant.
+    world.history.record_reparent(p, ParentSlot{.parent = child, .index = 0}, ParentSlot{});
+
+    CHECK_FALSE(world.undo());
+
+    CHECK(world.registry().get<Parent>(child).parent == p);
+    CHECK_FALSE(world.registry().has<Parent>(p));
+    CHECK_FALSE(world.history.can_undo());
+}
+
+TEST_CASE("Erasing an invalid entity records nothing", "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.registry().destroy(a);
+
+    CHECK_FALSE(world.history.erase(world.scene, world.selection, a));
+    CHECK_FALSE(world.history.erase(world.scene, world.selection, kNullEntity));
+    CHECK(world.history.duplicate(world.scene, world.selection, a) == kNullEntity);
+    CHECK(world.history.undo_count() == 0);
+}
+
+TEST_CASE("Undo with an open interaction ends it first", "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.history.begin_transform_edit(world.registry(), a);
+    world.set_x(a, 3.0F);
+
+    REQUIRE(world.undo());
+
+    CHECK(world.x(a) == 0.0F);
+    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK(world.history.redo_count() == 1);
+}
+
+TEST_CASE("Undoing a create or redoing a delete clears an unrelated selection",
+          "[editor][history]") {
+    World world;
+    const Entity other = world.make("Other");
+    const Entity created = world.history.create(world.scene, world.selection, kNullEntity);
+    world.selection.select(world.registry(), other);
+
+    REQUIRE(world.undo());
+    CHECK_FALSE(world.registry().valid(created));
+    CHECK(world.selection.selected(world.registry()) == kNullEntity);
+
+    const Entity victim = world.make("Victim");
+    REQUIRE(world.history.erase(world.scene, world.selection, victim));
+    REQUIRE(world.undo());
+    world.selection.select(world.registry(), other);
+    REQUIRE(world.redo()); // the restored victim is deleted again
+    CHECK(world.selection.selected(world.registry()) == kNullEntity);
+}
+
+TEST_CASE("Structural entries with missing entities log, clear and mutate nothing",
+          "[editor][history]") {
+    World world;
+
+    SECTION("delete undo with a destroyed child") {
+        const Entity p = world.make("P");
+        const Entity c = world.make("C", p);
+        REQUIRE(world.history.erase(world.scene, world.selection, p));
+        const std::size_t before = world.entity_count();
+        world.registry().destroy(c); // bypasses the history
+
+        CHECK_FALSE(world.undo());
+
+        CHECK(world.entity_count() == before - 1); // only the direct destroy, nothing restored
+        CHECK_FALSE(world.history.can_undo());
+    }
+    SECTION("delete undo with a destroyed parent slot") {
+        const Entity g = world.make("G");
+        const Entity p = world.make("P", g);
+        REQUIRE(world.history.erase(world.scene, world.selection, p));
+        world.registry().destroy(g);
+        const std::size_t before = world.entity_count();
+
+        CHECK_FALSE(world.undo());
+
+        CHECK(world.entity_count() == before);
+        CHECK_FALSE(world.history.can_undo());
+    }
+    SECTION("create redo with a destroyed parent slot") {
+        const Entity g = world.make("G");
+        const Entity created = world.history.create(world.scene, world.selection, g);
+        REQUIRE(world.undo());
+        REQUIRE_FALSE(world.registry().valid(created));
+        world.registry().destroy(g);
+        const std::size_t before = world.entity_count();
+
+        CHECK_FALSE(world.redo());
+
+        CHECK(world.entity_count() == before);
+        CHECK_FALSE(world.history.can_redo());
+        CHECK_FALSE(world.history.can_undo());
+    }
+}
+
+TEST_CASE("A reparent entry follows a parent that was deleted and restored", "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity q = world.make("Q");
+    const Entity child = world.make("Child", p);
+    const ParentSlot before = parent_slot(world.registry(), child);
+    world.scene.set_parent(child, q);
+    world.history.record_reparent(child, before, parent_slot(world.registry(), child));
+    REQUIRE(world.history.erase(world.scene, world.selection, q)); // the target parent goes away
+
+    REQUIRE(world.undo()); // q is back under a new handle
+    const Entity restored_q = world.selection.selected(world.registry());
+    REQUIRE(restored_q != q);
+    REQUIRE(world.undo()); // reparent undone: child back under p
+    CHECK(world.registry().get<Parent>(child).parent == p);
+
+    REQUIRE(world.redo()); // the entry's target parent must now be the restored q
+    CHECK(world.registry().get<Parent>(child).parent == restored_q);
+}
+
+TEST_CASE("A delete entry follows a child that was itself deleted and restored",
+          "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity c1 = world.make("C1", p);
+    const Entity c2 = world.make("C2", p);
+    REQUIRE(world.history.erase(world.scene, world.selection, p)); // children become roots
+    REQUIRE(world.history.erase(world.scene, world.selection, c1));
+
+    REQUIRE(world.undo()); // c1 restored as a root under a new handle
+    const Entity restored_c1 = world.selection.selected(world.registry());
+    REQUIRE(restored_c1 != c1);
+    REQUIRE(world.undo()); // p restored and must adopt the new c1 handle, then c2
+
+    const Entity restored_p = world.selection.selected(world.registry());
+    CHECK(world.children(restored_p) == std::vector<Entity>{restored_c1, c2});
+}
+
+TEST_CASE("A duplicate entry follows a copied child that was deleted and restored",
+          "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    static_cast<void>(world.make("C", p));
+    const Entity copy = world.history.duplicate(world.scene, world.selection, p);
+    const Entity copy_child = world.children(copy).at(0);
+    REQUIRE(world.history.erase(world.scene, world.selection, copy_child));
+
+    REQUIRE(world.undo()); // copy child restored under a new handle
+    REQUIRE(world.undo()); // the whole copy removed
+    REQUIRE(world.redo()); // the copy recreated: its child gets yet another handle
+    const Entity recopy = world.selection.selected(world.registry());
+    const Entity recopy_child = world.children(recopy).at(0);
+
+    REQUIRE(world.redo()); // deletes that child: the entry must name it
+    CHECK_FALSE(world.registry().valid(recopy_child));
+    CHECK(world.children(recopy).empty());
+}
+
+TEST_CASE("The byte count follows entries between the stacks and structural edits end redo",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.edit_x(a, 1.0F);
+    world.edit_x(a, 2.0F);
+    const std::size_t two = world.history.undo_bytes();
+    REQUIRE(two > 0);
+
+    REQUIRE(world.undo());
+    const std::size_t one = world.history.undo_bytes();
+    CHECK(one < two);
+    REQUIRE(world.redo());
+    CHECK(world.history.undo_bytes() == two);
+
+    REQUIRE(world.undo());
+    REQUIRE(world.history.can_redo());
+    static_cast<void>(world.history.create(world.scene, world.selection, kNullEntity));
+    CHECK_FALSE(world.history.can_redo());
+
+    world.history.clear();
+    CHECK(world.history.undo_bytes() == 0);
+    CHECK_FALSE(world.history.can_undo());
+}
+
+TEST_CASE("A redo with a changed open interaction ends the redo branch and does nothing",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.edit_x(a, 1.0F);
+    REQUIRE(world.undo());
+    world.history.begin_transform_edit(world.registry(), a);
+    world.set_x(a, 7.0F);
+
+    CHECK_FALSE(world.redo());
+
+    CHECK(world.x(a) == 7.0F);
+    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK(world.history.undo_count() == 1); // the interaction became the newest edit
+}
+
+TEST_CASE("reparent moves an entity to the end of its new parent and is one undo entry",
+          "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity q = world.make("Q");
+    const Entity a = world.make("A", p);
+    const Entity b = world.make("B", p);
+    const Entity c = world.make("C", p);
+    const Entity existing = world.make("Existing", q);
+
+    REQUIRE(world.history.reparent(world.scene, a, q));
+    CHECK(world.children(p) == std::vector<Entity>{b, c});
+    CHECK(world.children(q) == std::vector<Entity>{existing, a});
+    REQUIRE(world.history.undo_count() == 1);
+
+    REQUIRE(world.undo());
+    CHECK(world.children(p) == std::vector<Entity>{a, b, c}); // back at its old position
+    CHECK(world.children(q) == std::vector<Entity>{existing});
+
+    SECTION("to a root and back") {
+        REQUIRE(world.redo());
+        REQUIRE(world.history.reparent(world.scene, a, kNullEntity));
+        CHECK_FALSE(world.registry().has<Parent>(a));
+        REQUIRE(world.undo());
+        CHECK(world.registry().get<Parent>(a).parent == q);
+    }
+    SECTION("dropping an entity on its current last position records nothing new") {
+        REQUIRE(world.history.reparent(world.scene, c, p)); // c is already last under p
+        CHECK(world.children(p) == std::vector<Entity>{a, b, c});
+        // Nothing changed, so nothing was recorded and the redo branch is intact.
+        CHECK(world.history.undo_count() == 0);
+        CHECK(world.history.redo_count() == 1);
+    }
+}
+
+TEST_CASE("reparent refuses a cycle, a stale handle and the entity itself", "[editor][history]") {
+    World world;
+    const Entity grand = world.make("Grand");
+    const Entity parent = world.make("Parent", grand);
+    const Entity child = world.make("Child", parent);
+    const std::size_t before = world.history.undo_count();
+
+    CHECK_FALSE(world.history.reparent(world.scene, grand, child)); // ancestor onto descendant
+    CHECK_FALSE(world.history.reparent(world.scene, grand, parent));
+    CHECK_FALSE(world.history.reparent(world.scene, parent, parent)); // onto itself
+    CHECK_FALSE(world.history.reparent(world.scene, kNullEntity, parent));
+    world.registry().destroy(child);
+    CHECK_FALSE(world.history.reparent(world.scene, parent, child)); // stale target
+    CHECK_FALSE(world.history.reparent(world.scene, child, grand));  // stale entity
+
+    CHECK(world.history.undo_count() == before);
+    CHECK_FALSE(world.registry().has<Parent>(grand));
+    CHECK(world.registry().get<Parent>(parent).parent == grand);
+}
+
+TEST_CASE("An interaction opened with a given before-value records from that value",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    world.set_x(a, 1.0F);
+    const Transform widget_start = world.registry().get<Transform>(a);
+    world.set_x(a, 2.0F); // the widget already changed it in the frame it was activated
+
+    world.history.begin_transform_edit(world.registry(), a, widget_start);
+    world.set_x(a, 5.0F);
+    world.history.end_transform_edit(world.registry());
+
+    REQUIRE(world.history.undo_count() == 1);
+    REQUIRE(world.undo());
+    CHECK(world.x(a) == 1.0F);
+}
+
+namespace {
+
+// A handle-free description of the scene: every entity as "name|parent name|sibling index|x".
+// Entities come back under new handles after an undo, so exact restoration is compared by
+// content and position, not by handle.
+std::vector<std::string> describe(World& world) {
+    std::vector<std::string> lines;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(world.registry())) {
+        const ParentSlot slot = parent_slot(world.registry(), entity);
+        const std::string parent =
+            slot.parent == kNullEntity ? "-" : world.registry().get<Name>(slot.parent).value;
+        lines.push_back(world.registry().get<Name>(entity).value + "|" + parent + "|" +
+                        std::to_string(slot.index) + "|" + std::to_string(transform.position.x));
+    }
+    std::sort(lines.begin(), lines.end());
+    return lines;
+}
+
+} // namespace
+
+TEST_CASE("A mixed editing session undoes back to the start and redoes to the end exactly",
+          "[editor][history]") {
+    World world;
+    const Entity p = world.make("P");
+    const Entity q = world.make("Q");
+    const Entity a = world.make("A", p);
+    const Entity b = world.make("B", p);
+    const Entity b1 = world.make("B1", b);
+    static_cast<void>(b1);
+    world.set_x(a, 1.0F);
+    const std::vector<std::string> start = describe(world);
+
+    // create, name it, move it
+    const Entity created = world.history.create(world.scene, world.selection, q);
+    REQUIRE(aurore::editor::set_entity_name(world.registry(), created, "N"));
+    world.history.record_name(created, std::nullopt, std::string("N"));
+    world.edit_x(created, 4.0F);
+    // duplicate a subtree, edit the copy's child
+    const Entity copy = world.history.duplicate(world.scene, world.selection, b);
+    world.edit_x(world.children(copy).at(0), 8.0F);
+    // delete a parent whose children move up, reparent, edit a transform
+    REQUIRE(world.history.erase(world.scene, world.selection, b));
+    REQUIRE(world.history.reparent(world.scene, a, q));
+    world.edit_x(a, 2.0F);
+    const std::vector<std::string> end = describe(world);
+    REQUIRE(end != start);
+    const std::size_t steps = world.history.undo_count();
+    REQUIRE(steps == 8);
+
+    for (std::size_t i = 0; i < steps; ++i) {
+        REQUIRE(world.undo());
+    }
+    CHECK(describe(world) == start);
+    CHECK_FALSE(world.undo());
+
+    for (std::size_t i = 0; i < steps; ++i) {
+        REQUIRE(world.redo());
+    }
+    CHECK(describe(world) == end);
+
+    for (std::size_t i = 0; i < steps; ++i) {
+        REQUIRE(world.undo());
+    }
+    CHECK(describe(world) == start); // a second round trip, through recreated handles
+}
+
+TEST_CASE("Float noise is not an edit but a real change is", "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    const Transform before = world.registry().get<Transform>(a);
+
+    Transform noisy = before;
+    noisy.position.x += 1.0e-7F; // a few ulp, as a gizmo decomposition can produce
+    noisy.scale.y += 1.0e-7F;
+    noisy.rotation = -before.rotation; // the same rotation, negated
+    world.history.record_transform(a, before, noisy);
+    CHECK(world.history.undo_count() == 0);
+
+    Transform moved = before;
+    moved.position.x += 1.0e-3F; // below what the Inspector shows, still a deliberate edit
+    world.history.record_transform(a, before, moved);
+    CHECK(world.history.undo_count() == 1);
+}

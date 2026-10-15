@@ -10,6 +10,8 @@
 #include <optional>
 #include <utility>
 
+#include "edit_history.hpp"
+
 namespace aurore::editor {
 
 struct SelectionIntent {
@@ -54,18 +56,22 @@ private:
     std::uint64_t intent_revision_ = 0;
 };
 
-// Main keeps both owners. CPU coverage uses this same load/prepare/commit path,
+// Main keeps all three owners. CPU coverage uses this same load/prepare/commit path,
 // not a copy of the caller. The callback is borrowed synchronously, without a
-// std::function allocation; any load/preparation failure leaves both untouched.
+// std::function allocation; any load/preparation failure leaves scene, selection and
+// history untouched. A successful swap clears the history at the same commit point that
+// advances the selection epoch: its entries name entities of the replaced Scene, and a
+// numerically equal handle in the new one would be a different entity (ADR-0018 section 3).
 template <typename PrepareScene>
 void load_scene_preserving_selection(std::unique_ptr<scene::Scene>& current_scene,
-                                     SelectionState& selection, const std::filesystem::path& path,
-                                     PrepareScene&& prepare) {
+                                     SelectionState& selection, EditHistory& history,
+                                     const std::filesystem::path& path, PrepareScene&& prepare) {
     auto candidate = std::make_unique<scene::Scene>();
     candidate->load(path);
     std::forward<PrepareScene>(prepare)(*candidate);
     current_scene = std::move(candidate);
     selection.scene_replaced();
+    history.clear();
 }
 
 } // namespace aurore::editor

@@ -60,6 +60,16 @@ add_executable(aurore_tests
     ../editor/viewport_pick.cpp
     test_editor_dock_settings.cpp
     ../editor/dock_settings.cpp
+    test_name.cpp
+    test_editor_entity_name.cpp
+    ../editor/entity_name.cpp
+    test_editor_edit_history.cpp
+    ../editor/edit_history.cpp
+    test_editor_entity_ops.cpp
+    ../editor/entity_ops.cpp
+    test_editor_frame_selection.cpp
+    ../editor/frame_selection.cpp
+    test_mesh_bounds.cpp
 )
 
 target_compile_definitions(aurore_tests

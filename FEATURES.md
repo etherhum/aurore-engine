@@ -561,11 +561,11 @@ above remain as delivered; maintenance features 0016/0017 are not engine M16/M17
 
 ### M16 / Phase 11c — Viewport selection (feature 0018)
 
-- [ ] F1801 — Real viewport click picking and one shared entity selection
+- [x] F1801 — Real viewport click picking and one shared entity selection
       synchronized with hierarchy, inspector and transform gizmo.
-- [ ] F1802 — Exclude gizmo/UI/camera input; stale entity and scene-change
+- [x] F1802 — Exclude gizmo/UI/camera input; stale entity and scene-change
       guards; no collider-only selection or mock hit-test substitute.
-- [ ] F1803 — Sane fresh default dock layout; real GUI/edge acceptance.
+- [x] F1803 — Sane fresh default dock layout; real GUI/edge acceptance.
 
 First executable bundle: [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md).
 T000 documentation/handoff delivery is independently verified through PR#86
@@ -585,9 +585,10 @@ image-local left-click routing is delivered through sole PR#92, reviewed
 49fa0746/merge480501ea, full run38591956291 all11 checks and verified
 evidence-0018-T004 receipt/assets/owned cleanup. T005 (fresh dock layout that
 never replaces an existing ini), T006 (live acceptance, KI-0015 minimize fix) and
-T007 (convergence, 0019 bundle) are validated on one close-out PR under the one-
-time ADR-0015 amendment, awaiting current protected CI/native delivery, so
-F1801-F1803 stay unchecked until the verified receipt is folded by 0019:T000.
+T007 (convergence, 0019 bundle) were delivered on the one-time ADR-0015 close-out
+PR#93 (reviewed bd781ac3, merge 8696fff3, full run38598090298 all11 checks) with
+verified published evidence-0018-T007 receipt/assets/owned cleanup (2026-10-15);
+M16 is COMPLETE and F1801-F1803 are checked by this observed delivery.
 
 ### M17 / Phase 11d — Authoring essentials (feature 0019 reservation)
 
@@ -596,7 +597,7 @@ F1801-F1803 stay unchecked until the verified receipt is folded by 0019:T000.
       bounded tasks with explicit architecture gates; duplication's
       parent-child policy is not silently selected.
 
-Prepared bundle (DRAFT, not started, nothing approved): `.specify/specs/0019-editor-authoring-essentials/`.
+Bundle (VALIDATION_PENDING until its close-out PR#102 is delivered): `.specify/specs/0019-editor-authoring-essentials/`. 0019:T000 (the human's exact 2026-10-15 approval of [ADR-0018](docs/decisions/ADR-0018-editor-authoring-essentials.md): optional Name, subtree duplicate, editor-local command+snapshot history, retained MeshBounds, shortcut/Hierarchy surface) is delivered (PR#94, evidence-0019-T000 verified 2026-10-15). T001 (persistent names: `ecs::Name`, optional `"Name"` scene entry, Inspector field, Hierarchy label) is delivered (PR#95 merged at `c7ebc3d0`, run 38707293834). T002 (frame selection: retained `MeshBounds`, `editor/frame_selection`, `F` key and Hierarchy `Frame Selected`) is delivered (PR#98 merged at `3b2ec817`, run 38716894838). T003 (subtree duplicate: `editor/entity_ops`, `Ctrl+D`, Hierarchy `Duplicate`) is delivered (PR#99 merged at `ff9a5d90`, run 38720618437). T004 (undo/redo history core: `editor/edit_history`, bounded linear history with handle rewrite, cleared by a committed scene load) is delivered (PR#100 merged at `09ef2187`, run 38728131298). T005 (every editor edit recorded; `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` and Hierarchy Undo/Redo; reparent refuses cycles, KI-0016) is delivered (PR#101 merged at `9ead54ad`, run 38733768096). T006 (the complete live GUI/log matrix, no defect found) and T007 (convergence record and the prepared 0020 bundle) are validated awaiting native delivery on sole PR#102 under the one-time ADR-0015 exception; F1901/F1902 are checked `[x]` only when that delivery is folded on the next ordinary branch.
 
 ### M18 / Phase 12b-import — Project assets/static import (feature 0020 reservation)
 
@@ -607,7 +608,7 @@ Prepared bundle (DRAFT, not started, nothing approved): `.specify/specs/0019-edi
       multiple needed primitives, normals/UVs; explicit unsupported
       input/extension diagnostics. No FBX/OBJ/skinning/animation.
 
-Reserved path: `.specify/specs/0020-project-assets-static-import/`.
+Prepared bundle (DRAFT, unstarted): `.specify/specs/0020-project-assets-static-import/` (spec, plan, research, tasks T000-T005 prepared by 0019:T007; T000 researches the catalog/importer/vertex-layout/import-entry/resolution designs and needs explicit human architecture approval before any implementation). F2001/F2002 stay unchecked.
 
 ### M19 / Phase 12c-lit — Editor lit scenes (feature 0021 reservation)
 

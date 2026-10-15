@@ -9,6 +9,7 @@
 #include <tiny_gltf.h>
 // clang-format on
 
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -114,6 +115,26 @@ std::vector<std::uint32_t> extract_indices(const tinygltf::Model& model,
     return indices;
 }
 
+// Local-space min/max of the imported vertex positions. Empty input or any
+// non-finite coordinate yields the default `valid = false`, so a consumer never
+// frames garbage (framing treats such a mesh as having no bounds).
+MeshBounds compute_bounds(const std::vector<Vertex>& vertices) {
+    if (vertices.empty()) {
+        return {};
+    }
+    core::Vec3 lo{vertices.front().pos[0], vertices.front().pos[1], vertices.front().pos[2]};
+    core::Vec3 hi = lo;
+    for (const Vertex& vertex : vertices) {
+        const core::Vec3 p{vertex.pos[0], vertex.pos[1], vertex.pos[2]};
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+            return {};
+        }
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+    return MeshBounds{.min = lo, .max = hi, .valid = true};
+}
+
 } // namespace
 
 MeshAsset import_gltf_mesh(const std::filesystem::path& path, rhi::Device& device) {
@@ -168,6 +189,7 @@ MeshAsset import_gltf_mesh(const std::filesystem::path& path, rhi::Device& devic
         .vertex_buffer = vertex_buffer,
         .index_buffer = index_buffer,
         .index_count = static_cast<std::uint32_t>(indices.size()),
+        .bounds = compute_bounds(vertices),
     };
 }
 

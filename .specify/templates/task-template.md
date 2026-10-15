@@ -8,6 +8,7 @@ including suffixes. Cross-feature task references are fully qualified.
 
 ```markdown
 - [ ] T003 — Observable bounded objective.
+  Weight: light | heavy (optional; light tasks may share one PR, see ADR-0015 batching amendment; absent = judged by the /next criteria, doubt = heavy).
   Depends on: T002
   Requirements: spec.md R2; accepted ADR and approval reference if applicable.
   Scope: affected systems/files; inherited or task-specific non-goals.
@@ -15,9 +16,8 @@ including suffixes. Cross-feature task references are fully qualified.
   Acceptance: observable behavior/boundary; not merely fields copied or compilation.
   Validation: focused local command/preset/tests and actual changed-path smoke; risk-triggered extra checks with reason; full applicable final CI. State expected outcomes.
   Evidence: date, command/scenario, revision/environment, observed result and durable reference.
-  PR: actual owned PR number and URL; declare before final CI, not a guessed future PR.
-  Delivery evidence: https://github.com/<owner>/<repo>/releases/tag/evidence-<feature>-<task>
-  Publication: pending; declared destination is not published acceptance.
+  PR: actual owned PR number and URL; record before final CI, not a guessed future PR.
+  Publication: pending until MERGED; the next ordinary task writes the delivery line (PR, reviewed head, merge commit, CI run id/conclusion).
 ```
 
 Use `Depends on: none` for a root task. Local dependencies may use `T002`;
@@ -35,30 +35,26 @@ necessary callers/tests/docs; split only independent behavior or material
 approval/ownership/review boundaries, not small helpers or file count alone.
 
 A task is complete only after required acceptance/review/validation and actual
-delivery under ADR-0015. Code/contracts/local evidence belong to exactly one
-owned draft-to-Ready PR. Before final CI, declare its actual PR and deterministic
-same-private-repository evidence release (`evidence-0017-T006` for `0017:T006`).
-Use `[v]` for the validated publication snapshot with current facts and pending
-terminal delivery; never pre-record `[x]`, future CI, merge or cleanup.
+delivery under ADR-0015 (2026-10-15 amendment). Code/contracts/local evidence
+belong to exactly one owned draft-to-Ready PR. Before final CI, record its
+actual PR in the ledger. Use `[v]` for the validated publication snapshot with
+current facts and pending terminal delivery; never pre-record `[x]`, future CI,
+merge or cleanup. No evidence release, tag or archive is created.
 
-The release's `evidence.zip` retains native final CI/raw artifacts/logs and real
-merge/cleanup proof. Its separate schema-1 `delivery.json` names repository,
-task/PR/branch, head/base/tested/merge/run, accepted gate/scope/checks, observed
-cleanup and archive SHA-256. The receipt owns late terminal delivery facts only;
-it cannot supply missing requirements, local acceptance or required approvals.
-Completion requires exact-reviewed-head protected merge, owned cleanup and a
-published prerelease/non-latest release targeting that exact merge, with native
-re-downloaded assets and identities/hash/gate verified. Missing GPU/UI/tool/CI
-or durable evidence stays pending; a declared link or draft is not completion.
+Completion requires exact-reviewed-head protected merge (MERGED, which on the
+protected main implies the `quality-gate` passed on that head) and owned
+cleanup. Missing GPU/UI/tool/CI evidence stays pending.
 
-The next `/next` verifies the linked receipt before successor readiness checks,
-then folds only observed prior `[x]`/rollup/checkpoint facts into the next ordinary
-task's branch/PR. Do not create a receipt/closure/recovery bookkeeping PR, commit
-directly to main or rerun prior implementation. Keep historical Git archives and
-delivered records unchanged. Individual completion never implies final feature
-convergence/DoD; those applicable duties must already be satisfied and recorded.
-See [toolchain evidence procedure](../../docs/setup/toolchain.md#one-pr-evidence-release-lifecycle)
-for native publication and recovery commands.
+The next `/next` verifies the PR with `gh pr view <n> --json state,headRefOid,mergeCommit`,
+`gh run list --commit <head> --event pull_request` and branch-absence checks,
+then folds `[x]`, the one-line delivery record and rollup/checkpoint facts into
+the next ordinary task's branch/PR. Do not create a receipt/closure/recovery
+bookkeeping PR, commit directly to main or rerun prior implementation. Keep
+historical Git archives and delivered records unchanged. Individual completion
+never implies final feature convergence/DoD; those applicable duties must
+already be satisfied and recorded. Keep evidence entries concise: command,
+result, pointer; commit a zip of raw artifacts (screenshots, logs, captures)
+only when it cannot be regenerated.
 
 For amendments, record date, exact changed scope, approval where required,
 and evidence; preserve historical provenance instead of rewriting it as

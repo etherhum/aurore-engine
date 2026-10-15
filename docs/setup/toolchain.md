@@ -262,196 +262,57 @@ new scope/gate jobs have their bounded workflow timeouts. Actual deployment/
 overlap and protected publication evidence belong to 0017, not this policy.
 
 Configure/build/test/analysis/format/state transcripts and JUnit reports where
-applicable remain `evidence-*` Actions artifacts for **14 days**. These are
-scratch transport, not durable acceptance storage. Preserve existing Git
-archives unchanged. Under [ADR-0015](../decisions/ADR-0015-single-pr-task-delivery.md),
-new final CI proof and actual terminal delivery facts are assets of a dedicated
-non-product evidence release in this same private repository. A run URL, local
-download or runner cache alone does not retain expired reports.
+applicable remain `evidence-*` Actions artifacts for **14 days**. They are scratch
+transport, not durable acceptance storage: durable acceptance is the task ledger
+(commands, results, pointers) plus, where raw artifacts cannot be regenerated,
+a committed `validation-evidence-*.zip` in the feature directory. Under
+[ADR-0015](../decisions/ADR-0015-single-pr-task-delivery.md) (2026-10-15
+amendment) no evidence release is published; earlier `evidence-*` releases are
+historical and not re-verified.
 
-### One-PR evidence release lifecycle
+<a id="one-pr-evidence-release-lifecycle"></a>
+### One-PR delivery record
 
 Before final CI, put code/contracts and local acceptance evidence in the one
-owned draft PR. Record its **actual PR number/URL** and deterministic destination
-`https://github.com/<owner>/<repo>/releases/tag/evidence-<feature>-<task>` in the
-task ledger (for example `evidence-0017-T006` for `0017:T006`). Prepare release
-notes/destination while draft; a declared link is not published proof. Commit
-only observed acceptance and a truthful `[v]` publication snapshot, never future
-CI, merge, cleanup or `[x]`. Observe the remote final reviewed head before Ready.
-Any changed source head requires fresh applicable CI and review.
+owned draft PR and record its actual number/URL in the task ledger with a truthful
+`[v]` snapshot (never future CI, merge, cleanup or `[x]`). Observe the remote final
+head (`gh pr view <n> --json headRefOid,isDraft` equals the reviewed local HEAD and
+is still draft) before marking Ready; any changed source head needs fresh
+applicable CI and review.
 
-Use existing maintainer `gh` credentials **outside CI** for all release/merge
-operations. Runner permissions remain `contents: read`; no new workflow,
-credential provisioning, forwarding wrapper or repository-wide immutable-release
-setting is required. After required local acceptance/review, actual human/GPU
-approvals and protected current-head CI succeed, perform native guarded merge
-and owned cleanup under AGENTS and /next. No final human merge approval is
-required; missing prerequisites, bypass and automatic rebase remain forbidden.
-
-Collect the successful **current source-head** run's raw artifact ZIPs (11 for
-full scope, 3 for documentation), workflow/job/head metadata, native workflow
-logs, scope/gate proof, JUnit where applicable, local evidence and actual
-source/merge/cleanup observations. `gh run view --log` is required: child pwsh
-stdout can be absent from Start-Transcript. Full scope requires all six presets,
-state/scope/tidy/format/gate success. Documentation requires state/scope/gate
-success and explicit NOT APPLICABLE/skipped engine/analysis/format jobs, not
-passing tests. Inspect all native reports and gate dependencies; successful CI
-does not establish GPU/performance acceptance or discharge required approvals.
-
-The following native PowerShell 7.4+ sequence is an operator procedure, not a
-new script. Set `$repo`, `$task`, `$pr`, `$head`, `$base`, `$run`, `$branch` from
-the recorded reviewed PR/run; set `$tested` from retained scope/gate and `$merge`
-from the **observed MERGED PR**, never from guessed latest main. Use full SHAs.
-Use a fresh staging directory outside the checkout. Every native nonzero exit
-blocks publication; check `$LASTEXITCODE` immediately (including Git/gh commands).
-Do not overwrite an existing published destination on recovery: fetch and verify
-it first. A missing/mismatched asset remains this same task's publication work.
+After the current-head run succeeds, merge natively with the maintainer `gh`
+credentials (runner permissions stay `contents: read`):
 
 ```powershell
-$tag = 'evidence-' + ($task -replace ':', '-')
-$stage = Join-Path $env:TEMP ($tag + '-' + [guid]::NewGuid())
-$payload = Join-Path $stage 'payload'
-New-Item -ItemType Directory -Path "$payload/raw", "$payload/local" | Out-Null
-gh auth status
-if ($LASTEXITCODE) { throw 'Maintainer authentication unavailable' }
-gh pr view $pr --repo $repo --json number,url,state,headRefOid,baseRefOid,headRefName,mergeCommit > "$payload/pr.json"
-if ($LASTEXITCODE) { throw 'PR observation failed' }
-$p = Get-Content "$payload/pr.json" -Raw | ConvertFrom-Json
-if ($p.number -ne $pr -or $p.state -ne 'MERGED' -or $p.headRefOid -cne $head -or
-    $p.headRefName -cne $branch -or $p.mergeCommit.oid -cne $merge) { throw 'PR identity mismatch' }
-gh run view $run --repo $repo --json databaseId,url,headSha,status,conclusion,event,workflowName,jobs > "$payload/run.json"
-if ($LASTEXITCODE) { throw 'Run observation failed' }
-$r = Get-Content "$payload/run.json" -Raw | ConvertFrom-Json
-if ($r.databaseId -ne $run -or $r.headSha -cne $head -or $r.status -ne 'completed' -or
-    $r.conclusion -ne 'success' -or $r.event -ne 'pull_request') { throw 'Run identity mismatch' }
-gh run view $run --repo $repo --log > "$payload/workflow.log"
-if ($LASTEXITCODE) { throw 'Native logs unavailable' }
-gh api "repos/$repo/actions/runs/$run/artifacts?per_page=100" > "$payload/artifacts.json"
-if ($LASTEXITCODE) { throw 'Artifact inventory unavailable' }
-$inventory = Get-Content "$payload/artifacts.json" -Raw | ConvertFrom-Json
-foreach ($a in $inventory.artifacts) {
-    if ($a.expired -or $a.name -notlike 'evidence-*') { throw 'Unexpected/expired artifact' }
-    gh api "repos/$repo/actions/artifacts/$($a.id)/zip" > "$payload/raw/$($a.name).zip"
-    if ($LASTEXITCODE) { throw "Raw artifact download failed: $($a.name)" }
-}
-Expand-Archive "$payload/raw/evidence-ci-scope.zip" "$stage/scope"
-Expand-Archive "$payload/raw/evidence-quality-gate.zip" "$stage/gate"
-$s = Get-Content "$stage/scope/scope.json" -Raw | ConvertFrom-Json
-$g = Get-Content "$stage/gate/gate.json" -Raw | ConvertFrom-Json
-if ($s.scope -cnotin @('full', 'documentation') -or $s.base -cne $base -or
-    $s.tested -cne $tested -or $g.tested -cne $tested -or $g.accepted -ne $true -or
-    @($g.errors).Count -ne 0) { throw 'Retained scope/gate identity mismatch' }
-$expected = if ($s.scope -ceq 'full') { 11 } else { 3 }
-if ($inventory.total_count -ne $expected -or @($inventory.artifacts).Count -ne $expected) {
-    throw 'Incomplete native artifact set'
-}
+gh pr merge <n> --merge --match-head-commit <reviewed head> --delete-branch
+git status --short --branch   # clean main, fast-forwarded to the merge
+git branch --list <branch>    # empty
+git ls-remote --heads origin refs/heads/<branch>   # empty
 ```
 
-Before packaging, inspect retained gate dependencies and all run jobs against
-the applicability rules above; compare native logs/JUnit and the exact tested
-merge's parents to recorded `$head`/`$base`. The PR's base ref can move after
-merge: the accepted run's scope/base and tested ancestry, not today's main,
-own the tested base identity. Copy the task's real local evidence into
-`$payload/local`, and retain native exact-head merge output and cleanup outputs
-inside `$payload`. Observe remote branch absence (`git ls-remote --heads origin
-"refs/heads/$branch"`, successful with no match), owned local branch absence
-(`git branch --list $branch`, no match), clean worktree and main exactly `$merge`
-after native safe fast-forward/owned deletion. Record these outputs, including
-native statuses, as cleanup proof; never set receipt booleans from intent.
+Nothing else is published. Protected main requires the fail-closed `quality-gate`
+on the exact head, so MERGED implies the applicable full/documentary gate passed.
+Documentation scope runs state/scope/gate with engine/analysis/format explicitly
+skipped (not passing tests); full scope runs all six presets, Tidy, Format and gate.
 
-Only after these observations, create `evidence.zip` containing all payload
-files. `delivery.json` is **outside** this archive to avoid a self-hash. Its
-schema-1 fields are required; `checks` contains actual job names/conclusions,
-including explicit skipped nonapplicable jobs. `accepted:true` describes the
-retained applicable gate, not independent requirement or approval acceptance.
+**Recovery and delivery record.** The next `/next` verifies the predecessor with:
 
 ```powershell
-Compress-Archive -Path "$payload/*" -DestinationPath "$stage/evidence.zip"
-$hash = (Get-FileHash "$stage/evidence.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-$receipt = [ordered]@{
-    schemaVersion = 1; repository = $repo; task = $task; pr = $pr
-    head = $head; base = $base; tested = $tested; merge = $merge; run = $run
-    branch = $branch; accepted = $true; scope = $s.scope
-    checks = @($r.jobs | ForEach-Object { @{ name = $_.name; conclusion = $_.conclusion } })
-    cleanup = @{ remoteBranchAbsent = $true; localBranchAbsent = $true; main = $merge }
-    archive = @{ name = 'evidence.zip'; sha256 = $hash }
-}
-$receipt | ConvertTo-Json -Depth 10 | Set-Content "$stage/delivery.json" -Encoding utf8
-gh release create $tag --repo $repo --draft --prerelease --latest=false --target $merge --title "$task delivery evidence" --notes "Task $task; PR #$pr; head $head; run $run; merge $merge. Non-product evidence."
-if ($LASTEXITCODE) { throw 'Draft release creation failed' }
-gh release upload $tag "$stage/evidence.zip" "$stage/delivery.json" --repo $repo
-if ($LASTEXITCODE) { throw 'Evidence upload failed' }
-gh release edit $tag --repo $repo --draft=false --prerelease --latest=false
-if ($LASTEXITCODE) { throw 'Release publication failed' }
-gh release view $tag --repo $repo --json tagName,targetCommitish,isDraft,isPrerelease,assets,url > "$stage/release.json"
-if ($LASTEXITCODE) { throw 'Published release observation failed' }
-gh api "repos/$repo/releases/tags/$tag" > "$stage/release-api.json"
-if ($LASTEXITCODE) { throw 'Published asset metadata unavailable' }
-gh api "repos/$repo/commits/$tag" --jq .sha > "$stage/tag-commit.txt"
-if ($LASTEXITCODE) { throw 'Published tag resolution failed' }
-$release = Get-Content "$stage/release.json" -Raw | ConvertFrom-Json
-if ($release.isDraft -or !$release.isPrerelease -or $release.tagName -cne $tag -or
-    (Get-Content "$stage/tag-commit.txt" -Raw).Trim() -cne $merge) { throw 'Published destination mismatch' }
-gh release download $tag --repo $repo --dir "$stage/download" --pattern evidence.zip --pattern delivery.json
-if ($LASTEXITCODE) { throw 'Published assets unavailable' }
-$d = Get-Content "$stage/download/delivery.json" -Raw | ConvertFrom-Json
-foreach ($field in @('schemaVersion','repository','task','pr','head','base','tested','merge','run','branch','accepted','scope')) {
-    if ($d.$field -cne $receipt[$field]) { throw "Receipt mismatch: $field" }
-}
-if ($d.cleanup.remoteBranchAbsent -ne $true -or $d.cleanup.localBranchAbsent -ne $true -or
-    $d.cleanup.main -cne $merge -or $d.archive.name -cne 'evidence.zip' -or
-    $d.archive.sha256 -cne $hash -or
-    (Get-FileHash "$stage/download/evidence.zip" -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) {
-    throw 'Published receipt/archive mismatch'
-}
-$published = Get-Content "$stage/release-api.json" -Raw | ConvertFrom-Json
-foreach ($name in @('evidence.zip', 'delivery.json')) {
-    $asset = @($published.assets | Where-Object name -CEQ $name)
-    if ($asset.Count -ne 1) { throw "Missing/duplicate published asset: $name" }
-    $downloadHash = (Get-FileHash "$stage/download/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($asset[0].digest -and $asset[0].digest -cne "sha256:$downloadHash") {
-        throw "GitHub asset digest mismatch: $name"
-    }
-}
-Expand-Archive "$stage/download/evidence.zip" "$stage/verified"
+gh pr view <n> --json state,headRefOid,mergeCommit   # MERGED; merge commit's 2nd parent == headRefOid
+gh run list --commit <reviewed head> --event pull_request --json databaseId,workflowName,conclusion
+git ls-remote --heads origin refs/heads/<branch>; git branch --list <branch>   # both empty
 ```
 
-Verify archive CRC integrity (including all retained raw ZIPs), the re-downloaded
-reports/logs and receipt `checks` against native run/job metadata and gate
-dependencies, not merely upload success. Recovery also verifies the receipt
-archive digest is lowercase 64-hex and all required schema fields are present.
-An existing tag must already resolve to the observed exact merge; never reuse
-or create a tag pointing to unknown latest main. A draft is not delivery.
-Confirm the release was published as prerelease/non-latest and both assets are
-present; do not change repository-wide immutability settings. Completion requires
-this PUBLISHED re-download/identity/hash verification plus actual merge/cleanup.
+then folds `[x]` and one Publication line (PR number, reviewed head, merge commit,
+CI run id/conclusion) plus rollups/checkpoint into the **next ordinary task's
+branch/PR**; no receipt, closure or recovery-bookkeeping PR, no direct main commit
+and no rerun of prior implementation. A `[v]` task whose PR is not MERGED stays in
+publication and the same invocation resumes Ready/CI/merge. The state checker
+remains offline; network recovery belongs to `/next`. Today's main may legitimately
+be later than the merge commit.
 
-The receipt owns only late terminal delivery facts. It cannot replace local
-acceptance, human/GPU approval or the committed contracts. Keep the merged `[v]`
-snapshot truthful at its revision. The next `/next` first verifies this published
-receipt, its archive and native identities/gate/cleanup, then reconciles the Git
-snapshot before successor readiness checks. Fold observed `[x]`/rollup/checkpoint
-facts into the **next ordinary task's branch/PR**; no second receipt, closure or
-recovery-bookkeeping PR, no direct main commit and no rerun of prior implementation.
-Missing/mismatched proof keeps the same task in publication; no successor skips.
-The state checker remains offline; network recovery belongs to /next.
-For historical recovery, `cleanup.main == merge` proves main at delivery;
-today's main may legitimately be later. Verify historical native PR/head/tag
-associations and retained cleanup proof, not today's main equality to an old
-merge. Only a committed `[v]` snapshot plus verified terminal receipt qualifies;
-an unvalidated `[ ]`, `[~]` or `[!]` cannot be completed by a release alone.
-After Actions runs/checks expire, hash-checked retained native run/jobs/gate/
-workflow metadata supplies that historical CI proof. Native historical PR
-and release/tag identities must still match. Do not require an unexpired
-Actions page or convert historical proof into current-head check success.
-
-Official references: [gh release create](https://cli.github.com/manual/gh_release_create),
-[upload](https://cli.github.com/manual/gh_release_upload),
-[edit](https://cli.github.com/manual/gh_release_edit),
-[download](https://cli.github.com/manual/gh_release_download),
-[release management](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository),
-[release assets API](https://docs.github.com/en/rest/releases/assets), and
-[Actions artifact retention](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
+The merge record cannot replace local acceptance, human/GPU approval or the
+committed contracts, and successful CI does not establish GPU/performance acceptance.
 
 ## Performance baseline execution
 

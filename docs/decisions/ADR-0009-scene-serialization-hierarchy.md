@@ -69,3 +69,7 @@ full transform recomputation only at a measured bottleneck. Expand the
 save enumeration or add additive/streamed scenes only for an approved
 concrete consumer requirement. See [KI-0007](../known-issues.md#ki-0007--world-transforms-recompute-every-frame)
 and [KI-0008](../known-issues.md#ki-0008--scene-persistence-boundaries).
+
+## Amendment (2026-10-15): additive optional component entries
+
+Accepted by [ADR-0018](ADR-0018-editor-authoring-essentials.md) (0019:T000 human receipt). A new component may be added as an **optional** entry in `component_registry()` without changing `kSceneFileVersion`: the loader reads only registry-named keys, so existing files load with the component absent and older binaries ignore the unknown key. The first such entry is `Name` (`ecs::Name`, a JSON string, at most 63 UTF-8 bytes, normalized by `ecs::normalize_name`; a non-string value, or a string that normalizes to empty, loads the entity unnamed with a warning for the rejected cases). Clarification recorded by 0019:T001 (2026-10-15, found by independent review): ill-formed UTF-8 *bytes* in a scene file never reach the `Name` loader because the JSON parser rejects the whole file as malformed, like any other malformed scene (`Scene::load` throws, nothing is loaded); `normalize_name`'s own ill-formed-UTF-8 rejection protects values that bypass the parser. The version number stays reserved for breaking schema changes; migrations remain unbuilt. Nothing else in this ADR changes.

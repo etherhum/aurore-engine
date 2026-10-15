@@ -15,17 +15,7 @@
 
 namespace aurore::editor {
 
-// Local-only, not-registered-for-serialization render color (mirrors
-// samples/scene_demo's identical DemoColor - deliberately duplicated
-// rather than shared, neither module links against the other and this
-// is a ~5-line struct, not worth a shared sample-utility dependency,
-// same reasoning M5/M6's samples already documented for their own
-// small duplicated helpers).
-struct DemoColor {
-    float r = 1.0F;
-    float g = 1.0F;
-    float b = 1.0F;
-};
+class EditHistory;
 
 // Short-lived value observations of the current image item and last submitted
 // logical frame (ViewportImageRegion, viewport_pick.hpp). They never retain
@@ -66,7 +56,7 @@ public:
     // gesture or gizmo owns records one texel request, evaluated after the gizmo's
     // current submission. Call between ImGui::NewFrame() and ImGui::Render().
     void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
-                    const core::Mat4& projection);
+                    const core::Mat4& projection, EditHistory& history);
 
     // Hands this frame's admitted click to Main exactly once. Call right after
     // draw_panel(), before Hierarchy/Inspector and the frame's render; an

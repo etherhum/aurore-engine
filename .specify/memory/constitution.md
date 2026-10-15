@@ -1,8 +1,8 @@
 # Aurore Engine — Constitution
 
 Status: ACTIVE
-Version: 1.2.0
-Last updated: 2026-10-13
+Version: 1.3.0
+Last updated: 2026-10-15
 
 This document defines the non-negotiable rules of the Aurore project. It is
 the highest-authority document in the repository. If any other document
@@ -56,12 +56,13 @@ requires the process in Section 7.
 ## 4. Repository is the memory
 
 The conversation with any AI agent is NOT the project's memory. The
-repository — code, docs, ADRs, specs, status files and explicitly linked
-same-repository native delivery evidence — is the source of truth. Any agent
-or human must be able to recover actual delivery after months away. Under
-ADR-0015, a committed [v] publication snapshot is supplemented only by its
-verified published evidence-release receipt; the next ordinary task PR
-refreshes observed late completion facts without a separate bookkeeping PR.
+repository — code, docs, ADRs, specs, status files and the PR/merge history
+recorded in task ledgers — is the source of truth. Any agent or human must be
+able to recover actual delivery after months away without being told. Under
+ADR-0015 (2026-10-15 amendment), a committed [v] publication snapshot plus its
+MERGED PR is the delivery proof; the next ordinary task PR records the PR
+number, reviewed head, merge commit and CI run id without a separate
+bookkeeping PR. No evidence release or archive is required.
 
 ## 5. Document ownership (no duplication of truth)
 
@@ -76,14 +77,13 @@ refreshes observed late completion facts without a separate bookkeeping PR.
 | `docs/decisions/ADR-*.md` | Individual architecture decisions |
 | `.specify/specs/<id>/spec.md` | Requirements for one feature |
 | `.specify/specs/<id>/plan.md` | Implementation design for that feature |
-| `.specify/specs/<id>/tasks.md` | Atomic task definitions, acceptance/evidence and committed task-state snapshot; declared ADR-0015 receipt qualifies only late delivery facts |
+| `.specify/specs/<id>/tasks.md` | Atomic task definitions, acceptance/evidence and committed task-state snapshot; the delivery line (PR, heads, run id) is folded in by the next ordinary task |
 | `.specify/specs/<id>/research.md` | Research backing the feature's decisions |
 | `docs/technical-debt.md` | Registry of known technical debt |
 | `docs/known-issues.md` | Registry of known bugs/limitations |
 | `docs/performance/*.json` | Performance baselines |
 | `docs/architecture/overview.md` | Navigation to current contracts; no competing decisions |
 | `.omp/commands/next.md` | Tool adapter for AGENTS.md's one-task execution protocol |
-| Declared same-repository evidence release | Raw final CI evidence and verified actual merge/cleanup receipt under ADR-0015; never requirements, approvals or unperformed acceptance |
 
 If two documents disagree: stop, identify the owning document, fix the
 others, and write/update an ADR if the disagreement stems from an
@@ -112,12 +112,12 @@ only final feature convergence evaluates the complete feature DoD.
 Historical delivery records are evidence at their recorded revision, not
 claims that newly introduced gates passed retroactively. An unmet
 required check remains pending even if implementation is delivered.
-Single-PR delivery does not assert future success: [v] plus a verified
-published ADR-0015 receipt establishes observed terminal delivery. Missing
-or mismatched receipt/CI/merge/cleanup remains pending. Refresh committed
-snapshots from that evidence in the next ordinary task PR, not through a
-receipt/closure PR or direct main write. Feature/milestone closure still
-requires every applicable DoD and recorded final convergence.
+Single-PR delivery does not assert future success: [v] plus an observed MERGED
+PR (protected main requires the `quality-gate` on the exact head) establishes
+terminal delivery. An unmerged or failed PR/CI/cleanup remains pending. Refresh
+committed snapshots from that observed record in the next ordinary task PR, not
+through a receipt/closure PR or direct main write. Feature/milestone closure
+still requires every applicable DoD and recorded final convergence.
 
 ## 7. Architecture change control
 
@@ -173,3 +173,10 @@ corresponding ADR.
   selection "Durable GitHub evidence release" in 0017:T006. Qualify late
   native receipt/snapshot ownership under ADR-0015; preserve all acceptance,
   approval, current-head protected CI, merge and cleanup gates.
+- 1.3.0 (2026-10-15): Human-delegated simplification of delivery evidence
+  ("You can chose if it is necessary or not to keep the evidences ... and you
+  can relax other things if you judge them not so essential"). The ADR-0015
+  evidence release, archive and `delivery.json` are no longer required; delivery
+  is recorded as a ledger line and verified with `gh pr view`/`gh run list`.
+  All approval, acceptance, review, DoD, protected-CI, exact-head merge and
+  one-task-per-`/next` gates are unchanged.

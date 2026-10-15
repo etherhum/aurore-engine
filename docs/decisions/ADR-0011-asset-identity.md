@@ -90,3 +90,7 @@ cross-launch scenes require them. Multiple primitives, materials/textures,
 cook, dependency graphs, and asset hot reload remain product features to
 schedule through [ROADMAP](../../ROADMAP.md) / [FEATURES](../../FEATURES.md),
 not newly approved implementation or blanket technical debt.
+
+## Amendment (2026-10-15): bounds metadata on `MeshAsset`
+
+Accepted by [ADR-0018](ADR-0018-editor-authoring-essentials.md) (0019:T000 human receipt). `assets::MeshAsset` gains a small retained local AABB (`MeshBounds`: min, max, valid flag) computed by the glTF importer from vertex positions and supplied by procedural registration callers (callers that supply none keep `valid=false`). It is metadata for framing only: no CPU vertex/triangle retention, no new asset identity, sidecar or serialization field. `AssetId`, cache ownership and the GPU-only buffer contract are unchanged.

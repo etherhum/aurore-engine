@@ -3,6 +3,7 @@
 Status: ACCEPTED (2026-10-13)
 Approval evidence: [0017:T006](../../.specify/specs/0017-ci-task-delivery/tasks.md) records the human's request that everything fit into one PR and exact selected option **Durable GitHub evidence release**.
 Amends: [ADR-0014](ADR-0014-ci-task-delivery.md)'s separate receipt-PR/storage policy and [ADR-0012](ADR-0012-resumable-task-protocol.md)'s late snapshot reconciliation. All other approval, validation, ownership and protected merge constraints remain.
+Amended: 2026-10-15 — the evidence release/archive/`delivery.json` requirement is replaced by a lightweight delivery record (see the last section). Items 3-4 and the receipt contract below are historical for tasks delivered through 0019:T001; they no longer apply to new tasks.
 
 ## Context
 
@@ -74,3 +75,34 @@ Revisit native release retention/integrity only if actual availability, storage 
 **Human approval:** asked how to proceed after requesting that the remaining M16 tasks "in one PR which will end the milestone", the human selected **"Approve one-PR exception"** (alternatives offered: three sequential PRs; two PRs T005+T006 then T007). Scope: exactly `0018:T005`, `0018:T006` and `0018:T007` on one owned draft-to-Ready PR, one applicable current-head CI cycle, one exact-head merge, and one evidence release `evidence-0018-T007`. This is **not** a standing policy change: every other task, feature and invocation keeps one atomic task per PR, and `/next` still executes one task.
 
 Unchanged: each of the three tasks keeps its own ledger record, acceptance, human gates, review and evidence; the dependency order T005 → T006 → T007 is preserved inside the PR; `[v]` snapshots only before final CI; no `[x]` before the verified published receipt; the declared `evidence-0018-T005`/`T006` destinations are not published, and the shared release covers all three. Accepted consequence: a late failure in any of the three blocks all three, and T007's convergence rests on this PR's local evidence (not on separately merged T005/T006 receipts), so the receipt is the only source of T005/T006/T007 terminal delivery facts. The next ordinary task folds the observed late facts.
+
+## Amendment (2026-10-15): lightweight delivery record replaces the evidence release
+
+**Human approval:** after asking why releases/tags/archives are published, the human wrote: "Yeah we could relax that, what I meant by the repo is the memory is that you should have enough to work on the project etc without having me to tell you what you have done etc. You can chose if it is necessary or not to keep the evidences (and you can relax other things if you judge them not so essential)". Scope: delegated judgment over evidence retention and non-essential delivery ceremony. It does not relax approvals, local/live acceptance, review, constitutional DoD, applicable protected CI, exact-head merge or one-task-per-`/next`.
+
+**Judgment recorded:** the goal of "repository is the memory" is that a fresh agent can tell what was done and what is next. Git plus the ledger plus a MERGED PR on a protected main already provide that. Protected main requires the fail-closed `quality-gate` on the exact head, so a MERGED PR is itself proof that gate passed; the archive, hashes, CRC checks and `delivery.json` re-verified facts nobody consumed and cost a publication script plus a verification step per task. Raw CI logs are reproducible by re-running CI.
+
+**New rules (supersede ADR-0015 decisions 2-4 and the receipt contract for new tasks):**
+
+1. Keep one owned draft-to-Ready PR per atomic task, observation of the remote final head before Ready, full applicable current-head CI, exact-reviewed-head guarded native merge (`gh pr merge <n> --merge --match-head-commit <head> --delete-branch`), observation of MERGED, remote/local branch absence and a clean main fast-forward. No evidence release, tag, `evidence.zip`, `delivery.json`, hash or CRC verification, and no declared release link in ledgers.
+2. Before final CI the ledger records the actual PR number/URL and a truthful `[v]` snapshot, as before. After merge nothing further is published; the task is done for the invocation.
+3. **Delivery record.** The next ordinary task folds `[x]` and writes one line in the task's Publication field: PR number, reviewed head, merge commit, CI run id and conclusion. Verify them with `gh pr view <n> --json state,headRefOid,mergeCommit` (MERGED; the merge commit's second parent is the reviewed head), `gh run list --commit <reviewed head> --event pull_request --json databaseId,workflowName,conclusion` (the run that passed), and `git ls-remote --heads origin <branch>` plus `git branch --list <branch>` (both empty). No downloads.
+4. **Recovery.** A `[v]` task whose PR is not MERGED stays in publication and the same invocation resumes Ready/CI/merge/cleanup; nothing needs uploading.
+5. Local acceptance evidence stays in the ledger, kept concise (command, result, pointer). A zip of screenshots/logs/captures may be committed in the feature directory when it holds raw artifacts that cannot be regenerated; it is optional.
+6. Existing `evidence-*` releases and archives are historical, not rewritten and no longer verified. Releases already declared in ledgers for unstarted tasks are removed.
+
+**Consequences:** raw CI logs are no longer retained after GitHub's retention window; accepted, because the protected merge gate, the ledger's run id and local acceptance evidence remain. If a historical CI log is ever needed, re-run CI on that commit. **Revisit** if a task's CI proof is ever disputed or the repository adds contributors who need an audit trail.
+
+## Amendment (2026-10-15): light tasks may share one PR
+
+**Human approval:** "I think for the project that some 'light tasks' can be done multiple in a single PR. No need to do one pr per task it is taking too long." Scope: batching of low-risk tasks only; it does not relax any gate for heavy tasks.
+
+**Rule:** `/next` may execute the selected task together with the tasks that immediately follow it in ledger order, in one owned PR, when every task is *light* — it declares `Weight: light`, or (undeclared) has no human approval/architecture gate, no live GUI/GPU/hardware acceptance scenario, no public API/data-model/serialization/threading/renderer/dependency change and no migration. `Weight: heavy` (or doubt) runs alone. At most three tasks per batch, one coherent reviewable diff, dependency order preserved; the first non-light task ends the batch. Each task keeps its own ledger entry, acceptance, review and `[v]`/`[x]`; one CI cycle and one merge cover the batch, and the delivery line is written per task with the shared PR. An approval checkpoint is always its own task.
+
+**Consequences:** fewer PR/CI cycles for trivial work; accepted cost, as in the M16 close-out exception, is that a late failure in one task blocks the PR (split the failing task out when cheaper). Revisit the three-task cap from experience.
+
+## Amendment (2026-10-15): one-time M17 close-out batch exception
+
+**Human approval:** after the options for the last three M17 tasks were laid out (three sequential PRs; T006 and T007 in one PR; all three in one PR) and `0019:T005` was delivered on its own PR#101, the human wrote: "Do those both tasks in one pr to close the milestone". Scope: exactly `0019:T006` and `0019:T007` on one owned draft-to-Ready PR, one applicable current-head CI cycle and one exact-head merge. This is **not** a standing policy change: every other task, feature and invocation keeps one atomic task per PR (or a light batch), and `/next` still executes only what it is told to.
+
+Unchanged: each of the two tasks keeps its own ledger record, acceptance, review and evidence; T006's live GUI/log matrix is run on the real editor and is not replaced by CI; dependency order T006 → T007 is preserved inside the PR; `[v]` snapshots only before final CI; no `[x]` before the verified MERGED PR and its delivery line (folded by the next ordinary task); no evidence release (the 2026-10-15 lightweight-delivery amendment). Accepted consequence, as in the M16 close-out: a late failure in either task blocks both, and T007's convergence rests on this PR's own T006 local evidence rather than a separately merged T006. M17 is not COMPLETE until the PR is MERGED and verified.

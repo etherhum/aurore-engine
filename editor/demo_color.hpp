@@ -1,0 +1,18 @@
+#pragma once
+
+namespace aurore::editor {
+
+// Local-only, not-registered-for-serialization render color (mirrors
+// samples/scene_demo's identical DemoColor - deliberately duplicated
+// rather than shared, neither module links against the other and this
+// is a ~5-line struct, not worth a shared sample-utility dependency,
+// same reasoning M5/M6's samples already documented for their own
+// small duplicated helpers). Lives in its own header so editor logic that
+// copies it (entity_ops) does not pull in ImGui/Vulkan through the viewport.
+struct DemoColor {
+    float r = 1.0F;
+    float g = 1.0F;
+    float b = 1.0F;
+};
+
+} // namespace aurore::editor

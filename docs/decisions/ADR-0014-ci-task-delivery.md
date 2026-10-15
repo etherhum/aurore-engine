@@ -6,6 +6,7 @@ Amends: [ADR-0012](ADR-0012-resumable-task-protocol.md)'s former prohibition of 
 Clarification approval (2026-10-12): the human states "You can merge if everything is good" and requests explicit /next authority without end approval; recorded in [0015:T002](../../.specify/specs/0015-physics-foundation/tasks.md) and [0017:T005](../../.specify/specs/0017-ci-task-delivery/tasks.md). This clarifies existing trusted native delivery authority, not a new approval waiver.
 Amended: 2026-10-13 — [ADR-0015](ADR-0015-single-pr-task-delivery.md) replaces only the separate receipt-PR/Git-only post-CI storage policy with human-approved one-PR delivery and same-repository durable evidence releases. Historical receipts remain evidence, not current procedure.
 Amended: 2026-10-14 — human-approved [0017:T007](../../.specify/specs/0017-ci-task-delivery/tasks.md) removes routine local duplication of protected CI and repeated context/evidence audits only. Full protected CI, approval/live acceptance and ADR-0015 delivery stay unchanged; exact approval is in the owning spec.
+Amended: 2026-10-15 — human-delegated simplification (see [ADR-0015](ADR-0015-single-pr-task-delivery.md)'s last section): decisions 6-7's evidence release/receipt is dropped; delivery is the MERGED PR plus a ledger line. Full protected CI, exact-head merge, cleanup and all approval/acceptance gates are unchanged.
 
 ## Context
 

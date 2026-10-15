@@ -1,10 +1,15 @@
+#include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene/component_serialization.hpp>
 #include <aurore/scene/scene.hpp>
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
 
 using namespace aurore::scene;
 using aurore::ecs::Entity;
@@ -127,5 +132,137 @@ TEST_CASE("Scene::load rejects an unsupported version", "[scene]") {
 
     Scene scene;
     CHECK_THROWS(scene.load(path));
+    std::filesystem::remove(path);
+}
+
+namespace {
+std::string name_of(Scene& scene, Entity entity) {
+    return scene.registry().has<aurore::ecs::Name>(entity)
+               ? scene.registry().get<aurore::ecs::Name>(entity).value
+               : std::string("<unnamed>");
+}
+} // namespace
+
+TEST_CASE("Scene save/load round-trips names, keeps version 1 and leaves unnamed entities "
+          "without a Name key",
+          "[scene][name]") {
+    const auto path = temp_scene_path("names");
+
+    Scene original;
+    const Entity named_root = original.registry().create();
+    const Entity unnamed_child = original.registry().create();
+    const Entity duplicate_a = original.registry().create();
+    original.registry().emplace<Transform>(named_root, Transform{.position = {1.0F, 0.0F, 0.0F}});
+    original.registry().emplace<Transform>(unnamed_child,
+                                           Transform{.position = {2.0F, 0.0F, 0.0F}});
+    original.registry().emplace<Transform>(duplicate_a, Transform{.position = {3.0F, 0.0F, 0.0F}});
+    original.set_parent(unnamed_child, named_root);
+    original.registry().emplace<aurore::ecs::Name>(named_root, aurore::ecs::Name{.value = "Crate"});
+    original.registry().emplace<aurore::ecs::Name>(duplicate_a,
+                                                   aurore::ecs::Name{.value = "Crate"});
+    original.save(path);
+
+    {
+        std::ifstream file(path);
+        const nlohmann::json root = nlohmann::json::parse(file);
+        CHECK(root.at("version").get<int>() == 1);
+        std::size_t named = 0;
+        for (const auto& entity_json : root.at("entities")) {
+            if (entity_json.at("components").contains("Name")) {
+                ++named;
+            }
+        }
+        CHECK(named == 2);
+    }
+
+    Scene loaded;
+    loaded.load(path);
+    std::vector<std::string> names;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(loaded.registry())) {
+        (void)transform;
+        names.push_back(name_of(loaded, entity));
+    }
+    std::ranges::sort(names);
+    REQUIRE(names.size() == 3);
+    CHECK(names[0] == "<unnamed>");
+    CHECK(names[1] == "Crate");
+    CHECK(names[2] == "Crate"); // duplicates are allowed and stay distinct entities
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene::load of a version-1 file written before names existed loads unnamed",
+          "[scene][name]") {
+    const auto path = temp_scene_path("legacy_no_names");
+    {
+        std::ofstream file(path);
+        file << R"({"version": 1, "entities": [
+            {"id": 0, "parent_ref": null, "components": {"Transform":
+                {"position": [0,0,0], "rotation": [1,0,0,0], "scale": [1,1,1]}}}]})";
+    }
+
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    std::size_t count = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)transform;
+        CHECK_FALSE(scene.registry().has<aurore::ecs::Name>(entity));
+        ++count;
+    }
+    CHECK(count == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene::load keeps the scene when a Name value is hostile", "[scene][name]") {
+    const auto path = temp_scene_path("hostile_name");
+    {
+        std::ofstream file(path);
+        file << R"({"version": 1, "entities": [
+            {"id": 0, "parent_ref": null, "components": {"Transform":
+                {"position": [5,0,0], "rotation": [1,0,0,0], "scale": [1,1,1]}, "Name": 7}},
+            {"id": 1, "parent_ref": 0, "components": {"Transform":
+                {"position": [6,0,0], "rotation": [1,0,0,0], "scale": [1,1,1]}, "Name": "ok"}}]})";
+    }
+
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    std::size_t named = 0;
+    std::size_t total = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)transform;
+        ++total;
+        if (scene.registry().has<aurore::ecs::Name>(entity)) {
+            ++named;
+            CHECK(scene.registry().get<aurore::ecs::Name>(entity).value == "ok");
+        }
+    }
+    CHECK(total == 2);
+    CHECK(named == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene::load treats ill-formed UTF-8 bytes in a file as a malformed scene file",
+          "[scene][name]") {
+    // JSON text must be valid UTF-8: the parser rejects the file before any component
+    // loader (and so before Name) runs. This is the file-level boundary of "hostile
+    // name": values that parse (non-string, blank, control-only, over-long) load
+    // unnamed with a warning, ill-formed bytes are an ordinary malformed-file error and
+    // leave the scene untouched.
+    const auto path = temp_scene_path("ill_formed_utf8_name");
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << R"({"version": 1, "entities": [{"id": 0, "parent_ref": null, "components": {)"
+             << R"("Transform": {"position": [0,0,0], "rotation": [1,0,0,0], "scale": [1,1,1]},)"
+             << "\"Name\": \"bad\xC3\x28\"}}]}";
+    }
+
+    Scene scene;
+    CHECK_THROWS(scene.load(path));
+    std::size_t count = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)entity;
+        (void)transform;
+        ++count;
+    }
+    CHECK(count == 0);
     std::filesystem::remove(path);
 }

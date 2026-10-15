@@ -1,6 +1,6 @@
 # Spec: 0018 - Editor viewport selection (M16 / Phase 11c)
 
-Status: APPROVED (2026-10-13) — product/architecture scope remains accepted in ADR-0017. T000-T004 terminal delivery is verified. T005-T007 (fresh layout, live acceptance incl. the KI-0015 minimize correction, convergence and the DRAFT 0019 bundle) are validated on one close-out PR under a one-time ADR-0015 amendment, awaiting native delivery; closure is folded by the next ordinary task. Focused local validation does not change product/live acceptance or full protected CI.
+Status: COMPLETE (2026-10-15) — product/architecture scope remains accepted in ADR-0017. T000-T007 terminal delivery is verified (T005-T007 through the one-time ADR-0015 close-out PR#93 and published `evidence-0018-T007`); final convergence/DoD is recorded in T007. Focused local validation did not change product/live acceptance or full protected CI.
 
 ## Purpose and ownership
 
@@ -56,4 +56,4 @@ preserving every original ID/criterion. T001 does not implement this design.
 
 ## Feature exit criteria
 
-R1-R8 work end-to-end through accepted ADR-0017; R9 behavioral/live GUI/full-log matrix and applicable quality pass with durable evidence; full Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all nine ordered tasks have verified delivery. T007 prepares the real 0019 bundle from approved M17 with its own research/human architecture task and no authoring code. No stage or future design approval is invented. This feature remains IN_PROGRESS; documentary T000/T001 create no runnable picking improvement.
+R1-R8 work end-to-end through accepted ADR-0017; R9 behavioral/live GUI/full-log matrix and applicable quality pass with durable evidence; full Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all nine ordered tasks have verified delivery. T007 prepared the real 0019 bundle from approved M17 with its own research/human architecture task and no authoring code. No stage or future design approval was invented. This feature is COMPLETE (2026-10-15); documentary T000/T001 created no runnable picking improvement.

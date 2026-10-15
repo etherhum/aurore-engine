@@ -126,3 +126,7 @@ handoff; a graph migration must remove the corresponding manual barriers,
 not layer new ones on top. Cache/GPU teardown ownership is indexed in
 [ADR-0003](ADR-0003-renderer-rhi-abstraction.md#resource-ownership-and-teardown).
 
+
+## Amendment (2026-10-15): editor-local entity operations, history and input gating
+
+Accepted by [ADR-0018](ADR-0018-editor-authoring-essentials.md) (0019:T000 human receipt). The editor gains editor-local `entity_ops` (snapshot capture/instantiate, create/delete/duplicate), `EditHistory` (undo/redo with value and snapshot entries, handle rewrite on restore, bounded) and `frame_selection`, all owned by Main beside the single `SelectionState`; none enters generic engine APIs. Editor shortcuts (`T/E/R`, `Escape`, `Ctrl+Z/Y/D`, `F`) are ignored while an ImGui text field, active item, popup or gizmo interaction owns input. The explicit inspector registry stays; renaming now exists as an Inspector field outside it. Multi-select, persistent history and a general command framework remain unapproved.

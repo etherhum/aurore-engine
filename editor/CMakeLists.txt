@@ -12,6 +12,10 @@ add_executable(aurore_editor
     viewport_pick.cpp
     dock_settings.cpp
     dock_layout.cpp
+    entity_name.cpp
+    edit_history.cpp
+    entity_ops.cpp
+    frame_selection.cpp
 )
 
 target_link_libraries(aurore_editor

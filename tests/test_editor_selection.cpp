@@ -14,6 +14,7 @@ using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Registry;
 using aurore::ecs::Transform;
+using aurore::editor::EditHistory;
 using aurore::editor::load_scene_preserving_selection;
 using aurore::editor::SelectionState;
 using aurore::scene::Scene;
@@ -207,8 +208,11 @@ TEST_CASE("Committed scene load clears selection and invalidates old requests wi
     SelectionState selection;
     selection.select(current->registry(), original);
     const auto intent = selection.begin_intent();
+    EditHistory history;
+    history.record_transform(original, Transform{}, Transform{.position = {1.0F, 0.0F, 0.0F}});
+    REQUIRE(history.can_undo());
 
-    load_scene_preserving_selection(current, selection, file.path, [&](Scene& candidate) {
+    load_scene_preserving_selection(current, selection, history, file.path, [&](Scene& candidate) {
         REQUIRE(candidate.registry().get<Transform>(saved_entity).position.x == 17.0F);
         candidate.registry().get<Transform>(saved_entity).scale = {2.0F, 3.0F, 4.0F};
     });
@@ -216,6 +220,9 @@ TEST_CASE("Committed scene load clears selection and invalidates old requests wi
     CHECK(current->registry().get<Transform>(saved_entity).scale.x == 2.0F);
     CHECK(selection.selected(current->registry()) == kNullEntity);
     CHECK_FALSE(selection.apply_result(current->registry(), intent, saved_entity));
+    // The entry named an entity of the replaced scene; a numerically equal handle in the new
+    // scene is a different entity, so the history is gone.
+    CHECK_FALSE(history.can_undo());
 }
 
 TEST_CASE("Failed real scene load preserves the active scene, selection and request eligibility",
@@ -230,14 +237,17 @@ TEST_CASE("Failed real scene load preserves the active scene, selection and requ
     SelectionState selection;
     selection.select(current->registry(), entity);
     const auto intent = selection.begin_intent();
+    EditHistory history;
+    history.record_transform(entity, Transform{}, Transform{.position = {1.0F, 0.0F, 0.0F}});
 
     CHECK_THROWS_AS(
-        load_scene_preserving_selection(current, selection, file.path,
+        load_scene_preserving_selection(current, selection, history, file.path,
                                         [](Scene&) { FAIL("Invalid file was prepared"); }),
         std::runtime_error);
     CHECK(current->registry().get<Transform>(entity).position.x == 23.0F);
     CHECK(selection.selected(current->registry()) == entity);
     CHECK(selection.apply_result(current->registry(), intent, entity));
+    CHECK(history.undo_count() == 1);
 }
 
 TEST_CASE("Failed loaded-scene preparation cannot commit or clear the existing selection",
@@ -251,12 +261,15 @@ TEST_CASE("Failed loaded-scene preparation cannot commit or clear the existing s
     SelectionState selection;
     selection.select(current->registry(), entity);
     const auto intent = selection.begin_intent();
+    EditHistory history;
+    history.record_transform(entity, Transform{}, Transform{.position = {1.0F, 0.0F, 0.0F}});
 
     CHECK_THROWS_AS(load_scene_preserving_selection(
-                        current, selection, file.path,
+                        current, selection, history, file.path,
                         [](Scene&) { throw std::runtime_error("Candidate preparation failed"); }),
                     std::runtime_error);
     CHECK(current->registry().get<Transform>(entity).position.x == -9.0F);
     CHECK(selection.selected(current->registry()) == entity);
     CHECK(selection.apply_result(current->registry(), intent, entity));
+    CHECK(history.undo_count() == 1);
 }

@@ -1,5 +1,6 @@
 add_library(aurore_ecs STATIC
     src/ecs.cpp
+    src/name.cpp
 )
 
 target_include_directories(aurore_ecs

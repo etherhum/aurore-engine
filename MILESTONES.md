@@ -30,8 +30,9 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M13 | 11b | 0013-editor-inspector-gizmos | COMPLETE | M12 |
 | M14 | 12a | 0014-asset-pipeline-foundation | COMPLETE | M13 |
 | M15 | 13a | 0015-physics-foundation | COMPLETE | M14 |
-| M16 | 11c | 0018-editor-viewport-selection | VALIDATION_PENDING | M15 |
-| M17 | 11d | 0019-editor-authoring-essentials | DRAFT | M16 |
+| M16 | 11c | 0018-editor-viewport-selection | COMPLETE | M15 |
+| M17 | 11d | 0019-editor-authoring-essentials | VALIDATION_PENDING | M16 |
+| M18 | 12b-import | 0020-project-assets-static-import | DRAFT | M17 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
 | MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |
 
@@ -58,7 +59,7 @@ all11 checks/gate accepted, owned cleanup and published re-downloaded
 evidence-0017-T007 native identities/assets/digests/CRC verified. Its owning
 ledger records exact proof and contract convergence; no new GPU demo applies.
 Only these late facts reconcile on ordinary0018:T003a before readiness;
-T003a and T004 delivery are verified (below); T005-T007 are the M16 close-out PR.
+T003a, T004 and the M16 close-out delivery are verified (below).
 
 Order is deterministic, not permission to skip an incomplete dependency.
 M15's Phase 13a/13b split and complete integration contract were explicitly
@@ -123,7 +124,7 @@ roadmap/status/context documentation for the next `/new` and `/next`;
 scope versus still-required technical approval gates. Priority is approved,
 not implementation. Milestone numbers and feature IDs are independent.
 
-Only M16 has an active complete bundle in the execution index. Later IDs and
+M17/0019 is validated awaiting its close-out PR#102 (VALIDATION_PENDING until its delivery is folded) and M18/0020 has a prepared DRAFT bundle (spec, plan, research, tasks; unstarted, its T000 needs human architecture approval). Later IDs and
 slugs below are reservations, not links to nonexistent files or permission
 to choose arbitrary unchecked tasks. Work proceeds in table order; prepare
 the next reserved bundle from this approved scope during current-stage final
@@ -134,9 +135,9 @@ readiness checks. Never infer renderer/API/serialization approval from order.
 
 | Work item / feature | Phase | Approved scope and dependency | Observable exit before successor |
 |---|---|---|---|
-| M16 / 0018-editor-viewport-selection | 11c | After M15: viewport click picking, shared selection, input/lifetime/DPI safety; sane fresh dock layout. [Active spec](.specify/specs/0018-editor-viewport-selection/spec.md). | Visible supported geometry selects the nearest covered entity, empty click deselects, hierarchy/inspector/gizmo agree, input is not stolen, stale results never select recycled/reloaded entities; actual GUI/validation proof. |
-| M17 / 0019-editor-authoring-essentials (reserved) | 11d | After M16: names, duplicate, frame-selection, undo/redo for creation/deletion/transforms. Ownership, persistence and hierarchy-duplication semantics require research/approval. | Names persist; duplication and undo/redo preserve approved hierarchy/reference semantics; framing works for imported and builtin bounds. |
-| M18 / 0020-project-assets-static-import (reserved) | 12b-import | After M17/M14: user-facing project-managed glTF2 import, GLB preferred/.gltf retained; catalog/relaunch UUID resolution incl. builtin content; node transforms, required primitives, normals/UVs. Import ownership/catalog format/schema gates. | Import a non-hardcoded static opaque asset; meaningful errors for unsupported data; save/restart/reload resolves the same mesh without manual preloading or lost sidecars. |
+| M16 / 0018-editor-viewport-selection | 11c | After M15: viewport click picking, shared selection, input/lifetime/DPI safety; sane fresh dock layout. [Spec](.specify/specs/0018-editor-viewport-selection/spec.md) (COMPLETE). | Visible supported geometry selects the nearest covered entity, empty click deselects, hierarchy/inspector/gizmo agree, input is not stolen, stale results never select recycled/reloaded entities; actual GUI/validation proof. |
+| M17 / 0019-editor-authoring-essentials (bundle, close-out PR#102 pending) | 11d | After M16: names, duplicate, frame-selection, undo/redo for creation/deletion/transforms. Ownership, persistence and hierarchy-duplication semantics require research/approval. | Names persist; duplication and undo/redo preserve approved hierarchy/reference semantics; framing works for imported and builtin bounds. |
+| M18 / 0020-project-assets-static-import (prepared bundle, DRAFT) | 12b-import | After M17/M14: user-facing project-managed glTF2 import, GLB preferred/.gltf retained; catalog/relaunch UUID resolution incl. builtin content; node transforms, required primitives, normals/UVs. Import ownership/catalog format/schema gates. | Import a non-hardcoded static opaque asset; meaningful errors for unsupported data; save/restart/reload resolves the same mesh without manual preloading or lost sidecars. |
 | M19 / 0021-editor-lit-scene-rendering (reserved) | 12c-lit | After M18/M7/M8/M9: reusable editor scene renderer, existing PBR/directional/point/cluster/directional-shadow integration, editable persistent scene lights. Module/render-graph/API/ownership gates. | Editor meshes respond to authored lights and directional shadows; save/restart/reload preserves light state; clean actual rendering validation. |
 | M20 / 0022-textured-pbr-material-assets (reserved) | 12d-materials | After M19: stable material/texture assets and inspector/assignment; basecolour/normal/roughness/metallic/AO maps, tangent basis, correct colour space and mipmaps; small licensed PNG/JPEG rock/wood/metal assets. Data-format/GPU-layout/texture-lifetime gates. | Material maps visibly affect supported geometry correctly; colour vs data maps differ correctly; references/authoring survive restart, no transient GPU slots/pointers serialized. |
 | M21 / 0023-asset-browser-placement (reserved) | 12b-browser | After M20/M16: searchable catalog, rendered thumbnails/preview pane using scene renderer, drag/drop creating selected entities with explicit placement. Preview/cache/resource and placement gates. Basic list may appear earlier. | Browse/preview mesh/material/texture assets, place and edit them without hardcoded paths; saved placements reload with original references. Hierarchy reparent drag/drop is not this capability. |
@@ -174,11 +175,17 @@ run38591956291 all11 checks/gate accepted, owned cleanup and published
 re-downloaded evidence-0018-T004 identities/digests/CRC verified. **M16 close-out
 (2026-10-14):** under the human-approved one-time ADR-0015 amendment, T005 fresh
 dock layout, T006 live acceptance (incl. the KI-0015 minimize correction) and T007
-convergence/0019 bundle preparation share one PR with one release
-(evidence-0018-T007). They are validated awaiting current protected CI/native
-delivery; M16 is VALIDATION_PENDING, not COMPLETE, until the verified receipt is
-folded by the next ordinary task (0019:T000). M17/0019 is prepared as DRAFT only:
-no design is approved and nothing is implemented.
+convergence/0019 bundle preparation shared one PR (#93) with one release
+(evidence-0018-T007). **Delivered and verified (2026-10-15):** sole PR#93 reviewed
+bd781ac3 MERGED at 8696fff3, full run38598090298 all11 checks/gate accepted at
+tested merge aa369718, owned cleanup, and the published prerelease/nonlatest
+evidence-0018-T007 receipt/assets re-downloaded with SHA256/GitHub digests,
+outer+12 nested ZIP CRC and native identities verified. With T007's recorded final
+convergence/DoD, M16 is COMPLETE; its late facts are folded here on the ordinary
+0019:T000 branch. M17/0019 is VALIDATION_PENDING: T000 (ADR-0018 approval) is delivered (PR#94,
+reviewed 93d16e33, merge 7e4a58e8, run38703080447, evidence-0019-T000 verified 2026-10-15); T001
+(persistent names) is delivered (PR#95, reviewed 5ef34df7, merge c7ebc3d0, run38707293834, verified 2026-10-15
+with gh/git); T002 (frame selection) is delivered (PR#98, reviewed d9f8393a, merge 3b2ec817, run38716894838, verified 2026-10-15 with gh/git); T003 (duplicate entity) is delivered (PR#99, reviewed 4e22883a, merge ff9a5d90, run38720618437, verified 2026-10-15 with gh/git); T004 (undo/redo history core) is delivered (PR#100, reviewed b93e5b37, merge 09ef2187, run38728131298, verified 2026-10-15 with gh/git); T005 (undo/redo integration) is delivered (PR#101, reviewed b1e04361, merge 9ead54ad, run38733768096, verified 2026-10-15 with gh/git); T006 (live acceptance) and T007 (convergence and the prepared M18 bundle) are validated awaiting native delivery on sole PR#102 under the one-time ADR-0015 M17 close-out exception. M17 becomes COMPLETE when that PR's delivery is folded on the next ordinary branch.
 
 ## Historical milestone records
 

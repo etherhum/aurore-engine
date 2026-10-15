@@ -1,0 +1,423 @@
+#include "edit_history.hpp"
+
+#include <aurore/core/logging.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/scene/hierarchy_components.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <unordered_map>
+#include <utility>
+
+#include "entity_name.hpp"
+#include "selection_state.hpp"
+
+namespace aurore::editor {
+
+namespace {
+
+template <typename... Ts> struct Overloaded : Ts... {
+    using Ts::operator()...;
+};
+template <typename... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
+
+[[nodiscard]] std::uint64_t entity_key(ecs::Entity entity) noexcept {
+    constexpr unsigned kGenerationShift = 32U;
+    return (static_cast<std::uint64_t>(entity.generation) << kGenerationShift) | entity.index;
+}
+
+// Two transforms are "the same" when they differ only by float noise. The gizmo writes back a
+// matrix decomposition every frame of a drag, and for a parented or scaled entity a press
+// without movement can differ from the start value by a few ulp: that must not become an
+// undo step that looks like it did nothing. The tolerance is far below what the Inspector
+// shows (three decimals); a quaternion and its negation are the same rotation.
+[[nodiscard]] bool same_transform(const ecs::Transform& a, const ecs::Transform& b) noexcept {
+    constexpr float kTolerance = 1.0e-5F;
+    const auto close = [](const glm::vec3& lhs, const glm::vec3& rhs) {
+        return glm::all(glm::lessThanEqual(glm::abs(lhs - rhs), glm::vec3(kTolerance)));
+    };
+    const auto quat_close = [](const glm::quat& lhs, const glm::quat& rhs, float sign) {
+        return std::abs(lhs.w - sign * rhs.w) <= kTolerance &&
+               std::abs(lhs.x - sign * rhs.x) <= kTolerance &&
+               std::abs(lhs.y - sign * rhs.y) <= kTolerance &&
+               std::abs(lhs.z - sign * rhs.z) <= kTolerance;
+    };
+    return close(a.position, b.position) && close(a.scale, b.scale) &&
+           (quat_close(a.rotation, b.rotation, 1.0F) || quat_close(a.rotation, b.rotation, -1.0F));
+}
+
+[[nodiscard]] bool valid_or_null(const ecs::Registry& registry, ecs::Entity entity) noexcept {
+    return entity == ecs::kNullEntity || registry.valid(entity);
+}
+
+// True when making `new_parent` the parent of `entity` would put `entity` above itself.
+// The step cap keeps a corrupt (already cyclic) hierarchy from looping forever.
+[[nodiscard]] bool would_create_cycle(const ecs::Registry& registry, ecs::Entity entity,
+                                      ecs::Entity new_parent) {
+    constexpr int kMaxDepth = 100000;
+    ecs::Entity cursor = new_parent;
+    for (int step = 0; step < kMaxDepth && registry.valid(cursor); ++step) {
+        if (cursor == entity) {
+            return true;
+        }
+        if (!registry.has<scene::Parent>(cursor)) {
+            return false;
+        }
+        cursor = registry.get<scene::Parent>(cursor).parent;
+    }
+    return false;
+}
+
+[[nodiscard]] std::size_t snapshot_bytes(const EntitySnapshot& snapshot) {
+    std::size_t bytes = sizeof(EntitySnapshot) + snapshot.components.dump().size();
+    for (const EntitySnapshot& child : snapshot.children) {
+        bytes += snapshot_bytes(child);
+    }
+    return bytes;
+}
+
+void rewrite_snapshot(EntitySnapshot& snapshot,
+                      const std::unordered_map<std::uint64_t, ecs::Entity>& map) {
+    if (const auto found = map.find(entity_key(snapshot.origin)); found != map.end()) {
+        snapshot.origin = found->second;
+    }
+    for (EntitySnapshot& child : snapshot.children) {
+        rewrite_snapshot(child, map);
+    }
+}
+
+} // namespace
+
+EditHistory::EditHistory(EditHistoryLimits limits) : limits_(limits) {}
+
+void EditHistory::record_transform(ecs::Entity entity, const ecs::Transform& before,
+                                   const ecs::Transform& after) {
+    if (same_transform(before, after)) {
+        return;
+    }
+    push(TransformEdit{.entity = entity, .before = before, .after = after});
+}
+
+void EditHistory::record_name(ecs::Entity entity, std::optional<std::string> before,
+                              std::optional<std::string> after) {
+    if (before == after) {
+        return;
+    }
+    push(NameEdit{.entity = entity, .before = std::move(before), .after = std::move(after)});
+}
+
+void EditHistory::record_reparent(ecs::Entity entity, const ParentSlot& before,
+                                  const ParentSlot& after) {
+    if (before == after) {
+        return;
+    }
+    push(ReparentEdit{.entity = entity, .before = before, .after = after});
+}
+
+void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity) {
+    if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
+        begin_transform_edit(registry, entity, registry.get<ecs::Transform>(entity));
+    } else {
+        end_transform_edit(registry);
+    }
+}
+
+void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity,
+                                       const ecs::Transform& before) {
+    end_transform_edit(registry);
+    if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
+        open_edit_ = OpenTransformEdit{.entity = entity, .before = before};
+    }
+}
+
+void EditHistory::end_transform_edit(const ecs::Registry& registry) {
+    if (!open_edit_.has_value()) {
+        return;
+    }
+    const OpenTransformEdit open = *open_edit_;
+    open_edit_.reset();
+    if (registry.valid(open.entity) && registry.has<ecs::Transform>(open.entity)) {
+        record_transform(open.entity, open.before, registry.get<ecs::Transform>(open.entity));
+    }
+}
+
+void EditHistory::cancel_transform_edit() noexcept {
+    open_edit_.reset();
+}
+
+bool EditHistory::transform_edit_open() const noexcept {
+    return open_edit_.has_value();
+}
+
+ecs::Entity EditHistory::create(scene::Scene& current_scene, SelectionState& selection,
+                                ecs::Entity parent) {
+    ecs::Registry& registry = current_scene.registry();
+    const ecs::Entity created = create_entity(current_scene, parent);
+    selection.select(registry, created);
+    push(InsertEdit{.root = created,
+                    .snapshot = capture_subtree(registry, created),
+                    .slot = parent_slot(registry, created)});
+    return created;
+}
+
+bool EditHistory::erase(scene::Scene& current_scene, SelectionState& selection,
+                        ecs::Entity entity) {
+    ecs::Registry& registry = current_scene.registry();
+    if (!registry.valid(entity)) {
+        return false;
+    }
+    // Everything the undo needs is read before the entity is destroyed.
+    DeleteEdit edit{.entity = entity,
+                    .snapshot = capture_entity(registry, entity),
+                    .slot = parent_slot(registry, entity),
+                    .children = {}};
+    if (registry.has<scene::Children>(entity)) {
+        edit.children = registry.get<scene::Children>(entity).children;
+    }
+    const bool was_selected = selection.selected(registry) == entity;
+    static_cast<void>(delete_entity(current_scene, entity));
+    if (was_selected) {
+        selection.clear();
+    }
+    push(std::move(edit));
+    return true;
+}
+
+bool EditHistory::reparent(scene::Scene& current_scene, ecs::Entity entity,
+                           ecs::Entity new_parent) {
+    ecs::Registry& registry = current_scene.registry();
+    if (!registry.valid(entity) ||
+        (new_parent != ecs::kNullEntity &&
+         (!registry.valid(new_parent) || would_create_cycle(registry, entity, new_parent)))) {
+        return false;
+    }
+    const ParentSlot before = parent_slot(registry, entity);
+    place_child(
+        current_scene, entity,
+        ParentSlot{.parent = new_parent, .index = std::numeric_limits<std::uint32_t>::max()});
+    record_reparent(entity, before, parent_slot(registry, entity));
+    return true;
+}
+
+ecs::Entity EditHistory::duplicate(scene::Scene& current_scene, SelectionState& selection,
+                                   ecs::Entity source) {
+    ecs::Registry& registry = current_scene.registry();
+    const ecs::Entity copy = duplicate_entity(current_scene, selection, source);
+    if (copy == ecs::kNullEntity) {
+        return ecs::kNullEntity;
+    }
+    push(InsertEdit{.root = copy,
+                    .snapshot = capture_subtree(registry, copy),
+                    .slot = parent_slot(registry, copy)});
+    return copy;
+}
+
+bool EditHistory::undo(scene::Scene& current_scene, SelectionState& selection) {
+    return replay(current_scene, selection, true);
+}
+
+bool EditHistory::redo(scene::Scene& current_scene, SelectionState& selection) {
+    return replay(current_scene, selection, false);
+}
+
+void EditHistory::clear() noexcept {
+    undo_stack_.clear();
+    redo_stack_.clear();
+    undo_bytes_ = 0;
+    open_edit_.reset();
+}
+
+void EditHistory::push(Entry entry) {
+    redo_stack_.clear(); // a new edit after an undo starts a new branch
+    Stored stored{.entry = std::move(entry), .bytes = sizeof(Stored)};
+    stored.bytes += std::visit(
+        Overloaded{
+            [](const TransformEdit&) -> std::size_t { return 0; },
+            [](const NameEdit& edit) -> std::size_t {
+                return edit.before.value_or("").size() + edit.after.value_or("").size();
+            },
+            [](const ReparentEdit&) -> std::size_t { return 0; },
+            [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
+            [](const DeleteEdit& edit) -> std::size_t {
+                return snapshot_bytes(edit.snapshot) + edit.children.size() * sizeof(ecs::Entity);
+            },
+        },
+        stored.entry);
+    undo_bytes_ += stored.bytes;
+    undo_stack_.push_back(std::move(stored));
+
+    // Oldest first; the newest entry always stays, even when it alone exceeds the byte bound.
+    while (undo_stack_.size() > 1 &&
+           (undo_stack_.size() > limits_.max_entries || undo_bytes_ > limits_.max_bytes)) {
+        undo_bytes_ -= undo_stack_.front().bytes;
+        undo_stack_.pop_front();
+    }
+}
+
+bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection, bool undoing) {
+    ecs::Registry& registry = current_scene.registry();
+    // An interaction still open belongs to the edit about to be replayed.
+    end_transform_edit(registry);
+
+    if (undoing ? undo_stack_.empty() : redo_stack_.empty()) {
+        return false;
+    }
+    Stored& stored = undoing ? undo_stack_.back() : redo_stack_.back();
+
+    std::vector<HandleRemap> remap;
+    // Each branch checks every entity it needs before it mutates anything, so a failed
+    // precondition leaves the scene untouched.
+    const bool applied = std::visit(
+        Overloaded{
+            [&](TransformEdit& edit) {
+                if (!registry.valid(edit.entity) || !registry.has<ecs::Transform>(edit.entity)) {
+                    return false;
+                }
+                registry.get<ecs::Transform>(edit.entity) = undoing ? edit.before : edit.after;
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](NameEdit& edit) {
+                if (!registry.valid(edit.entity)) {
+                    return false;
+                }
+                const std::optional<std::string>& value = undoing ? edit.before : edit.after;
+                static_cast<void>(set_entity_name(registry, edit.entity, value.value_or("")));
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](ReparentEdit& edit) {
+                const ParentSlot& target = undoing ? edit.before : edit.after;
+                if (!registry.valid(edit.entity) || !valid_or_null(registry, target.parent) ||
+                    target.parent == edit.entity ||
+                    would_create_cycle(registry, edit.entity, target.parent)) {
+                    return false;
+                }
+                place_child(current_scene, edit.entity, target);
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](InsertEdit& edit) {
+                if (undoing) {
+                    // The subtree is gone: no entity is affected any more, so nothing stays
+                    // selected (the ADR's "else clears"), whatever was selected before.
+                    const bool removed = destroy_subtree(current_scene, edit.root);
+                    if (removed) {
+                        selection.clear();
+                    }
+                    return removed;
+                }
+                if (!valid_or_null(registry, edit.slot.parent)) {
+                    return false;
+                }
+                const ecs::Entity created =
+                    instantiate_subtree(current_scene, edit.snapshot, ecs::kNullEntity, &remap);
+                place_child(current_scene, created, edit.slot);
+                selection.select(registry, created);
+                return true;
+            },
+            [&](DeleteEdit& edit) {
+                if (!undoing) {
+                    const bool removed = delete_entity(current_scene, edit.entity);
+                    if (removed) {
+                        selection.clear();
+                    }
+                    return removed;
+                }
+                bool ready = valid_or_null(registry, edit.slot.parent);
+                for (const ecs::Entity child : edit.children) {
+                    ready = ready && registry.valid(child) && child != edit.slot.parent;
+                }
+                if (!ready) {
+                    return false;
+                }
+                // Recreated as a root first so the original children can be adopted before
+                // the entity takes its sibling position (the children were appended to the
+                // grandparent when it was deleted and must not count as siblings).
+                const ecs::Entity restored =
+                    instantiate_subtree(current_scene, edit.snapshot, ecs::kNullEntity, &remap);
+                for (const ecs::Entity child : edit.children) {
+                    current_scene.set_parent(child, restored);
+                }
+                place_child(current_scene, restored, edit.slot);
+                selection.select(registry, restored);
+                return true;
+            },
+        },
+        stored.entry);
+
+    if (!applied) {
+        AURORE_LOG_ERROR("Editor",
+                         "Edit history: an entry's entities are no longer valid at {}; the "
+                         "history is cleared and nothing was changed",
+                         undoing ? "undo" : "redo");
+        clear();
+        return false;
+    }
+
+    Stored moved = std::move(stored);
+    if (undoing) {
+        undo_stack_.pop_back();
+        undo_bytes_ -= moved.bytes;
+        redo_stack_.push_back(std::move(moved));
+    } else {
+        redo_stack_.pop_back();
+        undo_bytes_ += moved.bytes;
+        undo_stack_.push_back(std::move(moved));
+    }
+    rewrite_handles(remap);
+    AURORE_LOG_INFO("Editor", "{} applied ({} undo, {} redo remaining)", undoing ? "Undo" : "Redo",
+                    undo_stack_.size(), redo_stack_.size());
+    return true;
+}
+
+void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
+    if (remap.empty()) {
+        return;
+    }
+    std::unordered_map<std::uint64_t, ecs::Entity> map;
+    for (const HandleRemap& entry : remap) {
+        if (entry.from != ecs::kNullEntity) {
+            map[entity_key(entry.from)] = entry.to;
+        }
+    }
+    const auto fix = [&map](ecs::Entity& entity) {
+        if (const auto found = map.find(entity_key(entity)); found != map.end()) {
+            entity = found->second;
+        }
+    };
+    const auto fix_entry = [&](Entry& entry) {
+        std::visit(Overloaded{
+                       [&](TransformEdit& edit) { fix(edit.entity); },
+                       [&](NameEdit& edit) { fix(edit.entity); },
+                       [&](ReparentEdit& edit) {
+                           fix(edit.entity);
+                           fix(edit.before.parent);
+                           fix(edit.after.parent);
+                       },
+                       [&](InsertEdit& edit) {
+                           fix(edit.root);
+                           fix(edit.slot.parent);
+                           rewrite_snapshot(edit.snapshot, map);
+                       },
+                       [&](DeleteEdit& edit) {
+                           fix(edit.entity);
+                           fix(edit.slot.parent);
+                           for (ecs::Entity& child : edit.children) {
+                               fix(child);
+                           }
+                           rewrite_snapshot(edit.snapshot, map);
+                       },
+                   },
+                   entry);
+    };
+    for (Stored& stored : undo_stack_) {
+        fix_entry(stored.entry);
+    }
+    for (Stored& stored : redo_stack_) {
+        fix_entry(stored.entry);
+    }
+}
+
+} // namespace aurore::editor

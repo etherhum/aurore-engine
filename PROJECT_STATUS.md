@@ -1,6 +1,6 @@
 # Aurore Engine - Project Status
 
-Last updated: 2026-10-14
+Last updated: 2026-10-15
 
 This dashboard owns the selected execution checkpoint, not a duplicate task
 ledger or history. `MILESTONES.md`'s execution index owns milestone closure;
@@ -9,15 +9,15 @@ preserved in Git and referenced feature/milestone records.
 
 ## Execution checkpoint
 
-- Milestone: M16
-- Feature: 0018-editor-viewport-selection
-- Task: 0018:T005
+- Milestone: M17
+- Feature: 0019-editor-authoring-essentials
+- Task: 0019:T006
 - Phase: publication
-- Branch: feature/0018-m16-closeout
-- Integration base: 480501ea79b23575fb13d793e9260af27ef2e2cd
+- Branch: feature/0019-m17-closeout
+- Integration base: 9ead54ad5c2f8c84b9125cb01991af04c1fe9c7b
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Finish only the validated M16 close-out on sole PR#93 (0018:T005, T006 and T007 on ONE PR under the human-approved one-time ADR-0015 amendment of 2026-10-14; T005 is the checkpoint-selected first incomplete task): observe the final reviewed remote draft head, Ready/current full protected CI, guarded exact-head merge, owned cleanup and evidence-0018-T007 published re-download/identity/hash verification. Local acceptance (186/186, Format170, agent live matrix, human manual pass, independent review fixed) is recorded. No 0019 execution, second PR or post-CI source/main bookkeeping; the next ordinary task 0019:T000 folds the verified late facts and M16 closure.
+- Resume: Run `/next`. 0019:T006 and T007 are validated together on sole PR#102 (feature/0019-m17-closeout; T006 is the checkpoint-selected first incomplete task) under the human-approved one-time ADR-0015 M17 close-out exception: the next invocation verifies PR#102 with `gh pr view`/`gh run list` and branch-absence checks (no evidence release). If MERGED with a successful run, fold T006/T007 `[x]` with their delivery lines, M17 COMPLETE (F1901/F1902) and the M18 DRAFT bundle readiness on the first 0020 task's ordinary branch and execute only 0020:T000 (research + human architecture approval); if not merged, resume PR#102 Ready/CI/merge/cleanup. Local acceptance (complete V-GUI 1-6 matrix, 269/269, independent convergence review) is in the ledger and `validation-evidence-t006-2026-10-15.zip`. No second PR or bookkeeping PR.
 
 ## Current scope
 
@@ -27,9 +27,42 @@ order plus authoring essentials, default docking, explicit collision authoring
 and persistent reference-scene acceptance before the playable character.
 ROADMAP owns priority; MILESTONES owns active/reserved stage mapping;
 ADR-0016 records product approval versus unchosen technical design gates.
-Only M16/0018 has an active executable engine bundle. T000-T004 and maintenance
-0017:T007 are delivered; T005-T007 are validated on the single M16 close-out PR
-awaiting native delivery. M17/0019 is prepared as a DRAFT bundle (not started).
+M16/0018 is COMPLETE (T000-T007 delivered; see below). M17/0019 is VALIDATION_PENDING:
+T000-T005 are delivered (ADR-0018 approval, names, frame selection, duplicate, undo/redo core and integration); T006 (live acceptance) and T007 (convergence and the prepared M18 bundle) are validated awaiting delivery on sole PR#102; maintenance 0017 is delivered. The M18 bundle `0020-project-assets-static-import` is prepared as DRAFT and unstarted.
+
+**0019:T005 delivery recovered (2026-10-15):** sole PR#101 reviewed `b1e04361` MERGED at `9ead54ad` (second parent equals the reviewed head); full run `38733768096` all 11 checks success; branch `feature/0019-undo-integration` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed late completion is folded on this close-out branch.
+
+**M17 close-out exception (2026-10-15):** the human wrote "Do those both tasks in one pr to close the milestone" for 0019:T006 and T007; recorded as the one-time ADR-0015 M17 close-out amendment (scope: exactly those two tasks on one PR, one documentary CI cycle, one exact-head merge; not a standing policy). T006 ran the complete live V-GUI matrix on the real editor (no defect found, no source change); T007 recorded convergence/DoD and prepared the 0020 bundle.
+
+**0019:T004 delivery recovered (2026-10-15):** sole PR#100 reviewed `b93e5b37` MERGED at `09ef2187` (second parent equals the reviewed head); full run `38728131298` all 11 checks success; branch `feature/0019-undo-history` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed late completion is folded on this ordinary T005 branch.
+
+**0019:T003 delivery recovered (2026-10-15):** sole PR#99 reviewed `4e22883a` MERGED at `ff9a5d90` (second parent equals the reviewed head); full run `38720618437` all 11 checks success; branch `feature/0019-duplicate-entity` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed late completion is folded on this ordinary T004 branch.
+
+**0019:T002 delivery recovered (2026-10-15):** sole PR#98 reviewed `d9f8393a` MERGED at `3b2ec817` (second parent equals the reviewed head); full run `38716894838` all 11 checks success; branch `feature/0019-frame-selection` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed late completion was folded on the ordinary T003 branch.
+
+**0019:T001 delivery recovered (2026-10-15):** sole PR#95 reviewed `5ef34df7` MERGED at `c7ebc3d0` (second parent equals the reviewed head); full run `38707293834` all 11 checks success; branch `feature/0019-persistent-names` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment; no release). Observed late completion is folded on this ordinary T002 branch.
+
+**Delivery protocol simplified (2026-10-15):** with the human's delegated approval, ADR-0015 no longer requires an evidence release/archive/receipt; delivery is the MERGED PR on protected main plus a ledger line verified with `gh`. Constitution 1.3.0, AGENTS.md, `/next`, the task template and the toolchain doc carry the change; approvals, acceptance, review, DoD, protected CI and exact-head merge are unchanged. Earlier `evidence-*` releases remain as historical evidence.
+
+**Light-task batching (2026-10-15):** with the human's approval, `/next` may run up to three consecutive light tasks (declared `Weight: light`, or without approval/live-GPU/API-or-architecture gates) in one PR; heavy tasks and approval checkpoints still run alone (ADR-0015 batching amendment; `/next` section 3). `/next` itself was rewritten more compactly with every gate preserved.
+
+**0019:T000 delivery recovered (2026-10-15):** sole PR#94 reviewed `93d16e33` MERGED at
+`7e4a58e8`; documentary run `38703080447` change-scope/project-state/quality-gate
+success (format/tidy/matrix explicitly skipped, not passing tests) at tested merge
+`769315e6`. Published prerelease/nonlatest `evidence-0019-T000` receipt/assets
+re-downloaded: GitHub digests and SHA256 `1ea714bf...c439` match, outer + 3 nested ZIP
+CRC pass, tag resolves the exact merge, both owned refs absent, clean main at the
+merge, no open PR. Observed late completion is folded here on the ordinary T001 branch.
+
+**M16 delivery recovered (2026-10-15):** sole close-out PR#93 reviewed `bd781ac3`
+MERGED at `8696fff3`; full run `38598090298` all11 checks/gate accepted at tested
+merge `aa369718` (parents base `480501ea` + reviewed head). Published prerelease/
+nonlatest `evidence-0018-T007` receipt/assets re-downloaded: GitHub digests and
+SHA256 `5fc378b1...a87206` match, outer + 12 nested ZIP CRC pass, native PR/run/
+jobs/tag (resolves the exact merge)/cleanup match, remote branch absent (404),
+local branch absent, clean main at the merge, no open PR. Observed late completion
+(T005-T007 `[x]`, M16 COMPLETE, F1801-F1803, KI-0015 delivery) is reconciled on this
+ordinary 0019:T000 branch, not a bookkeeping PR.
 
 **T000 delivery recovered:** PR #86 MERGED at `3837a2a3`, exact reviewed
 `62b787c2`; run `38430710026` passes current documentary scope/state/gate.
@@ -322,11 +355,12 @@ attestation; no new agent GPU observation or raw session evidence is claimed.
   acceptance and final convergence plus verified native terminal receipt.
   The new authoring-before-controller priority changes future scheduling only;
   delivered threading, memory, API, collision and fixed-step policies stay.
-- **M16 /0018:** T000-T004 terminal delivery and accepted ADR-0017 are verified.
-  T005 (fresh layout), T006 (live acceptance, KI-0015 fix) and T007 (convergence,
-  0019 bundle) are validated on one close-out PR under the one-time ADR-0015
-  amendment, awaiting native delivery; M16 is VALIDATION_PENDING until the verified
-  receipt is folded by the next ordinary task. M17/0019 is a DRAFT bundle only.
+- **M16 /0018:** COMPLETE: T000-T007 terminal delivery and accepted ADR-0017
+  verified; T005-T007 through the one-time ADR-0015 close-out PR#93 and
+  evidence-0018-T007. Final convergence/DoD recorded in T007.
+- **M17 /0019:** VALIDATION_PENDING: T000-T005 delivered (ADR-0018 accepted 2026-10-15; names via
+  PR#95, frame selection via PR#98, duplicate via PR#99, history core via PR#100, integration via PR#101); T006 and T007 validated awaiting native delivery on sole PR#102; COMPLETE only after that delivery is folded.
+- **M18 /0020:** DRAFT: bundle prepared by 0019:T007 (spec, plan, research, tasks T000-T005), unstarted; T000 needs explicit human architecture approval.
 - **MAINT-0017:** COMPLETE from actually delivered T001-T007 contracts and
   verified native evidence releases under ADR-0015. Its policy-only work has
   no engine/GPU demo; guarded merge authority and every actual gate remain.
@@ -343,7 +377,5 @@ attestation; no new agent GPU observation or raw session evidence is claimed.
 
 ## Next allowed action
 
-**Only allowed action:** finish the validated M16 close-out (0018:T005-T007, one
-PR) through current full protected CI, guarded native merge/owned cleanup and
-published evidence-0018-T007 re-download verification. Preserve this[v] snapshot
-after final CI; no source/main bookkeeping, second PR or 0019 execution.
+**Only allowed action:** `/next` — verify PR#102 (0019:T006+T007, ADR-0015 2026-10-15 amendments)
+and then execute only 0020:T000. No second PR, bookkeeping PR or direct main write.

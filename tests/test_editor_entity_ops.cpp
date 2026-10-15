@@ -1,0 +1,396 @@
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/name.hpp>
+#include <aurore/ecs/view.hpp>
+#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/scene/scene.hpp>
+
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "../editor/demo_color.hpp"
+#include "../editor/entity_ops.hpp"
+#include "../editor/selection_state.hpp"
+
+using aurore::assets::AssetId;
+using aurore::core::Vec3;
+using aurore::ecs::BoxCollider;
+using aurore::ecs::Entity;
+using aurore::ecs::kNullEntity;
+using aurore::ecs::MeshRenderer;
+using aurore::ecs::Name;
+using aurore::ecs::RigidBody;
+using aurore::ecs::SphereCollider;
+using aurore::ecs::Transform;
+using aurore::editor::capture_subtree;
+using aurore::editor::create_entity;
+using aurore::editor::delete_entity;
+using aurore::editor::DemoColor;
+using aurore::editor::duplicate_entity;
+using aurore::editor::instantiate_subtree;
+using aurore::editor::SelectionState;
+using aurore::scene::Children;
+using aurore::scene::Parent;
+using aurore::scene::Scene;
+
+namespace {
+
+std::size_t transform_count(Scene& scene) {
+    std::size_t count = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)entity;
+        (void)transform;
+        ++count;
+    }
+    return count;
+}
+
+Entity make(Scene& scene, const Transform& transform, const char* name = nullptr,
+            Entity parent = kNullEntity) {
+    const Entity entity = create_entity(scene, parent);
+    scene.registry().get<Transform>(entity) = transform;
+    if (name != nullptr) {
+        scene.registry().emplace<Name>(entity, Name{.value = name});
+    }
+    return entity;
+}
+
+const std::vector<Entity>& children_of(Scene& scene, Entity entity) {
+    static const std::vector<Entity> kNone;
+    return scene.registry().has<Children>(entity) ? scene.registry().get<Children>(entity).children
+                                                  : kNone;
+}
+
+// Every Children entry points back at its parent and appears once; every Parent is listed.
+void check_hierarchy_consistent(Scene& scene) {
+    auto& registry = scene.registry();
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(registry)) {
+        (void)transform;
+        for (const Entity child : children_of(scene, entity)) {
+            REQUIRE(registry.valid(child));
+            REQUIRE(registry.has<Parent>(child));
+            CHECK(registry.get<Parent>(child).parent == entity);
+            CHECK(std::count(children_of(scene, entity).begin(), children_of(scene, entity).end(),
+                             child) == 1);
+        }
+        if (registry.has<Parent>(entity)) {
+            const auto& siblings = children_of(scene, registry.get<Parent>(entity).parent);
+            CHECK(std::count(siblings.begin(), siblings.end(), entity) == 1);
+        }
+    }
+}
+
+struct ScopedFile {
+    std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                 ("aurore_entity_ops_" + AssetId::generate().to_string() + ".json");
+    ~ScopedFile() {
+        std::filesystem::remove(path);
+    }
+};
+
+} // namespace
+
+TEST_CASE("create_entity makes a root or a child with a default Transform", "[editor][ops]") {
+    Scene scene;
+    const Entity root = create_entity(scene, kNullEntity);
+    const Entity child = create_entity(scene, root);
+
+    CHECK(scene.registry().has<Transform>(root));
+    CHECK_FALSE(scene.registry().has<Parent>(root));
+    REQUIRE(scene.registry().has<Parent>(child));
+    CHECK(scene.registry().get<Parent>(child).parent == root);
+    CHECK(children_of(scene, root) == std::vector<Entity>{child});
+
+    // A stale parent is not attached to: the new entity is a root.
+    scene.registry().destroy(root);
+    const Entity orphan = create_entity(scene, root);
+    CHECK_FALSE(scene.registry().has<Parent>(orphan));
+}
+
+TEST_CASE("delete_entity reparents children to the grandparent or makes them roots",
+          "[editor][ops]") {
+    Scene scene;
+    const Entity grand = make(scene, Transform{});
+    const Entity middle = make(scene, Transform{}, nullptr, grand);
+    const Entity a = make(scene, Transform{}, nullptr, middle);
+    const Entity b = make(scene, Transform{}, nullptr, middle);
+
+    SECTION("a middle entity's children move up, in order, after the grandparent's own children") {
+        const Entity sibling = make(scene, Transform{}, nullptr, grand);
+
+        REQUIRE(delete_entity(scene, middle));
+
+        CHECK_FALSE(scene.registry().valid(middle));
+        CHECK(children_of(scene, grand) == std::vector<Entity>{sibling, a, b});
+        CHECK(scene.registry().get<Parent>(a).parent == grand);
+        check_hierarchy_consistent(scene);
+    }
+    SECTION("a root's children become roots") {
+        REQUIRE(delete_entity(scene, grand));
+
+        CHECK_FALSE(scene.registry().has<Parent>(middle));
+        CHECK(children_of(scene, middle) == std::vector<Entity>{a, b});
+        check_hierarchy_consistent(scene);
+    }
+    SECTION("a leaf leaves its parent's Children without it") {
+        REQUIRE(delete_entity(scene, a));
+        CHECK(children_of(scene, middle) == std::vector<Entity>{b});
+    }
+    SECTION("an invalid entity is rejected and nothing changes") {
+        const std::size_t before = transform_count(scene);
+        CHECK_FALSE(delete_entity(scene, kNullEntity));
+        scene.registry().destroy(b);
+        CHECK_FALSE(delete_entity(scene, b));
+        CHECK(transform_count(scene) == before - 1);
+    }
+}
+
+TEST_CASE("duplicate_entity copies a root and selects the copy", "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    const AssetId mesh = AssetId::generate();
+    const Entity source = make(scene, Transform{.position = {1.0F, 2.0F, 3.0F}}, "Crate");
+    auto& registry = scene.registry();
+    registry.emplace<MeshRenderer>(
+        source, MeshRenderer{.mesh = mesh,
+                             .first_index = 6,
+                             .material = reinterpret_cast<aurore::materials::MaterialInstance*>(
+                                 alignof(std::max_align_t))});
+    registry.emplace<DemoColor>(source, DemoColor{.r = 0.1F, .g = 0.2F, .b = 0.3F});
+    registry.emplace<RigidBody>(source);
+    registry.emplace<BoxCollider>(source);
+    registry.emplace<SphereCollider>(source);
+    selection.select(registry, source);
+
+    const Entity copy = duplicate_entity(scene, selection, source);
+
+    REQUIRE(copy != kNullEntity);
+    REQUIRE(registry.valid(copy));
+    CHECK(copy != source);
+    CHECK(selection.selected(registry) == copy);
+    CHECK_FALSE(registry.has<Parent>(copy)); // the source is a root, so is the copy
+    CHECK(registry.get<Transform>(copy).position == Vec3{1.0F, 2.0F, 3.0F});
+    CHECK(registry.get<Name>(copy).value == "Crate (Copy)");
+    CHECK(registry.get<Name>(source).value == "Crate");
+    REQUIRE(registry.has<MeshRenderer>(copy));
+    CHECK(registry.get<MeshRenderer>(copy).mesh == mesh);
+    CHECK(registry.get<MeshRenderer>(copy).first_index == 6);
+    CHECK(registry.get<MeshRenderer>(copy).material == nullptr);
+    REQUIRE(registry.has<DemoColor>(copy));
+    CHECK(registry.get<DemoColor>(copy).g == 0.2F);
+    CHECK_FALSE(registry.has<RigidBody>(copy));
+    CHECK_FALSE(registry.has<BoxCollider>(copy));
+    CHECK_FALSE(registry.has<SphereCollider>(copy));
+    // The original keeps everything, including physics, untouched.
+    CHECK(registry.has<RigidBody>(source));
+    CHECK(registry.get<MeshRenderer>(source).material != nullptr);
+}
+
+TEST_CASE("duplicate_entity copies the whole subtree, once, in order", "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    auto& registry = scene.registry();
+    const Entity parent = make(scene, Transform{}, "Parent");
+    const Entity a = make(scene, Transform{.position = {1.0F, 0.0F, 0.0F}}, "A", parent);
+    const Entity b = make(scene, Transform{.position = {2.0F, 0.0F, 0.0F}}, nullptr, parent);
+    const Entity c = make(scene, Transform{.position = {3.0F, 0.0F, 0.0F}}, "C", b);
+
+    const Entity copy = duplicate_entity(scene, selection, parent);
+
+    REQUIRE(copy != kNullEntity);
+    CHECK(transform_count(scene) == 8);
+    const auto& copy_children = children_of(scene, copy);
+    REQUIRE(copy_children.size() == 2);
+    const Entity copy_a = copy_children[0];
+    const Entity copy_b = copy_children[1];
+    // New entities, same content, in the original order; descendants keep their names and
+    // only the root gets the suffix.
+    for (const Entity e : {copy_a, copy_b}) {
+        CHECK(e != a);
+        CHECK(e != b);
+    }
+    CHECK(registry.get<Transform>(copy_a).position.x == 1.0F);
+    CHECK(registry.get<Transform>(copy_b).position.x == 2.0F);
+    CHECK(registry.get<Name>(copy).value == "Parent (Copy)");
+    CHECK(registry.get<Name>(copy_a).value == "A");
+    CHECK_FALSE(registry.has<Name>(copy_b)); // unnamed stays unnamed
+    REQUIRE(children_of(scene, copy_b).size() == 1);
+    const Entity copy_c = children_of(scene, copy_b)[0];
+    CHECK(copy_c != c);
+    CHECK(registry.get<Name>(copy_c).value == "C");
+    CHECK(registry.get<Transform>(copy_c).position.x == 3.0F);
+    CHECK(selection.selected(registry) == copy);
+    // The original subtree is exactly as before.
+    CHECK(children_of(scene, parent) == std::vector<Entity>{a, b});
+    CHECK(children_of(scene, b) == std::vector<Entity>{c});
+    check_hierarchy_consistent(scene);
+}
+
+TEST_CASE("duplicate_entity attaches a child's copy as the last child of its parent",
+          "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    const Entity parent = make(scene, Transform{});
+    const Entity first = make(scene, Transform{}, "First", parent);
+    const Entity second = make(scene, Transform{}, "Second", parent);
+
+    const Entity copy = duplicate_entity(scene, selection, first);
+
+    REQUIRE(copy != kNullEntity);
+    CHECK(children_of(scene, parent) == std::vector<Entity>{first, second, copy});
+    CHECK(scene.registry().get<Parent>(copy).parent == parent);
+    check_hierarchy_consistent(scene);
+}
+
+TEST_CASE("A duplicate is independent of its original", "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    auto& registry = scene.registry();
+    const Entity source = make(scene, Transform{.position = {1.0F, 0.0F, 0.0F}}, "Box");
+    registry.emplace<DemoColor>(source, DemoColor{.r = 0.5F, .g = 0.5F, .b = 0.5F});
+    const Entity copy = duplicate_entity(scene, selection, source);
+    REQUIRE(copy != kNullEntity);
+
+    registry.get<Transform>(copy).position.x = 9.0F;
+    registry.get<Name>(copy).value = "Changed";
+    registry.get<DemoColor>(copy).r = 1.0F;
+    CHECK(registry.get<Transform>(source).position.x == 1.0F);
+    CHECK(registry.get<Name>(source).value == "Box");
+    CHECK(registry.get<DemoColor>(source).r == 0.5F);
+
+    REQUIRE(delete_entity(scene, source));
+    CHECK(registry.valid(copy));
+    CHECK(registry.get<Transform>(copy).position.x == 9.0F);
+}
+
+TEST_CASE("A long name is truncated on the copy suffix within the name limit", "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    const std::string sixty(60, 'x');
+    const Entity source = make(scene, Transform{}, sixty.c_str());
+
+    const Entity copy = duplicate_entity(scene, selection, source);
+
+    REQUIRE(copy != kNullEntity);
+    const std::string& name = scene.registry().get<Name>(copy).value;
+    CHECK(name.size() == aurore::ecs::kMaxNameBytes);
+    CHECK(name.starts_with(sixty));
+}
+
+TEST_CASE("duplicate_entity with an invalid source creates nothing and keeps the selection",
+          "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    auto& registry = scene.registry();
+    const Entity keep = make(scene, Transform{});
+    selection.select(registry, keep);
+    const std::size_t before = transform_count(scene);
+
+    CHECK(duplicate_entity(scene, selection, kNullEntity) == kNullEntity);
+    const Entity gone = make(scene, Transform{});
+    registry.destroy(gone);
+    CHECK(duplicate_entity(scene, selection, gone) == kNullEntity);
+
+    CHECK(transform_count(scene) == before);
+    CHECK(selection.selected(registry) == keep);
+}
+
+TEST_CASE("A stale handle whose slot was reused is never duplicated or selected", "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    auto& registry = scene.registry();
+    const Entity original = make(scene, Transform{}, "Original");
+    selection.select(registry, original);
+    registry.destroy(original);
+    const Entity replacement = make(scene, Transform{}, "Replacement");
+    REQUIRE(replacement.index == original.index);
+
+    CHECK(duplicate_entity(scene, selection, original) == kNullEntity);
+
+    CHECK(transform_count(scene) == 1);
+    CHECK(selection.selected(registry) != replacement); // the stale selection is cleared
+}
+
+TEST_CASE("Duplicating a malformed parent cycle terminates and copies each entity once",
+          "[editor][ops]") {
+    // KI-0016: drag-drop can currently build a parent cycle; the walk must not loop.
+    Scene scene;
+    SelectionState selection;
+    const Entity a = make(scene, Transform{});
+    const Entity b = make(scene, Transform{}, nullptr, a);
+    scene.set_parent(a, b);
+
+    const Entity copy = duplicate_entity(scene, selection, a);
+
+    REQUIRE(copy != kNullEntity);
+    CHECK(transform_count(scene) == 4);
+    // The copy hangs under the source's own parent, and holds one copied child (the other
+    // cycle member), so the copy adds no cycle and no handle appears twice.
+    REQUIRE(scene.registry().has<Parent>(copy));
+    CHECK(scene.registry().get<Parent>(copy).parent == b);
+    CHECK(children_of(scene, copy).size() == 1);
+    CHECK(children_of(scene, children_of(scene, copy)[0]).empty());
+    check_hierarchy_consistent(scene);
+}
+
+TEST_CASE("A snapshot outlives its subtree and reproduces it", "[editor][ops]") {
+    Scene scene;
+    auto& registry = scene.registry();
+    const Entity root = make(scene, Transform{.position = {4.0F, 0.0F, 0.0F}}, "Root");
+    const Entity leaf = make(scene, Transform{.position = {5.0F, 0.0F, 0.0F}}, "Leaf", root);
+    registry.emplace<DemoColor>(leaf, DemoColor{.r = 0.9F, .g = 0.8F, .b = 0.7F});
+
+    const auto snapshot = capture_subtree(registry, root);
+    REQUIRE(delete_entity(scene, leaf));
+    REQUIRE(delete_entity(scene, root));
+    REQUIRE(transform_count(scene) == 0);
+
+    const Entity restored = instantiate_subtree(scene, snapshot);
+
+    CHECK(registry.get<Name>(restored).value == "Root");
+    REQUIRE(children_of(scene, restored).size() == 1);
+    const Entity restored_leaf = children_of(scene, restored)[0];
+    CHECK(registry.get<Name>(restored_leaf).value == "Leaf");
+    CHECK(registry.get<Transform>(restored_leaf).position.x == 5.0F);
+    CHECK(registry.get<DemoColor>(restored_leaf).g == 0.8F);
+    check_hierarchy_consistent(scene);
+
+    CHECK(capture_subtree(registry, kNullEntity).components.empty());
+}
+
+TEST_CASE("A saved scene with duplicates reloads with the same hierarchy and names",
+          "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    const Entity parent = make(scene, Transform{}, "Rig");
+    make(scene, Transform{.position = {1.0F, 0.0F, 0.0F}}, "Arm", parent);
+    const Entity copy = duplicate_entity(scene, selection, parent);
+    REQUIRE(copy != kNullEntity);
+    ScopedFile file;
+    scene.save(file.path);
+
+    Scene reloaded;
+    reloaded.load(file.path);
+
+    CHECK(transform_count(reloaded) == 4);
+    std::vector<std::string> names;
+    std::size_t roots_with_one_child = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(reloaded.registry())) {
+        (void)transform;
+        if (reloaded.registry().has<Name>(entity)) {
+            names.push_back(reloaded.registry().get<Name>(entity).value);
+        }
+        if (!reloaded.registry().has<Parent>(entity) && children_of(reloaded, entity).size() == 1) {
+            ++roots_with_one_child;
+        }
+    }
+    std::sort(names.begin(), names.end());
+    CHECK(names == std::vector<std::string>{"Arm", "Arm", "Rig", "Rig (Copy)"});
+    CHECK(roots_with_one_child == 2);
+    check_hierarchy_consistent(reloaded);
+}

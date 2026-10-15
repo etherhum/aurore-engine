@@ -39,8 +39,12 @@
 #include <thread>
 #include <vector>
 
+#include "demo_color.hpp"
 #include "dock_layout.hpp"
 #include "dock_settings.hpp"
+#include "edit_history.hpp"
+#include "entity_ops.hpp"
+#include "frame_selection.hpp"
 #include "hierarchy_panel.hpp"
 #include "inspector_panel.hpp"
 #include "scene_io_panel.hpp"
@@ -258,10 +262,13 @@ int main() {
     // reference it the same way a real imported mesh is referenced
     // (an assets::AssetId, ecs::MeshRenderer::mesh).
     assets::AssetManager asset_manager(*device);
+    // Local bounds are the cube's vertex extents (kCubeVertices, +-0.5) so Frame Selected can
+    // fit a procedural entity the same way it fits an imported one.
     const assets::AssetId cube_mesh = asset_manager.register_procedural_mesh(assets::MeshAsset{
         .vertex_buffer = vertex_buffer,
         .index_buffer = index_buffer,
         .index_count = kCubeIndexCount,
+        .bounds = {.min = {-0.5F, -0.5F, -0.5F}, .max = {0.5F, 0.5F, 0.5F}, .valid = true},
     });
 
     // spec 0014-asset-pipeline-foundation T009 - the concrete,
@@ -282,6 +289,9 @@ int main() {
     // something non-trivial to display.
     auto editor_scene = std::make_unique<scene::Scene>();
     editor::SelectionState selection;
+    // Owned by Main beside the scene and selection; cleared when a scene load commits. The
+    // editing surfaces record into it in the next task (0019:T005).
+    editor::EditHistory edit_history;
     ecs::Entity root = editor_scene->registry().create();
     editor_scene->registry().emplace<ecs::Transform>(root,
                                                      ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
@@ -341,6 +351,10 @@ int main() {
         float distance = 6.32F; // matches the prior hardcoded {0,2,6} camera position's length.
     };
     OrbitCameraState orbit_state{};
+    // Zoom limits, shared by the scroll-wheel zoom and by Frame Selected so a framing result
+    // never leaves the range the existing controls allow.
+    constexpr float kMinOrbitDistance = 0.5F;
+    constexpr float kMaxOrbitDistance = 50.0F;
 
     // Load/save UI state (T005, spec.md's "Open questions" - a simple
     // fixed-working-file default, no native file-picker dialog).
@@ -364,7 +378,9 @@ int main() {
                              // note: it fought with gizmo edits every
                              // frame, overwriting them unconditionally).
         const auto& input = app.input().state();
-        if (input.was_pressed(Key::Escape)) {
+        // WantTextInput is last frame's ImGui state: Escape belongs to an active text
+        // field (it cancels the edit) and must not close the editor (ADR-0018 section 1).
+        if (input.was_pressed(Key::Escape) && !ImGui::GetIO().WantTextInput) {
             AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
             app.window().request_close();
             return;
@@ -410,8 +426,6 @@ int main() {
             constexpr float kZoomSpeed = 0.5F;
             constexpr float kMinPitch = -1.5F;
             constexpr float kMaxPitch = 1.5F;
-            constexpr float kMinDistance = 0.5F;
-            constexpr float kMaxDistance = 50.0F;
 
             if (input.is_mouse_down(platform::MouseButton::Right)) {
                 // Inverted (matches Blender/Maya-style "grab the world"
@@ -432,7 +446,7 @@ int main() {
             }
             orbit_state.distance =
                 std::clamp(orbit_state.distance - input.mouse_scroll_delta() * kZoomSpeed,
-                           kMinDistance, kMaxDistance);
+                           kMinOrbitDistance, kMaxOrbitDistance);
         }
 
         camera.target = orbit_state.target;
@@ -467,7 +481,7 @@ int main() {
             apply_initial_layout = false;
         }
         viewport_panel->draw_panel(*editor_scene, selection.selected(editor_scene->registry()),
-                                   camera_view, camera_projection);
+                                   camera_view, camera_projection, edit_history);
         // Applied before Hierarchy/Inspector and this frame's render so both show
         // the pick immediately; the gizmo target converges by the next UI frame.
         if (const auto texel = viewport_panel->take_pick_request()) {
@@ -489,8 +503,10 @@ int main() {
                             applied ? "applied" : "unavailable/stale, selection preserved",
                             selected_text);
         }
-        editor::draw_hierarchy_panel(*editor_scene, selection);
-        editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()));
+        const editor::HierarchyActions hierarchy_actions =
+            editor::draw_hierarchy_panel(*editor_scene, selection, edit_history);
+        editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
+                                     selection.scene_epoch(), edit_history);
 
         const editor::SceneIoAction io_action =
             editor::draw_scene_io_panel(scene_path_buffer, sizeof(scene_path_buffer));
@@ -515,12 +531,76 @@ int main() {
             // the editor running rather than crashing it (spec 0012 R4).
             try {
                 editor::load_scene_preserving_selection(
-                    editor_scene, selection, scene_path_buffer, [&](scene::Scene& reloaded) {
+                    editor_scene, selection, edit_history, scene_path_buffer,
+                    [&](scene::Scene& reloaded) {
                         attach_default_renderables(reloaded.registry(), cube_mesh);
                     });
                 AURORE_LOG_INFO("Editor", "Scene reloaded from {}", scene_path_buffer);
             } catch (const std::exception& ex) {
                 AURORE_LOG_ERROR("Editor", "Scene load failed: {}", ex.what());
+            }
+        }
+
+        // Keyboard shortcuts (F frame, Ctrl+D duplicate) and the Hierarchy frame request.
+        // Evaluated after every widget above so the active-item/popup state is this frame's;
+        // a key never acts while a text field, any active item, an open popup or a gizmo drag
+        // owns the input (ADR-0018 section 3).
+        const ImGuiIO& frame_io = ImGui::GetIO();
+        const bool shortcuts_open = !frame_io.WantTextInput && !ImGui::IsAnyItemActive() &&
+                                    !ImGuizmo::IsUsing() &&
+                                    !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId |
+                                                                     ImGuiPopupFlags_AnyPopupLevel);
+        const bool duplicate_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                                   !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_D, false);
+        // Undo/redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo (same gating as every shortcut).
+        const bool undo_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                              !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false);
+        const bool redo_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                              ((!frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Y, false)) ||
+                               (frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false)));
+        if (undo_key) {
+            if (!edit_history.undo(*editor_scene, selection)) {
+                AURORE_LOG_INFO("Editor", "Undo: nothing to undo");
+            }
+        } else if (redo_key) {
+            if (!edit_history.redo(*editor_scene, selection)) {
+                AURORE_LOG_INFO("Editor", "Redo: nothing to redo");
+            }
+        }
+        if (duplicate_key) {
+            const ecs::Entity source = selection.selected(editor_scene->registry());
+            const ecs::Entity copy = edit_history.duplicate(*editor_scene, selection, source);
+            if (copy != ecs::kNullEntity) {
+                AURORE_LOG_INFO("Editor", "Duplicated entity {}:{} as {}:{}", source.index,
+                                source.generation, copy.index, copy.generation);
+            } else {
+                AURORE_LOG_INFO("Editor", "Duplicate: nothing to duplicate (no valid selection)");
+            }
+        }
+
+        // Frame Selected: the F key (no Ctrl/Alt) or the Hierarchy context entry. The orbit
+        // state changes here; the matrices for this already-built frame are unchanged, so the
+        // result shows on the next frame.
+        const bool frame_key = shortcuts_open && !frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                               ImGui::IsKeyPressed(ImGuiKey_F, false);
+        if (hierarchy_actions.frame_selected || frame_key) {
+            const ecs::Entity framed = selection.selected(editor_scene->registry());
+            const editor::FrameCamera frame_camera{.vertical_fov_radians = camera.fov_radians,
+                                                   .aspect = camera.aspect,
+                                                   .min_distance = kMinOrbitDistance,
+                                                   .max_distance = kMaxOrbitDistance};
+            const auto fit =
+                editor::frame_entity(editor_scene->registry(), asset_manager, framed, frame_camera);
+            if (fit.has_value()) {
+                orbit_state.target = fit->target;
+                orbit_state.distance = fit->distance;
+                AURORE_LOG_INFO("Editor",
+                                "Frame selected entity {}:{}: target ({:.3f}, {:.3f}, {:.3f}), "
+                                "distance {:.3f}",
+                                framed.index, framed.generation, fit->target.x, fit->target.y,
+                                fit->target.z, fit->distance);
+            } else {
+                AURORE_LOG_INFO("Editor", "Frame selected: nothing to frame (no valid selection)");
             }
         }
 

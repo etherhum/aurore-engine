@@ -10,6 +10,8 @@
 #include <imgui_impl_vulkan.h>
 #include <limits>
 
+#include "demo_color.hpp"
+#include "edit_history.hpp"
 #include "gizmo.hpp"
 
 namespace aurore::editor {
@@ -108,7 +110,8 @@ void ViewportPanel::recreate_images(int width, int height) {
 }
 
 void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
-                               const core::Mat4& view, const core::Mat4& projection) {
+                               const core::Mat4& view, const core::Mat4& projection,
+                               EditHistory& history) {
     pick_request_.reset();
     // Pre-existing gap (found during T004 manual verification, unrelated
     // to the gizmo itself): with no saved imgui.ini layout, this window
@@ -174,7 +177,7 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
             const ImVec2 image_size = ImGui::GetItemRectSize();
             gizmo_owns_pointer =
                 draw_viewport_gizmo(current_scene, selected, view, projection, image.min.x,
-                                    image.min.y, image_size.x, image_size.y);
+                                    image.min.y, image_size.x, image_size.y, history);
         }
 
         const ImGuiIO& io = ImGui::GetIO();

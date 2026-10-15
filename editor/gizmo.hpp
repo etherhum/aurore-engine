@@ -6,6 +6,8 @@
 
 namespace aurore::editor {
 
+class EditHistory;
+
 // Draws the ImGuizmo translate/rotate/scale gizmo over `selected`'s
 // current world position, scoped to the given screen rectangle - the
 // viewport panel's own image rect, not the whole application window
@@ -27,11 +29,13 @@ namespace aurore::editor {
 // Must be called while the viewport panel's own ImGui window is still
 // the current one (`ImGuizmo::SetDrawlist()` targets whatever window
 // is current) - i.e. between that window's `Begin()` and `End()`.
+// A drag is one history entry: its start opens a transform interaction in `history` and its
+// end (or the selection becoming invalid mid-drag) records it.
 // Returns whether the pointer belongs to the gizmo after this call's submission
 // (hovering a handle or manipulating), so viewport picking can exclude it.
 [[nodiscard]] bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected,
                                        const core::Mat4& view, const core::Mat4& projection,
                                        float rect_x, float rect_y, float rect_width,
-                                       float rect_height);
+                                       float rect_height, EditHistory& history);
 
 } // namespace aurore::editor
