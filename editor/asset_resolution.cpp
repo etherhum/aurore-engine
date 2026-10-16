@@ -1,0 +1,77 @@
+#include "asset_resolution.hpp"
+
+#include <aurore/core/logging.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/view.hpp>
+
+#include <algorithm>
+#include <unordered_set>
+#include <utility>
+
+#include "demo_scene.hpp"
+
+namespace aurore::editor {
+
+namespace {
+
+// Distinct non-null mesh ids in first-seen (View) order.
+std::vector<assets::AssetId> distinct_mesh_ids(ecs::Registry& registry) {
+    std::vector<assets::AssetId> ids;
+    std::unordered_set<assets::AssetId> seen;
+    for (const auto& [entity, renderer] : ecs::View<ecs::MeshRenderer>(registry)) {
+        static_cast<void>(entity);
+        if (!renderer.mesh.is_null() && seen.insert(renderer.mesh).second) {
+            ids.push_back(renderer.mesh);
+        }
+    }
+    return ids;
+}
+
+} // namespace
+
+MeshResolution resolve_mesh_references(ecs::Registry& registry, assets::AssetManager& assets) {
+    MeshResolution resolution;
+    const std::vector<assets::AssetId> ids = distinct_mesh_ids(registry);
+    resolution.distinct_ids = ids.size();
+    for (const assets::AssetId id : ids) {
+        assets::ResolveResult result = assets.resolve(id);
+        if (result.ok()) {
+            continue;
+        }
+        AURORE_LOG_WARN("Editor",
+                        "Mesh {} is unresolved ({}: {}); entities keep the reference and are not "
+                        "drawn",
+                        id.to_string(), assets::to_string(result.status), result.detail);
+        resolution.unresolved.push_back(
+            UnresolvedMesh{.id = id, .status = result.status, .detail = std::move(result.detail)});
+    }
+    return resolution;
+}
+
+std::size_t count_unresolved_meshes(ecs::Registry& registry, const assets::AssetManager& assets) {
+    // Runs every frame for the Scene panel: only ids that are NOT loaded are remembered, so the
+    // common all-resolved case allocates nothing.
+    std::vector<assets::AssetId> unresolved;
+    for (const auto& [entity, renderer] : ecs::View<ecs::MeshRenderer>(registry)) {
+        static_cast<void>(entity);
+        if (renderer.mesh.is_null() || assets.find(renderer.mesh) != nullptr) {
+            continue;
+        }
+        if (std::find(unresolved.begin(), unresolved.end(), renderer.mesh) == unresolved.end()) {
+            unresolved.push_back(renderer.mesh);
+        }
+    }
+    return unresolved.size();
+}
+
+MeshResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets) {
+    MeshResolution resolution = resolve_mesh_references(registry, assets);
+    AURORE_LOG_INFO("Editor", "Scene references {} mesh(es), {} unresolved",
+                    resolution.distinct_ids, resolution.unresolved.size());
+    // Mesh-less entities stay mesh-less (imported groups); only DemoColor, which is never
+    // serialized, is re-attached.
+    attach_demo_colors(registry);
+    return resolution;
+}
+
+} // namespace aurore::editor

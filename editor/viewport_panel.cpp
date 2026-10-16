@@ -9,6 +9,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui_impl_vulkan.h>
 #include <limits>
+#include <optional>
 
 #include "demo_color.hpp"
 #include "edit_history.hpp"
@@ -254,6 +255,13 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
         if (mesh_asset == nullptr) {
             continue;
         }
+        // An imported model draws the sub-mesh whose range starts at first_index; a reference
+        // that selects none draws nothing (ADR-0019), never a different range.
+        const std::optional<assets::SubMesh> sub_mesh =
+            assets::find_sub_mesh(*mesh_asset, mesh_renderer.first_index);
+        if (!sub_mesh) {
+            continue;
+        }
 
         const auto& world_transform = current_scene.registry().get<scene::WorldTransform>(entity);
         const core::Mat4 mvp = view_projection * world_transform.matrix;
@@ -270,7 +278,7 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
         cmd.push_constants(pipeline_, &push, sizeof(push));
         cmd.bind_vertex_buffer(mesh_asset->vertex_buffer);
         cmd.bind_index_buffer(mesh_asset->index_buffer);
-        cmd.draw_indexed(mesh_asset->index_count, mesh_renderer.first_index);
+        cmd.draw_indexed(sub_mesh->index_count, sub_mesh->first_index);
     }
 
     cmd.end_rendering();

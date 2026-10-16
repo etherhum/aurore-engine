@@ -15,4 +15,7 @@ struct DemoColor {
     float b = 1.0F;
 };
 
+// The color an entity gets when nothing chose one (a default renderable or an imported model).
+inline constexpr DemoColor kDefaultDemoColor{.r = 0.6F, .g = 0.6F, .b = 0.7F};
+
 } // namespace aurore::editor

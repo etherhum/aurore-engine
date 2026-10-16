@@ -66,3 +66,11 @@ C++26 rejected as premature.
 Revisit if: MSVC or Clang C++23 support regresses/stalls significantly, or
 if a specific C++23 feature we rely on turns out to be unstable in
 practice (tracked via `docs/known-issues.md`).
+
+## Amendment (2026-10-15): platform file dialogs
+
+Accepted by [ADR-0019](ADR-0019-project-assets-static-import.md) (0020:T000 human receipt). `engine/platform` gains `file_dialog.hpp` with `open_file_dialog` and `save_file_dialog` (parent = the application `Window`, results as `std::optional<std::filesystem::path>`; Windows implementation through the Common Item Dialog with no new dependency). This is the "OS calls only inside `platform/`" rule applied, not an exception; Windows-only scope is unchanged. Implemented by 0020:T002a; no implementation exists at the time of this amendment.
+
+### As-built note (0020:T002a, 2026-10-16; implementation detail of the approved amendment, no clause changed)
+
+[`engine/platform/include/aurore/platform/file_dialog.hpp`](../../engine/platform/include/aurore/platform/file_dialog.hpp) declares `FileFilter{name, pattern}` (UTF-8 label and `;`-separated wildcard patterns), `open_file_dialog(const Window&, title, filters, initial_dir)` and `save_file_dialog(const Window&, title, filters, initial_dir, default_name)`. Cancel and failure both return `std::nullopt`; only failures are logged ("Platform" category, with the HRESULT). The Windows implementation (`win32_file_dialog.cpp`) uses `IFileDialog` (open/save Common Item Dialog), initializes COM apartment-threaded per call and balances it, releases every COM object before `CoUninitialize`, and links `ole32`/`shell32` privately. Open requires an existing file; save prompts before overwriting and appends the first concrete extension of the first filter to a typed name without one; a default name is reduced to its file-name component and an initial directory is used only if it exists. The argument handling (`usable_filters`, `default_extension`, `leaf_file_name`) is platform independent (`file_dialog_args.cpp`) and unit-tested; the dialogs themselves cannot be CPU-tested and were verified on the real OS surface (0020:T002a evidence). Modal: the caller's thread blocks while a dialog is open. No new dependency; the editor does not call the dialogs until 0020:T002b.

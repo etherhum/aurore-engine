@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
 
 namespace aurore::editor {
 
@@ -25,6 +26,15 @@ struct SceneIoAction {
 // clicked, so the caller (which owns the live Scene) performs the
 // actual I/O and handles errors (AURORE_LOG_FATAL, this project's
 // existing file-loading-error pattern).
-[[nodiscard]] SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size);
+//
+// `unresolved_mesh_count` (ADR-0019 section 6) is shown as a status line: how many distinct
+// mesh references of the current scene are not loaded (they keep their entities and references
+// but are not drawn). The caller computes it; the panel only displays it.
+//
+// `import_status` is the one-line result of the last File > Import Mesh... (empty before the
+// first import; ADR-0019 section 5): shown as a status line, in red when `import_failed`.
+[[nodiscard]] SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size,
+                                                std::size_t unresolved_mesh_count,
+                                                std::string_view import_status, bool import_failed);
 
 } // namespace aurore::editor

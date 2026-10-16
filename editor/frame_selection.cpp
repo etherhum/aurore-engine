@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -69,11 +70,15 @@ void add_mesh_bounds(WorldBox& box, const core::Mat4& world, const assets::MeshB
             continue;
         }
         if (registry.has<ecs::MeshRenderer>(entity)) {
-            const assets::MeshAsset* mesh =
-                asset_manager.find(registry.get<ecs::MeshRenderer>(entity).mesh);
-            if (mesh != nullptr && mesh->bounds.valid) {
+            const auto& renderer = registry.get<ecs::MeshRenderer>(entity);
+            const assets::MeshAsset* mesh = asset_manager.find(renderer.mesh);
+            // The bounds of the sub-mesh the entity draws; an entity whose first_index selects
+            // none (or whose asset is unloaded) contributes nothing, like an unmeasured mesh.
+            const std::optional<assets::SubMesh> sub_mesh =
+                mesh != nullptr ? assets::find_sub_mesh(*mesh, renderer.first_index) : std::nullopt;
+            if (sub_mesh && sub_mesh->bounds.valid) {
                 add_mesh_bounds(box, registry.get<scene::WorldTransform>(entity).matrix,
-                                mesh->bounds);
+                                sub_mesh->bounds);
             }
         }
         if (registry.has<scene::Children>(entity)) {

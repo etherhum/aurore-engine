@@ -11,6 +11,7 @@
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/platform/application.hpp>
+#include <aurore/platform/file_dialog.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene/scene.hpp>
@@ -26,6 +27,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -36,17 +38,27 @@
 #include <imgui_impl_vulkan.h>
 #include <imgui_impl_win32.h>
 #include <memory>
+#include <optional>
+#include <shellapi.h>
+#include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
+#include "asset_import.hpp"
+#include "asset_resolution.hpp"
+#include "builtin_assets.hpp"
 #include "demo_color.hpp"
+#include "demo_scene.hpp"
 #include "dock_layout.hpp"
 #include "dock_settings.hpp"
 #include "edit_history.hpp"
+#include "editor_args.hpp"
 #include "entity_ops.hpp"
 #include "frame_selection.hpp"
 #include "hierarchy_panel.hpp"
 #include "inspector_panel.hpp"
+#include "menu_bar.hpp"
 #include "scene_io_panel.hpp"
 #include "selection_state.hpp"
 #include "viewport_panel.hpp"
@@ -108,38 +120,22 @@ std::filesystem::path find_shader_path(const std::string& filename) {
     return std::filesystem::path(AURORE_SHADERS_DIR) / filename;
 }
 
-// Attaches a default cube MeshRenderer + DemoColor to every entity that
-// needs one (mirrors samples/scene_demo's identical helper). `mesh` is
-// an AssetId already registered with an AssetManager (spec 0014-
-// asset-pipeline-foundation T007 - replaces the raw vertex/index
-// buffer handles this function previously took directly).
-//
-// MeshRenderer and DemoColor are fixed up independently (T007's
-// as-built note): now that MeshRenderer correctly round-trips through
-// save/load on its own (T008), a reloaded entity can legitimately
-// already have one while still lacking a DemoColor (never
-// serialized) - gating DemoColor's re-attachment behind "this entity
-// is missing a MeshRenderer" would silently leave every reloaded
-// entity colorless.
-void attach_default_renderables(ecs::Registry& registry, assets::AssetId mesh) {
-    std::vector<ecs::Entity> entities;
-    for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
-        (void)transform;
-        entities.push_back(entity);
+// The process arguments after the program name, as UTF-8 (the wide command line is the lossless
+// source on Windows; argv would be ANSI).
+std::vector<std::string> command_line_arguments() {
+    std::vector<std::string> args;
+    int count = 0;
+    wchar_t** wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (wide == nullptr) {
+        // Silently ignoring the arguments would open the default project instead of the one asked
+        // for; report through the caller's project error path.
+        throw std::runtime_error("the command line could not be read");
     }
-    for (ecs::Entity entity : entities) {
-        if (!registry.has<ecs::MeshRenderer>(entity)) {
-            registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
-                                                            .mesh = mesh,
-                                                            .first_index = 0,
-                                                            .material = nullptr,
-                                                        });
-        }
-        if (!registry.has<editor::DemoColor>(entity)) {
-            registry.emplace<editor::DemoColor>(entity,
-                                                editor::DemoColor{.r = 0.6F, .g = 0.6F, .b = 0.7F});
-        }
+    for (int i = 1; i < count; ++i) {
+        args.push_back(editor::scene_path_to_text(std::filesystem::path(wide[i])));
     }
+    LocalFree(wide);
+    return args;
 }
 
 } // namespace
@@ -147,6 +143,24 @@ void attach_default_renderables(ecs::Registry& registry, assets::AssetId mesh) {
 int main() {
     aurore::core::Log::init();
     AURORE_LOG_INFO("Editor", "Starting Aurore editor (Milestone M12, Phase 11a).");
+
+    // The project (ADR-0019 section 1): `--project <dir>` or the committed default. A bad
+    // argument or project is a clear error before any window or GPU work exists.
+    assets::Project project;
+    try {
+        const std::vector<std::string> args = command_line_arguments();
+        const editor::EditorArgs parsed = editor::parse_editor_args(args);
+        project = assets::load_project(
+            parsed.project_dir.value_or(std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR)));
+    } catch (const std::invalid_argument& ex) {
+        AURORE_LOG_ERROR("Editor", "{}; {}", ex.what(), editor::editor_usage());
+        return 2;
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", ex.what());
+        return 1;
+    }
+    AURORE_LOG_INFO("Editor", "Project '{}' at {}", project.name,
+                    editor::scene_path_to_text(project.root));
 
     WindowDesc win_desc;
     win_desc.width = 1600;
@@ -162,6 +176,17 @@ int main() {
     device_desc.enable_validation = true;
 
     auto device = rhi::Device::create(device_desc);
+
+    // One AssetManager per process, bound to the one open project (ADR-0019 section 1). It is
+    // created before any GPU content so a project whose Assets/ cannot be read fails here with
+    // nothing but the device to tear down.
+    assets::AssetManager asset_manager(*device);
+    try {
+        asset_manager.open_project(project);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", ex.what());
+        return 1;
+    }
     const rhi::vulkan::NativeHandles native = rhi::vulkan::native_handles(*device);
 
     IMGUI_CHECKVERSION();
@@ -254,33 +279,32 @@ int main() {
     device->upload_buffer_data(index_buffer, 0, kCubeIndices, sizeof(kCubeIndices));
     constexpr auto kCubeIndexCount = static_cast<std::uint32_t>(std::size(kCubeIndices));
 
-    // The editor's first AssetManager (spec 0014-asset-pipeline-
-    // foundation T007) - the hardcoded cube's already-uploaded buffers
-    // are adopted as a procedural mesh asset (AssetManager::
-    // register_procedural_mesh, T007's as-built addition - this cube
-    // has no source glTF file to import from) so every entity can
-    // reference it the same way a real imported mesh is referenced
-    // (an assets::AssetId, ecs::MeshRenderer::mesh).
-    assets::AssetManager asset_manager(*device);
+    // The hardcoded cube's already-uploaded buffers are adopted as a BUILT-IN mesh asset under a
+    // fixed, well-known id (AssetManager::register_builtin_mesh, ADR-0019 section 2; this cube
+    // has no source glTF file to import from) so every entity can reference it the same way a
+    // real imported mesh is referenced (an assets::AssetId, ecs::MeshRenderer::mesh) and a saved
+    // scene's cube references resolve again after a relaunch.
     // Local bounds are the cube's vertex extents (kCubeVertices, +-0.5) so Frame Selected can
-    // fit a procedural entity the same way it fits an imported one.
-    const assets::AssetId cube_mesh = asset_manager.register_procedural_mesh(assets::MeshAsset{
-        .vertex_buffer = vertex_buffer,
-        .index_buffer = index_buffer,
-        .index_count = kCubeIndexCount,
-        .bounds = {.min = {-0.5F, -0.5F, -0.5F}, .max = {0.5F, 0.5F, 0.5F}, .valid = true},
-    });
+    // fit a built-in entity the same way it fits an imported one.
+    const assets::AssetId cube_mesh = editor::builtin_cube_id();
+    asset_manager.register_builtin_mesh(
+        cube_mesh,
+        assets::MeshAsset{
+            .vertex_buffer = vertex_buffer,
+            .index_buffer = index_buffer,
+            .index_count = kCubeIndexCount,
+            .bounds = {.min = {-0.5F, -0.5F, -0.5F}, .max = {0.5F, 0.5F, 0.5F}, .valid = true},
+        });
 
-    // spec 0014-asset-pipeline-foundation T009 - the concrete,
-    // demonstrable proof this milestone exists to produce: a real
-    // `.glb` file (not a hand-authored cube) imported and rendered via
-    // AssetManager. `assets/sphere.glb` was committed for exactly this
-    // purpose (T004) - a CC0 sphere, deliberately visually distinct
-    // from every other entity in this hardcoded scene (all of which
-    // are cubes), so a screenshot alone makes "this is a real imported
-    // mesh, not the hardcoded cube" legible.
-    const assets::AssetId sphere_mesh =
-        asset_manager.load_mesh(std::filesystem::path(AURORE_ASSETS_DIR) / "sphere.glb");
+    // The demo scene's imported mesh: `sphere.glb` is committed in the default Sandbox project
+    // (0020:T001 moved it from assets/ with the same AssetId) and found through the project's
+    // catalog, not loaded by a hardcoded path. A project without it simply gets no sphere. It is
+    // a CC0 sphere, deliberately visually distinct from every other entity in the demo scene (all
+    // cubes), so a screenshot alone makes "this is a real imported mesh" legible.
+    const std::optional<assets::AssetId> sphere_mesh = asset_manager.resolve_path("sphere.glb");
+    if (!sphere_mesh.has_value()) {
+        AURORE_LOG_INFO("Editor", "The project has no sphere.glb; the demo scene has no sphere");
+    }
 
     // Hardcoded scene (T003 - the editor doesn't yet load a real scene
     // file; T005 adds load/save UI): a small parent/child hierarchy,
@@ -306,26 +330,29 @@ int main() {
         child_y, ecs::Transform{.position = {0.0F, 2.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
     editor_scene->set_parent(child_y, root);
 
-    // The real imported mesh (T009) - a root entity of its own,
-    // off to one side so it doesn't overlap the cube hierarchy. The
-    // source glTF's own geometry is authored in tiny CAD units (this
-    // specific asset's sphere radius is ~0.001 units, confirmed by
-    // inspecting its accessor min/max directly - not assumed) rather
-    // than this project's usual ~1-unit scale, hence the unusually
-    // large Transform::scale below to make it visible at the same
-    // camera distance as the cube hierarchy.
-    ecs::Entity sphere = editor_scene->registry().create();
-    editor_scene->registry().emplace<ecs::Transform>(
-        sphere, ecs::Transform{.position = {-3.0F, 0.0F, 0.0F}, .scale = {800.0F, 800.0F, 800.0F}});
-    editor_scene->registry().emplace<ecs::MeshRenderer>(
-        sphere, ecs::MeshRenderer{.mesh = sphere_mesh, .first_index = 0, .material = nullptr});
-    editor_scene->registry().emplace<editor::DemoColor>(
-        sphere, editor::DemoColor{.r = 0.9F, .g = 0.7F, .b = 0.2F});
+    // The real imported mesh - a root entity of its own, off to one side so it doesn't overlap
+    // the cube hierarchy. The source glTF's own geometry is authored in tiny CAD units (this
+    // specific asset's sphere radius is ~0.001 units, confirmed by inspecting its accessor
+    // min/max directly - not assumed) rather than this project's usual ~1-unit scale, hence the
+    // unusually large Transform::scale below to make it visible at the same camera distance as
+    // the cube hierarchy.
+    if (sphere_mesh.has_value()) {
+        const ecs::Entity sphere = editor_scene->registry().create();
+        editor_scene->registry().emplace<ecs::Transform>(
+            sphere,
+            ecs::Transform{.position = {-3.0F, 0.0F, 0.0F}, .scale = {800.0F, 800.0F, 800.0F}});
+        editor_scene->registry().emplace<ecs::MeshRenderer>(
+            sphere, ecs::MeshRenderer{.mesh = *sphere_mesh, .first_index = 0, .material = nullptr});
+        editor_scene->registry().emplace<editor::DemoColor>(
+            sphere, editor::DemoColor{.r = 0.9F, .g = 0.7F, .b = 0.2F});
+    }
 
-    attach_default_renderables(editor_scene->registry(), cube_mesh);
+    editor::attach_default_renderables(editor_scene->registry(), cube_mesh);
     editor_scene->registry().get<editor::DemoColor>(root) = {.r = 0.9F, .g = 0.3F, .b = 0.3F};
     editor_scene->registry().get<editor::DemoColor>(child_x) = {.r = 0.3F, .g = 0.9F, .b = 0.3F};
     editor_scene->registry().get<editor::DemoColor>(child_y) = {.r = 0.3F, .g = 0.3F, .b = 0.9F};
+    // The demo scene goes through the same resolution as a loaded one (loads the sphere).
+    static_cast<void>(editor::resolve_mesh_references(editor_scene->registry(), asset_manager));
 
     // A unique_ptr (not a plain local) so it can be explicitly destroyed
     // before ImGui_ImplVulkan_Shutdown() below - ~ViewportPanel() calls
@@ -356,16 +383,179 @@ int main() {
     constexpr float kMinOrbitDistance = 0.5F;
     constexpr float kMaxOrbitDistance = 50.0F;
 
-    // Load/save UI state (T005, spec.md's "Open questions" - a simple
-    // fixed-working-file default, no native file-picker dialog).
+    // Scene path field (T005, spec.md's "Open questions"): the project's default scene file
+    // (<project>/Assets/Scenes/editor_scene.json, ADR-0019 section 1) that the File menu's
+    // open/save dialogs and the path field both replace. The field is UTF-8 text; a default that
+    // would not fit (never truncate inside a multi-byte sequence) falls back to the bare relative
+    // file name.
     char scene_path_buffer[512];
     {
-        const std::string default_path =
-            (std::filesystem::current_path() / "editor_scene.json").string();
-        const std::size_t copy_len = std::min(default_path.size(), sizeof(scene_path_buffer) - 1);
-        std::memcpy(scene_path_buffer, default_path.data(), copy_len);
-        scene_path_buffer[copy_len] = '\0';
+        std::string default_path = editor::scene_path_to_text(editor::default_scene_path(project));
+        if (default_path.size() >= sizeof(scene_path_buffer)) {
+            default_path = "editor_scene.json";
+        }
+        std::memcpy(scene_path_buffer, default_path.c_str(), default_path.size() + 1);
     }
+
+    // Operations shared by the keyboard shortcuts, the Hierarchy/Scene panel buttons and the
+    // main menu bar (ADR-0019 section 4): each menu item calls exactly what the existing
+    // control already runs, so they cannot diverge.
+    const auto save_scene_to = [&](const std::filesystem::path& path) {
+        const std::string text = editor::scene_path_to_text(path);
+        if (text.size() >= sizeof(scene_path_buffer)) {
+            AURORE_LOG_ERROR("Editor", "Scene save failed: path longer than {} bytes: {}",
+                             sizeof(scene_path_buffer) - 1, text);
+            return;
+        }
+        try {
+            editor::ensure_default_scene_folder(project, path);
+            editor_scene->save(path);
+            std::memcpy(scene_path_buffer, text.c_str(), text.size() + 1);
+            AURORE_LOG_INFO("Editor", "Scene saved to {}", text);
+        } catch (const std::exception& ex) {
+            AURORE_LOG_ERROR("Editor", "Scene save failed: {}", ex.what());
+        }
+    };
+    const auto load_scene_from = [&](const std::filesystem::path& path) {
+        const std::string text = editor::scene_path_to_text(path);
+        if (text.size() >= sizeof(scene_path_buffer)) {
+            AURORE_LOG_ERROR("Editor", "Scene load failed: path longer than {} bytes: {}",
+                             sizeof(scene_path_buffer) - 1, text);
+            return;
+        }
+        // Scene::load() emplaces newly-created entities into the existing Registry rather
+        // than replacing it (M11) - a fresh Scene is constructed and loaded into instead
+        // (mirrors samples/scene_demo's Key::K handling exactly). MeshRenderer now
+        // round-trips through Scene serialization; DemoColor/material observers remain
+        // session-local - re-attach so the reloaded hierarchy remains visible. Scene::load()
+        // already logs via AURORE_LOG_FATAL on failure (M11) and throws - caught here so a
+        // missing/malformed file logs and leaves the editor running rather than crashing it
+        // (spec 0012 R4).
+        try {
+            editor::load_scene_preserving_selection(
+                editor_scene, selection, edit_history, path, [&](scene::Scene& reloaded) {
+                    // A scene load never fails for unresolved meshes: they are logged once per
+                    // id, keep their entities and references, and are counted in the Scene panel.
+                    static_cast<void>(
+                        editor::prepare_editor_scene(reloaded.registry(), asset_manager));
+                });
+            std::memcpy(scene_path_buffer, text.c_str(), text.size() + 1);
+            AURORE_LOG_INFO("Editor", "Scene reloaded from {}", text);
+        } catch (const std::exception& ex) {
+            AURORE_LOG_ERROR("Editor", "Scene load failed: {}", ex.what());
+        }
+    };
+    const auto undo_action = [&] {
+        if (!edit_history.undo(*editor_scene, selection)) {
+            AURORE_LOG_INFO("Editor", "Undo: nothing to undo");
+        }
+    };
+    const auto redo_action = [&] {
+        if (!edit_history.redo(*editor_scene, selection)) {
+            AURORE_LOG_INFO("Editor", "Redo: nothing to redo");
+        }
+    };
+    const auto duplicate_action = [&] {
+        const ecs::Entity source = selection.selected(editor_scene->registry());
+        const ecs::Entity copy = edit_history.duplicate(*editor_scene, selection, source);
+        if (copy != ecs::kNullEntity) {
+            AURORE_LOG_INFO("Editor", "Duplicated entity {}:{} as {}:{}", source.index,
+                            source.generation, copy.index, copy.generation);
+        } else {
+            AURORE_LOG_INFO("Editor", "Duplicate: nothing to duplicate (no valid selection)");
+        }
+    };
+    // The orbit state changes here; the matrices of an already-built frame are unchanged, so
+    // the result shows on the next frame.
+    const auto frame_action = [&] {
+        const ecs::Entity framed = selection.selected(editor_scene->registry());
+        const editor::FrameCamera frame_camera{.vertical_fov_radians = camera.fov_radians,
+                                               .aspect = camera.aspect,
+                                               .min_distance = kMinOrbitDistance,
+                                               .max_distance = kMaxOrbitDistance};
+        const auto fit =
+            editor::frame_entity(editor_scene->registry(), asset_manager, framed, frame_camera);
+        if (fit.has_value()) {
+            orbit_state.target = fit->target;
+            orbit_state.distance = fit->distance;
+            AURORE_LOG_INFO("Editor",
+                            "Frame selected entity {}:{}: target ({:.3f}, {:.3f}, {:.3f}), "
+                            "distance {:.3f}",
+                            framed.index, framed.generation, fit->target.x, fit->target.y,
+                            fit->target.z, fit->distance);
+        } else {
+            AURORE_LOG_INFO("Editor", "Frame selected: nothing to frame (no valid selection)");
+        }
+    };
+
+    // Scene files are chosen through the OS dialogs (ADR-0019 section 4); the path field keeps
+    // working. A dialog opens in the folder of the current scene path; when that is the project's
+    // default scene folder it is created first (a fresh project has none, and the dialog would
+    // otherwise fall back to an unrelated folder).
+    const std::array<platform::FileFilter, 2> scene_file_filters = {
+        platform::FileFilter{.name = "Scene files", .pattern = "*.json"},
+        platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+    const auto current_scene_path = [&] { return editor::scene_path_from_text(scene_path_buffer); };
+    const auto scene_dialog_folder = [&] {
+        const std::filesystem::path scene = current_scene_path();
+        try {
+            editor::ensure_default_scene_folder(project, scene);
+        } catch (const std::exception& ex) {
+            AURORE_LOG_WARN("Editor", "Cannot create the default scene folder: {}", ex.what());
+        }
+        return scene.parent_path();
+    };
+    // File > Import Mesh... (ADR-0019 section 5): the OS dialog starts in the project's Assets
+    // folder; the one-line result (success or the cause of a refusal) shows in the Scene panel.
+    const std::array<platform::FileFilter, 2> mesh_file_filters = {
+        platform::FileFilter{.name = "glTF models", .pattern = "*.glb;*.gltf"},
+        platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+    std::string import_status;
+    bool import_failed = false;
+    const auto import_mesh_from = [&](const std::filesystem::path& path) {
+        const editor::ImportResult imported =
+            editor::import_model(asset_manager, *editor_scene, selection, edit_history, path);
+        import_status = imported.message;
+        import_failed = !imported.ok;
+    };
+    const editor::MenuOperations menu_ops{
+        .choose_mesh_to_import =
+            [&] {
+                return platform::open_file_dialog(app.window(), "Import Mesh", mesh_file_filters,
+                                                  project.assets_dir());
+            },
+        .import_mesh = import_mesh_from,
+        .choose_scene_to_open =
+            [&] {
+                return platform::open_file_dialog(app.window(), "Load Scene", scene_file_filters,
+                                                  scene_dialog_folder());
+            },
+        .choose_scene_to_save =
+            [&] {
+                return platform::save_file_dialog(
+                    app.window(), "Save Scene As", scene_file_filters, scene_dialog_folder(),
+                    editor::scene_path_to_text(current_scene_path().filename()));
+            },
+        .current_scene_path = current_scene_path,
+        .load_scene = load_scene_from,
+        .save_scene = save_scene_to,
+        .quit =
+            [&] {
+                AURORE_LOG_INFO("Editor", "Quit chosen from the menu, closing.");
+                app.window().request_close();
+            },
+        .undo = undo_action,
+        .redo = redo_action,
+        .duplicate = duplicate_action,
+        .frame_selected = frame_action,
+    };
+    const auto current_menu_state = [&] {
+        return editor::MenuState{.can_undo = edit_history.can_undo(),
+                                 .can_redo = edit_history.can_redo(),
+                                 .has_selection = selection.selected(editor_scene->registry()) !=
+                                                  ecs::kNullEntity,
+                                 .gizmo_active = ImGuizmo::IsUsing()};
+    };
 
     int last_width = app.window().width();
     int last_height = app.window().height();
@@ -380,7 +570,11 @@ int main() {
         const auto& input = app.input().state();
         // WantTextInput is last frame's ImGui state: Escape belongs to an active text
         // field (it cancels the edit) and must not close the editor (ADR-0018 section 1).
-        if (input.was_pressed(Key::Escape) && !ImGui::GetIO().WantTextInput) {
+        // A menu or popup that is open owns Escape too (it closes it, it must not close the
+        // editor).
+        if (input.was_pressed(Key::Escape) && !ImGui::GetIO().WantTextInput &&
+            !ImGui::IsPopupOpen(nullptr,
+                                ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
             AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
             app.window().request_close();
             return;
@@ -474,6 +668,9 @@ int main() {
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
+        // Before the dockspace, so the fresh dock layout's work area already excludes the bar.
+        const std::optional<editor::MenuCommand> menu_command =
+            editor::draw_main_menu_bar(current_menu_state());
 
         const ImGuiID dockspace_id =
             ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
@@ -508,37 +705,22 @@ int main() {
         editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
                                      selection.scene_epoch(), edit_history);
 
-        const editor::SceneIoAction io_action =
-            editor::draw_scene_io_panel(scene_path_buffer, sizeof(scene_path_buffer));
+        const editor::SceneIoAction io_action = editor::draw_scene_io_panel(
+            scene_path_buffer, sizeof(scene_path_buffer),
+            editor::count_unresolved_meshes(editor_scene->registry(), asset_manager), import_status,
+            import_failed);
         if (io_action.save_clicked) {
-            try {
-                editor_scene->save(scene_path_buffer);
-                AURORE_LOG_INFO("Editor", "Scene saved to {}", scene_path_buffer);
-            } catch (const std::exception& ex) {
-                AURORE_LOG_ERROR("Editor", "Scene save failed: {}", ex.what());
-            }
+            save_scene_to(editor::scene_path_from_text(scene_path_buffer));
         }
         if (io_action.load_clicked) {
-            // Scene::load() emplaces newly-created entities into the
-            // existing Registry rather than replacing it (M11) - a
-            // fresh Scene is constructed and loaded into instead
-            // (mirrors samples/scene_demo's Key::K handling exactly).
-            // MeshRenderer now round-trips through Scene serialization;
-            // DemoColor/material observers remain session-local - re-attach so the
-            // reloaded hierarchy remains visible. Scene::load() already
-            // logs via AURORE_LOG_FATAL on failure (M11) and throws -
-            // caught here so a missing/malformed file logs and leaves
-            // the editor running rather than crashing it (spec 0012 R4).
-            try {
-                editor::load_scene_preserving_selection(
-                    editor_scene, selection, edit_history, scene_path_buffer,
-                    [&](scene::Scene& reloaded) {
-                        attach_default_renderables(reloaded.registry(), cube_mesh);
-                    });
-                AURORE_LOG_INFO("Editor", "Scene reloaded from {}", scene_path_buffer);
-            } catch (const std::exception& ex) {
-                AURORE_LOG_ERROR("Editor", "Scene load failed: {}", ex.what());
-            }
+            load_scene_from(editor::scene_path_from_text(scene_path_buffer));
+        }
+        // The menu item chosen this frame runs after the panels, like the Scene panel buttons,
+        // so a scene replacement never lands between two panels of one frame. Re-evaluated
+        // against the current state: a panel above may have changed history or selection.
+        if (menu_command.has_value()) {
+            static_cast<void>(
+                editor::execute_menu_command(*menu_command, current_menu_state(), menu_ops));
         }
 
         // Keyboard shortcuts (F frame, Ctrl+D duplicate) and the Hierarchy frame request.
@@ -559,49 +741,19 @@ int main() {
                               ((!frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Y, false)) ||
                                (frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false)));
         if (undo_key) {
-            if (!edit_history.undo(*editor_scene, selection)) {
-                AURORE_LOG_INFO("Editor", "Undo: nothing to undo");
-            }
+            undo_action();
         } else if (redo_key) {
-            if (!edit_history.redo(*editor_scene, selection)) {
-                AURORE_LOG_INFO("Editor", "Redo: nothing to redo");
-            }
+            redo_action();
         }
         if (duplicate_key) {
-            const ecs::Entity source = selection.selected(editor_scene->registry());
-            const ecs::Entity copy = edit_history.duplicate(*editor_scene, selection, source);
-            if (copy != ecs::kNullEntity) {
-                AURORE_LOG_INFO("Editor", "Duplicated entity {}:{} as {}:{}", source.index,
-                                source.generation, copy.index, copy.generation);
-            } else {
-                AURORE_LOG_INFO("Editor", "Duplicate: nothing to duplicate (no valid selection)");
-            }
+            duplicate_action();
         }
 
-        // Frame Selected: the F key (no Ctrl/Alt) or the Hierarchy context entry. The orbit
-        // state changes here; the matrices for this already-built frame are unchanged, so the
-        // result shows on the next frame.
+        // Frame Selected: the F key (no Ctrl/Alt) or the Hierarchy context entry.
         const bool frame_key = shortcuts_open && !frame_io.KeyCtrl && !frame_io.KeyAlt &&
                                ImGui::IsKeyPressed(ImGuiKey_F, false);
         if (hierarchy_actions.frame_selected || frame_key) {
-            const ecs::Entity framed = selection.selected(editor_scene->registry());
-            const editor::FrameCamera frame_camera{.vertical_fov_radians = camera.fov_radians,
-                                                   .aspect = camera.aspect,
-                                                   .min_distance = kMinOrbitDistance,
-                                                   .max_distance = kMaxOrbitDistance};
-            const auto fit =
-                editor::frame_entity(editor_scene->registry(), asset_manager, framed, frame_camera);
-            if (fit.has_value()) {
-                orbit_state.target = fit->target;
-                orbit_state.distance = fit->distance;
-                AURORE_LOG_INFO("Editor",
-                                "Frame selected entity {}:{}: target ({:.3f}, {:.3f}, {:.3f}), "
-                                "distance {:.3f}",
-                                framed.index, framed.generation, fit->target.x, fit->target.y,
-                                fit->target.z, fit->distance);
-            } else {
-                AURORE_LOG_INFO("Editor", "Frame selected: nothing to frame (no valid selection)");
-            }
+            frame_action();
         }
 
         ImGui::Render();

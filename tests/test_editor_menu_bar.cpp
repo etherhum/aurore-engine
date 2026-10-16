@@ -1,0 +1,275 @@
+#include <aurore/ecs/view.hpp>
+#include <aurore/scene/scene.hpp>
+
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "../editor/edit_history.hpp"
+#include "../editor/entity_ops.hpp"
+#include "../editor/menu_bar.hpp"
+#include "../editor/selection_state.hpp"
+
+using aurore::ecs::Entity;
+using aurore::ecs::kNullEntity;
+using aurore::ecs::Transform;
+using aurore::editor::command_enabled;
+using aurore::editor::EditHistory;
+using aurore::editor::execute_menu_command;
+using aurore::editor::MenuCommand;
+using aurore::editor::MenuOperations;
+using aurore::editor::MenuState;
+using aurore::editor::SelectionState;
+using aurore::scene::Scene;
+
+namespace {
+
+constexpr std::array<MenuCommand, 9> kAllCommands = {
+    MenuCommand::ImportMesh,  MenuCommand::LoadScene, MenuCommand::SaveScene,
+    MenuCommand::SaveSceneAs, MenuCommand::Quit,      MenuCommand::Undo,
+    MenuCommand::Redo,        MenuCommand::Duplicate, MenuCommand::FrameSelected,
+};
+
+// Records which operation ran (and with which path) so a command is proven to reach exactly its
+// own operation and nothing else.
+struct Recorder {
+    std::vector<std::string> calls;
+    std::optional<std::filesystem::path> mesh_choice;
+    std::optional<std::filesystem::path> open_choice;
+    std::optional<std::filesystem::path> save_choice;
+    std::filesystem::path current = "current.json";
+
+    MenuOperations ops() {
+        return MenuOperations{
+            .choose_mesh_to_import =
+                [this] {
+                    calls.emplace_back("choose_mesh");
+                    return mesh_choice;
+                },
+            .import_mesh =
+                [this](const std::filesystem::path& p) { calls.push_back("import:" + p.string()); },
+            .choose_scene_to_open =
+                [this] {
+                    calls.emplace_back("choose_open");
+                    return open_choice;
+                },
+            .choose_scene_to_save =
+                [this] {
+                    calls.emplace_back("choose_save");
+                    return save_choice;
+                },
+            .current_scene_path = [this] { return current; },
+            .load_scene =
+                [this](const std::filesystem::path& p) { calls.push_back("load:" + p.string()); },
+            .save_scene =
+                [this](const std::filesystem::path& p) { calls.push_back("save:" + p.string()); },
+            .quit = [this] { calls.emplace_back("quit"); },
+            .undo = [this] { calls.emplace_back("undo"); },
+            .redo = [this] { calls.emplace_back("redo"); },
+            .duplicate = [this] { calls.emplace_back("duplicate"); },
+            .frame_selected = [this] { calls.emplace_back("frame"); },
+        };
+    }
+};
+
+MenuState everything_available() {
+    return MenuState{
+        .can_undo = true, .can_redo = true, .has_selection = true, .gizmo_active = false};
+}
+
+} // namespace
+
+TEST_CASE("Each command is enabled only when its operation can do something", "[editor][menu]") {
+    const MenuState none{};
+    CHECK(command_enabled(MenuCommand::Quit, none));
+    CHECK(command_enabled(MenuCommand::LoadScene, none));
+    CHECK(command_enabled(MenuCommand::SaveScene, none));
+    CHECK(command_enabled(MenuCommand::SaveSceneAs, none));
+    CHECK_FALSE(command_enabled(MenuCommand::Undo, none));
+    CHECK_FALSE(command_enabled(MenuCommand::Redo, none));
+    CHECK_FALSE(command_enabled(MenuCommand::Duplicate, none));
+    CHECK_FALSE(command_enabled(MenuCommand::FrameSelected, none));
+
+    CHECK(command_enabled(MenuCommand::Undo, MenuState{.can_undo = true}));
+    CHECK_FALSE(command_enabled(MenuCommand::Redo, MenuState{.can_undo = true}));
+    CHECK(command_enabled(MenuCommand::Redo, MenuState{.can_redo = true}));
+    CHECK(command_enabled(MenuCommand::Duplicate, MenuState{.has_selection = true}));
+    CHECK(command_enabled(MenuCommand::FrameSelected, MenuState{.has_selection = true}));
+}
+
+TEST_CASE("An active gizmo interaction disables everything except Quit", "[editor][menu]") {
+    MenuState state = everything_available();
+    state.gizmo_active = true;
+    for (const MenuCommand command : kAllCommands) {
+        CHECK(command_enabled(command, state) == (command == MenuCommand::Quit));
+    }
+}
+
+TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]") {
+    const MenuState state = everything_available();
+    const auto run = [&](MenuCommand command, Recorder& recorder) {
+        const MenuOperations ops = recorder.ops();
+        return execute_menu_command(command, state, ops);
+    };
+
+    SECTION("Quit, Undo, Redo, Duplicate, Frame Selected") {
+        const std::array<std::pair<MenuCommand, const char*>, 5> cases = {{
+            {MenuCommand::Quit, "quit"},
+            {MenuCommand::Undo, "undo"},
+            {MenuCommand::Redo, "redo"},
+            {MenuCommand::Duplicate, "duplicate"},
+            {MenuCommand::FrameSelected, "frame"},
+        }};
+        for (const auto& [command, expected] : cases) {
+            Recorder recorder;
+            CHECK(run(command, recorder));
+            CHECK(recorder.calls == std::vector<std::string>{expected});
+        }
+    }
+    SECTION("Save Scene saves the current path without asking") {
+        Recorder recorder;
+        recorder.current = "scenes/now.json";
+        CHECK(run(MenuCommand::SaveScene, recorder));
+        CHECK(recorder.calls == std::vector<std::string>{"save:scenes/now.json"});
+    }
+    SECTION("Load Scene loads what the open dialog returned") {
+        Recorder recorder;
+        recorder.open_choice = std::filesystem::path("other/level.json");
+        CHECK(run(MenuCommand::LoadScene, recorder));
+        CHECK(recorder.calls == std::vector<std::string>{"choose_open", "load:other/level.json"});
+    }
+    SECTION("Save Scene As saves to what the save dialog returned") {
+        Recorder recorder;
+        recorder.save_choice = std::filesystem::path("copy/level.json");
+        CHECK(run(MenuCommand::SaveSceneAs, recorder));
+        CHECK(recorder.calls == std::vector<std::string>{"choose_save", "save:copy/level.json"});
+    }
+    SECTION("Import Mesh imports what the open dialog returned") {
+        Recorder recorder;
+        recorder.mesh_choice = std::filesystem::path("models/rock.glb");
+        CHECK(run(MenuCommand::ImportMesh, recorder));
+        CHECK(recorder.calls == std::vector<std::string>{"choose_mesh", "import:models/rock.glb"});
+    }
+}
+
+TEST_CASE("A cancelled dialog does nothing", "[editor][menu]") {
+    const MenuState state = everything_available();
+
+    Recorder open_cancelled;
+    const MenuOperations open_ops = open_cancelled.ops();
+    CHECK_FALSE(execute_menu_command(MenuCommand::LoadScene, state, open_ops));
+    CHECK(open_cancelled.calls == std::vector<std::string>{"choose_open"});
+
+    Recorder save_cancelled;
+    const MenuOperations save_ops = save_cancelled.ops();
+    CHECK_FALSE(execute_menu_command(MenuCommand::SaveSceneAs, state, save_ops));
+    CHECK(save_cancelled.calls == std::vector<std::string>{"choose_save"});
+
+    Recorder mesh_cancelled;
+    const MenuOperations mesh_ops = mesh_cancelled.ops();
+    CHECK_FALSE(execute_menu_command(MenuCommand::ImportMesh, state, mesh_ops));
+    CHECK(mesh_cancelled.calls == std::vector<std::string>{"choose_mesh"});
+}
+
+TEST_CASE("A disabled command runs nothing, not even a dialog", "[editor][menu]") {
+    SECTION("nothing to undo, redo, duplicate or frame") {
+        const MenuState state{};
+        for (const MenuCommand command : {MenuCommand::Undo, MenuCommand::Redo,
+                                          MenuCommand::Duplicate, MenuCommand::FrameSelected}) {
+            Recorder recorder;
+            const MenuOperations ops = recorder.ops();
+            CHECK_FALSE(execute_menu_command(command, state, ops));
+            CHECK(recorder.calls.empty());
+        }
+    }
+    SECTION("a gizmo interaction blocks scene commands and their dialogs") {
+        MenuState state = everything_available();
+        state.gizmo_active = true;
+        for (const MenuCommand command : kAllCommands) {
+            if (command == MenuCommand::Quit) {
+                continue;
+            }
+            Recorder recorder;
+            recorder.mesh_choice = std::filesystem::path("m.glb");
+            recorder.open_choice = std::filesystem::path("a.json");
+            recorder.save_choice = std::filesystem::path("b.json");
+            const MenuOperations ops = recorder.ops();
+            CHECK_FALSE(execute_menu_command(command, state, ops));
+            CHECK(recorder.calls.empty());
+        }
+    }
+    SECTION("Quit still closes during a gizmo interaction") {
+        MenuState state = everything_available();
+        state.gizmo_active = true;
+        Recorder recorder;
+        const MenuOperations ops = recorder.ops();
+        CHECK(execute_menu_command(MenuCommand::Quit, state, ops));
+        CHECK(recorder.calls == std::vector<std::string>{"quit"});
+    }
+}
+
+TEST_CASE("Menu commands drive the real history, duplicate and selection", "[editor][menu]") {
+    Scene scene;
+    SelectionState selection;
+    EditHistory history;
+
+    const auto entity_count = [&] {
+        std::size_t count = 0;
+        for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+            static_cast<void>(entity);
+            static_cast<void>(transform);
+            ++count;
+        }
+        return count;
+    };
+    const auto state = [&] {
+        return MenuState{.can_undo = history.can_undo(),
+                         .can_redo = history.can_redo(),
+                         .has_selection = selection.selected(scene.registry()) != kNullEntity,
+                         .gizmo_active = false};
+    };
+    MenuOperations ops;
+    ops.undo = [&] { static_cast<void>(history.undo(scene, selection)); };
+    ops.redo = [&] { static_cast<void>(history.redo(scene, selection)); };
+    ops.duplicate = [&] {
+        static_cast<void>(
+            history.duplicate(scene, selection, selection.selected(scene.registry())));
+    };
+
+    // Nothing selected, nothing recorded: every Edit command is refused.
+    CHECK_FALSE(execute_menu_command(MenuCommand::Undo, state(), ops));
+    CHECK_FALSE(execute_menu_command(MenuCommand::Duplicate, state(), ops));
+
+    const Entity created = history.create(scene, selection, kNullEntity);
+    REQUIRE(created != kNullEntity);
+    CHECK(entity_count() == 1);
+
+    CHECK(execute_menu_command(MenuCommand::Duplicate, state(), ops));
+    CHECK(entity_count() == 2);
+
+    CHECK(execute_menu_command(MenuCommand::Undo, state(), ops)); // removes the copy
+    CHECK(entity_count() == 1);
+    CHECK(execute_menu_command(MenuCommand::Redo, state(), ops)); // restores it
+    CHECK(entity_count() == 2);
+    CHECK_FALSE(execute_menu_command(MenuCommand::Redo, state(), ops)); // nothing left to redo
+
+    CHECK(execute_menu_command(MenuCommand::Undo, state(), ops));
+    CHECK(execute_menu_command(MenuCommand::Undo, state(), ops)); // removes the created entity
+    CHECK(entity_count() == 0);
+    CHECK_FALSE(execute_menu_command(MenuCommand::Undo, state(), ops)); // history exhausted
+}
+
+TEST_CASE("Scene path text round-trips non-ASCII names losslessly", "[editor][menu]") {
+    const std::filesystem::path original =
+        std::filesystem::path(u8"projects") / u8"\u30b7\u30fc\u30f3" / u8"caf\u00e9.json";
+
+    const std::string text = aurore::editor::scene_path_to_text(original);
+    CHECK(text.find("caf\xc3\xa9") != std::string::npos);
+    CHECK(aurore::editor::scene_path_from_text(text) == original);
+
+    CHECK(aurore::editor::scene_path_from_text("").empty());
+    CHECK(aurore::editor::scene_path_to_text(std::filesystem::path{}).empty());
+}

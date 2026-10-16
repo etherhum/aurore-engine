@@ -1,6 +1,6 @@
 # Aurore Engine - Project Status
 
-Last updated: 2026-10-15
+Last updated: 2026-10-16
 
 This dashboard owns the selected execution checkpoint, not a duplicate task
 ledger or history. `MILESTONES.md`'s execution index owns milestone closure;
@@ -9,15 +9,17 @@ preserved in Git and referenced feature/milestone records.
 
 ## Execution checkpoint
 
-- Milestone: M17
-- Feature: 0019-editor-authoring-essentials
-- Task: 0019:T006
+- Milestone: M18
+- Feature: 0020-project-assets-static-import
+- Task: 0020:T005
 - Phase: publication
-- Branch: feature/0019-m17-closeout
-- Integration base: 9ead54ad5c2f8c84b9125cb01991af04c1fe9c7b
+- Branch: feature/0020-convergence
+- Integration base: 9155cdd7696bfb0054638fad3987ca48a6d07db2
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`. 0019:T006 and T007 are validated together on sole PR#102 (feature/0019-m17-closeout; T006 is the checkpoint-selected first incomplete task) under the human-approved one-time ADR-0015 M17 close-out exception: the next invocation verifies PR#102 with `gh pr view`/`gh run list` and branch-absence checks (no evidence release). If MERGED with a successful run, fold T006/T007 `[x]` with their delivery lines, M17 COMPLETE (F1901/F1902) and the M18 DRAFT bundle readiness on the first 0020 task's ordinary branch and execute only 0020:T000 (research + human architecture approval); if not merged, resume PR#102 Ready/CI/merge/cleanup. Local acceptance (complete V-GUI 1-6 matrix, 269/269, independent convergence review) is in the ledger and `validation-evidence-t006-2026-10-15.zip`. No second PR or bookkeeping PR.
+- Resume: Run `/next`. 0020:T005 (final M18 convergence/DoD, the human demo and the documentation-only M19 `0021-editor-lit-scene-rendering` bundle with its own T000 research/approval gate; no engine/editor source change) is validated on sole PR#111 (feature/0020-convergence). The next invocation verifies PR#111 with `gh pr view`/`gh run list` and branch-absence checks (no evidence release): if MERGED with a successful documentary run (change-scope, project-state, quality-gate), fold T005 `[x]`, M18 COMPLETE and F2001/F2002 with the delivery line on the first ordinary 0021:T000 branch and execute only 0021:T000 (research and human architecture approval; no M19 implementation); if not merged, resume PR#111 Ready/CI/merge/cleanup. Local acceptance (V-DOC fixtures, the independent review, the recorded convergence/DoD) is in the 0020 ledger. No second PR or bookkeeping PR.
+
+**0020:T004 delivery recovered (2026-10-16):** sole PR#110 reviewed `b56d1c84` MERGED at `9155cdd7` (second parent equals the reviewed head); documentary run `38903073675` change-scope, project-state and quality-gate success with matrix.preset/clang-tidy/clang-format explicitly skipped (not passing tests; a draft-event run `38903064522` on the same head was skipped); branch `feature/0020-live-acceptance` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T005 branch.
 
 ## Current scope
 
@@ -27,10 +29,40 @@ order plus authoring essentials, default docking, explicit collision authoring
 and persistent reference-scene acceptance before the playable character.
 ROADMAP owns priority; MILESTONES owns active/reserved stage mapping;
 ADR-0016 records product approval versus unchosen technical design gates.
-M16/0018 is COMPLETE (T000-T007 delivered; see below). M17/0019 is VALIDATION_PENDING:
-T000-T005 are delivered (ADR-0018 approval, names, frame selection, duplicate, undo/redo core and integration); T006 (live acceptance) and T007 (convergence and the prepared M18 bundle) are validated awaiting delivery on sole PR#102; maintenance 0017 is delivered. The M18 bundle `0020-project-assets-static-import` is prepared as DRAFT and unstarted.
+M16/0018 and M17/0019 are COMPLETE (see below). M18/0020 is VALIDATION_PENDING: T000 (ADR-0019 architecture approval), T001 (project descriptor, catalog and resolution core), T002 (static glTF model importer), T002a (platform file dialogs), T002b (editor menu bar), T003 (editor project wiring and scene resolution), T003a (Import Mesh action and model placement) and T004 (complete real-editor import and persistence acceptance) are delivered; T005 (final convergence/DoD, human demo and the prepared M19 `0021-editor-lit-scene-rendering` bundle, DRAFT and unstarted) is validated awaiting delivery on sole PR#111. M18 is COMPLETE only when that delivery is folded. Maintenance 0017 is delivered.
+
+**0020:T003a delivery recovered (2026-10-16):** sole PR#109 reviewed `09eea5a4` MERGED at `43ba4cea` (second parent equals the reviewed head); full run `38896488179` all 11 checks success on the reviewed head (a draft-event run `38896479948` on the same head was skipped); branch `feature/0020-import-mesh` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T004 branch.
+
+**0020:T004 local acceptance (2026-10-16):** the V-GUI matrix (scenarios 1-6) ran on the real editor (RX 7900 XTX, Vulkan validation on, 100% display scale) over six runs on temp project copies, with msvc-debug 362/362 on the unchanged sources: `File > Import Mesh...` through the OS dialog imported the fixtures and the CC0 `sphere.glb` copy (145 entities in one undo step), nine unsupported inputs each gave a specific cause with no file or scene change, a camera file imported with warnings, a saved scene reloaded in a moved project folder with 9 mesh references and 0 unresolved, a lost sidecar / deleted source / stale legacy id each produced one diagnostic per id, the Scene panel count and kept references through a re-save, and the File/Edit menu, dialogs, shortcuts, renaming with undo/redo, resize/minimize and picking behaved as before; all logs show no validation message and no crash. No source change was needed. Not claimed: display scales other than 100%, typed Inspector number entry, a visible render of the 0.001-unit-radius `sphere.glb` hierarchy, a live observation that a refusal leaves history unchanged (CPU tests only). Details and limits are in the 0020 ledger.
+
+**0020:T003a local acceptance (2026-10-16):** `File > Import Mesh...` opens the OS dialog (`*.glb;*.gltf`) and `import_model` validates the file first (a refusal writes and changes nothing and names the cause), imports it in place when it is under `Assets/` or copies it (model, `.gltf` buffers) to `Assets/Models/<stem>/` without ever overwriting, writes/reuses the sidecar, adds the catalog entry, uploads the GPU buffers and places the node hierarchy (names, local TRS, sub-mesh `first_index`, `Primitive k` children, a stem root for several roots, default color) under the current selection as one undoable `InsertEdit`, selected; a failure removes only what that import created. 22 new CPU cases (msvc-debug 362/362, Format 219 files, Tidy 124 files). Live editor runs on temp project copies (validation on, logs inspected): triangle, nested hierarchy, external-buffer `.gltf`, two-primitive node and two-root models import, frame, undo/redo, duplicate and pick; six unsupported inputs each give a specific cause with no file or scene change; a repeated import is refused without overwriting; a saved scene with the imports reloads in a new process with no preloading. The independent review found no P0/P1 (a vacuous test and three robustness points, all fixed). Not claimed: the full V-GUI matrix (T004), a third-party model, display scale.
+
+**0020:T003 delivery recovered (2026-10-16):** sole PR#108 reviewed `73609446` MERGED at `071b7b6e` (second parent equals the reviewed head); full run `38888266062` all 11 checks success on the reviewed head (an earlier run `38885200524` on the same head failed msvc-debug and clang-asan, a draft/ready cycle without source change produced the passing run); branch `feature/0020-project-wiring` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T003a branch.
+
+**0020:T002b delivery recovered (2026-10-16):** sole PR#107 reviewed `e6c052b4` MERGED at `ca586656` (second parent equals the reviewed head); full run `38879796524` all 11 checks success on the first attempt; branch `feature/0020-menu-bar` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T003 branch.
+
+**0020:T003 local acceptance (2026-10-16):** the editor opens one project per process (`--project <dir>` or the committed Sandbox; a bad argument/project is a clear error with exit code 2/1 before any window), finds the demo sphere through the catalog, and resolves every scene's mesh references eagerly after the demo build and each load; unresolved ids keep their entities and references, are logged once per id and counted in the Scene panel, and a load never fails for them; a loaded scene no longer gets default cubes. 15 new CPU cases (msvc-debug 340/340, Format 215 files, Tidy 121 files). Live editor runs on temp project copies (validation on, logs inspected): a saved scene reloads with the cube and sphere in a moved project folder with no preloading, a lost sidecar / legacy random cube id / deleted source each give a clear diagnostic and no crash, and a re-save keeps the references. The independent review's dialog-folder finding was fixed and re-verified. Import Mesh... is not present (T003a).
+
+**0020:T002a delivery recovered (2026-10-16):** sole PR#106 reviewed `a391f638` MERGED at `ef913061` (second parent equals the reviewed head); full run `38873934859` all 11 checks success on the reviewed head (an earlier run `38869018447` failed clang-asan at link with "Access is denied" on a runner file lock, unrelated to the change, and its rerun left stale failures that blocked the merge; a draft/ready cycle on the same head produced the passing run); branch `feature/0020-file-dialogs` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T002b branch.
+
+**0020:T002b local acceptance (2026-10-16):** the File (Load Scene..., Save Scene, Save Scene As..., Quit) and Edit (Undo, Redo, Duplicate, Frame Selected) menu bar drives the same operations as the existing shortcuts and buttons; the command layer is ImGui-free with 7 new CPU cases (msvc-debug 325/325, Format 207 files, Tidy clean). Live run of the real editor (validation on, log inspected): every item works, the OS dialogs open from the menu, cancel does nothing, a failed load keeps the editor running, Quit exits cleanly, shortcuts and Hierarchy buttons still work. The independent review found a default-path encoding crash, fixed and re-verified in a non-ASCII working directory. Import Mesh... is not present (T003a).
+
+**0020:T002 delivery recovered (2026-10-16):** sole PR#105 reviewed `dfbfa5c4` MERGED at `b5dd8b8e` (second parent equals the reviewed head); full run `38767456749` all 11 checks success; branch `feature/0020-static-importer` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T002a branch.
+
+**0020:T002a local acceptance (2026-10-16):** `platform::open_file_dialog`/`save_file_dialog` (Win32 Common Item Dialog, no dependency, cancel and failure = `nullopt`, only failures logged) with CPU-tested `usable_filters`/`default_extension`/`leaf_file_name` (5 new cases; msvc-debug 318/318, clang-debug new cases, Format 203 files, Tidy 113 files). A throwaway UI-automation smoke on the real OS surface exercised open and save, cancel by Escape/close, typed paths, default name/extension handling and 25 open+cancel rounds without a crash (the smoke program was removed). The editor does not call the dialogs yet (T002b).
 
 **0019:T005 delivery recovered (2026-10-15):** sole PR#101 reviewed `b1e04361` MERGED at `9ead54ad` (second parent equals the reviewed head); full run `38733768096` all 11 checks success; branch `feature/0019-undo-integration` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed late completion is folded on this close-out branch.
+
+**0019:T006/T007 delivery recovered (2026-10-15):** sole PR#102 (the human-approved one-time ADR-0015 M17 close-out exception) reviewed `00d0577d` MERGED at `5f29fe1b` (second parent equals the reviewed head); documentary run `38741481615` change-scope, project-state and quality-gate success with matrix.preset/clang-tidy/clang-format explicitly skipped (not passing tests); branch `feature/0019-m17-closeout` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion (T006/T007 `[x]`, M17 COMPLETE, F1901/F1902) is folded on this ordinary 0020:T000 branch.
+
+
+**0020:T000 delivery recovered (2026-10-15):** sole PR#103 reviewed `f4ab9ea5` MERGED at `da600590` (second parent equals the reviewed head); documentary run `38750620378` change-scope, project-state and quality-gate success with matrix.preset/clang-tidy/clang-format explicitly skipped (not passing tests); branch `feature/0020-assets-architecture` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T001 branch.
+
+**0020:T001 delivery recovered (2026-10-15):** sole PR#104 reviewed `11d204ea` MERGED at `8c8ed79d` (second parent equals the reviewed head); full run `38759388549` all 11 checks success; branch `feature/0020-project-catalog` absent locally and on the remote; no open PR (`gh`/git only, ADR-0015 2026-10-15 amendment). Observed completion is folded on this ordinary 0020:T002 branch.
+
+**0020:T002 local acceptance (2026-10-15):** `import_gltf_mesh` now imports every primitive of the imported nodes' meshes into one `MeshAsset` (sub-mesh table, separate normal/UV attribute buffer) with a node list, 12 specific `ImportError` kinds (CPU validation before any GPU buffer, all-or-nothing upload, lossless UTF-8 paths); `ViewportPanel` and `frame_selection` use `find_sub_mesh`; 36 project-authored CC0 fixture files and 22 new behavioral cases (313/313 on msvc-debug, clang-debug, ASan and UBSan; Format 199 files; Tidy 110 TUs); independent review found and fixed a size_t-wrapping bufferView read and a bare `out_of_range`; editor smoke on the real GPU (validation on, clean exit, cube trio and `sphere.glb` drawn as before). The editor still loads `sphere.glb` by its hardcoded path and has no dialogs/menu/import (0020:T002a-T003a).
+**0020:T001 local acceptance (2026-10-15):** `assets::Project`, the derived `AssetCatalog`, `AssetManager::{open_project, resolve, resolve_path, register_builtin_mesh}`, the cube's fixed built-in id and the committed `projects/Sandbox` project (same `sphere.glb` id) are implemented; 22 new behavioral cases (291/291 on msvc-debug, clang-debug, ASan and UBSan; Format 198 files; Tidy 109 TUs); an ASan run found and fixed a clang-cl crash when throwing from inside a catch handler. Editor smoke on the real GPU (validation on, clean exit). The editor does not yet open a project or resolve scene references (0020:T003).
+**0020:T000 approved (2026-10-15):** the human's per-area dispositions (two interactive rounds plus the final "Approve ADR-0019 exactly as written") are recorded in the 0020 tasks receipt; [ADR-0019](docs/decisions/ADR-0019-project-assets-static-import.md) is ACCEPTED with amendments in ADR-0001/0009/0010/0011. Documentation only: nothing is implemented, no dependency, RHI, ECS or scene-schema change. The draft's T001-T003 are re-split into T001, T002, T002a, T002b, T003, T003a (T004/T005 unchanged).
 
 **M17 close-out exception (2026-10-15):** the human wrote "Do those both tasks in one pr to close the milestone" for 0019:T006 and T007; recorded as the one-time ADR-0015 M17 close-out amendment (scope: exactly those two tasks on one PR, one documentary CI cycle, one exact-head merge; not a standing policy). T006 ran the complete live V-GUI matrix on the real editor (no defect found, no source change); T007 recorded convergence/DoD and prepared the 0020 bundle.
 
@@ -358,9 +390,10 @@ attestation; no new agent GPU observation or raw session evidence is claimed.
 - **M16 /0018:** COMPLETE: T000-T007 terminal delivery and accepted ADR-0017
   verified; T005-T007 through the one-time ADR-0015 close-out PR#93 and
   evidence-0018-T007. Final convergence/DoD recorded in T007.
-- **M17 /0019:** VALIDATION_PENDING: T000-T005 delivered (ADR-0018 accepted 2026-10-15; names via
-  PR#95, frame selection via PR#98, duplicate via PR#99, history core via PR#100, integration via PR#101); T006 and T007 validated awaiting native delivery on sole PR#102; COMPLETE only after that delivery is folded.
-- **M18 /0020:** DRAFT: bundle prepared by 0019:T007 (spec, plan, research, tasks T000-T005), unstarted; T000 needs explicit human architecture approval.
+- **M17 /0019:** COMPLETE: T000-T007 delivered (ADR-0018 accepted 2026-10-15; names via
+  PR#95, frame selection via PR#98, duplicate via PR#99, history core via PR#100, integration via PR#101, live acceptance + convergence via PR#102 under the one-time close-out exception); final convergence/DoD recorded in 0019:T007.
+- **M18 /0020:** VALIDATION_PENDING: T000 (ADR-0019 architecture approval) is delivered (PR#103); T001 is delivered (PR#104); T002 is delivered (PR#105); T002a is delivered (PR#106); T002b is delivered (PR#107); T003 is delivered (PR#108); T003a is delivered (PR#109); T004 is delivered (PR#110); T005 (convergence, DoD, M19 bundle) is validated awaiting native delivery on sole PR#111; COMPLETE only after that delivery is folded.
+- **M19 /0021:** DRAFT: bundle prepared by 0020:T005 (spec, plan, research, tasks T000-T007), unstarted; T000 needs explicit human architecture approval.
 - **MAINT-0017:** COMPLETE from actually delivered T001-T007 contracts and
   verified native evidence releases under ADR-0015. Its policy-only work has
   no engine/GPU demo; guarded merge authority and every actual gate remain.
@@ -377,5 +410,5 @@ attestation; no new agent GPU observation or raw session evidence is claimed.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — verify PR#102 (0019:T006+T007, ADR-0015 2026-10-15 amendments)
-and then execute only 0020:T000. No second PR, bookkeeping PR or direct main write.
+**Only allowed action:** `/next` — verify PR#111 (0020:T005, ADR-0015 2026-10-15 amendments)
+and then execute only 0021:T000. No second PR, bookkeeping PR or direct main write.

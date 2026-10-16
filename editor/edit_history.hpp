@@ -76,6 +76,13 @@ public:
     bool reparent(scene::Scene& current_scene, ecs::Entity entity, ecs::Entity new_parent);
     ecs::Entity duplicate(scene::Scene& current_scene, SelectionState& selection,
                           ecs::Entity source);
+    // Instantiates `snapshot` (entity_ops::instantiate_subtree) as the last child of `parent`
+    // (kNullEntity or an invalid entity: a root), selects its root and records the whole subtree
+    // as ONE entry, so a single undo removes it all and a redo recreates it (an imported model,
+    // ADR-0019 section 5). Returns the new root, or kNullEntity (nothing created or recorded)
+    // for an empty snapshot.
+    ecs::Entity insert_subtree(scene::Scene& current_scene, SelectionState& selection,
+                               const EntitySnapshot& snapshot, ecs::Entity parent);
 
     // Replays the newest undo entry backwards / the newest redo entry forwards and moves it to
     // the other stack. The selection follows the affected entity when it exists afterwards and

@@ -1,0 +1,38 @@
+#pragma once
+
+#include <aurore/assets/project.hpp>
+
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+
+namespace aurore::editor {
+
+// The editor's command line (ADR-0019 section 1): `--project <dir>` / `--project=<dir>` opens that
+// project; without it the committed default project is used.
+struct EditorArgs {
+    std::optional<std::filesystem::path> project_dir;
+};
+
+// Parses `args` (UTF-8, without the program name). Throws std::invalid_argument with a message
+// meant for the user for an unknown argument, a repeated or empty `--project`, or a missing value.
+[[nodiscard]] EditorArgs parse_editor_args(std::span<const std::string> args);
+
+// One line describing the accepted arguments, for the error path.
+[[nodiscard]] const char* editor_usage() noexcept;
+
+// Where a project's scenes live by default (ADR-0019 section 1): `<root>/Assets/Scenes`, and the
+// file the Scene path field starts with.
+[[nodiscard]] std::filesystem::path default_scene_folder(const assets::Project& project);
+[[nodiscard]] std::filesystem::path default_scene_path(const assets::Project& project);
+
+// Creates the default scene folder when `scene_path` is directly inside it and it does not exist
+// yet (a project fresh from `aurore.project.json` + `Assets/` has no Scenes folder, and
+// Scene::save does not create directories). Any other location is left alone: a mistyped path must
+// fail to save, not silently create folders. Throws std::filesystem::filesystem_error when the
+// folder cannot be created.
+void ensure_default_scene_folder(const assets::Project& project,
+                                 const std::filesystem::path& scene_path);
+
+} // namespace aurore::editor

@@ -1,6 +1,6 @@
 # Plan: 0019 - Editor authoring essentials
 
-Status: VALIDATION_PENDING (2026-10-15) — T000-T005 delivered; T006 and T007 validated awaiting delivery (PR#102). The human approved the designs recorded in [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) (receipt in the tasks ledger); the conditional boundaries below were the approved handoff and are now implemented and validated by each task's own evidence.
+Status: COMPLETE (2026-10-15) — T000-T007 delivered (T006/T007 on sole PR#102). The human approved the designs recorded in [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) (receipt in the tasks ledger); the conditional boundaries below were the approved handoff and are implemented and validated by each task's own evidence.
 
 ## Authority and starting boundary
 

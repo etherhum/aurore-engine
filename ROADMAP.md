@@ -149,18 +149,19 @@ reference-scene acceptance are explicitly inserted below, before controller.
 | 9 / M24 / 13a-authoring | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; broader colliders or physics-component persistence require explicit design approval. Editor Play/Stop physics preview is an optional follow-on, not a mandatory controller gate. |
 | 10 / M25 / 12f-reference | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for earlier stage acceptance; final capstone before controller. |
 
-The [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md) (M16) is
-COMPLETE (verified 2026-10-15); the [0019 bundle](.specify/specs/0019-editor-authoring-essentials/spec.md)
-(M17) has T000-T005 delivered and T006/T007 validated awaiting their close-out PR (it is
-COMPLETE once that delivery is folded); and the prepared
-[0020 bundle](.specify/specs/0020-project-assets-static-import/spec.md) (M18, DRAFT,
-unstarted) starts at its T000 research/human architecture gate;
+The [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md) (M16) and the
+[0019 bundle](.specify/specs/0019-editor-authoring-essentials/spec.md) (M17) are
+COMPLETE (verified 2026-10-15); the [0020 bundle](.specify/specs/0020-project-assets-static-import/spec.md) (M18)
+has T000-T004 delivered and T005 (convergence and the next bundle) validated awaiting
+its delivery on PR#111 (M18 is COMPLETE once that delivery is folded); and the prepared
+[0021 bundle](.specify/specs/0021-editor-lit-scene-rendering/spec.md) (M19, DRAFT, unstarted)
+starts at its T000 research/human architecture gate;
 [ADR-0016](docs/decisions/ADR-0016-scene-authoring-priority.md)
-records approval boundaries. M19–M25 names above reserve directories under
+records approval boundaries. M20–M25 names above reserve directories under
 `.specify/specs/`; they are not links to existing bundles or approved plans.
-M18's final task prepares the real 0021 bundle and its first research/approval
+M19's final task prepares the real 0022 bundle and its first research/approval
 task. A fresh /new then /next recovers through the execution index, verifies the
-M17 close-out delivery and executes only the first incomplete 0020 task.
+M18 close-out delivery and executes only the first incomplete 0021 task.
 
 No FBX/OBJ, skinning/animation, automated website import or blanket import
 format expansion is approved. Obtain real assets with recorded licenses;

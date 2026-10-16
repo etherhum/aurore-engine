@@ -1,6 +1,6 @@
 # Plan: 0020 - Project assets and static import
 
-Status: DRAFT (2026-10-15) — PREPARED, not started. Nothing here is approved design: it is the execution frame and the T000 decision packet. T001-T003 cannot start until T000's actual architecture approval is recorded and its delivery verified.
+Status: VALIDATION_PENDING (2026-10-16) — T000 approved the design recorded in [ADR-0019](../../../docs/decisions/ADR-0019-project-assets-static-import.md) (delivered, PR#103); T001 (PR#104), T002 (PR#105), T002a (PR#106), T002b (PR#107), T003 (PR#108), T003a (PR#109) and T004 (PR#110) are delivered; T005 (convergence and the prepared M19 bundle) is validated awaiting delivery on sole PR#111. The execution boundaries below were the approved handoff and are all executed; nothing remains to start after T005.
 
 ## Authority and starting boundary
 
@@ -15,43 +15,22 @@ It builds on delivered contracts: `AssetId` + `.meta.json` sidecar identity, `As
 3. Create the ordinary owned **0020:T000** branch; reconcile only observed M17 `[x]`/index/checkpoint facts there (never a bookkeeping PR), then run `pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json`.
 4. Execute only first-incomplete **0020:T000**: research, present options, record the human decision. If no decision is available, stay at T000 with its exact unanswered questions. If approved now, finish/deliver T000 and stop; T001 belongs to a later `/next`.
 
-## T000 decision packet and architecture gate
+## Approved design (T000 receipt, 2026-10-15)
 
-Minimum packet, based on actual source and official references rather than guesses:
+[ADR-0019](../../../docs/decisions/ADR-0019-project-assets-static-import.md) owns the exact clauses; this plan records execution consequences. Summary: a **project is a folder** (`aurore.project.json`, `Assets/{Models,Scenes}`) opened one per process (`--project`, default committed `projects/Sandbox`); the **catalog is derived in memory from `*.meta.json` sidecars** (no new persistent file); the editor cube has a **fixed built-in `AssetId`**; an imported glTF is **one model asset** (one `MeshAsset`, sub-mesh table selected by `MeshRenderer.first_index`, separate normal/UV buffer beside the unchanged position stream, retained CPU node list) whose placement creates an **entity hierarchy in one undo step**; **OS open/save dialogs** (`engine/platform`) and a **File/Edit menu bar**; **eager resolution that keeps, logs once and counts unresolved references** and never fails a load; **project-authored CC0 fixtures**. No RHI, ECS-component, scene-schema or dependency change. Any change to a clause returns to human disposition.
 
-- **Catalog.** Compare a project-root catalog file (JSON listing `AssetId`, relative source path, importer/version, optional hash) versus a directory scan of sidecars versus an embedded/registry-in-scene approach; where it lives, who writes it (editor only or also tools), relocation and rename behavior, interplay with the existing `.meta.json` sidecar (authority, duplication, lost-sidecar recovery), and ADR-0011's "sidecar is persistent reference data" rule. Consider a project-root concept (today the editor uses `AURORE_ASSETS_DIR`).
-- **Built-ins and procedural ids.** How the editor cube/`sphere.glb` get stable identity across launches (well-known UUIDs, catalog entries, generated-at-first-run) and what happens to the session-only ids that [KI-0010](../../../docs/known-issues.md#ki-0010--mesh-reference-resolution-is-session-scoped) records; legacy scene files that already contain stale procedural ids.
-- **Importer scope and layout.** glTF node traversal and transform baking versus preserving hierarchy as entities; combining several primitives in one `MeshAsset` (slices via `first_index`, a per-slice count) versus several assets; indices of all types; NORMAL/TEXCOORD_0 availability and generation rules; the vertex layout and the consequence for the editor viewport pipeline/shaders (position-only today), the other `MeshAsset` consumers (samples, `ViewportPanel`, picking ID pass) and the RHI; the diagnostics model and the exact unsupported-feature list including required extensions.
-- **Import entry point and file selection.** Menu/Hierarchy/Scene-panel action; path field versus native file dialog (a dependency approval if needed); copy-into-project versus reference-in-place; what an import creates (a catalog entry only, or also an entity) and how it integrates with `EditHistory`.
-- **Scene resolution.** Lazy by id through the catalog versus eager scan at load; the missing/unresolvable policy and diagnostic; interaction with scene epochs, failed-load preservation and picking.
-- Enumerate concrete affected files/interfaces and any needed amendments to ADR-0003/0009/0010/0011/0017/0018. Keep generic engine APIs free of editor concepts. Give every mutation and resource exactly one owner.
-- Define cost expectations as unmeasured hypotheses and prescribe real measurement scenarios (import time and memory for a representative multi-primitive asset; catalog load time at 1000 entries; scene-load resolution cost). Present alternatives, recommendation, rejected options, consequences, revisit criteria; ask for explicit human disposition per decision area.
+**Gate:** T001+ cannot start until T000's delivery is verified. If an approved approach does not fit a bounded task, revise the decomposition under the repository task protocol; do not hide new systems in a later task.
 
-**Gate:** T001-T003 cannot start until T000's actual architecture approval, plan amendments, concrete affected-file/read-set lists and behavioral test contracts are recorded and T000 delivery is verified. If an approved approach does not fit a bounded task, revise decomposition under the repository task protocol; do not hide new systems in a later task. No source implementation or prototype belongs to T000.
+## Execution boundaries (approved decomposition)
 
-## Conditional implementation boundaries
-
-Candidate decomposition; each section becomes binding only through T000's approval and may be re-split by it.
-
-### T001 — Catalog and resolution core
-
-The approved catalog format/ownership, UUID-to-path resolution through `AssetManager`, built-in content identity and the missing-asset policy, with CPU behavioral tests (round-trip, relative paths, relocation, lost sidecar, stale id, builtin stability). Candidate touch points: `engine/assets/*` (catalog type, `AssetManager`), `engine/scene` load path only if the approved resolution design needs it, `tests/`.
-
-### T002 — Static glTF importer
-
-The approved importer scope: node transforms, needed primitives, all index types, NORMAL/TEXCOORD_0, the approved `MeshAsset` layout and every unsupported-input diagnostic, against committed fixture assets with independently known geometry. Candidate touch points: `engine/assets/src/gltf_mesh_importer.cpp`, `mesh_asset.hpp`, fixtures under `assets/`, `tests/`; any vertex-layout consumer migration is part of this task or its own approved split.
-
-### T003 — Editor import and scene resolution
-
-The approved import action and resolution wiring in the editor, undo/redo integration of an import/placement, error presentation and migration of the hardcoded `sphere.glb`/cube loading in `editor/main.cpp`. Candidate touch points: `editor/main.cpp`, `editor/scene_io_panel.*` or a new panel (approved), `editor/entity_ops.*`/`edit_history.*`, `tests/`.
-
-### T004 — Live acceptance
-
-Execute the complete V-GUI matrix on real hardware with full logs plus required behavioral tests and applicable quality checks; bounded corrections to approved behavior only.
-
-### T005 — Convergence and next reservation
-
-Compare Code vs Spec vs Plan vs Tasks/ADRs and full applicable DoD; record the human self-demo; reconcile global documentation from observed evidence; prepare the real **0021-editor-lit-scene-rendering** bundle (M19 / Phase 12c-lit) from its approved reservation as a documentation-only handoff with its own research/approval first task, without implementing it and without inventing approval.
+- **T001 — project, catalog, resolution core.** `engine/assets` (`Project`, `AssetCatalog`, `AssetManager::{resolve, register_builtin_mesh}`), cube built-in id, `projects/Sandbox/` move of `sphere.glb` + sidecar (same id), README/license, CPU tests with a counting fake `Device`.
+- **T002 — importer.** `gltf_mesh_importer`, `mesh_asset.hpp` (`SubMesh`, `attribute_buffer`, `MeshAttributeVertex`, `ModelNode`, `find_sub_mesh`, `ImportError`), `ViewportPanel`/`frame_selection` migration, fixtures under `tests/fixtures/gltf/`, tests.
+- **T002a — platform dialogs.** `engine/platform` `file_dialog.hpp` + Win32 implementation, ADR-0001 as-built note.
+- **T002b — menu bar.** `editor/menu_bar.*` for existing commands (Load/Save/Save As/Quit; Undo/Redo/Duplicate/Frame Selected).
+- **T003 — project wiring and resolution.** `--project`, default Sandbox, `asset_resolution.*`, Scene panel status, hardcoded `sphere.glb` load removed.
+- **T003a — import action and placement.** `File > Import Mesh…`, `asset_import.*`, hierarchy instantiation as one `InsertEdit`.
+- **T004 — live acceptance.** Complete V-GUI matrix with real logs; the OS dialog steps may need human-attested interaction if agent input into the dialog is unreliable (recorded as a pending prerequisite, never waived).
+- **T005 — convergence and next reservation.** Code vs Spec vs Plan vs Tasks/ADRs and full DoD, self-demo, and the documentation-only 0021 (M19 / Phase 12c-lit) bundle with its own research/approval first task. The handoff must carry two approved-here consequences for M19: binding the `attribute_buffer` as a second vertex stream needs an ADR-0003 RHI gate, and enabling back-face culling needs a front-face flip for negative-determinant world transforms (imported mirrored nodes are plain negative-scale entities).
 
 ## Validation protocols
 
@@ -84,14 +63,14 @@ Add local compiler/Release/sanitizer/analysis checks for affected configuration,
 
 ### V-GUI — Real editor scenarios and logs
 
-From the repository root in the documented developer/runtime environment, launch `& .\build\msvc-debug\editor\aurore_editor.exe` on real Vulkan hardware with validation enabled. Record revision, build, GPU/driver, OS, display scale, rendered extent and settings state. Capture complete editor/stdout/stderr/Vulkan logs and inspect them through clean shutdown. Matrix (exact fixtures and entry point per T000):
+From the repository root in the documented developer/runtime environment, launch `& .\build\msvc-debug\editor\aurore_editor.exe [--project <dir>]` on real Vulkan hardware with validation enabled. Record revision, build, GPU/driver, OS, display scale, rendered extent, project folder and settings state. Capture complete editor/stdout/stderr/Vulkan logs and inspect them through clean shutdown. Matrix (fixtures per ADR-0019 section 7; imports through `File > Import Mesh…` and the OS dialog; if agent input into the OS dialog is unreliable the dialog steps need human-attested interaction, recorded as pending, never waived):
 
-1. Import a non-hardcoded static opaque asset (a committed fixture with known geometry and a self-contained GLB), place it, verify the rendered shape, names, framing and picking on it.
-2. Import a `.gltf` with external buffers and an asset with node transforms/multiple primitives; verify transforms and primitives.
-3. Import each unsupported input class (skinned, animated, missing buffer, unsupported required extension, malformed): a specific diagnostic, editor still running, scene/history/selection unchanged.
-4. Save, exit, relaunch, Load: the same mesh renders with no manual preloading; built-in content resolves too.
-5. Lost sidecar / moved file / stale id per the approved policy: clear diagnostic, no crash, no silent wrong mesh.
-6. Undo/redo of an import/placement and regression of M16/M17 behavior (selection, picking, naming, duplicate, framing, history).
+1. Import a self-contained project-authored GLB from outside the project (copied to `Assets/Models/<stem>/`): the entity subtree appears named, selected and framed with `F`; the rendered shape matches the fixture; names, picking, duplicate and framing work on the imported entities.
+2. Import a `.gltf` with an external buffer and a model with nested node transforms, an instanced mesh and a multi-primitive node: the hierarchy, transforms and primitives are correct and editable; the sidecar and copied files exist in the project.
+3. Import each unsupported input class (skinned, animated, missing buffer, unsupported required extension, malformed, non-triangle): a specific diagnostic in the status text and log, the editor keeps running, no files are copied and scene/history/selection are unchanged; a file with a camera imports with a warning.
+4. Save the scene, exit, relaunch with the same `--project`, Load Scene…: the same meshes render with no manual preloading; the built-in cube and `sphere.glb` resolve too; the same project folder moved to another path resolves identically.
+5. Lost sidecar / deleted source / stale id (and a legacy scene with an old random cube id): a clear diagnostic once per id, an unresolved count in the Scene panel, no crash, no silent wrong mesh, and a re-save keeps the unresolved references.
+6. One Undo removes an entire imported hierarchy and Redo restores it; File/Edit menu items (Load, Save, Save As, Quit, Undo, Redo, Duplicate, Frame Selected) behave like the existing shortcuts/buttons; regression of M16/M17 behavior (selection, picking, naming, duplicate, framing, history, resize/minimize).
 
 Expected: all R1-R7 outcomes, no crash/assert/dangling access, clean actual Vulkan validation and no unexplained editor errors; deliberate failure diagnostics are retained and identified. Report only measurements actually performed.
 

@@ -196,21 +196,34 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0010 — Mesh-reference resolution is session-scoped
 
-- **Classification / status / severity:** accepted persistence limitation; ACCEPTED; medium.
+- **Classification / status / severity:** accepted persistence limitation; ACCEPTED; low (mitigated for the editor by M18/0020, 2026-10-16; the residual is session-scoped procedural ids in samples and the absence of an unload API).
 - **Owner:** [ADR-0011](decisions/ADR-0011-asset-identity.md),
   [AssetManager contract](../engine/assets/include/aurore/assets/asset_manager.hpp).
 - File-backed UUIDs persist only with their sidecars. Lost/deleted sidecars
   mint new identity; restore the original when scenes must retain references.
-- Loading a Scene does not automatically resolve UUIDs to source paths.
-  Callers explicitly load source assets. Procedural meshes mint fresh
-  session-only IDs, so saved procedural references can fail to draw after
-  relaunch. `find` returns null for unloaded IDs; consumers skip those draws.
+- Loading a Scene (`Scene::load`) does not itself resolve UUIDs to source
+  paths; since 0020:T003 the editor does it eagerly after every scene build/load
+  through `AssetManager::resolve` (an id that cannot be resolved keeps its entity
+  and reference, is logged once with its cause, is counted in the Scene panel and
+  is not drawn). Other callers (samples) still load source assets explicitly.
+  Procedural meshes mint fresh session-only IDs, so saved procedural references
+  can fail to draw after relaunch. `find` returns null for unloaded IDs;
+  consumers skip those draws.
 - Material observers are restored by loading/render code, not JSON.
 - **Approved scheduling (2026-10-13):** M18/project assets and M20/material
   assets in the [approved queue](../MILESTONES.md#approved-scene-authoring-queue-2026-10-13)
   must resolve authored mesh/material/texture references after restart.
-  Catalog/import ownership and serialization designs remain human gates;
-  existing session-scoped behavior is not marked fixed.
+  Catalog/import design is **approved** ([ADR-0019](decisions/ADR-0019-project-assets-static-import.md),
+  2026-10-15: derived project catalog, built-in cube id, eager resolution that
+  keeps unresolved references) and **delivered**: the engine side (`Project`,
+  `AssetCatalog`, `AssetManager::resolve`, the cube's fixed id) by 0020:T001
+  (PR#104), the editor resolution (`--project`, `resolve_mesh_references`) by
+  0020:T003 (PR#108), and the real-editor save/restart/reload acceptance (a
+  saved scene resolved 9 mesh references with 0 unresolved in a moved project,
+  and a lost sidecar, a deleted source and a legacy random cube id each gave
+  one diagnostic per id with the references kept) by 0020:T004 (PR#110). The
+  editor no longer depends on session-scoped ids; this entry stays ACCEPTED for
+  what remains below.
 - **Lifetime:** AssetManager owns CPU map entries/mesh handle values, not
   RAII GPU allocations. Its destruction does not destroy cached buffers;
   Device/backend retains and frees remaining GPU records at teardown.
@@ -230,8 +243,15 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Classification / status / severity:** accepted import limitation; ACCEPTED; low.
 - **Owner:** [0014 assets](../.specify/specs/0014-asset-pipeline-foundation/spec.md),
   [importer source](../engine/assets/src/gltf_mesh_importer.cpp).
-- Only the first mesh's first primitive is imported as static geometry.
-  This is not full glTF scene/material/texture/skinning import.
+- Originally only the first mesh's first primitive was imported as static geometry.
+  This was not full glTF scene/material/texture/skinning import.
+  **Superseded (2026-10-16):** [ADR-0019](decisions/ADR-0019-project-assets-static-import.md)
+  approved multi-primitive/node-hierarchy static import and it is delivered:
+  the importer reads every primitive of the imported nodes' meshes and the node
+  tree (0020:T002, PR#105), and `File > Import Mesh...` places the hierarchy as
+  editable entities (0020:T003a, PR#109); materials, textures, skinning and
+  animation stay out of scope and are still rejected or ignored with a
+  diagnostic.
 - **Revisit:** real authored content needs more than that slice; schedule
   the requirement through the asset/animation roadmap, with format and
   ownership approval where needed. A limitation is not proof of malformed

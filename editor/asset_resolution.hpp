@@ -1,0 +1,52 @@
+#pragma once
+
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/asset_manager.hpp>
+#include <aurore/ecs/registry.hpp>
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace aurore::editor {
+
+// Editor-side mesh reference resolution (ADR-0019 section 6, eager "S1" policy). A scene stores
+// only AssetIds; this makes every id a MeshRenderer references loadable through the open
+// project's catalog, without the editor code naming any asset.
+//
+// Policy: an id that cannot be loaded keeps its entity and its reference untouched (so saving
+// preserves it; no remap, no placeholder mesh) and is not drawn (AssetManager::find returns
+// nullptr). It is never an error: a scene load does not fail for unresolved meshes.
+struct UnresolvedMesh {
+    assets::AssetId id;
+    assets::ResolveStatus status = assets::ResolveStatus::NotInCatalog;
+    std::string detail;
+};
+
+struct MeshResolution {
+    // Distinct non-null mesh ids referenced by the registry.
+    std::size_t distinct_ids = 0;
+    // The distinct ids that are still not loaded afterwards, in first-seen order, one entry per
+    // id however many entities reference it.
+    std::vector<UnresolvedMesh> unresolved;
+};
+
+// Calls AssetManager::resolve once per distinct non-null MeshRenderer id (a null id references
+// nothing). Logs each unresolved id once, with its cause. Never throws for an asset problem (the
+// outcome is returned); an unexpected failure such as an exhausted allocation still propagates.
+[[nodiscard]] MeshResolution resolve_mesh_references(ecs::Registry& registry,
+                                                     assets::AssetManager& assets);
+
+// The number of distinct non-null MeshRenderer ids that are not loaded right now. Pure query for
+// the Scene panel status (no resolve, no logging); it follows edits, duplicates and undo.
+[[nodiscard]] std::size_t count_unresolved_meshes(ecs::Registry& registry,
+                                                  const assets::AssetManager& assets);
+
+// Everything the editor does to a freshly loaded scene before it replaces the current one
+// (ADR-0019 section 6 and the "Default scene and cubes" clarification): resolves its mesh
+// references (unresolved ones are logged and kept), logs one summary line, and re-attaches the
+// never-serialized DemoColor to entities that draw a mesh. It never adds or removes a
+// MeshRenderer. Used as the `prepare` callback of load_scene_preserving_selection.
+MeshResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets);
+
+} // namespace aurore::editor

@@ -1,0 +1,84 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace aurore::editor {
+
+// The File/Edit main menu bar (ADR-0019 section 4, ADR-0010 amendment). This header is the
+// command layer: which commands exist, when each is enabled, and how a command reaches the
+// editor's existing operations. It has no ImGui dependency, so it is CPU-tested; the ImGui
+// drawing is `draw_main_menu_bar` (menu_bar_draw.cpp).
+//
+// The menu invents no behavior. Every command is routed to the same operation the existing
+// button or shortcut already runs (EditHistory undo/redo/duplicate, frame_entity, the Scene
+// panel's save/load, the window close request): Main hands the same callables to both.
+// Import Mesh... (0020:T003a) opens the OS dialog and hands the chosen file to the import.
+enum class MenuCommand : std::uint8_t {
+    ImportMesh,
+    LoadScene,
+    SaveScene,
+    SaveSceneAs,
+    Quit,
+    Undo,
+    Redo,
+    Duplicate,
+    FrameSelected,
+};
+
+// The editor facts that decide whether a command can run right now. Plain values captured by
+// Main each frame; nothing here refers into the Scene.
+struct MenuState {
+    bool can_undo = false;
+    bool can_redo = false;
+    bool has_selection = false;
+    // A gizmo drag owns the pointer and an edit interaction is open: nothing that replaces,
+    // saves or replays the scene may run until it ends (the shortcuts are gated the same way,
+    // ADR-0018 section 3). Quit is always available.
+    bool gizmo_active = false;
+};
+
+[[nodiscard]] bool command_enabled(MenuCommand command, const MenuState& state) noexcept;
+
+// Item label and shortcut hint (the hint is display only; the shortcut handlers stay in Main).
+// Empty string: no hint.
+[[nodiscard]] const char* menu_label(MenuCommand command) noexcept;
+[[nodiscard]] const char* menu_shortcut(MenuCommand command) noexcept;
+
+// What a command calls. Main fills every member; nothing is owned here. The two `choose_*`
+// callables show the OS dialogs and return nullopt on cancel (or on a dialog failure, which the
+// platform layer already logged).
+struct MenuOperations {
+    std::function<std::optional<std::filesystem::path>()> choose_mesh_to_import;
+    std::function<void(const std::filesystem::path&)> import_mesh;
+    std::function<std::optional<std::filesystem::path>()> choose_scene_to_open;
+    std::function<std::optional<std::filesystem::path>()> choose_scene_to_save;
+    std::function<std::filesystem::path()> current_scene_path;
+    std::function<void(const std::filesystem::path&)> load_scene;
+    std::function<void(const std::filesystem::path&)> save_scene;
+    std::function<void()> quit;
+    std::function<void()> undo;
+    std::function<void()> redo;
+    std::function<void()> duplicate;
+    std::function<void()> frame_selected;
+};
+
+// Runs `command` when it is enabled for `state`. Returns true when an operation ran. A disabled
+// command, or a dialog the user cancelled, runs nothing and returns false.
+bool execute_menu_command(MenuCommand command, const MenuState& state, const MenuOperations& ops);
+
+// The scene path field is UTF-8 text (ImGui) while the file APIs take paths: converting through
+// the ANSI code page (path(const char*)) would corrupt non-ASCII names a dialog returns.
+[[nodiscard]] std::filesystem::path scene_path_from_text(std::string_view utf8);
+[[nodiscard]] std::string scene_path_to_text(const std::filesystem::path& path);
+
+// Draws the main menu bar (File, Edit) and returns the command the user activated this frame.
+// Call once per frame after ImGui::NewFrame() and before the dockspace, so the dock layout's
+// work area already excludes the bar. Items are disabled per `command_enabled`.
+[[nodiscard]] std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state);
+
+} // namespace aurore::editor

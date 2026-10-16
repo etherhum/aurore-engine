@@ -4,7 +4,9 @@
 
 namespace aurore::editor {
 
-SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size) {
+SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size,
+                                  std::size_t unresolved_mesh_count, std::string_view import_status,
+                                  bool import_failed) {
     SceneIoAction action{};
 
     ImGui::Begin("Scene");
@@ -19,6 +21,28 @@ SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_siz
     ImGui::SameLine();
     if (ImGui::Button("Load")) {
         action.load_clicked = true;
+    }
+
+    if (unresolved_mesh_count == 0) {
+        ImGui::TextDisabled("All mesh references resolved");
+    } else {
+        ImGui::TextColored(ImVec4(1.0F, 0.75F, 0.2F, 1.0F), "%zu unresolved mesh reference(s)",
+                           unresolved_mesh_count);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("These entities keep their reference and are not drawn;\n"
+                              "saving preserves them. The log names each id and the cause.");
+        }
+    }
+
+    if (!import_status.empty()) {
+        const int length = static_cast<int>(import_status.size());
+        if (import_failed) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0F, 0.35F, 0.3F, 1.0F));
+            ImGui::TextWrapped("%.*s", length, import_status.data());
+            ImGui::PopStyleColor();
+        } else {
+            ImGui::TextWrapped("%.*s", length, import_status.data());
+        }
     }
 
     ImGui::End();

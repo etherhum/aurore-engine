@@ -1,6 +1,6 @@
 # Spec: 0019 - Editor authoring essentials (M17 / Phase 11d)
 
-Status: VALIDATION_PENDING (2026-10-15) — M16/0018 and 0019:T000-T005 terminal delivery verified; T006 (live acceptance) and T007 (convergence/M18 handoff) are validated awaiting native delivery (sole PR#102 under the one-time ADR-0015 exception). Product scope is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the technical design by the human's exact 2026-10-15 receipt in the T000 ledger, recorded in [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) (ACCEPTED). M17 is COMPLETE only after PR#102 is MERGED and its delivery is folded.
+Status: COMPLETE (2026-10-15) — M16/0018 and 0019:T000-T007 terminal delivery verified (T006/T007 on sole PR#102 under the one-time ADR-0015 exception); final convergence/DoD is recorded in T007. Product scope is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the technical design by the human's exact 2026-10-15 receipt in the T000 ledger, recorded in [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) (ACCEPTED).
 
 ## Purpose and ownership
 
@@ -45,4 +45,4 @@ Retain existing accepted contracts unless a specifically approved amendment chan
 
 ## Feature exit criteria
 
-R1-R7 work end-to-end through the designs approved in T000; R8 behavioral/live GUI/full-log acceptance with durable evidence and applicable quality pass; full Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all eight ordered tasks T000-T007 have verified native delivery. Observable exit (MILESTONES M17): names persist; duplication and undo/redo preserve the approved hierarchy/reference semantics; framing works for imported and builtin bounds. T000-T005 are delivered; T006 (live acceptance) and T007 (convergence) are validated awaiting delivery (PR#102), and no stage or design approval beyond ADR-0018 is invented. The next bundle, 0020-project-assets-static-import (M18), is prepared as DRAFT with its own first research/approval task.
+R1-R7 work end-to-end through the designs approved in T000; R8 behavioral/live GUI/full-log acceptance with durable evidence and applicable quality pass; full Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all eight ordered tasks T000-T007 have verified native delivery. Observable exit (MILESTONES M17): names persist; duplication and undo/redo preserve the approved hierarchy/reference semantics; framing works for imported and builtin bounds. T000-T007 are delivered (T006/T007 via PR#102); no stage or design approval beyond ADR-0018 is invented. The next bundle, 0020-project-assets-static-import (M18), was prepared as DRAFT with its own first research/approval task.

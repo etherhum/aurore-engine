@@ -24,6 +24,7 @@ add_executable(aurore_tests
     test_tracked_allocator.cpp
     test_job_system.cpp
     test_input.cpp
+    test_file_dialog_args.cpp
     test_rhi_types.cpp
     test_render_graph.cpp
     test_deletion_queue.cpp
@@ -51,6 +52,9 @@ add_executable(aurore_tests
     test_scene_save_load.cpp
     test_asset_id.cpp
     test_asset_metadata.cpp
+    test_project.cpp
+    test_asset_catalog.cpp
+    test_asset_manager_resolve.cpp
     test_physics_backend.cpp
     test_physics_sync.cpp
     ../samples/physics_demo/physics_sync.cpp
@@ -69,14 +73,26 @@ add_executable(aurore_tests
     ../editor/entity_ops.cpp
     test_editor_frame_selection.cpp
     ../editor/frame_selection.cpp
+    test_editor_menu_bar.cpp
+    ../editor/menu_bar.cpp
+    test_editor_asset_resolution.cpp
+    ../editor/asset_resolution.cpp
+    ../editor/demo_scene.cpp
+    test_editor_args.cpp
+    ../editor/editor_args.cpp
+    test_editor_asset_import.cpp
+    ../editor/asset_import.cpp
     test_mesh_bounds.cpp
+    test_gltf_import.cpp
+    test_asset_import_project.cpp
 )
 
 target_compile_definitions(aurore_tests
     PRIVATE
         AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
         AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
-        AURORE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
+        AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
+        AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"
 )
 
 target_link_libraries(aurore_tests

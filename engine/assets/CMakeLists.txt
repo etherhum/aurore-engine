@@ -12,6 +12,8 @@ endif()
 add_library(aurore_assets STATIC
     src/asset_id.cpp
     src/asset_metadata.cpp
+    src/asset_catalog.cpp
+    src/project.cpp
     src/gltf_mesh_importer.cpp
     src/asset_manager.cpp
 )

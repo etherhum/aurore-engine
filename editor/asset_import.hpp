@@ -1,0 +1,67 @@
+#pragma once
+
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/asset_manager.hpp>
+#include <aurore/assets/mesh_asset.hpp>
+#include <aurore/ecs/entity.hpp>
+#include <aurore/scene/scene.hpp>
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "entity_ops.hpp"
+
+namespace aurore::editor {
+
+class EditHistory;
+class SelectionState;
+
+// The editor side of File > Import Mesh... (spec 0020 T003a, ADR-0019 section 5). ImGui-free so
+// the whole import runs under CPU tests with a fake Device; nothing here keeps a Scene, Registry,
+// component or asset observer after it returns.
+
+// The entity subtree an imported model becomes (ADR-0019 section 3), as a snapshot that
+// EditHistory::insert_subtree instantiates:
+//  - one entity per model node, named through ecs::normalize_name (unnamed when the node has no
+//    usable name), with the node's local TRS as its Transform;
+//  - a node with one primitive carries the MeshRenderer {id, that sub-mesh's first_index}; a node
+//    with several primitives gets one child "Primitive <k>" per primitive (children of the node
+//    come after them), each with its own MeshRenderer;
+//  - every entity with a MeshRenderer gets the default DemoColor (without it the viewport does
+//    not draw it);
+//  - a single root node is the subtree root (named from `file_stem` when it has no name); several
+//    root nodes get one extra identity-transform root named `file_stem`.
+// Returns an empty snapshot for a model without nodes. Throws std::out_of_range when a node names
+// a sub-mesh the mesh does not have (a broken importer invariant, caught before any entity exists).
+[[nodiscard]] EntitySnapshot build_model_snapshot(const assets::MeshAsset& mesh,
+                                                  const std::vector<assets::ModelNode>& nodes,
+                                                  assets::AssetId id, std::string_view file_stem);
+
+// The outcome of one import: `message` is a single line for the Scene panel (and was logged).
+struct ImportResult {
+    bool ok = false;
+    std::string message;
+    assets::AssetId id = assets::AssetId::null();
+    ecs::Entity root = ecs::kNullEntity; // the placed subtree's root; kNullEntity on failure
+};
+
+// Imports the glTF file `source` into the manager's open project and places it in the scene:
+//  1. the file is CPU-parsed and validated first (inspect_gltf_model); a refused file changes and
+//     writes nothing;
+//  2. a file already under the project's Assets/ is imported in place; any other file is copied to
+//     Assets/Models/<stem>/ with the external buffers a .gltf names (relative paths inside the
+//     model's folder only). An existing destination file is refused, never overwritten;
+//  3. the sidecar is written (or reused: re-importing an in-project file keeps its id), the
+//     catalog entry added and the GPU buffers uploaded (AssetManager::import_project_mesh);
+//  4. the model's node tree is instantiated as the last child of the current selection (a root
+//     when nothing is selected) as ONE history entry, and its root is selected.
+// Any failure through step 3 removes the files this call copied or created and leaves the scene,
+// selection and history unchanged. Undo removes the placed subtree only; imported project files
+// and the loaded asset stay (ADR-0019 section 5). Never throws.
+ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_scene,
+                          SelectionState& selection, EditHistory& history,
+                          const std::filesystem::path& source);
+
+} // namespace aurore::editor

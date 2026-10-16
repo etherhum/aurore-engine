@@ -130,3 +130,19 @@ not layer new ones on top. Cache/GPU teardown ownership is indexed in
 ## Amendment (2026-10-15): editor-local entity operations, history and input gating
 
 Accepted by [ADR-0018](ADR-0018-editor-authoring-essentials.md) (0019:T000 human receipt). The editor gains editor-local `entity_ops` (snapshot capture/instantiate, create/delete/duplicate), `EditHistory` (undo/redo with value and snapshot entries, handle rewrite on restore, bounded) and `frame_selection`, all owned by Main beside the single `SelectionState`; none enters generic engine APIs. Editor shortcuts (`T/E/R`, `Escape`, `Ctrl+Z/Y/D`, `F`) are ignored while an ImGui text field, active item, popup or gizmo interaction owns input. The explicit inspector registry stays; renaming now exists as an Inspector field outside it. Multi-select, persistent history and a general command framework remain unapproved.
+
+## Amendment (2026-10-15): editor menu bar, project argument and import action
+
+Accepted by [ADR-0019](ADR-0019-project-assets-static-import.md) (0020:T000 human receipt). The editor gains a main menu bar (File: Import Mesh…, Load Scene…, Save Scene, Save Scene As…, Quit; Edit: Undo, Redo, Duplicate, Frame Selected) that calls the same operations as today's buttons and shortcuts under the existing input gating; the optional `--project <dir>` argument (default: the committed `projects/Sandbox` project) selecting one project per process; editor-local `asset_import`/`asset_resolution` code and a Scene-panel status text (last import result, unresolved mesh reference count). Generic engine APIs stay free of editor concepts. No implementation exists at the time of this amendment (0020:T002b, T003, T003a).
+
+### As-built note (0020:T002b, 2026-10-16; no clause changed)
+
+The File/Edit menu bar is implemented without Import Mesh… (0020:T003a adds it): command layer in `editor/menu_bar.{hpp,cpp}` (ImGui-free, CPU-tested), drawing in `editor/menu_bar_draw.cpp`, routed to the same operations as the shortcuts and buttons. Details and the live observations are in the [ADR-0019 as-built note](ADR-0019-project-assets-static-import.md). `--project`, `asset_import`/`asset_resolution` and the status text remain unimplemented (T003, T003a).
+
+### As-built note (0020:T003, 2026-10-16; no clause changed)
+
+`--project <dir>` (default `projects/Sandbox`), `editor/asset_resolution.{hpp,cpp}` and the Scene-panel unresolved-reference status text are implemented; `asset_import` and the Import Mesh… item remain for 0020:T003a. Details are in the [ADR-0019 as-built note](ADR-0019-project-assets-static-import.md).
+
+### As-built note (0020:T003a, 2026-10-16; no clause changed)
+
+`File > Import Mesh...` (the first File item), `editor/asset_import.{hpp,cpp}`, `EditHistory::insert_subtree` and the Scene-panel import status line (red on failure) are implemented; the import places the model as one undoable `InsertEdit`. Details are in the [ADR-0019 as-built note](ADR-0019-project-assets-static-import.md).

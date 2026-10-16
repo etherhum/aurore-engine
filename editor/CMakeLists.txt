@@ -16,6 +16,12 @@ add_executable(aurore_editor
     edit_history.cpp
     entity_ops.cpp
     frame_selection.cpp
+    menu_bar.cpp
+    menu_bar_draw.cpp
+    asset_resolution.cpp
+    asset_import.cpp
+    demo_scene.cpp
+    editor_args.cpp
 )
 
 target_link_libraries(aurore_editor
@@ -24,6 +30,7 @@ target_link_libraries(aurore_editor
         aurore_compiler_options
         imgui::imgui
         imguizmo::imguizmo
+        shell32
 )
 
 aurore_compile_shaders(aurore_editor
@@ -36,5 +43,5 @@ aurore_compile_shaders(aurore_editor
 target_compile_definitions(aurore_editor
     PRIVATE
         AURORE_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
-        AURORE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
+        AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
 )

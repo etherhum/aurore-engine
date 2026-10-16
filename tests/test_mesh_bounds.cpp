@@ -80,7 +80,7 @@ TEST_CASE("import_gltf_mesh records the local min/max of the vertex positions",
     ScopedGltf gltf("known", positions);
     NullDevice device;
 
-    const auto mesh = import_gltf_mesh(gltf.path, device);
+    const auto mesh = import_gltf_mesh(gltf.path, device).mesh;
 
     REQUIRE(mesh.bounds.valid);
     CHECK(mesh.bounds.min == aurore::core::Vec3{-1.0F, -2.0F, -3.0F});
@@ -96,7 +96,7 @@ TEST_CASE("import_gltf_mesh bounds are not valid when a position is non-finite",
         {{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {inf, 1.0F, 0.0F}, {0.0F, 1.0F, 1.0F}});
     NullDevice device;
 
-    const auto mesh = import_gltf_mesh(gltf.path, device);
+    const auto mesh = import_gltf_mesh(gltf.path, device).mesh;
 
     CHECK_FALSE(mesh.bounds.valid);
     CHECK(mesh.index_count == 6); // the mesh itself still imports

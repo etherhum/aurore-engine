@@ -213,6 +213,22 @@ ecs::Entity EditHistory::duplicate(scene::Scene& current_scene, SelectionState& 
     return copy;
 }
 
+ecs::Entity EditHistory::insert_subtree(scene::Scene& current_scene, SelectionState& selection,
+                                        const EntitySnapshot& snapshot, ecs::Entity parent) {
+    if (snapshot.components.empty() && snapshot.children.empty()) {
+        return ecs::kNullEntity;
+    }
+    ecs::Registry& registry = current_scene.registry();
+    const ecs::Entity root = instantiate_subtree(current_scene, snapshot, parent);
+    selection.select(registry, root);
+    // Captured from the live entities (not the argument), so the stored origins are the real
+    // handles that later edits and undo/redo rewrite, exactly as for create and duplicate.
+    push(InsertEdit{.root = root,
+                    .snapshot = capture_subtree(registry, root),
+                    .slot = parent_slot(registry, root)});
+    return root;
+}
+
 bool EditHistory::undo(scene::Scene& current_scene, SelectionState& selection) {
     return replay(current_scene, selection, true);
 }

@@ -211,6 +211,50 @@ TEST_CASE("frame_entity without usable bounds centres on the world position", "[
     }
 }
 
+TEST_CASE("frame_entity fits the sub-mesh the entity draws, not the whole asset",
+          "[editor][frame][submesh]") {
+    World world;
+    // Two sub-meshes far apart; the asset's own bounds (the union) must not be used.
+    const AssetId model = world.assets.register_procedural_mesh(MeshAsset{
+        .vertex_buffer = {},
+        .index_buffer = {},
+        .index_count = 9,
+        .bounds = {.min = {0.0F, 0.0F, 0.0F}, .max = {12.0F, 2.0F, 2.0F}, .valid = true},
+        .sub_meshes = {
+            aurore::assets::SubMesh{
+                .first_index = 0,
+                .index_count = 3,
+                .bounds = {.min = {0.0F, 0.0F, 0.0F}, .max = {2.0F, 2.0F, 2.0F}, .valid = true}},
+            aurore::assets::SubMesh{
+                .first_index = 3,
+                .index_count = 6,
+                .bounds = {.min = {10.0F, 0.0F, 0.0F}, .max = {12.0F, 2.0F, 2.0F}, .valid = true}},
+        }});
+    const Entity second = world.make_entity(Transform{});
+    world.scene.registry().emplace<MeshRenderer>(second,
+                                                 MeshRenderer{.mesh = model, .first_index = 3});
+    const Entity unselected = world.make_entity(Transform{.position = {4.0F, 5.0F, 6.0F}});
+    world.scene.registry().emplace<MeshRenderer>(unselected,
+                                                 MeshRenderer{.mesh = model, .first_index = 1});
+    world.propagate();
+
+    const auto fit = world.frame(second);
+    REQUIRE(fit.has_value());
+    CHECK(fit->target.x == Approx(11.0F));
+    CHECK(fit->target.y == Approx(1.0F));
+    CHECK(fit->target.z == Approx(1.0F));
+    CHECK(fit->distance == Approx(expected_distance(std::sqrt(3.0F), 1.0F)));
+
+    // A first_index that starts no sub-mesh is not drawn, so framing falls back to the world
+    // position like an unmeasured mesh.
+    const auto fallback = world.frame(unselected);
+    REQUIRE(fallback.has_value());
+    CHECK(fallback->target.x == Approx(4.0F));
+    CHECK(fallback->target.y == Approx(5.0F));
+    CHECK(fallback->target.z == Approx(6.0F));
+    CHECK(fallback->distance == Approx(expected_distance(kFrameFallbackRadius, 1.0F)));
+}
+
 TEST_CASE("frame_entity clamps to the orbit limits", "[editor][frame]") {
     World world;
     const Entity huge = world.make_cube(Transform{.scale = {5000.0F, 5000.0F, 5000.0F}});
