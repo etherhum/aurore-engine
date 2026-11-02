@@ -28,6 +28,9 @@ enum class MenuCommand : std::uint8_t {
     Redo,
     Duplicate,
     FrameSelected,
+    CreateEmptyEntity,
+    CreateDirectionalLight,
+    CreatePointLight,
 };
 
 // The editor facts that decide whether a command can run right now. Plain values captured by
@@ -65,6 +68,11 @@ struct MenuOperations {
     std::function<void()> redo;
     std::function<void()> duplicate;
     std::function<void()> frame_selected;
+    // Create > Empty Entity / Directional Light / Point Light: the same operations as the
+    // Hierarchy panel's buttons (a child of the selection, or a root; one undoable entry).
+    std::function<void()> create_empty_entity;
+    std::function<void()> create_directional_light;
+    std::function<void()> create_point_light;
 };
 
 // Runs `command` when it is enabled for `state`. Returns true when an operation ran. A disabled
@@ -76,8 +84,8 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
 [[nodiscard]] std::filesystem::path scene_path_from_text(std::string_view utf8);
 [[nodiscard]] std::string scene_path_to_text(const std::filesystem::path& path);
 
-// Draws the main menu bar (File, Edit) and returns the command the user activated this frame.
-// Call once per frame after ImGui::NewFrame() and before the dockspace, so the dock layout's
+// Draws the main menu bar (File, Edit, Create) and returns the command the user activated this
+// frame. Call once per frame after ImGui::NewFrame() and before the dockspace, so the dock layout's
 // work area already excludes the bar. Items are disabled per `command_enabled`.
 [[nodiscard]] std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state);
 

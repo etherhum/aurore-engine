@@ -135,6 +135,17 @@ HierarchyActions draw_hierarchy_panel(scene::Scene& current_scene, SelectionStat
     if (ImGui::Button("Create Entity")) {
         frame_selected = history.create(current_scene, selection, frame_selected);
     }
+    // Lights are created like an entity: a child of the selection (or a root), one undoable
+    // entry, selected on creation (ADR-0020 section 7).
+    if (ImGui::Button("Create Directional Light")) {
+        frame_selected = history.create_light(current_scene, selection, frame_selected,
+                                              ecs::LightType::Directional);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Create Point Light")) {
+        frame_selected =
+            history.create_light(current_scene, selection, frame_selected, ecs::LightType::Point);
+    }
 
     // Root entities: candidates are anything with a Transform (mirrors
     // scene::propagate_world_transforms's identical root-finding

@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "vulkan_barriers.hpp"
+#include "vulkan_vertex_input.hpp"
 
 namespace aurore::rhi {
 
@@ -224,6 +225,23 @@ void VulkanCommandList::bind_vertex_buffer(BufferHandle buffer) {
     }
 }
 
+void VulkanCommandList::bind_vertex_buffers(std::uint32_t first_binding,
+                                            std::span<const BufferHandle> buffers,
+                                            std::span<const std::uint64_t> offsets) {
+    validate_vertex_buffer_binding(first_binding, buffers.size(), offsets.size());
+    std::array<VkBuffer, kMaxVertexBindings> vk_buffers{};
+    std::array<VkDeviceSize, kMaxVertexBindings> vk_offsets{};
+    for (std::size_t i = 0; i < buffers.size(); ++i) {
+        vk_buffers[i] = resources_.get_buffer(buffers[i]);
+        if (vk_buffers[i] == VK_NULL_HANDLE) {
+            throw std::invalid_argument("bind_vertex_buffers requires live buffer handles");
+        }
+        vk_offsets[i] = offsets[i];
+    }
+    vkCmdBindVertexBuffers(cmd_, first_binding, static_cast<std::uint32_t>(buffers.size()),
+                           vk_buffers.data(), vk_offsets.data());
+}
+
 void VulkanCommandList::bind_index_buffer(BufferHandle buffer) {
     VkBuffer vk_buffer = resources_.get_buffer(buffer);
     if (vk_buffer != VK_NULL_HANDLE) {
@@ -235,8 +253,10 @@ void VulkanCommandList::draw(std::uint32_t vertex_count) {
     vkCmdDraw(cmd_, vertex_count, 1, 0, 0);
 }
 
-void VulkanCommandList::draw_indexed(std::uint32_t index_count, std::uint32_t first_index) {
-    vkCmdDrawIndexed(cmd_, index_count, 1, first_index, 0, 0);
+void VulkanCommandList::draw_indexed(std::uint32_t index_count, std::uint32_t first_index,
+                                     std::uint32_t instance_count, std::uint32_t first_instance) {
+    validate_instance_range(instance_count, first_instance);
+    vkCmdDrawIndexed(cmd_, index_count, instance_count, first_index, 0, first_instance);
 }
 
 void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data,

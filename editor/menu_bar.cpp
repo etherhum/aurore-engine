@@ -19,6 +19,10 @@ bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
     case MenuCommand::Duplicate:
     case MenuCommand::FrameSelected:
         return state.has_selection;
+    case MenuCommand::CreateEmptyEntity:
+    case MenuCommand::CreateDirectionalLight:
+    case MenuCommand::CreatePointLight:
+        return true;
     case MenuCommand::ImportMesh:
     case MenuCommand::LoadScene:
     case MenuCommand::SaveScene:
@@ -49,6 +53,12 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Duplicate";
     case MenuCommand::FrameSelected:
         return "Frame Selected";
+    case MenuCommand::CreateEmptyEntity:
+        return "Empty Entity";
+    case MenuCommand::CreateDirectionalLight:
+        return "Directional Light";
+    case MenuCommand::CreatePointLight:
+        return "Point Light";
     }
     return "";
 }
@@ -69,6 +79,9 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::LoadScene:
     case MenuCommand::SaveScene:
     case MenuCommand::SaveSceneAs:
+    case MenuCommand::CreateEmptyEntity:
+    case MenuCommand::CreateDirectionalLight:
+    case MenuCommand::CreatePointLight:
         return "";
     }
     return "";
@@ -120,6 +133,15 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
         return true;
     case MenuCommand::FrameSelected:
         ops.frame_selected();
+        return true;
+    case MenuCommand::CreateEmptyEntity:
+        ops.create_empty_entity();
+        return true;
+    case MenuCommand::CreateDirectionalLight:
+        ops.create_directional_light();
+        return true;
+    case MenuCommand::CreatePointLight:
+        ops.create_point_light();
         return true;
     }
     return false;

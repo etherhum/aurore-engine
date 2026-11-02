@@ -3,6 +3,8 @@
 #include <array>
 #include <stdexcept>
 
+#include "vulkan_vertex_input.hpp"
+
 namespace aurore::rhi {
 
 namespace {
@@ -174,7 +176,7 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
         bindings.push_back({
             .binding = b.binding,
             .stride = b.stride,
-            .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+            .inputRate = translate_input_rate(b.input_rate),
         });
     }
 

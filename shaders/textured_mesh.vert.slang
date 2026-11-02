@@ -26,6 +26,18 @@
 // (column-vector convention), this file therefore calls
 // `mul(vector, matrix)`, which Slang compiles to `matrix * vector`.
 
+// INSTANCED_TRANSFORM permutation (0021:T001a, ADR-0020 section 3): 0 (default, every
+// pre-existing user) keeps the world-space vertex contract above. 1 reads a per-instance
+// stream (binding 2, locations 3-9: model matrix as four column float4, colour, entity id,
+// flags) and transforms the object-space position/normal itself; the normal matrix is the
+// cofactor of the upper 3x3 (correct for non-uniform scale), multiplied by sign(det) so
+// that a mirrored (negative-scale) model still yields an outward normal. Position, uv and
+// normal stay in streams 0 and 1 and keep locations 0-2 in both permutations.
+
+#ifndef INSTANCED_TRANSFORM
+#define INSTANCED_TRANSFORM 0
+#endif
+
 struct PushConstants {
     float4x4 view_projection;
     uint bindless_texture_index;
@@ -42,17 +54,49 @@ PushConstants pc;
 struct VertexOutput {
     float4 position : SV_Position;
     float2 uv : TEXCOORD0;
-    // spec 0007 T002: this mesh has no per-object model matrix (the
+    // INSTANCED_TRANSFORM = 0: this mesh has no per-object model matrix (the
     // vertex shader's input position IS the world-space position, and
-    // input normals are already world-space) - so these are passed
-    // through unchanged, not transformed by anything beyond identity.
-    // Not yet consumed by the fragment shader's BRDF (that is T006);
-    // declared now alongside the vertex-format change so both compile
-    // and validate together.
+    // input normals are already world-space) - passed through unchanged.
     float3 world_position : TEXCOORD1;
     float3 world_normal : NORMAL0;
+#if INSTANCED_TRANSFORM
+    float4 instance_color : COLOR0;
+    nointerpolation uint2 instance_entity : TEXCOORD2;
+    nointerpolation uint instance_flags : TEXCOORD3;
+#endif
 };
 
+#if INSTANCED_TRANSFORM
+[shader("vertex")] VertexOutput main(
+    [[vk::location(0)]] float3 inPosition : POSITION, [[vk::location(1)]] float2 inUV : TEXCOORD0,
+    [[vk::location(2)]] float3 inNormal : NORMAL0, [[vk::location(3)]] float4 inModelColumn0 : INSTANCE0,
+    [[vk::location(4)]] float4 inModelColumn1 : INSTANCE1,
+    [[vk::location(5)]] float4 inModelColumn2 : INSTANCE2,
+    [[vk::location(6)]] float4 inModelColumn3 : INSTANCE3,
+    [[vk::location(7)]] float4 inColor : INSTANCECOLOR,
+    [[vk::location(8)]] uint2 inEntity : INSTANCEENTITY,
+    [[vk::location(9)]] uint2 inFlags : INSTANCEFLAGS) {
+    VertexOutput output;
+    const float3 world_position = inModelColumn0.xyz * inPosition.x +
+                                  inModelColumn1.xyz * inPosition.y +
+                                  inModelColumn2.xyz * inPosition.z + inModelColumn3.xyz;
+
+    const float3 c0 = cross(inModelColumn1.xyz, inModelColumn2.xyz);
+    const float3 c1 = cross(inModelColumn2.xyz, inModelColumn0.xyz);
+    const float3 c2 = cross(inModelColumn0.xyz, inModelColumn1.xyz);
+    const float determinant_sign = dot(inModelColumn0.xyz, c0) < 0.0 ? -1.0 : 1.0;
+    const float3 world_normal = (c0 * inNormal.x + c1 * inNormal.y + c2 * inNormal.z) * determinant_sign;
+
+    output.position = mul(float4(world_position, 1.0), pc.view_projection);
+    output.uv = inUV;
+    output.world_position = world_position;
+    output.world_normal = world_normal;
+    output.instance_color = inColor;
+    output.instance_entity = inEntity;
+    output.instance_flags = inFlags.x;
+    return output;
+}
+#else
 [shader("vertex")] VertexOutput main(float3 inPosition : POSITION, float2 inUV : TEXCOORD0,
                                      float3 inNormal : NORMAL0) {
     VertexOutput output;
@@ -62,3 +106,4 @@ struct VertexOutput {
     output.world_normal = inNormal;
     return output;
 }
+#endif

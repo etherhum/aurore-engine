@@ -154,3 +154,24 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   behavior/performance proof, not deleting the report or rewriting the policy
   without approval. This backlog does not weaken tests/sanitizers/format gates.
 
+
+### TD-0007 — Editor lit-scene performance baseline is a one-off Debug sample
+
+**Status: OPEN (2026-11-02). Classification: measurement coverage debt. Severity: low. Owner: editor/scene renderer ([0021](../.specify/specs/0021-editor-lit-scene-rendering/spec.md)).**
+
+- **Problem / impact:** the only editor lit-scene figures are the
+  [0021:T006 baseline](performance/editor-lit-scene-baseline.md): GPU timestamps of
+  the whole recorded frame from a throwaway, uncommitted patch, in a Debug build with
+  validation on and an idle-clock GPU, for three scenes. There is no committed
+  measurement hook, no Release or validation-off figure, no driven-clock or
+  repeatable-run figure, no CPU frame time (the draw collection, light feed,
+  `SceneRenderer::begin_frame` and the ImGui frame build were outside what was
+  timed) and no instance-buffer growth or many-texture scenario. The figures are not
+  a portable performance promise and approve no budget.
+- **Resolution / exit:** a reviewed, approved measurement mechanism (a public RHI
+  timestamp or profiler-marker call is an ADR-0003 gate, so it needs its own
+  approval) and a repeatable protocol, taken in a Release configuration where the
+  environment allows. Never infer a budget from the recorded numbers.
+- **Reason deferred / trigger:** ADR-0020 §8 approved recording, not judging. Revisit
+  when M20 adds per-draw texture sampling (the research file's measurement scenarios
+  compare against this baseline) or when a frame-time regression is suspected.

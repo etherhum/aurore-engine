@@ -8,9 +8,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <string>
 #include <unordered_set>
 
+#include "entity_name.hpp"
 #include "selection_state.hpp"
 
 namespace aurore::editor {
@@ -165,6 +168,33 @@ ecs::Entity create_entity(scene::Scene& current_scene, ecs::Entity parent) {
     ecs::Registry& registry = current_scene.registry();
     const ecs::Entity created = registry.create();
     registry.emplace<ecs::Transform>(created);
+    if (registry.valid(parent)) {
+        current_scene.set_parent(created, parent);
+    }
+    return created;
+}
+
+ecs::Transform default_light_transform(ecs::LightType type) {
+    if (type == ecs::LightType::Point) {
+        return ecs::Transform{.position = {1.5F, 2.0F, 1.5F}};
+    }
+    // lighting_demo's sun direction (-0.3, -0.8, -0.4): the world -Z axis is the light direction.
+    return ecs::Transform{.position = {-1.5F, 2.0F, 1.0F},
+                          .rotation =
+                              glm::quatLookAt(glm::normalize(glm::vec3(-0.3F, -0.8F, -0.4F)),
+                                              glm::vec3(0.0F, 1.0F, 0.0F))};
+}
+
+std::string_view default_light_name(ecs::LightType type) noexcept {
+    return type == ecs::LightType::Point ? "Point Light" : "Directional Light";
+}
+
+ecs::Entity create_light(scene::Scene& current_scene, ecs::Entity parent, ecs::LightType type) {
+    ecs::Registry& registry = current_scene.registry();
+    const ecs::Entity created = registry.create();
+    registry.emplace<ecs::Transform>(created, default_light_transform(type));
+    static_cast<void>(set_entity_name(registry, created, default_light_name(type)));
+    registry.emplace<ecs::Light>(created, ecs::default_light(type));
     if (registry.valid(parent)) {
         current_scene.set_parent(created, parent);
     }

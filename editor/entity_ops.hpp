@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/scene.hpp>
@@ -88,6 +89,21 @@ bool destroy_subtree(scene::Scene& current_scene, ecs::Entity root);
 // A new entity with a default Transform, attached under `parent` when that is a valid entity,
 // else a root.
 [[nodiscard]] ecs::Entity create_entity(scene::Scene& current_scene, ecs::Entity parent);
+
+// The Transform a freshly created light of `type` starts with (ADR-0020 section 7: Create emplaces
+// Transform, Name and Light). A directional light points obliquely downward (its world -Z axis,
+// like lighting_demo's sun) and a point light sits off to one side above the ground, so a new
+// light neither lights nothing nor hides inside the demo hierarchy's cubes. The position of a
+// directional light does not change its light; it only places its marker, inside the default view.
+[[nodiscard]] ecs::Transform default_light_transform(ecs::LightType type);
+
+// The default Name of a new light of `type` ("Directional Light" / "Point Light").
+[[nodiscard]] std::string_view default_light_name(ecs::LightType type) noexcept;
+
+// A new entity with default_light_transform(type), default_light_name(type) and
+// ecs::default_light(type), attached under `parent` when that is a valid entity, else a root.
+[[nodiscard]] ecs::Entity create_light(scene::Scene& current_scene, ecs::Entity parent,
+                                       ecs::LightType type);
 
 // Destroys `entity`. Its children are reparented to its own parent (or become roots) rather
 // than destroyed or orphaned (spec 0013 T005 R4). Returns false for an invalid entity.

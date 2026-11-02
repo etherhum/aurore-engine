@@ -1,6 +1,6 @@
 # Plan: 0020 - Project assets and static import
 
-Status: VALIDATION_PENDING (2026-10-16) — T000 approved the design recorded in [ADR-0019](../../../docs/decisions/ADR-0019-project-assets-static-import.md) (delivered, PR#103); T001 (PR#104), T002 (PR#105), T002a (PR#106), T002b (PR#107), T003 (PR#108), T003a (PR#109) and T004 (PR#110) are delivered; T005 (convergence and the prepared M19 bundle) is validated awaiting delivery on sole PR#111. The execution boundaries below were the approved handoff and are all executed; nothing remains to start after T005.
+Status: COMPLETE (2026-10-16) — T000 approved the design recorded in [ADR-0019](../../../docs/decisions/ADR-0019-project-assets-static-import.md) (delivered, PR#103); T001 (PR#104), T002 (PR#105), T002a (PR#106), T002b (PR#107), T003 (PR#108), T003a (PR#109), T004 (PR#110) and T005 (PR#111) are delivered. The execution boundaries below were the approved handoff and are all executed.
 
 ## Authority and starting boundary
 

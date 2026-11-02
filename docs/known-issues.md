@@ -98,6 +98,15 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   owner and initial/final-state contract before removing/adding transitions;
   obtain approval for changed boundaries. No duplicate graph/RHI barriers
   or automatic migration is authorized.
+- **Approved single-owner contract for the lit viewport (2026-10-16):**
+  [ADR-0020](decisions/ADR-0020-editor-lit-scene-rendering.md) (0021:T000, ADR-0006
+  amendment of the same date) names the `engine/scene_renderer` module as the
+  single owner of the shadow-map array transitions, cluster-buffer barriers and
+  the compute-to-fragment barrier on the editor's direct path, with the editor
+  owning its colour/depth/id images; the graph is not extended and no general
+  bypass is approved. Implemented by 0021:T001a (the renderer's direct-path pre-pass
+  recording) and 0021:T002 (the editor's two views call it; the shadow cascades are
+  recorded by 0021:T005, delivered); this entry stays ACTIVE.
 
 ## KI-0004 — Push-constant headroom and hand-maintained layouts
 
@@ -162,7 +171,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   Registry. Non-Transform/component-less entities are omitted; references
   to an omitted parent become roots. Adding a component serializer alone
   does not broaden this enumeration.
-- Current registered fields include Transform and MeshRenderer; derived
+- Current registered fields include Transform, MeshRenderer, Name and Light; derived
   WorldTransform and material observers are not serialized.
 - **Revisit:** retained saves need an actual schema change, or an approved
   consumer requires non-Transform entities/hierarchy persistence. Preserve
@@ -174,9 +183,9 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Owner:** [ADR-0010](decisions/ADR-0010-editor-architecture.md),
   [0012 editor shell](../.specify/specs/0012-editor-shell/spec.md),
   [0013 inspector/gizmos](../.specify/specs/0013-editor-inspector-gizmos/spec.md).
-- The editor is one window, one loaded Scene, and text-path save/load
-  (not a native file picker). Selection/inspection is single-entity and
-  the inspector edits Transform; edits have no undo/redo history.
+- The editor is one window, one loaded Scene, and save/load through the
+  Scene panel's text path or the File menu's OS dialogs. Selection/inspection is single-entity and
+  the inspector edits Transform and Light; Transform, Name, reparent, create, delete and Light edits go through the undo/redo history (ADR-0018, 0021:T004).
 - DemoColor is editor/session-local and not serialized. Reload reattaches
   default RGB0.6/0.6/0.7; the resulting pale meshes are not lost texture assets.
 - **Human requests (2026-10-14, unscheduled):** native Windows Open/Save file
@@ -387,3 +396,24 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Owner:** [0019:T005](../.specify/specs/0019-editor-authoring-essentials/tasks.md#atomic-tasks) reparent history entry (approved design in [ADR-0018](decisions/ADR-0018-editor-authoring-essentials.md)); the cycle check belongs to that reparent operation, not a separate fix.
 - **Observed by source reading (2026-10-15, baseline `8696fff3`):** `editor/hierarchy_panel.cpp` guards drag-drop only against dropping an entity onto itself (`dragged != entity`); `Scene::set_parent` asserts `child != parent` but has no ancestor check. Dropping an ancestor onto one of its descendants therefore creates a `Parent` cycle. `propagate_world_transforms` visits only entities without a `Parent` (roots) and their `Children`, and the Hierarchy lists only entities without a `Parent`, so the cycled subtree becomes unreachable (it vanishes from the Hierarchy and gets no `WorldTransform` update) rather than looping. A saved scene would persist the cycle. The earlier 0019 research note claiming an ancestor-cycle guard existed was wrong and is corrected there.
 - Not claimed: a live reproduction of the original defect. **Resolution:** `EditHistory::reparent` (the only reparent path; Hierarchy drag-drop calls it) refuses a drop onto the entity itself or any of its descendants, onto an invalid entity, and records nothing when refused; `Scene::set_parent` is unchanged (no engine/scene API change). Verified behaviorally (`[editor][history]` reparent refusals, a parent-cycle walk guard in capture/destroy/frame) and live (dragging an entity onto its own child leaves the tree unchanged and records no undo entry). The defensive visited-set guards added for the cycle stay as protection against a hand-edited scene file that already contains one; loading such a file is not otherwise handled.
+
+## KI-0017 — `ShadowCascadeData` shader layout stride is 96, the CPU writes 80
+
+- **Classification / status / severity:** reproduced by reflection (never observed as a separate visible artifact); RESOLVED (2026-11-02 by 0021:T005, PR#119 merged at `33b3b638`); medium (cascades 1-3 of every shadowed view read wrong data).
+- **Owner:** [0021:T005](../.specify/specs/0021-editor-lit-scene-rendering/tasks.md#atomic-tasks) (the editor's directional shadows), which fixed it before relying on the cascades.
+- **Observed (2026-10-23, 0021:T004 branch):** slangc's reflection JSON for `shaders/textured_mesh.frag.slang` (`ENABLE_SHADOWS=1`) puts `ShadowCascadeData::_pad` (a `float3`) at offset 80, so the `shadowCascades` element stride is 96, while `aurore::shadows::ShadowCascadeData` is 80 bytes (`static_assert`) and the device buffer is written with that stride. Cascade 0 is read correctly; cascades 1-3 are read from offsets 96, 192 and 288 of the CPU data. The same defect in `LightData` was fixed by 0021:T004 (three scalar pads, regression test in `tests/test_shader_ports.cpp`).
+- **Resolution (2026-11-02):** `float3 _pad` replaced by three scalar pads in `shaders/textured_mesh.frag.slang`; `tests/test_shader_ports.cpp` compiles the `ENABLE_SHADOWS=1` fragment shader and checks the reflected `view_projection`, `far_split_depth` and last-pad offsets against `offsetof(ShadowCascadeData, ...)` (mutation: restoring the `float3` fails it). `lighting_demo` ran with validation on and its `G` shadow toggle worked; no before/after pixel comparison exists (its point lights animate and no pre-fix capture was kept). The delivery line is in the 0021 ledger.
+
+## KI-0018 — M19 renderer/editor residual hazards found by the convergence review
+
+- **Classification / status / severity:** source-derived limitations and latent hazards, none reproduced live (the live matrix never hit them); ACCEPTED pending a later task that touches the same code; low.
+- **Owner:** [0021:T007](../.specify/specs/0021-editor-lit-scene-rendering/tasks.md#atomic-tasks) (found by its independent convergence review, 2026-11-02); the code belongs to `engine/scene_renderer`, `engine/rhi/vulkan` and `editor/`.
+- **Hazards (each verified in source on 2026-11-02):**
+  - `VulkanResourceManager::upload_buffer_data` for `MemoryUsage::CpuToGpu` maps, copies and unmaps with no `vmaFlushAllocation` and no `offset + size` bound check against the buffer (`engine/rhi/vulkan/src/vulkan_resources.cpp`). The scene renderer's instance buffers are its first real user; it is harmless on host-coherent memory (the RX 7900 XTX used here) but `AUTO_PREFER_HOST` does not guarantee coherence on every device.
+  - `SceneRenderer::kInstanceSlots = 2` is not tied by a `static_assert` to `VulkanFrameContext::kMaxFramesInFlight` (the device exposes no frame count): raising the frames in flight would silently race the instance buffers. The light/cascade staging slots are tied.
+  - An exception thrown inside the `render_frame` callback (for example `bind_vertex_buffers` on a non-live handle, or instance-buffer growth failing) leaves the slot's in-flight fence reset; the editor does not catch it, so it terminates rather than hangs today.
+  - A directional light's direction is the normalised -Z column of its world matrix, so a negative `scale.z` flips it although ADR-0020 says "scale ignored" (the marker uses the same rule; the marker test mirrors only X).
+  - The light feed is collected before the panels, undo and scene load run in the frame, so an Inspector light edit shows one frame late and, on the frame a scene is loaded, the new scene's draws pair with the previous scene's lights and `sun_casts_shadows` (transient, cosmetic).
+  - `last_skipped_draws` and `last_light_warning` are not reset when a scene is replaced, so loading a scene with identical ignored-light text logs no new warning ("once per change" as designed).
+  - Untested boundaries: instance-buffer growth beyond the default 1024 draws (CPU and live), parsed JSON `null` and out-of-range intensity/range in the light loader (an in-memory NaN and a colour overflow are tested), and `EditHistory`'s byte budget is an estimate (`components.dump().size()`).
+- **Revisit:** the first task that changes the RHI upload path, the frames-in-flight count, the renderer's instance buffers or the light feed (M20/0022:T001 and T003 are the likely ones), or any report of flickering instance data on another GPU. Do not fix opportunistically inside an unrelated task.

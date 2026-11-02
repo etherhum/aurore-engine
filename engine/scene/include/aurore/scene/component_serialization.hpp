@@ -4,6 +4,7 @@
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 
+#include <expected>
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -32,6 +33,19 @@ void from_json(const nlohmann::json& j, Transform& t);
 // assign a real material afterward).
 void to_json(nlohmann::json& j, const MeshRenderer& mesh_renderer);
 void from_json(const nlohmann::json& j, MeshRenderer& mesh_renderer);
+
+// Light serialization (0021:T003, ADR-0020 section 5, the optional additive "Light" entry of
+// ADR-0009's amendment): {"type": "directional"|"point", "color": [r,g,b], "intensity": f,
+// "range": f, "cast_shadows": b}. to_json writes every key.
+void to_json(nlohmann::json& j, const Light& light);
+
+// Tolerant parse: a missing key takes default_light(type)'s value (a missing "type" is
+// directional); the first unusable value returns its description instead of a Light. Unusable:
+// not an object, an unknown or non-string "type", a "color" that is not three finite
+// non-negative numbers, a non-finite or negative "intensity", a non-finite "range" (a point light's
+// must also be positive; a directional light's is ignored), a non-boolean "cast_shadows". Never
+// throws.
+[[nodiscard]] std::expected<Light, std::string> light_from_json(const nlohmann::json& j);
 
 } // namespace aurore::ecs
 

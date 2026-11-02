@@ -1,4 +1,6 @@
+#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
+#include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/scene.hpp>
 
 #include <array>
@@ -27,10 +29,19 @@ using aurore::scene::Scene;
 
 namespace {
 
-constexpr std::array<MenuCommand, 9> kAllCommands = {
-    MenuCommand::ImportMesh,  MenuCommand::LoadScene, MenuCommand::SaveScene,
-    MenuCommand::SaveSceneAs, MenuCommand::Quit,      MenuCommand::Undo,
-    MenuCommand::Redo,        MenuCommand::Duplicate, MenuCommand::FrameSelected,
+constexpr std::array<MenuCommand, 12> kAllCommands = {
+    MenuCommand::ImportMesh,
+    MenuCommand::LoadScene,
+    MenuCommand::SaveScene,
+    MenuCommand::SaveSceneAs,
+    MenuCommand::Quit,
+    MenuCommand::Undo,
+    MenuCommand::Redo,
+    MenuCommand::Duplicate,
+    MenuCommand::FrameSelected,
+    MenuCommand::CreateEmptyEntity,
+    MenuCommand::CreateDirectionalLight,
+    MenuCommand::CreatePointLight,
 };
 
 // Records which operation ran (and with which path) so a command is proven to reach exactly its
@@ -71,6 +82,9 @@ struct Recorder {
             .redo = [this] { calls.emplace_back("redo"); },
             .duplicate = [this] { calls.emplace_back("duplicate"); },
             .frame_selected = [this] { calls.emplace_back("frame"); },
+            .create_empty_entity = [this] { calls.emplace_back("create_empty"); },
+            .create_directional_light = [this] { calls.emplace_back("create_directional"); },
+            .create_point_light = [this] { calls.emplace_back("create_point"); },
         };
     }
 };
@@ -115,13 +129,16 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
         return execute_menu_command(command, state, ops);
     };
 
-    SECTION("Quit, Undo, Redo, Duplicate, Frame Selected") {
-        const std::array<std::pair<MenuCommand, const char*>, 5> cases = {{
+    SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
+        const std::array<std::pair<MenuCommand, const char*>, 8> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::Undo, "undo"},
             {MenuCommand::Redo, "redo"},
             {MenuCommand::Duplicate, "duplicate"},
             {MenuCommand::FrameSelected, "frame"},
+            {MenuCommand::CreateEmptyEntity, "create_empty"},
+            {MenuCommand::CreateDirectionalLight, "create_directional"},
+            {MenuCommand::CreatePointLight, "create_point"},
         }};
         for (const auto& [command, expected] : cases) {
             Recorder recorder;
@@ -260,6 +277,67 @@ TEST_CASE("Menu commands drive the real history, duplicate and selection", "[edi
     CHECK(execute_menu_command(MenuCommand::Undo, state(), ops)); // removes the created entity
     CHECK(entity_count() == 0);
     CHECK_FALSE(execute_menu_command(MenuCommand::Undo, state(), ops)); // history exhausted
+}
+
+TEST_CASE("Create commands add one undoable light or entity under the selection",
+          "[editor][menu]") {
+    Scene scene;
+    SelectionState selection;
+    EditHistory history;
+
+    const auto count_lights = [&](aurore::ecs::LightType type) {
+        std::size_t count = 0;
+        for (auto [entity, light] : aurore::ecs::View<aurore::ecs::Light>(scene.registry())) {
+            static_cast<void>(entity);
+            count += light.type == type ? 1U : 0U;
+        }
+        return count;
+    };
+    const auto state = [&] {
+        return MenuState{.can_undo = history.can_undo(),
+                         .can_redo = history.can_redo(),
+                         .has_selection = selection.selected(scene.registry()) != kNullEntity,
+                         .gizmo_active = false};
+    };
+    MenuOperations ops;
+    ops.undo = [&] { static_cast<void>(history.undo(scene, selection)); };
+    ops.redo = [&] { static_cast<void>(history.redo(scene, selection)); };
+    ops.create_empty_entity = [&] {
+        static_cast<void>(history.create(scene, selection, selection.selected(scene.registry())));
+    };
+    ops.create_directional_light = [&] {
+        static_cast<void>(history.create_light(scene, selection,
+                                               selection.selected(scene.registry()),
+                                               aurore::ecs::LightType::Directional));
+    };
+    ops.create_point_light = [&] {
+        static_cast<void>(history.create_light(
+            scene, selection, selection.selected(scene.registry()), aurore::ecs::LightType::Point));
+    };
+
+    CHECK(execute_menu_command(MenuCommand::CreateEmptyEntity, state(), ops));
+    const Entity group = selection.selected(scene.registry());
+    REQUIRE(group != kNullEntity);
+
+    // With the group selected, the new light is its child and becomes the selection.
+    CHECK(execute_menu_command(MenuCommand::CreatePointLight, state(), ops));
+    const Entity point = selection.selected(scene.registry());
+    REQUIRE(point != group);
+    REQUIRE(scene.registry().has<aurore::scene::Parent>(point));
+    CHECK(scene.registry().get<aurore::scene::Parent>(point).parent == group);
+    CHECK(count_lights(aurore::ecs::LightType::Point) == 1);
+
+    CHECK(execute_menu_command(MenuCommand::CreateDirectionalLight, state(), ops));
+    CHECK(count_lights(aurore::ecs::LightType::Directional) == 1);
+
+    // One undo per creation, newest first.
+    CHECK(execute_menu_command(MenuCommand::Undo, state(), ops));
+    CHECK(count_lights(aurore::ecs::LightType::Directional) == 0);
+    CHECK(count_lights(aurore::ecs::LightType::Point) == 1);
+    CHECK(execute_menu_command(MenuCommand::Undo, state(), ops));
+    CHECK(count_lights(aurore::ecs::LightType::Point) == 0);
+    CHECK(execute_menu_command(MenuCommand::Redo, state(), ops));
+    CHECK(count_lights(aurore::ecs::LightType::Point) == 1);
 }
 
 TEST_CASE("Scene path text round-trips non-ASCII names losslessly", "[editor][menu]") {

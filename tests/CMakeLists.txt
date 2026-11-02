@@ -40,6 +40,7 @@ add_executable(aurore_tests
     test_shadow_cascade_data.cpp
     test_cascade_math.cpp
     test_cascade_view_projection.cpp
+    test_scene_renderer.cpp
     test_entity.cpp
     test_sparse_set.cpp
     test_registry.cpp
@@ -82,6 +83,14 @@ add_executable(aurore_tests
     ../editor/editor_args.cpp
     test_editor_asset_import.cpp
     ../editor/asset_import.cpp
+    test_editor_scene_draws.cpp
+    ../editor/scene_draws.cpp
+    test_editor_builtin_cube.cpp
+    ../editor/builtin_cube.cpp
+    test_editor_light_feed.cpp
+    ../editor/light_feed.cpp
+    test_editor_light_marker.cpp
+    ../editor/light_marker.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_asset_import_project.cpp

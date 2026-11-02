@@ -246,13 +246,15 @@ int main() {
     }
 
     // Load compiled SPIR-V shaders.
-    const auto vert_spv = read_binary_file(find_shader_path("textured_mesh.vert.slang.spv"));
+    const auto vert_spv =
+        read_binary_file(find_shader_path("textured_mesh.vert.slang.INSTANCED_TRANSFORM=0.spv"));
     // textured_mesh.frag.slang has a synthetic USE_ALPHA_TEST permutation
     // (T014, proves the permutation build mechanism end-to-end) - this
     // sample doesn't need alpha testing, so it loads the "off" (0)
     // variant, matching this shader's original/pre-permutation behavior.
-    const auto frag_spv = read_binary_file(find_shader_path(
-        "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.spv"));
+    const auto frag_spv = read_binary_file(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.spv"));
 
     // Reflection-verified binding checks (spec 0005 T015, spec 0006
     // T008): confirms the fragment shader's bindless texture array and
@@ -260,16 +262,16 @@ int main() {
     // RHI's descriptor set layout expects them, instead of relying on
     // both sides happening to agree by convention.
     validate_descriptor_binding(
-        find_shader_path(
-            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.json"),
         "textures", rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path(
-            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.json"),
         "materials", rhi::kMaterialBufferDescriptorSet, rhi::kMaterialBufferDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path(
-            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.json"),
         "lights", rhi::kLightBufferDescriptorSet, rhi::kLightBufferDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};

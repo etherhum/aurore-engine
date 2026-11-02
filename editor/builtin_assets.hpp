@@ -19,4 +19,19 @@ namespace aurore::editor {
     return id;
 }
 
+// The light markers' meshes (ADR-0020 section 7, 0021:T004), minted once as random UUIDv4 on
+// 2026-10-23. Markers are drawn only by the editor and never saved in a scene; the ids are fixed
+// so the registrations stay stable, not because a scene refers to them.
+[[nodiscard]] inline assets::AssetId builtin_point_marker_id() {
+    static const assets::AssetId id =
+        assets::AssetId::from_string("7f577556-e5f4-4c8e-a812-16de378f8a82");
+    return id;
+}
+
+[[nodiscard]] inline assets::AssetId builtin_directional_marker_id() {
+    static const assets::AssetId id =
+        assets::AssetId::from_string("1a9132cf-94c1-4015-85a7-b9ba0e076788");
+    return id;
+}
+
 } // namespace aurore::editor

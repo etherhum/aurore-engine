@@ -256,21 +256,23 @@ int main() {
 
     // Reuses textured_mesh_demo's shaders unchanged - no new shader for
     // this sample (per this file's header comment).
-    const auto vert_spv = read_binary_file(find_shader_path("textured_mesh.vert.slang.spv"));
-    const auto frag_spv = read_binary_file(find_shader_path(
-        "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.spv"));
+    const auto vert_spv =
+        read_binary_file(find_shader_path("textured_mesh.vert.slang.INSTANCED_TRANSFORM=0.spv"));
+    const auto frag_spv = read_binary_file(
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.spv"));
 
     validate_descriptor_binding(
-        find_shader_path(
-            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.json"),
         "textures", rhi::kBindlessDescriptorSet, rhi::kBindlessDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path(
-            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.json"),
         "materials", rhi::kMaterialBufferDescriptorSet, rhi::kMaterialBufferDescriptorBinding);
     validate_descriptor_binding(
-        find_shader_path(
-            "textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,USE_ALPHA_TEST=0.json"),
+        find_shader_path("textured_mesh.frag.slang.DEBUG_HEATMAP=0,ENABLE_SHADOWS=0,ENTITY_ID_"
+                         "OUTPUT=0,INSTANCED_TRANSFORM=0,USE_ALPHA_TEST=0.json"),
         "lights", rhi::kLightBufferDescriptorSet, rhi::kLightBufferDescriptorBinding);
 
     rhi::GraphicsPipelineDesc pipeline_desc{};

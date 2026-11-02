@@ -146,3 +146,11 @@ The File/Edit menu bar is implemented without Import Mesh… (0020:T003a adds it
 ### As-built note (0020:T003a, 2026-10-16; no clause changed)
 
 `File > Import Mesh...` (the first File item), `editor/asset_import.{hpp,cpp}`, `EditHistory::insert_subtree` and the Scene-panel import status line (red on failure) are implemented; the import places the model as one undoable `InsertEdit`. Details are in the [ADR-0019 as-built note](ADR-0019-project-assets-static-import.md).
+
+## Amendment (2026-10-16): lit viewport, Create/View menus, light markers
+
+Approved in [ADR-0020](ADR-0020-editor-lit-scene-rendering.md) (0021:T000); implementation and acceptance are owned by 0021:T002 and T004. The viewport is drawn by the `engine/scene_renderer` module (the flat `editor_viewport.*` shaders and pipeline are deleted when T002 migrates it); the existing direct viewport pass and its manual transitions stay the owner of the editor's colour/depth/id images (KI-0003, ADR-0006 amendment of the same date). The File/Edit menu bar gains a **Create** menu (Empty Entity, Directional Light, Point Light; the Hierarchy panel's buttons mirror it) and a **View** menu with a transient **Lit/Unlit** setting (default Lit, not saved); the Inspector gains a `Light` entry. Every light entity shows a small unlit 3D marker (a fixed-id built-in mesh per type, scaled with camera distance) drawn with the entity id so it can be picked; markers are not assets, not serialized and not optional in M19. No change to the editor-local ownership of selection, history and scene replacement.
+
+## Amendment (2026-10-16, second): Viewport and Renderer tabs replace the Lit/Unlit view setting
+
+Human-approved in the [ADR-0020 amendment](ADR-0020-editor-lit-scene-rendering.md) of the same date; implementation and acceptance are owned by 0021:T002 and T004. The editor has two docked windows, **Viewport** (unlit) and **Renderer** (lit, with the sun's shadows from T005), one panel implementation instantiated twice; only the selected tab renders and takes input, and both share the single orbit camera, `SelectionState` and `EditHistory`. The View menu and the transient Lit/Unlit setting of the preceding amendment are removed; the Create menu and the light markers stay. A fresh dock layout docks Renderer beside Viewport; an existing ini is never replaced.

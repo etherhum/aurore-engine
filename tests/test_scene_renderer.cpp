@@ -1,0 +1,338 @@
+#include <aurore/lighting/cluster_config.hpp>
+#include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/shadows/cascade_math.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+#include <vector>
+
+using namespace aurore;
+using namespace aurore::scene_renderer;
+using Catch::Approx;
+
+namespace {
+
+lighting::LightData directional(float intensity, float dir_x = 0.0F) {
+    lighting::LightData light;
+    light.type = static_cast<std::uint32_t>(lighting::LightType::Directional);
+    light.position_or_direction[0] = dir_x;
+    light.position_or_direction[1] = -1.0F;
+    light.position_or_direction[2] = 0.0F;
+    light.intensity = intensity;
+    return light;
+}
+
+lighting::LightData point(float x) {
+    lighting::LightData light;
+    light.type = static_cast<std::uint32_t>(lighting::LightType::Point);
+    light.position_or_direction[0] = x;
+    light.range = 2.0F;
+    return light;
+}
+
+} // namespace
+
+TEST_CASE("make_instance lays out the model column-major with colour, id and flags",
+          "[scene_renderer]") {
+    Draw draw;
+    draw.model = glm::translate(core::Mat4{1.0F}, core::Vec3{1.0F, 2.0F, 3.0F}) *
+                 glm::scale(core::Mat4{1.0F}, core::Vec3{2.0F, 3.0F, 4.0F});
+    draw.color = {0.1F, 0.2F, 0.3F, 0.4F};
+    draw.entity_index = 7;
+    draw.entity_generation = 9;
+    draw.flags = kInstanceFlagUnlit;
+
+    const InstanceData instance = make_instance(draw);
+
+    // Column-major: the scale sits on the diagonal, the translation in elements 12..14.
+    CHECK(instance.model[0] == Approx(2.0F));
+    CHECK(instance.model[5] == Approx(3.0F));
+    CHECK(instance.model[10] == Approx(4.0F));
+    CHECK(instance.model[12] == Approx(1.0F));
+    CHECK(instance.model[13] == Approx(2.0F));
+    CHECK(instance.model[14] == Approx(3.0F));
+    CHECK(instance.model[15] == Approx(1.0F));
+    CHECK(instance.color[0] == Approx(0.1F));
+    CHECK(instance.color[3] == Approx(0.4F));
+    CHECK(instance.entity_index == 7);
+    CHECK(instance.entity_generation == 9);
+    CHECK(instance.flags == kInstanceFlagUnlit);
+    CHECK(instance.reserved == 0);
+}
+
+TEST_CASE("winding_variant flips only for an odd number of mirrored axes", "[scene_renderer]") {
+    const core::Mat4 identity{1.0F};
+    CHECK(winding_variant(identity) == WindingVariant::CounterClockwise);
+    CHECK(winding_variant(glm::scale(identity, core::Vec3{2.0F, 0.5F, 3.0F})) ==
+          WindingVariant::CounterClockwise);
+
+    // One negative axis mirrors the mesh (a glTF mirrored node): winding reverses.
+    CHECK(winding_variant(glm::scale(identity, core::Vec3{-1.0F, 1.0F, 1.0F})) ==
+          WindingVariant::Clockwise);
+    CHECK(winding_variant(glm::scale(identity, core::Vec3{1.0F, 1.0F, -3.0F})) ==
+          WindingVariant::Clockwise);
+
+    // Two negative axes are a rotation by 180 degrees: winding is preserved.
+    CHECK(winding_variant(glm::scale(identity, core::Vec3{-1.0F, -1.0F, 1.0F})) ==
+          WindingVariant::CounterClockwise);
+    // Three negative axes mirror again.
+    CHECK(winding_variant(glm::scale(identity, core::Vec3{-1.0F, -1.0F, -1.0F})) ==
+          WindingVariant::Clockwise);
+
+    // Translation and rotation never change the variant; the sign is independent of parent order.
+    const core::Mat4 rotated = glm::rotate(identity, 1.0F, core::Vec3{0.0F, 1.0F, 0.0F});
+    const core::Mat4 mirror = glm::scale(identity, core::Vec3{-1.0F, 1.0F, 1.0F});
+    CHECK(winding_variant(glm::translate(rotated, core::Vec3{4.0F, 5.0F, 6.0F})) ==
+          WindingVariant::CounterClockwise);
+    CHECK(winding_variant(rotated * mirror) == WindingVariant::Clockwise);
+    CHECK(winding_variant(mirror * rotated) == WindingVariant::Clockwise);
+
+    // A collapsed (zero-scale) model is not mirrored.
+    CHECK(winding_variant(glm::scale(identity, core::Vec3{0.0F, 1.0F, 1.0F})) ==
+          WindingVariant::CounterClockwise);
+}
+
+TEST_CASE("group_draws_by_winding keeps input order inside each variant", "[scene_renderer]") {
+    const core::Mat4 identity{1.0F};
+    const core::Mat4 mirror = glm::scale(identity, core::Vec3{-1.0F, 1.0F, 1.0F});
+    std::vector<Draw> draws(5);
+    draws[0].model = identity;
+    draws[1].model = mirror;
+    draws[2].model = identity;
+    draws[3].model = mirror;
+    draws[4].model = identity;
+
+    const DrawOrder grouped = group_draws_by_winding(draws);
+    REQUIRE(grouped.order.size() == 5);
+    CHECK(grouped.clockwise_begin == 3);
+    CHECK(grouped.order == std::vector<std::uint32_t>{0, 2, 4, 1, 3});
+
+    const DrawOrder empty = group_draws_by_winding({});
+    CHECK(empty.order.empty());
+    CHECK(empty.clockwise_begin == 0);
+
+    std::vector<Draw> only_mirrored(2);
+    only_mirrored[0].model = mirror;
+    only_mirrored[1].model = mirror;
+    const DrawOrder all_clockwise = group_draws_by_winding(only_mirrored);
+    CHECK(all_clockwise.clockwise_begin == 0);
+    CHECK(all_clockwise.order == std::vector<std::uint32_t>{0, 1});
+}
+
+TEST_CASE("prepare_lights puts the first directional light at slot 0", "[scene_renderer]") {
+    const std::vector<lighting::LightData> input = {point(1.0F), directional(0.6F, 0.25F),
+                                                    point(2.0F)};
+    const LightSet set = prepare_lights(input);
+
+    REQUIRE(set.lights.size() == 3);
+    CHECK(set.has_sun);
+    CHECK(set.lights[0].type == static_cast<std::uint32_t>(lighting::LightType::Directional));
+    CHECK(set.lights[0].intensity == Approx(0.6F));
+    CHECK(set.lights[0].position_or_direction[0] == Approx(0.25F));
+    // Point lights follow in input order.
+    CHECK(set.lights[1].position_or_direction[0] == Approx(1.0F));
+    CHECK(set.lights[2].position_or_direction[0] == Approx(2.0F));
+    CHECK(set.ignored_directional == 0);
+    CHECK(set.ignored_point == 0);
+}
+
+TEST_CASE("prepare_lights supplies a zero-intensity sun when none is given", "[scene_renderer]") {
+    SECTION("empty input") {
+        const LightSet set = prepare_lights({});
+        REQUIRE(set.lights.size() == 1);
+        CHECK_FALSE(set.has_sun);
+        CHECK(set.lights[0].type == static_cast<std::uint32_t>(lighting::LightType::Directional));
+        CHECK(set.lights[0].intensity == 0.0F);
+    }
+    SECTION("points only") {
+        const std::vector<lighting::LightData> input = {point(5.0F), point(6.0F)};
+        const LightSet set = prepare_lights(input);
+        REQUIRE(set.lights.size() == 3);
+        CHECK_FALSE(set.has_sun);
+        CHECK(set.lights[0].intensity == 0.0F);
+        CHECK(set.lights[0].type == static_cast<std::uint32_t>(lighting::LightType::Directional));
+        CHECK(set.lights[1].position_or_direction[0] == Approx(5.0F));
+        CHECK(set.lights[2].position_or_direction[0] == Approx(6.0F));
+    }
+}
+
+TEST_CASE("prepare_lights ignores extra directional lights and point lights past the limit",
+          "[scene_renderer]") {
+    SECTION("further directional lights are counted, not used") {
+        const std::vector<lighting::LightData> input = {directional(1.0F), directional(2.0F),
+                                                        point(1.0F), directional(3.0F)};
+        const LightSet set = prepare_lights(input);
+        REQUIRE(set.lights.size() == 2);
+        CHECK(set.lights[0].intensity == Approx(1.0F));
+        CHECK(set.ignored_directional == 2);
+        CHECK(set.ignored_point == 0);
+    }
+    SECTION("exactly kMaxLights fit, one more is ignored") {
+        std::vector<lighting::LightData> input = {directional(1.0F)};
+        input.reserve(lighting::kMaxLights + 2);
+        for (std::uint32_t i = 0; i < lighting::kMaxLights - 1; ++i) {
+            input.push_back(point(static_cast<float>(i)));
+        }
+        LightSet set = prepare_lights(input);
+        CHECK(set.lights.size() == lighting::kMaxLights);
+        CHECK(set.ignored_point == 0);
+
+        input.push_back(point(999.0F));
+        input.push_back(point(1000.0F));
+        set = prepare_lights(input);
+        CHECK(set.lights.size() == lighting::kMaxLights);
+        CHECK(set.ignored_point == 2);
+        // The first points are kept in order, the overflow is dropped from the end.
+        CHECK(set.lights.back().position_or_direction[0] ==
+              Approx(static_cast<float>(lighting::kMaxLights - 2)));
+    }
+    SECTION("a missing sun leaves room for 63 point lights") {
+        std::vector<lighting::LightData> input;
+        input.reserve(lighting::kMaxLights);
+        for (std::uint32_t i = 0; i < lighting::kMaxLights; ++i) {
+            input.push_back(point(static_cast<float>(i)));
+        }
+        const LightSet set = prepare_lights(input);
+        CHECK(set.lights.size() == lighting::kMaxLights);
+        CHECK(set.ignored_point == 1);
+        CHECK_FALSE(set.has_sun);
+    }
+}
+
+TEST_CASE("fit_shadow_cascades covers each camera slice and ends at the far plane",
+          "[scene_renderer]") {
+    core::Camera camera;
+    camera.position = core::Vec3{0.0F, 3.5F, 8.0F};
+    camera.target = core::Vec3{0.0F, 0.0F, 0.0F};
+    camera.near_plane = 0.1F;
+    camera.far_plane = 40.0F;
+    camera.aspect = 16.0F / 9.0F;
+    const core::Vec3 sun{-0.3F, -0.8F, -0.4F};
+
+    const auto cascades = fit_shadow_cascades(camera, sun);
+
+    float previous_far = camera.near_plane;
+    for (std::uint32_t i = 0; i < shadows::kCascadeCount; ++i) {
+        CHECK(cascades[i].far_split_depth > previous_far);
+        previous_far = cascades[i].far_split_depth;
+    }
+    CHECK(cascades.back().far_split_depth == Approx(camera.far_plane));
+
+    // Every corner of the slice's camera frustum lands inside the cascade's clip volume.
+    for (std::uint32_t i = 0; i < shadows::kCascadeCount; ++i) {
+        const float slice_near = (i == 0) ? camera.near_plane : cascades[i - 1].far_split_depth;
+        const auto corners =
+            shadows::compute_frustum_corners(camera, slice_near, cascades[i].far_split_depth);
+        core::Mat4 view_projection{1.0F};
+        for (int column = 0; column < 4; ++column) {
+            for (int row = 0; row < 4; ++row) {
+                view_projection[column][row] = cascades[i].view_projection[column * 4 + row];
+            }
+        }
+        for (const core::Vec3& corner : corners) {
+            const glm::vec4 clip = view_projection * glm::vec4(corner, 1.0F);
+            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+            CHECK(std::abs(ndc.x) <= 1.001F);
+            CHECK(std::abs(ndc.y) <= 1.001F);
+            CHECK(ndc.z >= -0.001F);
+            CHECK(ndc.z <= 1.001F);
+        }
+    }
+}
+
+TEST_CASE("fit_shadow_cascades follows the camera aspect it is given", "[scene_renderer]") {
+    core::Camera wide;
+    wide.aspect = 2.0F;
+    core::Camera tall = wide;
+    tall.aspect = 0.5F;
+    const core::Vec3 sun{0.2F, -1.0F, 0.1F};
+
+    const auto wide_cascades = fit_shadow_cascades(wide, sun);
+    const auto tall_cascades = fit_shadow_cascades(tall, sun);
+
+    // The splits depend on near/far only; the light-space fit depends on the frustum shape.
+    CHECK(wide_cascades[1].far_split_depth == Approx(tall_cascades[1].far_split_depth));
+    bool differs = false;
+    for (int i = 0; i < 16; ++i) {
+        differs =
+            differs || wide_cascades[2].view_projection[i] != tall_cascades[2].view_projection[i];
+    }
+    CHECK(differs);
+}
+
+namespace {
+
+Draw drawable(std::uint32_t entity, const core::Mat4& model) {
+    Draw draw;
+    draw.position_buffer = rhi::BufferHandle{.id = 1};
+    draw.attribute_buffer = rhi::BufferHandle{.id = 2};
+    draw.index_buffer = rhi::BufferHandle{.id = 3};
+    draw.index_count = 6;
+    draw.entity_index = entity;
+    draw.entity_generation = entity + 100;
+    draw.model = model;
+    return draw;
+}
+
+} // namespace
+
+TEST_CASE("plan_draws keeps draws and instances parallel and skips undrawable meshes",
+          "[scene_renderer]") {
+    const core::Mat4 identity{1.0F};
+    const core::Mat4 mirror = glm::scale(identity, core::Vec3{-1.0F, 1.0F, 1.0F});
+
+    std::vector<Draw> input = {
+        drawable(0, identity), drawable(1, mirror),   drawable(2, identity),
+        drawable(3, mirror),   drawable(4, identity),
+    };
+    input[1].attribute_buffer = {}; // first clockwise draw: no attribute stream, not drawn
+    input[2].index_count = 0;       // nothing to draw
+    input[4].position_buffer = {};
+
+    const DrawPlan plan = plan_draws(input);
+
+    REQUIRE(plan.draws.size() == 2);
+    REQUIRE(plan.instances.size() == plan.draws.size());
+    CHECK(plan.skipped == 3);
+    // Counter-clockwise group (entity 0), then the clockwise group (entity 3).
+    CHECK(plan.draws[0].entity_index == 0);
+    CHECK(plan.draws[1].entity_index == 3);
+    CHECK(plan.clockwise_begin == 1);
+    // instances[i] describes draws[i] (the draw is selected with first_instance = i).
+    for (std::size_t i = 0; i < plan.draws.size(); ++i) {
+        CHECK(plan.instances[i].entity_index == plan.draws[i].entity_index);
+        CHECK(plan.instances[i].entity_generation == plan.draws[i].entity_generation);
+    }
+    CHECK(plan.instances[1].model[0] == Approx(-1.0F)); // the mirrored model travels with its draw
+}
+
+TEST_CASE("plan_draws handles empty, all-skipped and single-variant input", "[scene_renderer]") {
+    const core::Mat4 identity{1.0F};
+    const core::Mat4 mirror = glm::scale(identity, core::Vec3{1.0F, -1.0F, 1.0F});
+
+    const DrawPlan empty = plan_draws({});
+    CHECK(empty.draws.empty());
+    CHECK(empty.instances.empty());
+    CHECK(empty.clockwise_begin == 0);
+    CHECK(empty.skipped == 0);
+
+    std::vector<Draw> unusable = {drawable(0, identity), drawable(1, mirror)};
+    unusable[0].index_buffer = {};
+    unusable[1].index_count = 0;
+    const DrawPlan none = plan_draws(unusable);
+    CHECK(none.draws.empty());
+    CHECK(none.clockwise_begin == 0);
+    CHECK(none.skipped == 2);
+
+    const DrawPlan only_ccw =
+        plan_draws(std::vector<Draw>{drawable(0, identity), drawable(1, identity)});
+    CHECK(only_ccw.draws.size() == 2);
+    CHECK(only_ccw.clockwise_begin == 2);
+
+    const DrawPlan only_cw =
+        plan_draws(std::vector<Draw>{drawable(0, mirror), drawable(1, mirror)});
+    CHECK(only_cw.draws.size() == 2);
+    CHECK(only_cw.clockwise_begin == 0);
+}

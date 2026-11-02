@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -169,23 +170,29 @@ public:
     // frame lifetimes.
     void write_material(std::uint32_t slot, const void* data, std::size_t size) const;
 
-    // Writes `light_count` (must be <= kMaxLights) LightData-sized
-    // entries into the light data storage buffer, starting at offset 0
-    // - a plain memcpy into the persistently-mapped buffer (spec 0008
+    // Queues `light_count` (must be <= kMaxLights) LightData-sized entries
+    // for the light data storage buffer, starting at offset 0 (spec 0008
     // T007 - replaces M7's single-instance write_light()). Lights are
-    // uploaded as one dense array each time (no per-light slot
-    // allocator - spec 0008 plan.md's "Light population": the *set* of
-    // active lights doesn't grow/shrink at runtime in this milestone).
-    void write_lights(const void* data, std::uint32_t light_count) const;
+    // uploaded as one dense array each time (no per-light slot allocator -
+    // spec 0008 plan.md's "Light population": the *set* of active lights
+    // doesn't grow/shrink at runtime in this milestone). The GPU buffer is
+    // updated by the next record_pending_uploads(), never by the CPU
+    // directly (see "Frame-in-flight safe uploads" below); the latest call
+    // before a frame wins.
+    void write_lights(const void* data, std::uint32_t light_count);
 
-    // Writes `cascade_count` (must be <= kCascadeCount)
-    // ShadowCascadeData-sized entries into the shadow cascade storage
-    // buffer, starting at offset 0 (spec 0009 T009) - a plain memcpy
-    // into the persistently-mapped buffer, mirroring write_lights()'s
-    // shape exactly. Recomputed and re-uploaded once per frame by the
-    // caller (the camera moves every frame - no caching, spec.md's
-    // non-goals).
-    void write_shadow_cascades(const void* data, std::uint32_t cascade_count) const;
+    // Queues `cascade_count` (must be <= kCascadeCount)
+    // ShadowCascadeData-sized entries for the shadow cascade storage
+    // buffer, starting at offset 0 (spec 0009 T009), mirroring
+    // write_lights()'s shape and timing exactly. Recomputed and re-uploaded
+    // once per frame by the caller (the camera moves every frame - no
+    // caching, spec.md's non-goals).
+    void write_shadow_cascades(const void* data, std::uint32_t cascade_count);
+
+    // Records the pending light/cascade uploads (if any) into `cmd`, which
+    // must be in the recording state with `frame_slot`'s in-flight fence
+    // already waited. No-op when nothing is pending.
+    void record_pending_uploads(VkCommandBuffer cmd, std::uint32_t frame_slot);
 
     // Writes the shadow map depth image array's combined image/sampler
     // descriptor (spec 0009 T007) - `view` must be the image's "whole
@@ -210,7 +217,13 @@ public:
         return set_;
     }
 
+    // Staging slots for record_pending_uploads(); must cover VulkanFrameContext::kMaxFramesInFlight
+    // (asserted in vulkan_device.cpp).
+    static constexpr std::uint32_t kUploadSlotCount = 2;
+
 private:
+    void create_upload_staging();
+
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
@@ -226,10 +239,34 @@ private:
     void* light_buffer_mapped_ = nullptr;
 
     // Per-cascade shadow view-projection storage buffer (spec 0009
-    // T009) - mirrors light_buffer_'s persistently-mapped shape exactly.
+    // T009) - same shape and upload path as light_buffer_ (updated only by
+    // record_pending_uploads()).
     VkBuffer shadow_cascade_buffer_ = VK_NULL_HANDLE;
     VmaAllocation shadow_cascade_allocation_ = VK_NULL_HANDLE;
     void* shadow_cascade_buffer_mapped_ = nullptr;
+
+    // Frame-in-flight safe uploads (0021:T001a). The two storage buffers
+    // above are read by up to kUploadSlotCount frames still executing on
+    // the GPU, so the CPU never writes them: write_lights() /
+    // write_shadow_cascades() copy into these pending blocks, and
+    // record_pending_uploads() records, at the start of the frame's command
+    // buffer, a barrier (earlier frames' shader reads -> transfer write),
+    // a vkCmdCopyBuffer from this frame slot's staging buffer and a barrier
+    // (transfer write -> shader read). The slot's staging buffer is safe to
+    // write because render_frame() has waited the slot's in-flight fence.
+    std::vector<std::byte> pending_lights_;
+    std::vector<std::byte> pending_shadow_cascades_;
+    std::size_t pending_light_bytes_ = 0;
+    std::size_t pending_cascade_bytes_ = 0;
+    bool lights_dirty_ = false;
+    bool cascades_dirty_ = false;
+    struct UploadStaging {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        void* mapped = nullptr;
+    };
+    // One buffer per frame slot: [lights block | shadow cascade block].
+    std::array<UploadStaging, kUploadSlotCount> upload_staging_{};
 
     // GPU-internal only (spec 0008 T007) - written by the light-culling
     // compute pass, read by the fragment shader; never CPU-writable, no

@@ -5,9 +5,11 @@
 #include <aurore/rhi/types.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <stdexcept>
 
 #include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
 #include "../engine/rhi/vulkan/src/vulkan_descriptors.hpp"
+#include "../engine/rhi/vulkan/src/vulkan_vertex_input.hpp"
 
 using namespace aurore::rhi;
 
@@ -169,5 +171,72 @@ TEST_CASE("RHI BindlessSlotAllocator allocation/free logic", "[rhi]") {
         allocator.free(a);
         allocator.free(b);
         CHECK(allocator.allocated_count() == 0);
+    }
+}
+
+TEST_CASE("RHI vertex input rate translation", "[rhi][instancing]") {
+    CHECK(translate_input_rate(VertexInputRate::Vertex) == VK_VERTEX_INPUT_RATE_VERTEX);
+    CHECK(translate_input_rate(VertexInputRate::Instance) == VK_VERTEX_INPUT_RATE_INSTANCE);
+
+    // Existing bindings (no input_rate written) must keep per-vertex stepping.
+    const VertexInputBinding legacy{.binding = 0, .stride = 12};
+    CHECK(translate_input_rate(legacy.input_rate) == VK_VERTEX_INPUT_RATE_VERTEX);
+
+    CHECK_THROWS_AS(translate_input_rate(static_cast<VertexInputRate>(2)), std::invalid_argument);
+}
+
+TEST_CASE("RHI bind_vertex_buffers argument validation", "[rhi][instancing]") {
+    SECTION("accepts one buffer at binding 0 and the 3-stream editor layout") {
+        CHECK_NOTHROW(validate_vertex_buffer_binding(0, 1, 1));
+        CHECK_NOTHROW(validate_vertex_buffer_binding(0, 3, 3));
+        CHECK_NOTHROW(validate_vertex_buffer_binding(2, 1, 1));
+    }
+
+    SECTION("accepts a range that ends exactly at the limit") {
+        CHECK_NOTHROW(validate_vertex_buffer_binding(kMaxVertexBindings - 3, 3, 3));
+        CHECK_NOTHROW(validate_vertex_buffer_binding(0, kMaxVertexBindings, kMaxVertexBindings));
+    }
+
+    SECTION("rejects an empty buffer list") {
+        CHECK_THROWS_AS(validate_vertex_buffer_binding(0, 0, 0), std::invalid_argument);
+    }
+
+    SECTION("rejects an offsets list of a different size") {
+        CHECK_THROWS_AS(validate_vertex_buffer_binding(0, 2, 1), std::invalid_argument);
+        CHECK_THROWS_AS(validate_vertex_buffer_binding(0, 1, 2), std::invalid_argument);
+        CHECK_THROWS_AS(validate_vertex_buffer_binding(0, 1, 0), std::invalid_argument);
+    }
+
+    SECTION("rejects a binding range past the limit without wrapping") {
+        CHECK_THROWS_AS(validate_vertex_buffer_binding(kMaxVertexBindings - 2, 3, 3),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(validate_vertex_buffer_binding(kMaxVertexBindings, 1, 1),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(validate_vertex_buffer_binding(0xFFFFFFFFU, 1, 1), std::invalid_argument);
+        CHECK_THROWS_AS(
+            validate_vertex_buffer_binding(0, kMaxVertexBindings + 1, kMaxVertexBindings + 1),
+            std::invalid_argument);
+    }
+}
+
+TEST_CASE("RHI draw_indexed instance range validation", "[rhi][instancing]") {
+    constexpr std::uint32_t kMax = 0xFFFFFFFFU;
+
+    SECTION("accepts the legacy single instance and typical per-draw instances") {
+        CHECK_NOTHROW(validate_instance_range(1, 0));
+        CHECK_NOTHROW(validate_instance_range(1, 41));
+        CHECK_NOTHROW(validate_instance_range(64, 1000));
+    }
+
+    SECTION("accepts a range ending exactly at the 32-bit boundary and a zero count") {
+        CHECK_NOTHROW(validate_instance_range(1, kMax - 1));
+        CHECK_NOTHROW(validate_instance_range(kMax, 0));
+        CHECK_NOTHROW(validate_instance_range(0, kMax));
+    }
+
+    SECTION("rejects a range that overflows 32 bits") {
+        CHECK_THROWS_AS(validate_instance_range(1, kMax), std::invalid_argument);
+        CHECK_THROWS_AS(validate_instance_range(2, kMax - 1), std::invalid_argument);
+        CHECK_THROWS_AS(validate_instance_range(kMax, 1), std::invalid_argument);
     }
 }

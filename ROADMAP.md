@@ -141,7 +141,7 @@ reference-scene acceptance are explicitly inserted below, before controller.
 | 1 / M16 / 11c | 0018-editor-viewport-selection | Viewport click picking, one shared selection synchronized with hierarchy/inspector/gizmo, input exclusion and stale-entity/scene safety; sane fresh default dock layout. |
 | 2 / M17 / 11d | 0019-editor-authoring-essentials | Persistent entity names, duplicate, frame selection and undo/redo for create/delete/transform; separate bounded tasks/design gates, no silently chosen parent-child duplication policy. |
 | 3 / M18 / 12b-import | 0020-project-assets-static-import | User-facing import and project-managed external files; persistent UUID→path catalog/relaunch resolution including built-ins; richer static opaque glTF 2.0, preferably self-contained GLB while retaining .gltf/tinygltf/sidecar identity; node transforms, multiple needed primitives, normals and UVs; reject unsupported inputs/extensions clearly. |
-| 4 / M19 / 12c-lit | 0021-editor-lit-scene-rendering | Reuse delivered sample PBR, directional/point lights, clustered culling and directional CSM in reusable scene rendering; editor light authoring/persistence. These capabilities are delivered in samples, not yet integrated in the editor; no duplicate sample renderer. |
+| 4 / M19 / 12c-lit | 0021-editor-lit-scene-rendering | Reuse delivered sample PBR, directional/point lights, clustered culling and directional CSM in reusable scene rendering; editor light authoring/persistence. These capabilities now run in the editor through the reusable `engine/scene_renderer` (delivered through 0021:T006; closure with T007); no duplicate sample renderer. |
 | 5 / M20 / 12d-materials | 0022-textured-pbr-material-assets | Persistent material/texture references, assignment and inspector; base-color, normal, roughness, metallic and AO maps; normals/UVs/tangents, sRGB color versus linear data maps and mipmaps. PNG/JPEG/u8 ordinary images first; preserve the distinction from float HDR IBL. Small licensed rock/wood/metal/calibration content, CC0 recommended. |
 | 6 / M21 / 12b-browser | 0023-asset-browser-placement | Searchable mesh/material/texture catalog, rendered thumbnails and preview pane reusing the renderer; viewport asset drag/drop with explicit placement rule and create-selected entity. A basic list may arrive earlier; hierarchy reparent drag/drop is not asset instancing. |
 | 7 / M22 / 12e-skylight | 0024-hdr-skylight | Preserve float HDR environment data; actual diffuse/specular IBL with roughness filtering and BRDF support, intensity/orientation authoring. Visible environment optional; sky-image-only is not lighting. Exposure controls require a design gate; no mandatory autoexposure/full GI. |
@@ -152,16 +152,15 @@ reference-scene acceptance are explicitly inserted below, before controller.
 The [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md) (M16) and the
 [0019 bundle](.specify/specs/0019-editor-authoring-essentials/spec.md) (M17) are
 COMPLETE (verified 2026-10-15); the [0020 bundle](.specify/specs/0020-project-assets-static-import/spec.md) (M18)
-has T000-T004 delivered and T005 (convergence and the next bundle) validated awaiting
-its delivery on PR#111 (M18 is COMPLETE once that delivery is folded); and the prepared
-[0021 bundle](.specify/specs/0021-editor-lit-scene-rendering/spec.md) (M19, DRAFT, unstarted)
-starts at its T000 research/human architecture gate;
+is COMPLETE (T000-T005 delivered, verified 2026-10-16); and the
+[0021 bundle](.specify/specs/0021-editor-lit-scene-rendering/spec.md) (M19, VALIDATION_PENDING: T000-T006 delivered)
+starts at its T000 research/human architecture gate (recorded: ADR-0020, T000 delivered via PR#112; T001, the additive RHI calls, is delivered via PR#114; T001a, the scene renderer extraction, is delivered via PR#115; T002, the editor's Viewport and Renderer tabs on the scene renderer, is delivered via PR#116; T003, the `ecs::Light` component and its scene persistence, is delivered via PR#117; T004, editor light authoring, is delivered via PR#118; T005, the sun's shadows in the Renderer tab, is delivered via PR#119; T006, the live acceptance, is delivered via PR#120; T007, the convergence and the M20 handoff, is validated on PR#121) and the prepared [0022 bundle](.specify/specs/0022-textured-pbr-material-assets/spec.md) (M20, DRAFT, unstarted) starts at its T000 research/human architecture gate;
 [ADR-0016](docs/decisions/ADR-0016-scene-authoring-priority.md)
-records approval boundaries. M20–M25 names above reserve directories under
+records approval boundaries. M21–M25 names above reserve directories under
 `.specify/specs/`; they are not links to existing bundles or approved plans.
-M19's final task prepares the real 0022 bundle and its first research/approval
-task. A fresh /new then /next recovers through the execution index, verifies the
-M18 close-out delivery and executes only the first incomplete 0021 task.
+M19's final task prepared the real 0022 bundle and its first research/approval
+task. A fresh /new then /next verifies PR#121 (0021:T007) and
+executes only the first incomplete 0022 task (T000, the material/texture architecture research and the human approval).
 
 No FBX/OBJ, skinning/animation, automated website import or blanket import
 format expansion is approved. Obtain real assets with recorded licenses;

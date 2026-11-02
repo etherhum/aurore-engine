@@ -5,8 +5,11 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <span>
 #include <stdexcept>
 #include <vk_mem_alloc.h>
+
+#include "vulkan_barriers.hpp"
 
 namespace aurore::rhi {
 
@@ -215,17 +218,18 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     // Scene light data storage buffer (spec 0008 T007 - replaces M7's
     // single-instance light uniform buffer): kMaxLights elements,
-    // persistently mapped, written once at creation with zeroed
-    // placeholder data - Device::update_lights() (hardcoded light
-    // values, set once at startup by sample code) is expected to
-    // overwrite it before the first frame that depends on lighting is
-    // rendered. Vulkan-free (this class does not know about
+    // persistently mapped (the mapping is only used for the zeroed
+    // placeholder written once here; afterwards the GPU buffer is updated
+    // by record_pending_uploads()) - Device::update_lights() (hardcoded
+    // light values, set once at startup by sample code) queues the
+    // data that replaces it before the first frame that depends on
+    // lighting is rendered. Vulkan-free (this class does not know about
     // aurore::lighting::LightData, only its byte size,
     // kLightDataStride, per ADR-0003).
     VkBufferCreateInfo light_buffer_info{};
     light_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     light_buffer_info.size = kMaxLights * kLightDataStride;
-    light_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    light_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     light_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
     VmaAllocationCreateInfo light_alloc_info{};
@@ -260,12 +264,14 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     // Per-cascade shadow view-projection storage buffer (spec 0009
     // T009) - kCascadeCount elements, persistently mapped, zero-
     // initialized at creation (mirrors the light data buffer above
-    // exactly). VulkanDevice::update_shadow_cascades() overwrites it
+    // exactly). VulkanDevice::update_shadow_cascades() queues new data that
+    // record_pending_uploads() copies into it at the start of a frame
     // once per frame (the camera moves every frame - no caching).
     VkBufferCreateInfo shadow_cascade_buffer_info{};
     shadow_cascade_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     shadow_cascade_buffer_info.size = kCascadeCount * kShadowCascadeDataStride;
-    shadow_cascade_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    shadow_cascade_buffer_info.usage =
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     shadow_cascade_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
     VmaAllocationCreateInfo shadow_cascade_alloc_info{};
@@ -331,6 +337,8 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     AURORE_LOG_INFO("RHI", "Shadow cascade storage buffer allocated ({} cascades, {} bytes each).",
                     kCascadeCount, kShadowCascadeDataStride);
+
+    create_upload_staging();
 
     // Cluster range + light index list buffers (spec 0008 T007):
     // written by the light-culling compute pass, read by the fragment
@@ -442,7 +450,38 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
                     kShadowMapArrayDescriptorBinding);
 }
 
+void VulkanBindlessDescriptors::create_upload_staging() {
+    // Per-frame-slot staging for light/cascade uploads (see
+    // record_pending_uploads()) and the CPU-side pending blocks.
+    pending_lights_.assign(static_cast<std::size_t>(kMaxLights * kLightDataStride), std::byte{0});
+    pending_shadow_cascades_.assign(
+        static_cast<std::size_t>(kCascadeCount * kShadowCascadeDataStride), std::byte{0});
+    for (UploadStaging& staging : upload_staging_) {
+        VkBufferCreateInfo staging_info{};
+        staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        staging_info.size =
+            kMaxLights * kLightDataStride + kCascadeCount * kShadowCascadeDataStride;
+        staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VmaAllocationCreateInfo staging_alloc_info{};
+        staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+        staging_alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                                   VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo staging_result{};
+        VK_CHECK(vmaCreateBuffer(allocator_, &staging_info, &staging_alloc_info, &staging.buffer,
+                                 &staging.allocation, &staging_result));
+        staging.mapped = staging_result.pMappedData;
+    }
+}
+
 VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
+    for (UploadStaging& staging : upload_staging_) {
+        if (staging.buffer != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(allocator_, staging.buffer, staging.allocation);
+            staging = {};
+        }
+    }
     if (shadow_sampler_ != VK_NULL_HANDLE) {
         vkDestroySampler(device_, shadow_sampler_, nullptr);
         shadow_sampler_ = VK_NULL_HANDLE;
@@ -518,18 +557,20 @@ void VulkanBindlessDescriptors::write_material(std::uint32_t slot, const void* d
     std::memcpy(destination, data, size);
 }
 
-void VulkanBindlessDescriptors::write_lights(const void* data, std::uint32_t light_count) const {
+void VulkanBindlessDescriptors::write_lights(const void* data, std::uint32_t light_count) {
     if (light_count > kMaxLights) {
         AURORE_LOG_FATAL("RHI", "write_lights: light_count ({}) exceeds kMaxLights ({})",
                          light_count, kMaxLights);
         throw std::runtime_error("aurore::rhi: write_lights light_count exceeds kMaxLights");
     }
-    std::memcpy(light_buffer_mapped_, data,
-                static_cast<std::size_t>(light_count) * static_cast<std::size_t>(kLightDataStride));
+    pending_light_bytes_ =
+        static_cast<std::size_t>(light_count) * static_cast<std::size_t>(kLightDataStride);
+    std::memcpy(pending_lights_.data(), data, pending_light_bytes_);
+    lights_dirty_ = true;
 }
 
 void VulkanBindlessDescriptors::write_shadow_cascades(const void* data,
-                                                      std::uint32_t cascade_count) const {
+                                                      std::uint32_t cascade_count) {
     if (cascade_count > kCascadeCount) {
         AURORE_LOG_FATAL("RHI",
                          "write_shadow_cascades: cascade_count ({}) exceeds kCascadeCount ({})",
@@ -537,9 +578,69 @@ void VulkanBindlessDescriptors::write_shadow_cascades(const void* data,
         throw std::runtime_error(
             "aurore::rhi: write_shadow_cascades cascade_count exceeds kCascadeCount");
     }
-    std::memcpy(shadow_cascade_buffer_mapped_, data,
-                static_cast<std::size_t>(cascade_count) *
-                    static_cast<std::size_t>(kShadowCascadeDataStride));
+    pending_cascade_bytes_ = static_cast<std::size_t>(cascade_count) *
+                             static_cast<std::size_t>(kShadowCascadeDataStride);
+    std::memcpy(pending_shadow_cascades_.data(), data, pending_cascade_bytes_);
+    cascades_dirty_ = true;
+}
+
+void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
+                                                       std::uint32_t frame_slot) {
+    if (!lights_dirty_ && !cascades_dirty_) {
+        return;
+    }
+    const UploadStaging& staging = upload_staging_[frame_slot % kUploadSlotCount];
+    constexpr VkDeviceSize kLightBlockBytes = kMaxLights * kLightDataStride;
+
+    std::array<VkBufferCopy, 2> regions{};
+    std::array<VkBuffer, 2> destinations{};
+    std::uint32_t region_count = 0;
+    auto* staging_bytes = static_cast<std::byte*>(staging.mapped);
+    if (lights_dirty_ && pending_light_bytes_ > 0) {
+        std::memcpy(staging_bytes, pending_lights_.data(), pending_light_bytes_);
+        regions[region_count] = {.srcOffset = 0, .dstOffset = 0, .size = pending_light_bytes_};
+        destinations[region_count++] = light_buffer_;
+    }
+    if (cascades_dirty_ && pending_cascade_bytes_ > 0) {
+        std::memcpy(staging_bytes + kLightBlockBytes, pending_shadow_cascades_.data(),
+                    pending_cascade_bytes_);
+        regions[region_count] = {
+            .srcOffset = kLightBlockBytes, .dstOffset = 0, .size = pending_cascade_bytes_};
+        destinations[region_count++] = shadow_cascade_buffer_;
+    }
+    lights_dirty_ = false;
+    cascades_dirty_ = false;
+    if (region_count == 0) {
+        return;
+    }
+    // No-op on coherent memory; required before the GPU reads non-coherent host memory.
+    vmaFlushAllocation(allocator_, staging.allocation, 0, VK_WHOLE_SIZE);
+
+    constexpr VkPipelineStageFlags2 kShaderStages =
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+
+    // Every earlier frame's shader reads (and copies) finish before this frame's copy writes.
+    VkMemoryBarrier2 before_copy{};
+    before_copy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    before_copy.srcStageMask = kShaderStages | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    before_copy.srcAccessMask =
+        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    before_copy.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    before_copy.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    cmd_pipeline_barrier2(cmd, {}, {}, std::span<const VkMemoryBarrier2>(&before_copy, 1));
+
+    for (std::uint32_t i = 0; i < region_count; ++i) {
+        vkCmdCopyBuffer(cmd, staging.buffer, destinations[i], 1, &regions[i]);
+    }
+
+    // This frame's shaders read the freshly copied data.
+    VkMemoryBarrier2 after_copy{};
+    after_copy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    after_copy.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    after_copy.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    after_copy.dstStageMask = kShaderStages;
+    after_copy.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+    cmd_pipeline_barrier2(cmd, {}, {}, std::span<const VkMemoryBarrier2>(&after_copy, 1));
 }
 
 void VulkanBindlessDescriptors::write_shadow_map_array(VkImageView view) const {

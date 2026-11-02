@@ -1,0 +1,134 @@
+#pragma once
+
+// Pure, device-free parts of the scene renderer (ADR-0020 sections 1-3, 0021:T001a):
+// the draw/instance data model and the CPU decisions that must be testable as behavior
+// (instance layout, winding variant per draw, light-array construction, cascade fitting).
+
+#include <aurore/core/camera.hpp>
+#include <aurore/core/math.hpp>
+#include <aurore/lighting/light_data.hpp>
+#include <aurore/rhi/handles.hpp>
+#include <aurore/shadows/cascade_data.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace aurore::scene_renderer {
+
+// Instance flag bits (InstanceData::flags). Bit 0 = unlit: the fragment shader outputs the
+// albedo directly (the editor's Viewport tab); the unlit path is a flag, not a second pipeline.
+inline constexpr std::uint32_t kInstanceFlagUnlit = 1U;
+
+// Entity id written to the id target for draws that are not entities (and the null id).
+inline constexpr std::uint32_t kNoEntity = 0xFFFFFFFFU;
+
+// Value of Draw::bindless_texture_index meaning "none" (the material's own texture is used).
+inline constexpr std::uint32_t kNoTexture = 0xFFFFFFFFU;
+
+// Per-instance vertex stream element (ADR-0020 section 3), 96 bytes, binding 2 / locations 3-9
+// of the lit pipelines. The model matrix is column-major (glm::mat4 memory order).
+struct InstanceData {
+    float model[16];
+    float color[4];
+    std::uint32_t entity_index;
+    std::uint32_t entity_generation;
+    std::uint32_t flags;
+    std::uint32_t reserved;
+};
+
+static_assert(sizeof(InstanceData) == 96, "the instance stride is part of ADR-0020");
+static_assert(offsetof(InstanceData, model) == 0);
+static_assert(offsetof(InstanceData, color) == 64);
+static_assert(offsetof(InstanceData, entity_index) == 80);
+static_assert(offsetof(InstanceData, entity_generation) == 84);
+static_assert(offsetof(InstanceData, flags) == 88);
+static_assert(offsetof(InstanceData, reserved) == 92);
+
+// One mesh range to draw. Buffer handles are non-owning; the renderer copies what it needs in
+// SceneRenderer::begin_frame() and never retains the caller's list.
+struct Draw {
+    rhi::BufferHandle position_buffer{};  // 12 B per vertex, stream 0
+    rhi::BufferHandle attribute_buffer{}; // 20 B per vertex (normal[3], uv[2]), stream 1
+    rhi::BufferHandle index_buffer{};     // uint32 indices
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    core::Mat4 model{1.0F};
+    std::array<float, 4> color{1.0F, 1.0F, 1.0F, 1.0F};
+    std::uint32_t entity_index = kNoEntity;
+    std::uint32_t entity_generation = kNoEntity;
+    std::uint32_t flags = 0;
+    bool casts_shadow = true;
+    // Device material slot (aurore::materials::MaterialInstance::material_index()) and the
+    // bindless texture used when the material has none; both are pushed per draw. The shader
+    // samples the texture unconditionally, so a draw must name a valid bindless texture (a
+    // 1x1 white one for untextured meshes) unless its material carries its own.
+    std::uint32_t material_index = 0;
+    std::uint32_t bindless_texture_index = kNoTexture;
+};
+
+// Winding variant a draw needs. A mirrored model (negative determinant of its 3x3 part)
+// reverses triangle winding, so the pipeline's front face must flip (glTF 2.0 rule).
+enum class WindingVariant : std::uint8_t {
+    CounterClockwise = 0,
+    Clockwise = 1,
+};
+
+[[nodiscard]] bool mirrors_winding(const core::Mat4& model) noexcept;
+[[nodiscard]] WindingVariant winding_variant(const core::Mat4& model) noexcept;
+
+// The instance-stream element for `draw` (model, color, entity id, flags).
+[[nodiscard]] InstanceData make_instance(const Draw& draw) noexcept;
+
+// Stable order of draw indices: counter-clockwise draws first, then clockwise ones, each group
+// in input order. `clockwise_begin` is the first position of the clockwise group.
+struct DrawOrder {
+    std::vector<std::uint32_t> order;
+    std::size_t clockwise_begin = 0;
+};
+[[nodiscard]] DrawOrder group_draws_by_winding(std::span<const Draw> draws);
+
+// What the renderer submits for a frame: the drawable draws grouped by winding variant (stable
+// inside each group) and the instance-stream element of each, so instances[i] belongs to draws[i]
+// and is selected with first_instance = i. A draw is drawable when it has position, attribute and
+// index buffers and at least one index (meshes without an attribute stream are not drawn,
+// ADR-0020 section 3); the others are counted in `skipped`.
+struct DrawPlan {
+    std::vector<Draw> draws;
+    std::vector<InstanceData> instances;
+    std::size_t clockwise_begin =
+        0; // first position of the clockwise group (== draws.size() if none)
+    std::uint32_t skipped = 0;
+};
+[[nodiscard]] bool is_drawable(const Draw& draw) noexcept;
+[[nodiscard]] DrawPlan plan_draws(std::span<const Draw> input);
+
+// The light array as the GPU sees it: `lights[0]` is always a directional light (the sun),
+// then point lights, at most lighting::kMaxLights entries.
+struct LightSet {
+    std::vector<lighting::LightData> lights;
+    // False: no directional light was supplied and lights[0] is a zero-intensity placeholder
+    // (so the shader's unconditional sun read is defined and only ambient light remains).
+    bool has_sun = false;
+    // Supplied lights the renderer cannot use: directional lights after the sun (the shader
+    // has one sun) and point lights beyond the 63 that fit next to it.
+    std::uint32_t ignored_directional = 0;
+    std::uint32_t ignored_point = 0;
+};
+
+// Builds the LightSet from the caller's lights in priority order (the editor passes them in
+// entity-index order): the first directional light is the sun, the next point lights follow
+// in input order.
+[[nodiscard]] LightSet prepare_lights(std::span<const lighting::LightData> input);
+
+// Splits `camera`'s frustum into shadows::kCascadeCount cascades (lambda blend of logarithmic and
+// uniform splits) and fits each cascade's light-space view-projection to the sun direction
+// (pointing from the light toward the scene). The camera's aspect must already match the
+// extent actually rendered.
+inline constexpr float kCascadeSplitLambda = 0.5F;
+[[nodiscard]] std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
+fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction);
+
+} // namespace aurore::scene_renderer

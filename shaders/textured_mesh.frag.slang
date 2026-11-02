@@ -102,6 +102,18 @@
 #define ENABLE_SHADOWS 1
 #endif
 
+// 0021:T001a (ADR-0020 section 1): permutation keys of the scene renderer. Both default to 0 so
+// every pre-existing permutation (pbr_demo, textured_mesh_demo, lighting_demo) keeps its
+// behavior. INSTANCED_TRANSFORM = 1 must match textured_mesh.vert.slang's key (it adds the
+// instance-colour/entity-id/flags varyings); ENTITY_ID_OUTPUT = 1 adds the id target.
+#ifndef INSTANCED_TRANSFORM
+#define INSTANCED_TRANSFORM 0
+#endif
+
+#ifndef ENTITY_ID_OUTPUT
+#define ENTITY_ID_OUTPUT 0
+#endif
+
 static const uint kInvalidBindlessIndex = 0xFFFFFFFFu;
 static const float kPi = 3.14159265358979323846;
 
@@ -158,15 +170,20 @@ struct MaterialParams {
 
 // Must match aurore::lighting::LightData
 // (engine/lighting/include/aurore/lighting/light_data.hpp) byte-for-
-// byte under std430 (storage buffer) layout rules - verified via
-// `slangc -target glsl`, not assumed.
+// byte under std430 (storage buffer) layout rules - verified via the
+// reflection JSON (tests/test_shader_ports.cpp), not assumed. The pad is three
+// scalars, not a float3: a float3 is 16-byte aligned in std430, which moved it to
+// offset 48 and made the element stride 64 instead of 48 (0021:T004 found that every light
+// but a few was read from the wrong offset).
 struct LightData {
     float3 position_or_direction;
     float range;
     float3 color;
     float intensity;
     uint type;
-    float3 _pad;
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 
 // Must match aurore::lighting::ClusterLightRange exactly.
@@ -184,11 +201,18 @@ struct ClusterLightRange {
 // pipeline layout still declares bindings 5/6 regardless (created once,
 // shared by every pipeline variant), but this permutation's SPIR-V
 // simply never references them, which Vulkan allows.
+//
+// The pad is three scalars, not a float3: std430 aligns a float3 to 16, which
+// put it at offset 80 and made the element stride 96 instead of the CPU's 80
+// (0021:T005 found that every cascade but 0 was read from the wrong offset;
+// LightData had the same defect, 0021:T004).
 #if ENABLE_SHADOWS
 struct ShadowCascadeData {
     float4x4 view_projection;
     float far_split_depth;
-    float3 _pad;
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 #endif
 
@@ -330,18 +354,48 @@ float3 heatmap_color(uint count) {
     return lerp(kStops[i0], kStops[i0 + 1], frac);
 }
 
-[shader("fragment")] float4 main(float2 fragUV : TEXCOORD0, float3 worldPosition : TEXCOORD1,
-                                 float3 worldNormal : NORMAL0, float4 fragCoord : SV_Position)
-    : SV_Target {
+// Fragment inputs, in the same order as textured_mesh.vert.slang's VertexOutput (varying
+// locations follow declaration order).
+struct FragmentInput {
+    float2 uv : TEXCOORD0;
+    float3 world_position : TEXCOORD1;
+    float3 world_normal : NORMAL0;
+#if INSTANCED_TRANSFORM
+    float4 instance_color : COLOR0;
+    nointerpolation uint2 instance_entity : TEXCOORD2;
+    nointerpolation uint instance_flags : TEXCOORD3;
+#endif
+    float4 frag_coord : SV_Position;
+};
+
+float4 shade(FragmentInput input) {
+    const float2 fragUV = input.uv;
+    const float3 worldPosition = input.world_position;
+    const float3 worldNormal = input.world_normal;
+    const float4 fragCoord = input.frag_coord;
+
     MaterialParams material = materials[NonUniformResourceIndex(pc.material_index)];
     const uint texture_index = material.albedo_texture_index != kInvalidBindlessIndex
                                    ? material.albedo_texture_index
                                    : pc.bindless_texture_index;
     const float4 sampled = textures[NonUniformResourceIndex(texture_index)].Sample(fragUV);
+#if INSTANCED_TRANSFORM
+    // The instance colour tints the material albedo (the editor's per-entity colour).
+    const float3 albedo = sampled.rgb * material.albedo.rgb * input.instance_color.rgb;
+    const float alpha = sampled.a * material.albedo.a * input.instance_color.a;
+#else
     const float3 albedo = sampled.rgb * material.albedo.rgb;
+    const float alpha = sampled.a * material.albedo.a;
+#endif
 #if USE_ALPHA_TEST
-    if (sampled.a * material.albedo.a < 0.5) {
+    if (alpha < 0.5) {
         discard;
+    }
+#endif
+#if INSTANCED_TRANSFORM
+    // Unlit instance flag (bit 0): output the albedo directly, no lighting.
+    if ((input.instance_flags & 1u) != 0u) {
+        return float4(albedo, alpha);
     }
 #endif
 
@@ -411,6 +465,31 @@ float3 heatmap_color(uint count) {
     }
 
     color = aces_approx(color);
-    return float4(color, sampled.a * material.albedo.a);
+    return float4(color, alpha);
 #endif
 }
+
+// ENTITY_ID_OUTPUT = 1 adds the R32G32_UINT full-handle id target (SV_Target1, ADR-0017) for
+// pipelines created with an auxiliary attachment: the instance's entity id under
+// INSTANCED_TRANSFORM = 1, the null id otherwise. 0 (default) keeps the single colour output.
+#if ENTITY_ID_OUTPUT
+struct FragmentOutput {
+    float4 color : SV_Target0;
+    uint2 entity : SV_Target1;
+};
+
+[shader("fragment")] FragmentOutput main(FragmentInput input) {
+    FragmentOutput output;
+    output.color = shade(input);
+#if INSTANCED_TRANSFORM
+    output.entity = input.instance_entity;
+#else
+    output.entity = uint2(0xFFFFFFFFu, 0xFFFFFFFFu);
+#endif
+    return output;
+}
+#else
+[shader("fragment")] float4 main(FragmentInput input) : SV_Target {
+    return shade(input);
+}
+#endif

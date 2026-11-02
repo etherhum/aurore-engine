@@ -5,7 +5,8 @@
 namespace aurore::editor {
 
 SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size,
-                                  std::size_t unresolved_mesh_count, std::string_view import_status,
+                                  std::size_t unresolved_mesh_count, std::string_view light_status,
+                                  std::string_view light_warning, std::string_view import_status,
                                   bool import_failed) {
     SceneIoAction action{};
 
@@ -32,6 +33,14 @@ SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_siz
             ImGui::SetTooltip("These entities keep their reference and are not drawn;\n"
                               "saving preserves them. The log names each id and the cause.");
         }
+    }
+
+    // Verbatim text (never a format string): the strings come from the light feed.
+    ImGui::TextUnformatted(light_status.data(), light_status.data() + light_status.size());
+    if (!light_warning.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0F, 0.75F, 0.2F, 1.0F));
+        ImGui::TextWrapped("%.*s", static_cast<int>(light_warning.size()), light_warning.data());
+        ImGui::PopStyleColor();
     }
 
     if (!import_status.empty()) {

@@ -266,3 +266,134 @@ TEST_CASE("Scene::load treats ill-formed UTF-8 bytes in a file as a malformed sc
     CHECK(count == 0);
     std::filesystem::remove(path);
 }
+
+namespace {
+constexpr const char* kTransformJson =
+    R"("Transform": {"position": [0,0,0], "rotation": [1,0,0,0], "scale": [1,1,1]})";
+
+std::size_t count_lights(Scene& scene) {
+    std::size_t count = 0;
+    for (auto [entity, light] : aurore::ecs::View<aurore::ecs::Light>(scene.registry())) {
+        (void)entity;
+        (void)light;
+        ++count;
+    }
+    return count;
+}
+} // namespace
+
+TEST_CASE("Scene save/load round-trips lights with identical parameters, keeps version 1 and "
+          "saves a Light entity by its Transform",
+          "[scene][light]") {
+    using aurore::ecs::Light;
+    using aurore::ecs::LightType;
+    const auto path = temp_scene_path("lights");
+
+    const Light sun{.type = LightType::Directional,
+                    .color = {0.9F, 0.8F, 0.7F},
+                    .intensity = 2.5F,
+                    .range = 0.0F,
+                    .cast_shadows = false};
+    const Light lamp{.type = LightType::Point,
+                     .color = {0.1F, 0.2F, 0.3F},
+                     .intensity = 9.0F,
+                     .range = 4.5F,
+                     .cast_shadows = false};
+    {
+        Scene original;
+        const Entity sun_entity = original.registry().create();
+        const Entity lamp_entity = original.registry().create();
+        const Entity no_transform = original.registry().create();
+        original.registry().emplace<Transform>(sun_entity,
+                                               Transform{.position = {0.0F, 5.0F, 0.0F}});
+        original.registry().emplace<Transform>(lamp_entity,
+                                               Transform{.position = {1.0F, 2.0F, 3.0F}});
+        original.registry().emplace<aurore::ecs::Name>(lamp_entity,
+                                                       aurore::ecs::Name{.value = "Lamp"});
+        original.set_parent(lamp_entity, sun_entity);
+        original.registry().emplace<Light>(sun_entity, sun);
+        original.registry().emplace<Light>(lamp_entity, lamp);
+        // A light without a Transform is not an enumerated entity (KI-0008): not saved.
+        original.registry().emplace<Light>(no_transform, lamp);
+        original.save(path);
+    }
+
+    {
+        std::ifstream file(path);
+        const nlohmann::json root = nlohmann::json::parse(file);
+        CHECK(root.at("version").get<int>() == 1);
+        CHECK(root.at("entities").size() == 2);
+    }
+
+    Scene loaded;
+    REQUIRE_NOTHROW(loaded.load(path));
+    CHECK(count_lights(loaded) == 2);
+    for (auto [entity, light] : aurore::ecs::View<Light>(loaded.registry())) {
+        const Light& expected = light.type == LightType::Point ? lamp : sun;
+        CHECK(light.type == expected.type);
+        CHECK(light.color == expected.color);
+        CHECK(light.intensity == expected.intensity);
+        CHECK(light.range == expected.range);
+        CHECK(light.cast_shadows == expected.cast_shadows);
+        // The component sits on the entity that kept its Transform, name and hierarchy.
+        REQUIRE(loaded.registry().has<Transform>(entity));
+        if (light.type == LightType::Point) {
+            CHECK(loaded.registry().get<Transform>(entity).position.z == 3.0F);
+            CHECK(name_of(loaded, entity) == "Lamp");
+            CHECK(loaded.registry().has<Parent>(entity));
+        }
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene::load of a version-1 file without lights loads unchanged", "[scene][light]") {
+    const auto path = temp_scene_path("legacy_no_lights");
+    {
+        std::ofstream file(path);
+        file << R"({"version": 1, "entities": [{"id": 0, "parent_ref": null, "components": {)"
+             << kTransformJson << "}}]}";
+    }
+
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    CHECK(count_lights(scene) == 0);
+    std::size_t entities = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)entity;
+        (void)transform;
+        ++entities;
+    }
+    CHECK(entities == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene::load keeps the scene and its other lights when one Light value is unusable",
+          "[scene][light]") {
+    const auto path = temp_scene_path("hostile_light");
+    {
+        std::ofstream file(path);
+        file << R"({"version": 1, "entities": [)"
+             << R"({"id": 0, "parent_ref": null, "components": {)" << kTransformJson
+             << R"(, "Light": {"type": "point", "range": -3}}},)"
+             << R"({"id": 1, "parent_ref": 0, "components": {)" << kTransformJson
+             << R"(, "Light": {"type": "point", "range": 3}}},)"
+             << R"({"id": 2, "parent_ref": 0, "components": {)" << kTransformJson
+             << R"(, "Light": 7}}]})";
+    }
+
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    std::size_t entities = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)entity;
+        (void)transform;
+        ++entities;
+    }
+    CHECK(entities == 3); // the unusable lights did not drop their entities
+    REQUIRE(count_lights(scene) == 1);
+    for (auto [entity, light] : aurore::ecs::View<aurore::ecs::Light>(scene.registry())) {
+        (void)entity;
+        CHECK(light.range == 3.0F);
+    }
+    std::filesystem::remove(path);
+}

@@ -12,6 +12,7 @@
 
 #include "edit_history.hpp"
 #include "entity_name.hpp"
+#include "light_feed.hpp"
 
 namespace aurore::editor {
 
@@ -70,6 +71,82 @@ bool draw_transform_inspector(ecs::Registry& registry, ecs::Entity entity, EditH
     return changed;
 }
 
+bool has_light(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::Light>(entity);
+}
+
+// The Light widgets' ids in g_open_widget (the transform widgets use 0-2). Same rule as the
+// transform widgets: one interaction (a drag or a typed value) is one history entry holding the
+// Light as it was before the widget could change it this frame.
+constexpr int kLightColorWidget = 10;
+constexpr int kLightIntensityWidget = 11;
+constexpr int kLightRangeWidget = 12;
+constexpr int kLightShadowWidget = 13;
+
+void track_light_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                        int widget, const ecs::Light& before_widget) {
+    if (ImGui::IsItemActivated()) {
+        history.begin_light_edit(registry, entity, before_widget);
+        g_open_widget = widget;
+    }
+    if (ImGui::IsItemDeactivated() && g_open_widget == widget) {
+        history.end_light_edit(registry);
+        g_open_widget = kNoWidget;
+    }
+}
+
+bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history) {
+    ecs::Light& light = registry.get<ecs::Light>(entity);
+    bool changed = false;
+
+    // The type is fixed at creation (ADR-0020 section 7).
+    ImGui::TextDisabled("Type: %s", light.type == ecs::LightType::Point ? "Point" : "Directional");
+
+    ecs::Light before = light;
+    const bool color_edited = ImGui::ColorEdit3(
+        "Color", light.color.data(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
+    if (color_edited) {
+        clamp_light_values(light);
+    }
+    changed |= color_edited;
+    track_light_widget(registry, entity, history, kLightColorWidget, before);
+    // The swatch's picker popup edits the color through items the swatch widget does not
+    // report as activated: open the interaction here so it is still one undo entry. It ends when
+    // no item is active any more (draw_inspector_panel). A widget that is itself active or just
+    // deactivated (a drag or typed value) was tracked above.
+    if (color_edited && !history.light_edit_open() && !ImGui::IsItemActive() &&
+        !ImGui::IsItemDeactivated()) {
+        history.begin_light_edit(registry, entity, before);
+        g_open_widget = kLightColorWidget;
+    }
+
+    before = light;
+    const bool intensity_edited = ImGui::DragFloat("Intensity", &light.intensity, 0.05F, 0.0F,
+                                                   1000.0F, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    if (intensity_edited) {
+        clamp_light_values(light);
+    }
+    changed |= intensity_edited;
+    track_light_widget(registry, entity, history, kLightIntensityWidget, before);
+
+    if (light.type == ecs::LightType::Point) {
+        before = light;
+        const bool range_edited =
+            ImGui::DragFloat("Range", &light.range, 0.05F, kMinPointLightRange, 1000.0F, "%.2f m",
+                             ImGuiSliderFlags_AlwaysClamp);
+        if (range_edited) {
+            clamp_light_values(light);
+        }
+        changed |= range_edited;
+        track_light_widget(registry, entity, history, kLightRangeWidget, before);
+    } else {
+        before = light;
+        changed |= ImGui::Checkbox("Cast Shadows", &light.cast_shadows);
+        track_light_widget(registry, entity, history, kLightShadowWidget, before);
+    }
+    return changed;
+}
+
 // The name field's pending edit (see NameEditSession for the commit/discard rules).
 NameEditSession g_name_edit;
 
@@ -103,6 +180,11 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .has = has_transform,
             .draw = draw_transform_inspector,
         },
+        ComponentInspectorEntry{
+            .name = "Light",
+            .has = has_light,
+            .draw = draw_light_inspector,
+        },
     };
     return registry;
 }
@@ -113,6 +195,7 @@ void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
     // reports its deactivation: close its interaction once nothing is active any more.
     if (g_open_widget != kNoWidget && !ImGui::IsAnyItemActive()) {
         history.end_transform_edit(current_scene.registry());
+        history.end_light_edit(current_scene.registry());
         g_open_widget = kNoWidget;
     }
     g_name_edit.reconcile(current_scene.registry(), history, selected, scene_epoch);

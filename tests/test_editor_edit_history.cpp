@@ -828,3 +828,209 @@ TEST_CASE("Float noise is not an edit but a real change is", "[editor][history]"
     world.history.record_transform(a, before, moved);
     CHECK(world.history.undo_count() == 1);
 }
+
+namespace {
+
+using aurore::ecs::Light;
+using aurore::ecs::LightType;
+
+Entity make_light(World& world, LightType type = LightType::Point) {
+    return world.history.create_light(world.scene, world.selection, kNullEntity, type);
+}
+
+Light& light_of(World& world, Entity entity) {
+    return world.registry().get<Light>(entity);
+}
+
+} // namespace
+
+TEST_CASE("create_light is one entry: undo removes the light, redo restores it exactly",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    REQUIRE(lamp != kNullEntity);
+    CHECK(world.history.undo_count() == 1);
+    CHECK(world.selection.selected(world.registry()) == lamp);
+    light_of(world, lamp).intensity = 9.0F; // not recorded: the snapshot is of creation time
+
+    REQUIRE(world.undo());
+    CHECK(world.entity_count() == 0);
+    CHECK(world.selection.selected(world.registry()) == kNullEntity);
+
+    REQUIRE(world.redo());
+    REQUIRE(world.entity_count() == 1);
+    const Entity restored = world.selection.selected(world.registry());
+    REQUIRE(restored != kNullEntity);
+    REQUIRE(world.registry().has<Light>(restored));
+    CHECK(light_of(world, restored).type == LightType::Point);
+    CHECK(light_of(world, restored).intensity ==
+          aurore::ecs::default_light(LightType::Point).intensity);
+    CHECK(world.registry().get<Name>(restored).value == "Point Light");
+}
+
+TEST_CASE("A Light edit undoes and redoes the exact before and after values",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    const Light before = light_of(world, lamp);
+    Light after = before;
+    after.intensity = 12.5F;
+    after.color = {0.2F, 0.4F, 0.6F};
+    after.range = 7.25F;
+    light_of(world, lamp) = after;
+    world.history.record_light(lamp, before, after);
+    REQUIRE(world.history.undo_count() == 2);
+
+    world.selection.clear();
+    REQUIRE(world.undo());
+    CHECK(light_of(world, lamp).intensity == before.intensity);
+    CHECK(light_of(world, lamp).color == before.color);
+    CHECK(light_of(world, lamp).range == before.range);
+    CHECK(world.selection.selected(world.registry()) == lamp); // follows the edited entity
+
+    REQUIRE(world.redo());
+    CHECK(light_of(world, lamp).intensity == 12.5F);
+    CHECK(light_of(world, lamp).color == after.color);
+    CHECK(light_of(world, lamp).range == 7.25F);
+}
+
+TEST_CASE("One Light interaction is one entry and an unchanged one is none",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    const std::size_t base = world.history.undo_count();
+    const float original = light_of(world, lamp).intensity;
+
+    // A drag: many frames of change, one entry holding the value from before the first frame.
+    world.history.begin_light_edit(world.registry(), lamp);
+    CHECK(world.history.light_edit_open());
+    for (const float value : {1.0F, 2.0F, 3.0F, 4.0F}) {
+        light_of(world, lamp).intensity = value;
+    }
+    world.history.end_light_edit(world.registry());
+    CHECK_FALSE(world.history.light_edit_open());
+    REQUIRE(world.history.undo_count() == base + 1);
+
+    // A press without a change records nothing.
+    world.history.begin_light_edit(world.registry(), lamp);
+    world.history.end_light_edit(world.registry());
+    CHECK(world.history.undo_count() == base + 1);
+
+    // A cancelled interaction records nothing either.
+    world.history.begin_light_edit(world.registry(), lamp);
+    light_of(world, lamp).intensity = 50.0F;
+    world.history.cancel_light_edit();
+    world.history.end_light_edit(world.registry());
+    CHECK(world.history.undo_count() == base + 1);
+    light_of(world, lamp).intensity = 4.0F;
+
+    REQUIRE(world.undo());
+    CHECK(light_of(world, lamp).intensity == original); // the whole drag at once
+    REQUIRE(world.redo());
+    CHECK(light_of(world, lamp).intensity == 4.0F);
+}
+
+TEST_CASE("An interaction opened with a given before-value records from that value",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    const Light original = light_of(world, lamp);
+
+    // The widget already changed the value in the frame it was activated.
+    Light changed = original;
+    changed.cast_shadows = !original.cast_shadows;
+    light_of(world, lamp) = changed;
+    world.history.begin_light_edit(world.registry(), lamp, original);
+    world.history.end_light_edit(world.registry());
+
+    REQUIRE(world.undo());
+    CHECK(light_of(world, lamp).cast_shadows == original.cast_shadows);
+}
+
+TEST_CASE("Beginning a Light or a Transform interaction ends the open one of the other kind",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    const std::size_t base = world.history.undo_count();
+    const float start_x = world.x(lamp);
+
+    world.history.begin_transform_edit(world.registry(), lamp);
+    world.set_x(lamp, 3.0F);
+    world.history.begin_light_edit(world.registry(), lamp); // ends the transform interaction
+    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK(world.history.light_edit_open());
+    CHECK(world.history.undo_count() == base + 1);
+    light_of(world, lamp).intensity = 8.0F;
+
+    world.history.begin_transform_edit(world.registry(), lamp); // ends the light interaction
+    CHECK_FALSE(world.history.light_edit_open());
+    CHECK(world.history.undo_count() == base + 2);
+    world.history.end_transform_edit(world.registry());
+
+    REQUIRE(world.undo());
+    CHECK(light_of(world, lamp).intensity ==
+          aurore::ecs::default_light(LightType::Point).intensity);
+    CHECK(world.x(lamp) == 3.0F);
+    REQUIRE(world.undo());
+    CHECK(world.x(lamp) == start_x);
+}
+
+TEST_CASE("Undo ends an open Light interaction first and a deleted target records nothing",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    const Entity other = make_light(world);
+
+    world.history.begin_light_edit(world.registry(), lamp);
+    light_of(world, lamp).intensity = 5.0F;
+    REQUIRE(world.undo()); // the open drag becomes the newest entry and is undone
+    CHECK_FALSE(world.history.light_edit_open());
+    CHECK(light_of(world, lamp).intensity ==
+          aurore::ecs::default_light(LightType::Point).intensity);
+
+    world.history.begin_light_edit(world.registry(), other);
+    light_of(world, other).intensity = 5.0F;
+    const std::size_t entries = world.history.undo_count();
+    world.registry().destroy(other);
+    world.history.end_light_edit(world.registry());
+    CHECK(world.history.undo_count() == entries);
+}
+
+TEST_CASE("A Light entry follows its entity through a delete and its undo",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    const Light before = light_of(world, lamp);
+    Light after = before;
+    after.intensity = 33.0F;
+    light_of(world, lamp) = after;
+    world.history.record_light(lamp, before, after);
+    REQUIRE(world.history.erase(world.scene, world.selection, lamp));
+
+    REQUIRE(world.undo()); // restores the light under a new handle, with the edited value
+    const Entity restored = world.selection.selected(world.registry());
+    REQUIRE(restored != kNullEntity);
+    CHECK(light_of(world, restored).intensity == 33.0F);
+
+    REQUIRE(world.undo()); // the Light edit must reach the recreated entity
+    CHECK(light_of(world, restored).intensity == before.intensity);
+    REQUIRE(world.redo());
+    CHECK(light_of(world, restored).intensity == 33.0F);
+}
+
+TEST_CASE("A Light entry whose component is gone logs, clears the history and mutates nothing",
+          "[editor][history][lights]") {
+    World world;
+    const Entity lamp = make_light(world);
+    const Light before = light_of(world, lamp);
+    Light after = before;
+    after.intensity = 2.0F;
+    light_of(world, lamp) = after;
+    world.history.record_light(lamp, before, after);
+
+    world.registry().remove<Light>(lamp);
+    CHECK_FALSE(world.undo());
+    CHECK(world.history.undo_count() == 0);
+    CHECK(world.history.redo_count() == 0);
+    CHECK_FALSE(world.registry().has<Light>(lamp));
+}

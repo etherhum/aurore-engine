@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 
 namespace aurore::rhi {
 
@@ -66,6 +67,17 @@ public:
 
     virtual void bind_pipeline(PipelineHandle pipeline) = 0;
     virtual void bind_vertex_buffer(BufferHandle buffer) = 0;
+    // Binds `buffers.size()` vertex buffers to consecutive bindings starting
+    // at `first_binding`, each at its byte offset in `offsets` (ADR-0020
+    // section 3, 0021:T001). For a live handle bind_vertex_buffer(b) is
+    // equivalent to bind_vertex_buffers(0, {b}, {0}); unlike
+    // bind_vertex_buffer, a handle that is not live is rejected. Throws
+    // std::invalid_argument for an empty span, an offsets span of a
+    // different size, a binding range beyond 16 bindings (the
+    // Vulkan-guaranteed minimum limit) or a buffer handle that is not live.
+    virtual void bind_vertex_buffers(std::uint32_t first_binding,
+                                     std::span<const BufferHandle> buffers,
+                                     std::span<const std::uint64_t> offsets) = 0;
     virtual void bind_index_buffer(BufferHandle buffer) = 0;
     virtual void draw(std::uint32_t vertex_count) = 0;
     // `first_index` (spec 0006 T009): offset into the currently bound
@@ -74,7 +86,15 @@ public:
     // mesh, each with a different bound material) without needing a
     // separate index buffer per subset. Defaults to 0 (draws from the
     // start), matching every pre-existing call site's behavior exactly.
-    virtual void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0) = 0;
+    // `instance_count`/`first_instance` (ADR-0020 section 3, 0021:T001):
+    // instanced draw parameters; the defaults (1, 0) match every
+    // pre-existing call site exactly. `first_instance` selects the first
+    // element of instance-rate vertex bindings (VertexInputRate::Instance).
+    // Throws std::invalid_argument if first_instance + instance_count
+    // overflows 32 bits; instance_count == 0 draws nothing.
+    virtual void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0,
+                              std::uint32_t instance_count = 1,
+                              std::uint32_t first_instance = 0) = 0;
 
     // Uploads `size` bytes of push-constant data at offset 0 (M3's shared
     // pipeline layout push constant range — see vulkan_pipeline.cpp),

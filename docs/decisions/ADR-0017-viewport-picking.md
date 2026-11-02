@@ -128,3 +128,11 @@ Reject collider/AABB-only or primitive-specific selection, CPU/GPU fallback pair
 ## Future reconsideration criteria
 
 Measured click stalls or attachment bandwidth/memory pressure justify revisiting async completion/R32 mapping. CPU geometry becomes relevant if another approved consumer needs it. Alpha testing/transparency/MSAA/skinning/postprocessing, reusable lit renderer or a real graph migration reopen coverage/frame/transition design. Existing reset-before-acquire frame-fence ordering is a separate source-derived risk, not a reproduced bug or permission to fix frame orchestration here; record any observed acceptance failure and seek scoped disposition rather than silently expand this task.
+
+## Amendment (2026-10-16): lit meshes and light markers write the entity-id target
+
+Approved in [ADR-0020](ADR-0020-editor-lit-scene-rendering.md) (0021:T000). The picking contract is unchanged: the same `R32G32_UINT` full-handle auxiliary target, the same same-draw submission-gated metadata and guarded old-texel read, the same image-local click routing and null clear. Only the producer changes: the scene renderer's `ENTITY_ID_OUTPUT` permutation writes the id from the per-instance stream for lit meshes and for the unlit light markers (0021:T002/T004), replacing the flat `editor_viewport` fragment output.
+
+## Amendment (2026-10-16, second): two interactive tabs
+
+The picking contract is unchanged ([ADR-0020 amendment](ADR-0020-editor-lit-scene-rendering.md) of the same date). With a Viewport and a Renderer tab, only the selected tab renders and is picked; its click and id readback use the same `R32G32_UINT` target contract, the same image-local mapping and the same guarded old-texel read, and a hidden tab performs no pick. Selection stays the single shared `SelectionState`.

@@ -26,9 +26,12 @@ public:
 
     void bind_pipeline(PipelineHandle pipeline) override;
     void bind_vertex_buffer(BufferHandle buffer) override;
+    void bind_vertex_buffers(std::uint32_t first_binding, std::span<const BufferHandle> buffers,
+                             std::span<const std::uint64_t> offsets) override;
     void bind_index_buffer(BufferHandle buffer) override;
     void draw(std::uint32_t vertex_count) override;
-    void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0) override;
+    void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0,
+                      std::uint32_t instance_count = 1, std::uint32_t first_instance = 0) override;
 
     void push_constants(PipelineHandle pipeline, const void* data, std::uint32_t size) override;
     void transition_image(ImageHandle image, ResourceState before, ResourceState after) override;

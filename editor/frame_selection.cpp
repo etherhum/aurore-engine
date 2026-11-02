@@ -116,6 +116,15 @@ std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
         radius = 0.5F * glm::length(box.max - box.min);
     } else {
         center = core::Vec3(registry.get<scene::WorldTransform>(entity).matrix[3]);
+        // A light has no mesh: a point light is framed by its range (the sphere it lights), a
+        // directional light (whose marker keeps a camera-relative size) by the fallback radius.
+        if (registry.has<ecs::Light>(entity)) {
+            const ecs::Light& light = registry.get<ecs::Light>(entity);
+            if (light.type == ecs::LightType::Point && std::isfinite(light.range) &&
+                light.range > 0.0F) {
+                radius = light.range;
+            }
+        }
     }
 
     // The sphere must fit both the vertical and the horizontal field of view, so the

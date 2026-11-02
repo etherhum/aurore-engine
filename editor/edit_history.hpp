@@ -65,10 +65,26 @@ public:
     void cancel_transform_edit() noexcept;
     [[nodiscard]] bool transform_edit_open() const noexcept;
 
+    // The same interaction coalescing for the Light component (ADR-0020 section 7): one
+    // Inspector drag or typed value is one entry holding the Light before and after. At most one
+    // interaction of either kind is open: beginning one first ends the other, and an undo/redo
+    // ends whichever is open. Values only, no ImGui.
+    void record_light(ecs::Entity entity, const ecs::Light& before, const ecs::Light& after);
+    void begin_light_edit(const ecs::Registry& registry, ecs::Entity entity);
+    void begin_light_edit(const ecs::Registry& registry, ecs::Entity entity,
+                          const ecs::Light& before);
+    void end_light_edit(const ecs::Registry& registry);
+    void cancel_light_edit() noexcept;
+    [[nodiscard]] bool light_edit_open() const noexcept;
+
     // Structural entries: performed through entity_ops, recorded, and the shared selection
     // follows (created/duplicated entity selected). Return the same results as the entity_ops
     // function they wrap; nothing is recorded when they do nothing.
     ecs::Entity create(scene::Scene& current_scene, SelectionState& selection, ecs::Entity parent);
+    // A new light under `parent` (entity_ops::create_light), selected and recorded as ONE entry
+    // like create. Returns the new entity.
+    ecs::Entity create_light(scene::Scene& current_scene, SelectionState& selection,
+                             ecs::Entity parent, ecs::LightType type);
     bool erase(scene::Scene& current_scene, SelectionState& selection, ecs::Entity entity);
     // Moves `entity` to be the last child of `new_parent` (kNullEntity: a root) and records
     // it. Refused (false, nothing changed or recorded) for an invalid entity or parent, the
@@ -145,7 +161,13 @@ private:
         ParentSlot slot;
         std::vector<ecs::Entity> children;
     };
-    using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit>;
+    struct LightEdit {
+        ecs::Entity entity;
+        ecs::Light before;
+        ecs::Light after;
+    };
+    using Entry =
+        std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit, LightEdit>;
 
     struct Stored {
         Entry entry;
@@ -166,6 +188,11 @@ private:
         ecs::Transform before;
     };
     std::optional<OpenTransformEdit> open_edit_;
+    struct OpenLightEdit {
+        ecs::Entity entity;
+        ecs::Light before;
+    };
+    std::optional<OpenLightEdit> open_light_edit_;
 };
 
 } // namespace aurore::editor

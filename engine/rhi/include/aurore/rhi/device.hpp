@@ -104,14 +104,18 @@ public:
     virtual void destroy_material(std::uint32_t material_index) = 0;
 
     // Scene light data (spec 0008, R1/R3) — overwrites the engine's
-    // fixed-capacity light data storage buffer in place with
+    // fixed-capacity light data storage buffer with
     // `light_count` LightData-sized entries (Vulkan-free per ADR-0003 —
     // the RHI only ever sees raw bytes, never
     // `aurore::lighting::LightData` directly). Lights are uploaded as
     // one dense array each time (no per-light slot allocator/create-
     // destroy pair — spec 0008 plan.md's "Light population": the *set*
     // of active lights doesn't grow/shrink at runtime in this
-    // milestone, unlike M6's materials).
+    // milestone, unlike M6's materials). The data is queued and reaches the
+    // GPU at the start of the next render_frame() (ordered after every
+    // earlier frame's reads, 0021:T001a), so a call made inside a
+    // render_frame() callback takes effect one frame later; the latest
+    // call before a frame wins.
     virtual void update_lights(const void* data, std::uint32_t light_count) = 0;
 
     // Binds an already-created shadow map depth image array (spec 0009
@@ -139,12 +143,13 @@ public:
 
     // Per-cascade shadow view-projection data (spec 0009 T009) —
     // overwrites the engine's fixed-capacity shadow cascade storage
-    // buffer in place with `cascade_count` ShadowCascadeData-sized
+    // buffer with `cascade_count` ShadowCascadeData-sized
     // entries (Vulkan-free per ADR-0003 — the RHI only ever sees raw
     // bytes, never `aurore::shadows::ShadowCascadeData` directly).
     // Mirrors update_lights()'s shape exactly. Recomputed and
     // re-uploaded once per frame by the caller (the camera moves every
-    // frame — no caching, per spec.md's non-goals).
+    // frame — no caching, per spec.md's non-goals). Applied at the start
+    // of the next render_frame() exactly like update_lights().
     virtual void update_shadow_cascades(const void* data, std::uint32_t cascade_count) = 0;
 
     // Orchestrates rendering a single frame:

@@ -10,12 +10,14 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
+#include <aurore/materials/material_instance.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/platform/file_dialog.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
 
 // ImGuizmo.h requires imgui.h's types (ImDrawList, ImVec2, etc.) to
 // already be visible - clang-format's include-sorting would otherwise
@@ -34,7 +36,6 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <imgui_impl_vulkan.h>
 #include <imgui_impl_win32.h>
 #include <memory>
@@ -48,6 +49,7 @@
 #include "asset_import.hpp"
 #include "asset_resolution.hpp"
 #include "builtin_assets.hpp"
+#include "builtin_cube.hpp"
 #include "demo_color.hpp"
 #include "demo_scene.hpp"
 #include "dock_layout.hpp"
@@ -58,7 +60,10 @@
 #include "frame_selection.hpp"
 #include "hierarchy_panel.hpp"
 #include "inspector_panel.hpp"
+#include "light_feed.hpp"
+#include "light_marker.hpp"
 #include "menu_bar.hpp"
+#include "scene_draws.hpp"
 #include "scene_io_panel.hpp"
 #include "selection_state.hpp"
 #include "viewport_panel.hpp"
@@ -81,44 +86,9 @@ namespace scene = aurore::scene;
 namespace editor = aurore::editor;
 namespace platform = aurore::platform;
 namespace assets = aurore::assets;
+namespace scene_renderer = aurore::scene_renderer;
 
 namespace {
-
-struct Vertex {
-    float pos[3];
-};
-
-// Unit cube (-0.5..0.5), CullMode::None below so winding doesn't matter
-// - identical to samples/scene_demo's mesh (no new mesh needed).
-constexpr Vertex kCubeVertices[] = {
-    {{-0.5F, -0.5F, -0.5F}}, {{0.5F, -0.5F, -0.5F}}, {{0.5F, 0.5F, -0.5F}}, {{-0.5F, 0.5F, -0.5F}},
-    {{-0.5F, -0.5F, 0.5F}},  {{0.5F, -0.5F, 0.5F}},  {{0.5F, 0.5F, 0.5F}},  {{-0.5F, 0.5F, 0.5F}},
-};
-constexpr std::uint32_t kCubeIndices[] = {
-    0, 1, 2, 2, 3, 0, // back
-    4, 5, 6, 6, 7, 4, // front
-    0, 3, 7, 7, 4, 0, // left
-    1, 5, 6, 6, 2, 1, // right
-    0, 4, 5, 5, 1, 0, // bottom
-    3, 2, 6, 6, 7, 3, // top
-};
-
-std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        AURORE_LOG_FATAL("Editor", "Failed to open file: {}", path.string());
-        throw std::runtime_error("Failed to open file: " + path.string());
-    }
-    const auto file_size = static_cast<std::size_t>(file.tellg());
-    std::vector<std::uint8_t> buffer(file_size);
-    file.seekg(0);
-    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(file_size));
-    return buffer;
-}
-
-std::filesystem::path find_shader_path(const std::string& filename) {
-    return std::filesystem::path(AURORE_SHADERS_DIR) / filename;
-}
 
 // The process arguments after the program name, as UTF-8 (the wide command line is the lossless
 // source on Windows; argv would be ANSI).
@@ -187,6 +157,41 @@ int main() {
         AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", ex.what());
         return 1;
     }
+    // The one scene renderer draws both views (ADR-0020): lit pipelines for the viewport
+    // images' formats, light culling and instance buffers. Its shaders are built next to it.
+    scene_renderer::SceneRendererDesc renderer_desc{};
+    renderer_desc.color_format = editor::kViewportColorFormat;
+    renderer_desc.entity_id_output = true;
+    std::unique_ptr<scene_renderer::SceneRenderer> renderer;
+    try {
+        renderer = std::make_unique<scene_renderer::SceneRenderer>(*device, renderer_desc);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot create the scene renderer: {}", ex.what());
+        return 1;
+    }
+
+    // The session-only default shading inputs of every editor draw (no persistent material
+    // before M20, ADR-0020 section 4): the entity's DemoColor is the albedo, tinting a 1x1
+    // white texture; roughness/metallic are the fixed defaults below (a mid-rough dielectric,
+    // close to lighting_demo's 0.45/0 spheres).
+    const rhi::Texture white_texture =
+        device->create_texture_from_file(std::filesystem::path(AURORE_EDITOR_WHITE_TEXTURE));
+    if (!white_texture.valid()) {
+        AURORE_LOG_ERROR("Editor", "Cannot load the default white texture {}",
+                         AURORE_EDITOR_WHITE_TEXTURE);
+        return 1;
+    }
+    constexpr float kDefaultRoughness = 0.5F;
+    constexpr float kDefaultMetallic = 0.0F;
+    aurore::materials::MaterialParams default_material_params{};
+    default_material_params.roughness = kDefaultRoughness;
+    default_material_params.metallic = kDefaultMetallic;
+    const aurore::materials::MaterialInstance default_material(*device, rhi::PipelineHandle{},
+                                                               default_material_params);
+    const editor::DrawMaterial draw_material{.material_index = default_material.material_index(),
+                                             .bindless_texture_index =
+                                                 white_texture.bindless_index};
+
     const rhi::vulkan::NativeHandles native = rhi::vulkan::native_handles(*device);
 
     IMGUI_CHECKVERSION();
@@ -231,70 +236,75 @@ int main() {
     init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &color_format;
     ImGui_ImplVulkan_Init(&init_info);
 
-    const auto vert_spv = read_binary_file(find_shader_path("editor_viewport.vert.slang.spv"));
-    const auto frag_spv = read_binary_file(find_shader_path("editor_viewport.frag.slang.spv"));
-
-    rhi::GraphicsPipelineDesc pipeline_desc{};
-    pipeline_desc.vertex_shader = {
-        .stage = rhi::ShaderStage::Vertex, .spirv = vert_spv, .entry_point = "main"};
-    pipeline_desc.fragment_shader = {
-        .stage = rhi::ShaderStage::Fragment, .spirv = frag_spv, .entry_point = "main"};
-    pipeline_desc.vertex_input = {
-        .bindings = {rhi::VertexInputBinding{.binding = 0, .stride = sizeof(Vertex)}},
-        .attributes = {rhi::VertexAttribute{.location = 0,
-                                            .binding = 0,
-                                            .format = rhi::Format::R32G32B32_SFLOAT,
-                                            .offset =
-                                                static_cast<std::uint32_t>(offsetof(Vertex, pos))}},
+    // The built-in cube: 24 vertices with per-face normals in the same position + attribute
+    // stream form as an imported mesh (builtin_cube.hpp; the scene renderer draws no mesh
+    // without an attribute stream), uploaded once.
+    const editor::BuiltinCubeGeometry& cube_geometry = editor::builtin_cube_geometry();
+    const auto create_cube_buffer = [&](rhi::BufferUsage usage, const void* data,
+                                        std::size_t size) {
+        rhi::BufferDesc buffer_desc{};
+        buffer_desc.size = size;
+        buffer_desc.usage = usage | rhi::BufferUsage::TransferDst;
+        buffer_desc.memory = rhi::MemoryUsage::GpuOnly;
+        const rhi::BufferHandle buffer = device->create_buffer(buffer_desc);
+        device->upload_buffer_data(buffer, 0, data, size);
+        return buffer;
     };
-    pipeline_desc.topology = rhi::PrimitiveTopology::TriangleList;
-    pipeline_desc.polygon_mode = rhi::PolygonMode::Fill;
-    pipeline_desc.cull_mode = rhi::CullMode::None;
-    pipeline_desc.front_face = rhi::FrontFace::CounterClockwise;
-    pipeline_desc.depth_test_enable = true;
-    pipeline_desc.depth_write_enable = true;
-    pipeline_desc.depth_attachment_format = rhi::Format::D32_SFLOAT;
-    // Explicit (not the "Undefined -> defaults to swapchain format"
-    // fallback every prior sample relies on, vulkan_device.cpp) - this
-    // pipeline renders into the viewport panel's own offscreen color
-    // image (spec 0012 T003), not the swapchain, so it must declare
-    // that image's actual format (ViewportPanel::recreate_images) for
-    // dynamic rendering's format-matching validation to pass.
-    pipeline_desc.color_attachment_format = rhi::Format::R8G8B8A8_UNORM;
-    pipeline_desc.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
-    const rhi::PipelineHandle pipeline = device->create_graphics_pipeline(pipeline_desc);
+    const rhi::BufferHandle vertex_buffer =
+        create_cube_buffer(rhi::BufferUsage::VertexBuffer, cube_geometry.positions.data(),
+                           sizeof(cube_geometry.positions));
+    const rhi::BufferHandle attribute_buffer =
+        create_cube_buffer(rhi::BufferUsage::VertexBuffer, cube_geometry.attributes.data(),
+                           sizeof(cube_geometry.attributes));
+    const rhi::BufferHandle index_buffer = create_cube_buffer(
+        rhi::BufferUsage::IndexBuffer, cube_geometry.indices.data(), sizeof(cube_geometry.indices));
 
-    rhi::BufferDesc vbo_desc{};
-    vbo_desc.size = sizeof(kCubeVertices);
-    vbo_desc.usage = rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::TransferDst;
-    vbo_desc.memory = rhi::MemoryUsage::GpuOnly;
-    const rhi::BufferHandle vertex_buffer = device->create_buffer(vbo_desc);
-    device->upload_buffer_data(vertex_buffer, 0, kCubeVertices, sizeof(kCubeVertices));
-
-    rhi::BufferDesc ibo_desc{};
-    ibo_desc.size = sizeof(kCubeIndices);
-    ibo_desc.usage = rhi::BufferUsage::IndexBuffer | rhi::BufferUsage::TransferDst;
-    ibo_desc.memory = rhi::MemoryUsage::GpuOnly;
-    const rhi::BufferHandle index_buffer = device->create_buffer(ibo_desc);
-    device->upload_buffer_data(index_buffer, 0, kCubeIndices, sizeof(kCubeIndices));
-    constexpr auto kCubeIndexCount = static_cast<std::uint32_t>(std::size(kCubeIndices));
-
-    // The hardcoded cube's already-uploaded buffers are adopted as a BUILT-IN mesh asset under a
+    // The cube's already-uploaded buffers are adopted as a BUILT-IN mesh asset under a
     // fixed, well-known id (AssetManager::register_builtin_mesh, ADR-0019 section 2; this cube
     // has no source glTF file to import from) so every entity can reference it the same way a
     // real imported mesh is referenced (an assets::AssetId, ecs::MeshRenderer::mesh) and a saved
     // scene's cube references resolve again after a relaunch.
-    // Local bounds are the cube's vertex extents (kCubeVertices, +-0.5) so Frame Selected can
-    // fit a built-in entity the same way it fits an imported one.
+    // Local bounds are the cube's vertex extents (+-0.5) so Frame Selected can fit a built-in
+    // entity the same way it fits an imported one.
     const assets::AssetId cube_mesh = editor::builtin_cube_id();
+    constexpr float kCubeHalf = editor::kBuiltinCubeHalfExtent;
     asset_manager.register_builtin_mesh(
-        cube_mesh,
-        assets::MeshAsset{
-            .vertex_buffer = vertex_buffer,
-            .index_buffer = index_buffer,
-            .index_count = kCubeIndexCount,
-            .bounds = {.min = {-0.5F, -0.5F, -0.5F}, .max = {0.5F, 0.5F, 0.5F}, .valid = true},
-        });
+        cube_mesh, assets::MeshAsset{
+                       .vertex_buffer = vertex_buffer,
+                       .index_buffer = index_buffer,
+                       .index_count = static_cast<std::uint32_t>(editor::kBuiltinCubeIndexCount),
+                       .bounds = {.min = {-kCubeHalf, -kCubeHalf, -kCubeHalf},
+                                  .max = {kCubeHalf, kCubeHalf, kCubeHalf},
+                                  .valid = true},
+                       .attribute_buffer = attribute_buffer,
+                   });
+
+    // The light markers' meshes (ADR-0020 section 7): built-in like the cube, drawn by the editor
+    // only (never saved in a scene). Their buffers are destroyed with the cube's at exit.
+    std::vector<rhi::BufferHandle> marker_buffers;
+    const auto register_marker_mesh = [&](assets::AssetId id,
+                                          const editor::MarkerGeometry& geometry) {
+        const rhi::BufferHandle positions =
+            create_cube_buffer(rhi::BufferUsage::VertexBuffer, geometry.positions.data(),
+                               geometry.positions.size() * sizeof(geometry.positions[0]));
+        const rhi::BufferHandle attributes =
+            create_cube_buffer(rhi::BufferUsage::VertexBuffer, geometry.attributes.data(),
+                               geometry.attributes.size() * sizeof(geometry.attributes[0]));
+        const rhi::BufferHandle indices =
+            create_cube_buffer(rhi::BufferUsage::IndexBuffer, geometry.indices.data(),
+                               geometry.indices.size() * sizeof(geometry.indices[0]));
+        marker_buffers.insert(marker_buffers.end(), {positions, attributes, indices});
+        asset_manager.register_builtin_mesh(
+            id,
+            assets::MeshAsset{.vertex_buffer = positions,
+                              .index_buffer = indices,
+                              .index_count = static_cast<std::uint32_t>(geometry.indices.size()),
+                              .bounds = geometry.bounds,
+                              .attribute_buffer = attributes});
+    };
+    register_marker_mesh(editor::builtin_point_marker_id(), editor::point_marker_geometry());
+    register_marker_mesh(editor::builtin_directional_marker_id(),
+                         editor::directional_marker_geometry());
 
     // The demo scene's imported mesh: `sphere.glb` is committed in the default Sandbox project
     // (0020:T001 moved it from assets/ with the same AssetId) and found through the project's
@@ -354,11 +364,33 @@ int main() {
     // The demo scene goes through the same resolution as a loaded one (loads the sphere).
     static_cast<void>(editor::resolve_mesh_references(editor_scene->registry(), asset_manager));
 
-    // A unique_ptr (not a plain local) so it can be explicitly destroyed
-    // before ImGui_ImplVulkan_Shutdown() below - ~ViewportPanel() calls
-    // ImGui_ImplVulkan_RemoveTexture(), which must not run after the
-    // backend has been shut down.
-    auto viewport_panel = std::make_unique<editor::ViewportPanel>(*device, pipeline, asset_manager);
+    // The demo scene's sun: a real `Sun` entity (ADR-0020 section 5), created after the cube
+    // renderables so it carries a Light and no mesh. Loaded scenes are never given one.
+    static_cast<void>(editor::create_demo_sun(*editor_scene));
+
+    // Unique_ptrs (not plain locals) so both views can be explicitly destroyed before
+    // ImGui_ImplVulkan_Shutdown() below - ~ViewportPanel() calls
+    // ImGui_ImplVulkan_RemoveTexture(), which must not run after the backend has been shut
+    // down. Indexed by editor::ViewMode.
+    std::array<std::unique_ptr<editor::ViewportPanel>, editor::kViewCount> view_panels;
+    view_panels[static_cast<std::size_t>(editor::ViewMode::Unlit)] =
+        std::make_unique<editor::ViewportPanel>(*device, editor::ViewMode::Unlit);
+    view_panels[static_cast<std::size_t>(editor::ViewMode::Lit)] =
+        std::make_unique<editor::ViewportPanel>(*device, editor::ViewMode::Lit);
+    const auto invalidate_all_picking = [&] {
+        for (const auto& panel : view_panels) {
+            panel->invalidate_picking();
+        }
+    };
+    // The view that rendered last frame (nullopt: none visible) and the draw list reused
+    // every frame.
+    std::optional<editor::ViewMode> rendered_view;
+    std::vector<scene_renderer::Draw> draw_list;
+    std::uint32_t last_skipped_draws = 0;
+    // The scene's lights as the renderer consumes them, rebuilt each frame; the last ignored/
+    // skipped light text that was logged (a change is logged once, not every frame).
+    editor::LightFeed light_feed;
+    std::string last_light_warning;
 
     core::Camera camera{};
     camera.aspect = 16.0F / 9.0F; // recomputed from the viewport panel's own size each frame below.
@@ -465,6 +497,16 @@ int main() {
             AURORE_LOG_INFO("Editor", "Duplicate: nothing to duplicate (no valid selection)");
         }
     };
+    // Create menu / Hierarchy buttons: one undoable entry, a child of the selection or a root,
+    // selected on creation.
+    const auto create_empty_action = [&] {
+        static_cast<void>(edit_history.create(*editor_scene, selection,
+                                              selection.selected(editor_scene->registry())));
+    };
+    const auto create_light_action = [&](ecs::LightType type) {
+        static_cast<void>(edit_history.create_light(
+            *editor_scene, selection, selection.selected(editor_scene->registry()), type));
+    };
     // The orbit state changes here; the matrices of an already-built frame are unchanged, so
     // the result shows on the next frame.
     const auto frame_action = [&] {
@@ -548,6 +590,9 @@ int main() {
         .redo = redo_action,
         .duplicate = duplicate_action,
         .frame_selected = frame_action,
+        .create_empty_entity = create_empty_action,
+        .create_directional_light = [&] { create_light_action(ecs::LightType::Directional); },
+        .create_point_light = [&] { create_light_action(ecs::LightType::Point); },
     };
     const auto current_menu_state = [&] {
         return editor::MenuState{.can_undo = edit_history.can_undo(),
@@ -587,18 +632,29 @@ int main() {
             // render. last_width/last_height keep the last real size, so restoring resizes
             // only if the size actually changed. Picking is unavailable until a matching
             // submitted frame exists again.
-            viewport_panel->invalidate_picking();
+            invalidate_all_picking();
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             return;
         }
         if (cur_width != last_width || cur_height != last_height) {
             last_width = cur_width;
             last_height = cur_height;
-            viewport_panel->invalidate_picking();
+            invalidate_all_picking();
             device->resize_swapchain(cur_width, cur_height);
         }
 
         scene::propagate_world_transforms(editor_scene->registry());
+        // The scene's lights for this frame: the panel's count lines and the renderer both use
+        // them (the renderer's ignored counts are those of the last rendered frame).
+        editor::collect_light_feed(editor_scene->registry(), light_feed);
+        const auto make_light_summary = [&] {
+            const scene_renderer::FrameStats& stats = renderer->frame_stats();
+            return editor::LightSummary{.directional = light_feed.directional,
+                                        .point = light_feed.point,
+                                        .ignored_directional = stats.ignored_directional,
+                                        .ignored_point = stats.ignored_point,
+                                        .unusable = light_feed.unusable};
+        };
 
         // Orbit-camera update (T004b) - gated on the Viewport panel
         // having been hovered *last* frame (one-frame-latency, matching
@@ -614,7 +670,8 @@ int main() {
         last_mouse_x = mouse_x;
         last_mouse_y = mouse_y;
 
-        if (viewport_panel->is_hovered()) {
+        if (std::ranges::any_of(view_panels,
+                                [](const auto& panel) { return panel->is_hovered(); })) {
             constexpr float kOrbitSpeed = 0.005F;
             constexpr float kPanSpeed = 0.0015F;
             constexpr float kZoomSpeed = 0.5F;
@@ -651,14 +708,15 @@ int main() {
                                          std::cos(orbit_state.pitch) * std::cos(orbit_state.yaw)};
 
         // Computed before the panel draws below (using last frame's
-        // viewport size - a one-frame-latency read on resize, matching
-        // ViewportPanel::render()'s own identical, already-accepted
-        // precedent) so the gizmo (drawn inside draw_panel(), which
-        // must run while the Viewport window is still current) has a
-        // view/projection to manipulate against.
-        if (viewport_panel->height() > 0) {
-            camera.aspect = static_cast<float>(viewport_panel->width()) /
-                            static_cast<float>(viewport_panel->height());
+        // viewport size - a one-frame-latency read on resize, matching the identical,
+        // already-accepted precedent) so the gizmo (drawn inside draw_panel(), which
+        // must run while the view's window is still current) has a
+        // view/projection to manipulate against. The size is the view that rendered last.
+        const editor::ViewportPanel& aspect_panel =
+            *view_panels[static_cast<std::size_t>(rendered_view.value_or(editor::ViewMode::Unlit))];
+        if (aspect_panel.height() > 0) {
+            camera.aspect = static_cast<float>(aspect_panel.width()) /
+                            static_cast<float>(aspect_panel.height());
         }
         const core::Mat4 camera_view = camera.view();
         const core::Mat4 camera_projection = core::perspective(camera.fov_radians, camera.aspect,
@@ -677,38 +735,62 @@ int main() {
         if (apply_initial_layout && editor::apply_fresh_dock_layout(dockspace_id)) {
             apply_initial_layout = false;
         }
-        viewport_panel->draw_panel(*editor_scene, selection.selected(editor_scene->registry()),
-                                   camera_view, camera_projection, edit_history);
-        // Applied before Hierarchy/Inspector and this frame's render so both show
-        // the pick immediately; the gizmo target converges by the next UI frame.
-        if (const auto texel = viewport_panel->take_pick_request()) {
-            const bool applied = editor::apply_viewport_pick(
-                selection, editor_scene->registry(), *texel,
-                [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
-                    return viewport_panel->read_pixel(x, y, scene_epoch);
-                });
-            const ecs::Entity picked = selection.selected(editor_scene->registry());
-            const auto& image = viewport_panel->image_region();
-            const std::string selected_text =
-                picked == ecs::kNullEntity
-                    ? "none"
-                    : std::to_string(picked.index) + ":" + std::to_string(picked.generation);
-            AURORE_LOG_INFO("Editor",
-                            "Viewport pick texel ({}, {}) of {}x{} at image origin ({}, {}): {}; "
-                            "selected entity {}",
-                            texel->x, texel->y, image.width, image.height, image.min.x, image.min.y,
-                            applied ? "applied" : "unavailable/stale, selection preserved",
-                            selected_text);
+        // Both views draw their window (a hidden tab draws nothing); the gizmo and the pick
+        // admission follow the visible one(s).
+        for (const auto& panel : view_panels) {
+            // The gizmo manipulates against this window's own aspect, not another view's.
+            core::Camera panel_camera = camera;
+            if (panel->height() > 0) {
+                panel_camera.aspect =
+                    static_cast<float>(panel->width()) / static_cast<float>(panel->height());
+            }
+            panel->draw_panel(*editor_scene, selection.selected(editor_scene->registry()),
+                              camera_view,
+                              core::perspective(panel_camera.fov_radians, panel_camera.aspect,
+                                                panel_camera.near_plane, panel_camera.far_plane),
+                              edit_history);
+            // Applied before Hierarchy/Inspector and this frame's render so both show
+            // the pick immediately; the gizmo target converges by the next UI frame.
+            if (const auto texel = panel->take_pick_request()) {
+                const bool applied = editor::apply_viewport_pick(
+                    selection, editor_scene->registry(), *texel,
+                    [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
+                        return panel->read_pixel(x, y, scene_epoch);
+                    });
+                const ecs::Entity picked = selection.selected(editor_scene->registry());
+                const auto& image = panel->image_region();
+                const std::string selected_text =
+                    picked == ecs::kNullEntity
+                        ? "none"
+                        : std::to_string(picked.index) + ":" + std::to_string(picked.generation);
+                AURORE_LOG_INFO("Editor",
+                                "{} pick texel ({}, {}) of {}x{} at image origin ({}, {}): {}; "
+                                "selected entity {}",
+                                panel->title(), texel->x, texel->y, image.width, image.height,
+                                image.min.x, image.min.y,
+                                applied ? "applied" : "unavailable/stale, selection preserved",
+                                selected_text);
+            }
         }
+        // At most one view renders per frame (the renderer's frame state is single).
+        std::array<editor::ViewState, editor::kViewCount> view_states{};
+        for (std::size_t i = 0; i < editor::kViewCount; ++i) {
+            view_states[i] = {.visible = view_panels[i]->is_visible(),
+                              .hovered = view_panels[i]->is_hovered()};
+        }
+        rendered_view = editor::choose_rendered_view(view_states, rendered_view);
         const editor::HierarchyActions hierarchy_actions =
             editor::draw_hierarchy_panel(*editor_scene, selection, edit_history);
         editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
                                      selection.scene_epoch(), edit_history);
 
+        const editor::LightSummary light_summary = make_light_summary();
+        const std::string light_status = editor::light_count_text(light_summary);
+        const std::string light_warning = editor::light_warning_text(light_summary);
         const editor::SceneIoAction io_action = editor::draw_scene_io_panel(
             scene_path_buffer, sizeof(scene_path_buffer),
-            editor::count_unresolved_meshes(editor_scene->registry(), asset_manager), import_status,
-            import_failed);
+            editor::count_unresolved_meshes(editor_scene->registry(), asset_manager), light_status,
+            light_warning, import_status, import_failed);
         if (io_action.save_clicked) {
             save_scene_to(editor::scene_path_from_text(scene_path_buffer));
         }
@@ -758,9 +840,60 @@ int main() {
 
         ImGui::Render();
 
+        // The rendered view's CPU frame stage (draw list, camera at the extent actually rendered,
+        // lights), before the GPU frame. The renderer owns the single lighting-pass state, so no
+        // other view is drawn.
+        editor::ViewportPanel* rendered_panel =
+            rendered_view.has_value() ? view_panels[static_cast<std::size_t>(*rendered_view)].get()
+                                      : nullptr;
+        core::Mat4 render_view = camera_view;
+        core::Mat4 render_projection = camera_projection;
+        if (rendered_panel != nullptr) {
+            core::Camera render_camera = camera;
+            render_camera.aspect = static_cast<float>(rendered_panel->width()) /
+                                   static_cast<float>(rendered_panel->height());
+            render_view = render_camera.view();
+            render_projection =
+                core::perspective(render_camera.fov_radians, render_camera.aspect,
+                                  render_camera.near_plane, render_camera.far_plane);
+            editor::collect_scene_draws(editor_scene->registry(), asset_manager, *rendered_view,
+                                        draw_material, draw_list);
+            editor::append_light_marker_draws(editor_scene->registry(), asset_manager,
+                                              render_camera.position, draw_material, draw_list);
+            renderer->begin_frame(scene_renderer::FrameInput{
+                .camera = render_camera,
+                .render_width = static_cast<std::uint32_t>(rendered_panel->width()),
+                .render_height = static_cast<std::uint32_t>(rendered_panel->height()),
+                .lights = light_feed.lights,
+                .draws = draw_list,
+                .shadows_enabled =
+                    editor::shadows_for_view(*rendered_view, light_feed.sun_casts_shadows),
+                .debug_heatmap = false,
+            });
+            // A mesh without an attribute stream is not drawn (ADR-0020 section 3); say so once
+            // per change rather than every frame.
+            const std::uint32_t skipped_draws = renderer->frame_stats().draws_skipped;
+            if (skipped_draws != last_skipped_draws) {
+                AURORE_LOG_WARN("Editor", "{} mesh draw(s) skipped: no normal/UV attribute stream",
+                                skipped_draws);
+                last_skipped_draws = skipped_draws;
+            }
+            // Ignored lights (a second sun, more point lights than the array holds) and skipped
+            // ones are logged once per change, like the skipped draws above.
+            const std::string light_warning_now = editor::light_warning_text(make_light_summary());
+            if (light_warning_now != last_light_warning) {
+                if (!light_warning_now.empty()) {
+                    AURORE_LOG_WARN("Editor", "Lights: {}", light_warning_now);
+                }
+                last_light_warning = light_warning_now;
+            }
+        }
+
         const bool submitted = device->render_frame([&](rhi::CommandList& cmd) {
-            viewport_panel->render(cmd, *editor_scene, camera_view, camera_projection,
-                                   selection.scene_epoch());
+            for (const auto& panel : view_panels) {
+                panel->render(cmd, panel.get() == rendered_panel ? renderer.get() : nullptr,
+                              render_view, render_projection, selection.scene_epoch());
+            }
 
             const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
             cmd.begin_rendering(clear_color);
@@ -768,14 +901,23 @@ int main() {
                                             rhi::vulkan::command_buffer_handle(cmd));
             cmd.end_rendering();
         });
-        viewport_panel->finish_frame(submitted);
+        for (const auto& panel : view_panels) {
+            panel->finish_frame(submitted);
+        }
     });
 
     device->wait_idle();
-    viewport_panel.reset(); // must run before ImGui_ImplVulkan_Shutdown() below.
+    for (auto& panel : view_panels) {
+        panel.reset(); // must run before ImGui_ImplVulkan_Shutdown() below.
+    }
     device->destroy_buffer(index_buffer);
+    device->destroy_buffer(attribute_buffer);
     device->destroy_buffer(vertex_buffer);
-    device->destroy_pipeline(pipeline);
+    for (const rhi::BufferHandle buffer : marker_buffers) {
+        device->destroy_buffer(buffer);
+    }
+    device->destroy_texture(white_texture);
+    renderer.reset();
 
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplWin32_Shutdown();

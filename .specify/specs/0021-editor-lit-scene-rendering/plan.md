@@ -1,6 +1,6 @@
 # Plan: 0021 - Editor lit scene rendering
 
-Status: DRAFT (2026-10-16) — PREPARED, not started. Nothing here is approved design: it is the execution frame and the T000 decision packet. T001-T006 cannot start until T000's actual architecture approval is recorded and its delivery verified.
+Status: VALIDATION_PENDING (2026-11-02) — T000 (research and explicit human architecture approval) recorded the design in [ADR-0020](../../../docs/decisions/ADR-0020-editor-lit-scene-rendering.md) and is delivered (PR#112); T001 (additive RHI calls) is delivered (PR#114); T001a (scene renderer) is delivered (PR#115); T002 (editor Viewport and Renderer tabs on the scene renderer) is delivered (PR#116); T003 (`ecs::Light` and its scene persistence) is delivered (PR#117); T004 (editor light authoring and the `LightData` shader padding fix) is delivered (PR#118); T005 (the sun's shadows and the `ShadowCascadeData` padding fix) is delivered (PR#119); T006 (the live acceptance and measurements) is delivered (PR#120); T007 (convergence and the M20 handoff) is validated awaiting delivery on PR#121. Each task starts only after its predecessor's delivery is verified. The decision packet below is kept as the provenance of the approval.
 
 ## Authority and starting boundary
 
@@ -13,7 +13,15 @@ It builds on delivered contracts: the sample lighting capability (`engine/lighti
 1. Read the constitution and injected repository instructions, PROJECT_STATUS checkpoint, MILESTONES execution index, this feature's spec and the selected task record. Follow the existing `/next` protocol and ADR-0015.
 2. Verify the predecessor's PR is MERGED with a successful run and cleaned-up branch (`gh pr view`/`gh run list`, ADR-0015 2026-10-15 amendment). A missing/unmerged predecessor keeps that task selected. M18's terminal delivery (the PR that carries 0020:T005 and this bundle) must be verified first.
 3. Create the ordinary owned **0021:T000** branch; reconcile only observed M18 `[x]`/index/checkpoint facts there (never a bookkeeping PR), then run `pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json`.
-4. Execute only first-incomplete **0021:T000**: research, present options, record the human decision. If no decision is available, stay at T000 with its exact unanswered questions. If approved now, finish/deliver T000 and stop; T001 belongs to a later `/next`.
+4. Execute only the first incomplete task. T000 (research, decision packet and the human decision, [ADR-0020](../../../docs/decisions/ADR-0020-editor-lit-scene-rendering.md)) is recorded and ends after its own delivery; once its delivery is verified the next task is **T001** (additive RHI), never a later one, and T001a follows only after T001's verified delivery.
+
+## Approved design (T000 receipt, 2026-10-16)
+
+[ADR-0020](../../../docs/decisions/ADR-0020-editor-lit-scene-rendering.md) owns the exact clauses; this plan records execution consequences. Summary: a new **`engine/scene_renderer`** module (no ecs/scene/assets/editor dependency) takes a flat camera + light list + draw list, owns the cascade/culling/colour orchestration extracted from `lighting_demo` and records it pass by pass into caller-owned targets (the sample keeps render-graph scheduling and is migrated onto it; the editor uses the direct path with the renderer as single owner of the lighting-pass state); **additive RHI only** (`VertexInputBinding::input_rate`, `CommandList::bind_vertex_buffers`, `draw_indexed` instance parameters) with **three vertex streams** (position, normal/UV attribute, a 96 B per-instance stream carrying model matrix, colour, entity id and flags) and double-buffered CPU-to-GPU instance buffers; back-face culling with **two pipeline variants chosen per draw by the determinant sign**; a 24-vertex normal **cube** with the same fixed id; the `textured_mesh` shaders extended by two default-off permutation keys (`INSTANCED_TRANSFORM`, `ENTITY_ID_OUTPUT`), no second BRDF; **`ecs::Light`** persisted as an optional additive `"Light"` entry (scene version 1, tolerant loading), 64 lights with the lowest-index directional light as sun, a real `Sun` entity in the demo scene, loaded scenes as authored, a transient **Lit/Unlit** view; **one shadowed directional light** (4 cascades, the device-global map, fixed parameters); **Create/View menus, Inspector entry, `LightEdit` history entry and pickable light markers**; albedo from `DemoColor` with fixed roughness/metal and the output convention decided in T002 by live comparison; the 2-frames-in-flight hazard on the light/shadow buffers verified in T001a; live regression of `lighting_demo`, `pbr_demo` and `textured_mesh_demo` after T001 and T001a.
+
+**Amendment (2026-10-16, after acceptance; [ADR-0020 tabs amendment](../../../docs/decisions/ADR-0020-editor-lit-scene-rendering.md)):** the transient Lit/Unlit view and the View menu in the summary above are replaced by two interactive docked tabs, **Viewport** (unlit) and **Renderer** (lit, with the sun's shadows from T005), one panel implementation instantiated twice through the same scene renderer, with one shared orbit camera, selection and history; only the selected tab renders and picks (one shadowed view at a time); light markers appear in both tabs. T001/T001a are unchanged; T002, T004, T005 and T006 changed scope in the ledger.
+
+**Gate:** T001+ cannot start until T000's delivery is verified. If an approved approach does not fit a bounded task, revise the decomposition under the repository task protocol; do not hide new systems in a later task.
 
 ## T000 decision packet and architecture gate
 
@@ -36,9 +44,13 @@ Minimum packet, based on actual source and official references rather than guess
 
 Candidate decomposition; each section becomes binding only through T000's approval and may be re-split by it.
 
-### T001 — Scene renderer core
+### T001 — Additive RHI vertex-stream and instancing calls
 
-The approved renderer module/interface, per-view lighting state and its owner, the pass orchestration extracted from the sample capability, light-array construction and the CPU-testable logic (dense array building, cascade/cluster inputs, determinant-based culling selection if approved), with the approved RHI/API change if any, and migration of the callers the approved design names. Candidate touch points: a new or extended engine module, `engine/rhi` (only if approved), `shaders/`, `tests/`.
+`VertexInputBinding::input_rate`, `CommandList::bind_vertex_buffers(first_binding, span<BufferHandle>, span<const uint64_t> offsets)`, `draw_indexed` instance parameters, the Vulkan implementation, a recording `CommandList` test fake if needed, the ADR-0003 as-built note; no renderer module, shader or editor change. Candidate touch points: `engine/rhi/include/aurore/rhi/{command_list,pipeline}.hpp`, `engine/rhi/vulkan/src/{vulkan_command_list.*,vulkan_pipeline.cpp}`, `tests/`.
+
+### T001a — Scene renderer extraction and sample migration
+
+The `engine/scene_renderer` module, the two shader permutation keys, the CPU-testable logic (light array/sun selection/limits/no-directional supply, determinant variant selection, instance layout, cascade-fit inputs), the `lighting_demo` migration and the frame-in-flight hazard verification. Candidate touch points: `engine/scene_renderer/**`, `engine/CMakeLists.txt`, `shaders/textured_mesh.*`, `samples/lighting_demo/main.cpp`, `tests/`.
 
 ### T002 — Lit editor viewport
 
@@ -97,11 +109,11 @@ Add local compiler/Release/sanitizer/analysis checks for affected configuration,
 
 From the repository root in the documented developer/runtime environment, launch `& .\build\msvc-debug\editor\aurore_editor.exe [--project <dir>]` on real Vulkan hardware with validation enabled (use temp project copies so the repository is not written). Record revision, build, GPU/driver, OS, display scale, rendered extent, project folder and settings state. Capture complete editor/stdout/stderr/Vulkan logs and inspect them through clean shutdown. Matrix:
 
-1. Lit shading: the default scene and an imported model (including the `nested_nodes.gltf` mirrored node and the multi-sub-mesh models) are shaded by the lights, no mesh looks inside-out, surfaces face lights correctly, and meshes without authored normals follow the approved normals policy.
+1. Lit shading (Renderer tab): the default scene and an imported model (including the `nested_nodes.gltf` mirrored node and the multi-sub-mesh models) are shaded by the lights, no mesh looks inside-out, surfaces face lights correctly, and meshes without authored normals follow the approved normals policy; the Viewport tab shows the same scene unlit (flat albedo), and switching tabs keeps the same camera and selection.
 2. Light authoring: create a directional and a point light from the editor, edit color/intensity/range/transform and see the shading change; rename, select, duplicate, delete; one Undo per drag gesture and Redo restore the parameters exactly.
-3. Shadows: the directional light's shadows appear on and between meshes, move with the light, the cascades transition without visible seams under the approved bias, and the no-directional-light behavior matches the approved policy.
+3. Shadows (Renderer tab): the directional light's shadows appear on and between meshes, move with the light, the cascades transition without visible seams under the approved bias, and the no-directional-light behavior matches the approved policy; the Viewport tab shows none.
 4. Persistence: save, quit, relaunch with the same `--project`, load: the same lights with identical parameters and the same shading; an older scene without lights loads unchanged under the approved default; unresolved mesh references and lights coexist.
-5. Regression: viewport picking (including the approved light picking rule), gizmos, framing, import, duplicate, undo/redo, File/Edit menus, resize, three minimize/restore cycles and display-scale behavior as the M16-M18 matrices; the existing lit samples run as the approved regression policy requires.
+5. Regression (in each tab): viewport picking (including light markers), gizmos, framing, orbit, import, duplicate, undo/redo, File/Edit/Create menus, resize, three minimize/restore cycles with either tab selected and display-scale behavior as the M16-M18 matrices; a hidden tab renders and picks nothing; the existing lit samples run as the approved regression policy requires.
 6. Measurement: the approved frame-time/GPU-time/memory scenarios, recorded with the exact environment (only what is actually measured).
 
 Expected: all R1-R7 outcomes, no crash/assert/dangling access, clean actual Vulkan validation and no unexplained editor errors; deliberate failure diagnostics are retained and identified. Report only measurements actually performed.

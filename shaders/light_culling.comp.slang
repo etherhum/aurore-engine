@@ -34,13 +34,17 @@ static const uint kMaxLightsPerCluster = 32;
 
 static const uint kLightTypePoint = 1;
 
+// Three scalar pads, not a float3 (16-byte aligned in std430, which made the stride 64): the
+// 48-byte layout must match aurore::lighting::LightData (tests/test_shader_ports.cpp).
 struct LightData {
     float3 position_or_direction;
     float range;
     float3 color;
     float intensity;
     uint type;
-    float3 _pad;
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 
 struct ClusterLightRange {

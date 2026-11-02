@@ -53,9 +53,18 @@ struct VertexAttribute {
     std::uint32_t offset = 0;
 };
 
+// Rate at which a vertex-input binding advances (ADR-0020 section 3):
+// per vertex (default, every pre-existing binding) or per instance
+// (the draw's first_instance/instance_count select the data).
+enum class VertexInputRate {
+    Vertex,
+    Instance,
+};
+
 struct VertexInputBinding {
     std::uint32_t binding = 0;
     std::uint32_t stride = 0;
+    VertexInputRate input_rate = VertexInputRate::Vertex;
 };
 
 struct VertexInputDesc {

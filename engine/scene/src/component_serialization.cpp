@@ -3,6 +3,8 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene/component_serialization.hpp>
 
+#include <cmath>
+#include <limits>
 #include <string>
 
 namespace aurore::ecs {
@@ -38,6 +40,98 @@ void from_json(const nlohmann::json& j, MeshRenderer& mesh_renderer) {
     j.at("mesh").get_to(mesh_renderer.mesh);
     j.at("first_index").get_to(mesh_renderer.first_index);
     mesh_renderer.material = nullptr; // never serialized - see header comment.
+}
+
+namespace {
+
+using LightResult = std::expected<float, std::string>;
+
+LightResult light_number(const nlohmann::json& value, const char* key) {
+    if (!value.is_number()) {
+        return std::unexpected(std::string("\"") + key + "\" is not a number");
+    }
+    const double wide = value.get<double>();
+    if (!std::isfinite(wide) ||
+        std::fabs(wide) > static_cast<double>(std::numeric_limits<float>::max())) {
+        return std::unexpected(std::string("\"") + key + "\" is not finite");
+    }
+    const auto number = static_cast<float>(wide);
+    return number;
+}
+
+} // namespace
+
+void to_json(nlohmann::json& j, const Light& light) {
+    j = nlohmann::json{
+        {"type", light.type == LightType::Point ? "point" : "directional"},
+        {"color", {light.color[0], light.color[1], light.color[2]}},
+        {"intensity", light.intensity},
+        {"range", light.range},
+        {"cast_shadows", light.cast_shadows},
+    };
+}
+
+std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        return std::unexpected(std::string("not an object"));
+    }
+
+    LightType type = LightType::Directional;
+    if (const auto it = j.find("type"); it != j.end()) {
+        if (!it->is_string()) {
+            return std::unexpected(std::string("\"type\" is not a string"));
+        }
+        const std::string& name = it->get_ref<const std::string&>();
+        if (name == "point") {
+            type = LightType::Point;
+        } else if (name != "directional") {
+            return std::unexpected("unknown light type \"" + name + "\"");
+        }
+    }
+    Light light = default_light(type);
+
+    if (const auto it = j.find("color"); it != j.end()) {
+        if (!it->is_array() || it->size() != light.color.size()) {
+            return std::unexpected(std::string("\"color\" is not three numbers"));
+        }
+        for (std::size_t channel = 0; channel < light.color.size(); ++channel) {
+            const LightResult value = light_number((*it)[channel], "color");
+            if (!value) {
+                return std::unexpected(value.error());
+            }
+            if (*value < 0.0F) {
+                return std::unexpected(std::string("\"color\" is negative"));
+            }
+            light.color[channel] = *value;
+        }
+    }
+    if (const auto it = j.find("intensity"); it != j.end()) {
+        const LightResult value = light_number(*it, "intensity");
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        if (*value < 0.0F) {
+            return std::unexpected(std::string("\"intensity\" is negative"));
+        }
+        light.intensity = *value;
+    }
+    if (const auto it = j.find("range"); it != j.end()) {
+        const LightResult value = light_number(*it, "range");
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        if (type == LightType::Point && *value <= 0.0F) {
+            return std::unexpected(std::string("\"range\" is not positive for a point light"));
+        }
+        light.range = *value;
+    }
+    if (const auto it = j.find("cast_shadows"); it != j.end()) {
+        if (!it->is_boolean()) {
+            return std::unexpected(std::string("\"cast_shadows\" is not a boolean"));
+        }
+        light.cast_shadows = it->get<bool>();
+    }
+    return light;
 }
 
 } // namespace aurore::ecs
@@ -117,6 +211,33 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                         AURORE_LOG_WARN("Scene", "Normalized Name for entity {}", entity.index);
                     }
                     registry.emplace<ecs::Name>(entity, ecs::Name{.value = std::move(normalized)});
+                },
+        },
+        // Optional, additive entry (ADR-0020 section 5 / ADR-0009 amendment): scene version
+        // stays 1 and an older file simply has no "Light". Loading is tolerant like Name: one
+        // unusable value logs one warning and the entity loads without the component, so a bad
+        // light never fails a scene load or aborts an undo replay.
+        ComponentTypeEntry{
+            .name = "Light",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::Light>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::Light>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    const std::expected<ecs::Light, std::string> light = ecs::light_from_json(j);
+                    if (!light) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable Light on entity {}: {}; the entity "
+                                        "loads without a light",
+                                        entity.index, light.error());
+                        return;
+                    }
+                    registry.emplace<ecs::Light>(entity, *light);
                 },
         },
     };

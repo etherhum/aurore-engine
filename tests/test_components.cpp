@@ -40,3 +40,29 @@ TEST_CASE("Registry can store Transform + MeshRenderer components together", "[e
     CHECK(registry.get<Transform>(e).position.x == 1.0F);
     CHECK(registry.get<MeshRenderer>(e).mesh == mesh_id);
 }
+
+TEST_CASE("Light defaults are the lighting_demo sun, and a point light has its own defaults",
+          "[ecs][light]") {
+    const Light sun{};
+    CHECK(sun.type == LightType::Directional);
+    CHECK(sun.intensity > 0.0F);
+    CHECK(sun.cast_shadows);
+    CHECK(default_light(LightType::Directional).type == LightType::Directional);
+    CHECK(default_light(LightType::Directional).color == sun.color);
+    CHECK(default_light(LightType::Directional).intensity == sun.intensity);
+
+    const Light point = default_light(LightType::Point);
+    CHECK(point.type == LightType::Point);
+    CHECK(point.range > 0.0F); // a point light with no range would light nothing
+    CHECK(point.intensity > 0.0F);
+    CHECK_FALSE(point.cast_shadows); // point-light shadows are out of scope
+}
+
+TEST_CASE("A Light lives beside a Transform on the same entity", "[ecs][light]") {
+    Registry registry;
+    const Entity e = registry.create();
+    registry.emplace<Transform>(e, Transform{.position = {1.0F, 2.0F, 3.0F}});
+    registry.emplace<Light>(e, default_light(LightType::Point));
+    CHECK(registry.has<Light>(e));
+    CHECK(registry.get<Light>(e).type == LightType::Point);
+}

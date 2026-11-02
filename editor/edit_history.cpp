@@ -47,6 +47,13 @@ template <typename... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
            (quat_close(a.rotation, b.rotation, 1.0F) || quat_close(a.rotation, b.rotation, -1.0F));
 }
 
+// Exact equality: a Light is only ever changed by widgets that write exact values, so unlike a
+// matrix decomposition there is no float noise to forgive.
+[[nodiscard]] bool same_light(const ecs::Light& a, const ecs::Light& b) noexcept {
+    return a.type == b.type && a.color == b.color && a.intensity == b.intensity &&
+           a.range == b.range && a.cast_shadows == b.cast_shadows;
+}
+
 [[nodiscard]] bool valid_or_null(const ecs::Registry& registry, ecs::Entity entity) noexcept {
     return entity == ecs::kNullEntity || registry.valid(entity);
 }
@@ -126,6 +133,7 @@ void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entit
 void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity,
                                        const ecs::Transform& before) {
     end_transform_edit(registry);
+    end_light_edit(registry);
     if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
         open_edit_ = OpenTransformEdit{.entity = entity, .before = before};
     }
@@ -150,10 +158,65 @@ bool EditHistory::transform_edit_open() const noexcept {
     return open_edit_.has_value();
 }
 
+void EditHistory::record_light(ecs::Entity entity, const ecs::Light& before,
+                               const ecs::Light& after) {
+    if (same_light(before, after)) {
+        return;
+    }
+    push(LightEdit{.entity = entity, .before = before, .after = after});
+}
+
+void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity entity) {
+    if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
+        begin_light_edit(registry, entity, registry.get<ecs::Light>(entity));
+    } else {
+        end_light_edit(registry);
+    }
+}
+
+void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity entity,
+                                   const ecs::Light& before) {
+    end_transform_edit(registry);
+    end_light_edit(registry);
+    if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
+        open_light_edit_ = OpenLightEdit{.entity = entity, .before = before};
+    }
+}
+
+void EditHistory::end_light_edit(const ecs::Registry& registry) {
+    if (!open_light_edit_.has_value()) {
+        return;
+    }
+    const OpenLightEdit open = *open_light_edit_;
+    open_light_edit_.reset();
+    if (registry.valid(open.entity) && registry.has<ecs::Light>(open.entity)) {
+        record_light(open.entity, open.before, registry.get<ecs::Light>(open.entity));
+    }
+}
+
+void EditHistory::cancel_light_edit() noexcept {
+    open_light_edit_.reset();
+}
+
+bool EditHistory::light_edit_open() const noexcept {
+    return open_light_edit_.has_value();
+}
+
 ecs::Entity EditHistory::create(scene::Scene& current_scene, SelectionState& selection,
                                 ecs::Entity parent) {
     ecs::Registry& registry = current_scene.registry();
     const ecs::Entity created = create_entity(current_scene, parent);
+    selection.select(registry, created);
+    push(InsertEdit{.root = created,
+                    .snapshot = capture_subtree(registry, created),
+                    .slot = parent_slot(registry, created)});
+    return created;
+}
+
+ecs::Entity EditHistory::create_light(scene::Scene& current_scene, SelectionState& selection,
+                                      ecs::Entity parent, ecs::LightType type) {
+    ecs::Registry& registry = current_scene.registry();
+    const ecs::Entity created = editor::create_light(current_scene, parent, type);
     selection.select(registry, created);
     push(InsertEdit{.root = created,
                     .snapshot = capture_subtree(registry, created),
@@ -242,6 +305,7 @@ void EditHistory::clear() noexcept {
     redo_stack_.clear();
     undo_bytes_ = 0;
     open_edit_.reset();
+    open_light_edit_.reset();
 }
 
 void EditHistory::push(Entry entry) {
@@ -254,6 +318,7 @@ void EditHistory::push(Entry entry) {
                 return edit.before.value_or("").size() + edit.after.value_or("").size();
             },
             [](const ReparentEdit&) -> std::size_t { return 0; },
+            [](const LightEdit&) -> std::size_t { return 0; },
             [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
             [](const DeleteEdit& edit) -> std::size_t {
                 return snapshot_bytes(edit.snapshot) + edit.children.size() * sizeof(ecs::Entity);
@@ -275,6 +340,7 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
     ecs::Registry& registry = current_scene.registry();
     // An interaction still open belongs to the edit about to be replayed.
     end_transform_edit(registry);
+    end_light_edit(registry);
 
     if (undoing ? undo_stack_.empty() : redo_stack_.empty()) {
         return false;
@@ -300,6 +366,14 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                 }
                 const std::optional<std::string>& value = undoing ? edit.before : edit.after;
                 static_cast<void>(set_entity_name(registry, edit.entity, value.value_or("")));
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](LightEdit& edit) {
+                if (!registry.valid(edit.entity) || !registry.has<ecs::Light>(edit.entity)) {
+                    return false;
+                }
+                registry.get<ecs::Light>(edit.entity) = undoing ? edit.before : edit.after;
                 selection.select(registry, edit.entity);
                 return true;
             },
@@ -407,6 +481,7 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
         std::visit(Overloaded{
                        [&](TransformEdit& edit) { fix(edit.entity); },
                        [&](NameEdit& edit) { fix(edit.entity); },
+                       [&](LightEdit& edit) { fix(edit.entity); },
                        [&](ReparentEdit& edit) {
                            fix(edit.entity);
                            fix(edit.before.parent);

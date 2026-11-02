@@ -8,21 +8,9 @@ target_link_libraries(lighting_demo
         aurore_compiler_options
 )
 
-# Reuses textured_mesh_demo's existing Slang shaders unchanged, plus
-# the new light-culling compute shader (spec 0008).
-aurore_compile_shaders(lighting_demo
-    ENTRY_POINT main
-    SOURCES
-        "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.vert.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.frag.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/light_culling.comp.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/shadow_depth.vert.slang"
-)
-
-target_compile_definitions(lighting_demo
-    PRIVATE
-        AURORE_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
-)
+# The lit pipelines, the light-culling compute shader and the shadow shaders now belong to
+# aurore_scene_renderer (0021:T001a, ADR-0020), which compiles them at build time; this sample
+# loads none directly.
 
 # Copy assets to output folder for convenience when running the binary
 # directly.

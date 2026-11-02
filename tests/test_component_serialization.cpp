@@ -2,8 +2,12 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene/component_serialization.hpp>
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <limits>
+#include <string>
+#include <vector>
 
 using namespace aurore::scene;
 using aurore::ecs::MeshRenderer;
@@ -55,12 +59,14 @@ TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh/first_index,
     CHECK(round_tripped.material == nullptr);
 }
 
-TEST_CASE("component_registry contains Transform, MeshRenderer and the optional Name", "[scene]") {
+TEST_CASE("component_registry contains Transform, MeshRenderer and the optional Name and Light",
+          "[scene]") {
     const auto& registry = component_registry();
-    REQUIRE(registry.size() == 3);
+    REQUIRE(registry.size() == 4);
     CHECK(registry[0].name == "Transform");
     CHECK(registry[1].name == "MeshRenderer");
     CHECK(registry[2].name == "Name");
+    CHECK(registry[3].name == "Light");
 }
 
 TEST_CASE("component_registry's Transform save/load round-trips through a live Registry",
@@ -170,4 +176,141 @@ TEST_CASE("component_registry's Name save never emits text the loader would reje
     const nlohmann::json saved = name_entry().save(registry, e);
     CHECK_NOTHROW(saved.dump());
     CHECK(saved.get<std::string>().empty());
+}
+
+namespace {
+const ComponentTypeEntry& light_entry() {
+    return component_registry()[3];
+}
+
+// Loads `value` through the registry entry and reports whether the entity got a Light.
+bool loads_a_light(const nlohmann::json& value, aurore::ecs::Light* out = nullptr) {
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    light_entry().load(registry, e, value);
+    if (!registry.has<aurore::ecs::Light>(e)) {
+        return false;
+    }
+    if (out != nullptr) {
+        *out = registry.get<aurore::ecs::Light>(e);
+    }
+    return true;
+}
+} // namespace
+
+TEST_CASE("component_registry's Light save/load round-trips every parameter exactly",
+          "[scene][light]") {
+    using aurore::ecs::Light;
+    using aurore::ecs::LightType;
+
+    const Light sun{.type = LightType::Directional,
+                    .color = {0.25F, 0.5F, 1.5F},
+                    .intensity = 3.75F,
+                    .range = 0.0F,
+                    .cast_shadows = false};
+    const Light lamp{.type = LightType::Point,
+                     .color = {1.0F, 0.125F, 0.0F},
+                     .intensity = 12.5F,
+                     .range = 7.0F,
+                     .cast_shadows = true};
+
+    for (const Light& original : {sun, lamp}) {
+        aurore::ecs::Registry registry;
+        const aurore::ecs::Entity e = registry.create();
+        registry.emplace<Light>(e, original);
+        REQUIRE(light_entry().has(registry, e));
+
+        const nlohmann::json saved = light_entry().save(registry, e);
+        CHECK(saved.at("type").get<std::string>() ==
+              (original.type == LightType::Point ? "point" : "directional"));
+
+        Light loaded;
+        // Through the text form a file takes, not just the in-memory json value.
+        REQUIRE(loads_a_light(nlohmann::json::parse(saved.dump()), &loaded));
+        CHECK(loaded.type == original.type);
+        CHECK(loaded.color == original.color);
+        CHECK(loaded.intensity == original.intensity);
+        CHECK(loaded.range == original.range);
+        CHECK(loaded.cast_shadows == original.cast_shadows);
+    }
+}
+
+TEST_CASE("a Light entry with missing keys takes the type's defaults", "[scene][light]") {
+    using aurore::ecs::default_light;
+    using aurore::ecs::Light;
+    using aurore::ecs::LightType;
+
+    Light loaded;
+    REQUIRE(loads_a_light(nlohmann::json::object(), &loaded));
+    CHECK(loaded.type == LightType::Directional);
+    CHECK(loaded.color == default_light(LightType::Directional).color);
+    CHECK(loaded.intensity == default_light(LightType::Directional).intensity);
+    CHECK(loaded.cast_shadows == default_light(LightType::Directional).cast_shadows);
+
+    REQUIRE(loads_a_light(nlohmann::json{{"type", "point"}}, &loaded));
+    CHECK(loaded.type == LightType::Point);
+    CHECK(loaded.color == default_light(LightType::Point).color);
+    CHECK(loaded.color != default_light(LightType::Directional).color);
+    CHECK(loaded.intensity == default_light(LightType::Point).intensity);
+    CHECK(loaded.range == default_light(LightType::Point).range);
+    CHECK(loaded.range > 0.0F);
+    CHECK(loaded.cast_shadows == default_light(LightType::Point).cast_shadows);
+    CHECK_FALSE(loaded.cast_shadows);
+
+    // A given key wins over the default; the others still default.
+    REQUIRE(loads_a_light(nlohmann::json{{"type", "point"}, {"range", 5}}, &loaded));
+    CHECK(loaded.range == 5.0F);
+    CHECK(loaded.intensity == default_light(LightType::Point).intensity);
+}
+
+TEST_CASE("a Light entry with an unusable value loads no component and never throws",
+          "[scene][light]") {
+    const double inf = std::numeric_limits<double>::infinity();
+    const std::vector<nlohmann::json> hostile = {
+        nlohmann::json(7),
+        nlohmann::json(nullptr),
+        nlohmann::json("point"),
+        nlohmann::json::array({1, 2, 3}),
+        nlohmann::json{{"type", "spot"}},
+        nlohmann::json{{"type", "Point"}},
+        nlohmann::json{{"type", 1}},
+        nlohmann::json{{"color", {1, 2}}},
+        nlohmann::json{{"color", {1, 2, 3, 4}}},
+        nlohmann::json{{"color", "white"}},
+        nlohmann::json{{"color", {1, "x", 3}}},
+        nlohmann::json{{"color", {1, -0.5, 3}}},
+        nlohmann::json{{"color", {1, inf, 3}}},
+        nlohmann::json{{"color", {1, 2, 1e300}}}, // finite as a double, infinite as a float
+        nlohmann::json{{"intensity", -1}},
+        nlohmann::json{{"intensity", "bright"}},
+        nlohmann::json{{"intensity", std::numeric_limits<double>::quiet_NaN()}},
+        nlohmann::json{{"intensity", inf}},
+        nlohmann::json{{"range", std::numeric_limits<double>::infinity()}},
+        nlohmann::json{{"range", "far"}},
+        nlohmann::json{{"type", "point"}, {"range", 0}},
+        nlohmann::json{{"type", "point"}, {"range", -1}},
+        nlohmann::json{{"cast_shadows", "yes"}},
+        nlohmann::json{{"cast_shadows", 1}},
+    };
+    for (const nlohmann::json& value : hostile) {
+        INFO(value.dump());
+        CHECK_NOTHROW(loads_a_light(value));
+        CHECK_FALSE(loads_a_light(value));
+        CHECK_FALSE(aurore::ecs::light_from_json(value).has_value());
+        CHECK_FALSE(aurore::ecs::light_from_json(value).error().empty());
+    }
+}
+
+TEST_CASE("a Light entry accepts its boundary values", "[scene][light]") {
+    aurore::ecs::Light loaded;
+    // Zero intensity and black are valid (an off light); a directional light's range is ignored
+    // and may be zero.
+    REQUIRE(loads_a_light(nlohmann::json{{"color", {0, 0, 0}}, {"intensity", 0}, {"range", 0}},
+                          &loaded));
+    CHECK(loaded.intensity == 0.0F);
+    CHECK(loaded.color == std::array<float, 3>{0.0F, 0.0F, 0.0F});
+    // A directional light's range is ignored, so even a negative one keeps the sun.
+    CHECK(loads_a_light(nlohmann::json{{"type", "directional"}, {"range", -1}}));
+    // Unknown extra keys are ignored (forward-compatible additive entry).
+    CHECK(loads_a_light(nlohmann::json{{"future_key", 1}}));
 }

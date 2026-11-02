@@ -323,3 +323,123 @@ See `docs/setup/toolchain.md` for versioned tools and executable quality
 commands; `docs/setup/windows.md` for the developer environment. Do not
 copy tool versions into agent instructions or infer validation from
 installed-tool presence.
+
+## 14. Code map and context budget
+
+Added 2026-10-16 as a navigation aid for agents with a limited context window
+(about 200k tokens). It changes only *how* to find and read things. It does not
+change `/next`, task selection, task states, approval gates, delivery, the
+reads that section 0 requires or any ADR; on any conflict, sections 0-13, the
+constitution and `.omp/commands/next.md` win. Sizes are approximate (about
+3.5 characters per token, measured 2026-10-16) and drift; recount rather than
+trust them.
+
+### 14.1 Module map (direct `target_link_libraries` links)
+
+| Module (`engine/<m>`, target `aurore_<m>`) | Links to | Approx. C++ tokens |
+|---|---|---|
+| `core` | spdlog, glm | 4k |
+| `platform` | core, Win32 | 9k |
+| `physics` | core, Jolt (no ecs/rhi) | 6k |
+| `rhi` | core, Vulkan, VMA; `rhi/vulkan/src` is the backend | 64k (API 9k, backend 55k) |
+| `render_graph` | rhi | 5k |
+| `shader_system` | core, nlohmann_json | 12k |
+| `materials` | core, rhi, shader_system, render_graph | 2k |
+| `lighting`, `shadows` | core, rhi, render_graph | 1k, 3k |
+| `scene_renderer` | core, rhi, lighting, shadows; shader_system private (no ecs/scene/assets/editor) | about 7k (added by 0021:T001a) |
+| `assets` | core, rhi, nlohmann_json | 26k |
+| `ecs` | core, materials, assets, physics (reaches rhi/render_graph/shader_system transitively) | 8k |
+| `scene` | core, ecs, nlohmann_json | 6k |
+| `editor/` | `aurore_engine` umbrella, imgui, imguizmo | 56k |
+| `samples/`, `tests/`, `shaders/` | umbrella | 43k, 119k, 9k |
+
+The umbrella member list is explicit in `engine/CMakeLists.txt` (a new module
+needs `add_subdirectory` and umbrella wiring). `docs/architecture/overview.md`
+is the navigation page to current contracts; the ADR index is `docs/decisions/`.
+
+### 14.2 Conventions
+
+- C++23, namespace `aurore::<module>`, one static library per module, strict
+  warnings as errors on project targets (`aurore_compiler_options`).
+- Tests are Catch2 cases in `tests/test_<subject>.cpp`. The test list in
+  `tests/CMakeLists.txt` is explicit (no glob): a new test file must be added to
+  `add_executable(aurore_tests ...)`. `tests/null_device.hpp` and
+  `tests/counting_device.hpp` are the RHI fakes for CPU tests.
+- Keep ImGui out of testable editor logic (`editor/menu_bar.*`, `asset_import.*`,
+  `asset_resolution.*` are ImGui-free; the draw code is in separate files).
+- New behavior needs behavioral tests; GPU/UI behavior needs a live run on the
+  real editor with logs (KI-0001: no GPU in CI).
+
+### 14.3 Commands (details and versions: `docs/setup/toolchain.md`)
+
+```powershell
+cmake --preset msvc-debug
+cmake --build --preset msvc-debug
+ctest --preset msvc-debug --output-on-failure
+./scripts/verify_quality.ps1 -Check Format
+pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json
+& .\build\msvc-debug\editor\aurore_editor.exe --project <copy of projects/Sandbox>
+```
+
+Sanitizer presets are `clang-asan` and `clang-ubsan`; Tidy uses `clang-analysis`
+(toolchain doc). Use a temp copy of `projects/Sandbox` for live runs: imports
+write into the project.
+
+### 14.4 Reading budget
+
+- Find, then read: `grep` a symbol, then read a line range. Do not open whole
+  files over about 400 lines; use `file:A-B` ranges.
+- Ledgers and status files contain single lines of several KB (for example task
+  Evidence lines in `tasks.md`, the Resume line in `PROJECT_STATUS.md`). Locate
+  a task with `grep -n "^- \[" tasks.md`, then read only its range and the
+  `Read:` line, which is the task's read set. Do not widen it without a reason.
+- `PROJECT_STATUS.md`: the Execution checkpoint block at the top and the
+  "Next allowed action" at the end are authoritative; the dated paragraphs
+  between them are history, read conditionally (section 0).
+- Do not read other features' `.specify/specs/**` unless the active task, the
+  prerequisite/delivery check or a cited anchor requires that record, and never
+  read `MILESTONES.md` or `docs/decisions/*` in full: use the execution index and
+  the ADRs named by the task.
+- A normal `/next` start-up (instructions, constitution, checkpoint, index, full
+  spec, selected task) costs roughly 40-60k tokens; plan the code reading
+  around that. Delegate independent reads/reviews to read-only subagents rather
+  than loading everything into one context.
+
+### 14.5 Coupling hotspots (read these deliberately)
+
+- Included by many files (counted over engine, editor, samples and tests):
+  `ecs/components.hpp` (29), `scene/scene.hpp` (24), `core/logging.hpp` (23),
+  `ecs/registry.hpp` (23), `assets/asset_id.hpp` (17), `ecs/view.hpp` (17),
+  `rhi/device.hpp` (15), `assets/asset_manager.hpp` (14) and
+  `editor/edit_history.hpp` (9 editor includers; 14 with tests). Changing one
+  needs a `grep` of its includers.
+- Wiring hubs: `editor/main.cpp` (about 930 lines on 2026-11-02, includes many project headers;
+  recount) and the sample `main.cpp` files (`samples/lighting_demo/main.cpp`, 581
+  lines, keeps the render-graph scheduling; the light-culling/cascade-shadow
+  orchestration lives in `engine/scene_renderer`, shared with the editor).
+- Large single files: `engine/assets/src/gltf_mesh_importer.cpp` (943 lines),
+  `engine/rhi/vulkan/src/vulkan_descriptors.{hpp,cpp}`, `vulkan_resources.cpp`,
+  `vulkan_device.cpp`, `shaders/textured_mesh.frag.slang`.
+- Known contract traps: push constants are full at 128 B (KI-0004); the RHI
+  has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the scene
+  renderer binds three streams, 0021:T001); the scene schema
+  is version 1 without migration (ADR-0009, KI-0008); the editor viewport pass
+  is a direct command pass with manual transitions (KI-0003); device-global
+  light/shadow/cluster state lives in `rhi::Device`.
+
+### 14.6 Work slices (one task still touches one slice, plus its callers)
+
+| Slice | Directories | Typical read |
+|---|---|---|
+| Vulkan backend | `engine/rhi` | 70k with tests |
+| Render graph, materials, lighting, shadows, shaders | `engine/render_graph`, `materials`, `lighting`, `shadows`, `shaders/` | 35k |
+| Scene data | `engine/ecs`, `engine/scene` | 27k |
+| Assets | `engine/assets`, `tests/test_gltf_import.cpp`, `test_asset_*` | 49k |
+| Physics | `engine/physics`, `tests/test_physics_*` | 22k |
+| Editor | `editor/`, `tests/test_editor_*` | about 100k |
+| Platform and shader system | `engine/platform`, `engine/shader_system` | 20k |
+| State and docs | `.specify`, `PROJECT_STATUS.md`, `MILESTONES.md`, `scripts/*.ps1` | on demand |
+
+A task that crosses slices (for example the M19 renderer, which spans the
+render-graph/lighting slice, the Vulkan backend and the editor) should split its
+reading with read-only subagents and keep one integrating owner.

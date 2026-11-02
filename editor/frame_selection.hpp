@@ -36,7 +36,8 @@ struct FrameFit {
 // contributes the world-space box of its eight local corners (through the current
 // WorldTransform, so rotation, non-uniform and reflected scale are all covered
 // conservatively); the fit is the sphere around the union box. A subtree without any
-// valid bounds centres on the entity's world position with kFrameFallbackRadius.
+// valid bounds centres on the entity's world position with kFrameFallbackRadius, or, for a
+// point light, with its range as the radius (ADR-0020 section 7).
 //
 // Returns nullopt, never a garbage camera, for a stale/null entity, an entity that
 // has no WorldTransform, a non-finite result, or unusable camera facts. Reads current

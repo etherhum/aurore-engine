@@ -1,36 +1,18 @@
 #include "viewport_panel.hpp"
 
-#include <aurore/ecs/view.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
-#include <aurore/scene/world_transform.hpp>
 
 #include <cmath>
-#include <cstring>
-#include <glm/gtc/type_ptr.hpp>
 #include <imgui_impl_vulkan.h>
 #include <limits>
 #include <optional>
 
-#include "demo_color.hpp"
 #include "edit_history.hpp"
 #include "gizmo.hpp"
 
 namespace aurore::editor {
 
-namespace {
-// Matches the editor-specific viewport vertex/fragment push constants.
-struct PushConstants {
-    float model_view_projection[16];
-    float color[4];
-    std::uint32_t entity_index;
-    std::uint32_t entity_generation;
-};
-static_assert(sizeof(PushConstants) == 88);
-} // namespace
-
-ViewportPanel::ViewportPanel(rhi::Device& device, rhi::PipelineHandle pipeline,
-                             assets::AssetManager& asset_manager)
-    : device_(device), pipeline_(pipeline), asset_manager_(asset_manager) {}
+ViewportPanel::ViewportPanel(rhi::Device& device, ViewMode mode) : device_(device), mode_(mode) {}
 
 ViewportPanel::~ViewportPanel() {
     destroy_images();
@@ -78,7 +60,7 @@ void ViewportPanel::recreate_images(int width, int height) {
     rhi::ImageDesc color_desc{};
     color_desc.width = static_cast<std::uint32_t>(width);
     color_desc.height = static_cast<std::uint32_t>(height);
-    color_desc.format = rhi::Format::R8G8B8A8_UNORM;
+    color_desc.format = kViewportColorFormat;
     color_desc.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
     color_desc.memory = rhi::MemoryUsage::GpuOnly;
     color_image_ = device_.create_image(color_desc);
@@ -123,7 +105,7 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
     // gives a sane default that a real saved layout (or a user resize)
     // still overrides on subsequent runs.
     ImGui::SetNextWindowSize(ImVec2(1024.0F, 768.0F), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Viewport")) {
+    if (!ImGui::Begin(title())) {
         is_hovered_ = false;
         invalidate_picking();
         ImGui::End();
@@ -201,7 +183,7 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
     ImGui::End();
 }
 
-void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
+void ViewportPanel::render(rhi::CommandList& cmd, scene_renderer::SceneRenderer* renderer,
                            const core::Mat4& view, const core::Mat4& projection,
                            std::uint64_t scene_epoch) {
     // The previous snapshot cannot describe pixels after this pass overwrites
@@ -211,6 +193,13 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
     if (!viewport_image_available(image_region_) || !color_image_.valid() ||
         !depth_image_.valid() || !id_image_.valid()) {
         return;
+    }
+
+    // Lit pre-passes (cascade shadows, clustered light culling) are outside any rendering
+    // scope; the renderer owns the shadow-map and cluster-buffer synchronization (ADR-0020
+    // section 2). The Viewport view is unlit and needs none of it.
+    if (renderer != nullptr && mode_ == ViewMode::Lit) {
+        renderer->record_prepasses(cmd);
     }
 
     const rhi::ResourceState color_before = images_need_initial_transition_
@@ -235,56 +224,16 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene::Scene& current_scene,
         .auxiliary_clear_color = {ecs::kNullEntity.index, ecs::kNullEntity.generation, 0, 0},
     };
     cmd.begin_offscreen_rendering(rendering);
-    cmd.bind_pipeline(pipeline_);
-    const core::Mat4 view_projection = projection * view;
-
-    for (auto [entity, transform, mesh_renderer, color_component] :
-         ecs::View<ecs::Transform, ecs::MeshRenderer, DemoColor>(current_scene.registry())) {
-        (void)transform;
-        if (!current_scene.registry().has<scene::WorldTransform>(entity)) {
-            continue;
-        }
-
-        // Resolves this entity's mesh AssetId to actual GPU buffers
-        // (spec 0014-asset-pipeline-foundation T007 - mirrors M10 T009's
-        // original buffer-id-resolution pattern). An id not yet loaded
-        // this session (e.g. a Scene::load() referencing an asset never
-        // explicitly load_mesh()'d) is a documented gap, not a crash -
-        // skip drawing that entity and move on.
-        const assets::MeshAsset* mesh_asset = asset_manager_.find(mesh_renderer.mesh);
-        if (mesh_asset == nullptr) {
-            continue;
-        }
-        // An imported model draws the sub-mesh whose range starts at first_index; a reference
-        // that selects none draws nothing (ADR-0019), never a different range.
-        const std::optional<assets::SubMesh> sub_mesh =
-            assets::find_sub_mesh(*mesh_asset, mesh_renderer.first_index);
-        if (!sub_mesh) {
-            continue;
-        }
-
-        const auto& world_transform = current_scene.registry().get<scene::WorldTransform>(entity);
-        const core::Mat4 mvp = view_projection * world_transform.matrix;
-
-        PushConstants push{};
-        std::memcpy(push.model_view_projection, glm::value_ptr(mvp),
-                    sizeof(push.model_view_projection));
-        push.color[0] = color_component.r;
-        push.color[1] = color_component.g;
-        push.color[2] = color_component.b;
-        push.color[3] = 1.0F;
-        push.entity_index = entity.index;
-        push.entity_generation = entity.generation;
-        cmd.push_constants(pipeline_, &push, sizeof(push));
-        cmd.bind_vertex_buffer(mesh_asset->vertex_buffer);
-        cmd.bind_index_buffer(mesh_asset->index_buffer);
-        cmd.draw_indexed(sub_mesh->index_count, sub_mesh->first_index);
+    if (renderer != nullptr) {
+        renderer->draw(cmd);
     }
-
     cmd.end_rendering();
     cmd.transition_image(color_image_, rhi::ResourceState::ColorAttachmentWrite,
                          rhi::ResourceState::ShaderReadOnly);
 
+    if (renderer == nullptr) {
+        return; // cleared only: nothing a click could pick
+    }
     candidate_frame_ = ViewportFrame{
         .scene_epoch = scene_epoch,
         .image_generation = image_generation_,

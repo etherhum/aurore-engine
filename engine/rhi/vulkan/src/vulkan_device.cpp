@@ -6,6 +6,9 @@
 
 namespace aurore::rhi {
 
+static_assert(VulkanFrameContext::kMaxFramesInFlight <= VulkanBindlessDescriptors::kUploadSlotCount,
+              "every frame in flight needs its own light/cascade staging buffer");
+
 std::unique_ptr<Device> Device::create(const DeviceDesc& desc) {
     return std::make_unique<VulkanDevice>(desc);
 }
@@ -469,6 +472,10 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
     VK_CHECK(vkBeginCommandBuffer(frame.command_buffer, &begin_info));
+
+    // Light/cascade data queued by update_lights()/update_shadow_cascades() reaches the GPU
+    // here, ordered after every earlier frame's reads (0021:T001a frame-in-flight fix).
+    bindless_->record_pending_uploads(frame.command_buffer, frame_context_->current_frame_index());
 
     VulkanCommandList cmd_list(frame.command_buffer, swapchain_->image(image_index),
                                swapchain_->image_view(image_index), swapchain_->extent(),

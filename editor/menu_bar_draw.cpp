@@ -28,6 +28,9 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         MenuCommand::SaveSceneAs, MenuCommand::Quit};
     constexpr std::array<MenuCommand, 4> kEditCommands = {
         MenuCommand::Undo, MenuCommand::Redo, MenuCommand::Duplicate, MenuCommand::FrameSelected};
+    constexpr std::array<MenuCommand, 3> kCreateCommands = {MenuCommand::CreateEmptyEntity,
+                                                            MenuCommand::CreateDirectionalLight,
+                                                            MenuCommand::CreatePointLight};
 
     if (ImGui::BeginMenu("File")) {
         for (const MenuCommand command : kFileCommands) {
@@ -45,6 +48,14 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
             if (command == MenuCommand::Duplicate) {
                 ImGui::Separator();
             }
+            if (command_item(command, state)) {
+                activated = command;
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Create")) {
+        for (const MenuCommand command : kCreateCommands) {
             if (command_item(command, state)) {
                 activated = command;
             }

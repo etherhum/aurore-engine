@@ -1,16 +1,17 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/camera.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
 
 #include <cstdint>
 #include <imgui.h>
 #include <optional>
 #include <vulkan/vulkan.h>
 
+#include "scene_draws.hpp"
 #include "viewport_pick.hpp"
 
 namespace aurore::editor {
@@ -29,22 +30,23 @@ struct ViewportFrame {
     core::Mat4 projection{1.0F};
 };
 
+// The color image format of both views. An sRGB target stores the encoded value (8-bit
+// precision where the eye needs it); ImGui's sampling decodes it and the sRGB swapchain
+// encodes the final pixel once, so the shaders keep writing linear radiance (the output
+// convention decided in 0021:T002; neither ImGui nor the swapchain changes).
+inline constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_SRGB;
+
 // Owns matching color, depth and full-Entity ID images. The same explicit
-// viewport pass writes color/IDs with identical geometry and depth coverage;
-// color is then sampled by ImGui. ADR-0017 defines the bounded readback and
-// submitted-frame exception to the render graph's normal ownership.
+// viewport pass writes color/IDs with identical geometry and depth coverage
+// (drawn by the shared scene renderer, ADR-0020); color is then sampled by
+// ImGui. ADR-0017 defines the bounded readback and submitted-frame exception
+// to the render graph's normal ownership. One implementation serves both docked
+// views: Viewport (ViewMode::Unlit) and Renderer (ViewMode::Lit).
 class ViewportPanel {
 public:
-    // `asset_manager` is a non-owning reference - owned by the caller
-    // (editor/main.cpp), which also drives asset loading; this panel
-    // only ever reads it (AssetManager::find()) to resolve each
-    // entity's MeshRenderer::mesh to actual GPU buffers immediately
-    // before binding/drawing (spec 0014-asset-pipeline-foundation T007
-    // - replaces the fixed single vertex/index buffer pair this
-    // constructor previously took, since entities can now reference
-    // different mesh assets, not just one hardcoded cube).
-    ViewportPanel(rhi::Device& device, rhi::PipelineHandle pipeline,
-                  assets::AssetManager& asset_manager);
+    // `mode` selects the view: its window title ("Viewport" / "Renderer") and, in
+    // Lit mode, the light-culling/shadow pre-passes before the color pass.
+    ViewportPanel(rhi::Device& device, ViewMode mode);
     ~ViewportPanel();
 
     ViewportPanel(const ViewportPanel&) = delete;
@@ -70,8 +72,13 @@ public:
     // Records the same-draw color/depth/ID pass and a value-only candidate using
     // the actual scene epoch and camera. Invalidates old admission before any
     // ID overwrite. Call in Device::render_frame(), before the ImGui pass.
-    void render(rhi::CommandList& cmd, scene::Scene& current_scene, const core::Mat4& view,
-                const core::Mat4& projection, std::uint64_t scene_epoch);
+    // `renderer` non-null: this view is the frame's rendered one - the caller has
+    // called renderer->begin_frame() for it; Lit mode records the pre-passes first.
+    // `renderer` null: this view is visible but another one renders this frame; its
+    // image is only cleared (a defined layout for ImGui to sample), nothing is drawn
+    // and no pick candidate exists. A view without an available image records nothing.
+    void render(rhi::CommandList& cmd, scene_renderer::SceneRenderer* renderer,
+                const core::Mat4& view, const core::Mat4& projection, std::uint64_t scene_epoch);
 
     // Call immediately after Device::render_frame(). Only a submitted frame
     // whose viewport actually rendered may publish its recorded candidate.
@@ -101,12 +108,24 @@ public:
         return height_;
     }
 
-    // Whether the "Viewport" window was hovered as of the last
-    // draw_panel() call (spec 0013 T004b - the editor's orbit camera
-    // controller reads this, one-frame-latency, so mouse-driven camera
-    // input only applies while actually over the 3D view and not, e.g.,
-    // while dragging an Inspector field). Matches this class's existing
-    // one-frame-latency precedent for width()/height() above.
+    [[nodiscard]] ViewMode mode() const noexcept {
+        return mode_;
+    }
+    // The ImGui window title, which is also the dock window name.
+    [[nodiscard]] const char* title() const noexcept {
+        return mode_ == ViewMode::Lit ? "Renderer" : "Viewport";
+    }
+    // Whether the window showed an image of nonzero extent in the last draw_panel() call
+    // (false while its tab is hidden or the window is collapsed or too small).
+    [[nodiscard]] bool is_visible() const noexcept {
+        return viewport_image_available(image_region_);
+    }
+
+    // Whether this window was hovered as of the last draw_panel() call (spec 0013 T004b -
+    // the editor's orbit camera controller reads this, one-frame-latency, so mouse-driven
+    // camera input only applies while actually over the 3D view and not, e.g., while
+    // dragging an Inspector field). Matches this class's existing one-frame-latency
+    // precedent for width()/height() above.
     [[nodiscard]] bool is_hovered() const noexcept {
         return is_hovered_;
     }
@@ -116,8 +135,7 @@ private:
     void destroy_images();
 
     rhi::Device& device_;
-    rhi::PipelineHandle pipeline_;
-    assets::AssetManager& asset_manager_;
+    ViewMode mode_;
 
     rhi::ImageHandle color_image_{};
     rhi::ImageHandle depth_image_{};

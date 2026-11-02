@@ -39,6 +39,10 @@ bool apply_fresh_dock_layout(ImGuiID dockspace_id) {
     ImGui::DockBuilderDockWindow("Hierarchy", hierarchy);
     ImGui::DockBuilderDockWindow("Inspector", inspector);
     ImGui::DockBuilderDockWindow("Scene", scene);
+    // Viewport (unlit) and Renderer (lit) are tabs of the same node, Viewport active (ADR-0020
+    // tabs amendment). ImGui selects the tab docked last (observed, not documented), so the
+    // Viewport goes second.
+    ImGui::DockBuilderDockWindow("Renderer", center);
     ImGui::DockBuilderDockWindow("Viewport", center);
     ImGui::DockBuilderFinish(dockspace_id);
     return true;

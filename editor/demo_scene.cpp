@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "demo_color.hpp"
+#include "entity_name.hpp"
+#include "entity_ops.hpp"
 
 namespace aurore::editor {
 
@@ -44,6 +46,15 @@ void attach_demo_colors(ecs::Registry& registry) {
             registry.emplace<DemoColor>(entity, kDefaultDemoColor);
         }
     }
+}
+
+ecs::Entity create_demo_sun(scene::Scene& current_scene) {
+    ecs::Registry& registry = current_scene.registry();
+    const ecs::Entity sun =
+        create_light(current_scene, ecs::kNullEntity, ecs::LightType::Directional);
+    static_cast<void>(set_entity_name(registry, sun, "Sun"));
+    registry.get<ecs::Light>(sun).intensity = kDemoSunIntensity;
+    return sun;
 }
 
 } // namespace aurore::editor

@@ -394,3 +394,64 @@ TEST_CASE("A saved scene with duplicates reloads with the same hierarchy and nam
     CHECK(roots_with_one_child == 2);
     check_hierarchy_consistent(reloaded);
 }
+
+TEST_CASE("create_light makes a named light with its type's defaults, a root or a child",
+          "[editor][ops]") {
+    Scene scene;
+    const Entity parent = create_entity(scene, kNullEntity);
+
+    const Entity sun =
+        aurore::editor::create_light(scene, kNullEntity, aurore::ecs::LightType::Directional);
+    const Entity lamp = aurore::editor::create_light(scene, parent, aurore::ecs::LightType::Point);
+
+    auto& registry = scene.registry();
+    REQUIRE(registry.has<aurore::ecs::Light>(sun));
+    REQUIRE(registry.has<aurore::ecs::Light>(lamp));
+    CHECK(registry.get<Name>(sun).value == "Directional Light");
+    CHECK(registry.get<Name>(lamp).value == "Point Light");
+    const auto& sun_light = registry.get<aurore::ecs::Light>(sun);
+    const auto& lamp_light = registry.get<aurore::ecs::Light>(lamp);
+    const auto sun_default = aurore::ecs::default_light(aurore::ecs::LightType::Directional);
+    const auto lamp_default = aurore::ecs::default_light(aurore::ecs::LightType::Point);
+    CHECK(sun_light.type == aurore::ecs::LightType::Directional);
+    CHECK(sun_light.intensity == sun_default.intensity);
+    CHECK(sun_light.cast_shadows == sun_default.cast_shadows);
+    CHECK(lamp_light.type == aurore::ecs::LightType::Point);
+    CHECK(lamp_light.range == lamp_default.range);
+    CHECK(lamp_light.intensity == lamp_default.intensity);
+
+    CHECK_FALSE(registry.has<Parent>(sun));
+    REQUIRE(registry.has<Parent>(lamp));
+    CHECK(registry.get<Parent>(lamp).parent == parent);
+    // A light is a plain entity: no mesh, so nothing but its marker is drawn for it.
+    CHECK_FALSE(registry.has<MeshRenderer>(sun));
+
+    // A new directional light points downward (its -Z axis), a point light is lifted off the
+    // origin; a stale parent makes a root.
+    const Vec3 forward = registry.get<Transform>(sun).rotation * Vec3(0.0F, 0.0F, -1.0F);
+    CHECK(forward.y < -0.5F);
+    CHECK(registry.get<Transform>(lamp).position.y > 0.0F);
+    registry.destroy(parent);
+    const Entity orphan =
+        aurore::editor::create_light(scene, parent, aurore::ecs::LightType::Point);
+    CHECK_FALSE(registry.has<Parent>(orphan));
+}
+
+TEST_CASE("a light is captured and duplicated with its Light component", "[editor][ops]") {
+    Scene scene;
+    SelectionState selection;
+    const Entity lamp =
+        aurore::editor::create_light(scene, kNullEntity, aurore::ecs::LightType::Point);
+    scene.registry().get<aurore::ecs::Light>(lamp).intensity = 9.0F;
+    scene.registry().get<aurore::ecs::Light>(lamp).color = {0.1F, 0.2F, 0.3F};
+
+    const Entity copy = duplicate_entity(scene, selection, lamp);
+
+    REQUIRE(copy != kNullEntity);
+    REQUIRE(scene.registry().has<aurore::ecs::Light>(copy));
+    const auto& light = scene.registry().get<aurore::ecs::Light>(copy);
+    CHECK(light.type == aurore::ecs::LightType::Point);
+    CHECK(light.intensity == 9.0F);
+    CHECK(light.color == std::array<float, 3>{0.1F, 0.2F, 0.3F});
+    CHECK(scene.registry().get<Name>(copy).value == "Point Light (Copy)");
+}

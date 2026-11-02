@@ -39,8 +39,8 @@ struct SubMesh {
 };
 
 // Per-vertex data of the optional second stream, parallel to the position
-// stream (ADR-0019 section 3: split streams, 20 bytes). Nothing binds it until
-// the lit editor stage; it is uploaded so that stage needs no re-import.
+// stream (ADR-0019 section 3: split streams, 20 bytes). The scene renderer
+// binds it as vertex stream 1 (0021, ADR-0020 section 3).
 struct MeshAttributeVertex {
     float normal[3];
     float uv[2];

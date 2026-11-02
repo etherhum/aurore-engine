@@ -22,8 +22,13 @@ add_executable(aurore_editor
     asset_import.cpp
     demo_scene.cpp
     editor_args.cpp
+    builtin_cube.cpp
+    scene_draws.cpp
+    light_feed.cpp
+    light_marker.cpp
 )
 
+# The viewport shaders are owned by the scene renderer module (ADR-0020); the editor compiles none.
 target_link_libraries(aurore_editor
     PRIVATE
         aurore_engine
@@ -33,15 +38,8 @@ target_link_libraries(aurore_editor
         shell32
 )
 
-aurore_compile_shaders(aurore_editor
-    ENTRY_POINT main
-    SOURCES
-        "${CMAKE_SOURCE_DIR}/shaders/editor_viewport.vert.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/editor_viewport.frag.slang"
-)
-
 target_compile_definitions(aurore_editor
     PRIVATE
-        AURORE_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        AURORE_EDITOR_WHITE_TEXTURE="${CMAKE_SOURCE_DIR}/assets/textures/white_1x1.png"
         AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
 )

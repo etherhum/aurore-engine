@@ -174,3 +174,7 @@ implementation; do not duplicate graph and manual barriers.
 Also revisit if concrete graph work proves raw RHI primitives insufficient.
 The current exceptions are indexed as
 [KI-0003](../known-issues.md#ki-0003--out-of-graph-swapchain-and-upload-synchronization).
+
+## Amendment (2026-10-16): scene renderer as single owner of the lighting-pass state
+
+Approved in [ADR-0020](ADR-0020-editor-lit-scene-rendering.md) (0021:T000). The render-graph contract above is unchanged and is not extended (no swapchain import, no compute-to-fragment modelling). The new `engine/scene_renderer` records its passes pass by pass into caller-owned targets: a graph-scheduled caller (`samples/lighting_demo`) keeps the graph as owner of the cascade-layer transitions exactly as today and the renderer only records commands; the editor's direct viewport path (the documented [KI-0003](../known-issues.md#ki-0003--out-of-graph-swapchain-and-upload-synchronization) exception) makes the renderer the single owner of the shadow-map array transitions, the cluster-buffer barriers and the compute-to-fragment barrier, with the editor owning its colour/depth/id images. This is a single-owner contract for one consumer, not general graph-bypass approval. Implementation and acceptance: 0021:T001a/T002/T005.
