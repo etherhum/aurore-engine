@@ -3,3 +3,6 @@
 *.vcxproj text eol=crlf
 *.glb binary
 *.bin binary
+*.png binary
+*.jpg binary
+*.jpeg binary

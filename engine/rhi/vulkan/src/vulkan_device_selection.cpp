@@ -1,5 +1,6 @@
 #include "vulkan_device_selection.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
@@ -201,6 +202,13 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
 
     verify_required_device_features(selected_device);
 
+    // samplerAnisotropy is optional (ADR-0021 section 3): enabled when supported.
+    VkPhysicalDeviceFeatures supported_features{};
+    vkGetPhysicalDeviceFeatures(selected_device, &supported_features);
+    const bool anisotropy_supported = supported_features.samplerAnisotropy == VK_TRUE;
+    info.max_sampler_anisotropy =
+        anisotropy_supported ? std::min(16.0F, info.properties.limits.maxSamplerAnisotropy) : 0.0F;
+
     const QueueFamilyIndices indices = find_queue_families(selected_device, surface);
     info.queue_family_index = indices.universal_family.value();
 
@@ -243,6 +251,7 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     VkPhysicalDeviceFeatures2 features2{};
     features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     features2.pNext = &features12;
+    features2.features.samplerAnisotropy = anisotropy_supported ? VK_TRUE : VK_FALSE;
 
     VkDeviceCreateInfo create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

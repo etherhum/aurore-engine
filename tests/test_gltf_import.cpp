@@ -126,7 +126,7 @@ TEST_CASE("a self-contained GLB imports positions, normals, UVs, indices and bou
     CHECK(loaded.device.uploads() == 3);
     CHECK(loaded.device.live_buffers() == 3);
     CHECK(loaded.device.bytes(loaded.model.mesh.vertex_buffer).size() == 3 * 12);
-    CHECK(loaded.device.bytes(loaded.model.mesh.attribute_buffer).size() == 3 * 20);
+    CHECK(loaded.device.bytes(loaded.model.mesh.attribute_buffer).size() == 3 * 36);
     CHECK(loaded.device.bytes(loaded.model.mesh.index_buffer).size() == 3 * 4);
     CHECK((static_cast<std::uint32_t>(loaded.device.usage(loaded.model.mesh.vertex_buffer)) &
            static_cast<std::uint32_t>(aurore::rhi::BufferUsage::VertexBuffer)) != 0);

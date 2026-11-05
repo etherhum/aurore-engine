@@ -1,8 +1,13 @@
 #pragma once
 
+#include <aurore/rhi/descriptor.hpp>
+
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <vector>
 
 #include "vulkan_common.hpp"
@@ -23,16 +28,25 @@ namespace aurore::rhi {
 // Simple free-list-on-top-of-a-counter slot allocator, Vulkan-free and
 // independently unit-testable (see test_rhi_types.cpp) — used by
 // VulkanBindlessDescriptors to hand out bindless descriptor array
-// indices. No fancy generation/versioning needed: M3 only ever
-// registers one texture, but the allocator must stay correct as more
-// textures are added in later phases.
+// indices. No fancy generation/versioning needed. Bounded (ADR-0021
+// section 3): once `capacity` slots are live, allocate() returns
+// kInvalidBindlessIndex instead of a slot past the end of the array/buffer
+// it indexes (KI-0019).
 class BindlessSlotAllocator {
 public:
+    static constexpr std::uint32_t kUnbounded = std::numeric_limits<std::uint32_t>::max() - 1;
+
+    explicit BindlessSlotAllocator(std::uint32_t capacity = kUnbounded) noexcept
+        : capacity_(capacity) {}
+
     [[nodiscard]] std::uint32_t allocate() {
         if (!free_slots_.empty()) {
             const std::uint32_t slot = free_slots_.back();
             free_slots_.pop_back();
             return slot;
+        }
+        if (next_slot_ >= capacity_) {
+            return kInvalidBindlessIndex;
         }
         return next_slot_++;
     }
@@ -45,9 +59,82 @@ public:
         return next_slot_ - static_cast<std::uint32_t>(free_slots_.size());
     }
 
+    [[nodiscard]] std::uint32_t capacity() const noexcept {
+        return capacity_;
+    }
+
 private:
+    std::uint32_t capacity_;
     std::uint32_t next_slot_ = 0;
     std::vector<std::uint32_t> free_slots_;
+};
+
+// The material records written by Device::update_material and not yet on the GPU (0022:T003a,
+// ADR-0021 section 4). Vulkan-free and independently unit-testable (test_rhi_types.cpp). The
+// storage buffer that holds the records is read by up to kUploadSlotCount frames still executing
+// on the GPU, so a CPU write in place can tear a record a shader is reading (M19 found the
+// immediate memcpy unsynchronized). queue() keeps a private copy of the record (the caller's
+// memory is free at once, the latest write to a slot wins) and the next frame start drains the
+// queue into a staging block that a GPU copy, ordered after every earlier frame's reads, moves
+// into the buffer.
+class PendingMaterialUpdates {
+public:
+    // A run of consecutive slots, to be copied with one region.
+    struct Range {
+        std::uint32_t first_slot;
+        std::uint32_t slot_count;
+    };
+
+    PendingMaterialUpdates(std::uint32_t slot_capacity, std::size_t record_stride)
+        : stride_(record_stride), records_(static_cast<std::size_t>(slot_capacity) * record_stride),
+          queued_(slot_capacity, false) {}
+
+    // `slot` must be below the capacity and `record` point at `record_stride` readable bytes.
+    void queue(std::uint32_t slot, const void* record) {
+        std::memcpy(records_.data() + static_cast<std::size_t>(slot) * stride_, record, stride_);
+        if (!queued_[slot]) {
+            queued_[slot] = true;
+            slots_.push_back(slot);
+        }
+    }
+
+    // Forgets a queued record: the slot was written directly (a freshly created material), so an
+    // older queued record of its previous owner must not overwrite it later.
+    void discard(std::uint32_t slot) {
+        if (queued_[slot]) {
+            queued_[slot] = false;
+            slots_.erase(std::ranges::find(slots_, slot));
+        }
+    }
+
+    [[nodiscard]] bool empty() const noexcept {
+        return slots_.empty();
+    }
+
+    // Copies every queued record into `block` at slot * record_stride (the bytes of every other
+    // slot are untouched), fills `ranges` with the runs of consecutive queued slots in ascending
+    // order and empties the queue.
+    void drain_into(std::byte* block, std::vector<Range>& ranges) {
+        ranges.clear();
+        std::ranges::sort(slots_);
+        for (const std::uint32_t slot : slots_) {
+            const std::size_t offset = static_cast<std::size_t>(slot) * stride_;
+            std::memcpy(block + offset, records_.data() + offset, stride_);
+            queued_[slot] = false;
+            if (!ranges.empty() && ranges.back().first_slot + ranges.back().slot_count == slot) {
+                ++ranges.back().slot_count;
+            } else {
+                ranges.push_back({.first_slot = slot, .slot_count = 1});
+            }
+        }
+        slots_.clear();
+    }
+
+private:
+    std::size_t stride_;
+    std::vector<std::byte> records_;
+    std::vector<bool> queued_;
+    std::vector<std::uint32_t> slots_;
 };
 
 // Global bindless descriptor set (spec 0003 Q2: classic Descriptor
@@ -85,7 +172,7 @@ public:
 
     // Must match sizeof(aurore::materials::MaterialParams) exactly
     // (engine/materials/include/aurore/materials/material_params.hpp).
-    static constexpr VkDeviceSize kMaterialParamsStride = 32;
+    static constexpr VkDeviceSize kMaterialParamsStride = 64;
 
     // Must match sizeof(aurore::lighting::LightData) exactly
     // (engine/lighting/include/aurore/lighting/light_data.hpp, spec
@@ -161,14 +248,24 @@ public:
     }
 
     // Writes `size` bytes (must equal kMaterialParamsStride) into the
-    // material parameter buffer at `slot`'s offset — a plain memcpy into
+    // material parameter buffer at `slot`'s offset - a plain memcpy into
     // the persistently-mapped buffer, no Vulkan call needed (spec 0006
-    // T005/T006). The caller (engine/materials) is responsible for not
-    // writing to a slot that a still-in-flight command buffer may be
-    // reading with a stale material_index (see spec 0006 plan.md's
-    // deferred-deletion discussion) — this method has no knowledge of
-    // frame lifetimes.
+    // T005/T006). Only for a freshly allocated slot (Device::create_material): no frame in
+    // flight reads it yet, because a slot returns through the deferred deletion queue.
     void write_material(std::uint32_t slot, const void* data, std::size_t size) const;
+
+    // Queues `size` bytes (must equal kMaterialParamsStride) as the new record of a live
+    // material slot (Device::update_material). The GPU buffer changes only in
+    // record_pending_uploads() at the next frame start (0022:T003a, ADR-0021 section 4), never
+    // under a frame that is still reading it; the latest call before a frame wins.
+    void queue_material_update(std::uint32_t slot, const void* data, std::size_t size);
+
+    // Drops a record queued for `slot` (Device::destroy_material). The slot is freed only after
+    // the deferred deletion wait, which covers commands recorded before the destroy call; a copy
+    // recorded afterwards would land on the slot's next owner, so nothing may stay queued.
+    void discard_material_update(std::uint32_t slot) {
+        pending_materials_.discard(slot);
+    }
 
     // Queues `light_count` (must be <= kMaxLights) LightData-sized entries
     // for the light data storage buffer, starting at offset 0 (spec 0008
@@ -255,6 +352,10 @@ private:
     // (transfer write -> shader read). The slot's staging buffer is safe to
     // write because render_frame() has waited the slot's in-flight fence.
     std::vector<std::byte> pending_lights_;
+    PendingMaterialUpdates pending_materials_{kMaxMaterials,
+                                              static_cast<std::size_t>(kMaterialParamsStride)};
+    std::vector<PendingMaterialUpdates::Range> material_ranges_; // scratch of the drain
+    std::vector<VkBufferCopy> material_copies_;                  // scratch of the copy regions
     std::vector<std::byte> pending_shadow_cascades_;
     std::size_t pending_light_bytes_ = 0;
     std::size_t pending_cascade_bytes_ = 0;
@@ -265,7 +366,8 @@ private:
         VmaAllocation allocation = VK_NULL_HANDLE;
         void* mapped = nullptr;
     };
-    // One buffer per frame slot: [lights block | shadow cascade block].
+    // One buffer per frame slot: [lights block | shadow cascade block | material records block];
+    // the material block is indexed like the material buffer (slot * kMaterialParamsStride).
     std::array<UploadStaging, kUploadSlotCount> upload_staging_{};
 
     // GPU-internal only (spec 0008 T007) - written by the light-culling
@@ -284,8 +386,8 @@ private:
     // sampler (linear/repeat, no comparison) - never used interchangeably.
     VkSampler shadow_sampler_ = VK_NULL_HANDLE;
 
-    BindlessSlotAllocator slots_;
-    BindlessSlotAllocator material_slots_;
+    BindlessSlotAllocator slots_{kMaxTextures};
+    BindlessSlotAllocator material_slots_{kMaxMaterials};
 };
 
 } // namespace aurore::rhi

@@ -68,7 +68,9 @@ StateTranslation translate_state(ResourceState state) noexcept {
 }
 
 VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before, ResourceState after,
-                                         VkImageAspectFlags aspect_mask) noexcept {
+                                         VkImageAspectFlags aspect_mask,
+                                         std::uint32_t base_mip_level,
+                                         std::uint32_t level_count) noexcept {
     auto src = translate_state(before);
     const auto dst = translate_state(after);
 
@@ -88,8 +90,8 @@ VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before, Re
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
     barrier.subresourceRange.aspectMask = aspect_mask;
-    barrier.subresourceRange.baseMipLevel = 0;
-    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.baseMipLevel = base_mip_level;
+    barrier.subresourceRange.levelCount = level_count;
     barrier.subresourceRange.baseArrayLayer = 0;
     barrier.subresourceRange.layerCount = 1;
 

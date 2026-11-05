@@ -3,16 +3,21 @@
 
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
+#include <aurore/rhi/descriptor.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
 #include <imgui.h>
 #include <string>
+#include <string_view>
 
 #include "edit_history.hpp"
 #include "entity_name.hpp"
 #include "light_feed.hpp"
+#include "material_authoring.hpp"
 
 namespace aurore::editor {
 
@@ -48,7 +53,8 @@ void track_transform_widget(ecs::Registry& registry, ecs::Entity entity, EditHis
     }
 }
 
-bool draw_transform_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history) {
+bool draw_transform_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                              MaterialInspectorContext& /*materials*/) {
     ecs::Transform& transform = registry.get<ecs::Transform>(entity);
     bool changed = false;
 
@@ -95,7 +101,8 @@ void track_light_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory
     }
 }
 
-bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history) {
+bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                          MaterialInspectorContext& /*materials*/) {
     ecs::Light& light = registry.get<ecs::Light>(entity);
     bool changed = false;
 
@@ -147,6 +154,207 @@ bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHisto
     return changed;
 }
 
+bool has_material_target(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::MeshRenderer>(entity);
+}
+
+// The Material widgets' ids in g_open_widget (transform 0-2, light 10-13). One interaction (a
+// drag, a typed value or a colour picker session) is one history entry holding the material's
+// values before the widget could change them this frame.
+constexpr int kMaterialColorWidget = 20;
+constexpr int kMaterialRoughnessWidget = 21;
+constexpr int kMaterialMetallicWidget = 22;
+constexpr int kMaterialNormalScaleWidget = 23;
+constexpr int kMaterialOcclusionWidget = 24;
+constexpr float kMaxNormalScale = 4.0F;
+constexpr float kNormalScaleSpeed = 0.01F;
+constexpr ImVec4 kWarningColor{1.0F, 0.75F, 0.2F, 1.0F};
+constexpr ImVec4 kErrorColor{1.0F, 0.35F, 0.3F, 1.0F};
+
+// Called right after a material value widget is submitted. The edit is applied to the resident
+// material immediately (live feedback) and one history entry spans activation to deactivation.
+void finish_material_widget(MaterialInspectorContext& context, EditHistory& history,
+                            const ecs::Registry& registry, const assets::AssetId& material,
+                            int widget, bool edited, bool picker_popup,
+                            const assets::MaterialAsset& before,
+                            const assets::MaterialAsset& values) {
+    if (ImGui::IsItemActivated()) {
+        history.begin_material_edit(registry, material, before);
+        g_open_widget = widget;
+    }
+    // A colour swatch's picker popup edits through items the swatch does not report as
+    // activated: open the interaction here so it is still one undo entry; it ends when no item
+    // is active any more (draw_inspector_panel).
+    if (edited && picker_popup && !history.material_edit_open() && !ImGui::IsItemActive() &&
+        !ImGui::IsItemDeactivated()) {
+        history.begin_material_edit(registry, material, before);
+        g_open_widget = widget;
+    }
+    if (edited) {
+        const AuthoringResult applied = apply_material_values(context.assets, material, values);
+        if (!applied.ok) {
+            context.report(false, applied.message);
+        }
+    }
+    if (ImGui::IsItemDeactivated() && g_open_widget == widget) {
+        history.end_material_edit();
+        g_open_widget = kNoWidget;
+    }
+}
+
+// The texture slot rows: the current texture, a catalog list and a "Browse..." request (the OS
+// dialog runs in `main`, after the panels).
+void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
+                        const assets::AssetId& material, const assets::ResidentMaterial& resident) {
+    static constexpr std::array<const char*, assets::kTextureSlotCount> kSlotLabels = {
+        "Base Color (sRGB)", "Normal (data)", "Roughness (data)", "Metallic (data)",
+        "Occlusion (data)"};
+    for (std::size_t i = 0; i < assets::kTextureSlotCount; ++i) {
+        const auto slot = static_cast<assets::TextureSlot>(i);
+        const assets::AssetId texture = resident.asset.textures[i];
+        std::string current = "(none)";
+        if (!texture.is_null()) {
+            current = asset_label(context.assets, texture);
+            if (resident.texture_indices[i] == rhi::kInvalidBindlessIndex) {
+                current += " (unresolved)";
+            }
+        }
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TextUnformatted(kSlotLabels[i]);
+        ImGui::SetNextItemWidth(-90.0F);
+        if (ImGui::BeginCombo("##texture", current.c_str())) {
+            if (ImGui::Selectable("(none)", texture.is_null())) {
+                const AuthoringResult result = set_material_texture(
+                    context.assets, history, material, slot, assets::AssetId::null());
+                context.report(result.ok, result.message);
+            }
+            for (const assets::CatalogEntry& entry :
+                 context.assets.catalog().entries_of_kind(assets::AssetKind::Texture)) {
+                const std::string label = entry.relative_path.generic_string();
+                if (ImGui::Selectable(label.c_str(), entry.id == texture)) {
+                    const AuthoringResult result =
+                        set_material_texture(context.assets, history, material, slot, entry.id);
+                    context.report(result.ok, result.message);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...")) {
+            context.texture_pick = TexturePickRequest{.material = material, .slot = slot};
+        }
+        ImGui::PopID();
+    }
+}
+
+bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                             MaterialInspectorContext& context) {
+    assets::AssetManager& manager = context.assets;
+    const assets::AssetId assigned = registry.has<ecs::MaterialRef>(entity)
+                                         ? registry.get<ecs::MaterialRef>(entity).material
+                                         : assets::AssetId::null();
+    const assets::ResidentMaterial* resident =
+        assigned.is_null() ? nullptr : manager.find_material(assigned);
+
+    std::string label = "(none)";
+    if (!assigned.is_null()) {
+        label = asset_label(manager, assigned) + (resident == nullptr ? " (unresolved)" : "");
+    }
+    bool changed = false;
+    if (ImGui::BeginCombo("Asset##material", label.c_str())) {
+        if (ImGui::Selectable("(none)", assigned.is_null())) {
+            const AuthoringResult result =
+                assign_material(manager, registry, history, entity, assets::AssetId::null());
+            context.report(result.ok, result.message);
+            changed = true;
+        }
+        for (const assets::CatalogEntry& entry :
+             manager.catalog().entries_of_kind(assets::AssetKind::Material)) {
+            const std::string entry_label = entry.relative_path.generic_string();
+            if (ImGui::Selectable(entry_label.c_str(), entry.id == assigned)) {
+                const AuthoringResult result =
+                    assign_material(manager, registry, history, entity, entry.id);
+                context.report(result.ok, result.message);
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    static std::array<char, 65> new_material_name{};
+    ImGui::InputTextWithHint("##new_material_name", "New material name", new_material_name.data(),
+                             new_material_name.size());
+    ImGui::SameLine();
+    if (ImGui::Button("New Material")) {
+        const AuthoringResult result = create_and_assign_material(
+            manager, registry, history, entity, std::string_view(new_material_name.data()));
+        context.report(result.ok, result.message);
+        if (result.ok) {
+            new_material_name.fill('\0');
+        }
+        changed = true;
+    }
+
+    if (!assigned.is_null() && resident == nullptr) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+        ImGui::TextWrapped("Unresolved reference %s: drawn with the error material; the "
+                           "reference is kept and saved.",
+                           assigned.to_string().c_str());
+        ImGui::PopStyleColor();
+    }
+
+    if (resident != nullptr) {
+        if (resident->dirty) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+            ImGui::TextUnformatted("* unsaved changes (File > Save writes the material file)");
+            ImGui::PopStyleColor();
+        }
+        const assets::MaterialAsset before = resident->asset;
+        assets::MaterialAsset values = before;
+
+        bool edited = ImGui::ColorEdit4("Base Color Factor", values.base_color_factor.data());
+        finish_material_widget(context, history, registry, assigned, kMaterialColorWidget, edited,
+                               true, before, values);
+        changed |= edited;
+
+        edited = ImGui::SliderFloat("Roughness", &values.roughness_factor, 0.0F, 1.0F, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        finish_material_widget(context, history, registry, assigned, kMaterialRoughnessWidget,
+                               edited, false, before, values);
+        changed |= edited;
+
+        edited = ImGui::SliderFloat("Metallic", &values.metallic_factor, 0.0F, 1.0F, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        finish_material_widget(context, history, registry, assigned, kMaterialMetallicWidget,
+                               edited, false, before, values);
+        changed |= edited;
+
+        edited = ImGui::DragFloat("Normal Scale", &values.normal_scale, kNormalScaleSpeed, 0.0F,
+                                  kMaxNormalScale, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        finish_material_widget(context, history, registry, assigned, kMaterialNormalScaleWidget,
+                               edited, false, before, values);
+        changed |= edited;
+
+        edited = ImGui::SliderFloat("Occlusion Strength", &values.occlusion_strength, 0.0F, 1.0F,
+                                    "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        finish_material_widget(context, history, registry, assigned, kMaterialOcclusionWidget,
+                               edited, false, before, values);
+        changed |= edited;
+
+        ImGui::Separator();
+        draw_texture_slots(context, history, assigned, *resident);
+    }
+
+    if (!context.status.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, context.status_ok
+                                                 ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)
+                                                 : kErrorColor);
+        ImGui::TextWrapped("%s", context.status.c_str());
+        ImGui::PopStyleColor();
+    }
+    return changed;
+}
+
 // The name field's pending edit (see NameEditSession for the commit/discard rules).
 NameEditSession g_name_edit;
 
@@ -185,17 +393,24 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .has = has_light,
             .draw = draw_light_inspector,
         },
+        ComponentInspectorEntry{
+            .name = "Material",
+            .has = has_material_target,
+            .draw = draw_material_inspector,
+        },
     };
     return registry;
 }
 
 void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
-                          std::uint64_t scene_epoch, EditHistory& history) {
+                          std::uint64_t scene_epoch, EditHistory& history,
+                          MaterialInspectorContext& materials) {
     // A widget that was active and then not submitted (the selection moved on mid-drag) never
     // reports its deactivation: close its interaction once nothing is active any more.
     if (g_open_widget != kNoWidget && !ImGui::IsAnyItemActive()) {
         history.end_transform_edit(current_scene.registry());
         history.end_light_edit(current_scene.registry());
+        history.end_material_edit();
         g_open_widget = kNoWidget;
     }
     g_name_edit.reconcile(current_scene.registry(), history, selected, scene_epoch);
@@ -215,7 +430,7 @@ void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
     for (const auto& entry : component_inspector_registry()) {
         if (entry.has(current_scene.registry(), selected)) {
             if (ImGui::CollapsingHeader(entry.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-                entry.draw(current_scene.registry(), selected, history);
+                entry.draw(current_scene.registry(), selected, history, materials);
             }
         }
     }

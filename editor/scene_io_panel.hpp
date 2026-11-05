@@ -31,6 +31,10 @@ struct SceneIoAction {
 // mesh references of the current scene are not loaded (they keep their entities and references
 // but are not drawn). The caller computes it; the panel only displays it.
 //
+// `dirty_material_count` (ADR-0021 section 9) is the number of edited materials not yet written:
+// a status line in amber when it is not zero (the editor has no other unsaved-state surface; the
+// exit report is a log line).
+//
 // `light_status` is the light count line ("No lights in the scene" or the counts) and
 // `light_warning` the lights the renderer ignores or skips (empty when none; ADR-0020 section 5):
 // both come from light_feed.hpp and are only displayed, the warning in amber.
@@ -39,6 +43,7 @@ struct SceneIoAction {
 // first import; ADR-0019 section 5): shown as a status line, in red when `import_failed`.
 [[nodiscard]] SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size,
                                                 std::size_t unresolved_mesh_count,
+                                                std::size_t dirty_material_count,
                                                 std::string_view light_status,
                                                 std::string_view light_warning,
                                                 std::string_view import_status, bool import_failed);

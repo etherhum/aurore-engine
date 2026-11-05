@@ -115,3 +115,9 @@ The cost hypotheses above were measured once (Debug MSVC build, one development 
 ## Amendment (2026-10-16): light value-edit history entry
 
 Approved in [ADR-0020](ADR-0020-editor-lit-scene-rendering.md) (0021:T000); implemented by 0021:T004. `EditHistory::Entry` gains a `LightEdit` (before/after `ecs::Light`) recorded with the same begin/commit/cancel coalescing as `TransformEdit`, so one drag or one text edit is one undo step; byte accounting, handle rewriting and replay are extended in the five places a `TransformEdit` touches. Light creation is one `InsertEdit` through `entity_ops::create_light`; duplicate and delete need no new code because `EntitySnapshot` captures every registered component. The 256-entry/~16 MiB bounds are unchanged and unmeasured.
+
+## Amendment (2026-11-03): material assignment and material value-edit history entries
+
+Approved in [ADR-0021](ADR-0021-textured-pbr-material-assets.md) section 9 (0022:T000); implemented by 0022:T005. `EditHistory::Entry` gains `MaterialAssignmentEdit{Entity, AssetId before, after}` (a null id means no `MaterialRef`) and `MaterialEdit{AssetId, before, after}` (the material record), the latter with the `LightEdit` begin/commit/cancel coalescing for factor drags and one step per map change; byte accounting, handle rewriting (assignment only) and replay are extended in the places a `LightEdit` touches, and replay applies material values through a narrow `MaterialApplier` interface set by the editor (a failed apply clears the history with an error). Duplicate and delete need no new code (registry-driven). The 256-entry/~16 MiB bounds are unchanged.
+
+**As built (2026-11-04, 0022:T005, PR #128):** `MaterialAssignmentEdit` and `MaterialEdit` are two more entries of the one history; `MaterialEdit` is replayed through a `MaterialApplier` set by `main`, and at most one transform, Light or material interaction is open. See [ADR-0021 as-built](ADR-0021-textured-pbr-material-assets.md).

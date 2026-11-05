@@ -29,6 +29,7 @@ using aurore::assets::MeshAsset;
 using aurore::assets::ResolveStatus;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
+using aurore::ecs::MaterialRef;
 using aurore::ecs::MeshRenderer;
 using aurore::ecs::Transform;
 using aurore::editor::attach_default_renderables;
@@ -38,6 +39,7 @@ using aurore::editor::count_unresolved_meshes;
 using aurore::editor::DemoColor;
 using aurore::editor::EditHistory;
 using aurore::editor::prepare_editor_scene;
+using aurore::editor::resolve_material_references;
 using aurore::editor::resolve_mesh_references;
 using aurore::editor::SelectionState;
 using aurore::scene::Scene;
@@ -85,8 +87,8 @@ struct Session {
 Entity add_renderer(Scene& scene, AssetId mesh, std::uint32_t first_index = 0) {
     const Entity entity = scene.registry().create();
     scene.registry().emplace<Transform>(entity, Transform{});
-    scene.registry().emplace<MeshRenderer>(
-        entity, MeshRenderer{.mesh = mesh, .first_index = first_index, .material = nullptr});
+    scene.registry().emplace<MeshRenderer>(entity,
+                                           MeshRenderer{.mesh = mesh, .first_index = first_index});
     return entity;
 }
 
@@ -217,16 +219,17 @@ TEST_CASE("A saved scene reloads in a fresh session with no preloading and keeps
     SelectionState selection;
     EditHistory history;
 
-    aurore::editor::MeshResolution resolution;
+    aurore::editor::SceneResolution resolution;
     aurore::editor::load_scene_preserving_selection(
         current, selection, history, scene_file, [&](Scene& loaded) {
             resolution = prepare_editor_scene(loaded.registry(), fresh.manager);
         });
 
     // The load succeeded although one reference cannot be resolved, and the others draw.
-    CHECK(resolution.distinct_ids == 3);
-    REQUIRE(resolution.unresolved.size() == 1);
-    CHECK(resolution.unresolved[0].id == stale);
+    CHECK(resolution.meshes.distinct_ids == 3);
+    REQUIRE(resolution.meshes.unresolved.size() == 1);
+    CHECK(resolution.meshes.unresolved[0].id == stale);
+    CHECK(resolution.materials.distinct_ids == 0);
     CHECK(fresh.manager.find(builtin_cube_id()) != nullptr);
     CHECK(fresh.manager.find(kSphereId) != nullptr);
     CHECK(count_unresolved_meshes(current->registry(), fresh.manager) == 1);
@@ -309,6 +312,128 @@ TEST_CASE("After a load only DemoColor is re-attached; mesh-less entities stay m
     CHECK(scene.registry().has<DemoColor>(drawn));
     CHECK(scene.registry().get<DemoColor>(colored).g == 0.2F); // an existing color is kept
     CHECK(scene.registry().get<MeshRenderer>(drawn).mesh == builtin_cube_id());
+}
+
+namespace {
+
+// Adds `<name>.material.json` (a default material) with a fresh sidecar to a project and returns
+// its id; `text` replaces the file content when given (an invalid or hostile material file).
+AssetId add_material(const SphereProject& project, const std::string& name,
+                     const std::string* text = nullptr) {
+    const std::filesystem::path file = project.dir.root / "Assets" / (name + ".material.json");
+    if (text != nullptr) {
+        aurore::test::write_text_file(file, *text);
+    } else {
+        aurore::assets::write_material_file(file, aurore::assets::MaterialAsset{});
+    }
+    const AssetId id = AssetId::generate();
+    aurore::test::write_sidecar(file, id, aurore::assets::AssetKind::Material);
+    return id;
+}
+
+Entity add_material_ref(Scene& scene, AssetId mesh, AssetId material) {
+    const Entity entity = add_renderer(scene, mesh);
+    scene.registry().emplace<MaterialRef>(entity, MaterialRef{.material = material});
+    return entity;
+}
+
+} // namespace
+
+TEST_CASE("Material references resolve once per distinct id and report an unresolved id once",
+          "[editor][resolution][material]") {
+    const SphereProject project;
+    const AssetId good = add_material(project, "good");
+    const std::string garbage = "{ not json";
+    const AssetId broken = add_material(project, "broken", &garbage);
+    const AssetId stale = AssetId::generate();
+    Session session(project.dir.root);
+    Scene scene;
+    add_material_ref(scene, builtin_cube_id(), good);
+    add_material_ref(scene, builtin_cube_id(), good); // same material: still one resolve
+    add_material_ref(scene, builtin_cube_id(), broken);
+    add_material_ref(scene, builtin_cube_id(), broken);
+    add_material_ref(scene, builtin_cube_id(), stale);
+    add_renderer(scene, builtin_cube_id()); // no reference: resolves nothing
+
+    const auto resolution = resolve_material_references(scene.registry(), session.manager);
+
+    CHECK(resolution.distinct_ids == 3);
+    REQUIRE(resolution.unresolved.size() == 2); // one entry per id, not per entity
+    CHECK(resolution.unresolved[0].id == broken);
+    CHECK(resolution.unresolved[0].status == ResolveStatus::ImportFailed);
+    CHECK_FALSE(resolution.unresolved[0].detail.empty());
+    CHECK(resolution.unresolved[1].id == stale);
+    CHECK(resolution.unresolved[1].status == ResolveStatus::NotInCatalog);
+    CHECK(session.manager.find_material(good) != nullptr);
+    CHECK(session.manager.find_material(broken) == nullptr);
+    CHECK(session.manager.find_material(stale) == nullptr);
+    // One device slot for the one loadable material; the failures leaked none.
+    CHECK(session.device.materials_created() == 1);
+    CHECK(session.device.live_materials() == 1);
+}
+
+TEST_CASE("A scene without material references resolves no material", "[editor][resolution]") {
+    const SphereProject project;
+    Session session(project.dir.root);
+    Scene scene;
+    add_renderer(scene, builtin_cube_id());
+    // A reference that names nothing (the null id) is not resolved either.
+    add_material_ref(scene, builtin_cube_id(), AssetId::null());
+
+    const auto resolution = resolve_material_references(scene.registry(), session.manager);
+
+    CHECK(resolution.distinct_ids == 0);
+    CHECK(resolution.unresolved.empty());
+    CHECK(session.device.materials_created() == 0);
+}
+
+TEST_CASE("A saved scene reloads its material references in a fresh session and keeps an "
+          "unresolved one through save and load",
+          "[editor][resolution][material]") {
+    const SphereProject project;
+    const AssetId good = add_material(project, "good");
+    const AssetId stale = AssetId::generate();
+    TempDir files{"aurore_editor_material_scene_"};
+    const std::filesystem::path scene_file = files.root / "level.json";
+    {
+        Scene scene;
+        add_material_ref(scene, builtin_cube_id(), good);
+        add_material_ref(scene, kSphereId, stale);
+        add_renderer(scene, builtin_cube_id());
+        scene.save(scene_file);
+    }
+
+    Session fresh(project.dir.root); // a new process: no material resident yet
+    REQUIRE(fresh.manager.find_material(good) == nullptr);
+    auto current = std::make_unique<Scene>();
+    SelectionState selection;
+    EditHistory history;
+    aurore::editor::SceneResolution resolution;
+    aurore::editor::load_scene_preserving_selection(
+        current, selection, history, scene_file, [&](Scene& loaded) {
+            resolution = prepare_editor_scene(loaded.registry(), fresh.manager);
+        });
+
+    CHECK(resolution.materials.distinct_ids == 2);
+    REQUIRE(resolution.materials.unresolved.size() == 1);
+    CHECK(resolution.materials.unresolved[0].id == stale);
+    CHECK(fresh.manager.find_material(good) != nullptr);
+
+    // Saving the loaded scene again keeps both references, the unresolved one unchanged.
+    const std::filesystem::path resaved = files.root / "resaved.json";
+    current->save(resaved);
+    std::vector<std::string> ids;
+    std::ifstream file(resaved);
+    for (const auto& entity : nlohmann::json::parse(file).at("entities")) {
+        const auto& components = entity.at("components");
+        if (components.contains("MaterialRef")) {
+            ids.push_back(components.at("MaterialRef").at("material").get<std::string>());
+        }
+    }
+    std::sort(ids.begin(), ids.end());
+    std::vector<std::string> expected = {good.to_string(), stale.to_string()};
+    std::sort(expected.begin(), expected.end());
+    CHECK(ids == expected);
 }
 
 TEST_CASE("The initial demo scene still gives every Transform entity a cube and a color",

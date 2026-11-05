@@ -26,6 +26,7 @@ add_executable(aurore_editor
     scene_draws.cpp
     light_feed.cpp
     light_marker.cpp
+    material_authoring.cpp
 )
 
 # The viewport shaders are owned by the scene renderer module (ADR-0020); the editor compiles none.

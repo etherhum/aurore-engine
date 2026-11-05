@@ -39,13 +39,20 @@ struct SubMesh {
 };
 
 // Per-vertex data of the optional second stream, parallel to the position
-// stream (ADR-0019 section 3: split streams, 20 bytes). The scene renderer
-// binds it as vertex stream 1 (0021, ADR-0020 section 3).
+// stream (ADR-0019 section 3: split streams; widened from 20 to 36 bytes by
+// 0022:T003, ADR-0021 section 5). The scene renderer binds it as vertex
+// stream 1 (0021, ADR-0020 section 3). `tangent` is the glTF tangent: xyz plus
+// the handedness w = +-1 (bitangent = cross(normal, tangent.xyz) * w); a vertex
+// without UVs or a usable basis carries {0, 0, 0, 0}.
 struct MeshAttributeVertex {
     float normal[3];
     float uv[2];
+    float tangent[4];
 };
-static_assert(sizeof(MeshAttributeVertex) == 20, "the attribute stream stride is part of ADR-0019");
+static_assert(sizeof(MeshAttributeVertex) == 36, "the attribute stream stride is part of ADR-0021");
+static_assert(offsetof(MeshAttributeVertex, normal) == 0);
+static_assert(offsetof(MeshAttributeVertex, uv) == 12);
+static_assert(offsetof(MeshAttributeVertex, tangent) == 20);
 
 // The runtime, GPU-resident form of an imported mesh (spec.md R2/R3) -
 // vertex/index buffers already uploaded via rhi::Device::create_buffer,

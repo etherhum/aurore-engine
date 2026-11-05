@@ -397,3 +397,123 @@ TEST_CASE("Scene::load keeps the scene and its other lights when one Light value
     }
     std::filesystem::remove(path);
 }
+
+namespace {
+std::size_t count_material_refs(Scene& scene) {
+    std::size_t count = 0;
+    for (auto [entity, ref] : aurore::ecs::View<aurore::ecs::MaterialRef>(scene.registry())) {
+        (void)entity;
+        (void)ref;
+        ++count;
+    }
+    return count;
+}
+} // namespace
+
+TEST_CASE("Scene save/load round-trips a MaterialRef with the identical id, keeps version 1 and "
+          "writes only the id",
+          "[scene][material]") {
+    using aurore::ecs::MaterialRef;
+    using aurore::ecs::MeshRenderer;
+    const auto path = temp_scene_path("material_ref");
+    const aurore::assets::AssetId mesh = aurore::assets::AssetId::generate();
+    const aurore::assets::AssetId material = aurore::assets::AssetId::generate();
+    {
+        Scene original;
+        const Entity with = original.registry().create();
+        const Entity without = original.registry().create();
+        original.registry().emplace<Transform>(with, Transform{.position = {1.0F, 0.0F, 0.0F}});
+        original.registry().emplace<Transform>(without, Transform{});
+        original.registry().emplace<MeshRenderer>(with, MeshRenderer{.mesh = mesh});
+        original.registry().emplace<MeshRenderer>(without, MeshRenderer{.mesh = mesh});
+        original.registry().emplace<MaterialRef>(with, MaterialRef{.material = material});
+        original.save(path);
+    }
+
+    {
+        std::ifstream file(path);
+        const nlohmann::json root = nlohmann::json::parse(file);
+        CHECK(root.at("version").get<int>() == 1);
+        std::size_t with_reference = 0;
+        for (const nlohmann::json& entity : root.at("entities")) {
+            const nlohmann::json& components = entity.at("components");
+            if (components.contains("MaterialRef")) {
+                ++with_reference;
+                CHECK(components.at("MaterialRef").dump() ==
+                      nlohmann::json{{"material", material.to_string()}}.dump());
+            }
+            // The mesh renderer carries the mesh and its sub-mesh only, never a material.
+            CHECK(components.at("MeshRenderer").size() == 2);
+        }
+        CHECK(with_reference == 1);
+    }
+
+    Scene loaded;
+    REQUIRE_NOTHROW(loaded.load(path));
+    REQUIRE(count_material_refs(loaded) == 1);
+    for (auto [entity, ref] : aurore::ecs::View<MaterialRef>(loaded.registry())) {
+        CHECK(ref.material == material);
+        REQUIRE(loaded.registry().has<MeshRenderer>(entity));
+        CHECK(loaded.registry().get<MeshRenderer>(entity).mesh == mesh);
+        CHECK(loaded.registry().get<Transform>(entity).position.x == 1.0F);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene::load of a version-1 file without MaterialRef and with an unknown component "
+          "loads unchanged",
+          "[scene][material]") {
+    const auto path = temp_scene_path("legacy_no_material");
+    {
+        std::ofstream file(path);
+        file << R"({"version": 1, "entities": [{"id": 0, "parent_ref": null, "components": {)"
+             << kTransformJson << R"(, "FutureComponent": {"x": 1}}}]})";
+    }
+
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    CHECK(count_material_refs(scene) == 0);
+    std::size_t entities = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)entity;
+        (void)transform;
+        ++entities;
+    }
+    CHECK(entities == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Scene::load keeps every entity and the usable references when a MaterialRef value is "
+          "unusable",
+          "[scene][material]") {
+    const auto path = temp_scene_path("hostile_material");
+    const aurore::assets::AssetId good = aurore::assets::AssetId::generate();
+    {
+        std::ofstream file(path);
+        file << R"({"version": 1, "entities": [)"
+             << R"({"id": 0, "parent_ref": null, "components": {)" << kTransformJson
+             << R"(, "MaterialRef": {"material": "nope"}}},)"
+             << R"({"id": 1, "parent_ref": 0, "components": {)" << kTransformJson
+             << R"(, "MaterialRef": {"material": ")" << good.to_string() << R"("}}},)"
+             << R"({"id": 2, "parent_ref": 0, "components": {)" << kTransformJson
+             << R"(, "MaterialRef": {"material": null}}},)"
+             << R"({"id": 3, "parent_ref": 0, "components": {)" << kTransformJson
+             << R"(, "MaterialRef": 7}}]})";
+    }
+
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    std::size_t entities = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)entity;
+        (void)transform;
+        ++entities;
+    }
+    CHECK(entities == 4); // the unusable references did not drop their entities
+    REQUIRE(count_material_refs(scene) == 1);
+    for (auto [entity, ref] : aurore::ecs::View<aurore::ecs::MaterialRef>(scene.registry())) {
+        (void)entity;
+        CHECK(ref.material == good);
+    }
+    std::filesystem::remove(path);
+}

@@ -23,14 +23,9 @@ void from_json(const nlohmann::json& j, Transform& t);
 
 // MeshRenderer serialization (spec 0014-asset-pipeline-foundation T008,
 // human-approved 2026-09-16 - closes M11/M13's long-documented gap):
-// only `mesh` (the assets::AssetId, itself serialized via
+// `mesh` (the assets::AssetId, itself serialized via
 // assets::to_json/from_json's hex-string form) and `first_index` are
-// persisted. `material` is a non-owning MaterialInstance* with no
-// asset-file representation yet (spec.md's non-goals) - a loaded
-// MeshRenderer always gets `material = nullptr`, mirroring
-// `attach_default_renderables`'s existing M11/M13 re-attachment
-// pattern (the loading code, e.g. a sample/editor, must explicitly
-// assign a real material afterward).
+// persisted. The material is a separate optional component (MaterialRef, below).
 void to_json(nlohmann::json& j, const MeshRenderer& mesh_renderer);
 void from_json(const nlohmann::json& j, MeshRenderer& mesh_renderer);
 
@@ -46,6 +41,18 @@ void to_json(nlohmann::json& j, const Light& light);
 // must also be positive; a directional light's is ignored), a non-boolean "cast_shadows". Never
 // throws.
 [[nodiscard]] std::expected<Light, std::string> light_from_json(const nlohmann::json& j);
+
+// MaterialRef serialization (0022:T004, ADR-0021 section 6, the optional additive "MaterialRef"
+// entry of ADR-0009's amendment): {"material": "<asset uuid>"}. Only the stable asset id is
+// written; no runtime pointer, slot or index ever is.
+void to_json(nlohmann::json& j, const MaterialRef& ref);
+
+// Tolerant parse: an unknown key is ignored; the first unusable value returns its description
+// instead of a MaterialRef. Unusable: not an object, a missing, non-string or malformed
+// "material", or the null id (an entity references no material by omitting the component).
+// Never throws.
+[[nodiscard]] std::expected<MaterialRef, std::string>
+material_ref_from_json(const nlohmann::json& j);
 
 } // namespace aurore::ecs
 
@@ -75,8 +82,8 @@ struct ComponentTypeEntry {
 // hierarchy is expressed structurally via "parent_ref" (plan.md's "Data
 // layout"), and WorldTransform is derived/recomputed, never serialized.
 // MeshRenderer is registered as of spec 0014-asset-pipeline-foundation
-// T008 (M11/M13's previously-documented gap, closed now that
-// assets::AssetId gives it something meaningful to serialize).
+// T008. The optional Name, Light and MaterialRef entries follow it in this order (the registry
+// has five entries).
 [[nodiscard]] const std::vector<ComponentTypeEntry>& component_registry();
 
 } // namespace aurore::scene

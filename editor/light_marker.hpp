@@ -23,8 +23,8 @@
 namespace aurore::editor {
 
 // Marker mesh in the position + attribute stream form of an imported mesh. Positions are
-// 12 B per vertex (stream 0), attributes 20 B (stream 1); triangles wind counter-clockwise seen
-// from outside, so the renderer's back-face culling shows the outside.
+// 12 B per vertex (stream 0), attributes 36 B (stream 1, with a zero tangent); triangles wind
+// counter-clockwise seen from outside, so the renderer's back-face culling shows the outside.
 struct MarkerGeometry {
     std::vector<std::array<float, 3>> positions;
     std::vector<assets::MeshAttributeVertex> attributes;

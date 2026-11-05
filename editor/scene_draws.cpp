@@ -17,7 +17,8 @@ bool shadows_for_view(ViewMode mode, bool sun_casts_shadows) noexcept {
 }
 
 void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
-                         const DrawMaterial& material, std::vector<scene_renderer::Draw>& out) {
+                         const DrawMaterial& default_material, const DrawMaterial& error_material,
+                         std::vector<scene_renderer::Draw>& out) {
     out.clear();
     const std::uint32_t flags = instance_flags(mode);
     for (auto [entity, transform, mesh_renderer, color] :
@@ -50,8 +51,26 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
         draw.entity_index = entity.index;
         draw.entity_generation = entity.generation;
         draw.flags = flags;
-        draw.material_index = material.material_index;
-        draw.bindless_texture_index = material.bindless_texture_index;
+        draw.material_index = default_material.material_index;
+        draw.bindless_texture_index = default_material.bindless_texture_index;
+
+        // ADR-0021 section 6: an entity without a MaterialRef draws exactly as before (DemoColor
+        // times the default material); a resolved reference lets the material own the colour
+        // (instance colour white); an unresolved one draws the error material so the geometry
+        // stays visible and pickable. A null id references nothing. Never logs: the scene load
+        // reported each unresolved id once.
+        if (registry.has<ecs::MaterialRef>(entity)) {
+            const assets::AssetId material_id = registry.get<ecs::MaterialRef>(entity).material;
+            if (!material_id.is_null()) {
+                draw.color = {1.0F, 1.0F, 1.0F, 1.0F};
+                if (const assets::ResidentMaterial* resident = assets.find_material(material_id)) {
+                    draw.material_index = resident->instance.material_index();
+                } else {
+                    draw.material_index = error_material.material_index;
+                    draw.bindless_texture_index = error_material.bindless_texture_index;
+                }
+            }
+        }
         out.push_back(draw);
     }
 }

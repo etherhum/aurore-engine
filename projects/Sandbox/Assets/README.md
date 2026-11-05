@@ -33,3 +33,59 @@ referenced identity must survive. Moved 2026-10-15 from `assets/` into this proj
 is unchanged. See [ADR-0011](../../../docs/decisions/ADR-0011-asset-identity.md),
 [ADR-0019](../../../docs/decisions/ADR-0019-project-assets-static-import.md) and
 [KI-0010](../../../docs/known-issues.md#ki-0010--mesh-reference-resolution-is-session-scoped).
+
+## Textures and materials (0022:T002, ADR-0021 section 10)
+
+Added 2026-11-03. A texture asset is the PNG/JPEG file plus a `.meta.json` sidecar with
+`"kind": "texture"` (`importer_name` `texture_image`); a material asset is a
+`<name>.material.json` plus a sidecar with `"kind": "material"` (`importer_name`
+`material_json`). A sidecar without `kind` is a mesh (so `sphere.glb.meta.json` is unchanged).
+The colour-space role is **not** stored with a texture: a material's `base_color` slot reads its
+image as sRGB, the `normal`, `roughness`, `metallic` and `occlusion` slots read theirs as linear
+data (ADR-0021 section 2). Material files hold factors and texture asset ids only. Every sidecar
+`content_hash` is the FNV-1a64 digest of the committed bytes (a test compares them, so an
+altered file is detected). Binary files are marked in `.gitattributes`; none uses Git LFS.
+
+### `Textures/Rock051`, `Textures/WoodFloor043`, `Textures/CorrugatedSteel009` and `Materials/*.material.json`
+
+Source: [ambientCG](https://ambientcg.com/) assets
+[`Rock051`](https://ambientcg.com/a/Rock051), [`WoodFloor043`](https://ambientcg.com/a/WoodFloor043)
+and [`CorrugatedSteel009`](https://ambientcg.com/a/CorrugatedSteel009), 1K JPG downloads
+(`https://ambientcg.com/get?file=<AssetId>_1K-JPG.zip`, fetched 2026-11-03). Per set only the
+five maps the material uses are committed, byte-identical to the download and keeping their
+file names: `_Color` (base colour, sRGB), `_NormalGL` (**OpenGL, +Y up** - the convention glTF and
+this engine use; the `_NormalDX` map is deliberately not committed), `_Roughness`, `_Metalness`
+and `_AmbientOcclusion` (linear data; the greyscale JPEGs decode with R=G=B, so the glTF channel
+reads - roughness from G, metallic from B, occlusion from R - all work). The `_Displacement` map,
+the `.blend`/`.usdc`/`.mtlx`/`.tres` files and the preview PNG of each download are not committed.
+`Rock051` is 1024x1024; the other two are 1024x512 tiles. The three `.material.json` files set
+every factor to 1 so the maps alone define the surface (`metallic_factor` 1 multiplies the
+metalness map, which is entirely black for the rock and nearly black for the wood).
+
+Licence: all ambientCG assets are provided under the Creative Commons CC0 1.0 Universal
+licence. Quote from [docs.ambientcg.com/license](https://docs.ambientcg.com/license/) (read
+2026-11-03): "All ambientCG assets are provided under the **Creative Commons CC0 1.0 Universal
+License**. This applies to the downloadable asset files and the material preview renders shown
+for each asset on the site." Credit is not required; courtesy credit: "Created using
+Rock051 / WoodFloor043 / CorrugatedSteel009 from ambientCG.com, licensed under the Creative
+Commons CC0 1.0 Universal License."
+
+### `Models/NormalTangentTest`
+
+Source: Khronos Group [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets),
+`Models/NormalTangentTest/glTF/` (`NormalTangentTest.gltf`, `NormalTangentTest0.bin` and the
+three 2048x2048 PNGs `NormalTangentTest_BaseColor.png`, `NormalTangentTest_Normal.png`,
+`NormalTangentTest_OcclusionRoughnessMetallic.png`), fetched 2026-11-03 and committed
+unmodified. The model has no `TANGENT` attribute by design: it tests tangent generation
+(0022:T003) and its normal map follows the glTF OpenGL convention; the three PNGs are texture
+assets for the PNG decode path (the packed ORM image is occlusion in R, roughness in G, metallic
+in B).
+
+Licence: the model's own `LICENSE.md` states "All files directly associated with the model
+including all text, image and binary files: Creative Commons Zero v1.0 Universal
+[SPDX license identifier: "CC0-1.0"]" and `metadata.json` credits Ed Mackey, Analytical
+Graphics, Inc., 2018 ("Everything"). **Discrepancy recorded:** the glTF's embedded
+`asset.copyright` string (a 2017 pre-release text, "CC-BY 4.0 ... Mesh and textures by Ed
+Mackey") still says CC-BY 4.0; the file is kept unmodified (its sidecar hash is the upstream
+bytes), the repository's authoritative licence record is CC0-1.0, and the attribution above
+(Ed Mackey, Analytical Graphics, Inc.) satisfies CC-BY 4.0 as well, so either reading is honoured.

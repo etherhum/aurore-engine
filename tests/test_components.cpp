@@ -24,7 +24,6 @@ TEST_CASE("MeshRenderer default values and no RHI dependency needed to construct
     MeshRenderer mr{};
     CHECK(mr.mesh.is_null());
     CHECK(mr.first_index == 0);
-    CHECK(mr.material == nullptr);
 }
 
 TEST_CASE("Registry can store Transform + MeshRenderer components together", "[ecs]") {

@@ -53,8 +53,6 @@ struct ShadowPushConstants {
 static_assert(sizeof(ShadowPushConstants) == 64);
 
 constexpr std::uint32_t kPositionStride = 12;
-constexpr std::uint32_t kAttributeStride = 20; // MeshAttributeVertex: normal[3], uv[2]
-constexpr std::uint32_t kAttributeUvOffset = 12;
 
 // Lit pipeline modes (second index of the pipeline table).
 constexpr std::size_t kModeShadows = 0;
@@ -174,7 +172,8 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     const auto shadow_vert_spv =
         read_binary_file(directory / "shadow_depth.vert.slang.INSTANCED_TRANSFORM=1.spv");
 
-    // Streams: 0 = position (12 B), 1 = normal/uv attributes (20 B), 2 = per-instance (96 B).
+    // Streams: 0 = position (12 B), 1 = normal/uv/tangent attributes (36 B), 2 = per-instance
+    // (96 B).
     rhi::GraphicsPipelineDesc base{};
     base.vertex_shader = {
         .stage = rhi::ShaderStage::Vertex, .spirv = vert_spv, .entry_point = "main"};
@@ -196,6 +195,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         attribute(7, 2, rhi::Format::R32G32B32A32_SFLOAT, offsetof(InstanceData, color)),
         attribute(8, 2, rhi::Format::R32G32_UINT, offsetof(InstanceData, entity_index)),
         attribute(9, 2, rhi::Format::R32G32_UINT, offsetof(InstanceData, flags)),
+        attribute(10, 1, rhi::Format::R32G32B32A32_SFLOAT, kAttributeTangentOffset),
     };
     base.topology = rhi::PrimitiveTopology::TriangleList;
     base.polygon_mode = rhi::PolygonMode::Fill;

@@ -64,10 +64,41 @@ std::size_t count_unresolved_meshes(ecs::Registry& registry, const assets::Asset
     return unresolved.size();
 }
 
-MeshResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets) {
-    MeshResolution resolution = resolve_mesh_references(registry, assets);
+MaterialResolution resolve_material_references(ecs::Registry& registry,
+                                               assets::AssetManager& assets) {
+    MaterialResolution resolution;
+    std::vector<assets::AssetId> ids;
+    std::unordered_set<assets::AssetId> seen;
+    for (const auto& [entity, ref] : ecs::View<ecs::MaterialRef>(registry)) {
+        static_cast<void>(entity);
+        if (!ref.material.is_null() && seen.insert(ref.material).second) {
+            ids.push_back(ref.material);
+        }
+    }
+    resolution.distinct_ids = ids.size();
+    for (const assets::AssetId id : ids) {
+        assets::ResolveResult result = assets.resolve_material(id);
+        if (result.ok()) {
+            continue;
+        }
+        AURORE_LOG_WARN("Editor",
+                        "Material {} is unresolved ({}: {}); entities keep the reference and draw "
+                        "the error material",
+                        id.to_string(), assets::to_string(result.status), result.detail);
+        resolution.unresolved.push_back(UnresolvedMaterial{
+            .id = id, .status = result.status, .detail = std::move(result.detail)});
+    }
+    return resolution;
+}
+
+SceneResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets) {
+    SceneResolution resolution;
+    resolution.meshes = resolve_mesh_references(registry, assets);
     AURORE_LOG_INFO("Editor", "Scene references {} mesh(es), {} unresolved",
-                    resolution.distinct_ids, resolution.unresolved.size());
+                    resolution.meshes.distinct_ids, resolution.meshes.unresolved.size());
+    resolution.materials = resolve_material_references(registry, assets);
+    AURORE_LOG_INFO("Editor", "Scene references {} material(s), {} unresolved",
+                    resolution.materials.distinct_ids, resolution.materials.unresolved.size());
     // Mesh-less entities stay mesh-less (imported groups); only DemoColor, which is never
     // serialized, is re-attached.
     attach_demo_colors(registry);

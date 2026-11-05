@@ -43,17 +43,19 @@ namespace sr = aurore::scene_renderer;
 
 namespace {
 
-// Position stream (binding 0) and normal/uv attribute stream (binding 1) of the renderer's
-// vertex layout (ADR-0020 section 3); the attribute stream matches assets::MeshAttributeVertex.
+// Position stream (binding 0) and normal/uv/tangent attribute stream (binding 1) of the
+// renderer's vertex layout (ADR-0020 section 3, ADR-0021 section 5); the attribute stream
+// matches assets::MeshAttributeVertex.
 struct PositionVertex {
     float pos[3];
 };
 struct AttributeVertex {
     float normal[3];
     float uv[2];
+    float tangent[4];
 };
 static_assert(sizeof(PositionVertex) == 12);
-static_assert(sizeof(AttributeVertex) == 20);
+static_assert(sizeof(AttributeVertex) == 36);
 
 struct MeshStreams {
     std::vector<PositionVertex> positions;
@@ -87,6 +89,11 @@ void append_uv_sphere(MeshStreams& mesh, std::vector<std::uint32_t>& indices, co
             attribute.normal[2] = z;
             attribute.uv[0] = static_cast<float>(s) / static_cast<float>(sectors);
             attribute.uv[1] = static_cast<float>(r) / static_cast<float>(rings);
+            // u grows with phi, so the tangent is dP/dphi; v grows southward while glTF's
+            // bitangent points north and cross(N, T) points south, so the handedness is -1.
+            attribute.tangent[0] = -std::sin(phi);
+            attribute.tangent[2] = std::cos(phi);
+            attribute.tangent[3] = -1.0F;
             mesh.positions.push_back(position);
             mesh.attributes.push_back(attribute);
         }
@@ -155,6 +162,10 @@ void append_ground_plane(MeshStreams& mesh, std::vector<std::uint32_t>& indices,
         attribute.normal[2] = 0.0F;
         attribute.uv[0] = corner.u;
         attribute.uv[1] = corner.v;
+        // u grows along +X and v along +Z; glTF's bitangent points toward decreasing v (-Z) and
+        // cross(+Y, +X) = -Z, so the handedness is +1.
+        attribute.tangent[0] = 1.0F;
+        attribute.tangent[3] = 1.0F;
         mesh.positions.push_back(position);
         mesh.attributes.push_back(attribute);
     }

@@ -1,6 +1,6 @@
 # Plan: 0022 - Textured PBR material assets
 
-Status: DRAFT (2026-11-02) — prepared by 0021:T007; nothing is started. No design is approved: T000 researches the design and needs explicit human architecture approval before any implementation. Activate only after M19/0021 terminal delivery is verified.
+Status: IN_PROGRESS (2026-11-03) — T000 (research, the human's architecture approval and [ADR-0021](../../../docs/decisions/ADR-0021-textured-pbr-material-assets.md)) is delivered (PR#122); T001 (the additive RHI texture path) is delivered (PR#123); T002 (material and texture assets, the catalog and the licensed content) is delivered (PR#124); T003 (the tangent basis and the mesh attribute layout) is delivered (PR#125); T003a (the GPU material layout and the renderer binding) is delivered (PR#126); T004 (scene persistence and the assignment model) is delivered (PR#127); T005 (editor material authoring) is delivered (PR#128); T006 (the live acceptance) is delivered (PR#129); T007 (the convergence and the M21 handoff) is validated awaiting delivery on PR#130; the design below is approved as recorded in ADR-0021 and the tasks receipt; each later task starts only after its predecessor's delivery is verified. M19/0021 terminal delivery was verified (PR#121).
 
 ## Authority and starting boundary
 
@@ -34,11 +34,11 @@ Minimum packet, based on actual source and official references rather than guess
 - Enumerate concrete affected files/interfaces and any needed amendments to ADR-0003/0009/0011/0017/0018/0019/0020. Keep generic engine APIs free of editor concepts. Give every mutation and resource exactly one owner. Any dependency is its own approval.
 - Present alternatives, recommendation, rejected options, consequences, revisit criteria; ask for explicit human disposition per decision area, in plain product terms (the human asked for plain-language explanations and delegated some engineering choices to "what a real engine like Unity or Unreal does" in 0020 and 0021; record each answer exactly).
 
-**Gate:** T001-T006 cannot start until T000's actual architecture approval, plan amendments, concrete affected-file/read-set lists and behavioral test contracts are recorded and T000 delivery is verified. No source implementation or prototype belongs to T000.
+**Gate:** T001-T006 cannot start until T000's actual architecture approval, plan amendments, concrete affected-file/read-set lists and behavioral test contracts are recorded and T000 delivery is verified. No source implementation or prototype belongs to T000. **Satisfied (2026-11-03):** the approval, the amendments and the contracts are in ADR-0021 and the tasks; T000 delivery was verified (PR#122) before T001 started.
 
-## Conditional implementation boundaries
+## Implementation boundaries (approved by T000; ADR-0021 is authoritative)
 
-Candidate decomposition; each section becomes binding only through T000's approval and may be re-split by it (0021 was re-split into T001/T001a by its T000).
+The decomposition below is the approved one: T000 re-split the draft's T003 into T003 and T003a (0021 was re-split into T001/T001a by its T000). A change returns to human disposition.
 
 ### T001 — RHI texture path (mips, colour-space role, creation)
 
@@ -48,9 +48,13 @@ The approved texture creation/format/mip/sampler path with its Vulkan implementa
 
 The approved asset kinds, on-disk forms, sidecar/catalog changes, loading, validation of invalid files and the CPU tests; no scene or editor change. Candidate touch points: `engine/assets/**` (or the approved module), `projects/Sandbox`, `tests/`.
 
-### T003 — Tangents, GPU material layout and the renderer binding
+### T003 — Tangent basis and the mesh attribute layout
 
-The approved tangent source and mesh-layout change, the `MaterialParams` ABI, the shader/pipeline binding of the five maps with fallbacks, permutations and their reflection/layout tests, and the scene renderer's per-draw material resolution; the editor keeps a fixed test material. Candidate touch points: `engine/materials`, `engine/scene_renderer`, `shaders/textured_mesh.*`, `engine/assets` importer/mesh, `tests/`.
+Import-time MikkTSpace (or a supplied glTF `TANGENT`) into the 36 B attribute record with the `mikktspace` vcpkg dependency, every producer/consumer of the layout and the vertex-shader tangent input; the fragment shader does not consume it, so nothing renders differently. Touch points: `vcpkg.json`, `engine/assets` importer/mesh, `engine/scene_renderer`, `shaders/textured_mesh.vert.slang`, `editor/{builtin_cube,light_marker}.*`, `samples/lighting_demo`, `tests/`.
+
+### T003a — GPU material layout and the renderer binding
+
+The 64 B `MaterialParams` and its Slang mirror and stride, the five runtime-branched map slots with neutral fallbacks (no new permutation), the unlit base-colour path, the frame-synchronized `update_material`, caps diagnostics and the new `materials` reflection test; the editor keeps the default material and the live proof is a throwaway assignment. Touch points: `engine/materials`, `engine/scene_renderer`, `shaders/textured_mesh.frag.slang`, `engine/rhi/vulkan/src/vulkan_descriptors.*`, `tests/`.
 
 ### T004 — Scene persistence and assignment model
 

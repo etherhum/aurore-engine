@@ -1,0 +1,20 @@
+{
+  "base_color_factor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "format_version": 1,
+  "metallic_factor": 1.0,
+  "normal_scale": 1.0,
+  "occlusion_strength": 1.0,
+  "roughness_factor": 1.0,
+  "textures": {
+    "base_color": "c89b36b0-cb8c-403e-aab2-d88fd7c365cd",
+    "metallic": "90be5f0a-1b9b-4bf2-b180-a3791a7b5f0a",
+    "normal": "71a38471-28d3-4592-b0fe-9a0169766044",
+    "occlusion": "926bad5b-f4cb-46b6-91af-38c77531d24d",
+    "roughness": "e587fce4-d18e-4eae-9a3c-5a93be9fbc3f"
+  }
+}

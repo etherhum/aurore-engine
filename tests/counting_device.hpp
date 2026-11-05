@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -113,13 +114,102 @@ public:
     rhi::Texture create_texture_from_file(const std::filesystem::path&) override {
         return {};
     }
-    void destroy_texture(rhi::Texture) override {}
-
-    std::uint32_t create_material(const void*, std::size_t) override {
-        return 0;
+    // Mirrors the real backend's contract (ADR-0021 section 3): an invalid desc/span or an
+    // exhausted capacity returns an invalid Texture; every created texture gets a distinct valid
+    // image handle and a bindless slot below the capacity; destroy_texture releases the slot.
+    [[nodiscard]] rhi::Texture create_texture(const rhi::TextureDesc& desc,
+                                              std::span<const std::byte> pixels) override {
+        if (rhi::texture_desc_error(desc, pixels.size()) != nullptr) {
+            return {};
+        }
+        std::uint32_t slot = rhi::kInvalidBindlessIndex;
+        if (!free_texture_slots_.empty()) {
+            slot = free_texture_slots_.back();
+            free_texture_slots_.pop_back();
+        } else if (next_texture_slot_ < texture_capacity_) {
+            slot = next_texture_slot_++;
+        } else {
+            return {};
+        }
+        ++textures_created_;
+        const rhi::Texture texture{.image = rhi::ImageHandle{.id = next_id_++},
+                                   .bindless_index = slot};
+        textures_[texture.image.id] = desc;
+        return texture;
     }
-    void update_material(std::uint32_t, const void*, std::size_t) override {}
-    void destroy_material(std::uint32_t) override {}
+    void destroy_texture(rhi::Texture texture) override {
+        if (textures_.erase(texture.image.id) != 0) {
+            ++textures_destroyed_;
+            free_texture_slots_.push_back(texture.bindless_index);
+        }
+    }
+
+    [[nodiscard]] std::size_t textures_created() const {
+        return textures_created_;
+    }
+    [[nodiscard]] std::size_t textures_destroyed() const {
+        return textures_destroyed_;
+    }
+    [[nodiscard]] std::size_t live_textures() const {
+        return textures_.size();
+    }
+    // The desc a live texture was created with (nullptr for an unknown/destroyed texture).
+    [[nodiscard]] const rhi::TextureDesc* texture_desc(rhi::Texture texture) const {
+        const auto it = textures_.find(texture.image.id);
+        return it != textures_.end() ? &it->second : nullptr;
+    }
+    void set_texture_capacity(std::uint32_t capacity) {
+        texture_capacity_ = capacity;
+    }
+
+    // Mirrors the real backend's contract: a distinct slot below the capacity per live material
+    // (a freed slot is reused) and a std::runtime_error when the capacity is exhausted.
+    std::uint32_t create_material(const void* data, std::size_t size) override {
+        std::uint32_t slot = 0;
+        if (!free_material_slots_.empty()) {
+            slot = free_material_slots_.back();
+            free_material_slots_.pop_back();
+        } else if (next_material_slot_ < material_capacity_) {
+            slot = next_material_slot_++;
+        } else {
+            throw std::runtime_error("CountingDevice: material capacity exhausted");
+        }
+        ++materials_created_;
+        store_material(slot, data, size);
+        return slot;
+    }
+    void update_material(std::uint32_t slot, const void* data, std::size_t size) override {
+        ++material_updates_;
+        store_material(slot, data, size);
+    }
+    void destroy_material(std::uint32_t slot) override {
+        if (materials_.erase(slot) != 0) {
+            ++materials_destroyed_;
+            free_material_slots_.push_back(slot);
+        }
+    }
+
+    [[nodiscard]] std::size_t materials_created() const {
+        return materials_created_;
+    }
+    [[nodiscard]] std::size_t materials_destroyed() const {
+        return materials_destroyed_;
+    }
+    [[nodiscard]] std::size_t live_materials() const {
+        return materials_.size();
+    }
+    [[nodiscard]] std::size_t material_updates() const {
+        return material_updates_;
+    }
+    // The bytes last written to a live material slot (empty for a free slot).
+    [[nodiscard]] const std::vector<std::uint8_t>& material_bytes(std::uint32_t slot) const {
+        static const std::vector<std::uint8_t> kNone;
+        const auto it = materials_.find(slot);
+        return it != materials_.end() ? it->second : kNone;
+    }
+    void set_material_capacity(std::uint32_t capacity) {
+        material_capacity_ = capacity;
+    }
 
     void update_lights(const void*, std::uint32_t) override {}
 
@@ -141,7 +231,21 @@ private:
         std::vector<std::uint8_t> bytes;
     };
 
+    void store_material(std::uint32_t slot, const void* data, std::size_t size) {
+        std::vector<std::uint8_t>& bytes = materials_[slot];
+        bytes.resize(size);
+        if (size != 0) {
+            std::memcpy(bytes.data(), data, size);
+        }
+    }
+
     std::unordered_map<std::uint64_t, Buffer> buffers_;
+    std::unordered_map<std::uint64_t, rhi::TextureDesc> textures_;
+    std::vector<std::uint32_t> free_texture_slots_;
+    std::uint32_t next_texture_slot_ = 0;
+    std::uint32_t texture_capacity_ = 1024;
+    std::size_t textures_created_ = 0;
+    std::size_t textures_destroyed_ = 0;
     std::size_t creation_attempts_ = 0;
     std::size_t upload_attempts_ = 0;
     std::size_t fail_creation_at_ = 0;
@@ -150,6 +254,13 @@ private:
     std::size_t buffers_destroyed_ = 0;
     std::size_t uploads_ = 0;
     std::uint64_t next_id_ = 1;
+    std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> materials_;
+    std::vector<std::uint32_t> free_material_slots_;
+    std::uint32_t next_material_slot_ = 0;
+    std::uint32_t material_capacity_ = 256;
+    std::size_t materials_created_ = 0;
+    std::size_t materials_destroyed_ = 0;
+    std::size_t material_updates_ = 0;
 };
 
 } // namespace aurore::test

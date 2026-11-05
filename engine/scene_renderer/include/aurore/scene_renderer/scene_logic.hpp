@@ -25,7 +25,9 @@ inline constexpr std::uint32_t kInstanceFlagUnlit = 1U;
 // Entity id written to the id target for draws that are not entities (and the null id).
 inline constexpr std::uint32_t kNoEntity = 0xFFFFFFFFU;
 
-// Value of Draw::bindless_texture_index meaning "none" (the material's own texture is used).
+// Value of Draw::bindless_texture_index meaning "none". Only valid when the draw's material has
+// its own base-colour texture: the fragment shader samples the push-constant texture whenever the
+// material has none, so every other draw must carry a real texture (the editor's white texture).
 inline constexpr std::uint32_t kNoTexture = 0xFFFFFFFFU;
 
 // Per-instance vertex stream element (ADR-0020 section 3), 96 bytes, binding 2 / locations 3-9
@@ -47,12 +49,20 @@ static_assert(offsetof(InstanceData, entity_generation) == 84);
 static_assert(offsetof(InstanceData, flags) == 88);
 static_assert(offsetof(InstanceData, reserved) == 92);
 
+// Layout of vertex stream 1 (ADR-0021 section 5): one assets::MeshAttributeVertex per vertex. This
+// module does not depend on `assets`, so tests/test_scene_renderer.cpp pins these constants
+// against sizeof/offsetof of that struct.
+inline constexpr std::uint32_t kAttributeStride = 36;
+inline constexpr std::uint32_t kAttributeUvOffset = 12;
+inline constexpr std::uint32_t kAttributeTangentOffset = 20;
+
 // One mesh range to draw. Buffer handles are non-owning; the renderer copies what it needs in
 // SceneRenderer::begin_frame() and never retains the caller's list.
 struct Draw {
-    rhi::BufferHandle position_buffer{};  // 12 B per vertex, stream 0
-    rhi::BufferHandle attribute_buffer{}; // 20 B per vertex (normal[3], uv[2]), stream 1
-    rhi::BufferHandle index_buffer{};     // uint32 indices
+    rhi::BufferHandle position_buffer{}; // 12 B per vertex, stream 0
+    rhi::BufferHandle
+        attribute_buffer{};           // 36 B per vertex (normal[3], uv[2], tangent[4]), stream 1
+    rhi::BufferHandle index_buffer{}; // uint32 indices
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
     core::Mat4 model{1.0F};

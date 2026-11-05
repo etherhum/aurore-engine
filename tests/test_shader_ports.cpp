@@ -1,12 +1,16 @@
 #include <aurore/lighting/light_data.hpp>
+#include <aurore/materials/material_params.hpp>
 #include <aurore/shader_system/shader_compiler.hpp>
 #include <aurore/shadows/cascade_data.hpp>
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -311,4 +315,126 @@ TEST_CASE("the shadow-enabled fragment shader lays ShadowCascadeData out like th
           static_cast<long>(offsetof(ShadowCascadeData, far_split_depth)));
     CHECK(field_offset(reflection, "shadowCascades", "_pad2") ==
           static_cast<long>(offsetof(ShadowCascadeData, _pad) + 2 * sizeof(float)));
+}
+
+TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struct",
+          "[shader_system][shader_ports][materials]") {
+    // The element stride is the last field's end rounded up to the largest alignment, so matching
+    // every field offset (the second pad included: a float3 or a misplaced member moves the
+    // stride and every material after the first is read from the wrong offset, the failure
+    // LightData and ShadowCascadeData had) proves materials[i] is read where update_material
+    // wrote it. A mutation of the Slang struct fails here.
+    using aurore::materials::MaterialParams;
+    struct Field {
+        const char* name;
+        std::size_t offset;
+    };
+    const std::vector<Field> fields = {
+        {"albedo", offsetof(MaterialParams, albedo)},
+        {"roughness", offsetof(MaterialParams, roughness)},
+        {"metallic", offsetof(MaterialParams, metallic)},
+        {"normal_scale", offsetof(MaterialParams, normal_scale)},
+        {"occlusion_strength", offsetof(MaterialParams, occlusion_strength)},
+        {"base_color_texture", offsetof(MaterialParams, base_color_texture)},
+        {"normal_texture", offsetof(MaterialParams, normal_texture)},
+        {"roughness_texture", offsetof(MaterialParams, roughness_texture)},
+        {"metallic_texture", offsetof(MaterialParams, metallic_texture)},
+        {"occlusion_texture", offsetof(MaterialParams, occlusion_texture)},
+        {"flags", offsetof(MaterialParams, flags)},
+        {"_pad0", offsetof(MaterialParams, _padding)},
+        {"_pad1", offsetof(MaterialParams, _padding) + sizeof(std::uint32_t)},
+    };
+    for (const char* instanced : {"0", "1"}) {
+        const std::string scratch = std::string("mp_frag_") + instanced;
+        const auto frag = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
+                                       scratch.c_str(), {{"INSTANCED_TRANSFORM", instanced}});
+        REQUIRE_FALSE(frag.spirv.empty());
+        const nlohmann::json reflection = reflection_json_in(scratch.c_str());
+        for (const Field& field : fields) {
+            CAPTURE(instanced, field.name);
+            CHECK(field_offset(reflection, "materials", field.name) ==
+                  static_cast<long>(field.offset));
+        }
+        // The last pad ends the record, so the array stride is the struct size.
+        const long record_end = field_offset(reflection, "materials", "_pad1") +
+                                static_cast<long>(sizeof(std::uint32_t));
+        CHECK(record_end == static_cast<long>(sizeof(MaterialParams)));
+    }
+}
+
+namespace {
+
+// The sorted `Location` decorations of the module-scope variables of one storage class (Input = 1,
+// Output = 3), read straight from the SPIR-V words: the stage interface the pipeline sees.
+std::vector<std::uint32_t> interface_locations(const std::vector<std::uint32_t>& spirv,
+                                               std::uint32_t storage_class) {
+    constexpr std::uint32_t kOpVariable = 59;
+    constexpr std::uint32_t kOpDecorate = 71;
+    constexpr std::uint32_t kDecorationLocation = 30;
+    std::set<std::uint32_t> variables;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> locations; // (target id, location)
+    for (std::size_t at = 5; at < spirv.size();) {                  // 5-word header
+        const std::uint32_t opcode = spirv[at] & 0xFFFFU;
+        const std::size_t words = spirv[at] >> 16U;
+        if (words == 0 || at + words > spirv.size()) {
+            break;
+        }
+        if (opcode == kOpVariable && words >= 4 && spirv[at + 3] == storage_class) {
+            variables.insert(spirv[at + 2]);
+        } else if (opcode == kOpDecorate && words >= 4 && spirv[at + 2] == kDecorationLocation) {
+            locations.emplace_back(spirv[at + 1], spirv[at + 3]);
+        }
+        at += words;
+    }
+    std::vector<std::uint32_t> result;
+    for (const auto& [target, location] : locations) {
+        if (variables.contains(target)) {
+            result.push_back(location);
+        }
+    }
+    std::ranges::sort(result);
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("the instanced vertex shader reads the tangent at location 10 and passes it on",
+          "[shader_system][shader_ports][scene_renderer][tangent]") {
+    const auto vert_inst = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex,
+                                        "tg_vert_inst", {{"INSTANCED_TRANSFORM", "1"}});
+    const auto frag_inst = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
+                                        "tg_frag_inst", {{"INSTANCED_TRANSFORM", "1"}});
+    REQUIRE_FALSE(vert_inst.spirv.empty());
+    REQUIRE_FALSE(frag_inst.spirv.empty());
+
+    // Stream 1 (normal, uv, tangent) and the per-instance stream: locations 0-10.
+    const std::vector<std::uint32_t> inputs = interface_locations(vert_inst.spirv, 1);
+    CHECK(inputs == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+
+    // The vertex stage writes seven varyings (uv, world position, normal, colour, entity, flags
+    // and the world tangent at the last location); the tangent shifts no other varying. Slang
+    // keeps only the inputs a fragment permutation reads (the entity varying is unused here), and
+    // every one it declares is written by the vertex stage at that location.
+    const std::vector<std::uint32_t> vertex_outputs = interface_locations(vert_inst.spirv, 3);
+    const std::vector<std::uint32_t> fragment_inputs = interface_locations(frag_inst.spirv, 1);
+    CHECK(vertex_outputs == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6});
+    CHECK_FALSE(fragment_inputs.empty());
+    for (const std::uint32_t location : fragment_inputs) {
+        CHECK(std::ranges::find(vertex_outputs, location) != vertex_outputs.end());
+    }
+    // The fragment stage now consumes the world tangent (location 6, the last varying).
+    CHECK(std::ranges::find(fragment_inputs, 6U) != fragment_inputs.end());
+}
+
+TEST_CASE("the world-space vertex permutation has no tangent",
+          "[shader_system][shader_ports][tangent]") {
+    const auto vert = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "tg_vert_world",
+                                   {{"INSTANCED_TRANSFORM", "0"}});
+    const auto frag = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
+                                   "tg_frag_world", {{"INSTANCED_TRANSFORM", "0"}});
+    REQUIRE_FALSE(vert.spirv.empty());
+    CHECK(interface_locations(vert.spirv, 1) == std::vector<std::uint32_t>{0, 1, 2});
+    const std::vector<std::uint32_t> outputs = interface_locations(vert.spirv, 3);
+    CHECK(outputs.size() == 3);
+    CHECK(outputs == interface_locations(frag.spirv, 1));
 }

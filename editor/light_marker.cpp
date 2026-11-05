@@ -28,8 +28,11 @@ class MarkerBuilder {
 public:
     std::uint32_t vertex(const Vec3& position, const Vec3& normal) {
         geometry_.positions.push_back({position.x, position.y, position.z});
-        geometry_.attributes.push_back(assets::MeshAttributeVertex{
-            .normal = {normal.x, normal.y, normal.z}, .uv = {0.0F, 0.0F}});
+        // Unlit markers have no texture and no basis: a zero tangent.
+        geometry_.attributes.push_back(
+            assets::MeshAttributeVertex{.normal = {normal.x, normal.y, normal.z},
+                                        .uv = {0.0F, 0.0F},
+                                        .tangent = {0.0F, 0.0F, 0.0F, 0.0F}});
         const Vec3 low = glm::min(bounds_min_, position);
         const Vec3 high = glm::max(bounds_max_, position);
         bounds_min_ = low;

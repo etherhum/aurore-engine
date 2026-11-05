@@ -47,6 +47,10 @@ public:
     rhi::Texture create_texture_from_file(const std::filesystem::path&) override {
         return {};
     }
+    [[nodiscard]] rhi::Texture create_texture(const rhi::TextureDesc&,
+                                              std::span<const std::byte>) override {
+        return {};
+    }
     void destroy_texture(rhi::Texture) override {}
 
     std::uint32_t create_material(const void*, std::size_t) override {

@@ -347,8 +347,8 @@ trust them.
 | `materials` | core, rhi, shader_system, render_graph | 2k |
 | `lighting`, `shadows` | core, rhi, render_graph | 1k, 3k |
 | `scene_renderer` | core, rhi, lighting, shadows; shader_system private (no ecs/scene/assets/editor) | about 7k (added by 0021:T001a) |
-| `assets` | core, rhi, nlohmann_json | 26k |
-| `ecs` | core, materials, assets, physics (reaches rhi/render_graph/shader_system transitively) | 8k |
+| `assets` | core, rhi, materials (since 0022:T002), nlohmann_json; private: stb_image header (decode only, the implementation unit stays in rhi) and mikktspace (tangents, since 0022:T003) | about 33k |
+| `ecs` | core, assets, physics (reaches materials/rhi/render_graph/shader_system transitively; no direct materials link since 0022:T004) | 8k |
 | `scene` | core, ecs, nlohmann_json | 6k |
 | `editor/` | `aurore_engine` umbrella, imgui, imguizmo | 56k |
 | `samples/`, `tests/`, `shaders/` | umbrella | 43k, 119k, 9k |
@@ -413,7 +413,7 @@ write into the project.
   `rhi/device.hpp` (15), `assets/asset_manager.hpp` (14) and
   `editor/edit_history.hpp` (9 editor includers; 14 with tests). Changing one
   needs a `grep` of its includers.
-- Wiring hubs: `editor/main.cpp` (about 930 lines on 2026-11-02, includes many project headers;
+- Wiring hubs: `editor/main.cpp` (about 983 lines on 2026-11-05, includes many project headers;
   recount) and the sample `main.cpp` files (`samples/lighting_demo/main.cpp`, 581
   lines, keeps the render-graph scheduling; the light-culling/cascade-shadow
   orchestration lives in `engine/scene_renderer`, shared with the editor).
@@ -425,7 +425,9 @@ write into the project.
   renderer binds three streams, 0021:T001); the scene schema
   is version 1 without migration (ADR-0009, KI-0008); the editor viewport pass
   is a direct command pass with manual transitions (KI-0003); device-global
-  light/shadow/cluster state lives in `rhi::Device`.
+  light/shadow/cluster state lives in `rhi::Device`; `MaterialParams` (64 B) is a fifth
+  hand-kept layout (C++, Slang, stride constant, reflection test); textures (1024) and
+  materials (256) are capped with no unload (KI-0010, ADR-0021).
 
 ### 14.6 Work slices (one task still touches one slice, plus its callers)
 

@@ -15,6 +15,9 @@ struct VulkanDeviceInfo {
     uint32_t queue_family_index = 0;
     std::string device_name;
     VkPhysicalDeviceProperties properties{};
+    // > 1 when the device supports and the logical device enabled samplerAnisotropy
+    // (min(16, maxSamplerAnisotropy)); 0 when anisotropic filtering is unavailable.
+    float max_sampler_anisotropy = 0.0F;
 };
 
 class VulkanDeviceSelection {

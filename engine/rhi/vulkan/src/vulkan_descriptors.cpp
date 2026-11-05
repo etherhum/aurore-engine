@@ -173,7 +173,8 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     VkBufferCreateInfo material_buffer_info{};
     material_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     material_buffer_info.size = kMaxMaterials * kMaterialParamsStride;
-    material_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    material_buffer_info.usage =
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     material_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
     VmaAllocationCreateInfo material_alloc_info{};
@@ -187,15 +188,12 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     material_buffer_mapped_ = material_alloc_result.pMappedData;
 
     // Zero-initialize (spec 0006 T007): a slot's contents are otherwise
-    // undefined until a real MaterialInstance writes into it. A
-    // zeroed MaterialParams (albedo=(0,0,0,0), roughness=0,
-    // metallic=0, albedo_texture_index=0=not-kInvalidBindlessIndex-but-
-    // harmless-since-shaders-check-that-sentinel-explicitly) is at
-    // least deterministic - never reads driver/allocator-dependent
-    // garbage - even though it is not a "correct-looking" default
-    // material on its own (deliberately not this RHI layer's job to
-    // define what a sensible default material looks like; that is
-    // engine/materials' concern once it exists).
+    // undefined until a real MaterialInstance writes into it. A zeroed
+    // MaterialParams (albedo=(0,0,0,0), roughness=0, metallic=0, every texture index 0, which
+    // is a valid index, not kInvalidBindlessIndex) is at least deterministic - never reads
+    // driver/allocator-dependent garbage - even though it is not a "correct-looking" default
+    // material on its own (deliberately not this RHI layer's job to define what a sensible
+    // default material looks like; that is engine/materials' concern once it exists).
     std::memset(material_buffer_mapped_, 0, static_cast<std::size_t>(material_buffer_info.size));
 
     VkDescriptorBufferInfo material_buffer_write_info{};
@@ -459,8 +457,9 @@ void VulkanBindlessDescriptors::create_upload_staging() {
     for (UploadStaging& staging : upload_staging_) {
         VkBufferCreateInfo staging_info{};
         staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        staging_info.size =
-            kMaxLights * kLightDataStride + kCascadeCount * kShadowCascadeDataStride;
+        staging_info.size = kMaxLights * kLightDataStride +
+                            kCascadeCount * kShadowCascadeDataStride +
+                            kMaxMaterials * kMaterialParamsStride;
         staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -527,6 +526,11 @@ VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
 
 void VulkanBindlessDescriptors::write_texture(std::uint32_t slot, VkImageView view,
                                               VkSampler sampler) const {
+    if (slot >= kMaxTextures) {
+        AURORE_LOG_FATAL("RHI", "write_texture: slot ({}) is outside the {} bindless texture slots",
+                         slot, kMaxTextures);
+        throw std::runtime_error("aurore::rhi: write_texture slot out of range");
+    }
     VkDescriptorImageInfo image_info{};
     image_info.sampler = sampler;
     image_info.imageView = view;
@@ -544,17 +548,37 @@ void VulkanBindlessDescriptors::write_texture(std::uint32_t slot, VkImageView vi
     vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
 }
 
+namespace {
+
+// The range and size checks shared by the direct (create) and queued (update) material writes.
+void check_material_write(std::uint32_t slot, std::size_t size, const char* operation) {
+    if (slot >= VulkanBindlessDescriptors::kMaxMaterials) {
+        AURORE_LOG_FATAL("RHI", "{}: slot ({}) is outside the {} material slots", operation, slot,
+                         VulkanBindlessDescriptors::kMaxMaterials);
+        throw std::runtime_error("aurore::rhi: material write slot out of range");
+    }
+    if (size != static_cast<std::size_t>(VulkanBindlessDescriptors::kMaterialParamsStride)) {
+        AURORE_LOG_FATAL(
+            "RHI", "{}: size ({}) does not match kMaterialParamsStride ({})", operation, size,
+            static_cast<std::size_t>(VulkanBindlessDescriptors::kMaterialParamsStride));
+        throw std::runtime_error("aurore::rhi: material write size mismatch");
+    }
+}
+
+} // namespace
+
 void VulkanBindlessDescriptors::write_material(std::uint32_t slot, const void* data,
                                                std::size_t size) const {
-    if (size != static_cast<std::size_t>(kMaterialParamsStride)) {
-        AURORE_LOG_FATAL("RHI",
-                         "write_material: size ({}) does not match kMaterialParamsStride ({})",
-                         size, static_cast<std::size_t>(kMaterialParamsStride));
-        throw std::runtime_error("aurore::rhi: write_material size mismatch");
-    }
+    check_material_write(slot, size, "write_material");
     auto* destination = static_cast<std::byte*>(material_buffer_mapped_) +
                         (static_cast<VkDeviceSize>(slot) * kMaterialParamsStride);
     std::memcpy(destination, data, size);
+}
+
+void VulkanBindlessDescriptors::queue_material_update(std::uint32_t slot, const void* data,
+                                                      std::size_t size) {
+    check_material_write(slot, size, "update_material");
+    pending_materials_.queue(slot, data);
 }
 
 void VulkanBindlessDescriptors::write_lights(const void* data, std::uint32_t light_count) {
@@ -586,31 +610,45 @@ void VulkanBindlessDescriptors::write_shadow_cascades(const void* data,
 
 void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
                                                        std::uint32_t frame_slot) {
-    if (!lights_dirty_ && !cascades_dirty_) {
+    if (!lights_dirty_ && !cascades_dirty_ && pending_materials_.empty()) {
         return;
     }
     const UploadStaging& staging = upload_staging_[frame_slot % kUploadSlotCount];
     constexpr VkDeviceSize kLightBlockBytes = kMaxLights * kLightDataStride;
+    constexpr VkDeviceSize kCascadeBlockBytes = kCascadeCount * kShadowCascadeDataStride;
+    constexpr VkDeviceSize kMaterialBlockOffset = kLightBlockBytes + kCascadeBlockBytes;
 
-    std::array<VkBufferCopy, 2> regions{};
-    std::array<VkBuffer, 2> destinations{};
-    std::uint32_t region_count = 0;
+    VkBufferCopy light_region{};
+    VkBufferCopy cascade_region{};
+    bool copy_lights = false;
+    bool copy_cascades = false;
     auto* staging_bytes = static_cast<std::byte*>(staging.mapped);
     if (lights_dirty_ && pending_light_bytes_ > 0) {
         std::memcpy(staging_bytes, pending_lights_.data(), pending_light_bytes_);
-        regions[region_count] = {.srcOffset = 0, .dstOffset = 0, .size = pending_light_bytes_};
-        destinations[region_count++] = light_buffer_;
+        light_region = {.srcOffset = 0, .dstOffset = 0, .size = pending_light_bytes_};
+        copy_lights = true;
     }
     if (cascades_dirty_ && pending_cascade_bytes_ > 0) {
         std::memcpy(staging_bytes + kLightBlockBytes, pending_shadow_cascades_.data(),
                     pending_cascade_bytes_);
-        regions[region_count] = {
+        cascade_region = {
             .srcOffset = kLightBlockBytes, .dstOffset = 0, .size = pending_cascade_bytes_};
-        destinations[region_count++] = shadow_cascade_buffer_;
+        copy_cascades = true;
+    }
+    // The queued material records, as one region per run of consecutive slots.
+    pending_materials_.drain_into(staging_bytes + kMaterialBlockOffset, material_ranges_);
+    material_copies_.clear();
+    for (const PendingMaterialUpdates::Range& range : material_ranges_) {
+        const VkDeviceSize offset =
+            static_cast<VkDeviceSize>(range.first_slot) * kMaterialParamsStride;
+        material_copies_.push_back(
+            {.srcOffset = kMaterialBlockOffset + offset,
+             .dstOffset = offset,
+             .size = static_cast<VkDeviceSize>(range.slot_count) * kMaterialParamsStride});
     }
     lights_dirty_ = false;
     cascades_dirty_ = false;
-    if (region_count == 0) {
+    if (!copy_lights && !copy_cascades && material_copies_.empty()) {
         return;
     }
     // No-op on coherent memory; required before the GPU reads non-coherent host memory.
@@ -629,8 +667,16 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     before_copy.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
     cmd_pipeline_barrier2(cmd, {}, {}, std::span<const VkMemoryBarrier2>(&before_copy, 1));
 
-    for (std::uint32_t i = 0; i < region_count; ++i) {
-        vkCmdCopyBuffer(cmd, staging.buffer, destinations[i], 1, &regions[i]);
+    if (copy_lights) {
+        vkCmdCopyBuffer(cmd, staging.buffer, light_buffer_, 1, &light_region);
+    }
+    if (copy_cascades) {
+        vkCmdCopyBuffer(cmd, staging.buffer, shadow_cascade_buffer_, 1, &cascade_region);
+    }
+    if (!material_copies_.empty()) {
+        vkCmdCopyBuffer(cmd, staging.buffer, material_buffer_,
+                        static_cast<std::uint32_t>(material_copies_.size()),
+                        material_copies_.data());
     }
 
     // This frame's shaders read the freshly copied data.

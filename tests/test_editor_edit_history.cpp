@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../editor/demo_color.hpp"
@@ -1033,4 +1034,300 @@ TEST_CASE("A Light entry whose component is gone logs, clears the history and mu
     CHECK(world.history.undo_count() == 0);
     CHECK(world.history.redo_count() == 0);
     CHECK_FALSE(world.registry().has<Light>(lamp));
+}
+
+namespace {
+
+using aurore::assets::MaterialAsset;
+using aurore::ecs::MaterialRef;
+using aurore::editor::MaterialApplier;
+
+// The resident materials as the history sees them: values by id, with a switch that makes the
+// next applies fail (a texture that cannot be resolved, a full table).
+struct FakeMaterialStore final : MaterialApplier {
+    std::unordered_map<AssetId, MaterialAsset> values;
+    bool fail = false;
+    int applies = 0;
+
+    bool apply(const AssetId& material, const MaterialAsset& next) override {
+        ++applies;
+        if (fail || !values.contains(material)) {
+            return false;
+        }
+        values[material] = next;
+        return true;
+    }
+    std::optional<MaterialAsset> current(const AssetId& material) const override {
+        const auto found = values.find(material);
+        return found == values.end() ? std::nullopt : std::optional<MaterialAsset>(found->second);
+    }
+};
+
+MaterialAsset with_roughness(float roughness) {
+    MaterialAsset material;
+    material.roughness_factor = roughness;
+    return material;
+}
+
+struct MaterialWorld : World {
+    FakeMaterialStore store;
+    AssetId rock = AssetId::generate();
+    AssetId wood = AssetId::generate();
+
+    explicit MaterialWorld(EditHistoryLimits limits = {}) : World(limits) {
+        store.values[rock] = with_roughness(0.25F);
+        store.values[wood] = with_roughness(0.75F);
+        history.set_material_applier(&store);
+    }
+    // Applies an assignment to the entity and records it, like assign_material does.
+    void assign(Entity entity, const AssetId& material) {
+        const AssetId before = registry().has<MaterialRef>(entity)
+                                   ? registry().get<MaterialRef>(entity).material
+                                   : AssetId::null();
+        if (material.is_null()) {
+            registry().remove<MaterialRef>(entity);
+        } else if (registry().has<MaterialRef>(entity)) {
+            registry().get<MaterialRef>(entity).material = material;
+        } else {
+            registry().emplace<MaterialRef>(entity, MaterialRef{.material = material});
+        }
+        history.record_material_assignment(entity, before, material);
+    }
+    AssetId assigned(Entity entity) {
+        return registry().has<MaterialRef>(entity) ? registry().get<MaterialRef>(entity).material
+                                                   : AssetId::null();
+    }
+    float roughness(const AssetId& material) {
+        return store.values.at(material).roughness_factor;
+    }
+};
+
+} // namespace
+
+TEST_CASE("A material assignment undoes and redoes exactly, including presence of the component",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    const Entity a = world.make("A");
+    world.registry().emplace<MeshRenderer>(a, MeshRenderer{});
+
+    world.assign(a, world.rock);
+    world.assign(a, world.wood);
+    world.assign(a, AssetId::null());
+    REQUIRE(world.history.undo_count() == 3);
+
+    REQUIRE(world.undo());
+    CHECK(world.assigned(a) == world.wood);
+    CHECK(world.selection.selected(world.registry()) == a);
+    REQUIRE(world.undo());
+    CHECK(world.assigned(a) == world.rock);
+    REQUIRE(world.undo());
+    CHECK_FALSE(world.registry().has<MaterialRef>(a)); // back to no component at all
+    CHECK_FALSE(world.undo());
+
+    REQUIRE(world.redo());
+    CHECK(world.assigned(a) == world.rock);
+    REQUIRE(world.redo());
+    CHECK(world.assigned(a) == world.wood);
+    REQUIRE(world.redo());
+    CHECK_FALSE(world.registry().has<MaterialRef>(a));
+    // The store was never touched by assignments.
+    CHECK(world.store.applies == 0);
+}
+
+TEST_CASE("Material edits that change nothing record nothing", "[editor][history][material]") {
+    MaterialWorld world;
+    const Entity a = world.make("A");
+
+    world.history.record_material_assignment(a, world.rock, world.rock);
+    world.history.record_material_assignment(a, AssetId::null(), AssetId::null());
+    world.history.record_material(world.rock, with_roughness(0.5F), with_roughness(0.5F));
+
+    CHECK(world.history.undo_count() == 0);
+}
+
+TEST_CASE("A material edit undoes and redoes the exact values through the applier",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    const MaterialAsset original = world.store.values.at(world.rock);
+    MaterialAsset edited = original;
+    edited.roughness_factor = 0.9F;
+    edited.textures[1] = AssetId::generate();
+    world.store.values[world.rock] = edited;
+    world.history.record_material(world.rock, original, edited);
+    // No entity is involved: the selection is left alone.
+    CHECK(world.selection.selected(world.registry()) == kNullEntity);
+
+    REQUIRE(world.undo());
+    CHECK(world.store.values.at(world.rock) == original);
+    REQUIRE(world.redo());
+    CHECK(world.store.values.at(world.rock) == edited);
+    CHECK(world.selection.selected(world.registry()) == kNullEntity);
+}
+
+TEST_CASE("One material interaction is one entry and an unchanged one is none",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    world.store.values[world.rock] = with_roughness(0.1F);
+
+    world.history.begin_material_edit(world.registry(), world.rock);
+    REQUIRE(world.history.material_edit_open());
+    for (int i = 1; i <= 40; ++i) { // a slider drag: many frames, one logical edit
+        world.store.values[world.rock] = with_roughness(0.1F + 0.01F * static_cast<float>(i));
+    }
+    world.history.end_material_edit();
+    CHECK_FALSE(world.history.material_edit_open());
+    REQUIRE(world.history.undo_count() == 1);
+
+    world.history.begin_material_edit(world.registry(), world.rock);
+    world.history.end_material_edit(); // a click without a change
+    CHECK(world.history.undo_count() == 1);
+
+    world.history.begin_material_edit(world.registry(), world.rock);
+    world.store.values[world.rock] = with_roughness(0.99F);
+    world.history.cancel_material_edit(); // a dropped interaction records nothing
+    CHECK(world.history.undo_count() == 1);
+
+    world.store.values[world.rock] = with_roughness(0.5F); // restore the drag's end value
+    world.store.values[world.rock] = with_roughness(0.1F + 0.01F * 40.0F);
+    REQUIRE(world.undo());
+    CHECK(world.roughness(world.rock) == 0.1F); // where the drag began, not its first frame
+    REQUIRE(world.redo());
+    CHECK(world.roughness(world.rock) == 0.1F + 0.01F * 40.0F);
+}
+
+TEST_CASE("A material interaction opened with a given before-value records from that value",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    // The widget already changed the material this frame before the interaction opened.
+    world.store.values[world.rock] = with_roughness(0.6F);
+    world.history.begin_material_edit(world.registry(), world.rock, with_roughness(0.25F));
+    world.history.end_material_edit();
+
+    REQUIRE(world.history.undo_count() == 1);
+    REQUIRE(world.undo());
+    CHECK(world.roughness(world.rock) == 0.25F);
+}
+
+TEST_CASE("Beginning a material, Light or Transform interaction ends the open one of any kind",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    const Entity a = world.make("A");
+
+    world.history.begin_transform_edit(world.registry(), a);
+    world.set_x(a, 3.0F);
+    world.history.begin_material_edit(world.registry(), world.rock);
+    CHECK(world.history.undo_count() == 1); // the transform interaction ended
+    CHECK_FALSE(world.history.transform_edit_open());
+
+    world.store.values[world.rock] = with_roughness(0.9F);
+    world.history.begin_transform_edit(world.registry(), a);
+    CHECK(world.history.undo_count() == 2); // the material interaction ended
+    CHECK_FALSE(world.history.material_edit_open());
+
+    world.registry().emplace<aurore::ecs::Light>(a, aurore::ecs::Light{});
+    world.store.values[world.rock] = with_roughness(0.4F);
+    world.history.begin_material_edit(world.registry(), world.rock);
+    world.store.values[world.rock] = with_roughness(0.45F);
+    world.history.begin_light_edit(world.registry(), a);
+    CHECK(world.history.undo_count() == 3);
+    CHECK_FALSE(world.history.material_edit_open());
+}
+
+TEST_CASE("Undo ends an open material interaction first", "[editor][history][material]") {
+    MaterialWorld world;
+    world.history.begin_material_edit(world.registry(), world.rock);
+    world.store.values[world.rock] = with_roughness(0.8F);
+
+    REQUIRE(world.undo()); // ends the interaction (one entry) and replays it backwards
+
+    CHECK(world.roughness(world.rock) == 0.25F);
+    CHECK(world.history.redo_count() == 1);
+    CHECK_FALSE(world.history.material_edit_open());
+}
+
+TEST_CASE("A material edit that cannot be applied logs, clears the history and changes nothing",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    const Entity a = world.make("A");
+    world.edit_x(a, 2.0F);
+    world.store.values[world.rock] = with_roughness(0.8F);
+    world.history.record_material(world.rock, with_roughness(0.25F), with_roughness(0.8F));
+    REQUIRE(world.history.undo_count() == 2);
+
+    SECTION("the store refuses the values") {
+        world.store.fail = true;
+        CHECK_FALSE(world.undo());
+    }
+    SECTION("the material is no longer resident") {
+        world.store.values.erase(world.rock);
+        CHECK_FALSE(world.undo());
+    }
+    SECTION("no applier was ever set") {
+        world.history.set_material_applier(nullptr);
+        CHECK_FALSE(world.undo());
+    }
+
+    CHECK(world.history.undo_count() == 0);
+    CHECK(world.history.redo_count() == 0);
+    CHECK(world.x(a) == 2.0F); // the earlier entry was not replayed either
+    if (world.store.values.contains(world.rock)) {
+        CHECK(world.roughness(world.rock) == 0.8F);
+    }
+}
+
+TEST_CASE("A material assignment follows its entity through a delete and its undo",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    const Entity a = world.make("A");
+    world.registry().emplace<MeshRenderer>(a, MeshRenderer{});
+    world.assign(a, world.rock);
+    REQUIRE(world.history.erase(world.scene, world.selection, a));
+
+    REQUIRE(world.undo()); // the entity returns under a new handle with its component
+    const Entity restored = world.selection.selected(world.registry());
+    REQUIRE(restored != a);
+    CHECK(world.assigned(restored) == world.rock);
+
+    REQUIRE(world.undo()); // the assignment entry, recorded against the old handle
+    CHECK_FALSE(world.registry().has<MaterialRef>(restored));
+    REQUIRE(world.redo());
+    CHECK(world.assigned(restored) == world.rock);
+}
+
+TEST_CASE("An assignment entry whose entity is gone logs, clears the history and changes nothing",
+          "[editor][history][material]") {
+    MaterialWorld world;
+    const Entity a = world.make("A");
+    world.registry().emplace<MeshRenderer>(a, MeshRenderer{});
+    world.assign(a, world.rock);
+    world.registry().destroy(a);
+
+    CHECK_FALSE(world.undo());
+    CHECK(world.history.undo_count() == 0);
+}
+
+TEST_CASE("Material entries obey the entry and byte bounds with the other entries",
+          "[editor][history][material]") {
+    SECTION("the entry count bound evicts the oldest first") {
+        MaterialWorld world(EditHistoryLimits{.max_entries = 3, .max_bytes = 1U << 30U});
+        for (int i = 1; i <= 5; ++i) {
+            world.history.record_material(world.rock, with_roughness(static_cast<float>(i) / 10.0F),
+                                          with_roughness(static_cast<float>(i + 1) / 10.0F));
+        }
+        CHECK(world.history.undo_count() == 3);
+    }
+    SECTION("the byte bound counts a material entry and always keeps the newest") {
+        MaterialWorld probe;
+        probe.history.record_material(probe.rock, with_roughness(0.1F), with_roughness(0.2F));
+        const std::size_t per_entry = probe.history.undo_bytes();
+        REQUIRE(per_entry > 0);
+
+        MaterialWorld world(EditHistoryLimits{.max_entries = 100, .max_bytes = per_entry * 2});
+        for (int i = 1; i <= 4; ++i) {
+            world.history.record_material(world.rock, with_roughness(static_cast<float>(i) / 10.0F),
+                                          with_roughness(static_cast<float>(i + 1) / 10.0F));
+        }
+        CHECK(world.history.undo_count() == 2);
+        CHECK(world.history.undo_bytes() <= per_entry * 2);
+    }
 }

@@ -1,7 +1,11 @@
 #pragma once
 
 #include <aurore/rhi/handles.hpp>
+#include <aurore/rhi/types.hpp>
 
+#include <algorithm>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
 
 namespace aurore::rhi {
@@ -104,5 +108,47 @@ struct Texture {
         return image.valid() && bindless_index != kInvalidBindlessIndex;
     }
 };
+
+// Largest texture side accepted by Device::create_texture (ADR-0021 section 1/3).
+inline constexpr std::uint32_t kMaxTextureExtent = 8192;
+
+// Describes a 2D RGBA8 texture created from caller-supplied pixels
+// (Device::create_texture, ADR-0021 section 3). `format` is the colour-space
+// role: R8G8B8A8_SRGB for colour data, R8G8B8A8_UNORM for linear data. With
+// `generate_mips` the full chain is built by the backend.
+struct TextureDesc {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    Format format = Format::R8G8B8A8_SRGB;
+    bool generate_mips = false;
+};
+
+// Mip levels of a texture: floor(log2(max(w, h))) + 1 with a full chain, else 1.
+[[nodiscard]] constexpr std::uint32_t texture_mip_levels(const TextureDesc& desc) noexcept {
+    if (!desc.generate_mips) {
+        return 1;
+    }
+    const std::uint32_t largest = std::max(desc.width, desc.height);
+    return largest == 0 ? 1U : static_cast<std::uint32_t>(std::bit_width(largest));
+}
+
+// Returns nullptr when `desc` and a pixel span of `pixel_bytes` are acceptable to
+// Device::create_texture, otherwise a static description of the first problem.
+[[nodiscard]] constexpr const char* texture_desc_error(const TextureDesc& desc,
+                                                       std::size_t pixel_bytes) noexcept {
+    if (desc.format != Format::R8G8B8A8_SRGB && desc.format != Format::R8G8B8A8_UNORM) {
+        return "format must be R8G8B8A8_SRGB or R8G8B8A8_UNORM";
+    }
+    if (desc.width == 0 || desc.height == 0) {
+        return "extent must not be zero";
+    }
+    if (desc.width > kMaxTextureExtent || desc.height > kMaxTextureExtent) {
+        return "extent exceeds kMaxTextureExtent";
+    }
+    if (pixel_bytes != static_cast<std::size_t>(desc.width) * desc.height * 4) {
+        return "pixel span size must equal width * height * 4";
+    }
+    return nullptr;
+}
 
 } // namespace aurore::rhi

@@ -2,7 +2,6 @@
 
 #include <aurore/assets/asset_id.hpp>
 #include <aurore/core/math.hpp>
-#include <aurore/materials/material_instance.hpp>
 #include <aurore/physics/physics_backend.hpp>
 
 #include <array>
@@ -46,11 +45,9 @@ struct SphereCollider {
 };
 
 // References an imported/registered mesh asset (spec 0014-asset-
-// pipeline-foundation T007, human-approved 2026-09-16) and a material.
-// `engine/ecs` gains a dependency on the new `engine/assets` module -
-// the same *kind* of cross-module dependency M6 already established
-// for `MaterialInstance` below, not a new category of exception, but
-// still a real public API change (this replaces M10's original
+// pipeline-foundation T007, human-approved 2026-09-16).
+// `engine/ecs` gains a dependency on the new `engine/assets` module,
+// a real public API change (this replaces M10's original
 // `vertex_buffer_id`/`index_buffer_id`/`index_count` fields outright,
 // not additively - spec 0014's "Open questions" recommendation: an
 // entity's MeshRenderer should mean "render this asset," with buffer
@@ -74,16 +71,22 @@ struct SphereCollider {
 // count too, which is why no per-entity count field is needed here;
 // MeshAsset::index_count already covers it).
 //
-// `material` is a non-owning observer pointer only - MeshRenderer never
-// owns or is responsible for destroying the MaterialInstance it points
-// to (R6/T008's deferred-destruction discipline: the owning code, e.g.
-// a sample's material list or a future scene/asset system, is
-// responsible for that lifetime, exactly as it is today for hand-rolled
-// per-sample object destruction).
+// The surface material is not a field here: it is the optional MaterialRef component below
+// (ADR-0021 section 6). The former non-owning `MaterialInstance*` observer was removed; nothing
+// in the scene refers to a runtime GPU object.
 struct MeshRenderer {
     assets::AssetId mesh;
     std::uint32_t first_index = 0;
-    materials::MaterialInstance* material = nullptr;
+};
+
+// The material asset an entity's mesh is drawn with (ADR-0021 section 6): a stable asset id only,
+// never a runtime pointer, bindless slot or material-table index. Optional: an entity without it
+// draws with the session default material tinted by the editor's DemoColor. An id that does not
+// resolve to a loadable material is kept (so a save loses nothing) and draws the editor's error
+// material. Entity-level: an imported model has one entity per primitive-bearing node (or per
+// primitive), so one entity's reference is a per-primitive assignment (ADR-0019 section 3).
+struct MaterialRef {
+    assets::AssetId material;
 };
 
 // Light kinds an entity can carry (ADR-0020 section 5): spot lights are a later stage (M23).

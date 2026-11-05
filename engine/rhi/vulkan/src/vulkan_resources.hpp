@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/types.hpp>
 
@@ -44,7 +45,10 @@ struct VulkanImageRecord {
 
 class VulkanResourceManager {
 public:
-    VulkanResourceManager(VkInstance instance, VkPhysicalDevice physical_device, VkDevice device);
+    // `max_sampler_anisotropy` > 1 enables anisotropic filtering on the shared sampler (the
+    // device must have been created with samplerAnisotropy); 0 or 1 keeps it off.
+    VulkanResourceManager(VkInstance instance, VkPhysicalDevice physical_device, VkDevice device,
+                          float max_sampler_anisotropy);
     ~VulkanResourceManager();
 
     VulkanResourceManager(const VulkanResourceManager&) = delete;
@@ -66,17 +70,20 @@ public:
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                             std::size_t size, VkQueue queue, uint32_t queue_family_index);
 
-    // Creates a VK_FORMAT_R8G8B8A8_SRGB sampled image and uploads `pixels`
-    // (tightly packed RGBA8, `width` * `height` * 4 bytes) via a staging
-    // buffer + one-time command buffer, transitioning
-    // Undefined -> TransferDstOptimal -> ShaderReadOnlyOptimal (T004).
-    // Mirrors upload_buffer_data's synchronous staging pattern.
-    [[nodiscard]] ImageHandle create_texture_image(std::uint32_t width, std::uint32_t height,
-                                                   const void* pixels, std::size_t size,
-                                                   VkQueue queue, uint32_t queue_family_index);
+    // Creates a sampled RGBA8 image in `desc.format` (R8G8B8A8_SRGB or _UNORM, validated by the
+    // caller with texture_desc_error) with `texture_mip_levels(desc)` levels, uploads `pixels`
+    // (tightly packed, `size` bytes) via a staging buffer + one-time command buffer and, when
+    // more than one level is requested, fills the chain with a linear blit chain (each level is
+    // filtered in the image's own format, so sRGB images are filtered in linear space). Ends in
+    // ShaderReadOnlyOptimal on every level. Mirrors upload_buffer_data's synchronous staging
+    // pattern. Returns an invalid handle (and logs an error) when the extent exceeds the device
+    // limit or the format cannot be blitted/filtered for a mip chain.
+    [[nodiscard]] ImageHandle create_texture_image(const TextureDesc& desc, const void* pixels,
+                                                   std::size_t size, VkQueue queue,
+                                                   uint32_t queue_family_index);
 
-    // One shared sampler (linear filtering, repeat addressing, no
-    // anisotropy) — sufficient while only a handful of textures exist.
+    // One shared sampler (linear filtering, trilinear mips with an unbounded LOD range, repeat
+    // addressing, anisotropy when enabled at construction).
     [[nodiscard]] VkSampler sampler() const noexcept {
         return sampler_;
     }
@@ -113,6 +120,8 @@ private:
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkFormatFeatureFlags uint2_optimal_features_ = 0;
     std::uint32_t max_color_attachments_ = 0;
+    std::uint32_t max_image_dimension_2d_ = 0;
+    float max_sampler_anisotropy_ = 0.0F;
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;

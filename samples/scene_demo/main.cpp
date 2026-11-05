@@ -150,7 +150,6 @@ void attach_default_renderables(ecs::Registry& registry, assets::AssetId mesh) {
             registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
                                                             .mesh = mesh,
                                                             .first_index = 0,
-                                                            .material = nullptr,
                                                         });
         }
         if (!registry.has<DemoColor>(entity)) {

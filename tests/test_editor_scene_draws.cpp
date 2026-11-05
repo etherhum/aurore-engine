@@ -11,13 +11,15 @@
 
 #include "../editor/demo_color.hpp"
 #include "../editor/scene_draws.hpp"
-#include "null_device.hpp"
+#include "counting_device.hpp"
+#include "project_test_support.hpp"
 
 using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::SubMesh;
 using aurore::ecs::Entity;
+using aurore::ecs::MaterialRef;
 using aurore::ecs::MeshRenderer;
 using aurore::ecs::Transform;
 using aurore::editor::choose_rendered_view;
@@ -38,11 +40,12 @@ constexpr BufferHandle kPositions{.id = 11};
 constexpr BufferHandle kAttributes{.id = 12};
 constexpr BufferHandle kIndices{.id = 13};
 constexpr DrawMaterial kMaterial{.material_index = 7, .bindless_texture_index = 3};
+constexpr DrawMaterial kErrorMaterial{.material_index = 9, .bindless_texture_index = 4};
 
-// A real AssetManager (over a no-op device) holding a whole-buffer mesh and a two-range
-// imported-style mesh (sub-meshes at index 0 and 6).
+// A real AssetManager (over a counting device that hands out distinct material slots) holding a
+// whole-buffer mesh and a two-range imported-style mesh (sub-meshes at index 0 and 6).
 struct World {
-    aurore::test::NullDevice device;
+    aurore::test::CountingDevice device;
     AssetManager assets{device};
     Scene scene;
     AssetId whole = assets.register_procedural_mesh(MeshAsset{
@@ -65,13 +68,13 @@ struct World {
         const Entity entity = scene.registry().create();
         scene.registry().emplace<Transform>(entity, transform);
         scene.registry().emplace<MeshRenderer>(
-            entity, MeshRenderer{.mesh = mesh, .first_index = first_index, .material = nullptr});
+            entity, MeshRenderer{.mesh = mesh, .first_index = first_index});
         scene.registry().emplace<DemoColor>(entity, DemoColor{.r = 0.25F, .g = 0.5F, .b = 0.75F});
         return entity;
     }
     void collect(ViewMode mode) {
         aurore::scene::propagate_world_transforms(scene.registry());
-        collect_scene_draws(scene.registry(), assets, mode, kMaterial, draws);
+        collect_scene_draws(scene.registry(), assets, mode, kMaterial, kErrorMaterial, draws);
     }
 };
 
@@ -174,13 +177,13 @@ TEST_CASE("entities without a color, mesh or world transform are not drawn", "[e
     const Entity no_world = world.make(Transform{}, world.whole);
 
     collect_scene_draws(world.scene.registry(), world.assets, ViewMode::Lit, kMaterial,
-                        world.draws);
+                        kErrorMaterial, world.draws);
     CHECK(world.draws.empty());
 
     static_cast<void>(no_world);
     aurore::scene::propagate_world_transforms(world.scene.registry());
     collect_scene_draws(world.scene.registry(), world.assets, ViewMode::Lit, kMaterial,
-                        world.draws);
+                        kErrorMaterial, world.draws);
     REQUIRE(world.draws.size() == 1);
     CHECK(world.draws[0].entity_index == no_world.index);
 }
@@ -226,4 +229,120 @@ TEST_CASE("choose_rendered_view prefers the hovered view, then the previous one"
 
     views[1].hovered = true;
     CHECK(choose_rendered_view(views, ViewMode::Unlit) == ViewMode::Lit);
+}
+
+namespace {
+
+// A project holding one material file, so a MaterialRef can be resident (resolved) or not.
+struct MaterialWorld : World {
+    aurore::test::TempDir project_dir{"aurore_scene_draws_"};
+    AssetId material = AssetId::generate();
+    AssetId missing = AssetId::from_string("11111111-2222-4333-8444-555555555555");
+
+    MaterialWorld() {
+        aurore::test::write_project(project_dir.root, "Draws");
+        const std::filesystem::path file =
+            project_dir.root / "Assets" / "Materials" / "m.material.json";
+        std::filesystem::create_directories(file.parent_path());
+        aurore::assets::write_material_file(file, aurore::assets::MaterialAsset{});
+        aurore::test::write_sidecar(file, material, aurore::assets::AssetKind::Material);
+        assets.open_project(aurore::assets::load_project(project_dir.root));
+    }
+
+    void reference(Entity entity, AssetId id) {
+        scene.registry().emplace<MaterialRef>(entity, MaterialRef{.material = id});
+    }
+};
+
+} // namespace
+
+TEST_CASE("a resolved MaterialRef draws that material with a white instance colour",
+          "[editor][draws][material]") {
+    MaterialWorld world;
+    REQUIRE(world.assets.resolve_material(world.material).ok());
+    const Entity entity = world.make(Transform{}, world.whole);
+    world.reference(entity, world.material);
+
+    world.collect(ViewMode::Lit);
+
+    REQUIRE(world.draws.size() == 1);
+    const std::uint32_t slot =
+        world.assets.find_material(world.material)->instance.material_index();
+    CHECK(world.draws[0].material_index == slot);
+    CHECK(world.draws[0].material_index != kMaterial.material_index);
+    // The material owns the colour: the entity's DemoColor does not tint it.
+    for (const float channel : world.draws[0].color) {
+        CHECK(channel == Approx(1.0F));
+    }
+    // The base-colour fallback texture stays the editor's white one.
+    CHECK(world.draws[0].bindless_texture_index == kMaterial.bindless_texture_index);
+    // DemoColor itself is untouched (never serialized, still required by the draw view).
+    CHECK(world.scene.registry().get<DemoColor>(entity).b == Approx(0.75F));
+}
+
+TEST_CASE("an unresolved MaterialRef draws the error material and keeps the entity visible",
+          "[editor][draws][material]") {
+    MaterialWorld world;
+    const Entity unresolved = world.make(Transform{}, world.whole);
+    world.reference(unresolved, world.missing);
+    // A resolvable id that was never made resident is unresolved for the draw path too: the draw
+    // path never resolves.
+    const Entity not_resident = world.make(Transform{}, world.whole);
+    world.reference(not_resident, world.material);
+
+    world.collect(ViewMode::Lit);
+
+    REQUIRE(world.draws.size() == 2);
+    for (const Draw& draw : world.draws) {
+        CHECK(draw.material_index == kErrorMaterial.material_index);
+        CHECK(draw.bindless_texture_index == kErrorMaterial.bindless_texture_index);
+        CHECK(draw.color[0] == Approx(1.0F));
+        CHECK(draw.color[1] == Approx(1.0F));
+        CHECK(draw.color[2] == Approx(1.0F));
+    }
+    // The reference is kept, so a save loses nothing.
+    CHECK(world.scene.registry().get<MaterialRef>(unresolved).material == world.missing);
+    CHECK(world.scene.registry().get<MaterialRef>(not_resident).material == world.material);
+}
+
+TEST_CASE("entities without a usable MaterialRef draw the default material tinted by DemoColor",
+          "[editor][draws][material]") {
+    MaterialWorld world;
+    REQUIRE(world.assets.resolve_material(world.material).ok());
+    const Entity plain = world.make(Transform{}, world.whole);
+    const Entity null_ref = world.make(Transform{}, world.whole);
+    world.reference(null_ref, AssetId::null());
+    const Entity resolved = world.make(Transform{}, world.whole);
+    world.reference(resolved, world.material);
+
+    world.collect(ViewMode::Lit);
+
+    REQUIRE(world.draws.size() == 3);
+    for (const Draw& draw : world.draws) {
+        if (draw.entity_index == resolved.index) {
+            CHECK(draw.material_index != kMaterial.material_index);
+            CHECK(draw.color[0] == Approx(1.0F));
+            continue;
+        }
+        REQUIRE((draw.entity_index == plain.index || draw.entity_index == null_ref.index));
+        CHECK(draw.material_index == kMaterial.material_index);
+        CHECK(draw.bindless_texture_index == kMaterial.bindless_texture_index);
+        CHECK(draw.color[0] == Approx(0.25F));
+        CHECK(draw.color[2] == Approx(0.75F));
+    }
+}
+
+TEST_CASE("the Viewport view chooses the same material per entity", "[editor][draws][material]") {
+    MaterialWorld world;
+    REQUIRE(world.assets.resolve_material(world.material).ok());
+    const Entity entity = world.make(Transform{}, world.whole);
+    world.reference(entity, world.material);
+
+    world.collect(ViewMode::Lit);
+    const std::uint32_t lit_slot = world.draws.at(0).material_index;
+    world.collect(ViewMode::Unlit);
+
+    REQUIRE(world.draws.size() == 1);
+    CHECK(world.draws[0].material_index == lit_slot);
+    CHECK((world.draws[0].flags & aurore::scene_renderer::kInstanceFlagUnlit) != 0U);
 }

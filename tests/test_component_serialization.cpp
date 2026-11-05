@@ -39,34 +39,31 @@ TEST_CASE("Transform to_json/from_json round-trip preserves values", "[scene]") 
 
 // spec 0014-asset-pipeline-foundation T008 - closes M11/M13's
 // previously-documented gap: MeshRenderer now IS serializable.
-TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh/first_index, not material",
-          "[scene]") {
+TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh and first_index", "[scene]") {
     MeshRenderer original{};
     original.mesh = aurore::assets::AssetId::generate();
     original.first_index = 12;
-    original.material = reinterpret_cast<aurore::materials::MaterialInstance*>(0x1234);
 
     nlohmann::json j;
     aurore::ecs::to_json(j, original);
+    // Only the two documented keys: no runtime pointer or material of any kind is written.
+    CHECK(j.size() == 2);
 
     MeshRenderer round_tripped{};
     aurore::ecs::from_json(j, round_tripped);
 
     CHECK(round_tripped.mesh == original.mesh);
     CHECK(round_tripped.first_index == original.first_index);
-    // material is never serialized (spec.md's non-goal) - always
-    // nullptr after a load, regardless of what was saved.
-    CHECK(round_tripped.material == nullptr);
 }
 
-TEST_CASE("component_registry contains Transform, MeshRenderer and the optional Name and Light",
-          "[scene]") {
+TEST_CASE("component_registry has the five entries in the documented order", "[scene]") {
     const auto& registry = component_registry();
-    REQUIRE(registry.size() == 4);
+    REQUIRE(registry.size() == 5);
     CHECK(registry[0].name == "Transform");
     CHECK(registry[1].name == "MeshRenderer");
     CHECK(registry[2].name == "Name");
     CHECK(registry[3].name == "Light");
+    CHECK(registry[4].name == "MaterialRef");
 }
 
 TEST_CASE("component_registry's Transform save/load round-trips through a live Registry",
@@ -313,4 +310,85 @@ TEST_CASE("a Light entry accepts its boundary values", "[scene][light]") {
     CHECK(loads_a_light(nlohmann::json{{"type", "directional"}, {"range", -1}}));
     // Unknown extra keys are ignored (forward-compatible additive entry).
     CHECK(loads_a_light(nlohmann::json{{"future_key", 1}}));
+}
+
+namespace {
+const ComponentTypeEntry& material_ref_entry() {
+    return component_registry()[4];
+}
+
+// Loads `value` through the registry entry and reports whether the entity got a MaterialRef.
+bool loads_a_material_ref(const nlohmann::json& value, aurore::ecs::MaterialRef* out = nullptr) {
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    material_ref_entry().load(registry, e, value);
+    if (!registry.has<aurore::ecs::MaterialRef>(e)) {
+        return false;
+    }
+    if (out != nullptr) {
+        *out = registry.get<aurore::ecs::MaterialRef>(e);
+    }
+    return true;
+}
+} // namespace
+
+TEST_CASE("component_registry's MaterialRef save/load round-trips the identical id",
+          "[scene][material]") {
+    using aurore::ecs::MaterialRef;
+
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    const MaterialRef original{.material = aurore::assets::AssetId::generate()};
+    registry.emplace<MaterialRef>(e, original);
+    REQUIRE(material_ref_entry().has(registry, e));
+
+    const nlohmann::json saved = material_ref_entry().save(registry, e);
+    // Only the stable asset id is written, as its canonical text.
+    REQUIRE(saved.is_object());
+    CHECK(saved.size() == 1);
+    CHECK(saved.at("material").get<std::string>() == original.material.to_string());
+
+    // Through the text form a file takes, not just the in-memory json value.
+    MaterialRef loaded;
+    REQUIRE(loads_a_material_ref(nlohmann::json::parse(saved.dump()), &loaded));
+    CHECK(loaded.material == original.material);
+}
+
+TEST_CASE("a MaterialRef entry with an unusable value loads no component and never throws",
+          "[scene][material]") {
+    const std::string valid = aurore::assets::AssetId::generate().to_string();
+    const std::vector<nlohmann::json> hostile = {
+        nlohmann::json(7),
+        nlohmann::json(nullptr),
+        nlohmann::json(valid), // the bare id is not the documented object
+        nlohmann::json::array({valid}),
+        nlohmann::json::object(),
+        nlohmann::json{{"Material", valid}},
+        nlohmann::json{{"material", nullptr}},
+        nlohmann::json{{"material", 5}},
+        nlohmann::json{{"material", true}},
+        nlohmann::json{{"material", nlohmann::json::array({valid})}},
+        nlohmann::json{{"material", ""}},
+        nlohmann::json{{"material", "not-a-uuid"}},
+        nlohmann::json{{"material", valid.substr(1)}},
+        nlohmann::json{{"material", valid + "0"}},
+        nlohmann::json{{"material", "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"}},
+        nlohmann::json{{"material", aurore::assets::AssetId::null().to_string()}},
+    };
+    for (const nlohmann::json& value : hostile) {
+        INFO(value.dump());
+        CHECK_NOTHROW(loads_a_material_ref(value));
+        CHECK_FALSE(loads_a_material_ref(value));
+        CHECK_FALSE(aurore::ecs::material_ref_from_json(value).has_value());
+        CHECK_FALSE(aurore::ecs::material_ref_from_json(value).error().empty());
+    }
+}
+
+TEST_CASE("a MaterialRef entry ignores unknown keys", "[scene][material]") {
+    const aurore::assets::AssetId id = aurore::assets::AssetId::generate();
+    aurore::ecs::MaterialRef loaded;
+    // Forward-compatible additive entry: a later version's extra keys do not reject the id.
+    REQUIRE(loads_a_material_ref(
+        nlohmann::json{{"material", id.to_string()}, {"future_key", {1, 2}}}, &loaded));
+    CHECK(loaded.material == id);
 }

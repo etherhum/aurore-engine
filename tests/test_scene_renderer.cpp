@@ -1,3 +1,4 @@
+#include <aurore/assets/mesh_asset.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/shadows/cascade_math.hpp>
@@ -335,4 +336,14 @@ TEST_CASE("plan_draws handles empty, all-skipped and single-variant input", "[sc
         plan_draws(std::vector<Draw>{drawable(0, mirror), drawable(1, mirror)});
     CHECK(only_cw.draws.size() == 2);
     CHECK(only_cw.clockwise_begin == 0);
+}
+
+TEST_CASE("the renderer's attribute stream layout is the imported mesh attribute vertex",
+          "[scene_renderer][layout]") {
+    // scene_renderer does not depend on assets, so its constants are pinned here against the
+    // struct every producer fills (importer, built-in cube, markers, lighting_demo).
+    CHECK(kAttributeStride == sizeof(assets::MeshAttributeVertex));
+    CHECK(kAttributeUvOffset == offsetof(assets::MeshAttributeVertex, uv));
+    CHECK(kAttributeTangentOffset == offsetof(assets::MeshAttributeVertex, tangent));
+    CHECK(kAttributeTangentOffset + (4 * sizeof(float)) == kAttributeStride);
 }

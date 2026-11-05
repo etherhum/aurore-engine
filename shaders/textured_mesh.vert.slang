@@ -29,10 +29,12 @@
 // INSTANCED_TRANSFORM permutation (0021:T001a, ADR-0020 section 3): 0 (default, every
 // pre-existing user) keeps the world-space vertex contract above. 1 reads a per-instance
 // stream (binding 2, locations 3-9: model matrix as four column float4, colour, entity id,
-// flags) and transforms the object-space position/normal itself; the normal matrix is the
-// cofactor of the upper 3x3 (correct for non-uniform scale), multiplied by sign(det) so
-// that a mirrored (negative-scale) model still yields an outward normal. Position, uv and
-// normal stay in streams 0 and 1 and keep locations 0-2 in both permutations.
+// flags) and transforms the object-space position/normal/tangent itself; the normal matrix is
+// the cofactor of the upper 3x3 (correct for non-uniform scale), multiplied by sign(det) so
+// that a mirrored (negative-scale) model still yields an outward normal. Position, uv, normal
+// and the tangent (location 10, 0022:T003, ADR-0021 section 5: float4 xyz + handedness w, the
+// last 16 bytes of the 36 B attribute stream) stay in streams 0 and 1; the tangent exists only
+// in this permutation (the world-space permutation 0 keeps locations 0-2 and no tangent).
 
 #ifndef INSTANCED_TRANSFORM
 #define INSTANCED_TRANSFORM 0
@@ -63,6 +65,8 @@ struct VertexOutput {
     float4 instance_color : COLOR0;
     nointerpolation uint2 instance_entity : TEXCOORD2;
     nointerpolation uint instance_flags : TEXCOORD3;
+    // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); 0 without a basis.
+    float4 world_tangent : TANGENT0;
 #endif
 };
 
@@ -75,7 +79,8 @@ struct VertexOutput {
     [[vk::location(6)]] float4 inModelColumn3 : INSTANCE3,
     [[vk::location(7)]] float4 inColor : INSTANCECOLOR,
     [[vk::location(8)]] uint2 inEntity : INSTANCEENTITY,
-    [[vk::location(9)]] uint2 inFlags : INSTANCEFLAGS) {
+    [[vk::location(9)]] uint2 inFlags : INSTANCEFLAGS,
+    [[vk::location(10)]] float4 inTangent : TANGENT0) {
     VertexOutput output;
     const float3 world_position = inModelColumn0.xyz * inPosition.x +
                                   inModelColumn1.xyz * inPosition.y +
@@ -86,6 +91,12 @@ struct VertexOutput {
     const float3 c2 = cross(inModelColumn0.xyz, inModelColumn1.xyz);
     const float determinant_sign = dot(inModelColumn0.xyz, c0) < 0.0 ? -1.0 : 1.0;
     const float3 world_normal = (c0 * inNormal.x + c1 * inNormal.y + c2 * inNormal.z) * determinant_sign;
+    // The tangent is a direction on the surface: it transforms with the model's upper 3x3 itself,
+    // not with the normal matrix. A mirrored model flips the handedness (the bitangent
+    // cross(N, T) * w of the transformed basis is the mirror image of the transformed bitangent),
+    // so w is multiplied by sign(det) like the normal; a zero tangent (no basis) stays zero.
+    const float3 world_tangent = inModelColumn0.xyz * inTangent.x + inModelColumn1.xyz * inTangent.y +
+                                 inModelColumn2.xyz * inTangent.z;
 
     output.position = mul(float4(world_position, 1.0), pc.view_projection);
     output.uv = inUV;
@@ -94,6 +105,7 @@ struct VertexOutput {
     output.instance_color = inColor;
     output.instance_entity = inEntity;
     output.instance_flags = inFlags.x;
+    output.world_tangent = float4(world_tangent, inTangent.w * determinant_sign);
     return output;
 }
 #else

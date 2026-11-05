@@ -11,7 +11,6 @@ target_include_directories(aurore_ecs
 target_link_libraries(aurore_ecs
     PUBLIC
         aurore_core
-        aurore_materials
         aurore_assets
         aurore_physics
 )

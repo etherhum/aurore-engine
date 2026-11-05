@@ -22,6 +22,7 @@ using aurore::core::Vec3;
 using aurore::ecs::BoxCollider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
+using aurore::ecs::MaterialRef;
 using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
 using aurore::ecs::RigidBody;
@@ -156,11 +157,9 @@ TEST_CASE("duplicate_entity copies a root and selects the copy", "[editor][ops]"
     const AssetId mesh = AssetId::generate();
     const Entity source = make(scene, Transform{.position = {1.0F, 2.0F, 3.0F}}, "Crate");
     auto& registry = scene.registry();
-    registry.emplace<MeshRenderer>(
-        source, MeshRenderer{.mesh = mesh,
-                             .first_index = 6,
-                             .material = reinterpret_cast<aurore::materials::MaterialInstance*>(
-                                 alignof(std::max_align_t))});
+    const AssetId material = AssetId::generate();
+    registry.emplace<MeshRenderer>(source, MeshRenderer{.mesh = mesh, .first_index = 6});
+    registry.emplace<MaterialRef>(source, MaterialRef{.material = material});
     registry.emplace<DemoColor>(source, DemoColor{.r = 0.1F, .g = 0.2F, .b = 0.3F});
     registry.emplace<RigidBody>(source);
     registry.emplace<BoxCollider>(source);
@@ -180,7 +179,8 @@ TEST_CASE("duplicate_entity copies a root and selects the copy", "[editor][ops]"
     REQUIRE(registry.has<MeshRenderer>(copy));
     CHECK(registry.get<MeshRenderer>(copy).mesh == mesh);
     CHECK(registry.get<MeshRenderer>(copy).first_index == 6);
-    CHECK(registry.get<MeshRenderer>(copy).material == nullptr);
+    REQUIRE(registry.has<MaterialRef>(copy));
+    CHECK(registry.get<MaterialRef>(copy).material == material);
     REQUIRE(registry.has<DemoColor>(copy));
     CHECK(registry.get<DemoColor>(copy).g == 0.2F);
     CHECK_FALSE(registry.has<RigidBody>(copy));
@@ -188,7 +188,7 @@ TEST_CASE("duplicate_entity copies a root and selects the copy", "[editor][ops]"
     CHECK_FALSE(registry.has<SphereCollider>(copy));
     // The original keeps everything, including physics, untouched.
     CHECK(registry.has<RigidBody>(source));
-    CHECK(registry.get<MeshRenderer>(source).material != nullptr);
+    CHECK(registry.get<MaterialRef>(source).material == material);
 }
 
 TEST_CASE("duplicate_entity copies the whole subtree, once, in order", "[editor][ops]") {
@@ -344,6 +344,9 @@ TEST_CASE("A snapshot outlives its subtree and reproduces it", "[editor][ops]") 
     const Entity root = make(scene, Transform{.position = {4.0F, 0.0F, 0.0F}}, "Root");
     const Entity leaf = make(scene, Transform{.position = {5.0F, 0.0F, 0.0F}}, "Leaf", root);
     registry.emplace<DemoColor>(leaf, DemoColor{.r = 0.9F, .g = 0.8F, .b = 0.7F});
+    // An unresolved reference is captured and restored like any other: nothing is re-resolved.
+    const AssetId material = AssetId::generate();
+    registry.emplace<MaterialRef>(leaf, MaterialRef{.material = material});
 
     const auto snapshot = capture_subtree(registry, root);
     REQUIRE(delete_entity(scene, leaf));
@@ -358,6 +361,8 @@ TEST_CASE("A snapshot outlives its subtree and reproduces it", "[editor][ops]") 
     CHECK(registry.get<Name>(restored_leaf).value == "Leaf");
     CHECK(registry.get<Transform>(restored_leaf).position.x == 5.0F);
     CHECK(registry.get<DemoColor>(restored_leaf).g == 0.8F);
+    REQUIRE(registry.has<MaterialRef>(restored_leaf));
+    CHECK(registry.get<MaterialRef>(restored_leaf).material == material);
     check_hierarchy_consistent(scene);
 
     CHECK(capture_subtree(registry, kNullEntity).components.empty());

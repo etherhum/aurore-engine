@@ -40,6 +40,13 @@ BuiltinCubeGeometry build_cube() {
             }
             cube.attributes[vertex].uv[0] = kCornerUvs[corner][0];
             cube.attributes[vertex].uv[1] = kCornerUvs[corner][1];
+            // u grows along the face's `u` axis, so that axis is the tangent. glTF's bitangent
+            // points toward decreasing v, i.e. -`v`, while cross(n, u) == v on these faces: the
+            // handedness is -1.
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                cube.attributes[vertex].tangent[axis] = face.u[axis];
+            }
+            cube.attributes[vertex].tangent[3] = -1.0F;
             ++vertex;
         }
         for (const std::uint32_t offset : {0U, 1U, 2U, 0U, 2U, 3U}) {

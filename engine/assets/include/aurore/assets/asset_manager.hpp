@@ -6,17 +6,25 @@
 
 #include <aurore/assets/asset_catalog.hpp>
 #include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/asset_metadata.hpp>
 #include <aurore/assets/gltf_mesh_importer.hpp>
+#include <aurore/assets/material_asset.hpp>
 #include <aurore/assets/mesh_asset.hpp>
 #include <aurore/assets/project.hpp>
+#include <aurore/assets/texture_asset.hpp>
+#include <aurore/materials/material_instance.hpp>
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/device.hpp>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace aurore::assets {
@@ -28,6 +36,7 @@ enum class ResolveStatus : std::uint8_t {
     NotInCatalog, // no project open, or the id has no sidecar under Assets/ (stale id/lost sidecar)
     SourceMissing, // the catalog knows the id but its source file is gone
     ImportFailed,  // the source exists but importing it failed; `detail` carries the cause
+    WrongKind,     // the catalog knows the id but it is not an asset of the requested kind
 };
 
 [[nodiscard]] std::string_view to_string(ResolveStatus status) noexcept;
@@ -48,6 +57,37 @@ struct ProjectImport {
     // Non-fatal findings of a fresh import (see ImportedModel::warnings); empty when the mesh was
     // already loaded.
     std::vector<std::string> warnings;
+};
+
+// A material kept resident by AssetManager (ADR-0021 section 8): the parsed file, the bindless
+// indices its slots resolved to and the one device material slot that holds its parameters.
+// Nothing here is ever serialized: the file holds texture asset ids only.
+struct ResidentMaterial {
+    ResidentMaterial(rhi::Device& device, const MaterialAsset& material,
+                     const materials::MaterialParams& params)
+        : asset(material), instance(device, rhi::PipelineHandle{}, params) {
+        texture_indices.fill(rhi::kInvalidBindlessIndex);
+    }
+
+    MaterialAsset asset;
+    // Per slot: the bindless index of the resident texture, or rhi::kInvalidBindlessIndex for an
+    // empty or unresolved slot (the shader then uses the slot's neutral value).
+    std::array<std::uint32_t, kTextureSlotCount> texture_indices{};
+    // The texture ids this material's file referenced that could not be resolved when it was made
+    // resident: their slots stay empty. update_material accepts such an id again (an undo of an
+    // edit that replaced or cleared the slot restores the file's own reference) instead of
+    // refusing it like a texture the user newly picks that cannot be used.
+    std::vector<AssetId> unresolved_textures;
+    materials::MaterialInstance instance;
+    // Changed since the file was read or last saved; AssetManager::save_material writes it.
+    bool dirty = false;
+};
+
+// Outcome of AssetManager::save_material.
+struct SaveResult {
+    bool saved = false;
+    // The cause when `saved` is false.
+    std::string detail;
 };
 
 // Ties together AssetMetadata's sidecar (T004) and the glTF mesh
@@ -124,6 +164,17 @@ public:
     // cache like any other loaded mesh.
     [[nodiscard]] ProjectImport import_project_mesh(const std::filesystem::path& source);
 
+    // Registers the PNG or JPEG `source`, which must lie under the open project's Assets/ folder,
+    // as a texture asset (ADR-0021 sections 1 and 9): the file is decoded first (a file that
+    // cannot be decoded gets no sidecar), its sidecar (importer "texture_image", kind "texture")
+    // is reused or written beside it and the catalog entry is added. The texture is not made
+    // resident (resolve_texture does that when a material slot uses it). Registering the same
+    // file again returns the same id. Throws std::runtime_error when no project is open,
+    // `source` is outside Assets/, is not a decodable image, is a sidecar-identified asset of
+    // another kind or its id is already used by another file; then nothing this call created
+    // remains.
+    [[nodiscard]] AssetId import_project_texture(const std::filesystem::path& source);
+
     // Looks up an already-loaded mesh by id - used by a render-sync
     // step (mirrors M10 T009's existing MeshRenderer-buffer-id-
     // resolution pattern) to get actual rhi::BufferHandles to bind/
@@ -143,13 +194,95 @@ public:
     // loaded or has no source file (procedural/built-in meshes).
     [[nodiscard]] const std::vector<ModelNode>* find_nodes(AssetId id) const noexcept;
 
+    // Makes the texture asset `id` resident in `role` (ADR-0021 sections 2 and 8): decodes the
+    // PNG/JPEG and uploads it through Device::create_texture with a full mip chain, as sRGB for
+    // TextureRole::Color and as linear data for TextureRole::Data. One GPU texture exists per
+    // (id, role), so the same image used in both roles is two textures. A resident texture is
+    // AlreadyLoaded.
+    // WrongKind for an id that is not a texture; ImportFailed carries the decode failure or the
+    // device refusal (the 1024-texture cap). A failed resolve caches nothing.
+    [[nodiscard]] ResolveResult resolve_texture(AssetId id, TextureRole role);
+
+    // The resident texture of (`id`, `role`), nullptr when it was not resolved. Never logs.
+    [[nodiscard]] const rhi::Texture* find_texture(AssetId id, TextureRole role) const noexcept;
+
+    // Makes the material asset `id` resident: reads and validates the file (an invalid file is
+    // ImportFailed with the specific cause and nothing is cached), takes one device material slot
+    // (ImportFailed when the 256-material cap is exhausted) and resolves its textures. A texture
+    // that cannot be resolved leaves its slot empty - the rest of the material is unaffected -
+    // with one warning per texture id for the session (ADR-0021 section 6). WrongKind for an id
+    // that is not a material.
+    [[nodiscard]] ResolveResult resolve_material(AssetId id);
+
+    // The resident material `id`, nullptr when it was not resolved. Never logs (the draw path
+    // asks this every frame).
+    [[nodiscard]] const ResidentMaterial* find_material(AssetId id) const noexcept;
+
+    // Replaces a resident material's values and textures in place: the device material slot is
+    // reused, the material is marked dirty when anything changed and nothing is written to disk.
+    // Atomic: an invalid value or a changed texture that cannot be resolved (missing, wrong kind,
+    // undecodable, cap exhausted) is ImportFailed/WrongKind/... with the cause and leaves the
+    // material untouched. Textures a replaced slot used stay resident (no unload, KI-0010).
+    // NotInCatalog when `id` is not resident.
+    [[nodiscard]] ResolveResult update_material(AssetId id, const MaterialAsset& edited);
+
+    [[nodiscard]] bool material_dirty(AssetId id) const noexcept;
+    // Every resident material with unsaved changes, in catalog path order.
+    [[nodiscard]] std::vector<AssetId> dirty_materials() const;
+
+    // Writes a dirty resident material to its file (temporary file plus rename) and refreshes the
+    // content hash of its sidecar; the identity is untouched. A material that is not dirty is a
+    // successful no-op. On failure the dirty flag stays set. Texture files are never rewritten.
+    [[nodiscard]] SaveResult save_material(AssetId id);
+
+    // Creates a new material asset (ADR-0021 section 9, "New Material"): writes `material` to
+    // `relative_path` (relative to the open project's Assets/ folder, no `..`, ending in
+    // ".material.json", not existing yet), mints its sidecar (kind "material") and adds it to the
+    // catalog. The material is not made resident (call resolve_material). Throws
+    // std::runtime_error when no project is open, the path is unusable or exists, the material
+    // is invalid or a file cannot be written; then no file this call created remains.
+    [[nodiscard]] AssetId create_material_asset(const std::filesystem::path& relative_path,
+                                                const MaterialAsset& material);
+
+    // Frees every resident texture (deferred through the device) and material slot. Destroy the
+    // manager before the device.
+    ~AssetManager();
+    AssetManager(const AssetManager&) = delete;
+    AssetManager& operator=(const AssetManager&) = delete;
+    AssetManager(AssetManager&&) = delete;
+    AssetManager& operator=(AssetManager&&) = delete;
+
 private:
+    struct TextureKey {
+        AssetId id;
+        TextureRole role = TextureRole::Color;
+        friend bool operator==(const TextureKey&, const TextureKey&) noexcept = default;
+    };
+    struct TextureKeyHash {
+        std::size_t operator()(const TextureKey& key) const noexcept {
+            return std::hash<AssetId>{}(key.id) ^
+                   (static_cast<std::size_t>(key.role) + 1) * 0x9E3779B97F4A7C15ULL;
+        }
+    };
+
     // Caches an imported model's mesh and nodes under `id`.
     void adopt_import(AssetId id, ImportedModel model);
+    // Finds the source file of a catalog entry of `kind`; on failure returns the ResolveResult
+    // to hand back and leaves `source` untouched.
+    [[nodiscard]] std::optional<ResolveResult> locate(AssetId id, AssetKind kind,
+                                                      std::filesystem::path& source) const;
+    // Resolves the texture of `slot` for a material and returns its bindless index, or
+    // rhi::kInvalidBindlessIndex (logging one warning per texture id) when it cannot be resolved.
+    [[nodiscard]] std::uint32_t slot_texture_index(AssetId material, TextureSlot slot,
+                                                   AssetId texture);
 
     rhi::Device& device_;
     std::unordered_map<AssetId, MeshAsset> cache_;
     std::unordered_map<AssetId, std::vector<ModelNode>> nodes_;
+    std::unordered_map<TextureKey, rhi::Texture, TextureKeyHash> textures_;
+    std::unordered_map<AssetId, ResidentMaterial> materials_;
+    // Texture ids already reported as unusable inside a material (one warning per id).
+    std::unordered_set<AssetId> reported_textures_;
     std::optional<Project> project_;
     AssetCatalog catalog_;
 };

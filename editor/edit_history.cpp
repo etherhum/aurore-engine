@@ -134,6 +134,7 @@ void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entit
                                        const ecs::Transform& before) {
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_material_edit();
     if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
         open_edit_ = OpenTransformEdit{.entity = entity, .before = before};
     }
@@ -178,6 +179,7 @@ void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity en
                                    const ecs::Light& before) {
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_material_edit();
     if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
         open_light_edit_ = OpenLightEdit{.entity = entity, .before = before};
     }
@@ -200,6 +202,70 @@ void EditHistory::cancel_light_edit() noexcept {
 
 bool EditHistory::light_edit_open() const noexcept {
     return open_light_edit_.has_value();
+}
+
+void EditHistory::set_material_applier(MaterialApplier* applier) noexcept {
+    material_applier_ = applier;
+}
+
+void EditHistory::record_material_assignment(ecs::Entity entity, const assets::AssetId& before,
+                                             const assets::AssetId& after) {
+    if (before == after) {
+        return;
+    }
+    push(MaterialAssignmentEdit{.entity = entity, .before = before, .after = after});
+}
+
+void EditHistory::record_material(const assets::AssetId& material,
+                                  const assets::MaterialAsset& before,
+                                  const assets::MaterialAsset& after) {
+    if (before == after) {
+        return;
+    }
+    push(MaterialEdit{.material = material, .before = before, .after = after});
+}
+
+void EditHistory::begin_material_edit(const ecs::Registry& registry,
+                                      const assets::AssetId& material) {
+    const std::optional<assets::MaterialAsset> current =
+        material_applier_ != nullptr ? material_applier_->current(material) : std::nullopt;
+    if (current.has_value()) {
+        begin_material_edit(registry, material, *current);
+    } else {
+        end_material_edit();
+    }
+}
+
+void EditHistory::begin_material_edit(const ecs::Registry& registry,
+                                      const assets::AssetId& material,
+                                      const assets::MaterialAsset& before) {
+    end_transform_edit(registry);
+    end_light_edit(registry);
+    end_material_edit();
+    open_material_edit_ = OpenMaterialEdit{.material = material, .before = before};
+}
+
+void EditHistory::end_material_edit() {
+    if (!open_material_edit_.has_value()) {
+        return;
+    }
+    const OpenMaterialEdit open = *open_material_edit_;
+    open_material_edit_.reset();
+    if (material_applier_ == nullptr) {
+        return;
+    }
+    if (const std::optional<assets::MaterialAsset> now =
+            material_applier_->current(open.material)) {
+        record_material(open.material, open.before, *now);
+    }
+}
+
+void EditHistory::cancel_material_edit() noexcept {
+    open_material_edit_.reset();
+}
+
+bool EditHistory::material_edit_open() const noexcept {
+    return open_material_edit_.has_value();
 }
 
 ecs::Entity EditHistory::create(scene::Scene& current_scene, SelectionState& selection,
@@ -306,6 +372,7 @@ void EditHistory::clear() noexcept {
     undo_bytes_ = 0;
     open_edit_.reset();
     open_light_edit_.reset();
+    open_material_edit_.reset();
 }
 
 void EditHistory::push(Entry entry) {
@@ -319,6 +386,8 @@ void EditHistory::push(Entry entry) {
             },
             [](const ReparentEdit&) -> std::size_t { return 0; },
             [](const LightEdit&) -> std::size_t { return 0; },
+            [](const MaterialAssignmentEdit&) -> std::size_t { return 0; },
+            [](const MaterialEdit&) -> std::size_t { return 0; },
             [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
             [](const DeleteEdit& edit) -> std::size_t {
                 return snapshot_bytes(edit.snapshot) + edit.children.size() * sizeof(ecs::Entity);
@@ -341,6 +410,7 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
     // An interaction still open belongs to the edit about to be replayed.
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_material_edit();
 
     if (undoing ? undo_stack_.empty() : redo_stack_.empty()) {
         return false;
@@ -376,6 +446,29 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                 registry.get<ecs::Light>(edit.entity) = undoing ? edit.before : edit.after;
                 selection.select(registry, edit.entity);
                 return true;
+            },
+            [&](MaterialAssignmentEdit& edit) {
+                if (!registry.valid(edit.entity)) {
+                    return false;
+                }
+                const assets::AssetId& target = undoing ? edit.before : edit.after;
+                if (target.is_null()) {
+                    if (registry.has<ecs::MaterialRef>(edit.entity)) {
+                        registry.remove<ecs::MaterialRef>(edit.entity);
+                    }
+                } else if (registry.has<ecs::MaterialRef>(edit.entity)) {
+                    registry.get<ecs::MaterialRef>(edit.entity).material = target;
+                } else {
+                    registry.emplace<ecs::MaterialRef>(edit.entity,
+                                                       ecs::MaterialRef{.material = target});
+                }
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](MaterialEdit& edit) {
+                // A failed apply leaves the material unchanged (MaterialApplier::apply).
+                return material_applier_ != nullptr &&
+                       material_applier_->apply(edit.material, undoing ? edit.before : edit.after);
             },
             [&](ReparentEdit& edit) {
                 const ParentSlot& target = undoing ? edit.before : edit.after;
@@ -439,8 +532,9 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
 
     if (!applied) {
         AURORE_LOG_ERROR("Editor",
-                         "Edit history: an entry's entities are no longer valid at {}; the "
-                         "history is cleared and nothing was changed",
+                         "Edit history: an entry could not be replayed at {} (its entities are no "
+                         "longer valid or a material could not be applied); the history is "
+                         "cleared and nothing was changed",
                          undoing ? "undo" : "redo");
         clear();
         return false;
@@ -482,6 +576,8 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
                        [&](TransformEdit& edit) { fix(edit.entity); },
                        [&](NameEdit& edit) { fix(edit.entity); },
                        [&](LightEdit& edit) { fix(edit.entity); },
+                       [&](MaterialAssignmentEdit& edit) { fix(edit.entity); },
+                       [](MaterialEdit&) {},
                        [&](ReparentEdit& edit) {
                            fix(edit.entity);
                            fix(edit.before.parent);

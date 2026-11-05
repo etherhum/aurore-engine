@@ -2,6 +2,8 @@
 
 #include <aurore/core/logging.hpp>
 
+#include "aurore/assets/tangent_generation.hpp"
+
 // clang-format off
 #define TINYGLTF_IMPLEMENTATION
 #define TINYGLTF_NO_STB_IMAGE
@@ -213,6 +215,8 @@ struct Geometry {
     std::vector<MeshAttributeVertex> attributes;
     std::vector<std::uint32_t> indices;
     std::vector<SubMesh> sub_meshes;
+    // Primitives whose supplied TANGENT had unusable values and got generated tangents instead.
+    std::size_t unusable_tangent_primitives = 0;
 };
 
 struct AccessorSpan {
@@ -348,6 +352,28 @@ std::vector<std::array<float, 2>> read_uvs(const std::filesystem::path& path,
     return values;
 }
 
+// TANGENT as float VEC4 (xyz + handedness w). A wrong accessor shape or element count is a
+// malformed file like NORMAL; whether the values are usable is the caller's decision.
+std::vector<Tangent> read_tangents(const std::filesystem::path& path, const tinygltf::Model& model,
+                                   int index, std::size_t expected_count) {
+    const tinygltf::Accessor& accessor = get_accessor(path, model, index, "TANGENT");
+    if (accessor.type != TINYGLTF_TYPE_VEC4 ||
+        accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT) {
+        fail(ImportErrorKind::InvalidAttribute, path, "TANGENT must be a float VEC4 accessor");
+    }
+    const AccessorSpan span = accessor_span(path, model, index, 16, "TANGENT");
+    if (span.count != expected_count) {
+        fail(ImportErrorKind::InvalidAttribute, path,
+             "TANGENT has " + std::to_string(span.count) + " elements but POSITION has " +
+                 std::to_string(expected_count));
+    }
+    std::vector<Tangent> values(span.count);
+    for (std::size_t i = 0; i < span.count; ++i) {
+        std::memcpy(values[i].data(), span.data + (span.stride * i), sizeof(Tangent));
+    }
+    return values;
+}
+
 // rhi's Vulkan backend hardcodes VK_INDEX_TYPE_UINT32, so every glTF index type is widened.
 std::vector<std::uint32_t> read_indices(const std::filesystem::path& path,
                                         const tinygltf::Model& model, int index) {
@@ -452,7 +478,8 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
     }
     std::vector<std::array<float, 2>> uvs(positions.size(), {0.0F, 0.0F});
     const auto uv_it = primitive.attributes.find("TEXCOORD_0");
-    if (uv_it != primitive.attributes.end()) {
+    const bool has_uvs = uv_it != primitive.attributes.end();
+    if (has_uvs) {
         uvs = read_uvs(path, model, uv_it->second);
         if (uvs.size() != positions.size()) {
             fail(ImportErrorKind::InvalidAttribute, path,
@@ -460,6 +487,7 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
                      std::to_string(positions.size()));
         }
     }
+    const auto tangent_it = primitive.attributes.find("TANGENT");
 
     std::vector<std::uint32_t> indices;
     if (primitive.indices >= 0) {
@@ -488,21 +516,20 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
 
     const MeshBounds bounds = compute_bounds(positions);
 
-    std::vector<MeshAttributeVertex> attributes;
-    std::vector<std::array<float, 3>> out_positions;
+    // The primitive's vertex arrays before tangent generation. With NORMAL absent glTF requires
+    // flat normals: de-index so every triangle owns its three vertices and its face normal
+    // (counter-clockwise front faces).
+    std::vector<std::array<float, 3>> source_positions;
+    std::vector<std::array<float, 3>> source_normals;
+    std::vector<std::array<float, 2>> source_uvs;
     if (has_normals) {
-        attributes.resize(positions.size());
-        for (std::size_t i = 0; i < positions.size(); ++i) {
-            attributes[i] =
-                MeshAttributeVertex{.normal = {normals[i][0], normals[i][1], normals[i][2]},
-                                    .uv = {uvs[i][0], uvs[i][1]}};
-        }
-        out_positions = positions;
+        source_positions = positions;
+        source_normals = std::move(normals);
+        source_uvs = std::move(uvs);
     } else {
-        // glTF requires flat normals when NORMAL is absent: de-index so every triangle owns its
-        // three vertices and its face normal (counter-clockwise front faces).
-        out_positions.reserve(indices.size());
-        attributes.reserve(indices.size());
+        source_positions.reserve(indices.size());
+        source_normals.reserve(indices.size());
+        source_uvs.reserve(indices.size());
         for (std::size_t t = 0; t < indices.size(); t += 3) {
             const auto& a = positions[indices[t]];
             const auto& b = positions[indices[t + 1]];
@@ -517,13 +544,53 @@ SubMesh append_primitive(const std::filesystem::path& path, const tinygltf::Mode
                                           : core::Vec3{0.0F, 1.0F, 0.0F};
             for (std::size_t corner = 0; corner < 3; ++corner) {
                 const std::uint32_t source = indices[t + corner];
-                out_positions.push_back(positions[source]);
-                attributes.push_back(MeshAttributeVertex{.normal = {normal.x, normal.y, normal.z},
-                                                         .uv = {uvs[source][0], uvs[source][1]}});
+                source_positions.push_back(positions[source]);
+                source_normals.push_back({normal.x, normal.y, normal.z});
+                source_uvs.push_back(uvs[source]);
             }
         }
         for (std::size_t i = 0; i < indices.size(); ++i) {
             indices[i] = static_cast<std::uint32_t>(i);
+        }
+    }
+
+    // Tangents (ADR-0021 section 5): a usable supplied TANGENT (only meaningful with the file's own
+    // normals) is kept as is; otherwise MikkTSpace generates them from the positions, normals and
+    // UVs, which may split vertices whose faces disagree; a primitive without UVs has none.
+    std::vector<std::array<float, 3>> out_positions;
+    std::vector<MeshAttributeVertex> attributes;
+    const auto append_vertex = [&](std::uint32_t source, const Tangent& tangent) {
+        out_positions.push_back(source_positions[source]);
+        attributes.push_back(
+            MeshAttributeVertex{.normal = {source_normals[source][0], source_normals[source][1],
+                                           source_normals[source][2]},
+                                .uv = {source_uvs[source][0], source_uvs[source][1]},
+                                .tangent = {tangent[0], tangent[1], tangent[2], tangent[3]}});
+    };
+    const auto supplied = tangent_it != primitive.attributes.end() && has_normals
+                              ? read_tangents(path, model, tangent_it->second, positions.size())
+                              : std::vector<Tangent>{};
+    const bool use_supplied =
+        !supplied.empty() && std::ranges::all_of(supplied, is_usable_supplied_tangent);
+    if (!supplied.empty() && !use_supplied) {
+        ++geometry.unusable_tangent_primitives;
+    }
+    if (use_supplied) {
+        for (std::size_t i = 0; i < source_positions.size(); ++i) {
+            append_vertex(static_cast<std::uint32_t>(i), supplied[i]);
+        }
+    } else if (has_uvs) {
+        const TangentMesh generated =
+            generate_tangents(source_positions, source_normals, source_uvs, indices);
+        out_positions.reserve(generated.source.size());
+        attributes.reserve(generated.source.size());
+        for (std::size_t i = 0; i < generated.source.size(); ++i) {
+            append_vertex(generated.source[i], generated.tangents[i]);
+        }
+        indices = generated.indices;
+    } else {
+        for (std::size_t i = 0; i < source_positions.size(); ++i) {
+            append_vertex(static_cast<std::uint32_t>(i), Tangent{});
         }
     }
 
@@ -854,6 +921,13 @@ ParsedModel parse_model(const std::filesystem::path& path, const std::vector<std
     parsed.log_warnings = log_warnings;
     NodeWalk walk = walk_nodes(path, model);
     collect_geometry(path, model, walk, parsed.geometry);
+    if (parsed.geometry.unusable_tangent_primitives != 0) {
+        warn(parsed, path,
+             std::to_string(parsed.geometry.unusable_tangent_primitives) +
+                 " primitive(s) have a TANGENT attribute with a non-finite or zero tangent or a "
+                 "handedness other than +1/-1; their tangents were generated instead (or left "
+                 "empty where the primitive has no TEXCOORD_0)");
+    }
     parsed.nodes = std::move(walk.nodes);
     collect_warnings(path, model, tinygltf_warning, parsed, walk.camera_nodes);
     return parsed;

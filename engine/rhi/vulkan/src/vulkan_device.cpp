@@ -47,7 +47,8 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
 
     // 5. Create Resource Manager (VMA-backed)
     resources_ = std::make_unique<VulkanResourceManager>(
-        instance_.handle(), device_info_.physical_device, device_info_.device);
+        instance_.handle(), device_info_.physical_device, device_info_.device,
+        device_info_.max_sampler_anisotropy);
 
     // 6. Create the global bindless descriptor set (T003, R4), extended
     // by spec 0006 T005 with a material parameter storage buffer (needs
@@ -352,6 +353,50 @@ void VulkanDevice::upload_buffer_data(BufferHandle buffer, std::size_t offset, c
                                    device_info_.queue_family_index);
 }
 
+Texture VulkanDevice::make_texture(const TextureDesc& desc, const void* pixels, std::size_t size) {
+    const std::uint32_t slot = bindless_->allocate_slot();
+    if (slot == kInvalidBindlessIndex) {
+        AURORE_LOG_ERROR("RHI", "create_texture: all {} bindless texture slots are in use.",
+                         VulkanBindlessDescriptors::kMaxTextures);
+        return Texture{};
+    }
+
+    ImageHandle image{};
+    try {
+        image = resources_->create_texture_image(desc, pixels, size, device_info_.graphics_queue,
+                                                 device_info_.queue_family_index);
+        if (!image.valid()) {
+            bindless_->free_slot(slot);
+            return Texture{};
+        }
+        bindless_->write_texture(slot, resources_->get_image_view(image), resources_->sampler());
+    } catch (...) {
+        // The slot was never visible to a shader: freeing it immediately is safe.
+        bindless_->free_slot(slot);
+        if (image.valid()) {
+            resources_->destroy_image(image);
+        }
+        throw;
+    }
+
+    return Texture{.image = image, .bindless_index = slot};
+}
+
+Texture VulkanDevice::create_texture(const TextureDesc& desc, std::span<const std::byte> pixels) {
+    if (const char* error = texture_desc_error(desc, pixels.size()); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "create_texture: {}.", error);
+        return Texture{};
+    }
+    const Texture texture = make_texture(desc, pixels.data(), pixels.size());
+    if (texture.valid()) {
+        AURORE_LOG_INFO("RHI", "Created texture ({}x{}, {} mip level(s), {}) in bindless slot {}.",
+                        desc.width, desc.height, texture_mip_levels(desc),
+                        desc.format == Format::R8G8B8A8_SRGB ? "sRGB" : "UNORM",
+                        texture.bindless_index);
+    }
+    return texture;
+}
+
 Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path) {
     int width = 0;
     int height = 0;
@@ -364,20 +409,26 @@ Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path
         return Texture{};
     }
 
+    // The historical file path: sRGB colour, one mip level, no extent cap beyond the device's.
+    const TextureDesc desc{.width = static_cast<std::uint32_t>(width),
+                           .height = static_cast<std::uint32_t>(height),
+                           .format = Format::R8G8B8A8_SRGB,
+                           .generate_mips = false};
     const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-    const ImageHandle image = resources_->create_texture_image(
-        static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), pixels, size,
-        device_info_.graphics_queue, device_info_.queue_family_index);
-
+    Texture texture{};
+    try {
+        texture = make_texture(desc, pixels, size);
+    } catch (...) {
+        stbi_image_free(pixels);
+        throw;
+    }
     stbi_image_free(pixels);
 
-    const std::uint32_t slot = bindless_->allocate_slot();
-    bindless_->write_texture(slot, resources_->get_image_view(image), resources_->sampler());
-
-    AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.", path.string(),
-                    width, height, slot);
-
-    return Texture{.image = image, .bindless_index = slot};
+    if (texture.valid()) {
+        AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.", path.string(),
+                        width, height, texture.bindless_index);
+    }
+    return texture;
 }
 
 void VulkanDevice::destroy_texture(Texture texture) {
@@ -398,16 +449,33 @@ void VulkanDevice::destroy_texture(Texture texture) {
 
 std::uint32_t VulkanDevice::create_material(const void* data, std::size_t size) {
     const std::uint32_t slot = bindless_->allocate_material_slot();
-    bindless_->write_material(slot, data, size);
+    if (slot == kInvalidBindlessIndex) {
+        AURORE_LOG_FATAL("RHI", "create_material: all {} material slots are in use.",
+                         VulkanBindlessDescriptors::kMaxMaterials);
+        throw std::runtime_error("aurore::rhi: material slots exhausted");
+    }
+    try {
+        bindless_->write_material(slot, data, size);
+    } catch (...) {
+        // The slot was never handed out: freeing it immediately is safe.
+        bindless_->free_material_slot(slot);
+        throw;
+    }
     return slot;
 }
 
 void VulkanDevice::update_material(std::uint32_t material_index, const void* data,
                                    std::size_t size) {
-    bindless_->write_material(material_index, data, size);
+    // Queued and copied by the GPU at the next frame start (0022:T003a, ADR-0021 section 4): a
+    // frame still executing may be reading this record, so it is never written in place.
+    bindless_->queue_material_update(material_index, data, size);
 }
 
 void VulkanDevice::destroy_material(std::uint32_t material_index) {
+    // A record queued by update_material but not yet recorded into a frame is dropped now: the
+    // deferred wait below only covers commands recorded before this call, and a copy recorded
+    // later would land on the slot's next owner.
+    bindless_->discard_material_update(material_index);
     // Deferred for the same reason as destroy_texture (spec 0006 R4):
     // the slot must not be reallocated to a new material while an
     // in-flight command buffer may still read the old data through

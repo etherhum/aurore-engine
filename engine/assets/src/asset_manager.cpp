@@ -2,6 +2,9 @@
 
 #include <aurore/core/logging.hpp>
 
+#include <algorithm>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -23,8 +26,54 @@ std::string_view to_string(ResolveStatus status) noexcept {
         return "SourceMissing";
     case ResolveStatus::ImportFailed:
         return "ImportFailed";
+    case ResolveStatus::WrongKind:
+        return "WrongKind";
     }
     return "Unknown";
+}
+
+namespace {
+
+using SlotIndices = std::array<std::uint32_t, kTextureSlotCount>;
+
+constexpr std::size_t slot_index(TextureSlot slot) noexcept {
+    return static_cast<std::size_t>(slot);
+}
+
+// Every slot unresolved: the record a material is created with before its textures resolve.
+SlotIndices unresolved_slots() noexcept {
+    SlotIndices indices;
+    indices.fill(rhi::kInvalidBindlessIndex);
+    return indices;
+}
+
+// The device-side parameters of a material (ADR-0021 section 4): the factors of the file and the
+// bindless index each of its five slots resolved to (rhi::kInvalidBindlessIndex for an empty or
+// unresolved slot, for which the shader uses the slot's neutral value).
+materials::MaterialParams params_for(const MaterialAsset& material,
+                                     const SlotIndices& texture_indices) {
+    materials::MaterialParams params;
+    for (std::size_t i = 0; i < material.base_color_factor.size(); ++i) {
+        params.albedo[i] = material.base_color_factor[i];
+    }
+    params.roughness = material.roughness_factor;
+    params.metallic = material.metallic_factor;
+    params.normal_scale = material.normal_scale;
+    params.occlusion_strength = material.occlusion_strength;
+    params.base_color_texture = texture_indices[slot_index(TextureSlot::BaseColor)];
+    params.normal_texture = texture_indices[slot_index(TextureSlot::Normal)];
+    params.roughness_texture = texture_indices[slot_index(TextureSlot::Roughness)];
+    params.metallic_texture = texture_indices[slot_index(TextureSlot::Metallic)];
+    params.occlusion_texture = texture_indices[slot_index(TextureSlot::Occlusion)];
+    return params;
+}
+
+} // namespace
+
+AssetManager::~AssetManager() {
+    for (const auto& [key, texture] : textures_) {
+        device_.destroy_texture(texture);
+    }
 }
 
 void AssetManager::adopt_import(AssetId id, ImportedModel model) {
@@ -34,6 +83,10 @@ void AssetManager::adopt_import(AssetId id, ImportedModel model) {
 
 AssetId AssetManager::load_mesh(const std::filesystem::path& gltf_path) {
     const AssetMetadata metadata = load_or_create_sidecar(gltf_path, "gltf_mesh_importer", 1);
+    if (metadata.kind != AssetKind::Mesh) {
+        throw std::runtime_error("load_mesh: " + gltf_path.string() + " is a " +
+                                 std::string(to_string(metadata.kind)) + " asset, not a mesh");
+    }
 
     // Cache hit (R3) - a second load_mesh() call for the same path
     // (same AssetId, since load_or_create_sidecar reads rather than
@@ -70,26 +123,46 @@ void AssetManager::open_project(Project project) {
                     catalog_.diagnostics().size());
 }
 
+std::optional<ResolveResult> AssetManager::locate(AssetId id, AssetKind kind,
+                                                  std::filesystem::path& source) const {
+    if (!project_) {
+        return ResolveResult{.status = ResolveStatus::NotInCatalog,
+                             .detail = "no project is open, so " + id.to_string() +
+                                       " cannot be resolved"};
+    }
+    const CatalogEntry* entry = catalog_.find(id);
+    if (entry == nullptr) {
+        return ResolveResult{.status = ResolveStatus::NotInCatalog,
+                             .detail = id.to_string() + " has no sidecar under " +
+                                       project_->assets_dir().string() +
+                                       " (stale id or lost sidecar)"};
+    }
+    if (entry->kind != kind) {
+        return ResolveResult{.status = ResolveStatus::WrongKind,
+                             .detail = id.to_string() + " (" +
+                                       entry->relative_path.generic_string() + ") is a " +
+                                       std::string(to_string(entry->kind)) + " asset, not a " +
+                                       std::string(to_string(kind))};
+    }
+
+    std::filesystem::path path = project_->assets_dir() / entry->relative_path;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) {
+        return ResolveResult{.status = ResolveStatus::SourceMissing,
+                             .detail = "source file for " + id.to_string() +
+                                       " is missing: " + path.string()};
+    }
+    source = std::move(path);
+    return std::nullopt;
+}
+
 ResolveResult AssetManager::resolve(AssetId id) {
     if (cache_.contains(id)) {
         return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
     }
-    if (!project_) {
-        return {.status = ResolveStatus::NotInCatalog,
-                .detail = "no project is open, so " + id.to_string() + " cannot be resolved"};
-    }
-    const CatalogEntry* entry = catalog_.find(id);
-    if (entry == nullptr) {
-        return {.status = ResolveStatus::NotInCatalog,
-                .detail = id.to_string() + " has no sidecar under " +
-                          project_->assets_dir().string() + " (stale id or lost sidecar)"};
-    }
-
-    const std::filesystem::path source = project_->assets_dir() / entry->relative_path;
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(source, ec)) {
-        return {.status = ResolveStatus::SourceMissing,
-                .detail = "source file for " + id.to_string() + " is missing: " + source.string()};
+    std::filesystem::path source;
+    if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Mesh, source)) {
+        return *failure;
     }
 
     try {
@@ -115,58 +188,80 @@ AssetManager::resolve_path(const std::filesystem::path& relative_path) const {
 
 namespace {
 
-// Removes a sidecar this import created unless dismissed, so a failed import leaves no file.
-class NewSidecarGuard {
+// Removes a file this operation created unless dismissed, so a failed operation leaves none.
+class NewFileGuard {
 public:
-    NewSidecarGuard(std::filesystem::path sidecar, bool existed)
-        : sidecar_(std::move(sidecar)), armed_(!existed) {}
-    ~NewSidecarGuard() {
+    NewFileGuard(std::filesystem::path file, bool existed)
+        : file_(std::move(file)), armed_(!existed) {}
+    ~NewFileGuard() {
         if (armed_) {
             std::error_code ec;
-            std::filesystem::remove(sidecar_, ec);
+            std::filesystem::remove(file_, ec);
         }
     }
-    NewSidecarGuard(const NewSidecarGuard&) = delete;
-    NewSidecarGuard& operator=(const NewSidecarGuard&) = delete;
-    NewSidecarGuard(NewSidecarGuard&&) = delete;
-    NewSidecarGuard& operator=(NewSidecarGuard&&) = delete;
+    NewFileGuard(const NewFileGuard&) = delete;
+    NewFileGuard& operator=(const NewFileGuard&) = delete;
+    NewFileGuard(NewFileGuard&&) = delete;
+    NewFileGuard& operator=(NewFileGuard&&) = delete;
     void dismiss() noexcept {
         armed_ = false;
     }
 
 private:
-    std::filesystem::path sidecar_;
+    std::filesystem::path file_;
     bool armed_;
 };
+
+// A regular file under the open project's Assets/ folder: its canonical path and the path
+// relative to Assets/.
+struct ProjectFile {
+    std::filesystem::path path;
+    std::filesystem::path relative;
+};
+
+// Both sides canonical, so a differently spelled path (case, `..`, a junction) to the same file
+// still counts as inside Assets/ and yields the same catalog key a rescan would. Throws
+// std::runtime_error (prefixed with `who`) when no project is open, `source` is outside Assets/
+// or is not a file.
+ProjectFile locate_in_assets(const std::optional<Project>& project,
+                             const std::filesystem::path& source, const char* who) {
+    if (!project) {
+        throw std::runtime_error(std::string(who) + ": no project is open");
+    }
+    std::error_code ec;
+    const std::filesystem::path assets_dir =
+        std::filesystem::weakly_canonical(project->assets_dir(), ec);
+    const std::filesystem::path canonical_source = std::filesystem::weakly_canonical(source, ec);
+    std::filesystem::path relative = canonical_source.lexically_relative(assets_dir);
+    if (relative.empty() || *relative.begin() == "..") {
+        throw std::runtime_error(std::string(who) + ": " + source.string() +
+                                 " is not inside the project's Assets folder " +
+                                 assets_dir.string());
+    }
+    std::filesystem::path path = assets_dir / relative;
+    if (!std::filesystem::is_regular_file(path, ec)) {
+        throw std::runtime_error(std::string(who) + ": " + path.string() + " is not a file");
+    }
+    return ProjectFile{.path = std::move(path), .relative = std::move(relative)};
+}
 
 } // namespace
 
 ProjectImport AssetManager::import_project_mesh(const std::filesystem::path& source) {
-    if (!project_) {
-        throw std::runtime_error("import_project_mesh: no project is open");
-    }
-    // Both sides canonical, so a differently spelled path (case, `..`, a junction) to the same
-    // file still counts as inside Assets/ and yields the same catalog key a rescan would.
+    const ProjectFile file = locate_in_assets(project_, source, "import_project_mesh");
+    const std::filesystem::path& path = file.path;
+    const std::filesystem::path& relative = file.relative;
     std::error_code ec;
-    const std::filesystem::path assets_dir =
-        std::filesystem::weakly_canonical(project_->assets_dir(), ec);
-    const std::filesystem::path canonical_source = std::filesystem::weakly_canonical(source, ec);
-    const std::filesystem::path relative = canonical_source.lexically_relative(assets_dir);
-    if (relative.empty() || *relative.begin() == "..") {
-        throw std::runtime_error("import_project_mesh: " + source.string() +
-                                 " is not inside the project's Assets folder " +
-                                 assets_dir.string());
-    }
-    const std::filesystem::path path = assets_dir / relative;
-    if (!std::filesystem::is_regular_file(path, ec)) {
-        throw std::runtime_error("import_project_mesh: " + path.string() + " is not a file");
-    }
 
     std::filesystem::path sidecar = path;
     sidecar += ".meta.json";
-    NewSidecarGuard guard(sidecar, std::filesystem::exists(sidecar, ec));
+    NewFileGuard guard(sidecar, std::filesystem::exists(sidecar, ec));
 
     const AssetMetadata metadata = load_or_create_sidecar(path, "gltf_mesh_importer", 1);
+    if (metadata.kind != AssetKind::Mesh) {
+        throw std::runtime_error("import_project_mesh: " + path.string() + " is a " +
+                                 std::string(to_string(metadata.kind)) + " asset, not a mesh");
+    }
     const CatalogEntry* existing = catalog_.find(metadata.id);
     if (existing != nullptr && existing->relative_path.lexically_normal() != relative) {
         throw std::runtime_error("import_project_mesh: id " + metadata.id.to_string() + " of " +
@@ -180,9 +275,49 @@ ProjectImport AssetManager::import_project_mesh(const std::filesystem::path& sou
         result.warnings = model.warnings;
         adopt_import(metadata.id, std::move(model));
     }
-    static_cast<void>(catalog_.add(metadata.id, relative));
+    static_cast<void>(catalog_.add(metadata.id, relative, AssetKind::Mesh));
     guard.dismiss();
     return result;
+}
+
+AssetId AssetManager::import_project_texture(const std::filesystem::path& source) {
+    const ProjectFile file = locate_in_assets(project_, source, "import_project_texture");
+
+    // A file that is not a decodable image is refused before any sidecar exists. The cause is
+    // captured and thrown outside the handler: a throw from inside a catch block with temporary
+    // strings trips the Windows clang-cl ASan exception-cleanup defect (TD-0005); the same
+    // pattern as resolve_texture.
+    std::string problem;
+    try {
+        static_cast<void>(decode_image_file(file.path));
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!problem.empty()) {
+        throw std::runtime_error("import_project_texture: " + file.path.string() +
+                                 " is not a usable PNG or JPEG image: " + problem);
+    }
+
+    std::filesystem::path sidecar = file.path;
+    sidecar += ".meta.json";
+    std::error_code ec;
+    NewFileGuard guard(sidecar, std::filesystem::exists(sidecar, ec));
+
+    const AssetMetadata metadata =
+        load_or_create_sidecar(file.path, "texture_image", 1, AssetKind::Texture);
+    if (metadata.kind != AssetKind::Texture) {
+        throw std::runtime_error("import_project_texture: " + file.path.string() + " is a " +
+                                 std::string(to_string(metadata.kind)) + " asset, not a texture");
+    }
+    const CatalogEntry* existing = catalog_.find(metadata.id);
+    if (existing != nullptr && existing->relative_path.lexically_normal() != file.relative) {
+        throw std::runtime_error("import_project_texture: id " + metadata.id.to_string() + " of " +
+                                 file.path.string() + " is already used by " +
+                                 existing->relative_path.generic_string());
+    }
+    static_cast<void>(catalog_.add(metadata.id, file.relative, AssetKind::Texture));
+    guard.dismiss();
+    return metadata.id;
 }
 
 const MeshAsset* AssetManager::find(AssetId id) const noexcept {
@@ -193,6 +328,297 @@ const MeshAsset* AssetManager::find(AssetId id) const noexcept {
 const std::vector<ModelNode>* AssetManager::find_nodes(AssetId id) const noexcept {
     const auto it = nodes_.find(id);
     return it != nodes_.end() ? &it->second : nullptr;
+}
+
+ResolveResult AssetManager::resolve_texture(AssetId id, TextureRole role) {
+    const TextureKey key{.id = id, .role = role};
+    if (textures_.contains(key)) {
+        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
+    }
+    std::filesystem::path source;
+    if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Texture, source)) {
+        return *failure;
+    }
+
+    DecodedImage image;
+    std::string problem;
+    try {
+        image = decode_image_file(source);
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!problem.empty()) {
+        return {.status = ResolveStatus::ImportFailed,
+                .detail = "decoding " + source.string() + " failed: " + problem};
+    }
+
+    const rhi::TextureDesc desc{.width = image.width,
+                                .height = image.height,
+                                .format = format_of(role),
+                                .generate_mips = true};
+    rhi::Texture texture;
+    try {
+        texture = device_.create_texture(desc, image.rgba8);
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!texture.valid()) {
+        return {.status = ResolveStatus::ImportFailed,
+                .detail = "the device could not create the " + std::to_string(image.width) + "x" +
+                          std::to_string(image.height) + " texture of " + source.string() +
+                          " (the 1024-texture capacity may be exhausted)" +
+                          (problem.empty() ? std::string() : ": " + problem)};
+    }
+    textures_.emplace(key, texture);
+    return {.status = ResolveStatus::Loaded, .detail = {}};
+}
+
+const rhi::Texture* AssetManager::find_texture(AssetId id, TextureRole role) const noexcept {
+    const auto it = textures_.find(TextureKey{.id = id, .role = role});
+    return it != textures_.end() ? &it->second : nullptr;
+}
+
+std::uint32_t AssetManager::slot_texture_index(AssetId material, TextureSlot slot,
+                                               AssetId texture) {
+    if (texture.is_null()) {
+        return rhi::kInvalidBindlessIndex;
+    }
+    const TextureRole role = role_of(slot);
+    const ResolveResult resolved = resolve_texture(texture, role);
+    if (resolved.ok()) {
+        return find_texture(texture, role)->bindless_index;
+    }
+    if (reported_textures_.insert(texture).second) {
+        AURORE_LOG_WARN(
+            "Assets", "Material {}: the {} texture {} cannot be used and the slot stays empty: {}",
+            material.to_string(), slot_key(slot), texture.to_string(), resolved.detail);
+    }
+    return rhi::kInvalidBindlessIndex;
+}
+
+ResolveResult AssetManager::resolve_material(AssetId id) {
+    if (materials_.contains(id)) {
+        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
+    }
+    std::filesystem::path source;
+    if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Material, source)) {
+        return *failure;
+    }
+
+    MaterialAsset asset;
+    std::string problem;
+    try {
+        asset = load_material_file(source);
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!problem.empty()) {
+        return {.status = ResolveStatus::ImportFailed,
+                .detail = "reading material " + id.to_string() + " failed: " + problem};
+    }
+
+    // The device slot is taken before any texture is resolved, so a full material table fails
+    // the resolve without having cached anything.
+    std::optional<ResidentMaterial> resident;
+    try {
+        resident.emplace(device_, asset, params_for(asset, unresolved_slots()));
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!resident) {
+        return {.status = ResolveStatus::ImportFailed,
+                .detail = "no material slot is available for " + id.to_string() +
+                          " (the 256-material capacity may be exhausted): " + problem};
+    }
+
+    for (std::size_t i = 0; i < kTextureSlotCount; ++i) {
+        resident->texture_indices[i] =
+            slot_texture_index(id, static_cast<TextureSlot>(i), asset.textures[i]);
+        if (!asset.textures[i].is_null() &&
+            resident->texture_indices[i] == rhi::kInvalidBindlessIndex) {
+            resident->unresolved_textures.push_back(asset.textures[i]);
+        }
+    }
+    resident->instance.set_params(params_for(asset, resident->texture_indices));
+    materials_.emplace(id, std::move(*resident));
+    return {.status = ResolveStatus::Loaded, .detail = {}};
+}
+
+const ResidentMaterial* AssetManager::find_material(AssetId id) const noexcept {
+    const auto it = materials_.find(id);
+    return it != materials_.end() ? &it->second : nullptr;
+}
+
+ResolveResult AssetManager::update_material(AssetId id, const MaterialAsset& edited) {
+    const auto it = materials_.find(id);
+    if (it == materials_.end()) {
+        return {.status = ResolveStatus::NotInCatalog,
+                .detail = "material " + id.to_string() + " is not resident"};
+    }
+    std::string problem;
+    try {
+        validate_material(edited);
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!problem.empty()) {
+        return {.status = ResolveStatus::ImportFailed,
+                .detail = "material " + id.to_string() + " was not changed: " + problem};
+    }
+
+    ResidentMaterial& resident = it->second;
+    if (edited == resident.asset) {
+        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
+    }
+
+    // Resolve every changed texture before touching the material, so a refusal changes nothing.
+    std::array<std::uint32_t, kTextureSlotCount> indices = resident.texture_indices;
+    for (std::size_t i = 0; i < kTextureSlotCount; ++i) {
+        const AssetId texture = edited.textures[i];
+        if (texture == resident.asset.textures[i]) {
+            continue;
+        }
+        if (texture.is_null()) {
+            indices[i] = rhi::kInvalidBindlessIndex;
+            continue;
+        }
+        const TextureRole role = role_of(static_cast<TextureSlot>(i));
+        ResolveResult resolved = resolve_texture(texture, role);
+        if (!resolved.ok()) {
+            if (std::ranges::find(resident.unresolved_textures, texture) !=
+                resident.unresolved_textures.end()) {
+                // The file's own unresolvable reference (restored by an undo): the slot stays
+                // empty.
+                indices[i] = rhi::kInvalidBindlessIndex;
+                continue;
+            }
+            resolved.detail = "material " + id.to_string() + " was not changed: " + resolved.detail;
+            return resolved;
+        }
+        indices[i] = find_texture(texture, role)->bindless_index;
+    }
+
+    resident.asset = edited;
+    resident.texture_indices = indices;
+    resident.instance.set_params(params_for(edited, indices));
+    resident.dirty = true;
+    return {.status = ResolveStatus::Loaded, .detail = {}};
+}
+
+bool AssetManager::material_dirty(AssetId id) const noexcept {
+    const ResidentMaterial* resident = find_material(id);
+    return resident != nullptr && resident->dirty;
+}
+
+std::vector<AssetId> AssetManager::dirty_materials() const {
+    std::vector<AssetId> dirty;
+    for (const auto& [id, resident] : materials_) {
+        if (resident.dirty) {
+            dirty.push_back(id);
+        }
+    }
+    // The catalog's own ordering (lossless UTF-8 generic form), so it matches entries_of_kind.
+    const auto path_of = [this](AssetId id) {
+        const CatalogEntry* entry = catalog_.find(id);
+        return entry != nullptr ? entry->relative_path.lexically_normal().generic_u8string()
+                                : std::u8string();
+    };
+    std::ranges::sort(dirty, [&path_of](AssetId a, AssetId b) { return path_of(a) < path_of(b); });
+    return dirty;
+}
+
+namespace {
+
+// The sidecar's content hash records the source file's bytes; after a material is rewritten it
+// is refreshed so staleness detection stays truthful. The identity is untouched, and a failure
+// only logs (the material file itself is already safely written).
+void refresh_sidecar_hash(const std::filesystem::path& source) {
+    std::filesystem::path sidecar = source;
+    sidecar += ".meta.json";
+    try {
+        AssetMetadata metadata;
+        {
+            std::ifstream in(sidecar);
+            metadata = nlohmann::json::parse(in).get<AssetMetadata>();
+        }
+        metadata.content_hash = compute_content_hash(source);
+        write_file_atomic(sidecar, nlohmann::json(metadata).dump(2));
+    } catch (const std::exception& e) {
+        AURORE_LOG_WARN("Assets", "Could not refresh the content hash in {}: {}", sidecar.string(),
+                        e.what());
+    }
+}
+
+} // namespace
+
+SaveResult AssetManager::save_material(AssetId id) {
+    const auto it = materials_.find(id);
+    if (it == materials_.end()) {
+        return {.saved = false, .detail = "material " + id.to_string() + " is not resident"};
+    }
+    if (!it->second.dirty) {
+        return {.saved = true, .detail = {}};
+    }
+    const CatalogEntry* entry = project_ ? catalog_.find(id) : nullptr;
+    if (entry == nullptr) {
+        return {.saved = false,
+                .detail = "material " + id.to_string() + " has no file in the open project"};
+    }
+
+    const std::filesystem::path path = project_->assets_dir() / entry->relative_path;
+    std::string problem;
+    try {
+        write_material_file(path, it->second.asset);
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!problem.empty()) {
+        return {.saved = false, .detail = std::move(problem)};
+    }
+    refresh_sidecar_hash(path);
+    it->second.dirty = false;
+    return {.saved = true, .detail = {}};
+}
+
+AssetId AssetManager::create_material_asset(const std::filesystem::path& relative_path,
+                                            const MaterialAsset& material) {
+    if (!project_) {
+        throw std::runtime_error("create_material_asset: no project is open");
+    }
+    const std::filesystem::path relative = relative_path.lexically_normal();
+    const std::string name = relative.filename().generic_string();
+    const bool escapes = std::ranges::any_of(
+        relative, [](const std::filesystem::path& part) { return part == ".."; });
+    if (relative.empty() || relative.has_root_path() || escapes ||
+        name.size() <= kMaterialFileSuffix.size() || !name.ends_with(kMaterialFileSuffix)) {
+        throw std::runtime_error("create_material_asset: '" + relative_path.generic_string() +
+                                 "' must be a relative path inside Assets/ ending in " +
+                                 std::string(kMaterialFileSuffix));
+    }
+
+    const std::filesystem::path file = project_->assets_dir() / relative;
+    std::filesystem::path sidecar = file;
+    sidecar += ".meta.json";
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec) || std::filesystem::exists(sidecar, ec) ||
+        catalog_.find_path(relative) != nullptr) {
+        throw std::runtime_error("create_material_asset: " + file.string() + " already exists");
+    }
+    validate_material(material);
+
+    std::filesystem::create_directories(file.parent_path(), ec);
+    NewFileGuard file_guard(file, false);
+    write_material_file(file, material);
+    NewFileGuard sidecar_guard(sidecar, false);
+    const AssetMetadata metadata =
+        load_or_create_sidecar(file, "material_json", 1, AssetKind::Material);
+    if (!catalog_.add(metadata.id, relative, AssetKind::Material)) {
+        throw std::runtime_error("create_material_asset: id " + metadata.id.to_string() +
+                                 " is already in the catalog");
+    }
+    file_guard.dismiss();
+    sidecar_guard.dismiss();
+    return metadata.id;
 }
 
 } // namespace aurore::assets

@@ -1,11 +1,16 @@
+#include <aurore/materials/material_params.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/rhi/sync.hpp>
 #include <aurore/rhi/types.hpp>
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 #include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
 #include "../engine/rhi/vulkan/src/vulkan_descriptors.hpp"
@@ -239,4 +244,201 @@ TEST_CASE("RHI draw_indexed instance range validation", "[rhi][instancing]") {
         CHECK_THROWS_AS(validate_instance_range(2, kMax - 1), std::invalid_argument);
         CHECK_THROWS_AS(validate_instance_range(kMax, 1), std::invalid_argument);
     }
+}
+
+TEST_CASE("RHI BindlessSlotAllocator is bounded by its capacity", "[rhi][textures]") {
+    BindlessSlotAllocator allocator{3};
+
+    SECTION("hands out exactly `capacity` slots, then reports exhaustion") {
+        CHECK(allocator.allocate() == 0);
+        CHECK(allocator.allocate() == 1);
+        CHECK(allocator.allocate() == 2);
+        CHECK(allocator.allocate() == kInvalidBindlessIndex);
+        CHECK(allocator.allocate() == kInvalidBindlessIndex);
+        CHECK(allocator.allocated_count() == 3);
+    }
+
+    SECTION("a freed slot is reused while the cap still holds") {
+        (void)allocator.allocate();
+        const std::uint32_t b = allocator.allocate();
+        (void)allocator.allocate();
+        CHECK(allocator.allocate() == kInvalidBindlessIndex);
+        allocator.free(b);
+        CHECK(allocator.allocate() == b);
+        CHECK(allocator.allocate() == kInvalidBindlessIndex);
+        CHECK(allocator.allocated_count() == 3);
+    }
+
+    SECTION("the device caps are the documented ones") {
+        BindlessSlotAllocator textures{VulkanBindlessDescriptors::kMaxTextures};
+        for (std::uint32_t i = 0; i < VulkanBindlessDescriptors::kMaxTextures; ++i) {
+            REQUIRE(textures.allocate() == i);
+        }
+        CHECK(textures.allocate() == kInvalidBindlessIndex);
+    }
+}
+
+TEST_CASE("RHI texture mip level count", "[rhi][textures]") {
+    using D = TextureDesc;
+    CHECK(texture_mip_levels(D{.width = 1, .height = 1, .generate_mips = true}) == 1);
+    CHECK(texture_mip_levels(D{.width = 2, .height = 1, .generate_mips = true}) == 2);
+    CHECK(texture_mip_levels(D{.width = 256, .height = 256, .generate_mips = true}) == 9);
+    CHECK(texture_mip_levels(D{.width = 1024, .height = 1024, .generate_mips = true}) == 11);
+    // floor(log2(max(w, h))) + 1: the larger side decides, and non powers of two round down.
+    CHECK(texture_mip_levels(D{.width = 300, .height = 17, .generate_mips = true}) == 9);
+    CHECK(texture_mip_levels(D{.width = 5, .height = 700, .generate_mips = true}) == 10);
+    CHECK(texture_mip_levels(D{.width = 8192, .height = 8192, .generate_mips = true}) == 14);
+    // Without generate_mips there is exactly one level whatever the extent.
+    CHECK(texture_mip_levels(D{.width = 1024, .height = 1024, .generate_mips = false}) == 1);
+}
+
+TEST_CASE("RHI texture descriptor validation", "[rhi][textures]") {
+    const TextureDesc ok{.width = 4, .height = 2, .format = Format::R8G8B8A8_UNORM};
+    CHECK(texture_desc_error(ok, 4 * 2 * 4) == nullptr);
+    CHECK(texture_desc_error(TextureDesc{.width = 4, .height = 2, .format = Format::R8G8B8A8_SRGB},
+                             32) == nullptr);
+
+    SECTION("only the two RGBA8 colour-space roles are accepted") {
+        for (const Format format :
+             {Format::Undefined, Format::B8G8R8A8_SRGB, Format::B8G8R8A8_UNORM,
+              Format::R32G32B32A32_SFLOAT, Format::D32_SFLOAT}) {
+            CHECK(texture_desc_error(TextureDesc{.width = 4, .height = 2, .format = format}, 32) !=
+                  nullptr);
+        }
+    }
+    SECTION("a zero extent is rejected") {
+        CHECK(texture_desc_error(TextureDesc{.width = 0, .height = 2}, 0) != nullptr);
+        CHECK(texture_desc_error(TextureDesc{.width = 2, .height = 0}, 0) != nullptr);
+    }
+    SECTION("the extent cap is inclusive") {
+        const std::size_t row = static_cast<std::size_t>(kMaxTextureExtent) * 4;
+        CHECK(texture_desc_error(TextureDesc{.width = kMaxTextureExtent, .height = 1}, row) ==
+              nullptr);
+        CHECK(texture_desc_error(TextureDesc{.width = kMaxTextureExtent + 1, .height = 1},
+                                 row + 4) != nullptr);
+        CHECK(texture_desc_error(TextureDesc{.width = 1, .height = kMaxTextureExtent + 1},
+                                 row + 4) != nullptr);
+    }
+    SECTION("the pixel span must be exactly width * height * 4 bytes") {
+        CHECK(texture_desc_error(ok, 31) != nullptr);
+        CHECK(texture_desc_error(ok, 33) != nullptr);
+        CHECK(texture_desc_error(ok, 0) != nullptr);
+    }
+}
+
+TEST_CASE("RHI image barrier addresses the requested mip range", "[rhi][textures]") {
+    const auto whole =
+        make_image_barrier(VkImage{}, ResourceState::Undefined, ResourceState::TransferDst);
+    CHECK(whole.subresourceRange.baseMipLevel == 0);
+    CHECK(whole.subresourceRange.levelCount == 1);
+
+    const auto chain =
+        make_image_barrier(VkImage{}, ResourceState::Undefined, ResourceState::TransferDst,
+                           VK_IMAGE_ASPECT_COLOR_BIT, 0, 11);
+    CHECK(chain.subresourceRange.levelCount == 11);
+
+    const auto level =
+        make_image_barrier(VkImage{}, ResourceState::TransferDst, ResourceState::TransferSrc,
+                           VK_IMAGE_ASPECT_COLOR_BIT, 4, 1);
+    CHECK(level.subresourceRange.baseMipLevel == 4);
+    CHECK(level.subresourceRange.levelCount == 1);
+    CHECK(level.oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    CHECK(level.newLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+}
+
+namespace {
+
+// A 4-byte "record" filled with one value, so a torn or misplaced copy is visible.
+std::array<std::byte, 4> record_of(unsigned value) {
+    return {static_cast<std::byte>(value), static_cast<std::byte>(value),
+            static_cast<std::byte>(value), static_cast<std::byte>(value)};
+}
+
+} // namespace
+
+TEST_CASE("RHI material stride is the MaterialParams size", "[rhi][materials]") {
+    CHECK(VulkanBindlessDescriptors::kMaterialParamsStride ==
+          sizeof(aurore::materials::MaterialParams));
+    // 256 records of 64 B: the 16 KiB buffer of ADR-0021 section 4.
+    CHECK(VulkanBindlessDescriptors::kMaxMaterials *
+              VulkanBindlessDescriptors::kMaterialParamsStride ==
+          16U * 1024U);
+}
+
+TEST_CASE("PendingMaterialUpdates applies the latest record of a slot at the next drain",
+          "[rhi][materials]") {
+    PendingMaterialUpdates queue(8, 4);
+    CHECK(queue.empty());
+
+    auto record = record_of(1);
+    queue.queue(3, record.data());
+    record = record_of(2); // the caller reuses its memory: the queue kept its own copy
+    queue.queue(5, record.data());
+    const auto newer = record_of(9);
+    queue.queue(3, newer.data()); // the latest write to a slot wins
+    CHECK_FALSE(queue.empty());
+
+    std::array<std::byte, 8 * 4> block{};
+    block.fill(std::byte{0x77});
+    std::vector<PendingMaterialUpdates::Range> ranges;
+    queue.drain_into(block.data(), ranges);
+
+    CHECK(queue.empty());
+    for (std::size_t slot = 0; slot < 8; ++slot) {
+        const std::byte expected = slot == 3   ? std::byte{9}
+                                   : slot == 5 ? std::byte{2}
+                                               : std::byte{0x77}; // an unqueued slot is untouched
+        for (std::size_t i = 0; i < 4; ++i) {
+            CHECK(block[slot * 4 + i] == expected);
+        }
+    }
+    REQUIRE(ranges.size() == 2);
+    CHECK(ranges[0].first_slot == 3);
+    CHECK(ranges[0].slot_count == 1);
+    CHECK(ranges[1].first_slot == 5);
+    CHECK(ranges[1].slot_count == 1);
+
+    // A second drain has nothing to copy: a record is applied once.
+    queue.drain_into(block.data(), ranges);
+    CHECK(ranges.empty());
+}
+
+TEST_CASE("PendingMaterialUpdates merges consecutive slots into one range", "[rhi][materials]") {
+    PendingMaterialUpdates queue(8, 4);
+    const auto record = record_of(1);
+    for (const std::uint32_t slot : {6U, 2U, 4U, 3U, 7U}) { // queued out of order
+        queue.queue(slot, record.data());
+    }
+    std::array<std::byte, 8 * 4> block{};
+    std::vector<PendingMaterialUpdates::Range> ranges;
+    queue.drain_into(block.data(), ranges);
+
+    REQUIRE(ranges.size() == 2);
+    CHECK(ranges[0].first_slot == 2);
+    CHECK(ranges[0].slot_count == 3); // 2, 3, 4
+    CHECK(ranges[1].first_slot == 6);
+    CHECK(ranges[1].slot_count == 2); // 6, 7
+}
+
+TEST_CASE("PendingMaterialUpdates drops the record of a destroyed material", "[rhi][materials]") {
+    // destroy_material discards the queued record: a copy recorded after the destroy call would
+    // land on the slot's next owner once the deferred deletion frees the slot.
+    PendingMaterialUpdates queue(4, 4);
+    const auto stale = record_of(5);
+    queue.queue(1, stale.data());
+    queue.discard(1);
+    CHECK(queue.empty());
+    queue.discard(1); // discarding an unqueued slot is a no-op
+
+    std::array<std::byte, 4 * 4> block{};
+    std::vector<PendingMaterialUpdates::Range> ranges;
+    queue.drain_into(block.data(), ranges);
+    CHECK(ranges.empty());
+
+    // The slot can be queued again afterwards.
+    const auto fresh = record_of(6);
+    queue.queue(1, fresh.data());
+    queue.drain_into(block.data(), ranges);
+    CHECK(block[4] == std::byte{6});
+    CHECK(ranges.size() == 1);
 }

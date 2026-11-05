@@ -32,9 +32,10 @@ inline constexpr std::size_t kViewCount = 2;
 // it must never select the shadowed pipeline variant or fit cascades (ADR-0020 section 6).
 [[nodiscard]] bool shadows_for_view(ViewMode mode, bool sun_casts_shadows) noexcept;
 
-// The session-only default shading inputs of every editor draw (no persistent material before
-// M20): a device material slot holding the fixed roughness/metallic defaults, and a 1x1 white
-// bindless texture the shader samples (the entity's DemoColor tints it).
+// The shading inputs of an editor draw: a device material slot and the bindless texture the
+// shader samples when the material's own base-colour map is empty (a 1x1 white texture in the
+// editor). The editor holds two: the session-only default (fixed roughness/metallic defaults,
+// tinted by the entity's DemoColor) and the error material (ADR-0021 section 6).
 struct DrawMaterial {
     std::uint32_t material_index = 0;
     std::uint32_t bindless_texture_index = scene_renderer::kNoTexture;
@@ -44,8 +45,16 @@ struct DrawMaterial {
 // WorldTransform and whose mesh resolves in `assets` to an existing sub-mesh range. An
 // unresolved mesh or a reference that selects no sub-mesh draws nothing (ADR-0019); a mesh
 // without an attribute stream is kept here and left out (and counted) by the renderer.
+//
+// The material of a draw (ADR-0021 section 6): an entity without a MaterialRef, or one whose
+// reference is the null id, draws `default_material` with its DemoColor as instance colour; an
+// entity whose MaterialRef is resident in `assets` draws that material's slot with instance
+// colour white (the material owns the colour; DemoColor does not apply); an entity whose
+// reference is not resident draws `error_material`, also white, so it stays visible and
+// pickable. It never resolves or logs: the scene load reports each unresolved id once.
 void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
-                         const DrawMaterial& material, std::vector<scene_renderer::Draw>& out);
+                         const DrawMaterial& default_material, const DrawMaterial& error_material,
+                         std::vector<scene_renderer::Draw>& out);
 
 // What the editor knows about one view this frame.
 struct ViewState {

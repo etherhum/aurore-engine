@@ -18,7 +18,8 @@ struct StateTranslation {
 
 [[nodiscard]] VkImageMemoryBarrier2
 make_image_barrier(VkImage image, ResourceState before, ResourceState after,
-                   VkImageAspectFlags aspect_mask = VK_IMAGE_ASPECT_COLOR_BIT) noexcept;
+                   VkImageAspectFlags aspect_mask = VK_IMAGE_ASPECT_COLOR_BIT,
+                   std::uint32_t base_mip_level = 0, std::uint32_t level_count = 1) noexcept;
 
 [[nodiscard]] VkBufferMemoryBarrier2
 make_buffer_barrier(VkBuffer buffer, ResourceState before, ResourceState after,

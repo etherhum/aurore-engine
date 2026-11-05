@@ -42,11 +42,42 @@ struct MeshResolution {
 [[nodiscard]] std::size_t count_unresolved_meshes(ecs::Registry& registry,
                                                   const assets::AssetManager& assets);
 
+// Editor-side material reference resolution (ADR-0021 section 6). Each distinct non-null
+// MaterialRef id is resolved once through AssetManager::resolve_material. An id that cannot be
+// loaded keeps its entities and its reference untouched (saving preserves it) and draws the
+// editor's error material (collect_scene_draws); it is reported by one warning, never an error.
+struct UnresolvedMaterial {
+    assets::AssetId id;
+    assets::ResolveStatus status = assets::ResolveStatus::NotInCatalog;
+    std::string detail;
+};
+
+struct MaterialResolution {
+    // Distinct non-null material ids referenced by the registry.
+    std::size_t distinct_ids = 0;
+    // The distinct ids that are still not loaded afterwards, in first-seen order, one entry per
+    // id however many entities reference it.
+    std::vector<UnresolvedMaterial> unresolved;
+};
+
+// Calls AssetManager::resolve_material once per distinct non-null MaterialRef id. Logs each
+// unresolved id once, with its cause. Never throws for an asset problem (the outcome is
+// returned); an unexpected failure such as an exhausted allocation still propagates.
+[[nodiscard]] MaterialResolution resolve_material_references(ecs::Registry& registry,
+                                                             assets::AssetManager& assets);
+
+// What preparing a freshly loaded scene resolved.
+struct SceneResolution {
+    MeshResolution meshes;
+    MaterialResolution materials;
+};
+
 // Everything the editor does to a freshly loaded scene before it replaces the current one
-// (ADR-0019 section 6 and the "Default scene and cubes" clarification): resolves its mesh
-// references (unresolved ones are logged and kept), logs one summary line, and re-attaches the
-// never-serialized DemoColor to entities that draw a mesh. It never adds or removes a
-// MeshRenderer. Used as the `prepare` callback of load_scene_preserving_selection.
-MeshResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets);
+// (ADR-0019 section 6 and the "Default scene and cubes" clarification): resolves its mesh and
+// material references (unresolved ones are logged and kept), logs one summary line each, and
+// re-attaches the never-serialized DemoColor to entities that draw a mesh. It never adds or
+// removes a MeshRenderer or a MaterialRef. Used as the `prepare` callback of
+// load_scene_preserving_selection.
+SceneResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets);
 
 } // namespace aurore::editor

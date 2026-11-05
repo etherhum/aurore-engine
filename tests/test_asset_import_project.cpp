@@ -17,6 +17,7 @@
 
 using aurore::assets::AssetCatalog;
 using aurore::assets::AssetId;
+using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::ImportError;
 using aurore::assets::ImportErrorKind;
@@ -104,15 +105,15 @@ TEST_CASE("AssetCatalog::add equals what a rescan finds and refuses duplicates",
     CHECK(catalog.size() == 0);
 
     const AssetId id = AssetId::generate();
-    REQUIRE(catalog.add(id, "Models/tri/triangle.glb"));
+    REQUIRE(catalog.add(id, "Models/tri/triangle.glb", AssetKind::Mesh));
     REQUIRE(catalog.find(id) != nullptr);
     CHECK(catalog.find(id)->relative_path == std::filesystem::path("Models/tri/triangle.glb"));
     CHECK(catalog.find_path("Models/tri/../tri/triangle.glb") == catalog.find(id));
     CHECK(catalog.size() == 1);
 
-    CHECK_FALSE(catalog.add(id, "Other/file.glb")); // id already present
-    CHECK_FALSE(
-        catalog.add(AssetId::generate(), "Models/tri/triangle.glb")); // path already present
+    CHECK_FALSE(catalog.add(id, "Other/file.glb", AssetKind::Mesh)); // id already present
+    CHECK_FALSE(catalog.add(AssetId::generate(), "Models/tri/triangle.glb",
+                            AssetKind::Mesh)); // path already present
     CHECK(catalog.size() == 1);
     CHECK(catalog.find_path("Other/file.glb") == nullptr);
 }

@@ -60,6 +60,7 @@
 #include <fstream>
 #include <glm/gtc/type_ptr.hpp>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 using aurore::platform::Application;
@@ -385,9 +386,9 @@ int main() {
 
     // ECS-backed scene data (spec 0010 T009): one entity per sphere,
     // Transform (informational world position) + MeshRenderer (this
-    // sphere's slice of the shared vertex/index buffers + a non-owning
-    // pointer to its MaterialInstance, still owned by the `materials`
-    // vector above). Replaces the sample's previous direct reliance on
+    // sphere's slice of the shared vertex/index buffers); its
+    // MaterialInstance stays owned by the `materials`
+    // vector above. Replaces the sample's previous direct reliance on
     // sphere_index_offsets/sphere_index_counts/materials being iterated
     // in lockstep - the render-sync loop below queries the registry
     // instead.
@@ -407,6 +408,10 @@ int main() {
         .index_count = sphere_index_counts.front(),
     });
 
+    // The sample owns the material of each sphere in `materials` above; the scene stores no
+    // material (ADR-0021 section 6), so the render-sync loop finds a sphere's device material
+    // slot through this local table keyed by the entity index.
+    std::unordered_map<std::uint32_t, std::uint32_t> material_index_by_entity;
     ecs::Registry registry;
     for (std::size_t i = 0; i < materials.size(); ++i) {
         const ecs::Entity sphere = registry.create();
@@ -414,8 +419,8 @@ int main() {
         registry.emplace<ecs::MeshRenderer>(sphere, ecs::MeshRenderer{
                                                         .mesh = sphere_mesh,
                                                         .first_index = sphere_index_offsets[i],
-                                                        .material = &materials[i],
                                                     });
+        material_index_by_entity.emplace(sphere.index, materials[i].material_index());
     }
 
     // One hardcoded directional light (spec 0008 T007 - replaces M7's
@@ -523,7 +528,6 @@ int main() {
 
                 for (auto [entity, transform, mesh_renderer] :
                      ecs::View<ecs::Transform, ecs::MeshRenderer>(registry)) {
-                    (void)entity;
                     (void)transform; // informational only - not used as a model matrix (see header
                                      // comment).
 
@@ -536,7 +540,7 @@ int main() {
                     std::memcpy(push.view_projection, glm::value_ptr(view_projection),
                                 sizeof(push.view_projection));
                     push.bindless_texture_index = texture.bindless_index;
-                    push.material_index = mesh_renderer.material->material_index();
+                    push.material_index = material_index_by_entity.at(entity.index);
                     push.camera_position[0] = camera.position.x;
                     push.camera_position[1] = camera.position.y;
                     push.camera_position[2] = camera.position.z;

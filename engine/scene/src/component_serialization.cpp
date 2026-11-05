@@ -39,7 +39,6 @@ void to_json(nlohmann::json& j, const MeshRenderer& mesh_renderer) {
 void from_json(const nlohmann::json& j, MeshRenderer& mesh_renderer) {
     j.at("mesh").get_to(mesh_renderer.mesh);
     j.at("first_index").get_to(mesh_renderer.first_index);
-    mesh_renderer.material = nullptr; // never serialized - see header comment.
 }
 
 namespace {
@@ -132,6 +131,33 @@ std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
         light.cast_shadows = it->get<bool>();
     }
     return light;
+}
+
+void to_json(nlohmann::json& j, const MaterialRef& ref) {
+    j = nlohmann::json{{"material", ref.material}};
+}
+
+std::expected<MaterialRef, std::string> material_ref_from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        return std::unexpected(std::string("not an object"));
+    }
+    const auto field = j.find("material");
+    if (field == j.end()) {
+        return std::unexpected(std::string("\"material\" is missing"));
+    }
+    if (!field->is_string()) {
+        return std::unexpected(std::string("\"material\" is not a string"));
+    }
+    assets::AssetId id{};
+    try {
+        id = assets::AssetId::from_string(field->get<std::string>());
+    } catch (const std::exception&) {
+        return std::unexpected(std::string("\"material\" is not a canonical UUID"));
+    }
+    if (id.is_null()) {
+        return std::unexpected(std::string("\"material\" is the null id"));
+    }
+    return MaterialRef{.material = id};
 }
 
 } // namespace aurore::ecs
@@ -238,6 +264,35 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                         return;
                     }
                     registry.emplace<ecs::Light>(entity, *light);
+                },
+        },
+        // Optional, additive entry (ADR-0021 section 6 / ADR-0009 amendment): scene version
+        // stays 1, an older file has no "MaterialRef" and an older binary ignores it. Loading is
+        // tolerant like Light: one unusable value logs one warning and the entity loads without
+        // the component. Only the stable asset id is saved; whether it resolves is the
+        // editor's concern at load time (an unresolved id is kept and re-saved unchanged).
+        ComponentTypeEntry{
+            .name = "MaterialRef",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::MaterialRef>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::MaterialRef>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    const std::expected<ecs::MaterialRef, std::string> ref =
+                        ecs::material_ref_from_json(j);
+                    if (!ref) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable MaterialRef on entity {}: {}; the "
+                                        "entity loads without a material reference",
+                                        entity.index, ref.error());
+                        return;
+                    }
+                    registry.emplace<ecs::MaterialRef>(entity, *ref);
                 },
         },
     };

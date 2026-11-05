@@ -1,5 +1,7 @@
 #pragma once
 
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/material_asset.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
@@ -15,6 +17,21 @@
 #include "entity_ops.hpp"
 
 namespace aurore::editor {
+
+// The resident material store as the history sees it (ADR-0021 section 9): replaces the values
+// of a resident material and reads them back. Implemented over the AssetManager by
+// material_authoring.hpp; fakes implement it in tests.
+class MaterialApplier {
+public:
+    virtual ~MaterialApplier() = default;
+    // Replaces the material's values; false when it cannot (not resident, a texture that cannot
+    // be resolved, a full device table). A false result leaves the material unchanged.
+    [[nodiscard]] virtual bool apply(const assets::AssetId& material,
+                                     const assets::MaterialAsset& values) = 0;
+    // The material's current values, nullopt when it is not resident.
+    [[nodiscard]] virtual std::optional<assets::MaterialAsset>
+    current(const assets::AssetId& material) const = 0;
+};
 
 class SelectionState;
 
@@ -76,6 +93,30 @@ public:
     void end_light_edit(const ecs::Registry& registry);
     void cancel_light_edit() noexcept;
     [[nodiscard]] bool light_edit_open() const noexcept;
+
+    // Material edits (ADR-0021 section 9). Replaying a MaterialEdit needs the resident material
+    // store, which the history does not know: `main` sets a MaterialApplier (not owned; it must
+    // outlive the history's use). Without one a MaterialEdit cannot be replayed, which is a
+    // failed apply (the history is cleared with an error, like any precondition failure).
+    void set_material_applier(MaterialApplier* applier) noexcept;
+    // An assignment (the entity's MaterialRef id, null = no reference) that was already applied.
+    void record_material_assignment(ecs::Entity entity, const assets::AssetId& before,
+                                    const assets::AssetId& after);
+    // A change of a material's values that was already applied (a texture slot change is one
+    // such step). An edit whose before and after are equal records nothing.
+    void record_material(const assets::AssetId& material, const assets::MaterialAsset& before,
+                         const assets::MaterialAsset& after);
+    // The same interaction coalescing as the Light component (one factor drag or typed value is
+    // one entry), at most one interaction of any kind open: beginning one first ends the others,
+    // and an undo/redo ends whichever is open. begin captures the applier's current values (or
+    // the given ones); end records one entry if the values changed since, and nothing otherwise
+    // (also without an applier or when the material is no longer resident).
+    void begin_material_edit(const ecs::Registry& registry, const assets::AssetId& material);
+    void begin_material_edit(const ecs::Registry& registry, const assets::AssetId& material,
+                             const assets::MaterialAsset& before);
+    void end_material_edit();
+    void cancel_material_edit() noexcept;
+    [[nodiscard]] bool material_edit_open() const noexcept;
 
     // Structural entries: performed through entity_ops, recorded, and the shared selection
     // follows (created/duplicated entity selected). Return the same results as the entity_ops
@@ -166,8 +207,21 @@ private:
         ecs::Light before;
         ecs::Light after;
     };
-    using Entry =
-        std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit, LightEdit>;
+    // The MaterialRef of an entity: a null id means the component is absent (ADR-0021 section 9).
+    struct MaterialAssignmentEdit {
+        ecs::Entity entity;
+        assets::AssetId before;
+        assets::AssetId after;
+    };
+    // The values of one material asset. No entity handle: the material is identified by its id,
+    // and replay goes through the MaterialApplier.
+    struct MaterialEdit {
+        assets::AssetId material;
+        assets::MaterialAsset before;
+        assets::MaterialAsset after;
+    };
+    using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
+                               LightEdit, MaterialAssignmentEdit, MaterialEdit>;
 
     struct Stored {
         Entry entry;
@@ -193,6 +247,12 @@ private:
         ecs::Light before;
     };
     std::optional<OpenLightEdit> open_light_edit_;
+    struct OpenMaterialEdit {
+        assets::AssetId material;
+        assets::MaterialAsset before;
+    };
+    std::optional<OpenMaterialEdit> open_material_edit_;
+    MaterialApplier* material_applier_ = nullptr;
 };
 
 } // namespace aurore::editor

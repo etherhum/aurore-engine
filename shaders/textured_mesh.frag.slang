@@ -23,16 +23,15 @@
 // is bound - no extra push-constant bytes needed, the push constant
 // is already at its 128-byte maximum, see T010).
 //
-// Material parameters (spec 0006 T007): a single fixed-capacity
+// Material parameters (spec 0006 T007, widened by 0022:T003a): a single fixed-capacity
 // storage buffer at set 0, binding 1 (kMaterialBufferDescriptorBinding,
 // engine/rhi/include/aurore/rhi/descriptor.hpp), indexed by the push
 // constant's material_index - not a descriptor array (see
 // research.md). MaterialParams' field order/sizes here must match
 // aurore::materials::MaterialParams
 // (engine/materials/include/aurore/materials/material_params.hpp)
-// exactly, byte-for-byte - verified empirically via `slangc -target
-// glsl` (mirrors T012's technique), not just assumed from field
-// declaration order.
+// exactly, byte-for-byte (64 B, std430) - tests/test_shader_ports.cpp compares the field
+// offsets slangc reflects for the `materials` buffer with the C++ struct.
 //
 // PBR BRDF (spec 0007 T006): Cook-Torrance microfacet model - GGX
 // (Trowbridge-Reitz) normal distribution, Smith height-correlated
@@ -160,12 +159,24 @@ struct PushConstants {
     float far_plane;
 };
 
+// Must match aurore::materials::MaterialParams (64 B). The pad is two scalars after `flags`, so
+// the std430 stride (the last field end rounded up to the largest alignment, 16) is 64.
+// Each *_texture member is a bindless texture index, kInvalidBindlessIndex selecting the
+// slot's neutral value (the base colour falls back to the draw's push-constant texture).
 struct MaterialParams {
     float4 albedo;
     float roughness;
     float metallic;
-    uint albedo_texture_index;
-    uint _padding;
+    float normal_scale;
+    float occlusion_strength;
+    uint base_color_texture;
+    uint normal_texture;
+    uint roughness_texture;
+    uint metallic_texture;
+    uint occlusion_texture;
+    uint flags;
+    uint _pad0;
+    uint _pad1;
 };
 
 // Must match aurore::lighting::LightData
@@ -364,9 +375,49 @@ struct FragmentInput {
     float4 instance_color : COLOR0;
     nointerpolation uint2 instance_entity : TEXCOORD2;
     nointerpolation uint instance_flags : TEXCOORD3;
+    // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); zero without a basis.
+    // Only the instanced permutation has a tangent (0022:T003): the world-space permutation of
+    // pbr_demo/textured_mesh_demo ignores the normal map.
+    float4 world_tangent : TANGENT0;
 #endif
     float4 frag_coord : SV_Position;
 };
+
+// The slot's neutral value is returned for an invalid index (ADR-0021 section 4); the branch is
+// on a per-draw record, so it is uniform across a draw and the implicit-derivative Sample is
+// well defined.
+float4 sample_map(uint texture_index, float2 uv, float4 neutral) {
+    if (texture_index == kInvalidBindlessIndex) {
+        return neutral;
+    }
+    return textures[NonUniformResourceIndex(texture_index)].Sample(uv);
+}
+
+// The shading normal: the interpolated geometric normal, perturbed by the tangent-space normal
+// map (OpenGL convention, +Y up; glTF 2.0 section 3.9.3) when the material has one and the
+// vertex has a basis. The basis is orthonormalized against the interpolated normal and the
+// bitangent is cross(N, T) * w, the glTF definition the importer's tangents follow.
+float3 shading_normal(MaterialParams material, FragmentInput input, float3 N) {
+#if INSTANCED_TRANSFORM
+    if (material.normal_texture != kInvalidBindlessIndex) {
+        // Sampled before any per-pixel test: the implicit derivatives need uniform control flow,
+        // and the tangent test below can differ inside a 2x2 quad.
+        const float3 sampled =
+            textures[NonUniformResourceIndex(material.normal_texture)].Sample(input.uv).xyz * 2.0 -
+            1.0;
+        const float3 tangent = input.world_tangent.xyz - N * dot(N, input.world_tangent.xyz);
+        // A zero tangent (no UVs, light markers) or one parallel to the normal has no basis.
+        if (dot(tangent, tangent) > 1e-12) {
+            const float3 tangent_normal =
+                normalize(float3(sampled.xy * material.normal_scale, max(sampled.z, 1e-4)));
+            const float3 T = normalize(tangent);
+            const float3 B = cross(N, T) * (input.world_tangent.w < 0.0 ? -1.0 : 1.0);
+            return normalize(T * tangent_normal.x + B * tangent_normal.y + N * tangent_normal.z);
+        }
+    }
+#endif
+    return N;
+}
 
 float4 shade(FragmentInput input) {
     const float2 fragUV = input.uv;
@@ -375,8 +426,8 @@ float4 shade(FragmentInput input) {
     const float4 fragCoord = input.frag_coord;
 
     MaterialParams material = materials[NonUniformResourceIndex(pc.material_index)];
-    const uint texture_index = material.albedo_texture_index != kInvalidBindlessIndex
-                                   ? material.albedo_texture_index
+    const uint texture_index = material.base_color_texture != kInvalidBindlessIndex
+                                   ? material.base_color_texture
                                    : pc.bindless_texture_index;
     const float4 sampled = textures[NonUniformResourceIndex(texture_index)].Sample(fragUV);
 #if INSTANCED_TRANSFORM
@@ -387,6 +438,8 @@ float4 shade(FragmentInput input) {
     const float3 albedo = sampled.rgb * material.albedo.rgb;
     const float alpha = sampled.a * material.albedo.a;
 #endif
+    // ADR-0021 section 2: base-colour alpha is ignored. It only feeds the optional alpha test; the
+    // written alpha is always 1, because the viewport target is composited by ImGui with alpha.
 #if USE_ALPHA_TEST
     if (alpha < 0.5) {
         discard;
@@ -395,14 +448,27 @@ float4 shade(FragmentInput input) {
 #if INSTANCED_TRANSFORM
     // Unlit instance flag (bit 0): output the albedo directly, no lighting.
     if ((input.instance_flags & 1u) != 0u) {
-        return float4(albedo, alpha);
+        return float4(albedo, 1.0);
     }
 #endif
 
-    const float3 N = normalize(worldNormal);
+    // The geometric normal drives the shadow offset and bias (a bumpy normal would make them
+    // noisy); the normal-mapped shading normal drives the lighting.
+    const float3 geometric_normal = normalize(worldNormal);
+    const float3 N = shading_normal(material, input, geometric_normal);
     const float3 V = normalize(pc.camera_position - worldPosition);
-    // Perceptual-roughness remap (Disney/UE4 convention, research.md).
-    const float roughness = material.roughness * material.roughness;
+    static const float4 kOne = float4(1.0, 1.0, 1.0, 1.0);
+    // glTF packing (ADR-0021 section 2): roughness from G, metallic from B, occlusion from R of
+    // linear data textures; an absent map samples 1 so the factor alone applies. The perceptual
+    // roughness is remapped (Disney/UE4 convention, research.md).
+    const float perceptual_roughness =
+        material.roughness * sample_map(material.roughness_texture, fragUV, kOne).g;
+    const float roughness = perceptual_roughness * perceptual_roughness;
+    const float metallic = material.metallic * sample_map(material.metallic_texture, fragUV, kOne).b;
+    // Occlusion attenuates ambient light only (not the direct lights): 1 + strength * (ao - 1).
+    const float occlusion =
+        1.0 + material.occlusion_strength *
+                  (sample_map(material.occlusion_texture, fragUV, kOne).r - 1.0);
 
     // View-space depth (spec 0008 T010's reconstruction, reused by
     // spec 0009 T012's cascade selection below - both need the same
@@ -411,7 +477,7 @@ float4 shade(FragmentInput input) {
         max(dot(worldPosition - pc.camera_position, pc.camera_forward), pc.near_plane);
 
     static const float3 kAmbientColor = float3(0.03, 0.03, 0.035);
-    float3 color = (1.0 - material.metallic) * albedo * kAmbientColor;
+    float3 color = (1.0 - metallic) * albedo * kAmbientColor * occlusion;
 
     // Always-on directional light (LightData[0] - never culled, see
     // research.md Question 3). Its contribution is attenuated by the
@@ -420,7 +486,7 @@ float4 shade(FragmentInput input) {
     const LightData sun = lights[0];
     const float3 sun_L = normalize(-sun.position_or_direction);
 #if ENABLE_SHADOWS
-    const float shadow_factor = compute_shadow_factor(worldPosition, N, sun_L, view_z);
+    const float shadow_factor = compute_shadow_factor(worldPosition, geometric_normal, sun_L, view_z);
 #else
     // spec 0009 T013: shadows disabled - compiled out entirely, not
     // just multiplied by 1.0, so this permutation never touches the
@@ -428,7 +494,7 @@ float4 shade(FragmentInput input) {
     // textured_mesh_demo, samples/pbr_demo).
     const float shadow_factor = 1.0;
 #endif
-    color += evaluate_brdf(N, V, sun_L, albedo, roughness, material.metallic,
+    color += evaluate_brdf(N, V, sun_L, albedo, roughness, metallic,
                            sun.color * sun.intensity) *
              shadow_factor;
 
@@ -460,12 +526,12 @@ float4 shade(FragmentInput input) {
         const float window = dist_over_range * dist_over_range;
         const float attenuation =
             saturate(1.0 - window * window) * saturate(1.0 - window * window) / (dist * dist + 1.0);
-        color += evaluate_brdf(N, V, point_L, albedo, roughness, material.metallic,
+        color += evaluate_brdf(N, V, point_L, albedo, roughness, metallic,
                                point_light.color * point_light.intensity * attenuation);
     }
 
     color = aces_approx(color);
-    return float4(color, alpha);
+    return float4(color, 1.0);
 #endif
 }
 

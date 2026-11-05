@@ -47,6 +47,9 @@ public:
     Texture create_texture_from_file(const std::filesystem::path&) override {
         return {};
     }
+    [[nodiscard]] Texture create_texture(const TextureDesc&, std::span<const std::byte>) override {
+        return {};
+    }
     void destroy_texture(Texture) override {}
 
     std::uint32_t create_material(const void* data, std::size_t size) override {

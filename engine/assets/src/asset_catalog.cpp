@@ -87,6 +87,9 @@ AssetCatalog AssetCatalog::scan(const std::filesystem::path& assets_dir) {
                 throw std::runtime_error("cannot open the sidecar");
             }
             metadata = nlohmann::json::parse(file).get<AssetMetadata>();
+        } catch (const UnknownAssetKind& e) {
+            reject(CatalogDiagnostic::Kind::UnknownKind, sidecar, e.what());
+            continue;
         } catch (const std::exception& e) {
             reject(CatalogDiagnostic::Kind::CorruptSidecar, sidecar, e.what());
             continue;
@@ -107,8 +110,9 @@ AssetCatalog AssetCatalog::scan(const std::filesystem::path& assets_dir) {
             continue;
         }
         catalog.by_path_.emplace(path_key(source), metadata.id);
-        catalog.by_id_.emplace(metadata.id,
-                               CatalogEntry{.id = metadata.id, .relative_path = source});
+        catalog.by_id_.emplace(
+            metadata.id,
+            CatalogEntry{.id = metadata.id, .relative_path = source, .kind = metadata.kind});
     }
     return catalog;
 }
@@ -123,11 +127,26 @@ const CatalogEntry* AssetCatalog::find_path(const std::filesystem::path& relativ
     return it != by_path_.end() ? find(it->second) : nullptr;
 }
 
-bool AssetCatalog::add(AssetId id, const std::filesystem::path& relative_path) {
+std::vector<CatalogEntry> AssetCatalog::entries_of_kind(AssetKind kind) const {
+    std::vector<CatalogEntry> entries;
+    for (const auto& [id, entry] : by_id_) {
+        if (entry.kind == kind) {
+            entries.push_back(entry);
+        }
+    }
+    std::ranges::sort(entries, [](const CatalogEntry& a, const CatalogEntry& b) {
+        return path_key(a.relative_path) < path_key(b.relative_path);
+    });
+    return entries;
+}
+
+bool AssetCatalog::add(AssetId id, const std::filesystem::path& relative_path, AssetKind kind) {
     if (by_id_.contains(id) || !by_path_.emplace(path_key(relative_path), id).second) {
         return false;
     }
-    by_id_.emplace(id, CatalogEntry{.id = id, .relative_path = relative_path.lexically_normal()});
+    by_id_.emplace(
+        id,
+        CatalogEntry{.id = id, .relative_path = relative_path.lexically_normal(), .kind = kind});
     return true;
 }
 

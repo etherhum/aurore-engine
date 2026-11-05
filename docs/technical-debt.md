@@ -137,6 +137,12 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   fault probes. On a matched LLVM/compiler-rt upgrade, reproduce the original
   inline form in an isolated build; remove this workaround only after the
   original malformed-JSON scenario, full suite and memory-fault probe pass.
+- **Spread (2026-11-04/05, 0022:T005, PR#128):** the same "throw outside the catch handler"
+  pattern now also appears in `engine/assets/src/asset_manager.cpp`
+  (`import_project_texture`, `resolve_texture`, `resolve_material`, `update_material`,
+  `save_material`; found by the clang-asan job as `0xc0000409` on the first CI run of
+  PR#128, fixed in `f1f377f`) as well as in `project.cpp`. New code that must report a
+  failure captures the message inside the handler and throws or returns after it.
 
 ### TD-0006 — Retained static-analysis advice needs scoped triage
 
@@ -168,6 +174,13 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   `SceneRenderer::begin_frame` and the ImGui frame build were outside what was
   timed) and no instance-buffer growth or many-texture scenario. The figures are not
   a portable performance promise and approve no budget.
+- **Update (2026-11-05, 0022:T006):** the M20 trigger has fired. A second one-off
+  baseline exists: [textured-material-baseline.md](performance/textured-material-baseline.md)
+  (the same throwaway timestamp patch plus two sampler switches, Debug, validation on,
+  a 2194x1331 image so it is not comparable with the M19 figures). Still open: no
+  committed hook, no Release or locked-clock figure, no CPU frame time, no 2K-4K load
+  time, no isolated shader cost, no third material set, no mesh-memory or material-buffer
+  figure; M21 previews (many textures, several views) are the next natural trigger.
 - **Resolution / exit:** a reviewed, approved measurement mechanism (a public RHI
   timestamp or profiler-marker call is an ADR-0003 gate, so it needs its own
   approval) and a repeatable protocol, taken in a Release configuration where the

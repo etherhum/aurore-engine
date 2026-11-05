@@ -82,3 +82,41 @@ TEST_CASE("the built-in cube has six unit axis-aligned faces of four vertices ea
     }
     CHECK(area == Approx(6.0F));
 }
+
+TEST_CASE("the built-in cube tangents follow the glTF basis of its UVs", "[editor][cube]") {
+    const auto& cube = builtin_cube_geometry();
+    // Per triangle, derive dP/du and dP/dv from the vertex UVs independently of how the cube is
+    // built. glTF's tangent is dP/du; its bitangent cross(normal, tangent) * w points toward
+    // decreasing v (texture-space "up" is a smaller v in glTF).
+    for (std::size_t t = 0; t < cube.indices.size(); t += 3) {
+        const std::uint32_t i0 = cube.indices[t];
+        const std::uint32_t i1 = cube.indices[t + 1];
+        const std::uint32_t i2 = cube.indices[t + 2];
+        const auto uv = [&](std::uint32_t i) {
+            return glm::vec2(cube.attributes[i].uv[0], cube.attributes[i].uv[1]);
+        };
+        const glm::vec3 e1 = position(i1) - position(i0);
+        const glm::vec3 e2 = position(i2) - position(i0);
+        const glm::vec2 d1 = uv(i1) - uv(i0);
+        const glm::vec2 d2 = uv(i2) - uv(i0);
+        const float inverse_area = 1.0F / ((d1.x * d2.y) - (d2.x * d1.y));
+        const glm::vec3 dp_du = ((e1 * d2.y) - (e2 * d1.y)) * inverse_area;
+        const glm::vec3 dp_dv = ((e2 * d1.x) - (e1 * d2.x)) * inverse_area;
+
+        for (const std::uint32_t i : {i0, i1, i2}) {
+            const auto& stored = cube.attributes[i].tangent;
+            const glm::vec3 tangent(stored[0], stored[1], stored[2]);
+            CHECK(glm::length(tangent) == Approx(1.0F));
+            CHECK(glm::dot(tangent, normal(i)) == Approx(0.0F).margin(1e-6));
+            CHECK(tangent.x == Approx(glm::normalize(dp_du).x).margin(1e-6));
+            CHECK(tangent.y == Approx(glm::normalize(dp_du).y).margin(1e-6));
+            CHECK(tangent.z == Approx(glm::normalize(dp_du).z).margin(1e-6));
+            CHECK(std::abs(stored[3]) == 1.0F);
+            const glm::vec3 bitangent = glm::cross(normal(i), tangent) * stored[3];
+            const glm::vec3 expected = -glm::normalize(dp_dv);
+            CHECK(bitangent.x == Approx(expected.x).margin(1e-6));
+            CHECK(bitangent.y == Approx(expected.y).margin(1e-6));
+            CHECK(bitangent.z == Approx(expected.z).margin(1e-6));
+        }
+    }
+}

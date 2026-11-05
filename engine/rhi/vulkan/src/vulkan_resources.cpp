@@ -1,7 +1,9 @@
 #include "vulkan_resources.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 #include "vulkan_barriers.hpp"
 
@@ -81,10 +83,60 @@ VkImageUsageFlags to_vk_image_usage(ImageUsage usage) noexcept {
     return flags;
 }
 
+// Owns every Vulkan object create_texture_image creates until the upload has succeeded, so a
+// VK_CHECK that throws part-way leaks neither the image, its view, the staging buffer, the
+// command pool nor the fence (ADR-0021 section 8: no failure path leaks an image). The members
+// are references to the function's locals; a handle the success path destroyed itself is null.
+class TextureUploadScope {
+public:
+    TextureUploadScope(VkDevice device, VmaAllocator allocator, VulkanImageRecord& record,
+                       VkBuffer& staging_buffer, VmaAllocation& staging_allocation,
+                       VkCommandPool& pool, VkFence& fence) noexcept
+        : device_(device), allocator_(allocator), record_(record), staging_buffer_(staging_buffer),
+          staging_allocation_(staging_allocation), pool_(pool), fence_(fence) {}
+    TextureUploadScope(const TextureUploadScope&) = delete;
+    TextureUploadScope& operator=(const TextureUploadScope&) = delete;
+
+    // The image now belongs to the resource table; the destructor leaves it alone.
+    void keep_image() noexcept {
+        keep_image_ = true;
+    }
+
+    ~TextureUploadScope() {
+        if (fence_ != VK_NULL_HANDLE) {
+            vkDestroyFence(device_, fence_, nullptr);
+        }
+        if (pool_ != VK_NULL_HANDLE) {
+            vkDestroyCommandPool(device_, pool_, nullptr);
+        }
+        if (staging_buffer_ != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(allocator_, staging_buffer_, staging_allocation_);
+        }
+        if (!keep_image_) {
+            if (record_.view != VK_NULL_HANDLE) {
+                vkDestroyImageView(device_, record_.view, nullptr);
+            }
+            if (record_.image != VK_NULL_HANDLE) {
+                vmaDestroyImage(allocator_, record_.image, record_.allocation);
+            }
+        }
+    }
+
+private:
+    VkDevice device_;
+    VmaAllocator allocator_;
+    VulkanImageRecord& record_;
+    VkBuffer& staging_buffer_;
+    VmaAllocation& staging_allocation_;
+    VkCommandPool& pool_;
+    VkFence& fence_;
+    bool keep_image_ = false;
+};
+
 } // namespace
 
 VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevice physical_device,
-                                             VkDevice device)
+                                             VkDevice device, float max_sampler_anisotropy)
     : physical_device_(physical_device), device_(device) {
     VkFormatProperties uint2_properties{};
     vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R32G32_UINT, &uint2_properties);
@@ -92,6 +144,9 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device_, &properties);
     max_color_attachments_ = properties.limits.maxColorAttachments;
+    max_image_dimension_2d_ = properties.limits.maxImageDimension2D;
+    max_sampler_anisotropy_ =
+        std::min(max_sampler_anisotropy, properties.limits.maxSamplerAnisotropy);
     VmaVulkanFunctions vulkan_functions{};
     vulkan_functions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
     vulkan_functions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
@@ -107,7 +162,9 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     VK_CHECK(vmaCreateAllocator(&allocator_info, &allocator_));
     AURORE_LOG_INFO("RHI", "VMA allocator initialized.");
 
-    // T004: one shared sampler for all bindless textures (linear, repeat).
+    // T004 / ADR-0021: one shared sampler for all bindless textures (trilinear, repeat, anisotropic
+    // when the device enabled samplerAnisotropy). maxLod is unbounded: a texture's view
+    // levelCount bounds the levels actually sampled, so one-mip textures are unaffected.
     VkSamplerCreateInfo sampler_info{};
     sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     sampler_info.magFilter = VK_FILTER_LINEAR;
@@ -116,16 +173,20 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler_info.anisotropyEnable = VK_FALSE;
-    sampler_info.maxAnisotropy = 1.0F;
+    sampler_info.anisotropyEnable = max_sampler_anisotropy_ > 1.0F ? VK_TRUE : VK_FALSE;
+    sampler_info.maxAnisotropy = max_sampler_anisotropy_ > 1.0F ? max_sampler_anisotropy_ : 1.0F;
     sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
     sampler_info.unnormalizedCoordinates = VK_FALSE;
     sampler_info.compareEnable = VK_FALSE;
     sampler_info.compareOp = VK_COMPARE_OP_ALWAYS;
     sampler_info.minLod = 0.0F;
-    sampler_info.maxLod = 0.0F;
+    sampler_info.maxLod = VK_LOD_CLAMP_NONE;
 
     VK_CHECK(vkCreateSampler(device_, &sampler_info, nullptr, &sampler_));
+    AURORE_LOG_INFO("RHI", "Shared bindless sampler created (trilinear, repeat, anisotropy {}).",
+                    sampler_info.anisotropyEnable == VK_TRUE
+                        ? std::to_string(static_cast<int>(sampler_info.maxAnisotropy)) + "x"
+                        : std::string("off"));
 }
 
 VulkanResourceManager::~VulkanResourceManager() {
@@ -165,7 +226,9 @@ VulkanResourceManager::~VulkanResourceManager() {
 VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noexcept
     : physical_device_(other.physical_device_),
       uint2_optimal_features_(other.uint2_optimal_features_),
-      max_color_attachments_(other.max_color_attachments_), device_(other.device_),
+      max_color_attachments_(other.max_color_attachments_),
+      max_image_dimension_2d_(other.max_image_dimension_2d_),
+      max_sampler_anisotropy_(other.max_sampler_anisotropy_), device_(other.device_),
       allocator_(other.allocator_), sampler_(other.sampler_),
       next_buffer_id_(other.next_buffer_id_), next_image_id_(other.next_image_id_),
       buffers_(std::move(other.buffers_)), images_(std::move(other.images_)) {
@@ -179,6 +242,8 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         physical_device_ = other.physical_device_;
         uint2_optimal_features_ = other.uint2_optimal_features_;
         max_color_attachments_ = other.max_color_attachments_;
+        max_image_dimension_2d_ = other.max_image_dimension_2d_;
+        max_sampler_anisotropy_ = other.max_sampler_anisotropy_;
         device_ = other.device_;
         allocator_ = other.allocator_;
         sampler_ = other.sampler_;
@@ -403,23 +468,48 @@ void VulkanResourceManager::destroy_image(ImageHandle handle) {
     }
 }
 
-ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std::uint32_t height,
-                                                        const void* pixels, std::size_t size,
-                                                        VkQueue queue,
+ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc, const void* pixels,
+                                                        std::size_t size, VkQueue queue,
                                                         uint32_t queue_family_index) {
-    // 1. Create the GPU-resident sampled image (R8G8B8A8_SRGB, T004).
+    const std::uint32_t width = desc.width;
+    const std::uint32_t height = desc.height;
+    const std::uint32_t mip_levels = texture_mip_levels(desc);
+    const VkFormat vk_format = to_vk_format(desc.format);
+
+    if (width > max_image_dimension_2d_ || height > max_image_dimension_2d_) {
+        AURORE_LOG_ERROR("RHI", "create_texture: extent {}x{} exceeds the device limit {}.", width,
+                         height, max_image_dimension_2d_);
+        return ImageHandle{};
+    }
+    if (mip_levels > 1) {
+        constexpr VkFormatFeatureFlags kRequired =
+            VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        VkFormatProperties format_properties{};
+        vkGetPhysicalDeviceFormatProperties(physical_device_, vk_format, &format_properties);
+        if ((format_properties.optimalTilingFeatures & kRequired) != kRequired) {
+            AURORE_LOG_ERROR("RHI",
+                             "create_texture: the device cannot blit/linearly filter format {} for "
+                             "a mip chain.",
+                             static_cast<int>(vk_format));
+            return ImageHandle{};
+        }
+    }
+
+    // 1. Create the GPU-resident sampled image (R8G8B8A8_SRGB or _UNORM, T004 / ADR-0021).
     VkImageCreateInfo image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image_info.imageType = VK_IMAGE_TYPE_2D;
     image_info.extent.width = width;
     image_info.extent.height = height;
     image_info.extent.depth = 1;
-    image_info.mipLevels = 1;
+    image_info.mipLevels = mip_levels;
     image_info.arrayLayers = 1;
-    image_info.format = VK_FORMAT_R8G8B8A8_SRGB;
+    image_info.format = vk_format;
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    image_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    image_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                       (mip_levels > 1 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0U);
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -429,8 +519,16 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     VulkanImageRecord record{};
     record.width = width;
     record.height = height;
-    record.format = Format::R8G8B8A8_SRGB;
-    record.usage = ImageUsage::Sampled | ImageUsage::TransferDst;
+    record.format = desc.format;
+    record.usage = ImageUsage::Sampled | ImageUsage::TransferDst |
+                   (mip_levels > 1 ? ImageUsage::TransferSrc : ImageUsage::None);
+
+    VkBuffer staging_buffer = VK_NULL_HANDLE;
+    VmaAllocation staging_allocation = VK_NULL_HANDLE;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    TextureUploadScope scope(device_, allocator_, record, staging_buffer, staging_allocation, pool,
+                             fence);
 
     VmaAllocationInfo alloc_info{};
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
@@ -443,7 +541,7 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     view_info.format = image_info.format;
     view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     view_info.subresourceRange.baseMipLevel = 0;
-    view_info.subresourceRange.levelCount = 1;
+    view_info.subresourceRange.levelCount = mip_levels;
     view_info.subresourceRange.baseArrayLayer = 0;
     view_info.subresourceRange.layerCount = 1;
 
@@ -461,14 +559,13 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     staging_alloc_info.flags =
         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
-    VkBuffer staging_buffer = VK_NULL_HANDLE;
-    VmaAllocation staging_allocation = VK_NULL_HANDLE;
     VmaAllocationInfo staging_alloc_result{};
 
     VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info, &staging_buffer,
                              &staging_allocation, &staging_alloc_result));
 
     std::memcpy(staging_alloc_result.pMappedData, pixels, size);
+    VK_CHECK(vmaFlushAllocation(allocator_, staging_allocation, 0, VK_WHOLE_SIZE));
 
     // 3. One-time command buffer: transition to TransferDst, copy, then
     // transition to ShaderReadOnly — same synchronous fence-wait pattern
@@ -478,7 +575,7 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
     pool_info.queueFamilyIndex = queue_family_index;
 
-    VkCommandPool pool = VK_NULL_HANDLE;
+    // `pool` is destroyed by the scope on a failure after this point.
     VK_CHECK(vkCreateCommandPool(device_, &pool_info, nullptr, &pool));
 
     VkCommandBufferAllocateInfo cmd_alloc_info{};
@@ -496,7 +593,8 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
 
     const VkImageMemoryBarrier2 to_transfer_dst =
-        make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst);
+        make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst,
+                           VK_IMAGE_ASPECT_COLOR_BIT, 0, mip_levels);
     cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
 
     VkBufferImageCopy copy_region{};
@@ -511,9 +609,34 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
     vkCmdCopyBufferToImage(cmd, staging_buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                            1, &copy_region);
 
-    const VkImageMemoryBarrier2 to_shader_read =
-        make_image_barrier(record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly);
-    cmd_pipeline_barrier2(cmd, {&to_shader_read, 1});
+    // Mip chain: level i-1 becomes the blit source (TransferDst -> TransferSrc), level i the
+    // destination (already TransferDst). Every source level then goes to ShaderReadOnly; the last
+    // level was only ever a destination.
+    for (std::uint32_t level = 1; level < mip_levels; ++level) {
+        const VkImageMemoryBarrier2 to_transfer_src =
+            make_image_barrier(record.image, ResourceState::TransferDst, ResourceState::TransferSrc,
+                               VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 1);
+        cmd_pipeline_barrier2(cmd, {&to_transfer_src, 1});
+
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
+        blit.srcOffsets[1] = {static_cast<std::int32_t>(std::max(1U, width >> (level - 1))),
+                              static_cast<std::int32_t>(std::max(1U, height >> (level - 1))), 1};
+        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
+        blit.dstOffsets[1] = {static_cast<std::int32_t>(std::max(1U, width >> level)),
+                              static_cast<std::int32_t>(std::max(1U, height >> level)), 1};
+        vkCmdBlitImage(cmd, record.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, record.image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+        const VkImageMemoryBarrier2 source_to_read = make_image_barrier(
+            record.image, ResourceState::TransferSrc, ResourceState::ShaderReadOnly,
+            VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 1);
+        cmd_pipeline_barrier2(cmd, {&source_to_read, 1});
+    }
+    const VkImageMemoryBarrier2 last_to_read =
+        make_image_barrier(record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly,
+                           VK_IMAGE_ASPECT_COLOR_BIT, mip_levels - 1, 1);
+    cmd_pipeline_barrier2(cmd, {&last_to_read, 1});
 
     VK_CHECK(vkEndCommandBuffer(cmd));
 
@@ -524,18 +647,23 @@ ImageHandle VulkanResourceManager::create_texture_image(std::uint32_t width, std
 
     VkFenceCreateInfo fence_info{};
     fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    VkFence fence = VK_NULL_HANDLE;
+    // `fence` is destroyed by the scope on a failure after this point.
     VK_CHECK(vkCreateFence(device_, &fence_info, nullptr, &fence));
 
     VK_CHECK(vkQueueSubmit(queue, 1, &submit_info, fence));
     VK_CHECK(vkWaitForFences(device_, 1, &fence, VK_TRUE, std::numeric_limits<uint64_t>::max()));
 
+    // Success: the fence, pool and staging buffer are released here (the scope then sees null).
     vkDestroyFence(device_, fence, nullptr);
+    fence = VK_NULL_HANDLE;
     vkDestroyCommandPool(device_, pool, nullptr);
+    pool = VK_NULL_HANDLE;
     vmaDestroyBuffer(allocator_, staging_buffer, staging_allocation);
+    staging_buffer = VK_NULL_HANDLE;
 
     const uint64_t id = next_image_id_++;
     images_.emplace(id, record);
+    scope.keep_image();
 
     return ImageHandle{.id = id};
 }

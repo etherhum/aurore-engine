@@ -121,6 +121,9 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - Backend descriptor layouts remain explicit C++ declarations. M5
   reflection validates the shipped bindless contract, not dynamically
   generating or automatically validating every later binding.
+- 0022:T003a added the 64 B `MaterialParams`, a fifth hand-maintained layout (the C++ struct,
+  its Slang mirror, `kMaterialParamsStride` and a reflection-offset test). Per-draw material
+  data travels as `material_index` in the existing push constant; the 128-byte shape is unchanged.
 - **Revisit:** a new per-draw payload or binding change; update the owning
   layout and shader together. Generation needs its own approved design,
   not an assumption that M5 already provides it.
@@ -171,8 +174,8 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   Registry. Non-Transform/component-less entities are omitted; references
   to an omitted parent become roots. Adding a component serializer alone
   does not broaden this enumeration.
-- Current registered fields include Transform, MeshRenderer, Name and Light; derived
-  WorldTransform and material observers are not serialized.
+- Current registered fields include Transform, MeshRenderer, Name, Light and MaterialRef; derived
+  WorldTransform is not serialized and no runtime pointer, slot or index is. An older binary ignores an unknown `MaterialRef` key and drops it on re-save (ADR-0021 section 6); a stored null id is treated as unusable.
 - **Revisit:** retained saves need an actual schema change, or an approved
   consumer requires non-Transform entities/hierarchy persistence. Preserve
   existing formats until that design is approved.
@@ -185,9 +188,9 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   [0013 inspector/gizmos](../.specify/specs/0013-editor-inspector-gizmos/spec.md).
 - The editor is one window, one loaded Scene, and save/load through the
   Scene panel's text path or the File menu's OS dialogs. Selection/inspection is single-entity and
-  the inspector edits Transform and Light; Transform, Name, reparent, create, delete and Light edits go through the undo/redo history (ADR-0018, 0021:T004).
+  the inspector edits Transform, Light and the Material of a mesh entity; Transform, Name, reparent, create, delete, Light and material assignment/value edits go through the undo/redo history (ADR-0018, 0021:T004, 0022:T005).
 - DemoColor is editor/session-local and not serialized. Reload reattaches
-  default RGB0.6/0.6/0.7; the resulting pale meshes are not lost texture assets.
+  default RGB0.6/0.6/0.7; the resulting pale meshes are not lost texture assets. An entity with a resolved `MaterialRef` ignores `DemoColor` (its instance colour is white); `DemoColor` still tints only entities without a material reference (ADR-0021 section 6).
 - **Human requests (2026-10-14, unscheduled):** native Windows Open/Save file
   dialogs and menu-bar Save/Load rather than typed Scene-panel paths. Product
   placement/native UI integration still need a bounded approved design/task;
@@ -218,7 +221,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   Procedural meshes mint fresh session-only IDs, so saved procedural references
   can fail to draw after relaunch. `find` returns null for unloaded IDs;
   consumers skip those draws.
-- Material observers are restored by loading/render code, not JSON.
+- The runtime `MeshRenderer::material` observer was removed by 0022:T004; a material is referenced by the persisted `MaterialRef` asset id and resolved through `AssetManager::resolve_material` (ADR-0021 section 6). Material and texture references now resolve after restart (delivered by 0022:T002-T005, validated live by 0022:T006).
 - **Approved scheduling (2026-10-13):** M18/project assets and M20/material
   assets in the [approved queue](../MILESTONES.md#approved-scene-authoring-queue-2026-10-13)
   must resolve authored mesh/material/texture references after restart.
@@ -233,11 +236,17 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   one diagnostic per id with the references kept) by 0020:T004 (PR#110). The
   editor no longer depends on session-scoped ids; this entry stays ACCEPTED for
   what remains below.
-- **Lifetime:** AssetManager owns CPU map entries/mesh handle values, not
-  RAII GPU allocations. Its destruction does not destroy cached buffers;
-  Device/backend retains and frees remaining GPU records at teardown.
-  Consumers must stop using destroyed handles; Device must outlive cache
-  operations. There is no cache-unload/per-manager GPU-reclamation API.
+- **Lifetime:** AssetManager owns CPU map entries and mesh handle values, not
+  RAII GPU allocations: its destruction does not destroy cached mesh buffers; the
+  Device/backend retains and frees remaining GPU records at teardown. Since
+  0022:T002 it also owns the resident textures (keyed by asset id and role) and
+  materials: `~AssetManager` destroys every resident texture through the device's
+  deferred deletion queue and each resident `MaterialInstance` returns its slot when
+  the manager's members are destroyed (ADR-0021 section 8). Consumers must stop
+  using destroyed handles; Device must outlive cache operations. There is still no
+  cache-unload API: a changed or removed texture stays resident and the 1024-texture
+  and 256-material caps fail with a diagnostic (0022:T006 exercised both); the caps
+  are the budget M21 previews must plan for.
   See [ADR-0003 ownership](decisions/ADR-0003-renderer-rhi-abstraction.md#resource-ownership-and-teardown).
 - **Revisit:** cross-launch procedural content or general scene-asset
   resolution is required by an approved feature. Do not call a generated
@@ -416,4 +425,19 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   - The light feed is collected before the panels, undo and scene load run in the frame, so an Inspector light edit shows one frame late and, on the frame a scene is loaded, the new scene's draws pair with the previous scene's lights and `sun_casts_shadows` (transient, cosmetic).
   - `last_skipped_draws` and `last_light_warning` are not reset when a scene is replaced, so loading a scene with identical ignored-light text logs no new warning ("once per change" as designed).
   - Untested boundaries: instance-buffer growth beyond the default 1024 draws (CPU and live), parsed JSON `null` and out-of-range intensity/range in the light loader (an in-memory NaN and a colour overflow are tested), and `EditHistory`'s byte budget is an estimate (`components.dump().size()`).
+  - **0022 status (2026-11-05):** M20 did not resolve any of the hazards above: `upload_buffer_data` for `CpuToGpu` still has no flush or bounds check, `kInstanceSlots` is still not tied to `kMaxFramesInFlight`, and the growth beyond 1024 draws stays untested; 0022's `MaterialEdit` entries add no bytes beyond the entry itself to `EditHistory`'s estimated budget.
 - **Revisit:** the first task that changes the RHI upload path, the frames-in-flight count, the renderer's instance buffers or the light feed (M20/0022:T001 and T003 are the likely ones), or any report of flickering instance data on another GPU. Do not fix opportunistically inside an unrelated task.
+
+## KI-0019 — Texture and material slot caps are unenforced, material writes are unsynchronized, staging copies are unflushed
+
+- **Classification / status / severity:** source-derived latent hazards found by the 0022:T000 research, none reproduced live (no caller has approached a cap and the one in-flight material write never raced visibly); RESOLVED (0022:T001, PR#123: the caps, the staging flush and the sampler/anisotropy items; 0022:T003a, PR#126: the material-write synchronization); medium for the caps (an out-of-range write was undefined behavior), low for the rest.
+- **Owner:** [0022:T001](../.specify/specs/0022-textured-pbr-material-assets/tasks.md#atomic-tasks) (slot caps, texture staging flush, sampler/anisotropy) and [0022:T003a](../.specify/specs/0022-textured-pbr-material-assets/tasks.md#atomic-tasks) (material write synchronization); approved in [ADR-0021](decisions/ADR-0021-textured-pbr-material-assets.md) sections 3 and 4.
+- **Hazards (each verified in source on 2026-11-03):**
+  - `BindlessSlotAllocator::allocate` returns `next_slot_++` with no bound; `write_material` has no `slot < kMaxMaterials` (256) check (slot 256 writes past the mapped buffer) and `write_texture`/`create_texture_from_file` no `slot < kMaxTextures` (1024) check (`engine/rhi/vulkan/src/vulkan_descriptors.*`, `vulkan_device.cpp`).
+  - `VulkanBindlessDescriptors::write_material` (`update_material`) is an immediate `memcpy` into persistently mapped memory, unlike lights and cascades which are queued to the next frame; editing a live material while a previous frame may read it can tear one frame's record (a texture index is a single aligned word, so the tear is a one-frame visual mix, not an invalid index) `[INFERENCE]`.
+  - `create_texture_image` copies into the staging buffer with no `vmaFlushAllocation` (harmless on host-coherent memory, the RX 7900 XTX used here; `AUTO_PREFER_HOST` does not guarantee coherence), the same class as KI-0018's `CpuToGpu` upload.
+  - `samplerAnisotropy` is neither verified nor enabled (`features2.features` is value-initialised) and the shared sampler clamps `maxLod` to 0, so mipmaps and anisotropic filtering cannot exist until the sampler policy of ADR-0021 lands. **Resolved by 0022:T001:** the optional feature is enabled when supported and the sampler is trilinear with an unbounded LOD range and `min(16, maxSamplerAnisotropy)` (logged at startup).
+  - **Resolution of the slot-cap and staging items (0022:T001, 2026-11-03):** `BindlessSlotAllocator` is bounded (`kMaxTextures`/`kMaxMaterials`, `kInvalidBindlessIndex` on exhaustion), `write_texture`/`write_material` throw on an out-of-range slot, `create_texture`/`create_texture_from_file` return an invalid `Texture` and `create_material` throws after a logged error (verified on the RX 7900 XTX: 1024 live textures then a refusal, the 257th material throws after exactly 256), and the staging copy is flushed with `vmaFlushAllocation`.
+  - **Resolution of the material-write item (0022:T003a, 2026-11-03):** `Device::update_material` is queued in `PendingMaterialUpdates` and copied by the GPU at the next frame start between the existing before/after barriers (the lights/cascades path); `create_material` still writes its fresh slot directly and `destroy_material` drops a queued record. The queue logic is CPU-tested; the copy itself was exercised on the RX 7900 XTX with validation on (the five-map material rewritten every frame for 6+ seconds, no validation message). No torn-record repro existed, so the race fix is proven by construction and the queue tests, not by an observed before/after.
+  - **Remaining failure-path gap, fixed by 0022:T007 (2026-11-05):** the convergence review found that `create_texture_image` leaked the image, view, staging buffer, command pool and fence when a later Vulkan call threw (the caller could not recover them); a scope guard now releases them (a device-level failure cannot be provoked by the CPU test doubles, so the fix is proven by construction, the clang-asan run of the 549-case suite and a real-editor smoke, not by a failing-before test). The cap exhaustion itself logs at critical (material) or error (texture) level by design (0022:T006 exercised both).
+- **Revisit:** none; reopen only on a report of a wrong or flickering material record.

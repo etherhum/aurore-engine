@@ -16,6 +16,7 @@
     },
     "imguizmo",
     "tinygltf",
-    "joltphysics"
+    "joltphysics",
+    "mikktspace"
   ]
 }

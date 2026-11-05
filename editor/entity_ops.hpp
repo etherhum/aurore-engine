@@ -64,7 +64,8 @@ struct HandleRemap {
 [[nodiscard]] EntitySnapshot capture_entity(const ecs::Registry& registry, ecs::Entity entity);
 
 // Creates one new entity per snapshot node with the saved components (MeshRenderer keeps its
-// AssetId/first_index and gets a null material, as after a reload) and rebuilds the hierarchy
+// AssetId/first_index and MaterialRef its asset id; nothing is re-resolved, as after a reload)
+// and rebuilds the hierarchy
 // through Scene::set_parent in snapshot order. The new root becomes the last child of `parent`
 // when `parent` is valid, else a root. Returns the new root. When `remap` is given, one entry
 // per created node (snapshot order, root first) records which handle it replaces.

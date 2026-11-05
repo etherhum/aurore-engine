@@ -62,6 +62,7 @@
 #include "inspector_panel.hpp"
 #include "light_feed.hpp"
 #include "light_marker.hpp"
+#include "material_authoring.hpp"
 #include "menu_bar.hpp"
 #include "scene_draws.hpp"
 #include "scene_io_panel.hpp"
@@ -170,10 +171,10 @@ int main() {
         return 1;
     }
 
-    // The session-only default shading inputs of every editor draw (no persistent material
-    // before M20, ADR-0020 section 4): the entity's DemoColor is the albedo, tinting a 1x1
-    // white texture; roughness/metallic are the fixed defaults below (a mid-rough dielectric,
-    // close to lighting_demo's 0.45/0 spheres).
+    // The default shading inputs of every editor draw without a material reference
+    // (ADR-0020 section 4, ADR-0021 section 6): the entity's DemoColor is the albedo, tinting a
+    // 1x1 white texture; roughness/metallic are the fixed defaults below (a mid-rough dielectric,
+    // close to lighting_demo's 0.45/0). An entity with a MaterialRef draws that material instead.
     const rhi::Texture white_texture =
         device->create_texture_from_file(std::filesystem::path(AURORE_EDITOR_WHITE_TEXTURE));
     if (!white_texture.valid()) {
@@ -191,6 +192,20 @@ int main() {
     const editor::DrawMaterial draw_material{.material_index = default_material.material_index(),
                                              .bindless_texture_index =
                                                  white_texture.bindless_index};
+    // The error material of an unresolved MaterialRef (ADR-0021 section 6): an opaque magenta,
+    // rough dielectric created once, so the geometry stays visible and pickable; the reference
+    // itself is kept and saved unchanged.
+    aurore::materials::MaterialParams error_material_params{};
+    error_material_params.albedo[0] = 1.0F;
+    error_material_params.albedo[1] = 0.0F;
+    error_material_params.albedo[2] = 1.0F;
+    error_material_params.roughness = 0.8F;
+    error_material_params.metallic = 0.0F;
+    const aurore::materials::MaterialInstance error_material(*device, rhi::PipelineHandle{},
+                                                             error_material_params);
+    const editor::DrawMaterial error_draw_material{
+        .material_index = error_material.material_index(),
+        .bindless_texture_index = white_texture.bindless_index};
 
     const rhi::vulkan::NativeHandles native = rhi::vulkan::native_handles(*device);
 
@@ -326,6 +341,11 @@ int main() {
     // Owned by Main beside the scene and selection; cleared when a scene load commits. The
     // editing surfaces record into it in the next task (0019:T005).
     editor::EditHistory edit_history;
+    // Replays of material edits (undo/redo) go through the resident materials (ADR-0021 section
+    // 9); `material_context` is the state the Inspector's Material entry shares with this file.
+    editor::AssetMaterialApplier material_applier(asset_manager);
+    edit_history.set_material_applier(&material_applier);
+    editor::MaterialInspectorContext material_context(asset_manager);
     ecs::Entity root = editor_scene->registry().create();
     editor_scene->registry().emplace<ecs::Transform>(root,
                                                      ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
@@ -352,7 +372,7 @@ int main() {
             sphere,
             ecs::Transform{.position = {-3.0F, 0.0F, 0.0F}, .scale = {800.0F, 800.0F, 800.0F}});
         editor_scene->registry().emplace<ecs::MeshRenderer>(
-            sphere, ecs::MeshRenderer{.mesh = *sphere_mesh, .first_index = 0, .material = nullptr});
+            sphere, ecs::MeshRenderer{.mesh = *sphere_mesh, .first_index = 0});
         editor_scene->registry().emplace<editor::DemoColor>(
             sphere, editor::DemoColor{.r = 0.9F, .g = 0.7F, .b = 0.2F});
     }
@@ -433,6 +453,16 @@ int main() {
     // main menu bar (ADR-0019 section 4): each menu item calls exactly what the existing
     // control already runs, so they cannot diverge.
     const auto save_scene_to = [&](const std::filesystem::path& path) {
+        // Edited materials are written with the scene (ADR-0021 section 9); a failure keeps
+        // that material dirty and is reported, and the scene is still written.
+        const editor::MaterialSaveSummary saved_materials =
+            editor::save_dirty_materials(asset_manager);
+        if (!saved_materials.failures.empty()) {
+            material_context.report(false, "Material save failed: " + saved_materials.failures[0]);
+        } else if (saved_materials.saved != 0) {
+            material_context.report(true, "Saved " + std::to_string(saved_materials.saved) +
+                                              " material(s)");
+        }
         const std::string text = editor::scene_path_to_text(path);
         if (text.size() >= sizeof(scene_path_buffer)) {
             AURORE_LOG_ERROR("Editor", "Scene save failed: path longer than {} bytes: {}",
@@ -457,9 +487,9 @@ int main() {
         }
         // Scene::load() emplaces newly-created entities into the existing Registry rather
         // than replacing it (M11) - a fresh Scene is constructed and loaded into instead
-        // (mirrors samples/scene_demo's Key::K handling exactly). MeshRenderer now
-        // round-trips through Scene serialization; DemoColor/material observers remain
-        // session-local - re-attach so the reloaded hierarchy remains visible. Scene::load()
+        // (mirrors samples/scene_demo's Key::K handling exactly). MeshRenderer and MaterialRef
+        // round-trip through Scene serialization; DemoColor remains session-local - re-attach
+        // so the reloaded hierarchy remains visible. Scene::load()
         // already logs via AURORE_LOG_FATAL on failure (M11) and throws - caught here so a
         // missing/malformed file logs and leaves the editor running rather than crashing it
         // (spec 0012 R4).
@@ -551,6 +581,10 @@ int main() {
     // folder; the one-line result (success or the cause of a refusal) shows in the Scene panel.
     const std::array<platform::FileFilter, 2> mesh_file_filters = {
         platform::FileFilter{.name = "glTF models", .pattern = "*.glb;*.gltf"},
+        platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+    // The texture slots of the Inspector's Material entry (ADR-0021 section 9): PNG and JPEG.
+    const std::array<platform::FileFilter, 2> texture_file_filters = {
+        platform::FileFilter{.name = "PNG and JPEG images", .pattern = "*.png;*.jpg;*.jpeg"},
         platform::FileFilter{.name = "All files", .pattern = "*.*"}};
     std::string import_status;
     bool import_failed = false;
@@ -782,15 +816,28 @@ int main() {
         const editor::HierarchyActions hierarchy_actions =
             editor::draw_hierarchy_panel(*editor_scene, selection, edit_history);
         editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
-                                     selection.scene_epoch(), edit_history);
+                                     selection.scene_epoch(), edit_history, material_context);
 
         const editor::LightSummary light_summary = make_light_summary();
         const std::string light_status = editor::light_count_text(light_summary);
         const std::string light_warning = editor::light_warning_text(light_summary);
         const editor::SceneIoAction io_action = editor::draw_scene_io_panel(
             scene_path_buffer, sizeof(scene_path_buffer),
-            editor::count_unresolved_meshes(editor_scene->registry(), asset_manager), light_status,
-            light_warning, import_status, import_failed);
+            editor::count_unresolved_meshes(editor_scene->registry(), asset_manager),
+            asset_manager.dirty_materials().size(), light_status, light_warning, import_status,
+            import_failed);
+        // The OS dialog of a material texture slot runs here, after the panels, like the menu
+        // commands (the Inspector only records the request).
+        if (material_context.texture_pick.has_value()) {
+            const editor::TexturePickRequest request = *material_context.texture_pick;
+            material_context.texture_pick.reset();
+            if (const std::optional<std::filesystem::path> chosen = platform::open_file_dialog(
+                    app.window(), "Choose Texture", texture_file_filters, project.assets_dir())) {
+                const editor::AuthoringResult result = editor::set_material_texture_from_file(
+                    asset_manager, edit_history, request.material, request.slot, *chosen);
+                material_context.report(result.ok, result.message);
+            }
+        }
         if (io_action.save_clicked) {
             save_scene_to(editor::scene_path_from_text(scene_path_buffer));
         }
@@ -857,7 +904,7 @@ int main() {
                 core::perspective(render_camera.fov_radians, render_camera.aspect,
                                   render_camera.near_plane, render_camera.far_plane);
             editor::collect_scene_draws(editor_scene->registry(), asset_manager, *rendered_view,
-                                        draw_material, draw_list);
+                                        draw_material, error_draw_material, draw_list);
             editor::append_light_marker_draws(editor_scene->registry(), asset_manager,
                                               render_camera.position, draw_material, draw_list);
             renderer->begin_frame(scene_renderer::FrameInput{
@@ -906,6 +953,14 @@ int main() {
         }
     });
 
+    // ADR-0021 section 9: edited materials are written by File > Save; one that was not is
+    // reported here (the editor has no exit prompt).
+    if (const std::vector<std::string> unsaved = editor::dirty_material_labels(asset_manager);
+        !unsaved.empty()) {
+        for (const std::string& label : unsaved) {
+            AURORE_LOG_WARN("Editor", "Exiting with an unsaved material edit: {}", label);
+        }
+    }
     device->wait_idle();
     for (auto& panel : view_panels) {
         panel.reset(); // must run before ImGui_ImplVulkan_Shutdown() below.

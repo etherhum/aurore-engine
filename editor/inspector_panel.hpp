@@ -1,17 +1,23 @@
 #pragma once
 
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/asset_manager.hpp>
+#include <aurore/assets/material_asset.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/scene.hpp>
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace aurore::editor {
 
 class EditHistory;
+struct MaterialInspectorContext;
 
 // A has function reports whether an entity currently has this
 // component; a draw function renders that component's editable ImGui
@@ -24,7 +30,8 @@ class EditHistory;
 // serializable component necessarily wants the same UI treatment (or
 // vice versa).
 using ComponentInspectorHasFn = std::function<bool(const ecs::Registry&, ecs::Entity)>;
-using ComponentInspectorDrawFn = std::function<bool(ecs::Registry&, ecs::Entity, EditHistory&)>;
+using ComponentInspectorDrawFn =
+    std::function<bool(ecs::Registry&, ecs::Entity, EditHistory&, MaterialInspectorContext&)>;
 
 struct ComponentInspectorEntry {
     std::string name;
@@ -32,12 +39,34 @@ struct ComponentInspectorEntry {
     ComponentInspectorDrawFn draw;
 };
 
-// The explicit component-type registry draw_inspector_panel() iterates
-// over. `MeshRenderer` is deliberately not registered this milestone
-// (spec.md's non-goals - no asset-UUID system exists yet to build a
-// meaningful editor for its GPU-resource references, mirrors M11's
-// identical exclusion from serialization).
+// The explicit component-type registry draw_inspector_panel() iterates over: Transform, Light
+// and Material (an entity with a MeshRenderer, 0022:T005). `MeshRenderer` itself is not
+// registered: its mesh reference has no editor surface (the asset browser is M21).
 [[nodiscard]] const std::vector<ComponentInspectorEntry>& component_inspector_registry();
+
+// The mutable state the Material inspector entry shares with `main` across frames (ADR-0021
+// section 9). `assets` is the resident material store the entry reads and edits (the components
+// themselves cannot reach an AssetManager). Choosing a texture file needs the OS dialog, which
+// `main` runs after the panels like the menu commands: the entry only records the request in
+// `texture_pick`, and `main` clears it once it has handled it. `status` is the last one-line
+// outcome of an authoring action (shown under the entry; red when !status_ok).
+struct TexturePickRequest {
+    assets::AssetId material;
+    assets::TextureSlot slot = assets::TextureSlot::BaseColor;
+};
+struct MaterialInspectorContext {
+    explicit MaterialInspectorContext(assets::AssetManager& manager) : assets(manager) {}
+
+    assets::AssetManager& assets;
+    std::optional<TexturePickRequest> texture_pick;
+    std::string status;
+    bool status_ok = true;
+
+    void report(bool ok, std::string message) {
+        status_ok = ok;
+        status = std::move(message);
+    }
+};
 
 // Draws the docked "Inspector" ImGui panel (spec 0013-editor-inspector-
 // gizmos T003, R1): shows every registered component `selected` has,
@@ -45,10 +74,12 @@ struct ComponentInspectorEntry {
 // `selected` is `ecs::kNullEntity`/invalid (nothing selected in the
 // shared authority). `scene_epoch` is the selection authority's current scene epoch:
 // a pending name edit never survives a scene replacement. Every value edit made here is
-// recorded in `history`: one entry per name commit and one per transform widget interaction
-// (activation to deactivation), never one per frame. Call once per frame, between
+// recorded in `history`: one entry per name commit, one per transform widget interaction
+// (activation to deactivation) and the material edits of `materials` (one entry per assignment,
+// per slot change and per value interaction), never one per frame. Call once per frame, between
 // `ImGui::NewFrame()` and `ImGui::Render()`.
 void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
-                          std::uint64_t scene_epoch, EditHistory& history);
+                          std::uint64_t scene_epoch, EditHistory& history,
+                          MaterialInspectorContext& materials);
 
 } // namespace aurore::editor

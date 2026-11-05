@@ -38,6 +38,15 @@ inline void write_text_file(const std::filesystem::path& path, const std::string
     file << text;
 }
 
+// The number of files named `*.tmp` anywhere under `root`: the atomic writers must leave none.
+inline std::size_t count_temporary_files(const std::filesystem::path& root) {
+    std::size_t count = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+        count += entry.is_regular_file() && entry.path().extension() == ".tmp" ? 1U : 0U;
+    }
+    return count;
+}
+
 // Writes `<root>/aurore.project.json` and an empty `<root>/Assets/`.
 inline void write_project(const std::filesystem::path& root, const std::string& name = "Test") {
     std::filesystem::create_directories(root / assets::kProjectAssetsDirName);
@@ -46,14 +55,19 @@ inline void write_project(const std::filesystem::path& root, const std::string& 
 }
 
 // Writes `<source>.meta.json` with the given id in the sidecar format (the source file itself is
-// not touched or required).
-inline void write_sidecar(const std::filesystem::path& source, assets::AssetId id) {
+// not touched or required). The importer name follows the kind like the engine's own sidecars.
+inline void write_sidecar(const std::filesystem::path& source, assets::AssetId id,
+                          assets::AssetKind kind = assets::AssetKind::Mesh) {
     std::filesystem::path sidecar = source;
     sidecar += ".meta.json";
+    const char* importer = kind == assets::AssetKind::Texture    ? "texture_image"
+                           : kind == assets::AssetKind::Material ? "material_json"
+                                                                 : "gltf_mesh_importer";
     const assets::AssetMetadata metadata{.id = id,
                                          .content_hash = "0000000000000000",
-                                         .importer_name = "gltf_mesh_importer",
-                                         .importer_version = 1};
+                                         .importer_name = importer,
+                                         .importer_version = 1,
+                                         .kind = kind};
     write_text_file(sidecar, nlohmann::json(metadata).dump(2));
 }
 

@@ -31,7 +31,6 @@ void attach_default_renderables(ecs::Registry& registry, assets::AssetId cube_me
             registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
                                                             .mesh = cube_mesh,
                                                             .first_index = 0,
-                                                            .material = nullptr,
                                                         });
         }
         if (!registry.has<DemoColor>(entity)) {

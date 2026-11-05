@@ -9,6 +9,7 @@
 // catalog file exists, and scene files keep storing only AssetIds.
 
 #include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/asset_metadata.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -23,6 +24,8 @@ struct CatalogEntry {
     // Source file path relative to the scanned Assets/ folder (generic '/' separators when
     // rendered with generic_string()). The sidecar is this path plus ".meta.json".
     std::filesystem::path relative_path;
+    // The sidecar's `kind` (absent in the sidecar = Mesh).
+    AssetKind kind = AssetKind::Mesh;
 };
 
 // A problem found while scanning; the scan itself never throws for a bad sidecar.
@@ -34,6 +37,9 @@ struct CatalogDiagnostic {
         // The sidecar could not be parsed, lacks a required key, has a null id or has no source
         // name; it is skipped.
         CorruptSidecar,
+        // The sidecar's `kind` is not "mesh", "texture" or "material" (ADR-0021 section 1); it is
+        // skipped, never silently treated as a mesh.
+        UnknownKind,
     };
     Kind kind;
     // Sidecar path relative to the scanned Assets/ folder.
@@ -53,11 +59,14 @@ public:
     [[nodiscard]] const CatalogEntry* find(AssetId id) const noexcept;
     // Exact match (after lexical normalization) of a source path relative to Assets/.
     [[nodiscard]] const CatalogEntry* find_path(const std::filesystem::path& relative_path) const;
+    // Every entry of `kind`, ordered by relative path (generic UTF-8 form), so a listing is
+    // deterministic. Entries are copies: later add() calls do not affect the result.
+    [[nodiscard]] std::vector<CatalogEntry> entries_of_kind(AssetKind kind) const;
 
     // Adds the entry of a source file that was imported at runtime (its sidecar already exists
     // beside it), so the catalog stays equal to what a rescan would produce. Returns false and
     // changes nothing when `id` or `relative_path` is already in the catalog.
-    bool add(AssetId id, const std::filesystem::path& relative_path);
+    bool add(AssetId id, const std::filesystem::path& relative_path, AssetKind kind);
 
     [[nodiscard]] std::size_t size() const noexcept {
         return by_id_.size();

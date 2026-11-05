@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 
 namespace aurore::rhi {
 
@@ -76,6 +77,17 @@ public:
     // descriptor set (R3/R4). Returns an invalid Texture (see
     // Texture::valid()) on failure.
     virtual Texture create_texture_from_file(const std::filesystem::path& path) = 0;
+    // Creates a 2D RGBA8 texture from caller-supplied pixels (tightly packed,
+    // width * height * 4 bytes, rows top-down) and registers it in the bindless
+    // descriptor set (ADR-0021 section 3). `desc.format` selects the colour-space
+    // role (R8G8B8A8_SRGB colour / R8G8B8A8_UNORM linear data); `desc.generate_mips`
+    // builds the full mip chain. The upload is synchronous on the render thread.
+    // Returns an invalid Texture (and logs an error) for an invalid desc or pixel
+    // span (see texture_desc_error), when the backend cannot generate mips for the
+    // format, or when the bindless texture capacity is exhausted. Release with
+    // destroy_texture.
+    [[nodiscard]] virtual Texture create_texture(const TextureDesc& desc,
+                                                 std::span<const std::byte> pixels) = 0;
     // Frees the bindless descriptor slot and destroys the underlying image.
     virtual void destroy_texture(Texture texture) = 0;
 
@@ -92,9 +104,11 @@ public:
     // continuing with a wrong index would corrupt another material's
     // data.
     [[nodiscard]] virtual std::uint32_t create_material(const void* data, std::size_t size) = 0;
-    // Overwrites an already-allocated material's parameters in place
-    // (same slot, no new allocation) — used when a MaterialInstance's
-    // parameters change after creation.
+    // Replaces an already-allocated material's parameters (same slot, no new allocation) - used
+    // when a MaterialInstance's parameters change after creation. Like update_lights, the data is
+    // queued and reaches the GPU at the start of the next render_frame() (ordered after every
+    // earlier frame's reads, 0022:T003a), so a frame still executing never reads a torn record;
+    // the latest call before a frame wins.
     virtual void update_material(std::uint32_t material_index, const void* data,
                                  std::size_t size) = 0;
     // Frees a material's slot (deferred, mirrors destroy_texture's

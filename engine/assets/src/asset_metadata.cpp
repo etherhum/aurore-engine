@@ -3,6 +3,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 namespace aurore::assets {
@@ -21,6 +22,53 @@ std::filesystem::path sidecar_path_for(const std::filesystem::path& source_path)
 }
 
 } // namespace
+
+void write_file_atomic(const std::filesystem::path& path, std::string_view text) {
+    std::filesystem::path temporary = path;
+    // A name no user file has (random suffix), so an existing "<file>.tmp" is never overwritten
+    // or deleted.
+    temporary += "." + AssetId::generate().to_string() + ".tmp";
+    bool written = false;
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (out.is_open()) {
+            out.write(text.data(), static_cast<std::streamsize>(text.size()));
+            out.flush();
+            written = out.good();
+        }
+    }
+    std::error_code ec;
+    if (written) {
+        std::filesystem::rename(temporary, path, ec);
+    }
+    if (!written || ec) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw std::runtime_error("write_file_atomic: cannot write " + path.string() +
+                                 (ec ? ": " + ec.message() : std::string()));
+    }
+}
+
+std::string_view to_string(AssetKind kind) noexcept {
+    switch (kind) {
+    case AssetKind::Mesh:
+        return "mesh";
+    case AssetKind::Texture:
+        return "texture";
+    case AssetKind::Material:
+        return "material";
+    }
+    return "unknown";
+}
+
+std::optional<AssetKind> parse_asset_kind(std::string_view text) noexcept {
+    for (const AssetKind kind : {AssetKind::Mesh, AssetKind::Texture, AssetKind::Material}) {
+        if (text == to_string(kind)) {
+            return kind;
+        }
+    }
+    return std::nullopt;
+}
 
 std::string compute_content_hash(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
@@ -60,6 +108,10 @@ void to_json(nlohmann::json& j, const AssetMetadata& metadata) {
         {"importer_name", metadata.importer_name},
         {"importer_version", metadata.importer_version},
     };
+    // Meshes omit the key: it keeps every sidecar written before kinds existed byte-identical.
+    if (metadata.kind != AssetKind::Mesh) {
+        j["kind"] = to_string(metadata.kind);
+    }
 }
 
 void from_json(const nlohmann::json& j, AssetMetadata& metadata) {
@@ -67,10 +119,24 @@ void from_json(const nlohmann::json& j, AssetMetadata& metadata) {
     j.at("content_hash").get_to(metadata.content_hash);
     j.at("importer_name").get_to(metadata.importer_name);
     j.at("importer_version").get_to(metadata.importer_version);
+
+    metadata.kind = AssetKind::Mesh;
+    const auto kind = j.find("kind");
+    if (kind != j.end()) {
+        const std::string* text = kind->is_string() ? kind->get_ptr<const std::string*>() : nullptr;
+        const std::optional<AssetKind> parsed =
+            text != nullptr ? parse_asset_kind(*text) : std::nullopt;
+        if (!parsed) {
+            throw UnknownAssetKind("unknown asset kind " + kind->dump() +
+                                   " (expected \"mesh\", \"texture\" or \"material\")");
+        }
+        metadata.kind = *parsed;
+    }
 }
 
 AssetMetadata load_or_create_sidecar(const std::filesystem::path& source_path,
-                                     const std::string& importer_name, int importer_version) {
+                                     const std::string& importer_name, int importer_version,
+                                     AssetKind kind) {
     if (!std::filesystem::exists(source_path)) {
         throw std::runtime_error("load_or_create_sidecar: source file does not exist: " +
                                  source_path.string());
@@ -96,6 +162,7 @@ AssetMetadata load_or_create_sidecar(const std::filesystem::path& source_path,
         .content_hash = compute_content_hash(source_path),
         .importer_name = importer_name,
         .importer_version = importer_version,
+        .kind = kind,
     };
 
     nlohmann::json j = metadata;
