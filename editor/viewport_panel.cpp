@@ -3,9 +3,12 @@
 #include <aurore/rhi/vulkan_native_handles.hpp>
 
 #include <cmath>
+#include <cstring>
+#include <format>
 #include <imgui_impl_vulkan.h>
 #include <limits>
 #include <optional>
+#include <string>
 
 #include "edit_history.hpp"
 #include "gizmo.hpp"
@@ -92,10 +95,75 @@ void ViewportPanel::recreate_images(int width, int height) {
     ++image_generation_;
 }
 
+namespace {
+
+constexpr float kMarkerRadius = 9.0F;
+constexpr ImU32 kMarkerGround = IM_COL32(110, 220, 130, 255);
+constexpr ImU32 kMarkerAir = IM_COL32(240, 190, 90, 255);
+constexpr ImU32 kMarkerNone = IM_COL32(235, 100, 90, 255);
+
+// The hover marker of a dragged mesh (ADR-0022 section 5): a ring at the cursor, which is where
+// the drop ray passes, coloured by the branch of the rule that decides the position, with the
+// position as text. No ghost mesh.
+void draw_drop_marker(ViewportPoint cursor, const std::optional<DropPoint>& drop) {
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 center(cursor.x, cursor.y);
+    const ImU32 color = !drop ? kMarkerNone : (drop->on_ground ? kMarkerGround : kMarkerAir);
+    draw_list->AddCircle(center, kMarkerRadius, color, 24, 2.0F);
+    draw_list->AddCircleFilled(center, 2.0F, color);
+    const std::string text =
+        !drop ? std::string("cannot place here")
+              : std::format("{} ({:.2f}, {:.2f}, {:.2f})", drop->on_ground ? "ground" : "in air",
+                            drop->position.x, drop->position.y, drop->position.z);
+    draw_list->AddText(ImVec2(center.x + kMarkerRadius + 4.0F, center.y - 2.0F * kMarkerRadius),
+                       color, text.c_str());
+}
+
+} // namespace
+
+std::optional<DropPoint> ViewportPanel::drop_point_at(ViewportPoint cursor) const noexcept {
+    if (!submitted_frame_ || !viewport_image_available(image_region_) ||
+        !same_viewport_image(submitted_frame_->image, image_region_)) {
+        return std::nullopt;
+    }
+    return viewport_drop_point(submitted_frame_->image, cursor, submitted_frame_->view,
+                               submitted_frame_->projection, submitted_frame_->orbit_distance);
+}
+
+void ViewportPanel::handle_asset_drop() {
+    if (!ImGui::BeginDragDropTarget()) {
+        return;
+    }
+    // Peek at the payload while it hovers (the marker) and take it on the release; accepting
+    // only a mesh or material by value keeps a texture payload undelivered.
+    const ImGuiPayload* current = ImGui::GetDragDropPayload();
+    if (current != nullptr && current->IsDataType(kAssetPayloadType) &&
+        current->DataSize == static_cast<int>(sizeof(AssetPayload))) {
+        AssetPayload asset;
+        std::memcpy(&asset, current->Data, sizeof(asset));
+        if (viewport_accepts_asset(asset.kind)) {
+            const ImGuiPayload* payload =
+                ImGui::AcceptDragDropPayload(kAssetPayloadType, ImGuiDragDropFlags_AcceptPeekOnly);
+            if (payload != nullptr) {
+                const ImVec2 mouse = ImGui::GetMousePos();
+                const ViewportPoint cursor{.x = mouse.x, .y = mouse.y};
+                if (payload->IsDelivery()) {
+                    drop_request_ =
+                        AssetDropRequest{.id = asset.id, .kind = asset.kind, .cursor = cursor};
+                } else if (asset.kind == assets::AssetKind::Mesh) {
+                    draw_drop_marker(cursor, drop_point_at(cursor));
+                }
+            }
+        }
+    }
+    ImGui::EndDragDropTarget();
+}
+
 void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
                                const core::Mat4& view, const core::Mat4& projection,
                                EditHistory& history) {
     pick_request_.reset();
+    drop_request_.reset();
     // Pre-existing gap (found during T004 manual verification, unrelated
     // to the gizmo itself): with no saved imgui.ini layout, this window
     // has no explicit size hint, so on its very first appearance ImGui
@@ -111,7 +179,12 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
         ImGui::End();
         return;
     }
-    is_hovered_ = ImGui::IsWindowHovered();
+    // While a payload is dragged the source row is the active item, which blocks the default
+    // window hover; the drop target must still make this view the one that renders.
+    const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
+    const bool asset_drag = dragged != nullptr && dragged->IsDataType(kAssetPayloadType);
+    is_hovered_ = ImGui::IsWindowHovered(asset_drag ? ImGuiHoveredFlags_AllowWhenBlockedByActiveItem
+                                                    : ImGuiHoveredFlags_None);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     if (!std::isfinite(avail.x) || !std::isfinite(avail.y) || avail.x < 1.0F || avail.y < 1.0F ||
@@ -150,6 +223,10 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
             invalidate_picking();
         }
         image_region_ = image;
+        // The asset drop target comes right after the image item, before the gizmo adds items.
+        if (image.visible) {
+            handle_asset_drop();
+        }
 
         // The gizmo must be drawn while this window is still current
         // (ImGuizmo::SetDrawlist() targets the current window) - scoped
@@ -185,7 +262,7 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
 
 void ViewportPanel::render(rhi::CommandList& cmd, scene_renderer::SceneRenderer* renderer,
                            const core::Mat4& view, const core::Mat4& projection,
-                           std::uint64_t scene_epoch) {
+                           std::uint64_t scene_epoch, float orbit_distance) {
     // The previous snapshot cannot describe pixels after this pass overwrites
     // them, even while this new recording is not yet a submitted frame.
     submitted_frame_.reset();
@@ -241,6 +318,7 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene_renderer::SceneRenderer*
         .image = image_region_,
         .view = view,
         .projection = projection,
+        .orbit_distance = orbit_distance,
     };
 }
 

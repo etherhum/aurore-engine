@@ -3,6 +3,7 @@
 #include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/mesh_asset.hpp>
+#include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/scene/scene.hpp>
 
@@ -39,6 +40,12 @@ class SelectionState;
                                                   const std::vector<assets::ModelNode>& nodes,
                                                   assets::AssetId id, std::string_view file_stem);
 
+// The snapshot of the model `id` the manager holds (its mesh and node tree), named from
+// `file_stem` like build_model_snapshot. Shared by import_model and place_cataloged_mesh.
+// Throws std::runtime_error when the model is not loaded or has no nodes to place.
+[[nodiscard]] EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager,
+                                                   assets::AssetId id, std::string_view file_stem);
+
 // The outcome of one import: `message` is a single line for the Scene panel (and was logged).
 struct ImportResult {
     bool ok = false;
@@ -63,5 +70,19 @@ struct ImportResult {
 ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_scene,
                           SelectionState& selection, EditHistory& history,
                           const std::filesystem::path& source);
+
+// Places the cataloged mesh asset `id` (a browser drop, 0023:T004, ADR-0022 section 5) with the
+// root entity's translation set to `position`; its rotation and scale stay the model's own (a
+// multi-root model's identity group root takes the position, and a root node's own translation
+// is replaced, not added). The parent is the scene root, never the selection. The asset is
+// resolved first (loaded when it is not yet; it then stays resident like every scene asset), so
+// an id that is not in the catalog, whose source is gone, that does not import or that is not a
+// mesh places nothing; so does a non-finite position. Success is ONE history entry
+// (insert_subtree) and selects the new root; every failure changes the scene, selection and
+// history not at all and is logged once. The new entity has no WorldTransform until the next
+// propagation. Never throws.
+ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene::Scene& current_scene,
+                                  SelectionState& selection, EditHistory& history,
+                                  assets::AssetId id, const core::Vec3& position);
 
 } // namespace aurore::editor

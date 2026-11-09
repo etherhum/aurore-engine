@@ -38,6 +38,10 @@ struct SceneRendererDesc {
     bool entity_id_output = false;
     // Initial instance-buffer capacity in draws; grows by recreation (deferred destruction).
     std::uint32_t instance_capacity = 1024;
+    // Creates the clustered light-culling pipeline. False (a preview renderer, ADR-0022 section
+    // 2) creates none: record_light_culling and record_prepasses then never dispatch, so this
+    // renderer cannot touch the device-global cluster buffers the scene's renderer owns.
+    bool light_culling = true;
 };
 
 struct FrameInput {
@@ -47,6 +51,10 @@ struct FrameInput {
     std::span<const lighting::LightData> lights;
     std::span<const Draw> draws;
     bool shadows_enabled = true;
+    // False (a preview renderer, ADR-0022 section 2): begin_frame uploads neither the light
+    // array nor the shadow cascades, which are device-global and belong to the scene's renderer,
+    // and the frame is never shadowed. Draws then rely on kInstanceFlagPreviewRig lighting.
+    bool upload_lights = true;
     bool debug_heatmap = false; // per-cluster light-count heatmap instead of lit colour
 };
 
@@ -130,6 +138,7 @@ private:
     bool shadows_active_ = false;
     bool heatmap_ = false;
     bool instances_uploaded_ = true;
+    bool light_culling_ = true;
 
     rhi::ResourceState shadow_map_state_ = rhi::ResourceState::Undefined; // direct path only
     FrameStats stats_{};

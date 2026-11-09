@@ -41,6 +41,7 @@ add_executable(aurore_tests
     test_cascade_math.cpp
     test_cascade_view_projection.cpp
     test_scene_renderer.cpp
+    test_scene_renderer_frame.cpp
     test_entity.cpp
     test_sparse_set.cpp
     test_registry.cpp
@@ -59,6 +60,7 @@ add_executable(aurore_tests
     test_texture_asset.cpp
     test_material_asset.cpp
     test_resident_assets.cpp
+    test_preview_loads.cpp
     test_sandbox_content.cpp
     test_tangent_generation.cpp
     test_gltf_tangents.cpp
@@ -99,6 +101,18 @@ add_executable(aurore_tests
     ../editor/light_marker.cpp
     test_editor_material_authoring.cpp
     ../editor/material_authoring.cpp
+    test_editor_asset_browser.cpp
+    ../editor/asset_browser.cpp
+    test_editor_thumbnail_cache.cpp
+    ../editor/thumbnail_cache.cpp
+    test_editor_preview_state.cpp
+    ../editor/preview_state.cpp
+    test_editor_preview_geometry.cpp
+    ../editor/preview_geometry.cpp
+    test_editor_model_preview.cpp
+    ../editor/model_preview.cpp
+    test_editor_placement.cpp
+    ../editor/placement.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_asset_import_project.cpp

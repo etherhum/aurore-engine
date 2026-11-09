@@ -27,6 +27,7 @@ add_library(aurore_assets STATIC
     src/texture_asset.cpp
     src/material_asset.cpp
     src/asset_manager.cpp
+    src/asset_preview.cpp
 )
 
 target_include_directories(aurore_assets

@@ -181,6 +181,15 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   committed hook, no Release or locked-clock figure, no CPU frame time, no 2K-4K load
   time, no isolated shader cost, no third material set, no mesh-memory or material-buffer
   figure; M21 previews (many textures, several views) are the next natural trigger.
+- **Update (2026-11-09, 0023:T005):** the M21 trigger has fired. A third one-off record exists:
+  [asset-browser-baseline.md](performance/asset-browser-baseline.md) (the same throwaway
+  timestamp patch plus a counter patch in `asset_preview.cpp` and a CPU timing test, Debug,
+  validation on, a 1318x664 image, so not comparable with the earlier figures): the preview cost
+  of a 1440-asset sweep, 15.81 MiB for the 256-entry cache, the transient slot reuse, the catalog
+  scan and list-build times at 100/1000/5000 entries and a cap scenario. Still open, in addition to
+  the items above: no committed hook, no Release or locked-clock figure, no frame-time
+  distribution (240-frame means only), no isolated per-asset preview cost, no first-view latency
+  and no real (non-tiny) asset sizes; a 5000-entry scan and list build costs about 1.6 s in Debug.
 - **Resolution / exit:** a reviewed, approved measurement mechanism (a public RHI
   timestamp or profiler-marker call is an ADR-0003 gate, so it needs its own
   approval) and a repeatable protocol, taken in a Release configuration where the
@@ -188,3 +197,27 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
 - **Reason deferred / trigger:** ADR-0020 §8 approved recording, not judging. Revisit
   when M20 adds per-draw texture sampling (the research file's measurement scenarios
   compare against this baseline) or when a frame-time regression is suspected.
+
+### TD-0008 — Asset thumbnails have no disk cache (M21 approved decision)
+
+- **Classification / status:** deliberate deferral; OPEN; low until measured.
+- **Owner:** [ADR-0022](decisions/ADR-0022-asset-browser-placement.md) section 4 (0023:T000, approved 2026-11-06), 0023:T003.
+- **Problem / impact:** thumbnails live in an in-memory LRU of 256 entries and are regenerated each session through transient asset loads (a decode and upload of up to five 1K textures per material preview, one transient load per frame). A first view of a large catalog pays that cost on every session. The cost is an unmeasured hypothesis.
+- **Update (2026-11-09, 0023:T005):** measured in a Debug build ([record](performance/asset-browser-baseline.md)): a sweep over 1440 assets rendered a preview on 5.7-7.8% of the frames, adding about 0.003 ms of GPU time to the frame mean and at most 0.026 ms of wall time over the vsync pace; the 256-entry cache costs 15.81 MiB. No first-view latency in isolation and no hitch distribution were captured, so the exit condition below has not fired; the catalog scan and the first list build (about 1.6 s at 5000 entries in Debug) are the larger first-session cost.
+- **Resolution / exit:** a disk cache (a whole-image RHI readback, a PNG writer, a location beside the project that does not touch sidecars, an invalidation rule on content hash and preview version) approved as its own decision once 0023:T005's measurements show an unacceptable first-view latency or hitch, or background decode is approved.
+- **Reason deferred / trigger:** a disk cache needs a public RHI change and a new file format (ADR-0003 and format gates); Unreal and Godot persist thumbnails, so the revisit is expected.
+
+### TD-0009 — Latent items and untested boundaries left by the M21 convergence review
+
+- **Classification / status:** accepted debt; OPEN; low (no current trigger, each is a latent or cosmetic item found by the independent convergence review of 0023 on 2026-11-09 and not fixed in 0023:T006).
+- **Owner:** [0023:T006](../.specify/specs/0023-asset-browser-placement/tasks.md) (the review record); the first task that touches the named code, in particular M22's preview environment (0024:T005).
+- **Items:**
+  - `AssetPreview::clear()` retires up to 257 ImGui sets that stay allocated for 2 submitted frames; a future project change could overflow the pool (about 270). Add a `wait_idle()` plus an immediate release in `clear()` when a project change exists (today it runs only at teardown, which already waits).
+  - `preview_rig_color` takes `normalize(cross(F, up))`, which is NaN when the camera looks along the Y axis; the current preview directions never do.
+  - A material edit re-pends the preview pane even when the Assets window is closed, and a continuous edit keeps the pane and that material's thumbnail on the placeholder until it stops (the pane outranks every thumbnail).
+  - The Refresh status line never clears, and its text names a rescan that no longer describes later imports.
+  - `place_cataloged_mesh` places an already resident mesh even after its catalog entry or source is gone (`resolve` answers `AlreadyLoaded` first); unreachable from the UI today.
+  - The "displayed image equals the submitted frame" gate of `ViewportPanel::drop_point_at` has no CPU test (the geometry it calls is tested).
+  - Untested boundaries: a rescan keeping resident textures and materials (only a mesh is checked), `entries()` not being rebuilt at an unchanged revision, a count of "reported once" log lines, `place_cataloged_mesh` with a model without nodes (it throws after `resolve`, leaving the asset resident), a CPU round trip of a placed entity, the shader's `& 2u` against `kInstanceFlagPreviewRig`, and the preview renderer's instance-buffer growth (`instance_capacity` 64 while a model can have more draws; growth runs inside the `render_frame` callback, the KI-0018 hazard).
+- **Resolution / exit:** fix each with a behavioral test when the owning code is next changed; none blocks a feature.
+- **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task); each item needs a design choice or a device-level test seam that is not justified alone.

@@ -10,8 +10,8 @@ namespace {
 
 // Returns true on the frame the item is activated. The label/shortcut/enabled state all come from
 // the command layer so the menu cannot disagree with it.
-bool command_item(MenuCommand command, const MenuState& state) {
-    return ImGui::MenuItem(menu_label(command), menu_shortcut(command), false,
+bool command_item(MenuCommand command, const MenuState& state, bool checked = false) {
+    return ImGui::MenuItem(menu_label(command), menu_shortcut(command), checked,
                            command_enabled(command, state));
 }
 
@@ -59,6 +59,12 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
             if (command_item(command, state)) {
                 activated = command;
             }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("View")) {
+        if (command_item(MenuCommand::ToggleAssetsPanel, state, state.assets_panel_open)) {
+            activated = MenuCommand::ToggleAssetsPanel;
         }
         ImGui::EndMenu();
     }

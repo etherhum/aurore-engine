@@ -9,6 +9,7 @@ namespace {
 constexpr float kSidebarWidthFraction = 0.22F;
 constexpr float kHierarchyHeightFraction = 0.38F;
 constexpr float kSceneHeightFraction = 0.25F;
+constexpr float kAssetsHeightFraction = 0.28F;
 } // namespace
 
 bool apply_fresh_dock_layout(ImGuiID dockspace_id) {
@@ -35,15 +36,21 @@ bool apply_fresh_dock_layout(ImGuiID dockspace_id) {
     ImGuiID inspector = 0;
     ImGui::DockBuilderSplitNode(below_hierarchy, ImGuiDir_Down, kSceneHeightFraction, &scene,
                                 &inspector);
+    // The Assets window is a bottom strip under the viewport tabs (ADR-0022 section 7).
+    ImGuiID assets = 0;
+    ImGuiID viewport_tabs = 0;
+    ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, kAssetsHeightFraction, &assets,
+                                &viewport_tabs);
 
     ImGui::DockBuilderDockWindow("Hierarchy", hierarchy);
     ImGui::DockBuilderDockWindow("Inspector", inspector);
     ImGui::DockBuilderDockWindow("Scene", scene);
+    ImGui::DockBuilderDockWindow("Assets", assets);
     // Viewport (unlit) and Renderer (lit) are tabs of the same node, Viewport active (ADR-0020
     // tabs amendment). ImGui selects the tab docked last (observed, not documented), so the
     // Viewport goes second.
-    ImGui::DockBuilderDockWindow("Renderer", center);
-    ImGui::DockBuilderDockWindow("Viewport", center);
+    ImGui::DockBuilderDockWindow("Renderer", viewport_tabs);
+    ImGui::DockBuilderDockWindow("Viewport", viewport_tabs);
     ImGui::DockBuilderFinish(dockspace_id);
     return true;
 }

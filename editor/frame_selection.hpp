@@ -32,6 +32,14 @@ struct FrameFit {
     float distance = 0.0F;
 };
 
+// The orbit target and distance that fit a sphere of `radius` around `center` inside
+// `camera`'s field of view (the narrower of the vertical and horizontal FOV decides), with
+// kFrameMargin, the distance clamped to [camera.min_distance, camera.max_distance]. nullopt
+// for unusable camera facts, a non-finite center/radius, a negative radius or a non-finite
+// result.
+[[nodiscard]] std::optional<FrameFit> fit_sphere(const core::Vec3& center, float radius,
+                                                 const FrameCamera& camera);
+
 // Frames `entity` and its descendants. Every valid mesh bound in the subtree
 // contributes the world-space box of its eight local corners (through the current
 // WorldTransform, so rotation, non-uniform and reflected scale are all covered

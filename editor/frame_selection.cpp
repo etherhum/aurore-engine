@@ -127,6 +127,15 @@ std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
         }
     }
 
+    return fit_sphere(center, radius, camera);
+}
+
+std::optional<FrameFit> fit_sphere(const core::Vec3& center, float radius,
+                                   const FrameCamera& camera) {
+    if (!usable(camera) || !is_finite(center) || !std::isfinite(radius) || radius < 0.0F) {
+        return std::nullopt;
+    }
+
     // The sphere must fit both the vertical and the horizontal field of view, so the
     // narrower one decides the distance.
     const float tan_half_vertical = std::tan(0.5F * camera.vertical_fov_radians);
@@ -134,7 +143,7 @@ std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
     const float half_fov = 0.5F * std::min(camera.vertical_fov_radians, horizontal_fov);
     const float distance = radius / std::sin(half_fov) * kFrameMargin;
 
-    if (!is_finite(center) || !std::isfinite(distance)) {
+    if (!std::isfinite(distance)) {
         return std::nullopt;
     }
     return FrameFit{.target = center,

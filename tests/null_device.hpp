@@ -58,6 +58,12 @@ public:
     }
     void update_material(std::uint32_t, const void*, std::size_t) override {}
     void destroy_material(std::uint32_t) override {}
+    [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override {
+        return 1024; // never exhausted
+    }
+    [[nodiscard]] std::uint32_t free_material_slots() const noexcept override {
+        return 256;
+    }
 
     void update_lights(const void*, std::uint32_t) override {}
 

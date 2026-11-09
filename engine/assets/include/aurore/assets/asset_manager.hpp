@@ -59,6 +59,14 @@ struct ProjectImport {
     std::vector<std::string> warnings;
 };
 
+// Outcome of AssetManager::rescan_project.
+struct RescanResult {
+    // False when no project is open or Assets/ could not be read; the catalog is then unchanged.
+    bool ok = false;
+    // Human-readable cause when !ok; empty otherwise.
+    std::string detail;
+};
+
 // A material kept resident by AssetManager (ADR-0021 section 8): the parsed file, the bindless
 // indices its slots resolved to and the one device material slot that holds its parameters.
 // Nothing here is ever serialized: the file holds texture asset ids only.
@@ -88,6 +96,54 @@ struct SaveResult {
     bool saved = false;
     // The cause when `saved` is false.
     std::string detail;
+};
+
+// Outcome of a transient preview load (ADR-0022 section 3).
+enum class PreviewStatus : std::uint8_t {
+    Ready,    // usable until the PreviewScope ends
+    Deferred, // the one-transient-load-per-frame budget is spent: nothing was attempted, ask again
+              // after the next begin_preview_frame()
+    Failed,   // the asset cannot be previewed; `detail` says why (reported once per asset)
+};
+
+// What PreviewScope::texture returns: the texture to show (colour role, sRGB).
+struct PreviewTexture {
+    PreviewStatus status = PreviewStatus::Failed;
+    std::string detail;
+    rhi::Texture texture{};
+};
+
+// What PreviewScope::material returns: the device material slot to draw with.
+struct PreviewMaterial {
+    PreviewStatus status = PreviewStatus::Failed;
+    std::string detail;
+    std::uint32_t material_index = rhi::kInvalidBindlessIndex;
+};
+
+// What PreviewScope::mesh returns: the geometry and the model's node hierarchy (nullptr for a
+// built-in or procedural mesh, which has none). The pointers stay valid until the scope ends (a
+// resident asset: as long as the manager).
+struct PreviewMesh {
+    PreviewStatus status = PreviewStatus::Failed;
+    std::string detail;
+    const MeshAsset* mesh = nullptr;
+    const std::vector<ModelNode>* nodes = nullptr;
+};
+
+class PreviewScope;
+
+// One GPU texture exists per (asset, colour-space role) (ADR-0021 section 2). The resident cache
+// and a PreviewScope key their textures the same way.
+struct TextureKey {
+    AssetId id;
+    TextureRole role = TextureRole::Color;
+    friend bool operator==(const TextureKey&, const TextureKey&) noexcept = default;
+};
+struct TextureKeyHash {
+    std::size_t operator()(const TextureKey& key) const noexcept {
+        return std::hash<AssetId>{}(key.id) ^
+               (static_cast<std::size_t>(key.role) + 1) * 0x9E3779B97F4A7C15ULL;
+    }
 };
 
 // Ties together AssetMetadata's sidecar (T004) and the glTF mesh
@@ -132,6 +188,14 @@ public:
     // available through catalog().diagnostics(). Throws
     // std::runtime_error if Assets/ cannot be read.
     void open_project(Project project);
+
+    // Rescans the open project's Assets/ folder and replaces the catalog with the result, so
+    // files added or removed outside the editor appear (ADR-0022 section 1). Everything resident
+    // (meshes, textures, materials) stays: the caches are keyed by id and never depend on the
+    // catalog. Entries that vanished from disk stay resolvable only if already resident; the
+    // catalog revision advances. Never throws: with no open project or an unreadable Assets/
+    // folder the old catalog is kept and the cause is returned and logged once.
+    [[nodiscard]] RescanResult rescan_project();
 
     [[nodiscard]] const std::optional<Project>& project() const noexcept {
         return project_;
@@ -229,6 +293,11 @@ public:
     [[nodiscard]] bool material_dirty(AssetId id) const noexcept;
     // Every resident material with unsaved changes, in catalog path order.
     [[nodiscard]] std::vector<AssetId> dirty_materials() const;
+    // The resident materials whose values or textures update_material changed since the last
+    // call (each id once, in first-change order), and forgets them. A host that caches something
+    // derived from a material (the editor's thumbnails, ADR-0022 section 4) polls this once per
+    // frame; a refused or no-op update is not reported.
+    [[nodiscard]] std::vector<AssetId> take_updated_materials();
 
     // Writes a dirty resident material to its file (temporary file plus rename) and refreshes the
     // content hash of its sidecar; the identity is untouched. A material that is not dirty is a
@@ -244,6 +313,31 @@ public:
     [[nodiscard]] AssetId create_material_asset(const std::filesystem::path& relative_path,
                                                 const MaterialAsset& material);
 
+    // ---- Transient preview loads (0023:T002, ADR-0022 section 3) ----
+
+    // The most transient asset loads one frame may start. A load is one asset: a texture, a
+    // mesh, or a material together with every texture it needs that is not already resident.
+    // Reusing a resident asset is not a load. The value is a hypothesis to be measured (0023:T005).
+    static constexpr std::uint32_t kPreviewLoadsPerFrame = 1;
+
+    // The device slots a transient preview load never takes from the scene (0023:T005a,
+    // ADR-0022 section 3): a preview load is refused (one warning per asset, the failure
+    // placeholder) unless at least this many bindless texture slots, or material slots, stay free
+    // afterwards; the resident path (scene loading, assignment) may use every slot. A material
+    // preview needs a free material slot and, worst case, one free texture slot per texture slot
+    // of the material. The values are hypotheses to be measured.
+    static constexpr std::uint32_t kPreviewTextureReserve = 32;
+    static constexpr std::uint32_t kPreviewMaterialReserve = 8;
+
+    // Starts a new frame for the preview budget: the host calls this once per rendered frame.
+    void begin_preview_frame() noexcept {
+        preview_loads_this_frame_ = 0;
+    }
+
+    // Opens a scope that loads assets for a preview outside the resident caches and releases
+    // them when it ends. Destroy every scope before the manager.
+    [[nodiscard]] PreviewScope begin_preview();
+
     // Frees every resident texture (deferred through the device) and material slot. Destroy the
     // manager before the device.
     ~AssetManager();
@@ -253,17 +347,38 @@ public:
     AssetManager& operator=(AssetManager&&) = delete;
 
 private:
-    struct TextureKey {
-        AssetId id;
-        TextureRole role = TextureRole::Color;
-        friend bool operator==(const TextureKey&, const TextureKey&) noexcept = default;
+    friend class PreviewScope;
+
+    // The result of making one asset's data without caching it: the shared decode and creation
+    // code of the resident path (resolve*) and of PreviewScope. On a failure `result` carries the
+    // status and cause and nothing was created or left behind.
+    struct TextureLoad {
+        ResolveResult result;
+        rhi::Texture texture{};
     };
-    struct TextureKeyHash {
-        std::size_t operator()(const TextureKey& key) const noexcept {
-            return std::hash<AssetId>{}(key.id) ^
-                   (static_cast<std::size_t>(key.role) + 1) * 0x9E3779B97F4A7C15ULL;
-        }
+    struct ModelLoad {
+        ResolveResult result;
+        std::optional<ImportedModel> model;
     };
+    struct MaterialLoad {
+        ResolveResult result;
+        std::optional<ResidentMaterial> material;
+    };
+    // Maps one slot of a material file to the bindless index its texture resolved to (or
+    // rhi::kInvalidBindlessIndex for an empty or unusable slot).
+    using SlotTextureResolver = std::function<std::uint32_t(TextureSlot, AssetId)>;
+
+    // Decodes the texture asset `id` and uploads it in `role`.
+    [[nodiscard]] TextureLoad load_texture(AssetId id, TextureRole role);
+    // Imports the model asset `id`.
+    [[nodiscard]] ModelLoad load_model(AssetId id);
+    // Reads the material asset `id`, takes its device slot and fills its slots through `resolver`.
+    [[nodiscard]] MaterialLoad load_material(AssetId id, const SlotTextureResolver& resolver);
+    // Logs the first failure to preview `id` and no later one until it previews successfully.
+    void report_preview_failure(AssetId id, std::string_view detail);
+    // Logs one warning per texture id that cannot be used inside a material.
+    void report_unusable_texture(AssetId material, TextureSlot slot, AssetId texture,
+                                 std::string_view detail);
 
     // Caches an imported model's mesh and nodes under `id`.
     void adopt_import(AssetId id, ImportedModel model);
@@ -283,8 +398,68 @@ private:
     std::unordered_map<AssetId, ResidentMaterial> materials_;
     // Texture ids already reported as unusable inside a material (one warning per id).
     std::unordered_set<AssetId> reported_textures_;
+    // Assets whose last preview failed and was reported (one diagnostic per asset).
+    std::unordered_set<AssetId> reported_previews_;
+    // Resident materials changed by update_material and not yet taken.
+    std::vector<AssetId> updated_materials_;
+    std::uint32_t preview_loads_this_frame_ = 0;
     std::optional<Project> project_;
     AssetCatalog catalog_;
+};
+
+// Loads assets for previews (ADR-0022 section 3, ADR-0021 section 8 revisited): transient copies
+// that never enter AssetManager's resident caches, so a browse over hundreds of assets cannot
+// exhaust the 1024-texture and 256-material capacities the scene needs. An asset that is
+// already resident (a placed mesh, an assigned material, a texture one uses) is reused, never
+// loaded again. The decode and creation code is the resident path's own.
+//
+// Lifetime: everything this scope loaded is released when it ends, through the device's
+// deferred deletion (the device returns a texture or material slot to its pool only after the
+// frames in flight that may read it have finished, so a released slot keeps counting against
+// the capacity during that deferral, exactly as the budget requires). The scope must therefore
+// outlive the recording of every frame that draws with it and may end right after
+// Device::render_frame returns. An asset that cannot be previewed (a missing or invalid file, a
+// refused device allocation, a full capacity) is returned as Failed, never thrown, and leaves
+// the caches and the device's slots as they were; only std::bad_alloc of the host propagates.
+// A scope must not be used after it was moved from.
+class PreviewScope {
+public:
+    ~PreviewScope();
+    PreviewScope(const PreviewScope&) = delete;
+    PreviewScope& operator=(const PreviewScope&) = delete;
+    PreviewScope(PreviewScope&& other) noexcept;
+    PreviewScope& operator=(PreviewScope&&) = delete;
+
+    // The texture asset `id` as an sRGB colour texture.
+    [[nodiscard]] PreviewTexture texture(AssetId id);
+    // The material asset `id`: the device slot holding its factors and its (transient or
+    // resident) bindless texture indices. A texture the material cannot use leaves its slot
+    // empty with one warning per texture id, exactly as for a resident material.
+    [[nodiscard]] PreviewMaterial material(AssetId id);
+    // The mesh asset `id`: its buffers and node hierarchy.
+    [[nodiscard]] PreviewMesh mesh(AssetId id);
+
+private:
+    friend class AssetManager;
+    explicit PreviewScope(AssetManager& manager) noexcept : manager_(&manager) {}
+
+    struct TransientMesh {
+        MeshAsset mesh;
+        std::vector<ModelNode> nodes;
+    };
+
+    // True when this frame may start another transient load (and counts it).
+    [[nodiscard]] bool take_load_budget() noexcept;
+    // The bindless index of the texture of one material slot, loading it transiently when it is
+    // not resident.
+    [[nodiscard]] std::uint32_t slot_texture_index(AssetId material, TextureSlot slot,
+                                                   AssetId texture);
+    void release() noexcept;
+
+    AssetManager* manager_;
+    std::unordered_map<TextureKey, rhi::Texture, TextureKeyHash> textures_;
+    std::unordered_map<AssetId, ResidentMaterial> materials_;
+    std::unordered_map<AssetId, TransientMesh> meshes_;
 };
 
 } // namespace aurore::assets

@@ -36,6 +36,11 @@ public:
     [[nodiscard]] std::size_t live_buffers() const {
         return buffers_created_ - buffers_destroyed_;
     }
+    // Destroys of a buffer, texture or material slot that is not live (never created or already
+    // destroyed): a leak-free, double-free-free owner keeps this at 0.
+    [[nodiscard]] std::size_t invalid_destroys() const {
+        return invalid_destroys_;
+    }
 
     // The next creation/upload with this 1-based ordinal (counted over the device's lifetime)
     // throws std::runtime_error. 0 disables.
@@ -77,8 +82,11 @@ public:
         return handle;
     }
     void destroy_buffer(rhi::BufferHandle buffer) override {
+        if (buffers_.erase(buffer.id) == 0) {
+            ++invalid_destroys_;
+            return;
+        }
         ++buffers_destroyed_;
-        buffers_.erase(buffer.id);
     }
 
     rhi::ImageHandle create_image(const rhi::ImageDesc&) override {
@@ -92,12 +100,29 @@ public:
     }
 
     rhi::PipelineHandle create_graphics_pipeline(const rhi::GraphicsPipelineDesc&) override {
-        return {};
+        ++graphics_pipelines_created_;
+        return rhi::PipelineHandle{.id = next_id_++};
     }
     rhi::PipelineHandle create_compute_pipeline(const rhi::ComputePipelineDesc&) override {
-        return {};
+        ++compute_pipelines_created_;
+        return rhi::PipelineHandle{.id = next_id_++};
     }
     void destroy_pipeline(rhi::PipelineHandle) override {}
+
+    [[nodiscard]] std::size_t graphics_pipelines_created() const {
+        return graphics_pipelines_created_;
+    }
+    [[nodiscard]] std::size_t compute_pipelines_created() const {
+        return compute_pipelines_created_;
+    }
+    // Calls of update_lights / update_shadow_cascades: the device-global scene lighting state a
+    // preview renderer must never write.
+    [[nodiscard]] std::size_t light_uploads() const {
+        return light_uploads_;
+    }
+    [[nodiscard]] std::size_t cascade_uploads() const {
+        return cascade_uploads_;
+    }
 
     void upload_buffer_data(rhi::BufferHandle buffer, std::size_t offset, const void* data,
                             std::size_t size) override {
@@ -138,10 +163,12 @@ public:
         return texture;
     }
     void destroy_texture(rhi::Texture texture) override {
-        if (textures_.erase(texture.image.id) != 0) {
-            ++textures_destroyed_;
-            free_texture_slots_.push_back(texture.bindless_index);
+        if (textures_.erase(texture.image.id) == 0) {
+            ++invalid_destroys_;
+            return;
         }
+        ++textures_destroyed_;
+        free_texture_slots_.push_back(texture.bindless_index);
     }
 
     [[nodiscard]] std::size_t textures_created() const {
@@ -183,10 +210,21 @@ public:
         store_material(slot, data, size);
     }
     void destroy_material(std::uint32_t slot) override {
-        if (materials_.erase(slot) != 0) {
-            ++materials_destroyed_;
-            free_material_slots_.push_back(slot);
+        if (materials_.erase(slot) == 0) {
+            ++invalid_destroys_;
+            return;
         }
+        ++materials_destroyed_;
+        free_material_slots_.push_back(slot);
+    }
+    // The slots still free: the capacity minus the slots in use (this fake frees at once).
+    [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override {
+        return texture_capacity_ -
+               (next_texture_slot_ - static_cast<std::uint32_t>(free_texture_slots_.size()));
+    }
+    [[nodiscard]] std::uint32_t free_material_slots() const noexcept override {
+        return material_capacity_ -
+               (next_material_slot_ - static_cast<std::uint32_t>(free_material_slots_.size()));
     }
 
     [[nodiscard]] std::size_t materials_created() const {
@@ -211,7 +249,9 @@ public:
         material_capacity_ = capacity;
     }
 
-    void update_lights(const void*, std::uint32_t) override {}
+    void update_lights(const void*, std::uint32_t) override {
+        ++light_uploads_;
+    }
 
     void bind_shadow_map_array(rhi::ImageHandle) override {}
 
@@ -219,7 +259,9 @@ public:
         return {};
     }
 
-    void update_shadow_cascades(const void*, std::uint32_t) override {}
+    void update_shadow_cascades(const void*, std::uint32_t) override {
+        ++cascade_uploads_;
+    }
 
     bool render_frame(const std::function<void(rhi::CommandList&)>&) override {
         return false;
@@ -260,6 +302,11 @@ private:
     std::uint32_t material_capacity_ = 256;
     std::size_t materials_created_ = 0;
     std::size_t materials_destroyed_ = 0;
+    std::size_t invalid_destroys_ = 0;
+    std::size_t graphics_pipelines_created_ = 0;
+    std::size_t compute_pipelines_created_ = 0;
+    std::size_t light_uploads_ = 0;
+    std::size_t cascade_uploads_ = 0;
     std::size_t material_updates_ = 0;
 };
 

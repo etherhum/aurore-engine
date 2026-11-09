@@ -485,6 +485,16 @@ void VulkanDevice::destroy_material(std::uint32_t material_index) {
     });
 }
 
+// A destroyed slot is only freed by the deferred queue above (or destroy_texture's), so it counts
+// as in use here, exactly as allocation sees it.
+std::uint32_t VulkanDevice::free_texture_slots() const noexcept {
+    return bindless_->free_slot_count();
+}
+
+std::uint32_t VulkanDevice::free_material_slots() const noexcept {
+    return bindless_->free_material_slot_count();
+}
+
 void VulkanDevice::update_lights(const void* data, std::uint32_t light_count) {
     bindless_->write_lights(data, light_count);
 }

@@ -117,6 +117,14 @@ public:
     // reading the old data through that slot index.
     virtual void destroy_material(std::uint32_t material_index) = 0;
 
+    // The slots of the bindless texture table and of the material table that are still free
+    // (0023:T005a, ADR-0022 section 3): capacity minus the slots in use, where a slot whose
+    // texture or material was destroyed counts as in use until the deferred destruction frees it,
+    // exactly as allocation sees it. Read-only and never throws; the asset layer uses them to
+    // keep a reserve for the scene when it loads transient preview assets.
+    [[nodiscard]] virtual std::uint32_t free_texture_slots() const noexcept = 0;
+    [[nodiscard]] virtual std::uint32_t free_material_slots() const noexcept = 0;
+
     // Scene light data (spec 0008, R1/R3) — overwrites the engine's
     // fixed-capacity light data storage buffer with
     // `light_count` LightData-sized entries (Vulkan-free per ADR-0003 —

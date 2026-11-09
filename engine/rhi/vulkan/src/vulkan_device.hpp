@@ -48,6 +48,8 @@ public:
     std::uint32_t create_material(const void* data, std::size_t size) override;
     void update_material(std::uint32_t material_index, const void* data, std::size_t size) override;
     void destroy_material(std::uint32_t material_index) override;
+    [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override;
+    [[nodiscard]] std::uint32_t free_material_slots() const noexcept override;
 
     void update_lights(const void* data, std::uint32_t light_count) override;
 

@@ -22,6 +22,7 @@ bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
     case MenuCommand::CreateEmptyEntity:
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
+    case MenuCommand::ToggleAssetsPanel:
         return true;
     case MenuCommand::ImportMesh:
     case MenuCommand::LoadScene:
@@ -59,6 +60,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Directional Light";
     case MenuCommand::CreatePointLight:
         return "Point Light";
+    case MenuCommand::ToggleAssetsPanel:
+        return "Assets";
     }
     return "";
 }
@@ -82,6 +85,7 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::CreateEmptyEntity:
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
+    case MenuCommand::ToggleAssetsPanel:
         return "";
     }
     return "";
@@ -142,6 +146,9 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
         return true;
     case MenuCommand::CreatePointLight:
         ops.create_point_light();
+        return true;
+    case MenuCommand::ToggleAssetsPanel:
+        ops.toggle_assets_panel();
         return true;
     }
     return false;

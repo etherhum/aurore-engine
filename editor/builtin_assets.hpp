@@ -34,4 +34,18 @@ namespace aurore::editor {
     return id;
 }
 
+// The asset previews' built-in sphere and quad (ADR-0022 sections 2 and 4), minted once as random
+// UUIDv4 on 2026-11-06. Session-only preview meshes, never saved in a scene.
+[[nodiscard]] inline assets::AssetId builtin_preview_sphere_id() {
+    static const assets::AssetId id =
+        assets::AssetId::from_string("c3b7e5a2-4d19-4f6e-9a08-2e61b7d4f3c9");
+    return id;
+}
+
+[[nodiscard]] inline assets::AssetId builtin_preview_quad_id() {
+    static const assets::AssetId id =
+        assets::AssetId::from_string("9e2d4a71-85bc-4c3f-b6a0-d17f58e0a24b");
+    return id;
+}
+
 } // namespace aurore::editor

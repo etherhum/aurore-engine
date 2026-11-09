@@ -107,6 +107,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   bypass is approved. Implemented by 0021:T001a (the renderer's direct-path pre-pass
   recording) and 0021:T002 (the editor's two views call it; the shadow cascades are
   recorded by 0021:T005, delivered); this entry stays ACTIVE.
+- **Asset preview passes (0023:T003, ADR-0022 section 2):** `editor/asset_preview.*` extends this exception with its own direct offscreen passes (a pooled 128 x 128 colour image per thumbnail slot, a 256 x 256 pane image and one shared depth image), recorded before the views' passes with manual transitions the class owns (Undefined once, then ShaderReadOnly and ColorAttachmentWrite around each render). It uses no graph, no shadow map and no cluster buffer, and its renderer uploads no light state (`FrameInput::upload_lights = false`, no light culling). The same revisit conditions apply.
 
 ## KI-0004 — Push-constant headroom and hand-maintained layouts
 
@@ -222,6 +223,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   can fail to draw after relaunch. `find` returns null for unloaded IDs;
   consumers skip those draws.
 - The runtime `MeshRenderer::material` observer was removed by 0022:T004; a material is referenced by the persisted `MaterialRef` asset id and resolved through `AssetManager::resolve_material` (ADR-0021 section 6). Material and texture references now resolve after restart (delivered by 0022:T002-T005, validated live by 0022:T006).
+- ADR-0022 (approved 2026-11-06, implemented by 0023:T002) keeps this limitation for scene content: asset previews load textures, materials and meshes in a transient `AssetManager` scope (`begin_preview()`/`PreviewScope`) outside the resident caches, so browsing does not consume the 1024/256 caps permanently (a real-device smoke of 3000 frames recycled more than 3600 transient texture slots through a 1024-slot table). There is still no unload API; the thumbnail renderer that uses the scope was delivered by 0023:T003 (PR#134). Since 0023:T005a (2026-11-09, human-approved) a transient preview load leaves a reserve for the scene (32 texture and 8 material slots, `Device::free_texture_slots()`/`free_material_slots()`); the resident path may still use every slot, so a scene that fills the tables itself (the live 300-material scene: 254 resident, 46 unresolved with the device's `[critical]` line each) is not prevented by it, only previews are refused (one warning per asset).
 - **Approved scheduling (2026-10-13):** M18/project assets and M20/material
   assets in the [approved queue](../MILESTONES.md#approved-scene-authoring-queue-2026-10-13)
   must resolve authored mesh/material/texture references after restart.

@@ -31,6 +31,8 @@ enum class MenuCommand : std::uint8_t {
     CreateEmptyEntity,
     CreateDirectionalLight,
     CreatePointLight,
+    // View > Assets: shows or hides the dockable Assets window (0023:T001).
+    ToggleAssetsPanel,
 };
 
 // The editor facts that decide whether a command can run right now. Plain values captured by
@@ -39,6 +41,8 @@ struct MenuState {
     bool can_undo = false;
     bool can_redo = false;
     bool has_selection = false;
+    // The Assets window is currently shown (the View > Assets check mark).
+    bool assets_panel_open = false;
     // A gizmo drag owns the pointer and an edit interaction is open: nothing that replaces,
     // saves or replays the scene may run until it ends (the shortcuts are gated the same way,
     // ADR-0018 section 3). Quit is always available.
@@ -73,6 +77,8 @@ struct MenuOperations {
     std::function<void()> create_empty_entity;
     std::function<void()> create_directional_light;
     std::function<void()> create_point_light;
+    // View > Assets: the same toggle the window's own close button flips.
+    std::function<void()> toggle_assets_panel;
 };
 
 // Runs `command` when it is enabled for `state`. Returns true when an operation ran. A disabled
@@ -84,9 +90,9 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
 [[nodiscard]] std::filesystem::path scene_path_from_text(std::string_view utf8);
 [[nodiscard]] std::string scene_path_to_text(const std::filesystem::path& path);
 
-// Draws the main menu bar (File, Edit, Create) and returns the command the user activated this
-// frame. Call once per frame after ImGui::NewFrame() and before the dockspace, so the dock layout's
-// work area already excludes the bar. Items are disabled per `command_enabled`.
+// Draws the main menu bar (File, Edit, Create, View) and returns the command the user activated
+// this frame. Call once per frame after ImGui::NewFrame() and before the dockspace, so the dock
+// layout's work area already excludes the bar. Items are disabled per `command_enabled`.
 [[nodiscard]] std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state);
 
 } // namespace aurore::editor

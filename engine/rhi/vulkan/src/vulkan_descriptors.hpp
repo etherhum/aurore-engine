@@ -63,6 +63,11 @@ public:
         return capacity_;
     }
 
+    // Slots that can still be handed out: the capacity minus the slots in use.
+    [[nodiscard]] std::uint32_t free_count() const noexcept {
+        return capacity_ - allocated_count();
+    }
+
 private:
     std::uint32_t capacity_;
     std::uint32_t next_slot_ = 0;
@@ -227,6 +232,9 @@ public:
     void free_slot(std::uint32_t slot) {
         slots_.free(slot);
     }
+    [[nodiscard]] std::uint32_t free_slot_count() const noexcept {
+        return slots_.free_count();
+    }
 
     // Writes a combined image sampler descriptor into the given slot.
     void write_texture(std::uint32_t slot, VkImageView view, VkSampler sampler) const;
@@ -245,6 +253,9 @@ public:
     }
     void free_material_slot(std::uint32_t slot) {
         material_slots_.free(slot);
+    }
+    [[nodiscard]] std::uint32_t free_material_slot_count() const noexcept {
+        return material_slots_.free_count();
     }
 
     // Writes `size` bytes (must equal kMaterialParamsStride) into the

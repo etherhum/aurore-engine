@@ -832,3 +832,36 @@ TEST_CASE("import_project_texture refuses what is not a usable project image and
         CHECK(manager.catalog().find(first)->relative_path.generic_string() == "Textures/a.png");
     }
 }
+
+TEST_CASE("update_material reports each changed material once and nothing for a refused edit",
+          "[assets][resident][material]") {
+    const ResidentProject project;
+    const AssetId first = project.add_material("Materials/a.material.json", MaterialAsset{});
+    const AssetId second = project.add_material("Materials/b.material.json", MaterialAsset{});
+    CountingDevice device;
+    AssetManager manager(device);
+    manager.open_project(project.open());
+    REQUIRE(manager.resolve_material(first).ok());
+    REQUIRE(manager.resolve_material(second).ok());
+    CHECK(manager.take_updated_materials().empty());
+
+    MaterialAsset edited = manager.find_material(first)->asset;
+    edited.roughness_factor = 0.25F;
+    REQUIRE(manager.update_material(first, edited).status == ResolveStatus::Loaded);
+    edited.roughness_factor = 0.75F;
+    REQUIRE(manager.update_material(first, edited).status == ResolveStatus::Loaded);
+    // The same values again, an invalid value and a material that is not resident change nothing.
+    CHECK(manager.update_material(first, edited).status == ResolveStatus::AlreadyLoaded);
+    MaterialAsset invalid = edited;
+    invalid.roughness_factor = -1.0F;
+    CHECK_FALSE(manager.update_material(first, invalid).ok());
+    CHECK_FALSE(manager.update_material(AssetId::generate(), edited).ok());
+
+    CHECK(manager.take_updated_materials() == std::vector<AssetId>{first});
+    CHECK(manager.take_updated_materials().empty());
+
+    edited.roughness_factor = 0.5F;
+    REQUIRE(manager.update_material(second, edited).ok());
+    REQUIRE(manager.update_material(first, edited).ok());
+    CHECK(manager.take_updated_materials() == std::vector<AssetId>{second, first});
+}

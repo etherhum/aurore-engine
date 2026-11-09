@@ -210,3 +210,77 @@ TEST_CASE("The committed Sandbox project keeps sphere.glb's identity after its m
     CHECK(catalog.find(sphere)->relative_path.generic_string() == "sphere.glb");
     CHECK(catalog.diagnostics().empty());
 }
+
+TEST_CASE("AssetCatalog::entries lists every kind in relative-path order", "[assets][catalog]") {
+    using aurore::assets::AssetKind;
+    const TempDir dir("aurore_catalog_entries_");
+    SECTION("an empty folder lists nothing") {
+        const AssetCatalog catalog = AssetCatalog::scan(dir.root);
+        CHECK(catalog.entries().empty());
+    }
+    SECTION("one kind only") {
+        write_sidecar(dir.root / "b.glb", AssetId::generate());
+        write_sidecar(dir.root / "a.glb", AssetId::generate());
+        const AssetCatalog catalog = AssetCatalog::scan(dir.root);
+        REQUIRE(catalog.entries().size() == 2);
+        CHECK(catalog.entries()[0].relative_path.generic_string() == "a.glb");
+        CHECK(catalog.entries()[1].relative_path.generic_string() == "b.glb");
+    }
+    SECTION("mixed kinds interleave by path, not by kind") {
+        write_sidecar(dir.root / "Textures" / "wood.png", AssetId::generate(), AssetKind::Texture);
+        write_sidecar(dir.root / "Materials" / "wood.material.json", AssetId::generate(),
+                      AssetKind::Material);
+        write_sidecar(dir.root / "Models" / "tree.gltf", AssetId::generate());
+        const AssetCatalog catalog = AssetCatalog::scan(dir.root);
+        REQUIRE(catalog.entries().size() == 3);
+        CHECK(catalog.entries()[0].relative_path.generic_string() ==
+              "Materials/wood.material.json");
+        CHECK(catalog.entries()[0].kind == AssetKind::Material);
+        CHECK(catalog.entries()[1].relative_path.generic_string() == "Models/tree.gltf");
+        CHECK(catalog.entries()[1].kind == AssetKind::Mesh);
+        CHECK(catalog.entries()[2].relative_path.generic_string() == "Textures/wood.png");
+        CHECK(catalog.entries()[2].kind == AssetKind::Texture);
+        // The per-kind listing is the same sorted data filtered.
+        REQUIRE(catalog.entries_of_kind(AssetKind::Texture).size() == 1);
+        CHECK(catalog.entries_of_kind(AssetKind::Texture)[0].id == catalog.entries()[2].id);
+    }
+}
+
+TEST_CASE("The catalog revision changes on add and replace and the entries view follows",
+          "[assets][catalog]") {
+    using aurore::assets::AssetKind;
+    const TempDir dir("aurore_catalog_revision_");
+    write_sidecar(dir.root / "m.glb", AssetId::generate());
+    AssetCatalog catalog = AssetCatalog::scan(dir.root);
+    REQUIRE(catalog.entries().size() == 1);
+    const std::uint64_t initial = catalog.revision();
+
+    SECTION("a successful add advances the revision and appears in the sorted view") {
+        const AssetId added = AssetId::generate();
+        REQUIRE(catalog.add(added, "A/first.png", AssetKind::Texture));
+        CHECK(catalog.revision() == initial + 1);
+        REQUIRE(catalog.entries().size() == 2);
+        CHECK(catalog.entries()[0].id == added);
+    }
+    SECTION("a refused add leaves the revision and the view unchanged") {
+        const AssetId existing = catalog.entries()[0].id;
+        CHECK_FALSE(catalog.add(existing, "other.glb", AssetKind::Mesh));
+        CHECK_FALSE(catalog.add(AssetId::generate(), "m.glb", AssetKind::Mesh));
+        CHECK(catalog.revision() == initial);
+        CHECK(catalog.entries().size() == 1);
+    }
+    SECTION("replace swaps the content and never reuses a revision") {
+        const TempDir other("aurore_catalog_revision_other_");
+        write_sidecar(other.root / "x.png", AssetId::generate(), AssetKind::Texture);
+        write_sidecar(other.root / "y.png", AssetId::generate(), AssetKind::Texture);
+        REQUIRE(catalog.add(AssetId::generate(), "extra.glb", AssetKind::Mesh));
+        const std::uint64_t before = catalog.revision();
+
+        catalog.replace(AssetCatalog::scan(other.root));
+
+        CHECK(catalog.revision() == before + 1);
+        REQUIRE(catalog.entries().size() == 2);
+        CHECK(catalog.entries()[0].relative_path.generic_string() == "x.png");
+        CHECK(catalog.size() == 2);
+    }
+}

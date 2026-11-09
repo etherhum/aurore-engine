@@ -383,3 +383,87 @@ TEST_CASE("A light with an unusable range keeps the fallback radius and a mesh s
     REQUIRE(cube_fit.has_value());
     CHECK(cube_fit->distance == Approx(expected_distance(std::sqrt(3.0F) / 2.0F, 1.0F)));
 }
+
+TEST_CASE("fit_sphere frames a sphere by the narrower field of view", "[editor][frame]") {
+    const Vec3 center{1.0F, 2.0F, 3.0F};
+
+    SECTION("a square aspect uses the vertical field of view") {
+        // sin(30 degrees) == 0.5, so distance = radius / 0.5 * margin.
+        const auto fit = aurore::editor::fit_sphere(center, 2.0F, make_camera(1.0F));
+
+        REQUIRE(fit.has_value());
+        CHECK(fit->target == center);
+        CHECK(fit->distance == Approx(2.0F / 0.5F * kFrameMargin));
+    }
+
+    SECTION("a wide viewport is limited by the vertical field of view") {
+        const auto fit = aurore::editor::fit_sphere(center, 2.0F, make_camera(2.0F));
+
+        REQUIRE(fit.has_value());
+        CHECK(fit->distance == Approx(expected_distance(2.0F, 1.0F)));
+    }
+
+    SECTION("a tall viewport is limited by the horizontal field of view") {
+        const auto fit = aurore::editor::fit_sphere(center, 2.0F, make_camera(0.5F));
+
+        REQUIRE(fit.has_value());
+        CHECK(fit->distance == Approx(expected_distance(2.0F, 0.5F)));
+        CHECK(fit->distance > expected_distance(2.0F, 1.0F));
+    }
+}
+
+TEST_CASE("fit_sphere clamps the distance to the orbit limits", "[editor][frame]") {
+    const Vec3 center{};
+
+    const auto close_fit = aurore::editor::fit_sphere(center, 0.01F, make_camera());
+    REQUIRE(close_fit.has_value());
+    CHECK(close_fit->distance == Approx(0.5F));
+
+    const auto distant_fit = aurore::editor::fit_sphere(center, 1.0e6F, make_camera());
+    REQUIRE(distant_fit.has_value());
+    CHECK(distant_fit->distance == Approx(1000.0F));
+
+    const auto point = aurore::editor::fit_sphere(center, 0.0F, make_camera());
+    REQUIRE(point.has_value());
+    CHECK(point->distance == Approx(0.5F));
+}
+
+TEST_CASE("fit_sphere rejects unusable inputs", "[editor][frame]") {
+    constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    const Vec3 center{};
+
+    CHECK_FALSE(aurore::editor::fit_sphere(center, -1.0F, make_camera()).has_value());
+    CHECK_FALSE(aurore::editor::fit_sphere(center, kNan, make_camera()).has_value());
+    CHECK_FALSE(aurore::editor::fit_sphere(center, kInf, make_camera()).has_value());
+    CHECK_FALSE(aurore::editor::fit_sphere({kNan, 0.0F, 0.0F}, 1.0F, make_camera()).has_value());
+    CHECK_FALSE(aurore::editor::fit_sphere({0.0F, kInf, 0.0F}, 1.0F, make_camera()).has_value());
+
+    FrameCamera bad = make_camera();
+    bad.aspect = 0.0F;
+    CHECK_FALSE(aurore::editor::fit_sphere(center, 1.0F, bad).has_value());
+    bad = make_camera();
+    bad.vertical_fov_radians = kNan;
+    CHECK_FALSE(aurore::editor::fit_sphere(center, 1.0F, bad).has_value());
+    bad = make_camera();
+    bad.min_distance = 2000.0F; // above max_distance
+    CHECK_FALSE(aurore::editor::fit_sphere(center, 1.0F, bad).has_value());
+}
+
+TEST_CASE("frame_entity equals fit_sphere of the entity's box", "[editor][frame]") {
+    World world;
+    const Entity cube = world.make_cube(Transform{.position = {4.0F, 5.0F, -6.0F}});
+    world.propagate();
+
+    const FrameCamera camera = make_camera(1.5F);
+    const auto framed = world.frame(cube, camera);
+    const auto fitted =
+        aurore::editor::fit_sphere({4.0F, 5.0F, -6.0F}, std::sqrt(3.0F) / 2.0F, camera);
+
+    REQUIRE(framed.has_value());
+    REQUIRE(fitted.has_value());
+    CHECK(framed->target.x == Approx(fitted->target.x));
+    CHECK(framed->target.y == Approx(fitted->target.y));
+    CHECK(framed->target.z == Approx(fitted->target.z));
+    CHECK(framed->distance == Approx(fitted->distance));
+}

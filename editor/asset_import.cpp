@@ -6,9 +6,11 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene/component_serialization.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <format>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
@@ -170,6 +172,20 @@ EntitySnapshot build_model_snapshot(const assets::MeshAsset& mesh,
     return group;
 }
 
+EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager, assets::AssetId id,
+                                     std::string_view file_stem) {
+    const assets::MeshAsset* mesh = manager.find(id);
+    const std::vector<assets::ModelNode>* nodes = manager.find_nodes(id);
+    if (mesh == nullptr || nodes == nullptr) {
+        throw std::runtime_error("the model is not available (it has no node hierarchy)");
+    }
+    EntitySnapshot snapshot = build_model_snapshot(*mesh, *nodes, id, file_stem);
+    if (snapshot.components.empty()) {
+        throw std::runtime_error("the model has no nodes to place");
+    }
+    return snapshot;
+}
+
 ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_scene,
                           SelectionState& selection, EditHistory& history,
                           const std::filesystem::path& source) {
@@ -196,16 +212,9 @@ ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_s
 
         // Everything that can still fail short of the placement itself is done before the copy is
         // released, so a failure here still removes the files this call created.
-        const assets::MeshAsset* mesh = manager.find(imported.id);
-        const std::vector<assets::ModelNode>* nodes = manager.find_nodes(imported.id);
-        if (mesh == nullptr || nodes == nullptr) {
-            throw std::runtime_error("the imported model is not available after the import");
-        }
         const EntitySnapshot snapshot =
-            build_model_snapshot(*mesh, *nodes, imported.id, scene_path_to_text(model_file.stem()));
-        if (snapshot.components.empty()) {
-            throw std::runtime_error("the model has no nodes to place");
-        }
+            loaded_model_snapshot(manager, imported.id, scene_path_to_text(model_file.stem()));
+        const assets::MeshAsset* mesh = manager.find(imported.id);
         std::string message = "Imported " + file_text + ": " +
                               std::to_string(count_entities(snapshot)) + " entities, " +
                               std::to_string(mesh->sub_meshes.size()) + " mesh primitive(s)";
@@ -229,6 +238,52 @@ ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_s
         result.id = assets::AssetId::null();
         result.root = ecs::kNullEntity;
         result.message = "Import failed: " + std::string(ex.what());
+    }
+
+    if (result.ok) {
+        AURORE_LOG_INFO("Editor", "{}", result.message);
+    } else {
+        AURORE_LOG_ERROR("Editor", "{}", result.message);
+    }
+    return result;
+}
+
+ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene::Scene& current_scene,
+                                  SelectionState& selection, EditHistory& history,
+                                  assets::AssetId id, const core::Vec3& position) {
+    ImportResult result;
+    std::string label = id.to_string();
+    try {
+        std::string stem;
+        if (const assets::CatalogEntry* entry = manager.catalog().find(id)) {
+            label = entry->relative_path.generic_string();
+            stem = scene_path_to_text(entry->relative_path.stem());
+        }
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+            !std::isfinite(position.z)) {
+            throw std::runtime_error("the drop position is not finite");
+        }
+        // Everything that can fail happens before the scene is touched.
+        const assets::ResolveResult resolved = manager.resolve(id);
+        if (!resolved.ok()) {
+            throw std::runtime_error(std::string(assets::to_string(resolved.status)) + ": " +
+                                     resolved.detail);
+        }
+        EntitySnapshot snapshot = loaded_model_snapshot(manager, id, stem);
+        ecs::Transform transform = snapshot.components.at("Transform").get<ecs::Transform>();
+        transform.position = position;
+        ecs::to_json(snapshot.components["Transform"], transform);
+
+        result.root = history.insert_subtree(current_scene, selection, snapshot, ecs::kNullEntity);
+        result.id = id;
+        result.ok = true;
+        result.message = std::format("Placed {} at ({:.2f}, {:.2f}, {:.2f})", label, position.x,
+                                     position.y, position.z);
+    } catch (const std::exception& ex) {
+        result.ok = false;
+        result.id = assets::AssetId::null();
+        result.root = ecs::kNullEntity;
+        result.message = "Not placed: " + label + ": " + ex.what();
     }
 
     if (result.ok) {

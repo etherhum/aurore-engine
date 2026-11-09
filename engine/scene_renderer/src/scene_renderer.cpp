@@ -232,11 +232,14 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         }
     }
 
-    rhi::ComputePipelineDesc culling_desc{};
-    culling_desc.compute_shader = {
-        .stage = rhi::ShaderStage::Compute, .spirv = culling_spv, .entry_point = "main"};
-    culling_desc.push_constant_size = sizeof(CullingPushConstants);
-    culling_pipeline_ = device_.create_compute_pipeline(culling_desc);
+    light_culling_ = desc.light_culling;
+    if (light_culling_) {
+        rhi::ComputePipelineDesc culling_desc{};
+        culling_desc.compute_shader = {
+            .stage = rhi::ShaderStage::Compute, .spirv = culling_spv, .entry_point = "main"};
+        culling_desc.push_constant_size = sizeof(CullingPushConstants);
+        culling_pipeline_ = device_.create_compute_pipeline(culling_desc);
+    }
 
     // Depth-only shadow caster pipeline: position stream 0 + the model matrix columns of stream 2.
     rhi::GraphicsPipelineDesc shadow{};
@@ -336,10 +339,13 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     heatmap_ = input.debug_heatmap;
 
     light_set_ = prepare_lights(input.lights);
-    device_.update_lights(light_set_.lights.data(),
-                          static_cast<std::uint32_t>(light_set_.lights.size()));
+    // A preview frame leaves the device-global light and cascade state to the scene's renderer.
+    if (input.upload_lights) {
+        device_.update_lights(light_set_.lights.data(),
+                              static_cast<std::uint32_t>(light_set_.lights.size()));
+    }
 
-    shadows_active_ = input.shadows_enabled && light_set_.has_sun;
+    shadows_active_ = input.upload_lights && input.shadows_enabled && light_set_.has_sun;
     if (shadows_active_) {
         const lighting::LightData& sun = light_set_.lights[0];
         const core::Vec3 direction{sun.position_or_direction[0], sun.position_or_direction[1],
@@ -418,6 +424,9 @@ void SceneRenderer::record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t c
 }
 
 void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
+    if (!light_culling_) {
+        return;
+    }
     cmd.bind_pipeline(culling_pipeline_);
     // The cluster buffers are device-global: the previous frame's fragment shaders may still be
     // reading them, so order this frame's compute writes after those reads.

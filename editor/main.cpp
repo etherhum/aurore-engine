@@ -46,7 +46,9 @@
 #include <thread>
 #include <vector>
 
+#include "asset_browser_panel.hpp"
 #include "asset_import.hpp"
+#include "asset_preview.hpp"
 #include "asset_resolution.hpp"
 #include "builtin_assets.hpp"
 #include "builtin_cube.hpp"
@@ -64,6 +66,8 @@
 #include "light_marker.hpp"
 #include "material_authoring.hpp"
 #include "menu_bar.hpp"
+#include "placement.hpp"
+#include "preview_geometry.hpp"
 #include "scene_draws.hpp"
 #include "scene_io_panel.hpp"
 #include "selection_state.hpp"
@@ -241,7 +245,9 @@ int main() {
     init_info.Device = native.device;
     init_info.QueueFamily = native.queue_family_index;
     init_info.Queue = native.graphics_queue;
-    init_info.DescriptorPoolSize = 16;
+    // The editor's own sets (the view panels) plus one per cached thumbnail and the pane.
+    constexpr std::uint32_t kEditorImGuiSets = 16;
+    init_info.DescriptorPoolSize = kEditorImGuiSets + editor::AssetPreview::kImGuiDescriptorSets;
     init_info.MinImageCount = 2;
     init_info.ImageCount = native.swapchain_image_count;
     init_info.UseDynamicRendering = true;
@@ -320,6 +326,10 @@ int main() {
     register_marker_mesh(editor::builtin_point_marker_id(), editor::point_marker_geometry());
     register_marker_mesh(editor::builtin_directional_marker_id(),
                          editor::directional_marker_geometry());
+    // The preview sphere and quad (ADR-0022 section 2): session-only like the markers, with
+    // UVs and tangents so a material preview shows its maps.
+    register_marker_mesh(editor::builtin_preview_sphere_id(), editor::preview_sphere_geometry());
+    register_marker_mesh(editor::builtin_preview_quad_id(), editor::preview_quad_geometry());
 
     // The demo scene's imported mesh: `sphere.glb` is committed in the default Sandbox project
     // (0020:T001 moved it from assets/ with the same AssetId) and found through the project's
@@ -594,6 +604,60 @@ int main() {
         import_status = imported.message;
         import_failed = !imported.ok;
     };
+    // A mesh released over a view image is placed where the drop rule says; a material is assigned
+    // to the entity under the drop texel (ADR-0022 sections 5 and 6). Every failure changes
+    // nothing and says why once (the log and the Scene panel line; a material also the
+    // Inspector's Material line).
+    const auto handle_asset_drop = [&](editor::ViewportPanel& panel,
+                                       const editor::AssetDropRequest& drop) {
+        if (drop.kind == assets::AssetKind::Mesh) {
+            const std::optional<editor::DropPoint> point = panel.drop_point_at(drop.cursor);
+            editor::ImportResult placed;
+            if (point.has_value()) {
+                placed = editor::place_cataloged_mesh(asset_manager, *editor_scene, selection,
+                                                      edit_history, drop.id, point->position);
+            } else {
+                placed.message = "Not placed: the view under the cursor is not available";
+                AURORE_LOG_ERROR("Editor", "{}", placed.message);
+            }
+            import_status = placed.message;
+            import_failed = !placed.ok;
+        } else if (drop.kind == assets::AssetKind::Material) {
+            // The pick's own texel mapping and readback rules (a stale frame or scene epoch is
+            // unavailable).
+            const std::optional<editor::ViewportTexel> texel =
+                editor::viewport_texel_at(panel.image_region(), drop.cursor);
+            editor::AuthoringResult assigned;
+            if (texel.has_value()) {
+                assigned = editor::drop_material(
+                    asset_manager, editor_scene->registry(), edit_history, selection, *texel,
+                    drop.id, [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
+                        return panel.read_pixel(x, y, scene_epoch);
+                    });
+            } else {
+                assigned = editor::assign_dropped_material(asset_manager, editor_scene->registry(),
+                                                           edit_history, std::nullopt, drop.id);
+            }
+            material_context.report(assigned.ok, assigned.message);
+            // The Inspector shows its line only for an entity with a mesh; the Scene panel
+            // line is always visible.
+            import_status = assigned.message;
+            import_failed = !assigned.ok;
+        }
+    };
+    // The dockable Assets window and its View > Assets toggle (0023:T001).
+    editor::AssetBrowserPanel asset_browser_panel;
+    bool assets_panel_open = true;
+    // The thumbnails and the preview pane of the Assets window (0023:T003): a second,
+    // preview-only scene renderer plus pooled images, shading with the editor's default material.
+    std::unique_ptr<editor::AssetPreview> asset_preview;
+    try {
+        asset_preview =
+            std::make_unique<editor::AssetPreview>(*device, asset_manager, draw_material);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot create the asset previews: {}", ex.what());
+        return 1;
+    }
     const editor::MenuOperations menu_ops{
         .choose_mesh_to_import =
             [&] {
@@ -627,12 +691,14 @@ int main() {
         .create_empty_entity = create_empty_action,
         .create_directional_light = [&] { create_light_action(ecs::LightType::Directional); },
         .create_point_light = [&] { create_light_action(ecs::LightType::Point); },
+        .toggle_assets_panel = [&] { assets_panel_open = !assets_panel_open; },
     };
     const auto current_menu_state = [&] {
         return editor::MenuState{.can_undo = edit_history.can_undo(),
                                  .can_redo = edit_history.can_redo(),
                                  .has_selection = selection.selected(editor_scene->registry()) !=
                                                   ecs::kNullEntity,
+                                 .assets_panel_open = assets_panel_open,
                                  .gizmo_active = ImGuizmo::IsUsing()};
     };
 
@@ -817,6 +883,15 @@ int main() {
             editor::draw_hierarchy_panel(*editor_scene, selection, edit_history);
         editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
                                      selection.scene_epoch(), edit_history, material_context);
+        asset_preview->begin_frame(asset_manager.catalog());
+        asset_browser_panel.draw(asset_manager, *asset_preview, assets_panel_open);
+        // A browser asset released over a view image (0023:T004), handled after the panels like
+        // the menu commands so a scene change never lands between two panels of one frame.
+        for (const auto& panel : view_panels) {
+            if (const auto drop = panel->take_drop_request()) {
+                handle_asset_drop(*panel, *drop);
+            }
+        }
 
         const editor::LightSummary light_summary = make_light_summary();
         const std::string light_status = editor::light_count_text(light_summary);
@@ -936,10 +1011,15 @@ int main() {
             }
         }
 
+        asset_preview->prepare_frame();
         const bool submitted = device->render_frame([&](rhi::CommandList& cmd) {
+            // The preview image (at most one) before the views' passes; the preview renderer
+            // writes none of the scene renderer's device-global state.
+            asset_preview->record(cmd);
             for (const auto& panel : view_panels) {
                 panel->render(cmd, panel.get() == rendered_panel ? renderer.get() : nullptr,
-                              render_view, render_projection, selection.scene_epoch());
+                              render_view, render_projection, selection.scene_epoch(),
+                              orbit_state.distance);
             }
 
             const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
@@ -948,6 +1028,7 @@ int main() {
                                             rhi::vulkan::command_buffer_handle(cmd));
             cmd.end_rendering();
         });
+        asset_preview->finish_frame(submitted);
         for (const auto& panel : view_panels) {
             panel->finish_frame(submitted);
         }
@@ -965,6 +1046,9 @@ int main() {
     for (auto& panel : view_panels) {
         panel.reset(); // must run before ImGui_ImplVulkan_Shutdown() below.
     }
+    // Its descriptor sets and images go before the backend and the device (and the manager whose
+    // transient scope it may hold).
+    asset_preview.reset();
     device->destroy_buffer(index_buffer);
     device->destroy_buffer(attribute_buffer);
     device->destroy_buffer(vertex_buffer);

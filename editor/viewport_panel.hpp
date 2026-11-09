@@ -11,6 +11,8 @@
 #include <optional>
 #include <vulkan/vulkan.h>
 
+#include "asset_payload.hpp"
+#include "placement.hpp"
 #include "scene_draws.hpp"
 #include "viewport_pick.hpp"
 
@@ -28,6 +30,17 @@ struct ViewportFrame {
     ViewportImageRegion image;
     core::Mat4 view{1.0F};
     core::Mat4 projection{1.0F};
+    // The camera-to-orbit-target distance of the frame, the fallback of the drop rule (taken
+    // with the camera the image was rendered with, not a later one).
+    float orbit_distance = 0.0F;
+};
+
+// One browser asset released over the image (0023:T004): the payload's id and kind by value and
+// the screen position of the cursor at the release. Main handles it after the panels.
+struct AssetDropRequest {
+    assets::AssetId id = assets::AssetId::null();
+    assets::AssetKind kind = assets::AssetKind::Mesh;
+    ViewportPoint cursor{};
 };
 
 // The color image format of both views. An sRGB target stores the encoded value (8-bit
@@ -57,6 +70,9 @@ public:
     // picking admission. A fresh image-local left press that no UI, camera
     // gesture or gizmo owns records one texel request, evaluated after the gizmo's
     // current submission. Call between ImGui::NewFrame() and ImGui::Render().
+    // The image is also the drop target of the browser's asset payload (submitted right after the
+    // image and before the gizmo): while a mesh or material payload hovers it, a marker previews
+    // the drop point; the release records one AssetDropRequest. A texture payload is not accepted.
     void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                     const core::Mat4& projection, EditHistory& history);
 
@@ -69,6 +85,19 @@ public:
         return request;
     }
 
+    // Hands this frame's asset drop to Main exactly once (the same deferred-action pattern as
+    // take_pick_request; an unconsumed request never survives into a later frame).
+    [[nodiscard]] std::optional<AssetDropRequest> take_drop_request() noexcept {
+        const std::optional<AssetDropRequest> request = drop_request_;
+        drop_request_.reset();
+        return request;
+    }
+
+    // The drop rule's result for `cursor` through the last submitted frame (the image the user
+    // sees), nullopt when that frame is unavailable or no longer matches the displayed image
+    // (moved, resized) or the cursor is outside it.
+    [[nodiscard]] std::optional<DropPoint> drop_point_at(ViewportPoint cursor) const noexcept;
+
     // Records the same-draw color/depth/ID pass and a value-only candidate using
     // the actual scene epoch and camera. Invalidates old admission before any
     // ID overwrite. Call in Device::render_frame(), before the ImGui pass.
@@ -78,7 +107,8 @@ public:
     // image is only cleared (a defined layout for ImGui to sample), nothing is drawn
     // and no pick candidate exists. A view without an available image records nothing.
     void render(rhi::CommandList& cmd, scene_renderer::SceneRenderer* renderer,
-                const core::Mat4& view, const core::Mat4& projection, std::uint64_t scene_epoch);
+                const core::Mat4& view, const core::Mat4& projection, std::uint64_t scene_epoch,
+                float orbit_distance);
 
     // Call immediately after Device::render_frame(). Only a submitted frame
     // whose viewport actually rendered may publish its recorded candidate.
@@ -132,6 +162,7 @@ public:
 
 private:
     void recreate_images(int width, int height);
+    void handle_asset_drop();
     void destroy_images();
 
     rhi::Device& device_;
@@ -151,6 +182,7 @@ private:
     std::optional<ViewportFrame> candidate_frame_;
     std::optional<ViewportFrame> submitted_frame_;
     std::optional<ViewportTexel> pick_request_;
+    std::optional<AssetDropRequest> drop_request_;
 };
 
 } // namespace aurore::editor

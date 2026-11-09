@@ -154,14 +154,21 @@ The [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md) (M16) and
 COMPLETE (verified 2026-10-15); the [0020 bundle](.specify/specs/0020-project-assets-static-import/spec.md) (M18)
 is COMPLETE (T000-T005 delivered, verified 2026-10-16); and the
 [0021 bundle](.specify/specs/0021-editor-lit-scene-rendering/spec.md) (M19, COMPLETE: T000-T007 delivered, verified 2026-11-03)
-recorded its T000 research/human architecture gate (ADR-0020, T000 delivered via PR#112; T001, the additive RHI calls, is delivered via PR#114; T001a, the scene renderer extraction, is delivered via PR#115; T002, the editor's Viewport and Renderer tabs on the scene renderer, is delivered via PR#116; T003, the `ecs::Light` component and its scene persistence, is delivered via PR#117; T004, editor light authoring, is delivered via PR#118; T005, the sun's shadows in the Renderer tab, is delivered via PR#119; T006, the live acceptance, is delivered via PR#120; T007, the convergence and the M20 handoff, is delivered via PR#121) and the [0022 bundle](.specify/specs/0022-textured-pbr-material-assets/spec.md) (M20, IN_PROGRESS: T000, the architecture research and the human's approval, ADR-0021, is delivered via PR#122; T001, the additive RHI texture path, is delivered via PR#123; T002, the material and texture assets, the catalog and the licensed content, is delivered via PR#124; T003, the tangent basis and the 36 B mesh attribute layout, is delivered via PR#125; T003a, the 64 B material record, the five-map fragment shader and the frame-synchronized `update_material`, is delivered via PR#126; T004, the optional `MaterialRef` scene component with per-entity material draws, is delivered via PR#127; T005, the Inspector Material entry with undoable assignment and material edits, is delivered via PR#128; T006, the live acceptance, is delivered via PR#129; T007, the convergence with three fixes and the M21 bundle, is validated on PR#130) continues at its next task;
+recorded its T000 research/human architecture gate (ADR-0020, T000 delivered via PR#112; T001, the additive RHI calls, is delivered via PR#114; T001a, the scene renderer extraction, is delivered via PR#115; T002, the editor's Viewport and Renderer tabs on the scene renderer, is delivered via PR#116; T003, the `ecs::Light` component and its scene persistence, is delivered via PR#117; T004, editor light authoring, is delivered via PR#118; T005, the sun's shadows in the Renderer tab, is delivered via PR#119; T006, the live acceptance, is delivered via PR#120; T007, the convergence and the M20 handoff, is delivered via PR#121), the [0022 bundle](.specify/specs/0022-textured-pbr-material-assets/spec.md) (M20, COMPLETE: T000-T007 delivered via PR#122-PR#130, verified 2026-11-06) and the [0023 bundle](.specify/specs/0023-asset-browser-placement/spec.md) (M21, IN_PROGRESS: T000, the architecture research and the human's approval, ADR-0022, is delivered via PR#131; T001, the catalog API, browsing model and Assets panel, is delivered via PR#132; T002, the transient preview loading, is delivered via PR#133; T003, the preview renderer, thumbnail cache and previews in the Assets window, is validated on PR#134; T004-T006 are pending) continues at its next task;
 [ADR-0016](docs/decisions/ADR-0016-scene-authoring-priority.md)
 records approval boundaries. M21–M25 names above reserve directories under
 `.specify/specs/`; they are not links to existing bundles or approved plans.
 M19's final task prepared the real 0022 bundle and its first research/approval
-task. M20's final task prepared the real 0023 bundle (a DRAFT). The next `/next` verifies PR#130
-(0022:T007) and executes only 0023:T000 (the asset browser and placement research and the
-human architecture approval).
+task. M20's final task prepared the real 0023 bundle. 0023:T000 recorded the human's approval of
+ADR-0022 (delivered via PR#131); 0023:T001 (the catalog API, browsing model and Assets panel) is delivered via PR#132 and 0023:T002
+(the transient preview loading) is delivered via PR#133 and 0023:T003 (the preview renderer, thumbnail cache
+and UI) is delivered via PR#134, 0023:T004 (the drag/drop placement and material
+drop) is delivered via PR#135, 0023:T005 (the live acceptance and measurements) is
+delivered via PR#136 and 0023:T005a (the preview slot reserve, approved after the
+convergence review) is delivered via PR#137 and 0023:T006 (the M21 convergence and the
+M22 handoff: the 0024 bundle prepared with its own research/approval first task) is validated
+on PR#138; once PR#138 is verified MERGED, M21 closes and the next `/next` executes only
+0024:T000 (the HDR skylight research and the human architecture gate).
 
 No FBX/OBJ, skinning/animation, automated website import or blanket import
 format expansion is approved. Obtain real assets with recorded licenses;

@@ -419,6 +419,30 @@ float3 shading_normal(MaterialParams material, FragmentInput input, float3 N) {
     return N;
 }
 
+// The preview rig (instance flag bit 1, ADR-0022 section 2, 0023:T003): three fixed directional
+// lights expressed relative to the camera (key from the upper left, a cooler fill from the right,
+// a rim from behind) and a raised constant ambient term. It reads no device light, cluster or
+// shadow data, so a thumbnail never depends on the scene's lighting state. The BRDF is the scene's
+// own, so a metal stays dark without an environment, as in the scene (until the M22 skylight).
+// The constants are provisional look values, tuned by eye against the real previews.
+float3 preview_rig_color(float3 N, float3 V, float3 albedo, float roughness, float metallic,
+                         float occlusion) {
+    const float3 F = normalize(pc.camera_forward);
+    const float3 R = normalize(cross(F, float3(0.0, 1.0, 0.0)));
+    const float3 U = cross(R, F);
+    // Directions TOWARD the lights.
+    const float3 key_L = normalize(-0.5 * F - 0.6 * R + 0.8 * U);
+    const float3 fill_L = normalize(-0.8 * F + 0.8 * R + 0.1 * U);
+    const float3 rim_L = normalize(0.6 * F + 0.7 * U);
+    static const float3 kPreviewAmbient = float3(0.12, 0.12, 0.13);
+
+    float3 color = (1.0 - metallic) * albedo * kPreviewAmbient * occlusion;
+    color += evaluate_brdf(N, V, key_L, albedo, roughness, metallic, float3(1.0, 0.98, 0.95) * 3.2);
+    color += evaluate_brdf(N, V, fill_L, albedo, roughness, metallic, float3(0.7, 0.8, 1.0) * 1.2);
+    color += evaluate_brdf(N, V, rim_L, albedo, roughness, metallic, float3(1.0, 1.0, 1.0) * 2.0);
+    return aces_approx(color);
+}
+
 float4 shade(FragmentInput input) {
     const float2 fragUV = input.uv;
     const float3 worldPosition = input.world_position;
@@ -469,6 +493,13 @@ float4 shade(FragmentInput input) {
     const float occlusion =
         1.0 + material.occlusion_strength *
                   (sample_map(material.occlusion_texture, fragUV, kOne).r - 1.0);
+
+#if INSTANCED_TRANSFORM
+    // Preview-rig instance flag (bit 1): fixed lights, no sun/cluster/shadow read below.
+    if ((input.instance_flags & 2u) != 0u) {
+        return float4(preview_rig_color(N, V, albedo, roughness, metallic, occlusion), 1.0);
+    }
+#endif
 
     // View-space depth (spec 0008 T010's reconstruction, reused by
     // spec 0009 T012's cascade selection below - both need the same

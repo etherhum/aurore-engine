@@ -410,3 +410,82 @@ TEST_CASE("a failed import leaves nothing cached, no buffer alive and is retried
         CHECK(device.live_buffers() == 3);
     }
 }
+
+TEST_CASE("rescan_project picks up files added and removed outside the editor",
+          "[assets][rescan]") {
+    SphereProject project;
+    CountingDevice device;
+    AssetManager manager(device);
+    manager.open_project(project.open());
+    REQUIRE(manager.catalog().entries().size() == 1);
+    const std::uint64_t revision = manager.catalog().revision();
+
+    const AssetId added = AssetId::generate();
+    write_text_file(project.dir.root / "Assets" / "extra" / "tree.glb", "x");
+    write_sidecar(project.dir.root / "Assets" / "extra" / "tree.glb", added);
+
+    const auto result = manager.rescan_project();
+
+    CHECK(result.ok);
+    CHECK(result.detail.empty());
+    CHECK(manager.catalog().revision() > revision);
+    REQUIRE(manager.catalog().entries().size() == 2);
+    REQUIRE(manager.catalog().find(added) != nullptr);
+
+    SECTION("a removed source's sidecar disappears from the listing") {
+        std::filesystem::remove(project.dir.root / "Assets" / "extra" / "tree.glb.meta.json");
+        const std::uint64_t before = manager.catalog().revision();
+        REQUIRE(manager.rescan_project().ok);
+        CHECK(manager.catalog().revision() > before);
+        CHECK(manager.catalog().find(added) == nullptr);
+        CHECK(manager.catalog().entries().size() == 1);
+    }
+}
+
+TEST_CASE("rescan_project keeps everything resident, even an asset whose sidecar vanished",
+          "[assets][rescan]") {
+    SphereProject project;
+    CountingDevice device;
+    AssetManager manager(device);
+    manager.open_project(project.open());
+    REQUIRE(manager.resolve(kSphereId).status == ResolveStatus::Loaded);
+    const std::size_t live_buffers = device.live_buffers();
+    const std::size_t created = device.buffers_created();
+    const MeshAsset before = *manager.find(kSphereId);
+
+    std::filesystem::remove(project.source.string() + ".meta.json");
+    REQUIRE(manager.rescan_project().ok);
+
+    CHECK(manager.catalog().find(kSphereId) == nullptr);
+    REQUIRE(manager.find(kSphereId) != nullptr);
+    CHECK(manager.find(kSphereId)->vertex_buffer == before.vertex_buffer);
+    CHECK(manager.resolve(kSphereId).status == ResolveStatus::AlreadyLoaded);
+    CHECK(device.live_buffers() == live_buffers);
+    CHECK(device.buffers_created() == created);
+}
+
+TEST_CASE("rescan_project reports and keeps the old catalog when it cannot scan",
+          "[assets][rescan]") {
+    SphereProject project;
+    CountingDevice device;
+    AssetManager manager(device);
+
+    SECTION("no project is open") {
+        const auto result = manager.rescan_project();
+        CHECK_FALSE(result.ok);
+        CHECK_THAT(result.detail, ContainsSubstring("no project"));
+    }
+    SECTION("the Assets folder disappeared") {
+        manager.open_project(project.open());
+        const std::uint64_t revision = manager.catalog().revision();
+        std::filesystem::remove_all(project.dir.root / "Assets");
+
+        const auto result = manager.rescan_project();
+
+        CHECK_FALSE(result.ok);
+        CHECK_FALSE(result.detail.empty());
+        CHECK(manager.catalog().revision() == revision);
+        CHECK(manager.catalog().find(kSphereId) != nullptr);
+        CHECK(manager.catalog().entries().size() == 1);
+    }
+}

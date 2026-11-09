@@ -350,8 +350,8 @@ trust them.
 | `assets` | core, rhi, materials (since 0022:T002), nlohmann_json; private: stb_image header (decode only, the implementation unit stays in rhi) and mikktspace (tangents, since 0022:T003) | about 33k |
 | `ecs` | core, assets, physics (reaches materials/rhi/render_graph/shader_system transitively; no direct materials link since 0022:T004) | 8k |
 | `scene` | core, ecs, nlohmann_json | 6k |
-| `editor/` | `aurore_engine` umbrella, imgui, imguizmo | 56k |
-| `samples/`, `tests/`, `shaders/` | umbrella | 43k, 119k, 9k |
+| `editor/` | `aurore_engine` umbrella, imgui, imguizmo | about 112k (392 KB, 66 files, recounted 2026-11-09 after M21) |
+| `samples/`, `tests/`, `shaders/` | umbrella | 43k, about 229k (801 KB), about 13k (recounted 2026-11-09) |
 
 The umbrella member list is explicit in `engine/CMakeLists.txt` (a new module
 needs `add_subdirectory` and umbrella wiring). `docs/architecture/overview.md`
@@ -413,7 +413,7 @@ write into the project.
   `rhi/device.hpp` (15), `assets/asset_manager.hpp` (14) and
   `editor/edit_history.hpp` (9 editor includers; 14 with tests). Changing one
   needs a `grep` of its includers.
-- Wiring hubs: `editor/main.cpp` (about 983 lines on 2026-11-05, includes many project headers;
+- Wiring hubs: `editor/main.cpp` (1067 lines on 2026-11-09, includes many project headers;
   recount) and the sample `main.cpp` files (`samples/lighting_demo/main.cpp`, 581
   lines, keeps the render-graph scheduling; the light-culling/cascade-shadow
   orchestration lives in `engine/scene_renderer`, shared with the editor).

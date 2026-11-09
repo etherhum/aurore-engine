@@ -269,6 +269,20 @@ TEST_CASE("RHI BindlessSlotAllocator is bounded by its capacity", "[rhi][texture
         CHECK(allocator.allocated_count() == 3);
     }
 
+    SECTION("the free count is the capacity minus the slots in use") {
+        CHECK(allocator.free_count() == 3);
+        const std::uint32_t a = allocator.allocate();
+        (void)allocator.allocate();
+        CHECK(allocator.free_count() == 1);
+        allocator.free(a);
+        CHECK(allocator.free_count() == 2);
+        (void)allocator.allocate();
+        (void)allocator.allocate();
+        CHECK(allocator.free_count() == 0);
+        CHECK(allocator.allocate() == kInvalidBindlessIndex);
+        CHECK(allocator.free_count() == 0);
+    }
+
     SECTION("the device caps are the documented ones") {
         BindlessSlotAllocator textures{VulkanBindlessDescriptors::kMaxTextures};
         for (std::uint32_t i = 0; i < VulkanBindlessDescriptors::kMaxTextures; ++i) {

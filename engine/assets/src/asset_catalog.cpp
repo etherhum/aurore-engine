@@ -127,17 +127,29 @@ const CatalogEntry* AssetCatalog::find_path(const std::filesystem::path& relativ
     return it != by_path_.end() ? find(it->second) : nullptr;
 }
 
+const std::vector<CatalogEntry>& AssetCatalog::entries() const {
+    if (!sorted_valid_) {
+        sorted_.clear();
+        sorted_.reserve(by_id_.size());
+        for (const auto& [id, entry] : by_id_) {
+            sorted_.push_back(entry);
+        }
+        std::ranges::sort(sorted_, [](const CatalogEntry& a, const CatalogEntry& b) {
+            return path_key(a.relative_path) < path_key(b.relative_path);
+        });
+        sorted_valid_ = true;
+    }
+    return sorted_;
+}
+
 std::vector<CatalogEntry> AssetCatalog::entries_of_kind(AssetKind kind) const {
-    std::vector<CatalogEntry> entries;
-    for (const auto& [id, entry] : by_id_) {
+    std::vector<CatalogEntry> result;
+    for (const CatalogEntry& entry : entries()) {
         if (entry.kind == kind) {
-            entries.push_back(entry);
+            result.push_back(entry);
         }
     }
-    std::ranges::sort(entries, [](const CatalogEntry& a, const CatalogEntry& b) {
-        return path_key(a.relative_path) < path_key(b.relative_path);
-    });
-    return entries;
+    return result;
 }
 
 bool AssetCatalog::add(AssetId id, const std::filesystem::path& relative_path, AssetKind kind) {
@@ -147,7 +159,16 @@ bool AssetCatalog::add(AssetId id, const std::filesystem::path& relative_path, A
     by_id_.emplace(
         id,
         CatalogEntry{.id = id, .relative_path = relative_path.lexically_normal(), .kind = kind});
+    ++revision_;
+    sorted_valid_ = false;
     return true;
+}
+
+void AssetCatalog::replace(AssetCatalog&& fresh) noexcept {
+    const std::uint64_t next_revision = revision_ + 1;
+    *this = std::move(fresh);
+    revision_ = next_revision;
+    sorted_valid_ = false;
 }
 
 } // namespace aurore::assets

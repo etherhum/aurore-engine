@@ -117,10 +117,32 @@ void AssetManager::register_builtin_mesh(AssetId id, MeshAsset asset) {
 void AssetManager::open_project(Project project) {
     AssetCatalog catalog = AssetCatalog::scan(project.assets_dir());
     project_ = std::move(project);
-    catalog_ = std::move(catalog);
+    catalog_.replace(std::move(catalog));
     AURORE_LOG_INFO("Assets", "Opened project '{}' ({}): {} catalog entries, {} diagnostics",
                     project_->name, project_->root.string(), catalog_.size(),
                     catalog_.diagnostics().size());
+}
+
+RescanResult AssetManager::rescan_project() {
+    if (!project_) {
+        return {.ok = false, .detail = "no project is open"};
+    }
+    std::optional<AssetCatalog> fresh;
+    std::string failure;
+    try {
+        fresh = AssetCatalog::scan(project_->assets_dir());
+    } catch (const std::exception& e) {
+        failure = e.what();
+    }
+    if (!fresh) {
+        AURORE_LOG_WARN("Assets", "Rescan of project '{}' failed, the catalog is unchanged: {}",
+                        project_->name, failure);
+        return {.ok = false, .detail = std::move(failure)};
+    }
+    catalog_.replace(std::move(*fresh));
+    AURORE_LOG_INFO("Assets", "Rescanned project '{}': {} catalog entries, {} diagnostics",
+                    project_->name, catalog_.size(), catalog_.diagnostics().size());
+    return {.ok = true, .detail = {}};
 }
 
 std::optional<ResolveResult> AssetManager::locate(AssetId id, AssetKind kind,
@@ -156,21 +178,31 @@ std::optional<ResolveResult> AssetManager::locate(AssetId id, AssetKind kind,
     return std::nullopt;
 }
 
+AssetManager::ModelLoad AssetManager::load_model(AssetId id) {
+    std::filesystem::path source;
+    if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Mesh, source)) {
+        return {.result = *failure, .model = std::nullopt};
+    }
+
+    try {
+        return {.result = {.status = ResolveStatus::Loaded, .detail = {}},
+                .model = import_gltf_mesh(source, device_)};
+    } catch (const std::exception& e) {
+        return {.result = {.status = ResolveStatus::ImportFailed,
+                           .detail = "importing " + source.string() + " failed: " + e.what()},
+                .model = std::nullopt};
+    }
+}
+
 ResolveResult AssetManager::resolve(AssetId id) {
     if (cache_.contains(id)) {
         return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
     }
-    std::filesystem::path source;
-    if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Mesh, source)) {
-        return *failure;
+    ModelLoad load = load_model(id);
+    if (!load.model) {
+        return std::move(load.result);
     }
-
-    try {
-        adopt_import(id, import_gltf_mesh(source, device_));
-    } catch (const std::exception& e) {
-        return {.status = ResolveStatus::ImportFailed,
-                .detail = "importing " + source.string() + " failed: " + e.what()};
-    }
+    adopt_import(id, std::move(*load.model));
     return {.status = ResolveStatus::Loaded, .detail = {}};
 }
 
@@ -330,14 +362,10 @@ const std::vector<ModelNode>* AssetManager::find_nodes(AssetId id) const noexcep
     return it != nodes_.end() ? &it->second : nullptr;
 }
 
-ResolveResult AssetManager::resolve_texture(AssetId id, TextureRole role) {
-    const TextureKey key{.id = id, .role = role};
-    if (textures_.contains(key)) {
-        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
-    }
+AssetManager::TextureLoad AssetManager::load_texture(AssetId id, TextureRole role) {
     std::filesystem::path source;
     if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Texture, source)) {
-        return *failure;
+        return {.result = *failure, .texture = {}};
     }
 
     DecodedImage image;
@@ -348,8 +376,9 @@ ResolveResult AssetManager::resolve_texture(AssetId id, TextureRole role) {
         problem = e.what();
     }
     if (!problem.empty()) {
-        return {.status = ResolveStatus::ImportFailed,
-                .detail = "decoding " + source.string() + " failed: " + problem};
+        return {.result = {.status = ResolveStatus::ImportFailed,
+                           .detail = "decoding " + source.string() + " failed: " + problem},
+                .texture = {}};
     }
 
     const rhi::TextureDesc desc{.width = image.width,
@@ -363,19 +392,41 @@ ResolveResult AssetManager::resolve_texture(AssetId id, TextureRole role) {
         problem = e.what();
     }
     if (!texture.valid()) {
-        return {.status = ResolveStatus::ImportFailed,
-                .detail = "the device could not create the " + std::to_string(image.width) + "x" +
-                          std::to_string(image.height) + " texture of " + source.string() +
-                          " (the 1024-texture capacity may be exhausted)" +
-                          (problem.empty() ? std::string() : ": " + problem)};
+        return {
+            .result = {.status = ResolveStatus::ImportFailed,
+                       .detail = "the device could not create the " + std::to_string(image.width) +
+                                 "x" + std::to_string(image.height) + " texture of " +
+                                 source.string() + " (the 1024-texture capacity may be exhausted)" +
+                                 (problem.empty() ? std::string() : ": " + problem)},
+            .texture = {}};
     }
-    textures_.emplace(key, texture);
-    return {.status = ResolveStatus::Loaded, .detail = {}};
+    return {.result = {.status = ResolveStatus::Loaded, .detail = {}}, .texture = texture};
+}
+
+ResolveResult AssetManager::resolve_texture(AssetId id, TextureRole role) {
+    const TextureKey key{.id = id, .role = role};
+    if (textures_.contains(key)) {
+        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
+    }
+    TextureLoad load = load_texture(id, role);
+    if (load.result.ok()) {
+        textures_.emplace(key, load.texture);
+    }
+    return std::move(load.result);
 }
 
 const rhi::Texture* AssetManager::find_texture(AssetId id, TextureRole role) const noexcept {
     const auto it = textures_.find(TextureKey{.id = id, .role = role});
     return it != textures_.end() ? &it->second : nullptr;
+}
+
+void AssetManager::report_unusable_texture(AssetId material, TextureSlot slot, AssetId texture,
+                                           std::string_view detail) {
+    if (reported_textures_.insert(texture).second) {
+        AURORE_LOG_WARN(
+            "Assets", "Material {}: the {} texture {} cannot be used and the slot stays empty: {}",
+            material.to_string(), slot_key(slot), texture.to_string(), detail);
+    }
 }
 
 std::uint32_t AssetManager::slot_texture_index(AssetId material, TextureSlot slot,
@@ -388,21 +439,15 @@ std::uint32_t AssetManager::slot_texture_index(AssetId material, TextureSlot slo
     if (resolved.ok()) {
         return find_texture(texture, role)->bindless_index;
     }
-    if (reported_textures_.insert(texture).second) {
-        AURORE_LOG_WARN(
-            "Assets", "Material {}: the {} texture {} cannot be used and the slot stays empty: {}",
-            material.to_string(), slot_key(slot), texture.to_string(), resolved.detail);
-    }
+    report_unusable_texture(material, slot, texture, resolved.detail);
     return rhi::kInvalidBindlessIndex;
 }
 
-ResolveResult AssetManager::resolve_material(AssetId id) {
-    if (materials_.contains(id)) {
-        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
-    }
+AssetManager::MaterialLoad AssetManager::load_material(AssetId id,
+                                                       const SlotTextureResolver& resolver) {
     std::filesystem::path source;
     if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Material, source)) {
-        return *failure;
+        return {.result = *failure, .material = std::nullopt};
     }
 
     MaterialAsset asset;
@@ -413,12 +458,13 @@ ResolveResult AssetManager::resolve_material(AssetId id) {
         problem = e.what();
     }
     if (!problem.empty()) {
-        return {.status = ResolveStatus::ImportFailed,
-                .detail = "reading material " + id.to_string() + " failed: " + problem};
+        return {.result = {.status = ResolveStatus::ImportFailed,
+                           .detail = "reading material " + id.to_string() + " failed: " + problem},
+                .material = std::nullopt};
     }
 
     // The device slot is taken before any texture is resolved, so a full material table fails
-    // the resolve without having cached anything.
+    // the load without having created anything.
     std::optional<ResidentMaterial> resident;
     try {
         resident.emplace(device_, asset, params_for(asset, unresolved_slots()));
@@ -426,21 +472,35 @@ ResolveResult AssetManager::resolve_material(AssetId id) {
         problem = e.what();
     }
     if (!resident) {
-        return {.status = ResolveStatus::ImportFailed,
-                .detail = "no material slot is available for " + id.to_string() +
-                          " (the 256-material capacity may be exhausted): " + problem};
+        return {.result = {.status = ResolveStatus::ImportFailed,
+                           .detail = "no material slot is available for " + id.to_string() +
+                                     " (the 256-material capacity may be exhausted): " + problem},
+                .material = std::nullopt};
     }
 
     for (std::size_t i = 0; i < kTextureSlotCount; ++i) {
-        resident->texture_indices[i] =
-            slot_texture_index(id, static_cast<TextureSlot>(i), asset.textures[i]);
+        resident->texture_indices[i] = resolver(static_cast<TextureSlot>(i), asset.textures[i]);
         if (!asset.textures[i].is_null() &&
             resident->texture_indices[i] == rhi::kInvalidBindlessIndex) {
             resident->unresolved_textures.push_back(asset.textures[i]);
         }
     }
     resident->instance.set_params(params_for(asset, resident->texture_indices));
-    materials_.emplace(id, std::move(*resident));
+    return {.result = {.status = ResolveStatus::Loaded, .detail = {}},
+            .material = std::move(resident)};
+}
+
+ResolveResult AssetManager::resolve_material(AssetId id) {
+    if (materials_.contains(id)) {
+        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
+    }
+    MaterialLoad load = load_material(id, [this, id](TextureSlot slot, AssetId texture) {
+        return slot_texture_index(id, slot, texture);
+    });
+    if (!load.material) {
+        return std::move(load.result);
+    }
+    materials_.emplace(id, std::move(*load.material));
     return {.status = ResolveStatus::Loaded, .detail = {}};
 }
 
@@ -502,7 +562,14 @@ ResolveResult AssetManager::update_material(AssetId id, const MaterialAsset& edi
     resident.texture_indices = indices;
     resident.instance.set_params(params_for(edited, indices));
     resident.dirty = true;
+    if (std::ranges::find(updated_materials_, id) == updated_materials_.end()) {
+        updated_materials_.push_back(id);
+    }
     return {.status = ResolveStatus::Loaded, .detail = {}};
+}
+
+std::vector<AssetId> AssetManager::take_updated_materials() {
+    return std::exchange(updated_materials_, {});
 }
 
 bool AssetManager::material_dirty(AssetId id) const noexcept {

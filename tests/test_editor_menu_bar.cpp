@@ -29,7 +29,7 @@ using aurore::scene::Scene;
 
 namespace {
 
-constexpr std::array<MenuCommand, 12> kAllCommands = {
+constexpr std::array<MenuCommand, 13> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::LoadScene,
     MenuCommand::SaveScene,
@@ -42,6 +42,7 @@ constexpr std::array<MenuCommand, 12> kAllCommands = {
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
+    MenuCommand::ToggleAssetsPanel,
 };
 
 // Records which operation ran (and with which path) so a command is proven to reach exactly its
@@ -85,6 +86,7 @@ struct Recorder {
             .create_empty_entity = [this] { calls.emplace_back("create_empty"); },
             .create_directional_light = [this] { calls.emplace_back("create_directional"); },
             .create_point_light = [this] { calls.emplace_back("create_point"); },
+            .toggle_assets_panel = [this] { calls.emplace_back("toggle_assets"); },
         };
     }
 };
@@ -130,7 +132,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 8> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 9> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::Undo, "undo"},
             {MenuCommand::Redo, "redo"},
@@ -139,6 +141,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreateEmptyEntity, "create_empty"},
             {MenuCommand::CreateDirectionalLight, "create_directional"},
             {MenuCommand::CreatePointLight, "create_point"},
+            {MenuCommand::ToggleAssetsPanel, "toggle_assets"},
         }};
         for (const auto& [command, expected] : cases) {
             Recorder recorder;
