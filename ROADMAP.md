@@ -166,9 +166,11 @@ and UI) is delivered via PR#134, 0023:T004 (the drag/drop placement and material
 drop) is delivered via PR#135, 0023:T005 (the live acceptance and measurements) is
 delivered via PR#136 and 0023:T005a (the preview slot reserve, approved after the
 convergence review) is delivered via PR#137 and 0023:T006 (the M21 convergence and the
-M22 handoff: the 0024 bundle prepared with its own research/approval first task) is validated
-on PR#138; once PR#138 is verified MERGED, M21 closes and the next `/next` executes only
-0024:T000 (the HDR skylight research and the human architecture gate).
+M22 handoff: the 0024 bundle prepared with its own research/approval first task) is delivered
+via PR#138 and M21 is COMPLETE; 0024:T000 (the HDR skylight research and the human architecture
+gate) recorded the human's approval of ADR-0023 and is delivered via PR#139; 0024:T001 (the
+sampled-image RHI path) is delivered via PR#140; 0024:T001a (the compute side of the RHI) is delivered via PR#141;
+0024:T002 (the environment asset kind) is delivered via PR#142; 0024:T003 (the GPU environment build) is delivered via PR#143; 0024:T003a (the shader integration and renderer inputs) is delivered via PR#144; 0024:T004 (the environment authoring and persistence) is delivered via PR#145; 0024:T005 (the visible-environment pass and the browser/preview finish) is delivered via PR#146; 0024:T006 (the real-editor acceptance) is delivered via PR#147; 0024:T007 (the M22 convergence and the M23 handoff) is validated on PR#148 (M22 is COMPLETE, and F2401 and F2402 are checked, when it is verified MERGED); the handoff prepared the 0025 spotlights bundle (DRAFT, first task a research and approval gate) and, at the human's request, MAINT-0028 (File > Import Environment..., KI-0020) which runs first.
 
 No FBX/OBJ, skinning/animation, automated website import or blanket import
 format expansion is approved. Obtain real assets with recorded licenses;

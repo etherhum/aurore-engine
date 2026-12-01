@@ -41,6 +41,16 @@ struct VulkanImageRecord {
     // before this field existed).
     std::uint32_t array_layers = 1;
     std::vector<VkImageView> layer_views;
+
+    // 0024:T001 (Device::create_sampled_image): `view` is then the whole-image view (a cube view
+    // when `cube`, a 2D-array view for other multi-layer images) over every mip level and layer,
+    // and `mip_views` holds one 2D-array view per mip level covering every layer (the storage
+    // targets of the compute jobs, 0024:T001a). `cube` is false and `mip_views` empty for every
+    // other image, which is how a compute job tells a sampled image from the rest;
+    // `mip_levels` is the real level count of textures and sampled images (1 for the rest).
+    bool cube = false;
+    std::uint32_t mip_levels = 1;
+    std::vector<VkImageView> mip_views;
 };
 
 class VulkanResourceManager {
@@ -82,10 +92,28 @@ public:
                                                    std::size_t size, VkQueue queue,
                                                    uint32_t queue_family_index);
 
+    // Creates a sampled R16G16B16A16_SFLOAT image (Device::create_sampled_image, ADR-0023
+    // section 4): `desc` was validated by the caller with sampled_image_desc_error. With `size`
+    // > 0, `data` (mip-major then layer-major, exactly sampled_image_data_bytes(desc) bytes) is
+    // uploaded through a staging buffer and a one-time command buffer and every level and layer
+    // ends in ShaderReadOnly; with size 0 the image stays in the undefined layout. Returns an
+    // invalid handle (and logs an error) when the device cannot create the image for the format,
+    // usage, extent or layer count; a Vulkan error throws and leaks nothing.
+    [[nodiscard]] ImageHandle create_sampled_image(const SampledImageDesc& desc, const void* data,
+                                                   std::size_t size, VkQueue queue,
+                                                   uint32_t queue_family_index);
+
     // One shared sampler (linear filtering, trilinear mips with an unbounded LOD range, repeat
     // addressing, anisotropy when enabled at construction).
     [[nodiscard]] VkSampler sampler() const noexcept {
         return sampler_;
+    }
+
+    // The device-owned sampler of the environment bindings 7 and 8 (ADR-0023 section 4): trilinear
+    // with an unbounded LOD range and clamp-to-edge addressing, no anisotropy (the shared sampler
+    // repeats and would wrap the BRDF lookup at its edges).
+    [[nodiscard]] VkSampler environment_sampler() const noexcept {
+        return environment_sampler_;
     }
 
     [[nodiscard]] VkBuffer get_buffer(BufferHandle handle) const;
@@ -119,12 +147,14 @@ public:
 private:
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkFormatFeatureFlags uint2_optimal_features_ = 0;
+    VkFormatFeatureFlags rgba16f_optimal_features_ = 0;
     std::uint32_t max_color_attachments_ = 0;
     std::uint32_t max_image_dimension_2d_ = 0;
     float max_sampler_anisotropy_ = 0.0F;
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;
+    VkSampler environment_sampler_ = VK_NULL_HANDLE;
 
     std::uint64_t next_buffer_id_ = 1;
     std::uint64_t next_image_id_ = 1;

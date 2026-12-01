@@ -8,7 +8,10 @@ namespace aurore::editor {
 namespace {
 constexpr float kSidebarWidthFraction = 0.22F;
 constexpr float kHierarchyHeightFraction = 0.38F;
-constexpr float kSceneHeightFraction = 0.25F;
+// The Scene window also holds the Environment section (0024:T004): it needs about twice the
+// height the file and status lines alone did. Only a fresh layout is built from these (a saved
+// layout is never replaced).
+constexpr float kSceneHeightFraction = 0.52F;
 constexpr float kAssetsHeightFraction = 0.28F;
 } // namespace
 

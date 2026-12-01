@@ -105,6 +105,37 @@ PreviewTexture PreviewScope::texture(AssetId id) {
     return {.status = PreviewStatus::Ready, .detail = {}, .texture = load.texture};
 }
 
+PreviewTexture PreviewScope::environment(AssetId id) {
+    // Keyed like a colour texture: an id is never both an environment and a texture.
+    const TextureKey key{.id = id, .role = TextureRole::Color};
+    if (const auto it = textures_.find(key); it != textures_.end()) {
+        return {.status = PreviewStatus::Ready, .detail = {}, .texture = it->second};
+    }
+    const std::uint32_t free_textures = manager_->device_.free_texture_slots();
+    if (!leaves_reserve(free_textures, 1, AssetManager::kPreviewTextureReserve)) {
+        std::string detail = "the texture capacity leaves no spare slot (" +
+                             std::to_string(free_textures) + " free, " +
+                             std::to_string(AssetManager::kPreviewTextureReserve) +
+                             " are kept for the scene)";
+        manager_->report_preview_failure(id, detail);
+        return {.status = PreviewStatus::Failed, .detail = std::move(detail), .texture = {}};
+    }
+    if (!take_load_budget()) {
+        return {.status = PreviewStatus::Deferred, .detail = {}, .texture = {}};
+    }
+
+    AssetManager::TextureLoad load = manager_->load_environment_thumbnail(id);
+    if (!load.result.ok()) {
+        manager_->report_preview_failure(id, load.result.detail);
+        return {.status = PreviewStatus::Failed,
+                .detail = std::move(load.result.detail),
+                .texture = {}};
+    }
+    textures_.emplace(key, load.texture);
+    manager_->reported_previews_.erase(id);
+    return {.status = PreviewStatus::Ready, .detail = {}, .texture = load.texture};
+}
+
 std::uint32_t PreviewScope::slot_texture_index(AssetId material, TextureSlot slot,
                                                AssetId texture) {
     if (texture.is_null()) {

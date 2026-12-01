@@ -60,9 +60,10 @@ inline void write_sidecar(const std::filesystem::path& source, assets::AssetId i
                           assets::AssetKind kind = assets::AssetKind::Mesh) {
     std::filesystem::path sidecar = source;
     sidecar += ".meta.json";
-    const char* importer = kind == assets::AssetKind::Texture    ? "texture_image"
-                           : kind == assets::AssetKind::Material ? "material_json"
-                                                                 : "gltf_mesh_importer";
+    const char* importer = kind == assets::AssetKind::Texture       ? "texture_image"
+                           : kind == assets::AssetKind::Material    ? "material_json"
+                           : kind == assets::AssetKind::Environment ? "environment_hdr"
+                                                                    : "gltf_mesh_importer";
     const assets::AssetMetadata metadata{.id = id,
                                          .content_hash = "0000000000000000",
                                          .importer_name = importer,

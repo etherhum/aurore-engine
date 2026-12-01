@@ -35,6 +35,9 @@ add_executable(aurore_editor
     preview_state.cpp
     material_authoring.cpp
     placement.cpp
+    environment_authoring.cpp
+    environment_state.cpp
+    environment_panel.cpp
 )
 
 # The viewport shaders are owned by the scene renderer module (ADR-0020); the editor compiles none.

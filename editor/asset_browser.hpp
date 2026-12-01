@@ -35,6 +35,7 @@ struct AssetKindFilter {
     bool mesh = true;
     bool material = true;
     bool texture = true;
+    bool environment = true;
 
     [[nodiscard]] bool allows(assets::AssetKind kind) const noexcept;
     void set(assets::AssetKind kind, bool enabled) noexcept;

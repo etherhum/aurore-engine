@@ -32,6 +32,11 @@ inline constexpr std::size_t kViewCount = 2;
 // it must never select the shadowed pipeline variant or fit cascades (ADR-0020 section 6).
 [[nodiscard]] bool shadows_for_view(ViewMode mode, bool sun_casts_shadows) noexcept;
 
+// Whether `mode` draws the environment as its background: only the Renderer tab
+// (ViewMode::Lit), and only while the scene asks for it. The Viewport tab keeps its flat clear
+// colour (ADR-0023 section 7); both tabs share one renderer, so the frame input must be gated.
+[[nodiscard]] bool background_for_view(ViewMode mode, bool scene_shows_background) noexcept;
+
 // The shading inputs of an editor draw: a device material slot and the bindless texture the
 // shader samples when the material's own base-colour map is empty (a 1x1 white texture in the
 // editor). The editor holds two: the session-only default (fixed roughness/metallic defaults,

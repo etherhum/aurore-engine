@@ -89,3 +89,32 @@ Graphics, Inc., 2018 ("Everything"). **Discrepancy recorded:** the glTF's embedd
 Mackey") still says CC-BY 4.0; the file is kept unmodified (its sidecar hash is the upstream
 bytes), the repository's authoritative licence record is CC0-1.0, and the attribution above
 (Ed Mackey, Analytical Graphics, Inc.) satisfies CC-BY 4.0 as well, so either reading is honoured.
+
+## Environments (0024:T002, ADR-0023 sections 1 and 2)
+
+Added 2026-11-28. An environment asset is a Radiance `.hdr` file (RGBE, run-length encoded,
+2:1 equirectangular, `-Y h +X w`, at most 4096 wide) plus a `.meta.json` sidecar with
+`"kind": "environment"` (`importer_name` `environment_hdr`, `importer_version` 1). It carries no
+settings: the intensity and the yaw belong to the scene (0024:T004). The sidecar `content_hash`
+is the FNV-1a64 digest of the committed bytes (a test compares it). `*.hdr` is marked binary in
+`.gitattributes`; no file uses Git LFS.
+
+### `Environments/kloppenheim_06_puresky_1k.hdr`
+
+Source: [Poly Haven](https://polyhaven.com/) HDRI
+[`kloppenheim_06_puresky`](https://polyhaven.com/a/kloppenheim_06_puresky) ("Kloppenheim 06
+(Pure Sky)", an edited sky-only version of Kloppenheim 06), the 1k Radiance download
+`https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_06_puresky_1k.hdr`, fetched
+2026-11-28 and committed byte-identical: 1,173,154 bytes, 1024 x 512, header
+`#?RADIANCE` / `FORMAT=32-bit_rle_rgbe` / `-Y 512 +X 1024`, SHA-256
+`206c67e3a1b992282821cf06662bdd69bbb4915c1c4444a66338a40d6a7d4e34`, FNV-1a64
+`1e0b0c58a11690f4`. Authors: Greg Zaal (original) and Jarod Guest (sky edits); published
+2022-11-26 (Poly Haven API `date_published`).
+
+Licence: all Poly Haven assets are CC0 1.0 Universal ([polyhaven.com/license](https://polyhaven.com/license),
+read 2026-11-28: "CC0 means absolute freedom"); credit is not required, courtesy credit:
+"Kloppenheim 06 (Pure Sky) by Greg Zaal and Jarod Guest, polyhaven.com, CC0".
+
+`kloppenheim_06_puresky_1k.hdr.meta.json` is this project's generated persistent asset-identity
+sidecar (`AssetId` `0c6c6308-3ec2-407c-bb45-135d0b9d0c03`), not part of the upstream asset; keep
+it with the source exactly like the other sidecars above.

@@ -75,6 +75,17 @@ public:
 
     void update_shadow_cascades(const void*, std::uint32_t) override {}
 
+    [[nodiscard]] rhi::ImageHandle create_sampled_image(const rhi::SampledImageDesc&,
+                                                        std::span<const std::byte>) override {
+        return {};
+    }
+    void bind_environment(rhi::ImageHandle, rhi::ImageHandle) override {}
+    void update_environment(const void*, std::size_t) override {}
+    bool run_compute_job(const rhi::ComputeJobDesc&,
+                         const std::function<void(rhi::CommandList&)>&) override {
+        return false;
+    }
+
     bool render_frame(const std::function<void(rhi::CommandList&)>&) override {
         return false;
     }

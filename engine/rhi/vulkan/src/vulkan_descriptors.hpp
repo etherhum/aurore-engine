@@ -142,6 +142,64 @@ private:
     std::vector<std::uint32_t> slots_;
 };
 
+// Which images the caller asked to be the device-global environment's cube and BRDF lookup, and
+// whether the two descriptors still have to be rewritten (0024:T001, ADR-0023 section 4).
+// Vulkan-free and independently unit-testable (test_sampled_image.cpp). The descriptors are
+// rewritten only at a frame start after every frame in flight has finished (a rewrite while a
+// pending frame reads them is a data race, unlike the buffer uploads, which a GPU copy orders), so
+// the request is only recorded here and applied later. A null handle selects the binding's
+// placeholder; the latest request wins; destroying a requested image falls back to the placeholder.
+class EnvironmentBindingState {
+public:
+    // Requests the pair. A request that repeats the current pair does not dirty an applied state:
+    // a caller that binds every frame (like update_lights) must not drain the GPU each time, and
+    // on_destroy already clears a stored handle that stops being live.
+    void request(ImageHandle cube, ImageHandle brdf_lookup) noexcept {
+        if (cube == cube_ && brdf_lookup == brdf_lookup_) {
+            return;
+        }
+        cube_ = cube;
+        brdf_lookup_ = brdf_lookup;
+        dirty_ = true;
+    }
+
+    // An image is being destroyed: when it is a requested one the binding falls back to its
+    // placeholder and the descriptors become dirty. Returns whether a requested image was hit.
+    bool on_destroy(ImageHandle image) noexcept {
+        bool hit = false;
+        if (image.valid() && image == cube_) {
+            cube_ = ImageHandle{};
+            hit = true;
+        }
+        if (image.valid() && image == brdf_lookup_) {
+            brdf_lookup_ = ImageHandle{};
+            hit = true;
+        }
+        dirty_ = dirty_ || hit;
+        return hit;
+    }
+
+    [[nodiscard]] bool dirty() const noexcept {
+        return dirty_;
+    }
+    // The requested images (null = the placeholder). Valid to read at any time.
+    [[nodiscard]] ImageHandle cube() const noexcept {
+        return cube_;
+    }
+    [[nodiscard]] ImageHandle brdf_lookup() const noexcept {
+        return brdf_lookup_;
+    }
+    // The descriptors now match the request.
+    void mark_applied() noexcept {
+        dirty_ = false;
+    }
+
+private:
+    ImageHandle cube_{};
+    ImageHandle brdf_lookup_{};
+    bool dirty_ = false;
+};
+
 // Global bindless descriptor set (spec 0003 Q2: classic Descriptor
 // Indexing, not VK_EXT_descriptor_heap). A single VkDescriptorSetLayout
 // with one binding (VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -297,6 +355,19 @@ public:
     // caching, spec.md's non-goals).
     void write_shadow_cascades(const void* data, std::uint32_t cascade_count);
 
+    // Queues the environment parameter record (Device::update_environment, ADR-0023 section 4):
+    // `size` must equal kEnvironmentParamsSize. Shaped and timed exactly like write_lights(): the
+    // GPU buffer changes only in record_pending_uploads(), the latest call before a frame wins.
+    void write_environment_params(const void* data, std::size_t size);
+
+    // Writes the combined image/sampler descriptors of the environment cube and BRDF lookup
+    // (bindings 7 and 8) with `sampler` (the device's clamp-to-edge environment sampler); the
+    // views must be a cube view and a 2D view of sampled images in the shader-read layout. Not
+    // frame-safe by itself: the caller calls it at init or at a frame start after waiting every
+    // frame in flight (see EnvironmentBindingState).
+    void write_environment_images(VkImageView cube_view, VkImageView brdf_lookup_view,
+                                  VkSampler sampler) const;
+
     // Records the pending light/cascade uploads (if any) into `cmd`, which
     // must be in the recording state with `frame_slot`'s in-flight fence
     // already waited. No-op when nothing is pending.
@@ -353,6 +424,12 @@ private:
     VmaAllocation shadow_cascade_allocation_ = VK_NULL_HANDLE;
     void* shadow_cascade_buffer_mapped_ = nullptr;
 
+    // The EnvironmentParams record (0024:T001, binding kEnvironmentParamsDescriptorBinding): one
+    // kEnvironmentParamsSize record, zero at creation (`has_environment` = 0), updated only by
+    // record_pending_uploads() like the light buffer.
+    VkBuffer environment_params_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation environment_params_allocation_ = VK_NULL_HANDLE;
+
     // Frame-in-flight safe uploads (0021:T001a). The two storage buffers
     // above are read by up to kUploadSlotCount frames still executing on
     // the GPU, so the CPU never writes them: write_lights() /
@@ -368,6 +445,8 @@ private:
     std::vector<PendingMaterialUpdates::Range> material_ranges_; // scratch of the drain
     std::vector<VkBufferCopy> material_copies_;                  // scratch of the copy regions
     std::vector<std::byte> pending_shadow_cascades_;
+    std::vector<std::byte> pending_environment_;
+    bool environment_dirty_ = false;
     std::size_t pending_light_bytes_ = 0;
     std::size_t pending_cascade_bytes_ = 0;
     bool lights_dirty_ = false;
@@ -377,8 +456,9 @@ private:
         VmaAllocation allocation = VK_NULL_HANDLE;
         void* mapped = nullptr;
     };
-    // One buffer per frame slot: [lights block | shadow cascade block | material records block];
-    // the material block is indexed like the material buffer (slot * kMaterialParamsStride).
+    // One buffer per frame slot: [lights block | shadow cascade block | material records block |
+    // environment record]; the material block is indexed like the material buffer (slot *
+    // kMaterialParamsStride).
     std::array<UploadStaging, kUploadSlotCount> upload_staging_{};
 
     // GPU-internal only (spec 0008 T007) - written by the light-culling

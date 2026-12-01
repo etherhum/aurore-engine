@@ -174,6 +174,63 @@ public:
     // of the next render_frame() exactly like update_lights().
     virtual void update_shadow_cascades(const void* data, std::uint32_t cascade_count) = 0;
 
+    // Creates a GPU image for sampling outside the bindless texture table (ADR-0023 section 4,
+    // 0024:T001): a 2D image, a 2D array or a cube (see SampledImageDesc), R16G16B16A16_SFLOAT with
+    // `desc.mip_levels` levels. It takes no bindless slot and no material slot. A non-empty `data`
+    // must be exactly sampled_image_data_bytes(desc) (every level, mip-major then layer-major);
+    // it is uploaded synchronously on the render thread and the image ends in the shader-read
+    // state on every level and layer. An empty `data` leaves the image uninitialised in the
+    // undefined state: the caller writes it (a compute job, run_compute_job) and transitions
+    // every level with the subresource-range CommandList::transition_image before sampling it.
+    // The backend creates a whole-image view (a cube view for a cube) and one 2D-array view per
+    // mip level.
+    // Returns an invalid handle (and logs an error) for an invalid desc or data span (see
+    // sampled_image_desc_error) or when the device does not support the format for the requested
+    // usage. Release with destroy_image (deferred like every image).
+    [[nodiscard]] virtual ImageHandle create_sampled_image(const SampledImageDesc& desc,
+                                                           std::span<const std::byte> data) = 0;
+
+    // Binds the device-global environment (ADR-0023 section 4): `cube` becomes the prefiltered
+    // specular cube at kEnvironmentSpecularDescriptorBinding and `brdf_lookup` the split-sum BRDF
+    // lookup at kEnvironmentBrdfLookupDescriptorBinding. Both must come from create_sampled_image
+    // with Sampled usage (a cube image and a single-layer 2D image) and be in the shader-read
+    // state before the first frame that uses them; a null handle (not valid()) restores that
+    // binding's placeholder, so a null pair restores both. A non-null handle that is not usable
+    // (not a live sampled image, a wrong shape) makes the whole call a no-op that logs an error.
+    // Like update_lights the change is queued and takes effect at the start of
+    // the next render_frame(), after every frame still executing has finished, so a frame never
+    // reads a descriptor that is being rewritten; the latest call before a frame wins. Destroying
+    // a bound image with destroy_image restores its placeholder the same way. The caller still
+    // owns the images and destroys them.
+    virtual void bind_environment(ImageHandle cube, ImageHandle brdf_lookup) = 0;
+
+    // Replaces the environment parameter record (kEnvironmentParamsSize bytes, the layout fixed in
+    // descriptor.hpp). Queued and applied at the start of the next render_frame() exactly like
+    // update_lights(); the latest call before a frame wins. A size other than
+    // kEnvironmentParamsSize is a programming error and throws std::runtime_error.
+    virtual void update_environment(const void* data, std::size_t size) = 0;
+
+    // Runs one blocking compute submission (ADR-0023 section 4, 0024:T001a): makes the images of
+    // `desc` visible to compute shaders through the dedicated set kComputeJobDescriptorSet (see
+    // ComputeJobDesc), calls `record` once with a command list that accepts compute commands
+    // (bind_pipeline of a compute pipeline, push_constants, dispatch, memory_barrier and the
+    // transition_image overloads), submits what it recorded on the graphics queue and waits for
+    // it on a private fence, exactly like texture uploads, so no frame is involved and the images
+    // are idle when the call returns. The job does not transition anything itself: `record`
+    // moves each subresource it uses into ComputeWrite (the storage mip) or
+    // ComputeShaderReadOnly (a sampled range) before dispatching, and into its resting state
+    // (ShaderReadOnly for an image a frame will sample) before returning, because the RHI tracks
+    // no image state. Not re-entrant: `record` must not call run_compute_job or render_frame, and
+    // the job's command list throws std::logic_error for a frame or graphics command
+    // (begin_rendering, draw, vertex/index buffer binding, ...) or a graphics pipeline.
+    // Returns false and logs one error, recording nothing and calling `record` never, for an
+    // invalid `desc` (see compute_job_desc_error), an empty `record` or a call from inside
+    // render_frame() or another job (render_frame() likewise returns false inside a job). An
+    // exception thrown by `record` propagates after the job's private objects were released;
+    // nothing was submitted.
+    virtual bool run_compute_job(const ComputeJobDesc& desc,
+                                 const std::function<void(CommandList&)>& record) = 0;
+
     // Orchestrates rendering a single frame:
     // 1. Acquires swapchain image.
     // 2. Begins command recording and invokes `record_commands(cmd)`.

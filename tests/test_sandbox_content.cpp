@@ -52,6 +52,8 @@ TEST_CASE("the committed Sandbox content catalogs cleanly by kind", "[assets][co
     CHECK(manager.catalog().entries_of_kind(AssetKind::Mesh).size() == 2);
     CHECK(manager.catalog().entries_of_kind(AssetKind::Texture).size() == 18);
     CHECK(manager.catalog().entries_of_kind(AssetKind::Material).size() == 3);
+    // The licensed Poly Haven sky (0024:T002).
+    CHECK(manager.catalog().entries_of_kind(AssetKind::Environment).size() == 1);
 }
 
 TEST_CASE("every committed sidecar matches its file and every id is unique", "[assets][content]") {
@@ -60,7 +62,8 @@ TEST_CASE("every committed sidecar matches its file and every id is unique", "[a
     manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
 
     std::unordered_set<AssetId> ids;
-    for (const AssetKind kind : {AssetKind::Mesh, AssetKind::Texture, AssetKind::Material}) {
+    for (const AssetKind kind :
+         {AssetKind::Mesh, AssetKind::Texture, AssetKind::Material, AssetKind::Environment}) {
         for (const CatalogEntry& entry : manager.catalog().entries_of_kind(kind)) {
             INFO(entry.relative_path.generic_string());
             const std::filesystem::path source = sandbox_assets() / entry.relative_path;
@@ -75,7 +78,7 @@ TEST_CASE("every committed sidecar matches its file and every id is unique", "[a
             CHECK(ids.insert(entry.id).second);
         }
     }
-    CHECK(ids.size() == 23);
+    CHECK(ids.size() == 24);
 }
 
 TEST_CASE("the three material sets resolve with five distinct textures each",

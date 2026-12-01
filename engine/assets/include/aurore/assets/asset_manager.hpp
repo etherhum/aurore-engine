@@ -7,6 +7,7 @@
 #include <aurore/assets/asset_catalog.hpp>
 #include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_metadata.hpp>
+#include <aurore/assets/environment_asset.hpp>
 #include <aurore/assets/gltf_mesh_importer.hpp>
 #include <aurore/assets/material_asset.hpp>
 #include <aurore/assets/mesh_asset.hpp>
@@ -89,6 +90,14 @@ struct ResidentMaterial {
     materials::MaterialInstance instance;
     // Changed since the file was read or last saved; AssetManager::save_material writes it.
     bool dirty = false;
+};
+
+// The one environment kept resident by AssetManager (ADR-0023 sections 2 and 8): the decoded
+// float image, ready for the GPU build and the diffuse projection (0024:T003). Nothing here is
+// ever serialized.
+struct ResidentEnvironment {
+    AssetId id;
+    HdrImage image;
 };
 
 // Outcome of AssetManager::save_material.
@@ -239,6 +248,17 @@ public:
     // remains.
     [[nodiscard]] AssetId import_project_texture(const std::filesystem::path& source);
 
+    // Registers the Radiance `.hdr` `source`, which must lie under the open project's Assets/
+    // folder, as an environment asset (ADR-0023 sections 1 and 2): the file is decoded first (a
+    // file that decode_hdr_image refuses gets no sidecar), its sidecar (importer
+    // "environment_hdr", kind "environment") is reused or written beside it and the catalog entry
+    // is added. The environment is not made resident (resolve_environment does that). Registering
+    // the same file again returns the same id. Throws std::runtime_error when no project is open,
+    // `source` is outside Assets/, is not a usable environment image, is a sidecar-identified
+    // asset of another kind or its id is already used by another file; then nothing this call
+    // created remains.
+    [[nodiscard]] AssetId import_project_environment(const std::filesystem::path& source);
+
     // Looks up an already-loaded mesh by id - used by a render-sync
     // step (mirrors M10 T009's existing MeshRenderer-buffer-id-
     // resolution pattern) to get actual rhi::BufferHandles to bind/
@@ -313,6 +333,18 @@ public:
     [[nodiscard]] AssetId create_material_asset(const std::filesystem::path& relative_path,
                                                 const MaterialAsset& material);
 
+    // Makes the environment asset `id` the resident environment (ADR-0023 section 2): decodes the
+    // `.hdr` to float radiance (no GPU resource: the processed images are built by
+    // scene_renderer::EnvironmentBuilder, 0024:T003). One environment is resident at a time: a
+    // successful resolve of another id replaces it, a failed one leaves the current one untouched.
+    // The resident id is AlreadyLoaded. WrongKind for an id that is not an environment,
+    // SourceMissing for a vanished file and ImportFailed with the specific decode cause for a file
+    // decode_hdr_image refuses.
+    [[nodiscard]] ResolveResult resolve_environment(AssetId id);
+
+    // The resident environment when it is `id`, else nullptr. Never logs.
+    [[nodiscard]] const ResidentEnvironment* find_environment(AssetId id) const noexcept;
+
     // ---- Transient preview loads (0023:T002, ADR-0022 section 3) ----
 
     // The most transient asset loads one frame may start. A load is one asset: a texture, a
@@ -370,6 +402,9 @@ private:
 
     // Decodes the texture asset `id` and uploads it in `role`.
     [[nodiscard]] TextureLoad load_texture(AssetId id, TextureRole role);
+    // Decodes the environment asset `id` (or reuses the resident one) and uploads its tone-mapped
+    // 128 x 128 RGBA8 thumbnail as an sRGB texture without mips.
+    [[nodiscard]] TextureLoad load_environment_thumbnail(AssetId id);
     // Imports the model asset `id`.
     [[nodiscard]] ModelLoad load_model(AssetId id);
     // Reads the material asset `id`, takes its device slot and fills its slots through `resolver`.
@@ -396,6 +431,7 @@ private:
     std::unordered_map<AssetId, std::vector<ModelNode>> nodes_;
     std::unordered_map<TextureKey, rhi::Texture, TextureKeyHash> textures_;
     std::unordered_map<AssetId, ResidentMaterial> materials_;
+    std::optional<ResidentEnvironment> environment_;
     // Texture ids already reported as unusable inside a material (one warning per id).
     std::unordered_set<AssetId> reported_textures_;
     // Assets whose last preview failed and was reported (one diagnostic per asset).
@@ -438,6 +474,9 @@ public:
     [[nodiscard]] PreviewMaterial material(AssetId id);
     // The mesh asset `id`: its buffers and node hierarchy.
     [[nodiscard]] PreviewMesh mesh(AssetId id);
+    // The environment asset `id` as a small CPU-tone-mapped RGBA8 texture (ADR-0023 section 2),
+    // one transient texture under the same reserve and per-frame budget as texture().
+    [[nodiscard]] PreviewTexture environment(AssetId id);
 
 private:
     friend class AssetManager;

@@ -37,7 +37,9 @@ struct CatalogDiagnostic {
         // The sidecar could not be parsed, lacks a required key, has a null id or has no source
         // name; it is skipped.
         CorruptSidecar,
-        // The sidecar's `kind` is not "mesh", "texture" or "material" (ADR-0021 section 1); it is
+        // The sidecar's `kind` is not "mesh", "texture", "material" or "environment" (ADR-0021
+        // section 1,
+        // ADR-0023 section 2); it is
         // skipped, never silently treated as a mesh.
         UnknownKind,
     };

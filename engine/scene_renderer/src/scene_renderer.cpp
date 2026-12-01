@@ -13,6 +13,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "shader_file.hpp"
+
 namespace aurore::scene_renderer {
 
 namespace {
@@ -33,6 +35,17 @@ struct LitPushConstants {
     float _padding3;
 };
 static_assert(sizeof(LitPushConstants) == 128);
+
+// Matches environment_background.frag.slang's PushConstants exactly: the camera ray basis.
+struct BackgroundPushConstants {
+    float forward[3];
+    float _pad0;
+    float right_scaled[3];
+    float _pad1;
+    float up_scaled[3];
+    float _pad2;
+};
+static_assert(sizeof(BackgroundPushConstants) == 48);
 
 // Matches light_culling.comp.slang's CullingPushConstants exactly (spec 0008 T008/T009).
 struct CullingPushConstants {
@@ -59,18 +72,7 @@ constexpr std::size_t kModeShadows = 0;
 constexpr std::size_t kModeNoShadows = 1;
 constexpr std::size_t kModeHeatmap = 2;
 
-std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        AURORE_LOG_FATAL("SceneRenderer", "Failed to open file: {}", path.string());
-        throw std::runtime_error("scene_renderer: failed to open " + path.string());
-    }
-    const auto file_size = static_cast<std::size_t>(file.tellg());
-    std::vector<std::uint8_t> buffer(file_size);
-    file.seekg(0);
-    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(file_size));
-    return buffer;
-}
+using detail::read_binary_file;
 
 // Fails fast when a shader's descriptor binding drifts from the RHI's fixed layout.
 void validate_descriptor_binding(const std::filesystem::path& reflection_json_path,
@@ -165,6 +167,15 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
                                 rhi::kShadowCascadeBufferDescriptorBinding);
     validate_descriptor_binding(frag_reflection, "shadowMap", rhi::kShadowMapArrayDescriptorSet,
                                 rhi::kShadowMapArrayDescriptorBinding);
+    validate_descriptor_binding(frag_reflection, "environmentSpecular",
+                                rhi::kEnvironmentSpecularDescriptorSet,
+                                rhi::kEnvironmentSpecularDescriptorBinding);
+    validate_descriptor_binding(frag_reflection, "environmentBrdf",
+                                rhi::kEnvironmentBrdfLookupDescriptorSet,
+                                rhi::kEnvironmentBrdfLookupDescriptorBinding);
+    validate_descriptor_binding(frag_reflection, "environmentParams",
+                                rhi::kEnvironmentParamsDescriptorSet,
+                                rhi::kEnvironmentParamsDescriptorBinding);
 
     const auto vert_spv =
         read_binary_file(directory / "textured_mesh.vert.slang.INSTANCED_TRANSFORM=1.spv");
@@ -239,6 +250,40 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
             .stage = rhi::ShaderStage::Compute, .spirv = culling_spv, .entry_point = "main"};
         culling_desc.push_constant_size = sizeof(CullingPushConstants);
         culling_pipeline_ = device_.create_compute_pipeline(culling_desc);
+    }
+
+    // The optional environment background (ADR-0023 section 7, 0024:T005): one full-screen
+    // pipeline over the same attachments as the lit ones, with no vertex input, no depth test
+    // and no depth write.
+    if (desc.environment_background) {
+        const std::string id_suffix = desc.entity_id_output ? "1" : "0";
+        const std::string frag_name =
+            "environment_background.frag.slang.ENTITY_ID_OUTPUT=" + id_suffix;
+        validate_descriptor_binding(directory / (frag_name + ".json"), "environmentSpecular",
+                                    rhi::kEnvironmentSpecularDescriptorSet,
+                                    rhi::kEnvironmentSpecularDescriptorBinding);
+        validate_descriptor_binding(directory / (frag_name + ".json"), "environmentParams",
+                                    rhi::kEnvironmentParamsDescriptorSet,
+                                    rhi::kEnvironmentParamsDescriptorBinding);
+        const auto background_vert =
+            read_binary_file(directory / "environment_background.vert.slang.spv");
+        const auto background_frag = read_binary_file(directory / (frag_name + ".spv"));
+        rhi::GraphicsPipelineDesc background{};
+        background.vertex_shader = {
+            .stage = rhi::ShaderStage::Vertex, .spirv = background_vert, .entry_point = "main"};
+        background.fragment_shader = {
+            .stage = rhi::ShaderStage::Fragment, .spirv = background_frag, .entry_point = "main"};
+        background.topology = rhi::PrimitiveTopology::TriangleList;
+        background.polygon_mode = rhi::PolygonMode::Fill;
+        background.cull_mode = rhi::CullMode::None;
+        background.depth_test_enable = false;
+        background.depth_write_enable = false;
+        background.depth_attachment_format = desc.depth_format;
+        background.color_attachment_format = desc.color_format;
+        if (desc.entity_id_output) {
+            background.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
+        }
+        background_pipeline_ = device_.create_graphics_pipeline(background);
     }
 
     // Depth-only shadow caster pipeline: position stream 0 + the model matrix columns of stream 2.
@@ -318,6 +363,10 @@ void SceneRenderer::destroy_resources() noexcept {
         device_.destroy_pipeline(culling_pipeline_);
         culling_pipeline_ = {};
     }
+    if (background_pipeline_.valid()) {
+        device_.destroy_pipeline(background_pipeline_);
+        background_pipeline_ = {};
+    }
     for (auto& buffer : instance_buffers_) {
         if (buffer.valid()) {
             device_.destroy_buffer(buffer);
@@ -353,6 +402,21 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         cascades_ = fit_shadow_cascades(camera_, direction);
         device_.update_shadow_cascades(cascades_.data(), shadows::kCascadeCount);
     }
+
+    // A preview frame leaves the device-global environment to the scene's renderer too. Binding
+    // and uploading are queued like the lights, and a repeated binding does not drain the GPU.
+    stats_.environment_active = false;
+    if (input.upload_environment) {
+        const EnvironmentRecord environment = prepare_environment(input.environment);
+        device_.bind_environment(environment.cube, environment.brdf_lookup);
+        device_.update_environment(&environment.params, sizeof(environment.params));
+        stats_.environment_active = environment.active;
+        background_active_ = environment.active && environment.background &&
+                             background_pipeline_.valid() && !input.debug_heatmap;
+    } else {
+        background_active_ = false;
+    }
+    stats_.background_active = background_active_;
 
     plan_ = plan_draws(input.draws);
 
@@ -467,6 +531,22 @@ void SceneRenderer::record_prepasses(rhi::CommandList& cmd) {
 
 void SceneRenderer::draw(rhi::CommandList& cmd) {
     ensure_instances_uploaded();
+    // The environment background first (ADR-0023 section 7): a full-screen triangle with no
+    // depth test and no depth write, so every mesh drawn after it simply overwrites it, and its
+    // id is the null entity.
+    if (background_active_) {
+        const BackgroundBasis basis = background_basis(camera_);
+        BackgroundPushConstants background_push{};
+        std::memcpy(background_push.forward, glm::value_ptr(basis.forward),
+                    sizeof(background_push.forward));
+        std::memcpy(background_push.right_scaled, glm::value_ptr(basis.right_scaled),
+                    sizeof(background_push.right_scaled));
+        std::memcpy(background_push.up_scaled, glm::value_ptr(basis.up_scaled),
+                    sizeof(background_push.up_scaled));
+        cmd.bind_pipeline(background_pipeline_);
+        cmd.push_constants(background_pipeline_, &background_push, sizeof(background_push));
+        cmd.draw(3);
+    }
     if (plan_.draws.empty()) {
         return;
     }

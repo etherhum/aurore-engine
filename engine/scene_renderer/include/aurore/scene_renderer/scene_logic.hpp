@@ -6,6 +6,7 @@
 
 #include <aurore/core/camera.hpp>
 #include <aurore/core/math.hpp>
+#include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/shadows/cascade_data.hpp>
@@ -145,5 +146,47 @@ struct LightSet {
 inline constexpr float kCascadeSplitLambda = 0.5F;
 [[nodiscard]] std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
 fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction);
+
+// The environment a frame is lit with (ADR-0023 sections 4 and 7, 0024:T003a), flat data: the
+// built map, the shared BRDF lookup, and the authored intensity and yaw. A null or empty map, or an
+// invalid lookup, means no environment (the constant ambient term).
+struct EnvironmentFrame {
+    // Not retained past SceneRenderer::begin_frame.
+    const lighting::EnvironmentMap* map = nullptr;
+    rhi::ImageHandle brdf_lookup{};
+    float intensity = 1.0F;
+    float yaw_degrees = 0.0F;
+    // Draw the environment as the background of the view (ADR-0023 section 7, 0024:T005): only
+    // when the renderer was created with SceneRendererDesc::environment_background and the frame
+    // has a usable environment.
+    bool background = false;
+};
+
+// What a frame binds and uploads for an EnvironmentFrame: the two images and the parameter record.
+// An unusable frame gives invalid handles and a zeroed record (flags 0, so the shader keeps the
+// constant ambient term).
+struct EnvironmentRecord {
+    bool active = false;
+    rhi::ImageHandle cube{};
+    rhi::ImageHandle brdf_lookup{};
+    lighting::EnvironmentParams params{};
+    bool background = false; // EnvironmentFrame::background of a usable environment
+};
+
+// The map's parameter record with `intensity` (a negative or non-finite value becomes 0) and the
+// cosine and sine of `yaw_degrees` (a non-finite yaw becomes 0) applied.
+[[nodiscard]] EnvironmentRecord prepare_environment(const EnvironmentFrame& frame) noexcept;
+
+// The camera ray basis of the environment background (environment_background.frag.slang): the
+// ray of the pixel at NDC (x, y), y pointing down as in Vulkan clip space, is
+// normalize(forward + x * right_scaled - y * up_scaled). The scaled axes carry tan(fov / 2) and
+// the aspect ratio, so the ray of an NDC point projects back to it through the camera's
+// view-projection (pinned by a test).
+struct BackgroundBasis {
+    core::Vec3 forward{0.0F, 0.0F, -1.0F};
+    core::Vec3 right_scaled{1.0F, 0.0F, 0.0F};
+    core::Vec3 up_scaled{0.0F, 1.0F, 0.0F};
+};
+[[nodiscard]] BackgroundBasis background_basis(const core::Camera& camera) noexcept;
 
 } // namespace aurore::scene_renderer

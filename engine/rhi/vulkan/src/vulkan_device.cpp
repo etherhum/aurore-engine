@@ -56,9 +56,13 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     bindless_ =
         std::make_unique<VulkanBindlessDescriptors>(device_info_.device, resources_->allocator());
 
-    // 7. Create Pipeline Manager (pipeline layouts include the bindless
-    // descriptor set layout, see vulkan_pipeline.cpp).
-    pipelines_ = std::make_unique<VulkanPipelineManager>(device_info_.device, bindless_->layout());
+    // 7. Create the compute-job layout (set 1) and the Pipeline Manager (pipeline layouts include
+    // the bindless descriptor set layout, and every compute layout the job set layout, see
+    // vulkan_pipeline.cpp).
+    compute_jobs_ =
+        std::make_unique<VulkanComputeJobs>(device_info_.device, device_info_.queue_family_index);
+    pipelines_ = std::make_unique<VulkanPipelineManager>(device_info_.device, bindless_->layout(),
+                                                         compute_jobs_->layout());
 
     // 7.5. Create the engine's single shadow map depth image array
     // (spec 0009 T009) and bind it to kShadowMapArrayDescriptorBinding
@@ -84,6 +88,11 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
                         VulkanBindlessDescriptors::kShadowMapResolution);
     }
 
+    // 7.6. The environment placeholders (0024:T001): bindings 7 and 8 are always valid, so a scene
+    // without an environment and the samples that never bind one read a defined (black, unused)
+    // cube and lookup. Needs resources_ and bindless_.
+    create_environment_placeholders();
+
     // 8. Create the deferred-deletion queue (spec 0004, resolves
     // TD-0002). frames_to_wait = kMaxFramesInFlight: by the time a
     // resource's eligible frame is reached, every frame slot that
@@ -101,7 +110,18 @@ VulkanDevice::~VulkanDevice() {
     destroy_pixel_readback();
 
     pipelines_.reset();
+    compute_jobs_.reset();
     bindless_.reset();
+    if (resources_) {
+        for (const ImageHandle placeholder :
+             {environment_placeholder_cube_, environment_placeholder_brdf_}) {
+            if (placeholder.valid()) {
+                resources_->destroy_image(placeholder);
+            }
+        }
+        environment_placeholder_cube_ = ImageHandle{};
+        environment_placeholder_brdf_ = ImageHandle{};
+    }
     if (resources_ && shadow_map_image_.valid()) {
         resources_->destroy_image(shadow_map_image_);
         shadow_map_image_ = ImageHandle{};
@@ -153,6 +173,134 @@ ImageHandle VulkanDevice::create_image(const ImageDesc& desc) {
     return resources_->create_image(desc);
 }
 
+void VulkanDevice::create_environment_placeholders() {
+    // One black texel per face / for the lookup: has_environment = 0 keeps shaders away from them.
+    const std::array<std::byte, kSampledImageTexelBytes * kCubeFaceCount> zeros{};
+    SampledImageDesc cube_desc{};
+    cube_desc.width = 1;
+    cube_desc.height = 1;
+    cube_desc.array_layers = kCubeFaceCount;
+    cube_desc.cube = true;
+    SampledImageDesc brdf_desc{};
+    brdf_desc.width = 1;
+    brdf_desc.height = 1;
+    environment_placeholder_cube_ = resources_->create_sampled_image(
+        cube_desc, zeros.data(), zeros.size(), device_info_.graphics_queue,
+        device_info_.queue_family_index);
+    environment_placeholder_brdf_ = resources_->create_sampled_image(
+        brdf_desc, zeros.data(), kSampledImageTexelBytes, device_info_.graphics_queue,
+        device_info_.queue_family_index);
+    if (!environment_placeholder_cube_.valid() || !environment_placeholder_brdf_.valid()) {
+        AURORE_LOG_FATAL(
+            "RHI", "The device cannot create the R16G16B16A16_SFLOAT environment placeholders.");
+        throw std::runtime_error("aurore::rhi: environment placeholders unsupported");
+    }
+    bindless_->write_environment_images(resources_->get_image_view(environment_placeholder_cube_),
+                                        resources_->get_image_view(environment_placeholder_brdf_),
+                                        resources_->environment_sampler());
+    AURORE_LOG_INFO("RHI", "Environment placeholders created and bound (bindings {}, {}, {}).",
+                    kEnvironmentSpecularDescriptorBinding, kEnvironmentBrdfLookupDescriptorBinding,
+                    kEnvironmentParamsDescriptorBinding);
+}
+
+void VulkanDevice::apply_environment_binding() {
+    // A requested image that is no longer live (find_image skips retired ones) falls back to its
+    // placeholder, exactly as if it had been destroyed before this frame.
+    const auto view_or_placeholder = [this](ImageHandle requested, ImageHandle placeholder) {
+        const VulkanImageRecord* record =
+            requested.valid() ? resources_->find_image(requested) : nullptr;
+        return resources_->get_image_view(record != nullptr ? requested : placeholder);
+    };
+    bindless_->write_environment_images(
+        view_or_placeholder(environment_binding_.cube(), environment_placeholder_cube_),
+        view_or_placeholder(environment_binding_.brdf_lookup(), environment_placeholder_brdf_),
+        resources_->environment_sampler());
+    environment_binding_.mark_applied();
+}
+
+ImageHandle VulkanDevice::create_sampled_image(const SampledImageDesc& desc,
+                                               std::span<const std::byte> data) {
+    if (const char* error = sampled_image_desc_error(desc, data.size()); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "create_sampled_image: {}.", error);
+        return ImageHandle{};
+    }
+    const ImageHandle image = resources_->create_sampled_image(desc, data.data(), data.size(),
+                                                               device_info_.graphics_queue,
+                                                               device_info_.queue_family_index);
+    if (image.valid()) {
+        AURORE_LOG_INFO("RHI",
+                        "Created sampled image ({}x{}, {} layer(s){}, {} mip level(s), {} B of "
+                        "initial data).",
+                        desc.width, desc.height, desc.array_layers, desc.cube ? ", cube" : "",
+                        desc.mip_levels, data.size());
+    }
+    return image;
+}
+
+void VulkanDevice::bind_environment(ImageHandle cube, ImageHandle brdf_lookup) {
+    // A non-null handle must be a live sampled RGBA16F image of the right shape; the whole call is
+    // a no-op otherwise, so a half-valid pair never binds.
+    const auto usable = [this](ImageHandle handle, bool want_cube) {
+        const VulkanImageRecord* record = resources_->find_image(handle);
+        return record != nullptr && record->format == Format::R16G16B16A16_SFLOAT &&
+               has_flag(record->usage, ImageUsage::Sampled) && record->cube == want_cube &&
+               (want_cube || record->array_layers == 1);
+    };
+    if ((cube.valid() && !usable(cube, true)) ||
+        (brdf_lookup.valid() && !usable(brdf_lookup, false))) {
+        AURORE_LOG_ERROR(
+            "RHI", "bind_environment: the cube must be a live sampled cube image and the BRDF "
+                   "lookup a live single-layer sampled 2D image; nothing was bound.");
+        return;
+    }
+    environment_binding_.request(cube, brdf_lookup);
+}
+
+void VulkanDevice::update_environment(const void* data, std::size_t size) {
+    bindless_->write_environment_params(data, size);
+}
+
+bool VulkanDevice::run_compute_job(const ComputeJobDesc& desc,
+                                   const std::function<void(CommandList&)>& record) {
+    if (recording_frame_ || in_compute_job_) {
+        AURORE_LOG_ERROR("RHI",
+                         "run_compute_job: not allowed while a frame or another job is recording.");
+        return false;
+    }
+    if (!record) {
+        AURORE_LOG_ERROR("RHI", "run_compute_job: the record callback is empty.");
+        return false;
+    }
+    // Only an image made by create_sampled_image (it alone has the per-mip views) is describable.
+    const auto info_of = [this](ImageHandle handle) -> std::optional<ComputeJobImageInfo> {
+        const VulkanImageRecord* image = resources_->find_image(handle);
+        if (image == nullptr || image->mip_views.empty()) {
+            return std::nullopt;
+        }
+        return ComputeJobImageInfo{.cube = image->cube,
+                                   .usage = image->usage,
+                                   .mip_levels = image->mip_levels,
+                                   .array_layers = image->array_layers};
+    };
+    if (const char* error = compute_job_desc_error(desc, info_of); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "run_compute_job: {}.", error);
+        return false;
+    }
+    struct JobScope {
+        bool& flag;
+        explicit JobScope(bool& value) : flag(value) {
+            flag = true;
+        }
+        JobScope(const JobScope&) = delete;
+        JobScope& operator=(const JobScope&) = delete;
+        ~JobScope() {
+            flag = false;
+        }
+    } job_scope(in_compute_job_);
+    compute_jobs_->run(desc, *resources_, *pipelines_, device_info_.graphics_queue, record);
+    return true;
+}
+
 void VulkanDevice::destroy_image(ImageHandle image) {
     // Rerouted through the deferred-deletion queue for the same reason
     // as destroy_buffer(). Not explicitly named in spec 0004's R1
@@ -162,6 +310,9 @@ void VulkanDevice::destroy_image(ImageHandle image) {
     // recreated via destroy_image()+create_image() on window resize
     // while frames may still be in flight) — see report for rationale.
     resources_->retire_image(image);
+    // A bound environment image falls back to its placeholder at the next frame start, before the
+    // deferred destruction below can run.
+    environment_binding_.on_destroy(image);
     deletion_queue_->schedule(
         [resources = resources_.get(), image]() { resources->destroy_image(image); });
 }
@@ -508,6 +659,10 @@ void VulkanDevice::update_shadow_cascades(const void* data, std::uint32_t cascad
 }
 
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {
+    if (in_compute_job_) {
+        AURORE_LOG_ERROR("RHI", "render_frame: not allowed while a compute job is recording.");
+        return false;
+    }
     if (!swapchain_ || current_width_ <= 0 || current_height_ <= 0) {
         return false;
     }
@@ -520,6 +675,14 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     }
 
     frame_context_->wait_for_in_flight_fence();
+
+    // A queued environment binding is applied here, after every frame in flight has finished (a
+    // descriptor a pending frame reads must not be rewritten), and before the deferred queue below
+    // can destroy an image the old binding referenced. Rare: an assignment, a clear or a destroy.
+    if (environment_binding_.dirty()) {
+        frame_context_->wait_for_all_in_flight_fences();
+        apply_environment_binding();
+    }
 
     // Safe point: this frame slot's in-flight fence has just been
     // waited on, so any resource scheduled for deletion far enough in

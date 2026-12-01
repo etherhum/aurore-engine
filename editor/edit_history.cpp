@@ -135,6 +135,7 @@ void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entit
     end_transform_edit(registry);
     end_light_edit(registry);
     end_material_edit();
+    end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
         open_edit_ = OpenTransformEdit{.entity = entity, .before = before};
     }
@@ -180,6 +181,7 @@ void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity en
     end_transform_edit(registry);
     end_light_edit(registry);
     end_material_edit();
+    end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
         open_light_edit_ = OpenLightEdit{.entity = entity, .before = before};
     }
@@ -236,12 +238,53 @@ void EditHistory::begin_material_edit(const ecs::Registry& registry,
     }
 }
 
+void EditHistory::record_environment(const std::optional<scene::EnvironmentSettings>& before,
+                                     const std::optional<scene::EnvironmentSettings>& after) {
+    if (before == after) {
+        return;
+    }
+    if (environment_open_ && environment_entry_live_ && !undo_stack_.empty()) {
+        // The open interaction's entry is still the newest: extend it instead of pushing.
+        auto* entry = std::get_if<EnvironmentEdit>(&undo_stack_.back().entry);
+        if (entry != nullptr) {
+            entry->after = after;
+            if (entry->before == entry->after) {
+                // A drag that came back to where it started leaves nothing to undo.
+                undo_bytes_ -= undo_stack_.back().bytes;
+                undo_stack_.pop_back();
+                environment_entry_live_ = false;
+            }
+            return;
+        }
+    }
+    push(EnvironmentEdit{.before = before, .after = after});
+    environment_entry_live_ = environment_open_;
+}
+
+void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
+    end_transform_edit(registry);
+    end_light_edit(registry);
+    end_material_edit();
+    environment_open_ = true;
+    environment_entry_live_ = false;
+}
+
+void EditHistory::end_environment_edit() noexcept {
+    environment_open_ = false;
+    environment_entry_live_ = false;
+}
+
+bool EditHistory::environment_edit_open() const noexcept {
+    return environment_open_;
+}
+
 void EditHistory::begin_material_edit(const ecs::Registry& registry,
                                       const assets::AssetId& material,
                                       const assets::MaterialAsset& before) {
     end_transform_edit(registry);
     end_light_edit(registry);
     end_material_edit();
+    end_environment_edit();
     open_material_edit_ = OpenMaterialEdit{.material = material, .before = before};
 }
 
@@ -373,10 +416,13 @@ void EditHistory::clear() noexcept {
     open_edit_.reset();
     open_light_edit_.reset();
     open_material_edit_.reset();
+    environment_open_ = false;
+    environment_entry_live_ = false;
 }
 
 void EditHistory::push(Entry entry) {
-    redo_stack_.clear(); // a new edit after an undo starts a new branch
+    redo_stack_.clear();             // a new edit after an undo starts a new branch
+    environment_entry_live_ = false; // the newest entry is not the open interaction's any more
     Stored stored{.entry = std::move(entry), .bytes = sizeof(Stored)};
     stored.bytes += std::visit(
         Overloaded{
@@ -388,6 +434,7 @@ void EditHistory::push(Entry entry) {
             [](const LightEdit&) -> std::size_t { return 0; },
             [](const MaterialAssignmentEdit&) -> std::size_t { return 0; },
             [](const MaterialEdit&) -> std::size_t { return 0; },
+            [](const EnvironmentEdit&) -> std::size_t { return 0; },
             [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
             [](const DeleteEdit& edit) -> std::size_t {
                 return snapshot_bytes(edit.snapshot) + edit.children.size() * sizeof(ecs::Entity);
@@ -411,6 +458,7 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
     end_transform_edit(registry);
     end_light_edit(registry);
     end_material_edit();
+    end_environment_edit();
 
     if (undoing ? undo_stack_.empty() : redo_stack_.empty()) {
         return false;
@@ -469,6 +517,10 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                 // A failed apply leaves the material unchanged (MaterialApplier::apply).
                 return material_applier_ != nullptr &&
                        material_applier_->apply(edit.material, undoing ? edit.before : edit.after);
+            },
+            [&](EnvironmentEdit& edit) {
+                current_scene.set_environment(undoing ? edit.before : edit.after);
+                return true;
             },
             [&](ReparentEdit& edit) {
                 const ParentSlot& target = undoing ? edit.before : edit.after;
@@ -578,6 +630,7 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
                        [&](LightEdit& edit) { fix(edit.entity); },
                        [&](MaterialAssignmentEdit& edit) { fix(edit.entity); },
                        [](MaterialEdit&) {},
+                       [](EnvironmentEdit&) {},
                        [&](ReparentEdit& edit) {
                            fix(edit.entity);
                            fix(edit.before.parent);

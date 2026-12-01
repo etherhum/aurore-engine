@@ -57,12 +57,15 @@ std::string_view to_string(AssetKind kind) noexcept {
         return "texture";
     case AssetKind::Material:
         return "material";
+    case AssetKind::Environment:
+        return "environment";
     }
     return "unknown";
 }
 
 std::optional<AssetKind> parse_asset_kind(std::string_view text) noexcept {
-    for (const AssetKind kind : {AssetKind::Mesh, AssetKind::Texture, AssetKind::Material}) {
+    for (const AssetKind kind :
+         {AssetKind::Mesh, AssetKind::Texture, AssetKind::Material, AssetKind::Environment}) {
         if (text == to_string(kind)) {
             return kind;
         }
@@ -127,8 +130,9 @@ void from_json(const nlohmann::json& j, AssetMetadata& metadata) {
         const std::optional<AssetKind> parsed =
             text != nullptr ? parse_asset_kind(*text) : std::nullopt;
         if (!parsed) {
-            throw UnknownAssetKind("unknown asset kind " + kind->dump() +
-                                   " (expected \"mesh\", \"texture\" or \"material\")");
+            throw UnknownAssetKind(
+                "unknown asset kind " + kind->dump() +
+                " (expected \"mesh\", \"texture\", \"material\" or \"environment\")");
         }
         metadata.kind = *parsed;
     }

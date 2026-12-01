@@ -96,6 +96,7 @@ TEST_CASE("The browser lists the catalog in path order and narrows it by kind an
         browser.set_kind_enabled(AssetKind::Mesh, false);
         browser.set_kind_enabled(AssetKind::Material, false);
         browser.set_kind_enabled(AssetKind::Texture, false);
+        browser.set_kind_enabled(AssetKind::Environment, false);
         CHECK(browser.visible().empty());
     }
     SECTION("the search narrows the list and combines with the kind filter") {
@@ -208,5 +209,40 @@ TEST_CASE("Selection follows the catalog: kept while listed, cleared when it lea
         CHECK_FALSE(browser.selected().has_value());
         CHECK(browser.selected_item() == nullptr);
         CHECK(browser.total() == 1);
+    }
+}
+
+TEST_CASE("An environment is the fourth kind: listed, named by its stem and filterable",
+          "[editor][asset_browser][environment]") {
+    AssetCatalog catalog = sample_catalog();
+    REQUIRE(catalog.add(AssetId::generate(), "Environments/kloppenheim_06_puresky_1k.hdr",
+                        AssetKind::Environment));
+    AssetBrowser browser;
+    REQUIRE(browser.refresh(catalog));
+
+    CHECK(asset_display_name("Environments/kloppenheim_06_puresky_1k.hdr",
+                             AssetKind::Environment) == "kloppenheim_06_puresky_1k");
+    // The new kind is shown by default, like the others.
+    CHECK(browser.kind_filter().environment);
+    CHECK(browser.total() == 5);
+    CHECK(names_of(browser).front() == "kloppenheim_06_puresky_1k");
+
+    SECTION("only environments") {
+        for (const AssetKind kind : {AssetKind::Mesh, AssetKind::Material, AssetKind::Texture}) {
+            browser.set_kind_enabled(kind, false);
+        }
+        CHECK(names_of(browser) == std::vector<std::string>{"kloppenheim_06_puresky_1k"});
+        CHECK(browser.visible()[0].kind == AssetKind::Environment);
+    }
+    SECTION("everything but environments") {
+        browser.set_kind_enabled(AssetKind::Environment, false);
+        CHECK(browser.visible().size() == 4);
+        CHECK(browser.total() == 5);
+    }
+    SECTION("the search reaches the path of an environment") {
+        browser.set_search_text("environments cloud");
+        CHECK(browser.visible().empty());
+        browser.set_search_text("environments puresky");
+        CHECK(browser.visible().size() == 1);
     }
 }

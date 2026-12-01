@@ -24,6 +24,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - [CI](../.github/workflows/ci.yml) build/CTest jobs alone are not evidence
   of a GPU scenario. A rendering feature still needs the real-hardware
   checks required by its spec before closure.
+- 0024 (M22): the GPU environment filtering (`environment_*.comp.slang`) and the lit IBL shading cannot run in CI either; the CPU reference (`tests/test_environment_filtering.cpp`) pins the formulas, and the real-GPU comparison and the live matrix were recorded at 0024:T003 and 0024:T006.
 - **Existing evidence:** M2's 2026-08-25 RX 7900 XTX triangle run and
   [RenderDoc capture](performance/renderdoc/triangle_demo_frame1257.rdc)
   remain historical evidence, not a pass for later features.
@@ -108,6 +109,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   recording) and 0021:T002 (the editor's two views call it; the shadow cascades are
   recorded by 0021:T005, delivered); this entry stays ACTIVE.
 - **Asset preview passes (0023:T003, ADR-0022 section 2):** `editor/asset_preview.*` extends this exception with its own direct offscreen passes (a pooled 128 x 128 colour image per thumbnail slot, a 256 x 256 pane image and one shared depth image), recorded before the views' passes with manual transitions the class owns (Undefined once, then ShaderReadOnly and ColorAttachmentWrite around each render). It uses no graph, no shadow map and no cluster buffer, and its renderer uploads no light state (`FrameInput::upload_lights = false`, no light culling). The same revisit conditions apply.
+- **Blocking compute jobs (0024:T001a, ADR-0023 sections 3 and 4):** `Device::run_compute_job` is a named synchronous exception like the texture uploads and the pixel readback: the backend records the caller's compute commands in its own command buffer, submits them on the graphics queue and waits on a private fence before returning, outside `render_frame` and the graph (a call while a frame records is refused). The caller owns every image transition, including the per-subresource ones (`transition_image` with a range) and the resting state; the RHI tracks no state. It is used once per environment load (a stall of an unmeasured duration), adds no per-frame synchronisation owner and no frame-in-flight hazard, and is not a general compute-scheduling or graph-bypass policy; the same revisit conditions apply.
 
 ## KI-0004 — Push-constant headroom and hand-maintained layouts
 
@@ -125,6 +127,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - 0022:T003a added the 64 B `MaterialParams`, a fifth hand-maintained layout (the C++ struct,
   its Slang mirror, `kMaterialParamsStride` and a reflection-offset test). Per-draw material
   data travels as `material_index` in the existing push constant; the 128-byte shape is unchanged.
+- 0024:T001/T003a added the 176 B `EnvironmentParams` (a sixth hand-maintained layout: the C++ struct, `environment_params.slang`, `kEnvironmentParamsStride`, a reflection-offset test), the device-global set-0 bindings 7-9 and the compute layout's second set (the environment build jobs). The push constants are unchanged.
 - **Revisit:** a new per-draw payload or binding change; update the owning
   layout and shader together. Generation needs its own approved design,
   not an assumption that M5 already provides it.
@@ -176,7 +179,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   to an omitted parent become roots. Adding a component serializer alone
   does not broaden this enumeration.
 - Current registered fields include Transform, MeshRenderer, Name, Light and MaterialRef; derived
-  WorldTransform is not serialized and no runtime pointer, slot or index is. An older binary ignores an unknown `MaterialRef` key and drops it on re-save (ADR-0021 section 6); a stored null id is treated as unusable.
+  WorldTransform is not serialized and no runtime pointer, slot or index is. An older binary ignores an unknown `MaterialRef` key and drops it on re-save (ADR-0021 section 6); a stored null id is treated as unusable. The scene also holds one optional root-level `environment` entry (ADR-0023 section 6, 0024:T004): an older binary ignores the key and drops it on re-save, a malformed value is cleared with one warning, and an asset that does not resolve is kept as data and re-saved.
 - **Revisit:** retained saves need an actual schema change, or an approved
   consumer requires non-Transform entities/hierarchy persistence. Preserve
   existing formats until that design is approved.
@@ -443,3 +446,13 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   - **Resolution of the material-write item (0022:T003a, 2026-11-03):** `Device::update_material` is queued in `PendingMaterialUpdates` and copied by the GPU at the next frame start between the existing before/after barriers (the lights/cascades path); `create_material` still writes its fresh slot directly and `destroy_material` drops a queued record. The queue logic is CPU-tested; the copy itself was exercised on the RX 7900 XTX with validation on (the five-map material rewritten every frame for 6+ seconds, no validation message). No torn-record repro existed, so the race fix is proven by construction and the queue tests, not by an observed before/after.
   - **Remaining failure-path gap, fixed by 0022:T007 (2026-11-05):** the convergence review found that `create_texture_image` leaked the image, view, staging buffer, command pool and fence when a later Vulkan call threw (the caller could not recover them); a scope guard now releases them (a device-level failure cannot be provoked by the CPU test doubles, so the fix is proven by construction, the clang-asan run of the 549-case suite and a real-editor smoke, not by a failing-before test). The cap exhaustion itself logs at critical (material) or error (texture) level by design (0022:T006 exercised both).
 - **Revisit:** none; reopen only on a report of a wrong or flickering material record.
+
+## KI-0020 — No editor workflow registers a new environment image
+
+- **Classification / status / severity:** accepted limitation of M22's delivered scope found by the 0024:T006 live acceptance; OPEN; medium for authoring (low for the acceptance of M22, which has no requirement for it).
+- **Owner:** [0024](../.specify/specs/0024-hdr-skylight/tasks.md) T002 (`AssetManager::import_project_environment`) and MAINT-0028 (the fix); [ADR-0023](decisions/ADR-0023-hdr-skylight.md) section 2.
+- **Fact (2026-12-01, verified live and in source):** the editor lists, previews and assigns environments that already have a sidecar (`"kind": "environment"`, importer `environment_hdr`), and the project Refresh button only reads existing sidecars. `AssetManager::import_project_environment` (decode first, write the sidecar, add the catalog entry) exists and is unit-tested, but no editor menu, drop or button calls it (the File menu has Import Mesh, Load Scene, Save Scene, Save Scene As and Quit, of which only Import Mesh imports, and texture import is reachable only from the material panel). A new `.hdr` copied into `Assets/` is therefore invisible until a sidecar is written by hand; the live acceptance used hand-written sidecars for its extra images (a bad file still gets a diagnostic when it is chosen, and the Poly Haven sample ships with its sidecar).
+- **Impact:** a user cannot bring their own HDR into a project from the editor; R1 to R9 and the ADR-0023 decisions do not require it (T002's scope names the importer and the browser kind, not an import command), so it is not an M22 acceptance failure, and it is not fixed in T006 (a new editor mechanism is outside the task's bounded corrections).
+- **Scheduling (2026-12-01, human, asked in 0024:T007):** a standalone small maintenance item, [MAINT-0028](../.specify/specs/0028-environment-import/tasks.md), runs right after M22 and before M23 T000 (own PR); this issue is resolved when it is delivered.
+- **Resolution / exit:** a small editor action (an "Import Environment..." command or a drop of a `.hdr` file onto the Assets window) that calls `import_project_environment`, with its own task, MAINT-0028 (scheduled by the human on 2026-12-01).
+- **Revisit:** when MAINT-0028 is delivered.

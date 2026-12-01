@@ -1,15 +1,23 @@
+#include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <span>
+#include <string>
+#include <vector>
 
 #include "counting_device.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
+using Catch::Approx;
 
 namespace {
 
@@ -19,6 +27,9 @@ public:
     std::uint32_t dispatches = 0;
     std::uint32_t pipelines_bound = 0;
     std::uint32_t barriers = 0;
+    // The order of the draw calls: 'b' a non-indexed draw (the environment background), 'm' a mesh.
+    std::string order;
+    std::vector<std::uint32_t> push_sizes;
 
     void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
     void begin_rendering(const float*, rhi::ImageHandle, float) override {}
@@ -32,10 +43,18 @@ public:
     void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle>,
                              std::span<const std::uint64_t>) override {}
     void bind_index_buffer(rhi::BufferHandle) override {}
-    void draw(std::uint32_t) override {}
-    void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {}
-    void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
+    void draw(std::uint32_t) override {
+        order.push_back('b');
+    }
+    void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
+        order.push_back('m');
+    }
+    void push_constants(rhi::PipelineHandle, const void*, std::uint32_t size) override {
+        push_sizes.push_back(size);
+    }
     void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
+    void transition_image(rhi::ImageHandle, const rhi::ImageSubresourceRange&, rhi::ResourceState,
+                          rhi::ResourceState) override {}
     void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
         ++dispatches;
     }
@@ -115,4 +134,325 @@ TEST_CASE(
     RecordingCommandList scene_cmd;
     scene.record_prepasses(scene_cmd);
     CHECK(scene_cmd.dispatches == 1);
+}
+
+namespace {
+
+rhi::ImageHandle make_cube(test::CountingDevice& device) {
+    return device.create_sampled_image(
+        {.width = 8, .height = 8, .mip_levels = 1, .array_layers = 6, .cube = true}, {});
+}
+
+rhi::ImageHandle make_lookup(test::CountingDevice& device) {
+    return device.create_sampled_image({.width = 4, .height = 4}, {});
+}
+
+lighting::EnvironmentParams params_with_marker() {
+    lighting::DiffuseSh sh;
+    sh.coefficients[0] = {0.5F, 0.25F, 0.125F};
+    sh.coefficients[8] = {-1.0F, 2.0F, 3.0F};
+    return lighting::make_environment_params(sh, 6);
+}
+
+lighting::EnvironmentParams uploaded_params(const test::CountingDevice& device) {
+    REQUIRE(device.environment_bytes().size() == sizeof(lighting::EnvironmentParams));
+    lighting::EnvironmentParams params;
+    std::memcpy(&params, device.environment_bytes().data(), sizeof(params));
+    return params;
+}
+
+} // namespace
+
+TEST_CASE("prepare_environment applies the authored intensity and yaw to the map's record",
+          "[scene_renderer][environment]") {
+    test::CountingDevice device;
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+
+    EnvironmentRecord record = prepare_environment(
+        {.map = &map, .brdf_lookup = lookup, .intensity = 2.5F, .yaw_degrees = 90.0F});
+    REQUIRE(record.active);
+    CHECK(record.cube == map.specular_cube());
+    CHECK(record.brdf_lookup == lookup);
+    CHECK(record.params.intensity == 2.5F);
+    CHECK(record.params.yaw_cos == Approx(0.0F).margin(1e-6));
+    CHECK(record.params.yaw_sin == Approx(1.0F));
+    CHECK(record.params.mip_count == 6.0F);
+    CHECK((record.params.flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
+    CHECK(record.params.diffuse_sh[0][1] == 0.25F);
+    CHECK(record.params.diffuse_sh[8][2] == 3.0F);
+
+    // Out-of-range authoring never produces a NaN, a negative or an infinite factor.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    record = prepare_environment({.map = &map, .brdf_lookup = lookup, .intensity = -4.0F});
+    CHECK(record.params.intensity == 0.0F);
+    record = prepare_environment({.map = &map,
+                                  .brdf_lookup = lookup,
+                                  .intensity = std::numeric_limits<float>::infinity(),
+                                  .yaw_degrees = nan});
+    CHECK(record.params.intensity == 0.0F);
+    CHECK(record.params.yaw_cos == 1.0F);
+    CHECK(record.params.yaw_sin == 0.0F);
+    // A full turn is the identity rotation.
+    record = prepare_environment({.map = &map, .brdf_lookup = lookup, .yaw_degrees = 360.0F});
+    CHECK(record.params.yaw_cos == Approx(1.0F));
+    CHECK(record.params.yaw_sin == Approx(0.0F).margin(1e-6));
+    device.destroy_image(lookup);
+}
+
+TEST_CASE("prepare_environment gives no environment without a usable map and lookup",
+          "[scene_renderer][environment]") {
+    test::CountingDevice device;
+    const rhi::ImageHandle lookup = make_lookup(device);
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const lighting::EnvironmentMap empty;
+
+    for (const EnvironmentFrame& frame : {EnvironmentFrame{}, EnvironmentFrame{.map = &map},
+                                          EnvironmentFrame{.brdf_lookup = lookup},
+                                          EnvironmentFrame{.map = &empty, .brdf_lookup = lookup}}) {
+        const EnvironmentRecord record = prepare_environment(frame);
+        CHECK_FALSE(record.active);
+        CHECK_FALSE(record.cube.valid());
+        CHECK_FALSE(record.brdf_lookup.valid());
+        CHECK(record.params.flags == 0);
+        CHECK(record.params.mip_count == 0.0F);
+        CHECK(record.params.diffuse_sh[0][0] == 0.0F);
+    }
+    device.destroy_image(lookup);
+}
+
+TEST_CASE("a scene frame binds and uploads the environment, a frame without one restores the "
+          "placeholders",
+          "[scene_renderer][environment]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(true));
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+
+    FrameInput input = frame_with({});
+    input.environment = {
+        .map = &map, .brdf_lookup = lookup, .intensity = 3.0F, .yaw_degrees = 180.0F};
+    scene.begin_frame(input);
+    CHECK(scene.frame_stats().environment_active);
+    CHECK(device.environment_binds() == 1);
+    CHECK(device.rejected_environment_binds() == 0);
+    CHECK(device.environment_uploads() == 1);
+    CHECK(device.bound_environment_cube() == map.specular_cube());
+    CHECK(device.bound_environment_brdf_lookup() == lookup);
+    lighting::EnvironmentParams uploaded = uploaded_params(device);
+    CHECK(uploaded.intensity == 3.0F);
+    CHECK(uploaded.yaw_cos == Approx(-1.0F));
+    CHECK(uploaded.yaw_sin == Approx(0.0F).margin(1e-6));
+    CHECK(uploaded.diffuse_sh[8][1] == 2.0F);
+    CHECK((uploaded.flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
+
+    // The environment is gone: the next frame binds the null pair and uploads a zeroed record.
+    scene.begin_frame(frame_with({}));
+    CHECK_FALSE(scene.frame_stats().environment_active);
+    CHECK(device.environment_binds() == 2);
+    CHECK(device.environment_uploads() == 2);
+    CHECK_FALSE(device.bound_environment_cube().valid());
+    CHECK_FALSE(device.bound_environment_brdf_lookup().valid());
+    uploaded = uploaded_params(device);
+    CHECK(uploaded.flags == 0);
+    CHECK(uploaded.intensity == 1.0F);
+    CHECK(uploaded.diffuse_sh[0][0] == 0.0F);
+    device.destroy_image(lookup);
+}
+
+TEST_CASE("a preview frame never binds or uploads the environment", "[scene_renderer][preview]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(true));
+    SceneRenderer preview(device, renderer_desc(false));
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+
+    FrameInput scene_input = frame_with({});
+    scene_input.environment = {.map = &map, .brdf_lookup = lookup};
+    scene.begin_frame(scene_input);
+    REQUIRE(device.environment_binds() == 1);
+    REQUIRE(device.environment_uploads() == 1);
+
+    // The preview frame even carries an environment, as a caller that shares the input might.
+    FrameInput preview_input = frame_with({});
+    preview_input.upload_lights = false;
+    preview_input.upload_environment = false;
+    preview_input.environment = {.map = &map, .brdf_lookup = lookup, .intensity = 9.0F};
+    preview.begin_frame(preview_input);
+    CHECK_FALSE(preview.frame_stats().environment_active);
+    CHECK(device.environment_binds() == 1);
+    CHECK(device.environment_uploads() == 1);
+    CHECK(device.bound_environment_cube() == map.specular_cube());
+    CHECK(uploaded_params(device).intensity == 1.0F);
+    device.destroy_image(lookup);
+}
+
+TEST_CASE("an environment changes no draw: the same frame submits the same draws with and without",
+          "[scene_renderer][environment]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(true));
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+    const lighting::LightData lights[] = {sun()};
+
+    FrameInput plain = frame_with(lights);
+    scene.begin_frame(plain);
+    const FrameStats without = scene.frame_stats();
+    RecordingCommandList plain_cmd;
+    scene.record_prepasses(plain_cmd);
+    scene.draw(plain_cmd);
+
+    FrameInput lit = frame_with(lights);
+    lit.environment = {.map = &map, .brdf_lookup = lookup};
+    scene.begin_frame(lit);
+    const FrameStats with = scene.frame_stats();
+    RecordingCommandList lit_cmd;
+    scene.record_prepasses(lit_cmd);
+    scene.draw(lit_cmd);
+
+    CHECK(with.environment_active);
+    CHECK(with.draws_submitted == without.draws_submitted);
+    CHECK(with.draws_skipped == without.draws_skipped);
+    CHECK(with.shadows_active == without.shadows_active);
+    CHECK(with.has_sun == without.has_sun);
+    CHECK(lit_cmd.dispatches == plain_cmd.dispatches);
+    CHECK(lit_cmd.pipelines_bound == plain_cmd.pipelines_bound);
+    CHECK(lit_cmd.barriers == plain_cmd.barriers);
+    device.destroy_image(lookup);
+}
+
+namespace {
+
+SceneRendererDesc background_desc(bool background) {
+    SceneRendererDesc desc = renderer_desc(true);
+    desc.environment_background = background;
+    desc.entity_id_output = true;
+    return desc;
+}
+
+Draw mesh_draw() {
+    Draw draw;
+    draw.position_buffer = {.id = 11};
+    draw.attribute_buffer = {.id = 12};
+    draw.index_buffer = {.id = 13};
+    draw.index_count = 3;
+    draw.bindless_texture_index = 0;
+    return draw;
+}
+
+} // namespace
+
+TEST_CASE("the background rays project back to the pixels they were made for",
+          "[scene_renderer][environment]") {
+    // The shader looks along forward + x * right_scaled - y * up_scaled for NDC (x, y): the point
+    // on that ray must land on the same NDC through the camera's own view-projection, for any
+    // aspect and field of view (this pins the Y flip and the scaling the shader relies on).
+    for (const float aspect : {1.0F, 16.0F / 9.0F, 0.5F}) {
+        core::Camera camera;
+        camera.position = {1.0F, 2.0F, 6.0F};
+        camera.target = {0.3F, 0.5F, -1.0F};
+        camera.fov_radians = 1.1F;
+        camera.aspect = aspect;
+        const BackgroundBasis basis = background_basis(camera);
+        for (const float x : {-1.0F, -0.4F, 0.0F, 0.7F, 1.0F}) {
+            for (const float y : {-1.0F, -0.2F, 0.0F, 0.9F, 1.0F}) {
+                const core::Vec3 ray =
+                    glm::normalize(basis.forward + x * basis.right_scaled - y * basis.up_scaled);
+                const glm::vec4 clip =
+                    camera.view_projection() * glm::vec4(camera.position + ray * 10.0F, 1.0F);
+                CHECK(clip.x / clip.w == Approx(x).margin(1e-4));
+                CHECK(clip.y / clip.w == Approx(y).margin(1e-4));
+            }
+        }
+    }
+    // The centre looks along the camera, and the basis is orthogonal to it.
+    core::Camera camera;
+    const BackgroundBasis basis = background_basis(camera);
+    CHECK(glm::length(basis.forward) == Approx(1.0F));
+    CHECK(glm::dot(basis.forward, basis.right_scaled) == Approx(0.0F).margin(1e-6));
+    CHECK(glm::dot(basis.forward, basis.up_scaled) == Approx(0.0F).margin(1e-6));
+}
+
+TEST_CASE("the background is the first draw of a frame and only when asked for",
+          "[scene_renderer][environment]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, background_desc(true));
+    SceneRenderer without_pipeline(device, background_desc(false));
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+    const Draw draws[] = {mesh_draw(), mesh_draw()};
+
+    const auto frame = [&](bool background, bool with_environment) {
+        FrameInput input = frame_with({});
+        input.draws = draws;
+        if (with_environment) {
+            input.environment = {.map = &map, .brdf_lookup = lookup, .background = background};
+        }
+        return input;
+    };
+    const auto record = [](SceneRenderer& renderer) {
+        RecordingCommandList cmd;
+        renderer.draw(cmd);
+        return cmd;
+    };
+
+    // On, with an environment: one non-indexed draw (48 B of push constants) before the meshes.
+    scene.begin_frame(frame(true, true));
+    CHECK(scene.frame_stats().background_active);
+    RecordingCommandList on = record(scene);
+    CHECK(on.order == "bmm");
+    REQUIRE_FALSE(on.push_sizes.empty());
+    CHECK(on.push_sizes.front() == 48);
+    CHECK(scene.frame_stats().draws_submitted == 2);
+
+    // Off (the default), without an environment, or with the heatmap: the same meshes only.
+    scene.begin_frame(frame(false, true));
+    CHECK_FALSE(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+    scene.begin_frame(frame(true, false));
+    CHECK_FALSE(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+    FrameInput heatmap = frame(true, true);
+    heatmap.debug_heatmap = true;
+    scene.begin_frame(heatmap);
+    CHECK_FALSE(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+
+    // A frame with no meshes still draws it; a frame that does not upload the environment (a
+    // preview) and a renderer without the pipeline never do.
+    FrameInput empty = frame_with({});
+    empty.environment = {.map = &map, .brdf_lookup = lookup, .background = true};
+    scene.begin_frame(empty);
+    CHECK(record(scene).order == "b");
+    FrameInput preview = frame(true, true);
+    preview.upload_environment = false;
+    scene.begin_frame(preview);
+    CHECK_FALSE(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+    without_pipeline.begin_frame(frame(true, true));
+    CHECK_FALSE(without_pipeline.frame_stats().background_active);
+    CHECK(record(without_pipeline).order == "mm");
+    device.destroy_image(lookup);
+}
+
+TEST_CASE("an environment and its background use no texture or material slot",
+          "[scene_renderer][environment]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, background_desc(true));
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+    const std::uint32_t free_slots = device.free_texture_slots();
+    const std::size_t materials = device.live_materials();
+
+    FrameInput input = frame_with({});
+    input.environment = {.map = &map, .brdf_lookup = lookup, .background = true};
+    for (int i = 0; i < 4; ++i) {
+        scene.begin_frame(input);
+    }
+    CHECK(device.textures_created() == 0);
+    CHECK(device.live_textures() == 0);
+    CHECK(device.free_texture_slots() == free_slots);
+    CHECK(device.live_materials() == materials);
+    CHECK(device.materials_created() == 0);
+    device.destroy_image(lookup);
 }

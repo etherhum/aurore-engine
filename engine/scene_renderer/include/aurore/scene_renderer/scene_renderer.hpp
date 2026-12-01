@@ -42,6 +42,9 @@ struct SceneRendererDesc {
     // 2) creates none: record_light_culling and record_prepasses then never dispatch, so this
     // renderer cannot touch the device-global cluster buffers the scene's renderer owns.
     bool light_culling = true;
+    // Creates the environment background pipeline (ADR-0023 section 7, 0024:T005). False (a
+    // preview renderer, ADR-0022 section 2) creates none: the preview never draws the environment.
+    bool environment_background = false;
 };
 
 struct FrameInput {
@@ -55,6 +58,15 @@ struct FrameInput {
     // array nor the shadow cascades, which are device-global and belong to the scene's renderer,
     // and the frame is never shadowed. Draws then rely on kInstanceFlagPreviewRig lighting.
     bool upload_lights = true;
+    // The device-global environment (ADR-0023 section 4): bound and uploaded by begin_frame when
+    // `upload_environment`, replacing the constant ambient term of the lit shader. The default
+    // (no environment) binds the placeholders and uploads a zeroed record, which shades exactly
+    // as before the skylight.
+    EnvironmentFrame environment{};
+    // False (a preview renderer, ADR-0022 section 2 and ADR-0023 section 5): begin_frame neither
+    // binds nor uploads the environment, which is device-global and belongs to the scene's
+    // renderer; the preview rig never reads it.
+    bool upload_environment = true;
     bool debug_heatmap = false; // per-cluster light-count heatmap instead of lit colour
 };
 
@@ -66,6 +78,11 @@ struct FrameStats {
     std::uint32_t ignored_directional = 0;
     std::uint32_t ignored_point = 0;
     bool shadows_active = false;
+    // True when this frame bound a usable environment (false when none was supplied or the frame
+    // does not upload the environment).
+    bool environment_active = false;
+    // True when draw() will first draw the environment as the background of the view.
+    bool background_active = false;
     std::uint32_t instance_capacity = 0;
 };
 
@@ -121,6 +138,7 @@ private:
     std::array<std::array<rhi::PipelineHandle, 3>, 2> lit_pipelines_{}; // [winding][mode]
     rhi::PipelineHandle shadow_pipeline_{};
     rhi::PipelineHandle culling_pipeline_{};
+    rhi::PipelineHandle background_pipeline_{};
 
     static constexpr std::uint32_t kInstanceSlots = 2;
     std::array<rhi::BufferHandle, kInstanceSlots> instance_buffers_{};
@@ -139,6 +157,7 @@ private:
     bool heatmap_ = false;
     bool instances_uploaded_ = true;
     bool light_culling_ = true;
+    bool background_active_ = false;
 
     rhi::ResourceState shadow_map_state_ = rhi::ResourceState::Undefined; // direct path only
     FrameStats stats_{};

@@ -245,6 +245,8 @@ StructuredBuffer<ClusterLightRange> clusterRanges;
 [[vk::binding(4, 0)]]
 StructuredBuffer<uint> lightIndexList;
 
+#include "environment_params.slang"
+
 #if ENABLE_SHADOWS
 [[vk::binding(5, 0)]]
 StructuredBuffer<ShadowCascadeData> shadowCascades;
@@ -253,17 +255,20 @@ StructuredBuffer<ShadowCascadeData> shadowCascades;
 Sampler2DArrayShadow shadowMap;
 #endif
 
-// Narkowicz's approximated ACES filmic tone-mapping curve (see
-// research.md) - applied last, after all lighting math, before writing
-// to the (sRGB) swapchain image.
-float3 aces_approx(float3 x) {
-    const float a = 2.51;
-    const float b = 0.03;
-    const float c = 2.43;
-    const float d = 0.59;
-    const float e = 0.14;
-    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
-}
+// The device-global environment (ADR-0023 section 4, 0024:T001 and T003a): set 0, bindings 7 to 9
+// (aurore::rhi::kEnvironment*DescriptorBinding). A device that has none bound exposes 1 x 1
+// placeholders and a zeroed record (has_environment = 0), so these are always valid to read.
+// The record's layout is pinned in environment_params.slang.
+[[vk::binding(7, 0)]]
+SamplerCube<float4> environmentSpecular;
+
+[[vk::binding(8, 0)]]
+Sampler2D environmentBrdf;
+
+[[vk::binding(9, 0)]]
+StructuredBuffer<EnvironmentParams> environmentParams;
+
+#include "tone_mapping.slang"
 
 // Cook-Torrance BRDF for one light's already-attenuated radiance
 // (spec 0007 T006, factored into a function in T010 so it can be
@@ -419,11 +424,39 @@ float3 shading_normal(MaterialParams material, FragmentInput input, float3 N) {
     return N;
 }
 
+// Image-based ambient light (ADR-0023 sections 3 to 5 and 7, 0024:T003a). The environment image
+// is authored in its own frame (environment_direction in environment_params.slang rotates a world
+// direction into it by the authored yaw). The path is
+//   radiance -> environment intensity -> (plus the lights) -> ACES -> sRGB write:
+// the cube, the SH and every term stay in float until the tone map, so radiance above 1.0 is
+// not clipped early, and there is no separate exposure control.
+
+// Diffuse: the cosine-convolved SH (irradiance / pi) times the albedo. Specular: the prefiltered
+// chain at the mip of the perceptual roughness (level i holds roughness i / (mip_count - 1)) in
+// the mirror direction, times the split-sum scale and bias. The diffuse term loses what the
+// specular term reflects; the material's occlusion scales both.
+float3 environment_ambient(EnvironmentParams env, float3 N, float3 V, float3 albedo,
+                           float perceptual_roughness, float metallic, float occlusion) {
+    const float NoV = max(dot(N, V), 1e-4);
+    const float3 F0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
+    const float2 dfg = environmentBrdf.SampleLevel(float2(NoV, perceptual_roughness), 0.0).rg;
+    const float3 specular_weight = F0 * dfg.x + float3(dfg.y, dfg.y, dfg.y);
+    const float3 R = reflect(-V, N);
+    const float lod = perceptual_roughness * max(env.mip_count - 1.0, 0.0);
+    const float3 prefiltered =
+        environmentSpecular.SampleLevel(environment_direction(env, R), lod).rgb;
+    const float3 irradiance = max(
+        evaluate_environment_diffuse_sh(env, environment_direction(env, N)), float3(0.0, 0.0, 0.0));
+    const float3 kd = (1.0 - metallic) * saturate(float3(1.0, 1.0, 1.0) - specular_weight);
+    return (kd * albedo * irradiance + prefiltered * specular_weight) * (env.intensity * occlusion);
+}
+
 // The preview rig (instance flag bit 1, ADR-0022 section 2, 0023:T003): three fixed directional
 // lights expressed relative to the camera (key from the upper left, a cooler fill from the right,
 // a rim from behind) and a raised constant ambient term. It reads no device light, cluster or
 // shadow data, so a thumbnail never depends on the scene's lighting state. The BRDF is the scene's
-// own, so a metal stays dark without an environment, as in the scene (until the M22 skylight).
+// own, so a metal stays dark here even when the scene has an environment (ADR-0023 section 5: the
+// rig never reads the device-global environment and the preview renderer never writes it).
 // The constants are provisional look values, tuned by eye against the real previews.
 float3 preview_rig_color(float3 N, float3 V, float3 albedo, float roughness, float metallic,
                          float occlusion) {
@@ -508,7 +541,18 @@ float4 shade(FragmentInput input) {
         max(dot(worldPosition - pc.camera_position, pc.camera_forward), pc.near_plane);
 
     static const float3 kAmbientColor = float3(0.03, 0.03, 0.035);
-    float3 color = (1.0 - metallic) * albedo * kAmbientColor * occlusion;
+    // Ambient light (ADR-0023 sections 3 to 5): the device-global environment when one is bound
+    // (has_environment), the constant term otherwise. The constant branch is exactly the
+    // expression that was here before the skylight, so a scene without an environment shades
+    // as it always did.
+    float3 color;
+    const EnvironmentParams environment = environmentParams[0];
+    if ((environment.flags & kEnvironmentFlagHasEnvironment) != 0u) {
+        color = environment_ambient(environment, N, V, albedo, perceptual_roughness, metallic,
+                                    occlusion);
+    } else {
+        color = (1.0 - metallic) * albedo * kAmbientColor * occlusion;
+    }
 
     // Always-on directional light (LightData[0] - never culled, see
     // research.md Question 3). Its contribution is attenuated by the

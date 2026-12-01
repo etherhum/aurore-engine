@@ -166,3 +166,7 @@ Approved in [ADR-0021](ADR-0021-textured-pbr-material-assets.md) section 5 (0022
 ## Amendment (2026-11-06): additive catalog revision, cached all-kinds view and rescan
 
 Approved in [ADR-0022](ADR-0022-asset-browser-placement.md) section 1 (0023:T000); implemented by 0023:T001. `AssetCatalog` gains `revision()` (incremented by every successful `add` and by `replace`), a lazily cached, path-sorted all-kinds `entries()` view and `replace(AssetCatalog&&)` (advances the revision past its own); `AssetManager::rescan_project()` rescans the open project's `Assets` directory, replaces the catalog and keeps the resident caches, never throws and keeps the old catalog with a reported cause when no project is open or `Assets/` is unreadable, and `open_project` replaces through the same call. The sidecar format is unchanged (no `name`, no `tags`), identity and resolution are unchanged. Nothing else of this ADR changes.
+
+## Amendment (2026-11-28): the `environment` asset kind
+
+Approved in [ADR-0023](ADR-0023-hdr-skylight.md) section 2 (0024:T000); implemented by 0024:T002. `AssetKind` gains `Environment` (sidecar `"kind": "environment"`, importer name `environment_hdr` version 1, source `*.hdr`); an older binary reports the sidecar as an `UnknownKind` catalog diagnostic and skips it; no asset-side settings file. The source is decoded to 32-bit float RGB (`decode_hdr_image`); the refusals and the 65504 clamp are in ADR-0023 section 1.

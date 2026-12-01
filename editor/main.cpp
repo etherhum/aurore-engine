@@ -59,6 +59,9 @@
 #include "edit_history.hpp"
 #include "editor_args.hpp"
 #include "entity_ops.hpp"
+#include "environment_authoring.hpp"
+#include "environment_panel.hpp"
+#include "environment_state.hpp"
 #include "frame_selection.hpp"
 #include "hierarchy_panel.hpp"
 #include "inspector_panel.hpp"
@@ -167,6 +170,9 @@ int main() {
     scene_renderer::SceneRendererDesc renderer_desc{};
     renderer_desc.color_format = editor::kViewportColorFormat;
     renderer_desc.entity_id_output = true;
+    // The optional visible environment (ADR-0023 section 7): the Renderer tab only; a preview
+    // renderer never creates this pipeline.
+    renderer_desc.environment_background = true;
     std::unique_ptr<scene_renderer::SceneRenderer> renderer;
     try {
         renderer = std::make_unique<scene_renderer::SceneRenderer>(*device, renderer_desc);
@@ -356,6 +362,8 @@ int main() {
     editor::AssetMaterialApplier material_applier(asset_manager);
     edit_history.set_material_applier(&material_applier);
     editor::MaterialInspectorContext material_context(asset_manager);
+    // Ties the scene's environment to the GPU build and the renderer (0024:T004).
+    editor::EnvironmentState environment_state(*device, asset_manager);
     ecs::Entity root = editor_scene->registry().create();
     editor_scene->registry().emplace<ecs::Transform>(root,
                                                      ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
@@ -511,6 +519,7 @@ int main() {
                     static_cast<void>(
                         editor::prepare_editor_scene(reloaded.registry(), asset_manager));
                 });
+            environment_state.scene_replaced();
             std::memcpy(scene_path_buffer, text.c_str(), text.size() + 1);
             AURORE_LOG_INFO("Editor", "Scene reloaded from {}", text);
         } catch (const std::exception& ex) {
@@ -643,6 +652,18 @@ int main() {
             // line is always visible.
             import_status = assigned.message;
             import_failed = !assigned.ok;
+        } else if (drop.kind == assets::AssetKind::Environment) {
+            // The scene environment (ADR-0023 sections 2 and 6): one undo step; the asset must be
+            // an environment of the project. The GPU build follows on the next frame.
+            const editor::AuthoringResult set = editor::drop_environment(
+                asset_manager.catalog(), *editor_scene, edit_history, drop.id);
+            import_status = set.message;
+            import_failed = !set.ok;
+            if (set.ok) {
+                AURORE_LOG_INFO("Editor", "{}", set.message);
+            } else {
+                AURORE_LOG_WARN("Editor", "{}", set.message);
+            }
         }
     };
     // The dockable Assets window and its View > Assets toggle (0023:T001).
@@ -901,6 +922,11 @@ int main() {
             editor::count_unresolved_meshes(editor_scene->registry(), asset_manager),
             asset_manager.dirty_materials().size(), light_status, light_warning, import_status,
             import_failed);
+        // The scene's environment (ADR-0023 section 6): reconcile the GPU build with the scene's
+        // value (assignment, load, undo/redo), then draw the Scene panel's section.
+        environment_state.sync(*editor_scene);
+        editor::draw_environment_section(*editor_scene, edit_history, asset_manager.catalog(),
+                                         environment_state.status());
         // The OS dialog of a material texture slot runs here, after the panels, like the menu
         // commands (the Inspector only records the request).
         if (material_context.texture_pick.has_value()) {
@@ -982,6 +1008,10 @@ int main() {
                                         draw_material, error_draw_material, draw_list);
             editor::append_light_marker_draws(editor_scene->registry(), asset_manager,
                                               render_camera.position, draw_material, draw_list);
+            scene_renderer::EnvironmentFrame environment_frame =
+                environment_state.frame(*editor_scene);
+            environment_frame.background =
+                editor::background_for_view(*rendered_view, environment_frame.background);
             renderer->begin_frame(scene_renderer::FrameInput{
                 .camera = render_camera,
                 .render_width = static_cast<std::uint32_t>(rendered_panel->width()),
@@ -990,6 +1020,7 @@ int main() {
                 .draws = draw_list,
                 .shadows_enabled =
                     editor::shadows_for_view(*rendered_view, light_feed.sun_casts_shadows),
+                .environment = environment_frame,
                 .debug_heatmap = false,
             });
             // A mesh without an attribute stream is not drawn (ADR-0020 section 3); say so once

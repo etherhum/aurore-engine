@@ -22,6 +22,10 @@ enum class AssetKind : std::uint8_t {
     Mesh,
     Texture,
     Material,
+    // A Radiance .hdr environment image (0024:T002, ADR-0023 section 2). Sidecar spelling
+    // "environment", importer "environment_hdr". An older binary reports the sidecar as
+    // UnknownKind.
+    Environment,
 };
 
 [[nodiscard]] std::string_view to_string(AssetKind kind) noexcept;

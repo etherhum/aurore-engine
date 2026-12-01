@@ -11,7 +11,9 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace aurore::test {
@@ -36,8 +38,8 @@ public:
     [[nodiscard]] std::size_t live_buffers() const {
         return buffers_created_ - buffers_destroyed_;
     }
-    // Destroys of a buffer, texture or material slot that is not live (never created or already
-    // destroyed): a leak-free, double-free-free owner keeps this at 0.
+    // Destroys of a buffer, texture, material slot or sampled image that is not live (never created
+    // or already destroyed): a leak-free, double-free-free owner keeps this at 0.
     [[nodiscard]] std::size_t invalid_destroys() const {
         return invalid_destroys_;
     }
@@ -92,7 +94,24 @@ public:
     rhi::ImageHandle create_image(const rhi::ImageDesc&) override {
         return {};
     }
-    void destroy_image(rhi::ImageHandle) override {}
+    void destroy_image(rhi::ImageHandle image) override {
+        // Images made by create_image are not tracked (it returns invalid handles), so only a
+        // sampled image can be live here.
+        if (!image.valid()) {
+            return;
+        }
+        if (sampled_images_.erase(image.id) == 0) {
+            ++invalid_destroys_;
+            return;
+        }
+        ++sampled_images_destroyed_;
+        if (bound_environment_cube_ == image) {
+            bound_environment_cube_ = {};
+        }
+        if (bound_environment_brdf_ == image) {
+            bound_environment_brdf_ = {};
+        }
+    }
 
     std::optional<std::array<std::uint32_t, 2>>
     read_image_pixel_uint2_sync(rhi::ImageHandle, std::uint32_t, std::uint32_t) override {
@@ -105,7 +124,9 @@ public:
     }
     rhi::PipelineHandle create_compute_pipeline(const rhi::ComputePipelineDesc&) override {
         ++compute_pipelines_created_;
-        return rhi::PipelineHandle{.id = next_id_++};
+        const rhi::PipelineHandle handle{.id = next_id_++};
+        compute_pipeline_ids_.insert(handle.id);
+        return handle;
     }
     void destroy_pipeline(rhi::PipelineHandle) override {}
 
@@ -263,9 +284,280 @@ public:
         ++cascade_uploads_;
     }
 
+    // Mirrors the real backend's contract (ADR-0023 section 4): an invalid desc or data span
+    // returns an invalid handle; every created image gets a distinct valid handle; destroy_image
+    // of a sampled image that is not live counts as an invalid destroy (a leak-free, double-free-
+    // free owner keeps invalid_destroys() at 0). Destroying a bound image restores its placeholder
+    // (a null request), like the backend.
+    [[nodiscard]] rhi::ImageHandle create_sampled_image(const rhi::SampledImageDesc& desc,
+                                                        std::span<const std::byte> data) override {
+        ++sampled_image_attempts_;
+        if (sampled_image_attempts_ == fail_sampled_image_at_) {
+            return {};
+        }
+        if (rhi::sampled_image_desc_error(desc, data.size()) != nullptr) {
+            return {};
+        }
+        ++sampled_images_created_;
+        const rhi::ImageHandle handle{.id = next_id_++};
+        sampled_images_[handle.id] = desc;
+        return handle;
+    }
+    // Fault injection for the environment build (0024:T003): the n-th (1-based, counted from now
+    // on) create_sampled_image call returns an invalid handle, and the n-th valid
+    // run_compute_job call returns false (fail) or throws std::runtime_error (throw).
+    void fail_sampled_image_at(std::size_t n) {
+        fail_sampled_image_at_ = sampled_image_attempts_ + n;
+    }
+    void fail_compute_job_at(std::size_t n) {
+        fail_compute_job_at_ = compute_job_attempts_ + n;
+    }
+    void throw_in_compute_job_at(std::size_t n) {
+        throw_compute_job_at_ = compute_job_attempts_ + n;
+    }
+    void bind_environment(rhi::ImageHandle cube, rhi::ImageHandle brdf_lookup) override {
+        const auto usable = [this](rhi::ImageHandle handle, bool want_cube) {
+            const auto it = sampled_images_.find(handle.id);
+            return it != sampled_images_.end() && it->second.cube == want_cube &&
+                   (want_cube || it->second.array_layers == 1);
+        };
+        if ((cube.valid() && !usable(cube, true)) ||
+            (brdf_lookup.valid() && !usable(brdf_lookup, false))) {
+            ++rejected_environment_binds_;
+            return;
+        }
+        ++environment_binds_;
+        bound_environment_cube_ = cube;
+        bound_environment_brdf_ = brdf_lookup;
+    }
+    void update_environment(const void* data, std::size_t size) override {
+        if (size != rhi::kEnvironmentParamsSize) {
+            throw std::runtime_error("CountingDevice: update_environment size mismatch");
+        }
+        ++environment_uploads_;
+        environment_bytes_.resize(size);
+        std::memcpy(environment_bytes_.data(), data, size);
+    }
+
+    [[nodiscard]] std::size_t sampled_images_created() const {
+        return sampled_images_created_;
+    }
+    [[nodiscard]] std::size_t sampled_images_destroyed() const {
+        return sampled_images_destroyed_;
+    }
+    [[nodiscard]] std::size_t live_sampled_images() const {
+        return sampled_images_.size();
+    }
+    // The desc a live sampled image was created with (nullptr for an unknown/destroyed one).
+    [[nodiscard]] const rhi::SampledImageDesc* sampled_image_desc(rhi::ImageHandle image) const {
+        const auto it = sampled_images_.find(image.id);
+        return it != sampled_images_.end() ? &it->second : nullptr;
+    }
+    // Calls of bind_environment that bound (and the ones refused for an unusable handle) and of
+    // update_environment: the device-global environment state a preview renderer must never write.
+    [[nodiscard]] std::size_t environment_binds() const {
+        return environment_binds_;
+    }
+    [[nodiscard]] std::size_t rejected_environment_binds() const {
+        return rejected_environment_binds_;
+    }
+    [[nodiscard]] std::size_t environment_uploads() const {
+        return environment_uploads_;
+    }
+    [[nodiscard]] rhi::ImageHandle bound_environment_cube() const {
+        return bound_environment_cube_;
+    }
+    [[nodiscard]] rhi::ImageHandle bound_environment_brdf_lookup() const {
+        return bound_environment_brdf_;
+    }
+    [[nodiscard]] const std::vector<std::uint8_t>& environment_bytes() const {
+        return environment_bytes_;
+    }
+
+    // Mirrors Device::run_compute_job (ADR-0023 section 4, 0024:T001a): an invalid job (the same
+    // compute_job_desc_error as the backend) or an empty callback is refused and never calls
+    // `record`; a valid one calls it once with a command list that records transitions and
+    // dispatches and, like the backend, throws std::invalid_argument for a range outside the
+    // image or an image that is not live.
+    bool run_compute_job(const rhi::ComputeJobDesc& desc,
+                         const std::function<void(rhi::CommandList&)>& record) override {
+        const auto info_of =
+            [this](rhi::ImageHandle handle) -> std::optional<rhi::ComputeJobImageInfo> {
+            const auto it = sampled_images_.find(handle.id);
+            if (it == sampled_images_.end()) {
+                return std::nullopt;
+            }
+            return rhi::ComputeJobImageInfo{.cube = it->second.cube,
+                                            .usage = it->second.usage,
+                                            .mip_levels = it->second.mip_levels,
+                                            .array_layers = it->second.array_layers};
+        };
+        const char* error = rhi::compute_job_desc_error(desc, info_of);
+        if (error == nullptr && !record) {
+            error = "the record callback is empty";
+        }
+        if (error != nullptr) {
+            ++rejected_compute_jobs_;
+            last_compute_job_error_ = error;
+            return false;
+        }
+        ++compute_job_attempts_;
+        if (compute_job_attempts_ == throw_compute_job_at_) {
+            throw std::runtime_error("CountingDevice: injected compute job exception");
+        }
+        if (compute_job_attempts_ == fail_compute_job_at_) {
+            ++rejected_compute_jobs_;
+            last_compute_job_error_ = "injected failure";
+            return false;
+        }
+        if (in_compute_job_) {
+            ++rejected_compute_jobs_;
+            last_compute_job_error_ = "a job is already recording";
+            return false;
+        }
+        job_commands_.reset();
+        // A scope guard, not a catch-and-rethrow: TD-0005 (Windows clang-cl ASan) crashes on
+        // rethrowing from a handler.
+        struct JobScope {
+            bool& flag;
+            explicit JobScope(bool& value) : flag(value) {
+                flag = true;
+            }
+            JobScope(const JobScope&) = delete;
+            JobScope& operator=(const JobScope&) = delete;
+            ~JobScope() {
+                flag = false;
+            }
+        } scope(in_compute_job_);
+        record(job_commands_);
+        job_log_.push_back(
+            {.transitions = job_commands_.transitions, .dispatches = job_commands_.dispatches});
+        ++compute_jobs_run_;
+        return true;
+    }
+
+    // One transition recorded by a compute job's command list (the subresource-range overload).
+    struct RecordedTransition {
+        rhi::ImageHandle image;
+        rhi::ImageSubresourceRange range;
+        rhi::ResourceState before = rhi::ResourceState::Undefined;
+        rhi::ResourceState after = rhi::ResourceState::Undefined;
+    };
+    [[nodiscard]] std::size_t compute_jobs_run() const {
+        return compute_jobs_run_;
+    }
+    [[nodiscard]] std::size_t rejected_compute_jobs() const {
+        return rejected_compute_jobs_;
+    }
+    // The cause of the last refused job ("" before any).
+    [[nodiscard]] const std::string& last_compute_job_error() const {
+        return last_compute_job_error_;
+    }
+    // What the last job that ran recorded.
+    [[nodiscard]] const std::vector<RecordedTransition>& last_job_transitions() const {
+        return job_commands_.transitions;
+    }
+    [[nodiscard]] std::uint32_t last_job_dispatches() const {
+        return job_commands_.dispatches;
+    }
+    // Every job that ran, in order: its transitions and its dispatch count.
+    struct JobRecord {
+        std::vector<RecordedTransition> transitions;
+        std::uint32_t dispatches = 0;
+    };
+    [[nodiscard]] const std::vector<JobRecord>& job_log() const {
+        return job_log_;
+    }
+
     bool render_frame(const std::function<void(rhi::CommandList&)>&) override {
         return false;
     }
+
+    // The command list a compute job records into. Every graphics command is a no-op: only
+    // transitions and dispatches are observable.
+    class JobCommandList final : public rhi::CommandList {
+    public:
+        JobCommandList(const std::unordered_map<std::uint64_t, rhi::SampledImageDesc>& images,
+                       const std::unordered_set<std::uint64_t>& compute_pipelines)
+            : images_(images), compute_pipelines_(compute_pipelines) {}
+
+        std::vector<RecordedTransition> transitions;
+        std::uint32_t dispatches = 0;
+
+        void reset() {
+            transitions.clear();
+            dispatches = 0;
+        }
+
+        // Frame and graphics commands throw like the backend's job command list.
+        void transition_swapchain_image(rhi::SwapchainImageBarrier) override {
+            reject("transition_swapchain_image");
+        }
+        void begin_rendering(const float*, rhi::ImageHandle, float) override {
+            reject("begin_rendering");
+        }
+        void end_rendering() override {
+            reject("end_rendering");
+        }
+        void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t,
+                                    float) override {
+            reject("begin_shadow_rendering");
+        }
+        void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {
+            reject("begin_offscreen_rendering");
+        }
+        void bind_pipeline(rhi::PipelineHandle pipeline) override {
+            if (!compute_pipelines_.contains(pipeline.id)) {
+                throw std::logic_error("a compute job can only bind compute pipelines");
+            }
+        }
+        void bind_vertex_buffer(rhi::BufferHandle) override {
+            reject("bind_vertex_buffer");
+        }
+        void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle>,
+                                 std::span<const std::uint64_t>) override {
+            reject("bind_vertex_buffers");
+        }
+        void bind_index_buffer(rhi::BufferHandle) override {
+            reject("bind_index_buffer");
+        }
+        void draw(std::uint32_t) override {
+            reject("draw");
+        }
+        void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
+            reject("draw_indexed");
+        }
+        void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
+        void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
+        void transition_image(rhi::ImageHandle image, const rhi::ImageSubresourceRange& range,
+                              rhi::ResourceState before, rhi::ResourceState after) override {
+            const auto it = images_.find(image.id);
+            if (it == images_.end()) {
+                throw std::invalid_argument(
+                    "CountingDevice: transition_image: the image is not live");
+            }
+            if (const char* error = rhi::image_subresource_range_error(range, it->second.mip_levels,
+                                                                       it->second.array_layers);
+                error != nullptr) {
+                throw std::invalid_argument(std::string("CountingDevice: transition_image: ") +
+                                            error);
+            }
+            transitions.push_back(
+                {.image = image, .range = range, .before = before, .after = after});
+        }
+        void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
+            ++dispatches;
+        }
+        void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
+
+    private:
+        static void reject(const char* command) {
+            throw std::logic_error(std::string("a compute job cannot record ") + command);
+        }
+
+        const std::unordered_map<std::uint64_t, rhi::SampledImageDesc>& images_;
+        const std::unordered_set<std::uint64_t>& compute_pipelines_;
+    };
 
 private:
     struct Buffer {
@@ -308,6 +600,27 @@ private:
     std::size_t light_uploads_ = 0;
     std::size_t cascade_uploads_ = 0;
     std::size_t material_updates_ = 0;
+    std::unordered_map<std::uint64_t, rhi::SampledImageDesc> sampled_images_;
+    std::size_t sampled_images_created_ = 0;
+    std::size_t sampled_images_destroyed_ = 0;
+    std::size_t environment_binds_ = 0;
+    std::size_t rejected_environment_binds_ = 0;
+    std::size_t environment_uploads_ = 0;
+    rhi::ImageHandle bound_environment_cube_{};
+    rhi::ImageHandle bound_environment_brdf_{};
+    std::vector<std::uint8_t> environment_bytes_;
+    bool in_compute_job_ = false;
+    std::size_t compute_jobs_run_ = 0;
+    std::size_t rejected_compute_jobs_ = 0;
+    std::string last_compute_job_error_;
+    std::vector<JobRecord> job_log_;
+    std::size_t sampled_image_attempts_ = 0;
+    std::size_t fail_sampled_image_at_ = 0;
+    std::size_t compute_job_attempts_ = 0;
+    std::size_t fail_compute_job_at_ = 0;
+    std::size_t throw_compute_job_at_ = 0;
+    std::unordered_set<std::uint64_t> compute_pipeline_ids_;
+    JobCommandList job_commands_{sampled_images_, compute_pipeline_ids_};
 };
 
 } // namespace aurore::test

@@ -2,8 +2,11 @@
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/shadows/cascade_math.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <glm/glm.hpp>
+#include <numbers>
 
 namespace aurore::scene_renderer {
 
@@ -126,6 +129,36 @@ fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction)
             camera, cascade_near, splits[i], sun_direction, shadows::kShadowMapResolution);
     }
     return cascades;
+}
+
+EnvironmentRecord prepare_environment(const EnvironmentFrame& frame) noexcept {
+    EnvironmentRecord record;
+    if (frame.map == nullptr || !frame.map->valid() || !frame.brdf_lookup.valid()) {
+        return record;
+    }
+    record.active = true;
+    record.cube = frame.map->specular_cube();
+    record.brdf_lookup = frame.brdf_lookup;
+    record.params = frame.map->params();
+    record.params.intensity =
+        std::isfinite(frame.intensity) ? std::max(frame.intensity, 0.0F) : 0.0F;
+    const double yaw = std::isfinite(frame.yaw_degrees)
+                           ? static_cast<double>(frame.yaw_degrees) * std::numbers::pi / 180.0
+                           : 0.0;
+    record.params.yaw_cos = static_cast<float>(std::cos(yaw));
+    record.params.yaw_sin = static_cast<float>(std::sin(yaw));
+    record.background = frame.background;
+    return record;
+}
+
+BackgroundBasis background_basis(const core::Camera& camera) noexcept {
+    const core::Vec3 forward = glm::normalize(camera.target - camera.position);
+    const core::Vec3 right = glm::normalize(glm::cross(forward, camera.up));
+    const core::Vec3 up = glm::cross(right, forward);
+    const float tan_half = std::tan(camera.fov_radians * 0.5F);
+    return {.forward = forward,
+            .right_scaled = right * (tan_half * camera.aspect),
+            .up_scaled = up * tan_half};
 }
 
 } // namespace aurore::scene_renderer

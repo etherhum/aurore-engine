@@ -128,6 +128,14 @@ TEST_CASE("only the Renderer view casts the sun's shadows, and only while the su
     CHECK_FALSE(aurore::editor::shadows_for_view(ViewMode::Unlit, false));
 }
 
+TEST_CASE("only the Renderer view draws the environment background, and only when the scene asks",
+          "[editor][draws]") {
+    CHECK(aurore::editor::background_for_view(ViewMode::Lit, true));
+    CHECK_FALSE(aurore::editor::background_for_view(ViewMode::Lit, false));
+    CHECK_FALSE(aurore::editor::background_for_view(ViewMode::Unlit, true));
+    CHECK_FALSE(aurore::editor::background_for_view(ViewMode::Unlit, false));
+}
+
 TEST_CASE("collect_scene_draws replaces the previous contents", "[editor][draws]") {
     World world;
     world.make(Transform{}, world.whole);

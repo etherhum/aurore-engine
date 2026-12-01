@@ -1,3 +1,4 @@
+#include <aurore/assets/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene/component_serialization.hpp>
@@ -516,4 +517,196 @@ TEST_CASE("Scene::load keeps every entity and the usable references when a Mater
         CHECK(ref.material == good);
     }
     std::filesystem::remove(path);
+}
+
+namespace {
+
+nlohmann::json read_json(const std::filesystem::path& path) {
+    std::ifstream file(path);
+    return nlohmann::json::parse(file);
+}
+
+void write_scene_file(const std::filesystem::path& path, const nlohmann::json& root) {
+    std::ofstream file(path);
+    file << root.dump(2);
+}
+
+// A minimal valid scene file with one entity and the given extra root members.
+nlohmann::json scene_with(nlohmann::json extra = nlohmann::json::object()) {
+    nlohmann::json root = {
+        {"version", 1},
+        {"entities", nlohmann::json::array({{{"id", 0},
+                                             {"parent_ref", nullptr},
+                                             {"components",
+                                              {{"Transform",
+                                                {{"position", {1.0, 2.0, 3.0}},
+                                                 {"rotation", {1.0, 0.0, 0.0, 0.0}},
+                                                 {"scale", {1.0, 1.0, 1.0}}}}}}}})}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+        root[it.key()] = it.value();
+    }
+    return root;
+}
+
+std::size_t entity_count(Scene& scene) {
+    std::size_t count = 0;
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)entity;
+        (void)transform;
+        ++count;
+    }
+    return count;
+}
+
+} // namespace
+
+TEST_CASE("Scene save/load round-trips the environment with the identical id and keeps version 1",
+          "[scene][environment]") {
+    const aurore::assets::AssetId sky = aurore::assets::AssetId::generate();
+    Scene original;
+    original.registry().emplace<Transform>(original.registry().create(), Transform{});
+    original.set_environment(EnvironmentSettings{
+        .asset = sky, .intensity = 2.5F, .yaw_degrees = -37.5F, .visible = true});
+
+    const auto path = temp_scene_path("environment_round_trip");
+    original.save(path);
+    const nlohmann::json written = read_json(path);
+    CHECK(written.at("version") == 1);
+    REQUIRE(written.contains("environment"));
+    CHECK(written.at("environment").at("asset") == sky.to_string());
+    CHECK(written.at("environment").at("visible") == true);
+
+    Scene loaded;
+    loaded.load(path);
+    std::filesystem::remove(path);
+    REQUIRE(loaded.environment().has_value());
+    CHECK(loaded.environment()->asset == sky);
+    CHECK(loaded.environment()->intensity == 2.5F);
+    CHECK(loaded.environment()->yaw_degrees == -37.5F);
+    CHECK(loaded.environment()->visible);
+    CHECK(entity_count(loaded) == 1);
+}
+
+TEST_CASE("the environment floats survive the file bit for bit", "[scene][environment]") {
+    // Written as doubles, read back as floats: values that are not exactly representable in
+    // decimal must come back identical, or an undo after a reload would no longer match.
+    Scene original;
+    original.set_environment(EnvironmentSettings{.asset = aurore::assets::AssetId::generate(),
+                                                 .intensity = 0.1F,
+                                                 .yaw_degrees = 123.456F,
+                                                 .visible = false});
+    const auto path = temp_scene_path("environment_float_bits");
+    original.save(path);
+    Scene loaded;
+    loaded.load(path);
+    std::filesystem::remove(path);
+    CHECK(loaded.environment() == original.environment());
+}
+
+TEST_CASE("a scene without an environment saves without the key and an old file loads unchanged",
+          "[scene][environment]") {
+    Scene original;
+    original.registry().emplace<Transform>(original.registry().create(), Transform{});
+    const auto path = temp_scene_path("environment_absent");
+    original.save(path);
+    CHECK_FALSE(read_json(path).contains("environment"));
+    std::filesystem::remove(path);
+
+    // A file written before the skylight (no key) loads with no environment, and loading it into
+    // a scene that has one clears it (load replaces the environment).
+    write_scene_file(path, scene_with());
+    Scene scene;
+    scene.set_environment(EnvironmentSettings{.asset = aurore::assets::AssetId::generate()});
+    scene.load(path);
+    std::filesystem::remove(path);
+    CHECK_FALSE(scene.environment().has_value());
+    CHECK(entity_count(scene) == 1);
+}
+
+TEST_CASE("Scene::load keeps the scene and clears a malformed environment",
+          "[scene][environment]") {
+    const std::string id = aurore::assets::AssetId::generate().to_string();
+    const std::string null_id = "00000000-0000-0000-0000-000000000000";
+    const std::vector<nlohmann::json> malformed = {
+        "a string",
+        42,
+        nlohmann::json::array(),
+        nlohmann::json::object(),
+        {{"asset", 7}},
+        {{"asset", "not-an-id"}},
+        {{"asset", null_id}},
+        {{"asset", id}, {"intensity", "bright"}},
+        {{"asset", id}, {"intensity", -1.0}},
+        {{"asset", id}, {"yaw_degrees", "north"}},
+        {{"asset", id}, {"yaw_degrees", nullptr}},
+        {{"asset", id}, {"visible", 1}},
+    };
+    for (const nlohmann::json& value : malformed) {
+        CAPTURE(value.dump());
+        const auto path = temp_scene_path("environment_malformed");
+        write_scene_file(path, scene_with({{"environment", value}}));
+        Scene scene;
+        CHECK_NOTHROW(scene.load(path));
+        std::filesystem::remove(path);
+        CHECK_FALSE(scene.environment().has_value());
+        CHECK(entity_count(scene) == 1);
+    }
+}
+
+TEST_CASE("Scene::load fills defaults for the optional environment members",
+          "[scene][environment]") {
+    const aurore::assets::AssetId sky = aurore::assets::AssetId::generate();
+    const auto path = temp_scene_path("environment_defaults");
+    write_scene_file(path, scene_with({{"environment", {{"asset", sky.to_string()}}}}));
+    Scene scene;
+    scene.load(path);
+    std::filesystem::remove(path);
+    REQUIRE(scene.environment().has_value());
+    CHECK(scene.environment() ==
+          EnvironmentSettings{
+              .asset = sky, .intensity = 1.0F, .yaw_degrees = 0.0F, .visible = false});
+}
+
+TEST_CASE("an environment whose asset resolves to nothing is kept and re-saved verbatim",
+          "[scene][environment]") {
+    // The scene layer only holds the id: a stale, wrong-kind or deleted asset is the editor's to
+    // report, and a load followed by a save must not drop it.
+    const aurore::assets::AssetId stale = aurore::assets::AssetId::generate();
+    const auto first = temp_scene_path("environment_stale_a");
+    const auto second = temp_scene_path("environment_stale_b");
+    write_scene_file(first, scene_with({{"environment",
+                                         {{"asset", stale.to_string()},
+                                          {"intensity", 0.25},
+                                          {"yaw_degrees", 270.0},
+                                          {"visible", true}}}}));
+    Scene scene;
+    scene.load(first);
+    scene.save(second);
+    const nlohmann::json resaved = read_json(second);
+    std::filesystem::remove(first);
+    std::filesystem::remove(second);
+    REQUIRE(resaved.contains("environment"));
+    CHECK(resaved.at("environment").at("asset") == stale.to_string());
+    CHECK(resaved.at("environment").at("intensity") == 0.25);
+    CHECK(resaved.at("environment").at("yaw_degrees") == 270.0);
+    CHECK(resaved.at("environment").at("visible") == true);
+}
+
+TEST_CASE("Scene::load ignores unknown root keys, the tolerance an older reader relies on",
+          "[scene][environment]") {
+    // The previous format reader meets the new `environment` key as an unknown root member: this
+    // pins that the loader skips root keys it does not know instead of rejecting the file, so
+    // such a scene opens (without the environment) and a re-save drops the key (ADR-0023
+    // section 6).
+    const auto path = temp_scene_path("environment_unknown_root");
+    write_scene_file(path, scene_with({{"future_setting", {{"anything", {1, 2, 3}}}}}));
+    Scene scene;
+    CHECK_NOTHROW(scene.load(path));
+    CHECK(entity_count(scene) == 1);
+    CHECK_FALSE(scene.environment().has_value());
+    const auto resaved = temp_scene_path("environment_unknown_root_resaved");
+    scene.save(resaved);
+    CHECK_FALSE(read_json(resaved).contains("future_setting"));
+    std::filesystem::remove(path);
+    std::filesystem::remove(resaved);
 }

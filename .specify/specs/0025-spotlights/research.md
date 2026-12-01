@@ -1,0 +1,68 @@
+# Research: 0025 - Unshadowed spotlights (M23 / Phase 8c)
+
+Prepared 2026-12-01 by 0024:T007 (the M22 convergence and handoff). This file records the source facts of main `646db04` (read by a read-only scout and Main; nothing was built or run for it), the consequences M22 hands over, the unselected options and the measurement scenarios. It selects nothing: 0025:T000 re-verifies the facts against the then-current source, presents the decisions and obtains the human's explicit approval. Facts marked [INFERENCE] were not confirmed by running code.
+
+## Product scope (already approved, ADR-0016)
+
+Unshadowed spotlights with position, direction, range, inner/outer cone falloff, shading and culling, editor authoring and persistence; the spotlight GPU layout needs its own human approval; optional spot shadows and point shadows are separate unscheduled follow-ons ([ROADMAP](../../../ROADMAP.md) Phase 8c, [MILESTONES](../../../MILESTONES.md) M23, [FEATURES](../../../FEATURES.md) F2501, [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) items 7).
+
+## Starting facts (main `646db04`)
+
+### CPU light model and persistence
+
+- `ecs::Light` (`engine/ecs/include/aurore/ecs/components.hpp:92-128`): `LightType {Directional = 0, Point = 1}` (a comment says spots are a later stage, M23), `color` (default 1, 0.97, 0.92), `intensity` (0.6), `range` (0), `cast_shadows` (true). `default_light(type)`: a point light is white, intensity 6, range 2.2, no shadows. The direction is the world -Z axis and the position the world translation; neither is stored.
+- Serialization (`engine/scene/src/component_serialization.cpp:63-140`): `{"type": "directional" | "point", "color", "intensity", "range", "cast_shadows"}`; any other type string is an error; a missing key takes the default of the type; a non-finite or negative colour or intensity, a non-finite range, a non-positive point range and a non-boolean `cast_shadows` are refused. The scene `version` stays 1 (ADR-0009 additive rule); an older binary drops unknown root keys on re-save. Tests: `tests/test_component_serialization.cpp:198-301`, `test_scene_save_load.cpp:286-371`, `test_components.cpp:43`.
+
+### GPU ABI, caps and upload
+
+- `lighting::LightData` (`engine/lighting/include/aurore/lighting/light_data.hpp`): 48 bytes, std430: `position_or_direction[3]` @0, `range` @12, `color[3]` @16, `intensity` @28, `type` (u32) @32, `_pad[3]` @36; `static_assert`s at lines 28-33. A direction plus cone data does not fit; only the 12-byte pad is free.
+- Caps (`cluster_config.hpp`): `kMaxLights = 64`, grid 16 x 9 x 24 (`kClusterCount` 3456), `kMaxLightsPerCluster = 32`. The constants are duplicated by hand in `engine/rhi/vulkan/src/vulkan_descriptors.hpp:244-258`, `shaders/light_culling.comp.slang:28-44` and `shaders/textured_mesh.frag.slang`; `engine/lighting/src/light_data.cpp` is an empty scaffold from spec 0008.
+- Packing (`engine/scene_renderer/src/scene_logic.cpp:83-120`, `prepare_lights`): slot 0 is the first directional light or a zero-intensity placeholder, then the point lights in input order up to the cap; extras are counted (`ignored_directional`, `ignored_point`).
+- Upload: `SceneRenderer::begin_frame` calls `Device::update_lights` when `upload_lights`; the call is queued (the latest call wins, applied at the start of the next frame, `engine/rhi/include/aurore/rhi/device.hpp:129-141`); `write_lights` throws above `kMaxLights`.
+- Layout tests: `tests/test_light_data.cpp` (offsets, sizes, capacities) and `tests/test_shader_ports.cpp:272-302` (the frag and comp shaders compile and the reflected `lights` offsets equal `offsetof(LightData, ...)`); a `float3` pad once produced stride 64 (KI-0017, resolved).
+
+### Culling and shading
+
+- `shaders/light_culling.comp.slang`: one thread per cluster, a view-space AABB from eight corners, logarithmic depth slices, a closest-point distance test against `range` for `type == Point` only, directional lights not culled, at most 32 lights kept per cluster with the rest dropped silently. `CullingPushConstants` is 96 bytes (`scene_renderer.cpp:51-60`). There is **no CPU reference** of the cluster test and no CPU-versus-GPU culling test today.
+- `shaders/textured_mesh.frag.slang`, `shade()`: the ambient (the image-based environment when bound, else the constant `0.03, 0.03, 0.035` term), the sun (`lights[0]`, shadowed by the cascades unless `ENABLE_SHADOWS = 0`), then the clustered loop adding `evaluate_brdf` per light, then `aces_approx` (`tone_mapping.slang`). The point attenuation is `saturate(1 - w^2)^2 / (d^2 + 1)` with `w = (d / range)^2`; there is no cone term and the loop reads position, range, colour and intensity only. Permutations: `DEBUG_HEATMAP`, `ENABLE_SHADOWS`, `ENTITY_ID_OUTPUT`, `INSTANCED_TRANSFORM`, `USE_ALPHA_TEST`.
+- Users of the lit shader: the scene renderer (editor and `lighting_demo`), `pbr_demo` and `textured_mesh_demo` (`ENABLE_SHADOWS = 0`, world-space, hardcoded 128-byte push constants; `textured_mesh_demo` has no `update_lights` call [INFERENCE: its light buffer content is unverified]); `scene_demo` and `physics_demo` are flat unlit.
+
+### Editor
+
+- `editor/light_feed.{hpp,cpp}`: `collect_light_feed` over entities with Transform, Light and WorldTransform sorted by entity index; `make_light_data` rejects non-finite values and a zero-scale transform (`unusable`); the directional direction is the normalised -Z of the world matrix. `clamp_light_values` clamps the range to at least 0.01. The feed is collected before panel edits (a one-frame delay, KI-0018).
+- Markers (`editor/light_marker.{hpp,cpp}`): a sphere for a point light and an arrow for a directional one, built-in meshes with fixed ids, distance-scaled (`kMarkerSizePerMeter = 0.07`), pickable, `kInstanceFlagUnlit`; there is no cone visualisation and no light-specific gizmo (`editor/gizmo.cpp` is the generic translate/rotate/scale).
+- Inspector (`editor/inspector_panel.cpp:81-150`): the type is read-only; colour, intensity, Range (points only) or Cast Shadows (directional only), widget ids 10-13, each through `track_light_widget` and `EditHistory::begin_light_edit/end_light_edit`. `LightEdit {entity, before, after}` (`edit_history.hpp:219-244`); `same_light` compares every field and must learn new ones; duplicate, delete and create go through `EntitySnapshot`, which captures every registered component.
+- Creation: `MenuCommand::CreateDirectionalLight` and `CreatePointLight` (`menu_bar.hpp:32-33`), the Hierarchy buttons, `entity_ops::create_light` (`entity_ops.cpp:177-200`); a point light starts at (1.5, 2, 1.5), a directional light with `quatLookAt(-0.3, -0.8, -0.4)`. Frame selection frames a point light by its range (`frame_selection.cpp:121-128`).
+- Tests of the light surface: `test_scene_renderer.cpp:125-198`, `test_scene_renderer_frame.cpp:92`, `test_editor_light_feed.cpp`, `test_editor_light_marker.cpp`, `test_editor_edit_history.cpp:848-1022`, `test_editor_entity_ops.cpp:403-445`, `test_editor_frame_selection.cpp:338-363`, `test_editor_menu_bar.cpp:285`.
+
+### Device-global state and the recorded constraints
+
+- Set 0: bindings 2 lights, 3 cluster ranges, 4 light index list, 5 shadow cascades, 6 shadow map array, 7-9 the environment (`descriptor.hpp`). Each device-global write is "latest call wins".
+- KI-0003: the scene renderer owns the shadow-map transitions, the cluster-buffer barriers and the compute-to-fragment barrier on the editor's direct path; previews upload no lights and run no culling. KI-0004: the 128-byte push constant is full; per-draw data goes through a buffer; the layouts are hand-kept. KI-0005: the shadow bias is not cascade-aware and spot and point shadows are deferred product scope. KI-0018: the light-feed items listed in R6 (revisit trigger: any task that changes the light feed). ADR-0020 sections 5-7 and 93-95: the light model, "culling pass handles point lights only", spot shadows out of scope, revisit on spot or point shadows or the 64-light cap. Earlier lighting spec 0008 (`spec.md:118`, `research.md:148-155`) already predicted spot lights as "a small additive change to `LightData`: a new type plus cone and falloff fields".
+
+## What M22 hands over to M23
+
+- The ambient is image-based when an environment is bound and the old constant otherwise; the lights add on top of it (no occlusion on direct light) and the sum goes through `aces_approx` into an sRGB target. A spot inherits this unchanged; radiance above 1 is clipped only by the tone map. There is no exposure control and no HDR intermediate (ADR-0023 section 7, a decision M22 deliberately left open: "intensity only"). The sun disc of an environment image and the scene's sun double-count (ADR-0023 consequences).
+- The preview rig is isolated (three fixed directional lights and a constant ambient behind an instance flag; previews upload no lights and no environment), so spots never reach a thumbnail unless a later decision changes that.
+- Environment bindings 7-9 and the compute job set 1 now share set 0 and the compute layout with the lights; a light ABI change must keep reflection validation (`validate_descriptor_binding`) in step.
+- The measured M22 frame cost with an environment is about 0.001 ms in the lit tab ([environment baseline](../../../docs/performance/environment-baseline.md), Debug, 1218 x 564); a spot-culling and shading cost scenario would extend that record.
+- Open items carried by the handoff: the GPU light ABI and culling with the environment present; the one-shadowed-view and device-global light-state limits; the exposure/tone-map decision; the preview environment; KI-0018's light-feed items.
+
+## Candidate options per decision area (nothing is selected; T000 re-verifies and presents them)
+
+1. **Light model and format.** (a) A third `LightType::Spot` of the existing component with `inner_cone` and `outer_cone` fields added (the loader's type string and the optional keys); (b) a separate `SpotLight` component; (c) a spot as a point light with a cone block. Direction: the entity's -Z (as the directional light) or an authored vector. Angles in degrees in the file and radians on the GPU or the reverse. Older binary: today it refuses an unknown type string (the entity load fails) [INFERENCE: not run], so T000 must say what an older binary does with a spot and whether that is acceptable or needs a new key and a skip rule.
+2. **GPU ABI.** (a) `LightData` grows to 64 bytes (a direction, the two cone cosines or an angle pair); (b) the pad carries a packed cone and the direction reuses `position_or_direction` of a second slot; (c) a second spot array and index list. Each touches the C++ struct and its `static_assert`s, `kLightDataStride` and the RHI constants, both shaders, the layout and reflection tests and every sample, and none touches the push constants.
+3. **Shading law.** The standard smoothstep or squared-linear falloff between `cos(outer)` and `cos(inner)` against the existing windowed inverse-square attenuation; intensity units kept as the point light's (no candela conversion); whether a spot's energy matches a point of the same intensity inside the cone.
+4. **Culling.** A bounding sphere of the cone (cheap, conservative, over-lights the clusters beside a narrow cone), a tighter cone-versus-AABB test, or a sphere first and a cone refinement; a CPU reference function in `tests/` (as the environment filter has) checking that no cluster the cone touches is dropped; the 32-per-cluster drop and the 64 cap with a diagnostic instead of silence.
+5. **Editor surface.** A cone mesh marker or a drawn wireframe cone, a spot-specific gizmo for the cone angles, Inspector fields with units and limits, `LightEdit` and `same_light` extended, frame selection by range, the feed's KI-0018 fixes done here or recorded again.
+6. **Exposure and ambient.** Keep intensity-only and the in-shader ACES (no change), or take the design gate for an exposure scalar or an HDR intermediate now that three light types exist (a decision, not a default).
+7. **Shadow boundary.** `cast_shadows` stays stored but ignored for a spot with the Inspector field hidden or disabled and a line of text, or not stored for a spot at all; what a later spot-shadow stage would need (a shadow atlas, a second shadowed view) is recorded, not built.
+8. **Content and validation.** A small authored scene with spots (a floor, a few props, a narrow and a wide cone, a spot beside a point and the sun, the environment on and off), the CPU contract in the plan, and the live protocol V-GUI 1-6.
+
+## Measurement scenarios (nothing is measured; hypotheses only)
+
+GPU and CPU cost per frame of the lit tab with 0, 8 and 32 spots against the same number of point lights (the M19/M21/M22 timestamp method with the throwaway patch; baselines in `docs/performance/environment-baseline.md` and `editor-lit-scene-baseline.md`), the culling dispatch cost and the lights-per-cluster distribution with the heat map, the processed cone bound's over-lighting ratio against the exact cone, and a minimize/restore soak with spots present. No budget is approved; TD-0007's gaps (Debug only, one machine, idle clock) apply.
+
+## Risks carried forward
+
+KI-0003 (out-of-graph passes and the compute-to-fragment barrier), KI-0004 (128-byte push constants and the hand-kept layouts: the light stride is one of them), KI-0005 (shadow bias, spot and point shadows deferred), KI-0017 (stride bug class), KI-0018 (the light-feed hazards), KI-0001 (no automated GPU coverage, so live real-GPU acceptance is mandatory), KI-0020 (no editor command registers a new environment; scheduled as MAINT-0028, which M23 follows), TD-0007 (one-off Debug baselines).

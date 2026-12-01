@@ -2,11 +2,14 @@
 
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/scene/environment_settings.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace aurore::scene {
@@ -58,6 +61,16 @@ public:
         registry_.remove<Parent>(child);
     }
 
+    // The scene's environment (ADR-0023 section 6): at most one, not an entity. Saved as the
+    // optional root key `environment`; load replaces it (absent key: none), a malformed value
+    // logs one warning and leaves none. An asset that does not resolve is kept as data.
+    [[nodiscard]] const std::optional<EnvironmentSettings>& environment() const noexcept {
+        return environment_;
+    }
+    void set_environment(const std::optional<EnvironmentSettings>& environment) noexcept {
+        environment_ = environment;
+    }
+
     // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6).
     // save() is non-const: enumerating entities via ecs::View requires
     // a non-const Registry& (M10's View<Ts...> has no const overload,
@@ -82,6 +95,7 @@ private:
     }
 
     ecs::Registry registry_;
+    std::optional<EnvironmentSettings> environment_;
 };
 
 } // namespace aurore::scene

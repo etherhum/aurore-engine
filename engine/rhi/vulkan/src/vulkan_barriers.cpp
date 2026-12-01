@@ -59,6 +59,12 @@ StateTranslation translate_state(ResourceState state) noexcept {
             .access = VK_ACCESS_2_SHADER_WRITE_BIT,
             .layout = VK_IMAGE_LAYOUT_GENERAL,
         };
+    case ResourceState::ComputeShaderReadOnly:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            .access = VK_ACCESS_2_SHADER_READ_BIT,
+            .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        };
     }
     return {
         .stage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
@@ -69,8 +75,9 @@ StateTranslation translate_state(ResourceState state) noexcept {
 
 VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before, ResourceState after,
                                          VkImageAspectFlags aspect_mask,
-                                         std::uint32_t base_mip_level,
-                                         std::uint32_t level_count) noexcept {
+                                         std::uint32_t base_mip_level, std::uint32_t level_count,
+                                         std::uint32_t base_array_layer,
+                                         std::uint32_t layer_count) noexcept {
     auto src = translate_state(before);
     const auto dst = translate_state(after);
 
@@ -92,8 +99,8 @@ VkImageMemoryBarrier2 make_image_barrier(VkImage image, ResourceState before, Re
     barrier.subresourceRange.aspectMask = aspect_mask;
     barrier.subresourceRange.baseMipLevel = base_mip_level;
     barrier.subresourceRange.levelCount = level_count;
-    barrier.subresourceRange.baseArrayLayer = 0;
-    barrier.subresourceRange.layerCount = 1;
+    barrier.subresourceRange.baseArrayLayer = base_array_layer;
+    barrier.subresourceRange.layerCount = layer_count;
 
     return barrier;
 }

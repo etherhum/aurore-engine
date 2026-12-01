@@ -210,7 +210,7 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
 ### TD-0009 — Latent items and untested boundaries left by the M21 convergence review
 
 - **Classification / status:** accepted debt; OPEN; low (no current trigger, each is a latent or cosmetic item found by the independent convergence review of 0023 on 2026-11-09 and not fixed in 0023:T006).
-- **Owner:** [0023:T006](../.specify/specs/0023-asset-browser-placement/tasks.md) (the review record); the first task that touches the named code, in particular M22's preview environment (0024:T005).
+- **Owner:** [0023:T006](../.specify/specs/0023-asset-browser-placement/tasks.md) (the review record); the first task that touches the named code; M22's preview environment (0024:T005) kept the preview isolated and did not address these items.
 - **Items:**
   - `AssetPreview::clear()` retires up to 257 ImGui sets that stay allocated for 2 submitted frames; a future project change could overflow the pool (about 270). Add a `wait_idle()` plus an immediate release in `clear()` when a project change exists (today it runs only at teardown, which already waits).
   - `preview_rig_color` takes `normalize(cross(F, up))`, which is NaN when the camera looks along the Y axis; the current preview directions never do.
@@ -221,3 +221,25 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   - Untested boundaries: a rescan keeping resident textures and materials (only a mesh is checked), `entries()` not being rebuilt at an unchanged revision, a count of "reported once" log lines, `place_cataloged_mesh` with a model without nodes (it throws after `resolve`, leaving the asset resident), a CPU round trip of a placed entity, the shader's `& 2u` against `kInstanceFlagPreviewRig`, and the preview renderer's instance-buffer growth (`instance_capacity` 64 while a model can have more draws; growth runs inside the `render_frame` callback, the KI-0018 hazard).
 - **Resolution / exit:** fix each with a behavioral test when the owning code is next changed; none blocks a feature.
 - **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task); each item needs a design choice or a device-level test seam that is not justified alone.
+
+### TD-0010 — The processed environment has no disk cache (M22 approved decision)
+
+- **Classification / status:** deliberate deferral; OPEN; low until measured.
+- **Owner:** [ADR-0023](decisions/ADR-0023-hdr-skylight.md) section 3 (0024:T000, approved 2026-11-28), 0024:T003.
+- **Problem / impact:** the GPU environment build (source cube chain, six prefiltered levels, the diffuse SH) runs again every time an environment is built: each project open, scene load and environment change decodes the `.hdr`, projects the 9 SH numbers on the CPU and runs about 15 blocking compute submissions. 0024:T003 measured it on the 1024 x 512 sample at about 6 ms of image creation, upload and jobs plus about 54 ms of CPU projection and packing in a Debug build, 9.5 ms and the same CPU time for the first build that also made the BRDF lookup (RX 7900 XTX, [ADR-0023 as-built](decisions/ADR-0023-hdr-skylight.md)); a 4096 x 2048 source (about 16 times the pixels) is an unmeasured hypothesis.
+- **Resolution / exit:** an on-disk processed cache (the specular chain and the 9 coefficients beside the project, never in the sidecar, invalidated by the content hash and a build version) needs a whole-image RHI readback (an ADR-0003 gate) and a file format (a format gate), so it is its own decision, brought to the human only when a measured load time is unacceptable or the CPU projection becomes the bottleneck.
+- **Reason deferred / trigger:** ADR-0023 section 3 approved building at load without a cache; the revisit trigger is a 4096-wide environment whose load stall is noticeable or the Release CPU projection exceeding a frame budget (not measured in Release).
+
+### TD-0011 — Latent items and untested boundaries left by the M22 convergence review
+
+- **Classification / status:** accepted debt; OPEN; low (no current trigger; each item was found by the 0024:T007 convergence review on 2026-12-01 and is not a defect of the delivered behaviour, which the live acceptance covered).
+- **Owner:** [0024:T007](../.specify/specs/0024-hdr-skylight/tasks.md) (the review record); the first task that touches the named code.
+- **Items:**
+  - The background shader's id write ({0xFFFFFFFF, 0}, the null entity) has only a compile and reflection test; a wrong value was found live and fixed. A CPU test cannot read the target, so a future pick-path test seam or a live check keeps it covered.
+  - Nothing checks on the CPU that the lit shader's and the background shader's yaw rotations agree (`environment_direction` is shared, so they cannot diverge today).
+  - Resize, minimize and project-change release of the environment have no CPU test (the T006 soak covered minimize/restore; a project is opened once per process).
+  - `assets::clamp_radiance_to_half_range`, `lighting::half_bits_to_float`, `lighting::equirect_uv` and `lighting::evaluate_diffuse_sh` have no product caller (tests and the CPU reference only); `EnvironmentState` keeps the decoded float image of the one resident environment (6 MiB at 1024 wide, 24 MiB at 2048 wide, measured) for the diffuse projection only.
+  - `engine/lighting/src/light_data.cpp` is an empty scaffold from spec 0008; M23 changes `LightData` and should delete or fill it.
+  - Not measured: Release or clang timings, a 4096-wide environment, the thumbnail cost with an environment (waived), displays other than 100% scale.
+- **Resolution / exit:** fix each with a behavioural test when the owning code is next changed (M23 touches `LightData`, the light shaders and the editor's light surface); none blocks a feature.
+- **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task).

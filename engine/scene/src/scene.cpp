@@ -64,6 +64,11 @@ void Scene::save(const std::filesystem::path& path) {
     }
 
     root["entities"] = std::move(json_entities);
+    // Written only when the scene has one, so a scene without an environment saves exactly as
+    // before (ADR-0023 section 6; the file version stays 1).
+    if (environment_.has_value()) {
+        root["environment"] = environment_settings_to_json(*environment_);
+    }
 
     std::ofstream file(path);
     if (!file.is_open()) {
@@ -89,6 +94,19 @@ void Scene::load(const std::filesystem::path& path) {
     }
 
     const auto& json_entities = root.at("entities");
+
+    // The optional scene-level environment: an absent key means none, a malformed value is one
+    // warning and none (the rest of the scene loads). The asset is not resolved here.
+    environment_.reset();
+    if (const auto entry = root.find("environment"); entry != root.end()) {
+        EnvironmentParse parsed = environment_settings_from_json(*entry);
+        if (parsed.settings.has_value()) {
+            environment_ = parsed.settings;
+        } else {
+            AURORE_LOG_WARN("Scene", "Ignoring the environment entry of {}: {}", path.string(),
+                            parsed.error);
+        }
+    }
 
     // First pass: create one fresh Entity per array entry (via the live
     // Registry - whatever indices/generations it happens to assign),

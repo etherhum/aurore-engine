@@ -16,6 +16,10 @@ bool shadows_for_view(ViewMode mode, bool sun_casts_shadows) noexcept {
     return mode == ViewMode::Lit && sun_casts_shadows;
 }
 
+bool background_for_view(ViewMode mode, bool scene_shows_background) noexcept {
+    return mode == ViewMode::Lit && scene_shows_background;
+}
+
 void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::Draw>& out) {

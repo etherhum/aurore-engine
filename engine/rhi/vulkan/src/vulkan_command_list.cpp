@@ -11,11 +11,20 @@ namespace aurore::rhi {
 VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                                      VkImageView swapchain_image_view, VkExtent2D extent,
                                      VulkanResourceManager& resources,
-                                     VulkanPipelineManager& pipelines, VkDescriptorSet bindless_set)
+                                     VulkanPipelineManager& pipelines, VkDescriptorSet bindless_set,
+                                     VkDescriptorSet compute_job_set)
     : cmd_(cmd), swapchain_image_(swapchain_image), swapchain_image_view_(swapchain_image_view),
-      extent_(extent), resources_(resources), pipelines_(pipelines), bindless_set_(bindless_set) {}
+      extent_(extent), resources_(resources), pipelines_(pipelines), bindless_set_(bindless_set),
+      compute_job_set_(compute_job_set) {}
+
+void VulkanCommandList::reject_in_compute_job(const char* command) const {
+    if (compute_job_set_ != VK_NULL_HANDLE) {
+        throw std::logic_error(std::string("a compute job cannot record ") + command);
+    }
+}
 
 void VulkanCommandList::transition_swapchain_image(SwapchainImageBarrier barrier) {
+    reject_in_compute_job("transition_swapchain_image");
     const VkImageMemoryBarrier2 img_barrier =
         make_image_barrier(swapchain_image_, barrier.before, barrier.after);
     cmd_pipeline_barrier2(cmd_, {&img_barrier, 1});
@@ -23,6 +32,7 @@ void VulkanCommandList::transition_swapchain_image(SwapchainImageBarrier barrier
 
 void VulkanCommandList::begin_rendering(const float clear_color[4], ImageHandle depth_image,
                                         float clear_depth) {
+    reject_in_compute_job("begin_rendering");
     VkClearValue clear_value{};
     clear_value.color = {{clear_color[0], clear_color[1], clear_color[2], clear_color[3]}};
 
@@ -73,10 +83,12 @@ void VulkanCommandList::begin_rendering(const float clear_color[4], ImageHandle 
 }
 
 void VulkanCommandList::end_rendering() {
+    reject_in_compute_job("end_rendering");
     vkCmdEndRendering(cmd_);
 }
 
 void VulkanCommandList::begin_offscreen_rendering(const OffscreenRenderingDesc& desc) {
+    reject_in_compute_job("begin_offscreen_rendering");
     const bool has_auxiliary = desc.auxiliary_color_image.valid();
     VkImageView auxiliary_view = VK_NULL_HANDLE;
     if (has_auxiliary) {
@@ -158,6 +170,7 @@ void VulkanCommandList::begin_offscreen_rendering(const OffscreenRenderingDesc& 
 
 void VulkanCommandList::begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
                                                std::uint32_t resolution, float clear_depth) {
+    reject_in_compute_job("begin_shadow_rendering");
     VkImageView layer_view = resources_.get_image_layer_view(depth_array_image, layer);
 
     VkRenderingAttachmentInfo depth_attachment{};
@@ -195,6 +208,9 @@ void VulkanCommandList::begin_shadow_rendering(ImageHandle depth_array_image, st
 }
 
 void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
+    if (compute_job_set_ != VK_NULL_HANDLE && !pipelines_.is_compute_pipeline(pipeline)) {
+        throw std::logic_error("a compute job can only bind compute pipelines");
+    }
     VkPipeline vk_pipeline = pipelines_.get_pipeline(pipeline);
     const VkPipelineBindPoint bind_point = pipelines_.is_compute_pipeline(pipeline)
                                                ? VK_PIPELINE_BIND_POINT_COMPUTE
@@ -215,9 +231,20 @@ void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
             vkCmdBindDescriptorSets(cmd_, bind_point, layout, 0, 1, &bindless_set_, 0, nullptr);
         }
     }
+
+    // The compute-job set (0024:T001a): only a running Device::run_compute_job has one, and only a
+    // compute pipeline's layout declares it.
+    if (compute_job_set_ != VK_NULL_HANDLE && bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
+        VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
+        if (layout != VK_NULL_HANDLE) {
+            vkCmdBindDescriptorSets(cmd_, bind_point, layout, kComputeJobDescriptorSet, 1,
+                                    &compute_job_set_, 0, nullptr);
+        }
+    }
 }
 
 void VulkanCommandList::bind_vertex_buffer(BufferHandle buffer) {
+    reject_in_compute_job("bind_vertex_buffer");
     VkBuffer vk_buffer = resources_.get_buffer(buffer);
     if (vk_buffer != VK_NULL_HANDLE) {
         const VkDeviceSize offset = 0;
@@ -228,6 +255,7 @@ void VulkanCommandList::bind_vertex_buffer(BufferHandle buffer) {
 void VulkanCommandList::bind_vertex_buffers(std::uint32_t first_binding,
                                             std::span<const BufferHandle> buffers,
                                             std::span<const std::uint64_t> offsets) {
+    reject_in_compute_job("bind_vertex_buffers");
     validate_vertex_buffer_binding(first_binding, buffers.size(), offsets.size());
     std::array<VkBuffer, kMaxVertexBindings> vk_buffers{};
     std::array<VkDeviceSize, kMaxVertexBindings> vk_offsets{};
@@ -243,6 +271,7 @@ void VulkanCommandList::bind_vertex_buffers(std::uint32_t first_binding,
 }
 
 void VulkanCommandList::bind_index_buffer(BufferHandle buffer) {
+    reject_in_compute_job("bind_index_buffer");
     VkBuffer vk_buffer = resources_.get_buffer(buffer);
     if (vk_buffer != VK_NULL_HANDLE) {
         vkCmdBindIndexBuffer(cmd_, vk_buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -250,11 +279,13 @@ void VulkanCommandList::bind_index_buffer(BufferHandle buffer) {
 }
 
 void VulkanCommandList::draw(std::uint32_t vertex_count) {
+    reject_in_compute_job("draw");
     vkCmdDraw(cmd_, vertex_count, 1, 0, 0);
 }
 
 void VulkanCommandList::draw_indexed(std::uint32_t index_count, std::uint32_t first_index,
                                      std::uint32_t instance_count, std::uint32_t first_instance) {
+    reject_in_compute_job("draw_indexed");
     validate_instance_range(instance_count, first_instance);
     vkCmdDrawIndexed(cmd_, index_count, instance_count, first_index, 0, first_instance);
 }
@@ -289,6 +320,28 @@ void VulkanCommandList::transition_image(ImageHandle image, ResourceState before
     const std::uint32_t array_layers = resources_.get_image_array_layers(image);
     VkImageMemoryBarrier2 barrier = make_image_barrier(vk_image, before, after, aspect_mask);
     barrier.subresourceRange.layerCount = array_layers;
+    cmd_pipeline_barrier2(cmd_, {&barrier, 1});
+}
+
+void VulkanCommandList::transition_image(ImageHandle image, const ImageSubresourceRange& range,
+                                         ResourceState before, ResourceState after) {
+    const VulkanImageRecord* record = resources_.find_image(image);
+    if (record == nullptr) {
+        throw std::invalid_argument("transition_image: the image is not live");
+    }
+    if (const char* error =
+            image_subresource_range_error(range, record->mip_levels, record->array_layers);
+        error != nullptr) {
+        throw std::invalid_argument(std::string("transition_image: ") + error);
+    }
+    // The same aspect rule as the whole-image overload above.
+    const VkImageAspectFlags aspect_mask = (before == ResourceState::DepthAttachmentWrite ||
+                                            after == ResourceState::DepthAttachmentWrite)
+                                               ? VK_IMAGE_ASPECT_DEPTH_BIT
+                                               : VK_IMAGE_ASPECT_COLOR_BIT;
+    const VkImageMemoryBarrier2 barrier =
+        make_image_barrier(record->image, before, after, aspect_mask, range.base_mip,
+                           range.mip_count, range.base_layer, range.layer_count);
     cmd_pipeline_barrier2(cmd_, {&barrier, 1});
 }
 

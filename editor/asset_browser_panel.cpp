@@ -16,14 +16,16 @@ struct KindToggle {
     const char* label;
 };
 
-constexpr std::array<KindToggle, 3> kKindToggles = {
+constexpr std::array<KindToggle, 4> kKindToggles = {
     {{.kind = assets::AssetKind::Mesh, .label = "Meshes"},
      {.kind = assets::AssetKind::Material, .label = "Materials"},
-     {.kind = assets::AssetKind::Texture, .label = "Textures"}}};
+     {.kind = assets::AssetKind::Texture, .label = "Textures"},
+     {.kind = assets::AssetKind::Environment, .label = "Environments"}}};
 
 constexpr ImVec2 kDefaultWindowSize{720.0F, 260.0F};
 constexpr float kSearchWidthFraction = 0.35F;
-constexpr float kKindColumnWidth = 80.0F;
+// Wide enough for "environment", the longest kind spelling.
+constexpr float kKindColumnWidth = 96.0F;
 constexpr float kNameColumnWeight = 2.0F;
 constexpr float kPathColumnWeight = 3.0F;
 constexpr ImVec4 kErrorColor{1.0F, 0.45F, 0.35F, 1.0F};
@@ -52,6 +54,8 @@ const char* kind_text(assets::AssetKind kind) {
         return "material";
     case assets::AssetKind::Texture:
         return "texture";
+    case assets::AssetKind::Environment:
+        return "environment";
     }
     return "";
 }

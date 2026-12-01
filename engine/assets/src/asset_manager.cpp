@@ -34,7 +34,16 @@ std::string_view to_string(ResolveStatus status) noexcept {
 
 namespace {
 
+// "a mesh", "a texture", "an environment": the noun with its article, for the kind messages.
+std::string with_article(AssetKind kind) {
+    return std::string(kind == AssetKind::Environment ? "an " : "a ") +
+           std::string(to_string(kind));
+}
+
 using SlotIndices = std::array<std::uint32_t, kTextureSlotCount>;
+
+// The edge of an environment's browser thumbnail: the preview image size of the Assets window.
+constexpr std::uint32_t kEnvironmentThumbnailEdge = 128;
 
 constexpr std::size_t slot_index(TextureSlot slot) noexcept {
     return static_cast<std::size_t>(slot);
@@ -84,8 +93,8 @@ void AssetManager::adopt_import(AssetId id, ImportedModel model) {
 AssetId AssetManager::load_mesh(const std::filesystem::path& gltf_path) {
     const AssetMetadata metadata = load_or_create_sidecar(gltf_path, "gltf_mesh_importer", 1);
     if (metadata.kind != AssetKind::Mesh) {
-        throw std::runtime_error("load_mesh: " + gltf_path.string() + " is a " +
-                                 std::string(to_string(metadata.kind)) + " asset, not a mesh");
+        throw std::runtime_error("load_mesh: " + gltf_path.string() + " is " +
+                                 with_article(metadata.kind) + " asset, not a mesh");
     }
 
     // Cache hit (R3) - a second load_mesh() call for the same path
@@ -160,11 +169,10 @@ std::optional<ResolveResult> AssetManager::locate(AssetId id, AssetKind kind,
                                        " (stale id or lost sidecar)"};
     }
     if (entry->kind != kind) {
-        return ResolveResult{.status = ResolveStatus::WrongKind,
-                             .detail = id.to_string() + " (" +
-                                       entry->relative_path.generic_string() + ") is a " +
-                                       std::string(to_string(entry->kind)) + " asset, not a " +
-                                       std::string(to_string(kind))};
+        return ResolveResult{
+            .status = ResolveStatus::WrongKind,
+            .detail = id.to_string() + " (" + entry->relative_path.generic_string() + ") is " +
+                      with_article(entry->kind) + " asset, not " + with_article(kind)};
     }
 
     std::filesystem::path path = project_->assets_dir() / entry->relative_path;
@@ -291,8 +299,8 @@ ProjectImport AssetManager::import_project_mesh(const std::filesystem::path& sou
 
     const AssetMetadata metadata = load_or_create_sidecar(path, "gltf_mesh_importer", 1);
     if (metadata.kind != AssetKind::Mesh) {
-        throw std::runtime_error("import_project_mesh: " + path.string() + " is a " +
-                                 std::string(to_string(metadata.kind)) + " asset, not a mesh");
+        throw std::runtime_error("import_project_mesh: " + path.string() + " is " +
+                                 with_article(metadata.kind) + " asset, not a mesh");
     }
     const CatalogEntry* existing = catalog_.find(metadata.id);
     if (existing != nullptr && existing->relative_path.lexically_normal() != relative) {
@@ -338,8 +346,8 @@ AssetId AssetManager::import_project_texture(const std::filesystem::path& source
     const AssetMetadata metadata =
         load_or_create_sidecar(file.path, "texture_image", 1, AssetKind::Texture);
     if (metadata.kind != AssetKind::Texture) {
-        throw std::runtime_error("import_project_texture: " + file.path.string() + " is a " +
-                                 std::string(to_string(metadata.kind)) + " asset, not a texture");
+        throw std::runtime_error("import_project_texture: " + file.path.string() + " is " +
+                                 with_article(metadata.kind) + " asset, not a texture");
     }
     const CatalogEntry* existing = catalog_.find(metadata.id);
     if (existing != nullptr && existing->relative_path.lexically_normal() != file.relative) {
@@ -348,6 +356,44 @@ AssetId AssetManager::import_project_texture(const std::filesystem::path& source
                                  existing->relative_path.generic_string());
     }
     static_cast<void>(catalog_.add(metadata.id, file.relative, AssetKind::Texture));
+    guard.dismiss();
+    return metadata.id;
+}
+
+AssetId AssetManager::import_project_environment(const std::filesystem::path& source) {
+    const ProjectFile file = locate_in_assets(project_, source, "import_project_environment");
+
+    // A file decode_hdr_image refuses gets no sidecar. The cause is captured and thrown outside
+    // the handler (TD-0005), like import_project_texture.
+    std::string problem;
+    try {
+        static_cast<void>(decode_hdr_image_file(file.path));
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!problem.empty()) {
+        throw std::runtime_error("import_project_environment: " + file.path.string() +
+                                 " is not a usable Radiance environment image: " + problem);
+    }
+
+    std::filesystem::path sidecar = file.path;
+    sidecar += ".meta.json";
+    std::error_code ec;
+    NewFileGuard guard(sidecar, std::filesystem::exists(sidecar, ec));
+
+    const AssetMetadata metadata =
+        load_or_create_sidecar(file.path, "environment_hdr", 1, AssetKind::Environment);
+    if (metadata.kind != AssetKind::Environment) {
+        throw std::runtime_error("import_project_environment: " + file.path.string() + " is " +
+                                 with_article(metadata.kind) + " asset, not an environment");
+    }
+    const CatalogEntry* existing = catalog_.find(metadata.id);
+    if (existing != nullptr && existing->relative_path.lexically_normal() != file.relative) {
+        throw std::runtime_error("import_project_environment: id " + metadata.id.to_string() +
+                                 " of " + file.path.string() + " is already used by " +
+                                 existing->relative_path.generic_string());
+    }
+    static_cast<void>(catalog_.add(metadata.id, file.relative, AssetKind::Environment));
     guard.dismiss();
     return metadata.id;
 }
@@ -399,6 +445,89 @@ AssetManager::TextureLoad AssetManager::load_texture(AssetId id, TextureRole rol
                                  source.string() + " (the 1024-texture capacity may be exhausted)" +
                                  (problem.empty() ? std::string() : ": " + problem)},
             .texture = {}};
+    }
+    return {.result = {.status = ResolveStatus::Loaded, .detail = {}}, .texture = texture};
+}
+
+ResolveResult AssetManager::resolve_environment(AssetId id) {
+    if (environment_ && environment_->id == id) {
+        return {.status = ResolveStatus::AlreadyLoaded, .detail = {}};
+    }
+    std::filesystem::path source;
+    if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Environment, source)) {
+        return *failure;
+    }
+    HdrImage image;
+    std::string problem;
+    try {
+        image = decode_hdr_image_file(source);
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    if (!problem.empty()) {
+        return {.status = ResolveStatus::ImportFailed,
+                .detail = "decoding " + source.string() + " failed: " + problem};
+    }
+    environment_ = ResidentEnvironment{.id = id, .image = std::move(image)};
+    return {.status = ResolveStatus::Loaded, .detail = {}};
+}
+
+const ResidentEnvironment* AssetManager::find_environment(AssetId id) const noexcept {
+    return environment_ && environment_->id == id ? &*environment_ : nullptr;
+}
+
+AssetManager::TextureLoad AssetManager::load_environment_thumbnail(AssetId id) {
+    std::filesystem::path source;
+    if (const std::optional<ResolveResult> failure = locate(id, AssetKind::Environment, source)) {
+        return {.result = *failure, .texture = {}};
+    }
+
+    // The resident environment is already decoded; any other one is decoded for this thumbnail
+    // only (a browse never replaces the scene's environment).
+    HdrImage decoded;
+    const HdrImage* image = nullptr;
+    std::string problem;
+    if (environment_ && environment_->id == id) {
+        image = &environment_->image;
+    } else {
+        try {
+            decoded = decode_hdr_image_file(source);
+            image = &decoded;
+        } catch (const std::exception& e) {
+            problem = e.what();
+        }
+    }
+    if (image == nullptr) {
+        return {.result = {.status = ResolveStatus::ImportFailed,
+                           .detail = "decoding " + source.string() + " failed: " + problem},
+                .texture = {}};
+    }
+
+    std::vector<std::byte> pixels;
+    try {
+        pixels = environment_thumbnail_rgba8(*image, kEnvironmentThumbnailEdge);
+    } catch (const std::exception& e) {
+        problem = e.what();
+    }
+    rhi::Texture texture;
+    if (problem.empty()) {
+        const rhi::TextureDesc desc{.width = kEnvironmentThumbnailEdge,
+                                    .height = kEnvironmentThumbnailEdge,
+                                    .format = rhi::Format::R8G8B8A8_SRGB,
+                                    .generate_mips = false};
+        try {
+            texture = device_.create_texture(desc, pixels);
+        } catch (const std::exception& e) {
+            problem = e.what();
+        }
+    }
+    if (!texture.valid()) {
+        return {.result = {.status = ResolveStatus::ImportFailed,
+                           .detail = "the device could not create the thumbnail texture of " +
+                                     source.string() +
+                                     " (the 1024-texture capacity may be exhausted)" +
+                                     (problem.empty() ? std::string() : ": " + problem)},
+                .texture = {}};
     }
     return {.result = {.status = ResolveStatus::Loaded, .detail = {}}, .texture = texture};
 }

@@ -31,6 +31,8 @@ VkFormat to_vk_format(Format format) noexcept {
         return VK_FORMAT_D32_SFLOAT;
     case Format::R32G32_UINT:
         return VK_FORMAT_R32G32_UINT;
+    case Format::R16G16B16A16_SFLOAT:
+        return VK_FORMAT_R16G16B16A16_SFLOAT;
     }
     return VK_FORMAT_UNDEFINED;
 }
@@ -86,8 +88,10 @@ VkFrontFace to_vk_front_face(FrontFace face) noexcept {
 } // namespace
 
 VulkanPipelineManager::VulkanPipelineManager(VkDevice device,
-                                             VkDescriptorSetLayout bindless_set_layout)
-    : device_(device), bindless_set_layout_(bindless_set_layout) {}
+                                             VkDescriptorSetLayout bindless_set_layout,
+                                             VkDescriptorSetLayout compute_job_set_layout)
+    : device_(device), bindless_set_layout_(bindless_set_layout),
+      compute_job_set_layout_(compute_job_set_layout) {}
 
 VulkanPipelineManager::~VulkanPipelineManager() {
     for (auto& [id, record] : pipelines_) {
@@ -103,6 +107,7 @@ VulkanPipelineManager::~VulkanPipelineManager() {
 
 VulkanPipelineManager::VulkanPipelineManager(VulkanPipelineManager&& other) noexcept
     : device_(other.device_), bindless_set_layout_(other.bindless_set_layout_),
+      compute_job_set_layout_(other.compute_job_set_layout_),
       next_pipeline_id_(other.next_pipeline_id_), pipelines_(std::move(other.pipelines_)) {
     other.device_ = VK_NULL_HANDLE;
 }
@@ -112,6 +117,7 @@ VulkanPipelineManager& VulkanPipelineManager::operator=(VulkanPipelineManager&& 
         this->~VulkanPipelineManager();
         device_ = other.device_;
         bindless_set_layout_ = other.bindless_set_layout_;
+        compute_job_set_layout_ = other.compute_job_set_layout_;
         next_pipeline_id_ = other.next_pipeline_id_;
         pipelines_ = std::move(other.pipelines_);
         other.device_ = VK_NULL_HANDLE;
@@ -410,11 +416,15 @@ PipelineHandle VulkanPipelineManager::create_compute_pipeline(const ComputePipel
     compute_push_constant_range.offset = 0;
     compute_push_constant_range.size = desc.push_constant_size;
 
+    // Set 0 is the bindless set; set kComputeJobDescriptorSet (0024:T001a) is the compute-job set
+    // that only a running Device::run_compute_job binds. A shader that declares nothing in set 1
+    // (the light-culling pass) is unaffected by its presence in the layout.
+    std::array<VkDescriptorSetLayout, 2> set_layouts{bindless_set_layout_, compute_job_set_layout_};
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     if (bindless_set_layout_ != VK_NULL_HANDLE) {
-        layout_info.setLayoutCount = 1;
-        layout_info.pSetLayouts = &bindless_set_layout_;
+        layout_info.setLayoutCount = compute_job_set_layout_ != VK_NULL_HANDLE ? 2U : 1U;
+        layout_info.pSetLayouts = set_layouts.data();
     }
     if (desc.push_constant_size > 0) {
         layout_info.pushConstantRangeCount = 1;

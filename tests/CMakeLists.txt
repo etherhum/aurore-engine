@@ -26,6 +26,8 @@ add_executable(aurore_tests
     test_input.cpp
     test_file_dialog_args.cpp
     test_rhi_types.cpp
+    test_sampled_image.cpp
+    test_compute_job.cpp
     test_render_graph.cpp
     test_deletion_queue.cpp
     test_shader_reflection.cpp
@@ -37,6 +39,9 @@ add_executable(aurore_tests
     test_material_params.cpp
     test_material_instance.cpp
     test_light_data.cpp
+    test_environment_lighting.cpp
+    test_environment_filtering.cpp
+    test_environment_builder.cpp
     test_shadow_cascade_data.cpp
     test_cascade_math.cpp
     test_cascade_view_projection.cpp
@@ -58,6 +63,7 @@ add_executable(aurore_tests
     test_asset_manager_resolve.cpp
     test_asset_kinds.cpp
     test_texture_asset.cpp
+    test_environment_asset.cpp
     test_material_asset.cpp
     test_resident_assets.cpp
     test_preview_loads.cpp
@@ -113,6 +119,9 @@ add_executable(aurore_tests
     ../editor/model_preview.cpp
     test_editor_placement.cpp
     ../editor/placement.cpp
+    test_editor_environment.cpp
+    ../editor/environment_authoring.cpp
+    ../editor/environment_state.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_asset_import_project.cpp

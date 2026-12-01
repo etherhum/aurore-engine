@@ -245,6 +245,26 @@ AssetPreview::Build AssetPreview::build(const PreviewKey& key) {
         return frame(core::Vec3{0.0F}, kQuadRadius, kFacingDirection) ? Build::Ready
                                                                       : fail("cannot frame it");
     }
+    case assets::AssetKind::Environment: {
+        const assets::MeshAsset* quad = assets_.find(builtin_preview_quad_id());
+        if (quad == nullptr) {
+            return fail("the preview quad is not registered");
+        }
+        // The CPU-tone-mapped, letterboxed thumbnail of the equirect image (ADR-0023 section 2),
+        // shown unlit on the quad exactly like a texture.
+        const assets::PreviewTexture texture = scope_->environment(key.id);
+        if (texture.status == assets::PreviewStatus::Deferred) {
+            return Build::Deferred;
+        }
+        if (texture.status == assets::PreviewStatus::Failed) {
+            return Build::Failed;
+        }
+        draws_.push_back(make_draw(*quad, 0, quad->index_count, core::Mat4{1.0F},
+                                   scene_renderer::kInstanceFlagUnlit,
+                                   plain_material_.material_index, texture.texture.bindless_index));
+        return frame(core::Vec3{0.0F}, kQuadRadius, kFacingDirection) ? Build::Ready
+                                                                      : fail("cannot frame it");
+    }
     case assets::AssetKind::Mesh: {
         const assets::PreviewMesh mesh = scope_->mesh(key.id);
         if (mesh.status == assets::PreviewStatus::Deferred) {
@@ -317,6 +337,11 @@ void AssetPreview::prepare_frame() {
     input.draws = draws_;
     input.shadows_enabled = false;
     input.upload_lights = false;
+    // The environment is device-global and belongs to the scene's renderer (ADR-0023 section 4): a
+    // preview neither binds nor uploads it and never draws it as a background, so a thumbnail does
+    // not depend on the open scene and metals stay dark in it (they only reflect the environment
+    // and a preview has none, ADR-0022 section 2).
+    input.upload_environment = false;
     renderer_->begin_frame(input);
     if (renderer_->frame_stats().draws_submitted == 0) {
         // A mesh without an attribute stream draws nothing: a blank image would pass for a result.

@@ -118,6 +118,20 @@ public:
     void cancel_material_edit() noexcept;
     [[nodiscard]] bool material_edit_open() const noexcept;
 
+    // Environment edits (ADR-0023 section 6): the scene-level environment (assign, clear,
+    // intensity, yaw, visible) is one undo step per edit. A change that was already applied is
+    // recorded with the value before and after it; a change whose values are equal records
+    // nothing. A continuous interaction (an intensity or yaw drag) is bracketed by begin and end:
+    // while it is open every recorded change merges into one entry, and a drag that returns to
+    // where it started leaves no entry. At most one interaction of any kind is open: beginning
+    // one first ends the others and any undo/redo ends this one; another recorded edit does not
+    // close the bracket but splits it (the next change then starts a new entry).
+    void record_environment(const std::optional<scene::EnvironmentSettings>& before,
+                            const std::optional<scene::EnvironmentSettings>& after);
+    void begin_environment_edit(const ecs::Registry& registry);
+    void end_environment_edit() noexcept;
+    [[nodiscard]] bool environment_edit_open() const noexcept;
+
     // Structural entries: performed through entity_ops, recorded, and the shared selection
     // follows (created/duplicated entity selected). Return the same results as the entity_ops
     // function they wrap; nothing is recorded when they do nothing.
@@ -220,8 +234,14 @@ private:
         assets::MaterialAsset before;
         assets::MaterialAsset after;
     };
+    // The scene's environment (ADR-0023 section 6): nullopt is "no environment". No entity
+    // handle and no asset reference to resolve: replay writes the value into the Scene.
+    struct EnvironmentEdit {
+        std::optional<scene::EnvironmentSettings> before;
+        std::optional<scene::EnvironmentSettings> after;
+    };
     using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
-                               LightEdit, MaterialAssignmentEdit, MaterialEdit>;
+                               LightEdit, MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit>;
 
     struct Stored {
         Entry entry;
@@ -253,6 +273,11 @@ private:
     };
     std::optional<OpenMaterialEdit> open_material_edit_;
     MaterialApplier* material_applier_ = nullptr;
+    // The environment interaction (ADR-0023 section 6): while it is open, consecutive changes
+    // merge into the one entry it pushed first; `environment_entry_live_` says that entry is
+    // still the newest on the undo stack.
+    bool environment_open_ = false;
+    bool environment_entry_live_ = false;
 };
 
 } // namespace aurore::editor

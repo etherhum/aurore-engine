@@ -1,0 +1,105 @@
+#include "environment_state.hpp"
+
+#include <aurore/core/logging.hpp>
+
+#include <exception>
+#include <utility>
+
+namespace aurore::editor {
+
+EnvironmentState::EnvironmentState(rhi::Device& device, assets::AssetManager& assets,
+                                   std::filesystem::path shader_directory)
+    : device_(device), assets_(assets), shader_directory_(std::move(shader_directory)) {}
+
+EnvironmentState::~EnvironmentState() {
+    release();
+}
+
+void EnvironmentState::release() noexcept {
+    map_.reset();
+    built_asset_ = assets::AssetId::null();
+}
+
+void EnvironmentState::scene_replaced() noexcept {
+    failed_asset_ = assets::AssetId::null();
+}
+
+void EnvironmentState::fail(const assets::AssetId& asset, std::string cause) {
+    failed_asset_ = asset;
+    status_ = {.state = EnvironmentStatus::State::Failed, .message = cause};
+    AURORE_LOG_WARN("Editor",
+                    "Scene environment {} is not used: {} (the constant ambient light "
+                    "stays; the scene keeps the reference)",
+                    asset.to_string(), cause);
+}
+
+void EnvironmentState::sync(const scene::Scene& scene) {
+    const std::optional<scene::EnvironmentSettings>& wanted = scene.environment();
+    if (!wanted.has_value()) {
+        release();
+        failed_asset_ = assets::AssetId::null();
+        status_ = {};
+        return;
+    }
+    if (map_.has_value() && built_asset_ == wanted->asset) {
+        return; // already built for this asset; intensity and yaw are read in frame()
+    }
+    if (!failed_asset_.is_null() && failed_asset_ == wanted->asset) {
+        return; // reported once already
+    }
+    release();
+
+    const assets::ResolveResult resolved = assets_.resolve_environment(wanted->asset);
+    if (!resolved.ok()) {
+        fail(wanted->asset,
+             std::string(assets::to_string(resolved.status)) + ": " + resolved.detail);
+        return;
+    }
+    const assets::ResidentEnvironment* resident = assets_.find_environment(wanted->asset);
+    if (resident == nullptr) {
+        fail(wanted->asset, "the resolved environment is not resident");
+        return;
+    }
+
+    try {
+        if (builder_ == nullptr) {
+            builder_ =
+                std::make_unique<scene_renderer::EnvironmentBuilder>(device_, shader_directory_);
+        }
+        scene_renderer::EnvironmentBuildResult built =
+            builder_->build({.rgb = resident->image.rgb,
+                             .width = resident->image.width,
+                             .height = resident->image.height});
+        if (!built.map.has_value()) {
+            fail(wanted->asset, built.error);
+            return;
+        }
+        map_ = std::move(built.map);
+        built_asset_ = wanted->asset;
+        failed_asset_ = assets::AssetId::null();
+        status_ = {.state = EnvironmentStatus::State::Ready, .message = {}};
+        AURORE_LOG_INFO("Editor",
+                        "Scene environment {} built: {} compute jobs, {:.1f} ms, source cube {} px",
+                        wanted->asset.to_string(), built.stats.jobs, built.stats.job_milliseconds,
+                        built.stats.source_face_size);
+    } catch (const std::exception& ex) {
+        release();
+        fail(wanted->asset, ex.what());
+    }
+}
+
+scene_renderer::EnvironmentFrame EnvironmentState::frame(const scene::Scene& scene) const {
+    scene_renderer::EnvironmentFrame frame;
+    const std::optional<scene::EnvironmentSettings>& wanted = scene.environment();
+    if (wanted.has_value() && map_.has_value() && built_asset_ == wanted->asset &&
+        builder_ != nullptr) {
+        frame.map = &*map_;
+        frame.brdf_lookup = builder_->brdf_lookup();
+        frame.intensity = wanted->intensity;
+        frame.yaw_degrees = wanted->yaw_degrees;
+        frame.background = wanted->visible;
+    }
+    return frame;
+}
+
+} // namespace aurore::editor

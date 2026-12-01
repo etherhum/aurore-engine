@@ -1,0 +1,79 @@
+#pragma once
+
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/asset_manager.hpp>
+#include <aurore/lighting/environment.hpp>
+#include <aurore/rhi/device.hpp>
+#include <aurore/scene/scene.hpp>
+#include <aurore/scene_renderer/environment_builder.hpp>
+#include <aurore/scene_renderer/scene_logic.hpp>
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace aurore::editor {
+
+// What the editor knows about the scene's environment as the renderer will use it.
+struct EnvironmentStatus {
+    enum class State : std::uint8_t {
+        None,   // the scene has no environment: the constant ambient term
+        Ready,  // built and bound: the environment lights the Renderer view
+        Failed, // the asset does not resolve or build: the constant ambient term, `message` says
+                // why
+    };
+    State state = State::None;
+    std::string message; // the cause when Failed
+};
+
+// Ties the scene's environment (scene::EnvironmentSettings, data only) to the GPU: resolves the
+// asset, runs the compute build on assignment and on load, keeps the resulting EnvironmentMap and
+// the shared BRDF lookup, and releases them when the environment is cleared or the owner goes
+// (ADR-0023 sections 6 and 8, 0024:T004). An asset that cannot be resolved or built is reported by
+// one warning and renders with the fallback; the scene still holds it, so a re-save keeps it.
+//
+// ImGui-free, main thread only. Call sync() once per frame before SceneRenderer::begin_frame and
+// pass frame() as FrameInput::environment. Intensity and yaw are read from the scene at every
+// frame (editing them never rebuilds anything); only a change of the asset rebuilds.
+class EnvironmentState {
+public:
+    // `shader_directory` empty = the scene renderer's default.
+    EnvironmentState(rhi::Device& device, assets::AssetManager& assets,
+                     std::filesystem::path shader_directory = {});
+    ~EnvironmentState();
+
+    EnvironmentState(const EnvironmentState&) = delete;
+    EnvironmentState& operator=(const EnvironmentState&) = delete;
+
+    // Reconciles the built environment with `scene.environment()`.
+    void sync(const scene::Scene& scene);
+
+    // The renderer input for this frame: the built map with the scene's intensity and yaw, or no
+    // environment (a null map) when there is none or it did not build.
+    [[nodiscard]] scene_renderer::EnvironmentFrame frame(const scene::Scene& scene) const;
+
+    // A different scene was loaded: the next sync reports a failure again, once.
+    void scene_replaced() noexcept;
+
+    // Destroys the map (deferred by the device). The next sync rebuilds when the scene wants one.
+    void release() noexcept;
+
+    [[nodiscard]] const EnvironmentStatus& status() const noexcept {
+        return status_;
+    }
+
+private:
+    void fail(const assets::AssetId& asset, std::string cause);
+
+    rhi::Device& device_;
+    assets::AssetManager& assets_;
+    std::filesystem::path shader_directory_;
+    std::unique_ptr<scene_renderer::EnvironmentBuilder> builder_; // created on first use
+    std::optional<lighting::EnvironmentMap> map_;
+    assets::AssetId built_asset_ = assets::AssetId::null();
+    assets::AssetId failed_asset_ = assets::AssetId::null();
+    EnvironmentStatus status_;
+};
+
+} // namespace aurore::editor

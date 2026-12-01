@@ -110,6 +110,16 @@ public:
     // this directly.
     virtual void transition_image(ImageHandle image, ResourceState before, ResourceState after) = 0;
 
+    // The subresource-range overload (ADR-0023 section 4, 0024:T001a): transitions exactly
+    // `range` (the mip levels and array layers it names, colour aspect) of any image, leaving
+    // every other subresource in its own state, so a compute pass can hold one mip level in
+    // ComputeWrite while another is in ComputeShaderReadOnly. `before` must be the state the
+    // named subresources are in (the RHI tracks no state). Throws std::invalid_argument for a
+    // range outside the image (see image_subresource_range_error) or an image that is not live;
+    // nothing is recorded then.
+    virtual void transition_image(ImageHandle image, const ImageSubresourceRange& range,
+                                  ResourceState before, ResourceState after) = 0;
+
     // Compute dispatch (spec 0008, R3). `bind_pipeline` above already
     // accepts a compute PipelineHandle (opaque as to graphics/compute) -
     // this issues the actual dispatch, mirroring draw()/draw_indexed()'s

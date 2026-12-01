@@ -26,9 +26,12 @@ public:
     // pipeline's layout at set 0, alongside a push constant range for a
     // view-projection matrix + bindless texture index (see .cpp for the
     // exact byte layout). One shared layout is sufficient: M3 has a single
-    // global bindless descriptor set (T003).
+    // global bindless descriptor set (T003). `compute_job_set_layout` (may be
+    // VK_NULL_HANDLE; 0024:T001a) is added at set kComputeJobDescriptorSet to
+    // every COMPUTE pipeline's layout, behind a non-null set-0 layout.
     explicit VulkanPipelineManager(VkDevice device,
-                                   VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE);
+                                   VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE,
+                                   VkDescriptorSetLayout compute_job_set_layout = VK_NULL_HANDLE);
     ~VulkanPipelineManager();
 
     VulkanPipelineManager(const VulkanPipelineManager&) = delete;
@@ -49,6 +52,7 @@ private:
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout bindless_set_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout compute_job_set_layout_ = VK_NULL_HANDLE;
     std::uint64_t next_pipeline_id_ = 1;
     std::unordered_map<std::uint64_t, VulkanPipelineRecord> pipelines_;
 };

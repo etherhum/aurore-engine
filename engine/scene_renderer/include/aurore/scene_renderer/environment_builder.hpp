@@ -1,0 +1,103 @@
+#pragma once
+
+// The GPU build of an image-based environment (ADR-0023 section 3, 0024:T003): from a float RGB
+// equirect image to the prefiltered specular cube, the diffuse spherical harmonics and (once) the
+// split-sum BRDF lookup, through blocking one-shot compute jobs (Device::run_compute_job). It
+// creates no frame work and holds no per-frame state; binding the result to the device
+// (Device::bind_environment / update_environment) is done by SceneRenderer::begin_frame from
+// FrameInput::environment, and the lit shader lights with it (0024:T003a).
+//
+// Jobs of one build, each a blocking submission: the equirect to mip 0 of a transient source cube,
+// one box downsample per further source mip, one GGX prefilter per level of the specular chain
+// (level i = perceptual roughness i / 5) and, on the first build only, the BRDF lookup. The
+// transient images (the half-float equirect and the source cube chain) are released through the
+// deferred queue as soon as the build ends, on every path.
+
+#include <aurore/lighting/environment.hpp>
+#include <aurore/rhi/device.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+
+namespace aurore::scene_renderer {
+
+// Samples per texel of a prefiltered level and of a BRDF lookup texel (ADR-0023 bound recorded by
+// 0024:T003).
+inline constexpr std::uint32_t kEnvironmentPrefilterSamples = 512;
+inline constexpr std::uint32_t kEnvironmentBrdfSamples = 1024;
+inline constexpr std::uint32_t kEnvironmentMinSourceFaceSize = 64;
+inline constexpr std::uint32_t kEnvironmentMaxSourceFaceSize = 1024;
+
+// A decoded equirect environment: width * height * 3 floats, row-major, first scanline up.
+struct EnvironmentSource {
+    std::span<const float> rgb;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+// The face size of the transient source cube for an equirect `width`: the largest power of two not
+// above width / 4 (a face then covers about the angle a quarter of the width does), clamped to
+// [kEnvironmentMinSourceFaceSize, kEnvironmentMaxSourceFaceSize].
+[[nodiscard]] std::uint32_t environment_source_face_size(std::uint32_t width) noexcept;
+
+// nullptr when `source` can be built, otherwise a static description of the first problem (empty
+// or mismatched pixel data, an extent the device cannot sample).
+[[nodiscard]] const char* environment_source_error(const EnvironmentSource& source) noexcept;
+
+struct EnvironmentBuildStats {
+    std::uint32_t jobs = 0; // compute jobs submitted by this build
+    std::uint32_t source_face_size = 0;
+    // Wall time of the CPU half (the diffuse projection and the half-float packing) and of the
+    // rest of the build (image creation and upload plus every blocking job).
+    double cpu_milliseconds = 0.0;
+    double job_milliseconds = 0.0;
+};
+
+struct EnvironmentBuildResult {
+    // Set on success: the specular cube and the parameter record (diffuse SH, mip count,
+    // has_environment; intensity 1, yaw 0).
+    std::optional<lighting::EnvironmentMap> map;
+    // Set on failure (the cause), empty on success. A failed build leaves no image behind.
+    std::string error;
+    EnvironmentBuildStats stats;
+};
+
+class EnvironmentBuilder {
+public:
+    // Creates the four compute pipelines from `shader_directory` (empty = default_shader_directory
+    // of scene_renderer.hpp). Throws and destroys what it created on failure.
+    explicit EnvironmentBuilder(rhi::Device& device, std::filesystem::path shader_directory = {});
+    // Destroys the pipelines and the BRDF lookup (deferred by the device).
+    ~EnvironmentBuilder();
+
+    EnvironmentBuilder(const EnvironmentBuilder&) = delete;
+    EnvironmentBuilder& operator=(const EnvironmentBuilder&) = delete;
+    EnvironmentBuilder(EnvironmentBuilder&&) = delete;
+    EnvironmentBuilder& operator=(EnvironmentBuilder&&) = delete;
+
+    // Builds `source`. Never throws for a refused source or a failed job (the cause is in the
+    // result); a device exception from a job's recording propagates after the build's transient
+    // images were released.
+    [[nodiscard]] EnvironmentBuildResult build(const EnvironmentSource& source);
+
+    // The split-sum BRDF lookup (kEnvironmentBrdfLookupSize square, scale in r, bias in g), in the
+    // shader-read state; invalid until the first successful build, owned by the builder.
+    [[nodiscard]] rhi::ImageHandle brdf_lookup() const noexcept {
+        return brdf_lookup_;
+    }
+
+private:
+    [[nodiscard]] bool ensure_brdf_lookup(EnvironmentBuildStats& stats, std::string& error);
+
+    rhi::Device& device_;
+    rhi::PipelineHandle equirect_pipeline_{};
+    rhi::PipelineHandle downsample_pipeline_{};
+    rhi::PipelineHandle prefilter_pipeline_{};
+    rhi::PipelineHandle brdf_pipeline_{};
+    rhi::ImageHandle brdf_lookup_{};
+};
+
+} // namespace aurore::scene_renderer

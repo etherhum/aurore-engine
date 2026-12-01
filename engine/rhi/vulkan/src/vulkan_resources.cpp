@@ -33,6 +33,8 @@ VkFormat to_vk_format(Format format) noexcept {
         return VK_FORMAT_D32_SFLOAT;
     case Format::R32G32_UINT:
         return VK_FORMAT_R32G32_UINT;
+    case Format::R16G16B16A16_SFLOAT:
+        return VK_FORMAT_R16G16B16A16_SFLOAT;
     }
     return VK_FORMAT_UNDEFINED;
 }
@@ -83,6 +85,24 @@ VkImageUsageFlags to_vk_image_usage(ImageUsage usage) noexcept {
     return flags;
 }
 
+// Destroys every view a record owns (never the image itself): the whole-image view, the per-layer
+// views and the per-mip views.
+void destroy_image_views(VkDevice device, const VulkanImageRecord& record) noexcept {
+    for (VkImageView mip_view : record.mip_views) {
+        if (mip_view != VK_NULL_HANDLE) {
+            vkDestroyImageView(device, mip_view, nullptr);
+        }
+    }
+    for (VkImageView layer_view : record.layer_views) {
+        if (layer_view != VK_NULL_HANDLE) {
+            vkDestroyImageView(device, layer_view, nullptr);
+        }
+    }
+    if (record.view != VK_NULL_HANDLE) {
+        vkDestroyImageView(device, record.view, nullptr);
+    }
+}
+
 // Owns every Vulkan object create_texture_image creates until the upload has succeeded, so a
 // VK_CHECK that throws part-way leaks neither the image, its view, the staging buffer, the
 // command pool nor the fence (ADR-0021 section 8: no failure path leaks an image). The members
@@ -113,9 +133,7 @@ public:
             vmaDestroyBuffer(allocator_, staging_buffer_, staging_allocation_);
         }
         if (!keep_image_) {
-            if (record_.view != VK_NULL_HANDLE) {
-                vkDestroyImageView(device_, record_.view, nullptr);
-            }
+            destroy_image_views(device_, record_);
             if (record_.image != VK_NULL_HANDLE) {
                 vmaDestroyImage(allocator_, record_.image, record_.allocation);
             }
@@ -141,6 +159,10 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     VkFormatProperties uint2_properties{};
     vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R32G32_UINT, &uint2_properties);
     uint2_optimal_features_ = uint2_properties.optimalTilingFeatures;
+    VkFormatProperties rgba16f_properties{};
+    vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R16G16B16A16_SFLOAT,
+                                        &rgba16f_properties);
+    rgba16f_optimal_features_ = rgba16f_properties.optimalTilingFeatures;
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device_, &properties);
     max_color_attachments_ = properties.limits.maxColorAttachments;
@@ -187,23 +209,30 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
                     sampler_info.anisotropyEnable == VK_TRUE
                         ? std::to_string(static_cast<int>(sampler_info.maxAnisotropy)) + "x"
                         : std::string("off"));
+
+    // ADR-0023 section 4: the environment bindings (7 and 8) are sampled clamp-to-edge. Trilinear
+    // with an unbounded LOD range (the cube's mip levels bound it), no anisotropy.
+    VkSamplerCreateInfo environment_sampler_info = sampler_info;
+    environment_sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    environment_sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    environment_sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    environment_sampler_info.anisotropyEnable = VK_FALSE;
+    environment_sampler_info.maxAnisotropy = 1.0F;
+    VK_CHECK(vkCreateSampler(device_, &environment_sampler_info, nullptr, &environment_sampler_));
 }
 
 VulkanResourceManager::~VulkanResourceManager() {
+    if (environment_sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, environment_sampler_, nullptr);
+        environment_sampler_ = VK_NULL_HANDLE;
+    }
     if (sampler_ != VK_NULL_HANDLE) {
         vkDestroySampler(device_, sampler_, nullptr);
         sampler_ = VK_NULL_HANDLE;
     }
 
     for (auto& [id, record] : images_) {
-        for (VkImageView layer_view : record.layer_views) {
-            if (layer_view != VK_NULL_HANDLE) {
-                vkDestroyImageView(device_, layer_view, nullptr);
-            }
-        }
-        if (record.view != VK_NULL_HANDLE) {
-            vkDestroyImageView(device_, record.view, nullptr);
-        }
+        destroy_image_views(device_, record);
         if (record.image != VK_NULL_HANDLE) {
             vmaDestroyImage(allocator_, record.image, record.allocation);
         }
@@ -226,14 +255,17 @@ VulkanResourceManager::~VulkanResourceManager() {
 VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noexcept
     : physical_device_(other.physical_device_),
       uint2_optimal_features_(other.uint2_optimal_features_),
+      rgba16f_optimal_features_(other.rgba16f_optimal_features_),
       max_color_attachments_(other.max_color_attachments_),
       max_image_dimension_2d_(other.max_image_dimension_2d_),
       max_sampler_anisotropy_(other.max_sampler_anisotropy_), device_(other.device_),
       allocator_(other.allocator_), sampler_(other.sampler_),
-      next_buffer_id_(other.next_buffer_id_), next_image_id_(other.next_image_id_),
-      buffers_(std::move(other.buffers_)), images_(std::move(other.images_)) {
+      environment_sampler_(other.environment_sampler_), next_buffer_id_(other.next_buffer_id_),
+      next_image_id_(other.next_image_id_), buffers_(std::move(other.buffers_)),
+      images_(std::move(other.images_)) {
     other.allocator_ = VK_NULL_HANDLE;
     other.sampler_ = VK_NULL_HANDLE;
+    other.environment_sampler_ = VK_NULL_HANDLE;
 }
 
 VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& other) noexcept {
@@ -241,18 +273,21 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         this->~VulkanResourceManager();
         physical_device_ = other.physical_device_;
         uint2_optimal_features_ = other.uint2_optimal_features_;
+        rgba16f_optimal_features_ = other.rgba16f_optimal_features_;
         max_color_attachments_ = other.max_color_attachments_;
         max_image_dimension_2d_ = other.max_image_dimension_2d_;
         max_sampler_anisotropy_ = other.max_sampler_anisotropy_;
         device_ = other.device_;
         allocator_ = other.allocator_;
         sampler_ = other.sampler_;
+        environment_sampler_ = other.environment_sampler_;
         next_buffer_id_ = other.next_buffer_id_;
         next_image_id_ = other.next_image_id_;
         buffers_ = std::move(other.buffers_);
         images_ = std::move(other.images_);
         other.allocator_ = VK_NULL_HANDLE;
         other.sampler_ = VK_NULL_HANDLE;
+        other.environment_sampler_ = VK_NULL_HANDLE;
     }
     return *this;
 }
@@ -455,14 +490,7 @@ const VulkanImageRecord* VulkanResourceManager::find_image(ImageHandle handle) c
 void VulkanResourceManager::destroy_image(ImageHandle handle) {
     auto it = images_.find(handle.id);
     if (it != images_.end()) {
-        for (VkImageView layer_view : it->second.layer_views) {
-            if (layer_view != VK_NULL_HANDLE) {
-                vkDestroyImageView(device_, layer_view, nullptr);
-            }
-        }
-        if (it->second.view != VK_NULL_HANDLE) {
-            vkDestroyImageView(device_, it->second.view, nullptr);
-        }
+        destroy_image_views(device_, it->second);
         vmaDestroyImage(allocator_, it->second.image, it->second.allocation);
         images_.erase(it);
     }
@@ -522,6 +550,8 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
     record.format = desc.format;
     record.usage = ImageUsage::Sampled | ImageUsage::TransferDst |
                    (mip_levels > 1 ? ImageUsage::TransferSrc : ImageUsage::None);
+    // The range-checked CommandList::transition_image overload reads the level count from here.
+    record.mip_levels = mip_levels;
 
     VkBuffer staging_buffer = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = VK_NULL_HANDLE;
@@ -665,6 +695,226 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
     images_.emplace(id, record);
     scope.keep_image();
 
+    return ImageHandle{.id = id};
+}
+
+ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& desc,
+                                                        const void* data, std::size_t size,
+                                                        VkQueue queue,
+                                                        uint32_t queue_family_index) {
+    const VkFormat vk_format = to_vk_format(desc.format);
+    const bool upload = size > 0;
+    const bool storage = has_flag(desc.usage, ImageUsage::Storage);
+    const std::uint32_t width = desc.width;
+    const std::uint32_t height = desc.height;
+    const std::uint32_t layers = desc.array_layers;
+    const std::uint32_t mips = desc.mip_levels;
+
+    if (width > max_image_dimension_2d_ || height > max_image_dimension_2d_) {
+        AURORE_LOG_ERROR("RHI", "create_sampled_image: extent {}x{} exceeds the device limit {}.",
+                         width, height, max_image_dimension_2d_);
+        return ImageHandle{};
+    }
+
+    // Format features of the requested usage (the specification lists RGBA16F as mandatory for
+    // sampling, linear filtering and storage, but the engine checks instead of assuming).
+    VkFormatFeatureFlags required =
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    VkImageUsageFlags usage_flags = VK_IMAGE_USAGE_SAMPLED_BIT;
+    ImageUsage usage = ImageUsage::Sampled;
+    if (storage) {
+        required |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+        usage_flags |= VK_IMAGE_USAGE_STORAGE_BIT;
+        usage = usage | ImageUsage::Storage;
+    }
+    if (upload || has_flag(desc.usage, ImageUsage::TransferDst)) {
+        required |= VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        usage_flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        usage = usage | ImageUsage::TransferDst;
+    }
+    if (has_flag(desc.usage, ImageUsage::TransferSrc)) {
+        required |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+        usage_flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        usage = usage | ImageUsage::TransferSrc;
+    }
+    if ((rgba16f_optimal_features_ & required) != required) {
+        AURORE_LOG_ERROR("RHI",
+                         "create_sampled_image: the device does not support R16G16B16A16_SFLOAT "
+                         "for this usage (required features={}, available={}).",
+                         required, rgba16f_optimal_features_);
+        return ImageHandle{};
+    }
+
+    VkImageCreateInfo image_info{};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.flags = desc.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0U;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.extent = {width, height, 1};
+    image_info.mipLevels = mips;
+    image_info.arrayLayers = layers;
+    image_info.format = vk_format;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.usage = usage_flags;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VkImageFormatProperties supported{};
+    const VkResult support_result = vkGetPhysicalDeviceImageFormatProperties(
+        physical_device_, image_info.format, image_info.imageType, image_info.tiling,
+        image_info.usage, image_info.flags, &supported);
+    if (support_result == VK_ERROR_FORMAT_NOT_SUPPORTED) {
+        AURORE_LOG_ERROR("RHI",
+                         "create_sampled_image: R16G16B16A16_SFLOAT is not supported with "
+                         "usage={} flags={}.",
+                         image_info.usage, image_info.flags);
+        return ImageHandle{};
+    }
+    VK_CHECK(support_result);
+    if (width > supported.maxExtent.width || height > supported.maxExtent.height ||
+        layers > supported.maxArrayLayers || mips > supported.maxMipLevels) {
+        AURORE_LOG_ERROR("RHI",
+                         "create_sampled_image: {}x{} with {} layer(s) and {} mip level(s) exceeds "
+                         "the supported extent={}x{}, layers={}, mips={}.",
+                         width, height, layers, mips, supported.maxExtent.width,
+                         supported.maxExtent.height, supported.maxArrayLayers,
+                         supported.maxMipLevels);
+        return ImageHandle{};
+    }
+
+    VulkanImageRecord record{};
+    record.width = width;
+    record.height = height;
+    record.format = desc.format;
+    record.usage = usage;
+    record.array_layers = layers;
+    record.cube = desc.cube;
+    record.mip_levels = mips;
+
+    VkBuffer staging_buffer = VK_NULL_HANDLE;
+    VmaAllocation staging_allocation = VK_NULL_HANDLE;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    TextureUploadScope scope(device_, allocator_, record, staging_buffer, staging_allocation, pool,
+                             fence);
+
+    VmaAllocationCreateInfo alloc_create_info{};
+    alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    VmaAllocationInfo alloc_info{};
+    VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
+                            &record.allocation, &alloc_info));
+
+    // The whole-image view: a cube view for a cube, a 2D-array view for other multi-layer images.
+    VkImageViewCreateInfo view_info{};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = record.image;
+    view_info.viewType = desc.cube    ? VK_IMAGE_VIEW_TYPE_CUBE
+                         : layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
+                                      : VK_IMAGE_VIEW_TYPE_2D;
+    view_info.format = vk_format;
+    view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers};
+    VK_CHECK(vkCreateImageView(device_, &view_info, nullptr, &record.view));
+
+    // One 2D-array view per mip level over every layer (the storage targets of the compute side).
+    record.mip_views.reserve(mips);
+    for (std::uint32_t level = 0; level < mips; ++level) {
+        VkImageViewCreateInfo mip_view_info = view_info;
+        mip_view_info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+        mip_view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, layers};
+        VkImageView mip_view = VK_NULL_HANDLE;
+        VK_CHECK(vkCreateImageView(device_, &mip_view_info, nullptr, &mip_view));
+        record.mip_views.push_back(mip_view);
+    }
+
+    if (upload) {
+        VkBufferCreateInfo staging_buffer_info{};
+        staging_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        staging_buffer_info.size = size;
+        staging_buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        staging_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VmaAllocationCreateInfo staging_alloc_info{};
+        staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+        staging_alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                                   VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo staging_alloc_result{};
+        VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info,
+                                 &staging_buffer, &staging_allocation, &staging_alloc_result));
+        std::memcpy(staging_alloc_result.pMappedData, data, size);
+        VK_CHECK(vmaFlushAllocation(allocator_, staging_allocation, 0, VK_WHOLE_SIZE));
+
+        // One copy region per (level, layer), mip-major then layer-major, tightly packed.
+        std::vector<VkBufferImageCopy> regions;
+        regions.reserve(static_cast<std::size_t>(mips) * layers);
+        VkDeviceSize offset = 0;
+        for (std::uint32_t level = 0; level < mips; ++level) {
+            const std::uint32_t level_width = sampled_image_mip_extent(width, level);
+            const std::uint32_t level_height = sampled_image_mip_extent(height, level);
+            for (std::uint32_t layer = 0; layer < layers; ++layer) {
+                VkBufferImageCopy region{};
+                region.bufferOffset = offset;
+                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1};
+                region.imageExtent = {level_width, level_height, 1};
+                regions.push_back(region);
+                offset +=
+                    static_cast<VkDeviceSize>(level_width) * level_height * kSampledImageTexelBytes;
+            }
+        }
+
+        VkCommandPoolCreateInfo pool_info{};
+        pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        pool_info.queueFamilyIndex = queue_family_index;
+        VK_CHECK(vkCreateCommandPool(device_, &pool_info, nullptr, &pool));
+
+        VkCommandBufferAllocateInfo cmd_alloc_info{};
+        cmd_alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        cmd_alloc_info.commandPool = pool;
+        cmd_alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cmd_alloc_info.commandBufferCount = 1;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        VK_CHECK(vkAllocateCommandBuffers(device_, &cmd_alloc_info, &cmd));
+
+        VkCommandBufferBeginInfo begin_info{};
+        begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
+
+        const VkImageMemoryBarrier2 to_transfer_dst =
+            make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst,
+                               VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers);
+        cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
+        vkCmdCopyBufferToImage(cmd, staging_buffer, record.image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               static_cast<std::uint32_t>(regions.size()), regions.data());
+        const VkImageMemoryBarrier2 to_shader_read = make_image_barrier(
+            record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly,
+            VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers);
+        cmd_pipeline_barrier2(cmd, {&to_shader_read, 1});
+        VK_CHECK(vkEndCommandBuffer(cmd));
+
+        VkSubmitInfo submit_info{};
+        submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit_info.commandBufferCount = 1;
+        submit_info.pCommandBuffers = &cmd;
+        VkFenceCreateInfo fence_info{};
+        fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        VK_CHECK(vkCreateFence(device_, &fence_info, nullptr, &fence));
+        VK_CHECK(vkQueueSubmit(queue, 1, &submit_info, fence));
+        VK_CHECK(
+            vkWaitForFences(device_, 1, &fence, VK_TRUE, std::numeric_limits<uint64_t>::max()));
+
+        vkDestroyFence(device_, fence, nullptr);
+        fence = VK_NULL_HANDLE;
+        vkDestroyCommandPool(device_, pool, nullptr);
+        pool = VK_NULL_HANDLE;
+        vmaDestroyBuffer(allocator_, staging_buffer, staging_allocation);
+        staging_buffer = VK_NULL_HANDLE;
+    }
+
+    const uint64_t id = next_image_id_++;
+    images_.emplace(id, record);
+    scope.keep_image();
     return ImageHandle{.id = id};
 }
 

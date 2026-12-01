@@ -16,6 +16,10 @@ enum class Format {
     R32G32B32A32_SFLOAT,
     D32_SFLOAT,
     R32G32_UINT,
+    // 16-bit float RGBA (8 B per texel): the HDR environment images of ADR-0023. Mandatory in the
+    // Vulkan format-support table for sampling, linear filtering, storage and blit; the backend
+    // still queries and reports a missing feature (create_sampled_image).
+    R16G16B16A16_SFLOAT,
 };
 
 enum class BufferUsage : std::uint32_t {

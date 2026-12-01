@@ -49,6 +49,8 @@ bool AssetKindFilter::allows(assets::AssetKind kind) const noexcept {
         return material;
     case assets::AssetKind::Texture:
         return texture;
+    case assets::AssetKind::Environment:
+        return environment;
     }
     return false;
 }
@@ -63,6 +65,9 @@ void AssetKindFilter::set(assets::AssetKind kind, bool enabled) noexcept {
         break;
     case assets::AssetKind::Texture:
         texture = enabled;
+        break;
+    case assets::AssetKind::Environment:
+        environment = enabled;
         break;
     }
 }

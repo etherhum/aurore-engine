@@ -25,6 +25,7 @@ add_library(aurore_assets STATIC
     src/gltf_mesh_importer.cpp
     src/tangent_generation.cpp
     src/texture_asset.cpp
+    src/environment_asset.cpp
     src/material_asset.cpp
     src/asset_manager.cpp
     src/asset_preview.cpp

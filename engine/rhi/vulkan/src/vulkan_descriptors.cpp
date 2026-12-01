@@ -104,11 +104,41 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     shadow_map_binding.descriptorCount = 1;
     shadow_map_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorSetLayoutBinding, 7> bindings{
-        texture_binding,          material_binding,       light_binding,     cluster_range_binding,
-        light_index_list_binding, shadow_cascade_binding, shadow_map_binding};
+    // Bindings 7-9 (0024:T001, ADR-0023 section 4): the device-global HDR environment, written
+    // like the shadow map (one engine-wide resource, no bindless slot). 7 is the prefiltered
+    // specular cube and 8 the split-sum BRDF lookup, both combined image/samplers sampled with the
+    // device's clamp-to-edge environment sampler; 9 is the EnvironmentParams storage buffer. The
+    // images start as 1 x 1 placeholders written by the device at init, so they are always valid.
+    VkDescriptorSetLayoutBinding environment_specular_binding{};
+    environment_specular_binding.binding = kEnvironmentSpecularDescriptorBinding;
+    environment_specular_binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    environment_specular_binding.descriptorCount = 1;
+    environment_specular_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorBindingFlags, 7> binding_flags{
+    VkDescriptorSetLayoutBinding environment_brdf_binding{};
+    environment_brdf_binding.binding = kEnvironmentBrdfLookupDescriptorBinding;
+    environment_brdf_binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    environment_brdf_binding.descriptorCount = 1;
+    environment_brdf_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutBinding environment_params_binding{};
+    environment_params_binding.binding = kEnvironmentParamsDescriptorBinding;
+    environment_params_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    environment_params_binding.descriptorCount = 1;
+    environment_params_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    const std::array<VkDescriptorSetLayoutBinding, 10> bindings{texture_binding,
+                                                                material_binding,
+                                                                light_binding,
+                                                                cluster_range_binding,
+                                                                light_index_list_binding,
+                                                                shadow_cascade_binding,
+                                                                shadow_map_binding,
+                                                                environment_specular_binding,
+                                                                environment_brdf_binding,
+                                                                environment_params_binding};
+
+    const std::array<VkDescriptorBindingFlags, 10> binding_flags{
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
@@ -116,6 +146,9 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     };
 
     VkDescriptorSetLayoutBindingFlagsCreateInfo binding_flags_info{};
@@ -134,9 +167,13 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     const std::array<VkDescriptorPoolSize, 2> pool_sizes{
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                             .descriptorCount =
-                                 kMaxTextures + 1}, // +1: shadow map array (binding 6)
-        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 5},
+                             .descriptorCount = kMaxTextures + 1 + 2}, // +1: shadow map array
+                                                                       // (binding 6), +2: the
+                                                                       // environment cube and
+                                                                       // BRDF lookup (7, 8)
+        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             .descriptorCount = 6}, // materials, lights, cluster ranges, light
+                                                    // index list, cascades, environment params
     };
 
     VkDescriptorPoolCreateInfo pool_info{};
@@ -336,6 +373,46 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     AURORE_LOG_INFO("RHI", "Shadow cascade storage buffer allocated ({} cascades, {} bytes each).",
                     kCascadeCount, kShadowCascadeDataStride);
 
+    // The EnvironmentParams record (0024:T001, binding 9): one record, zero-initialised so a
+    // renderer that never calls update_environment() reads `has_environment` = 0 and keeps the
+    // constant ambient. The mapping is only used to zero the buffer; afterwards the GPU buffer
+    // is updated by record_pending_uploads(), like the light buffer.
+    VkBufferCreateInfo environment_buffer_info{};
+    environment_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    environment_buffer_info.size = kEnvironmentParamsSize;
+    environment_buffer_info.usage =
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    environment_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationCreateInfo environment_alloc_info{};
+    environment_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    environment_alloc_info.flags =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo environment_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &environment_buffer_info, &environment_alloc_info,
+                             &environment_params_buffer_, &environment_params_allocation_,
+                             &environment_alloc_result));
+    std::memset(environment_alloc_result.pMappedData, 0, kEnvironmentParamsSize);
+    VK_CHECK(vmaFlushAllocation(allocator_, environment_params_allocation_, 0, VK_WHOLE_SIZE));
+
+    VkDescriptorBufferInfo environment_buffer_write_info{};
+    environment_buffer_write_info.buffer = environment_params_buffer_;
+    environment_buffer_write_info.offset = 0;
+    environment_buffer_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet environment_params_write{};
+    environment_params_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    environment_params_write.dstSet = set_;
+    environment_params_write.dstBinding = kEnvironmentParamsDescriptorBinding;
+    environment_params_write.descriptorCount = 1;
+    environment_params_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    environment_params_write.pBufferInfo = &environment_buffer_write_info;
+
+    vkUpdateDescriptorSets(device_, 1, &environment_params_write, 0, nullptr);
+
+    AURORE_LOG_INFO("RHI", "Environment parameter storage buffer allocated ({} bytes, zeroed).",
+                    kEnvironmentParamsSize);
+
     create_upload_staging();
 
     // Cluster range + light index list buffers (spec 0008 T007):
@@ -454,12 +531,13 @@ void VulkanBindlessDescriptors::create_upload_staging() {
     pending_lights_.assign(static_cast<std::size_t>(kMaxLights * kLightDataStride), std::byte{0});
     pending_shadow_cascades_.assign(
         static_cast<std::size_t>(kCascadeCount * kShadowCascadeDataStride), std::byte{0});
+    pending_environment_.assign(kEnvironmentParamsSize, std::byte{0});
     for (UploadStaging& staging : upload_staging_) {
         VkBufferCreateInfo staging_info{};
         staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         staging_info.size = kMaxLights * kLightDataStride +
                             kCascadeCount * kShadowCascadeDataStride +
-                            kMaxMaterials * kMaterialParamsStride;
+                            kMaxMaterials * kMaterialParamsStride + kEnvironmentParamsSize;
         staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -500,6 +578,11 @@ VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
         light_buffer_ = VK_NULL_HANDLE;
         light_allocation_ = VK_NULL_HANDLE;
         light_buffer_mapped_ = nullptr;
+    }
+    if (environment_params_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, environment_params_buffer_, environment_params_allocation_);
+        environment_params_buffer_ = VK_NULL_HANDLE;
+        environment_params_allocation_ = VK_NULL_HANDLE;
     }
     if (shadow_cascade_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, shadow_cascade_buffer_, shadow_cascade_allocation_);
@@ -608,15 +691,49 @@ void VulkanBindlessDescriptors::write_shadow_cascades(const void* data,
     cascades_dirty_ = true;
 }
 
+void VulkanBindlessDescriptors::write_environment_params(const void* data, std::size_t size) {
+    if (size != kEnvironmentParamsSize) {
+        AURORE_LOG_FATAL("RHI",
+                         "update_environment: size ({}) does not match kEnvironmentParamsSize ({})",
+                         size, kEnvironmentParamsSize);
+        throw std::runtime_error("aurore::rhi: update_environment size mismatch");
+    }
+    std::memcpy(pending_environment_.data(), data, size);
+    environment_dirty_ = true;
+}
+
+void VulkanBindlessDescriptors::write_environment_images(VkImageView cube_view,
+                                                         VkImageView brdf_lookup_view,
+                                                         VkSampler sampler) const {
+    std::array<VkDescriptorImageInfo, 2> image_infos{};
+    image_infos[0] = {sampler, cube_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    image_infos[1] = {sampler, brdf_lookup_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+
+    std::array<VkWriteDescriptorSet, 2> writes{};
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set_;
+        writes[i].dstBinding = i == 0 ? kEnvironmentSpecularDescriptorBinding
+                                      : kEnvironmentBrdfLookupDescriptorBinding;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].pImageInfo = &image_infos[i];
+    }
+    vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(writes.size()), writes.data(), 0,
+                           nullptr);
+}
+
 void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
                                                        std::uint32_t frame_slot) {
-    if (!lights_dirty_ && !cascades_dirty_ && pending_materials_.empty()) {
+    if (!lights_dirty_ && !cascades_dirty_ && !environment_dirty_ && pending_materials_.empty()) {
         return;
     }
     const UploadStaging& staging = upload_staging_[frame_slot % kUploadSlotCount];
     constexpr VkDeviceSize kLightBlockBytes = kMaxLights * kLightDataStride;
     constexpr VkDeviceSize kCascadeBlockBytes = kCascadeCount * kShadowCascadeDataStride;
     constexpr VkDeviceSize kMaterialBlockOffset = kLightBlockBytes + kCascadeBlockBytes;
+    constexpr VkDeviceSize kEnvironmentBlockOffset =
+        kMaterialBlockOffset + kMaxMaterials * kMaterialParamsStride;
 
     VkBufferCopy light_region{};
     VkBufferCopy cascade_region{};
@@ -635,6 +752,15 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
             .srcOffset = kLightBlockBytes, .dstOffset = 0, .size = pending_cascade_bytes_};
         copy_cascades = true;
     }
+    VkBufferCopy environment_region{};
+    bool copy_environment = false;
+    if (environment_dirty_) {
+        std::memcpy(staging_bytes + kEnvironmentBlockOffset, pending_environment_.data(),
+                    kEnvironmentParamsSize);
+        environment_region = {
+            .srcOffset = kEnvironmentBlockOffset, .dstOffset = 0, .size = kEnvironmentParamsSize};
+        copy_environment = true;
+    }
     // The queued material records, as one region per run of consecutive slots.
     pending_materials_.drain_into(staging_bytes + kMaterialBlockOffset, material_ranges_);
     material_copies_.clear();
@@ -648,7 +774,8 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     }
     lights_dirty_ = false;
     cascades_dirty_ = false;
-    if (!copy_lights && !copy_cascades && material_copies_.empty()) {
+    environment_dirty_ = false;
+    if (!copy_lights && !copy_cascades && !copy_environment && material_copies_.empty()) {
         return;
     }
     // No-op on coherent memory; required before the GPU reads non-coherent host memory.
@@ -672,6 +799,9 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     }
     if (copy_cascades) {
         vkCmdCopyBuffer(cmd, staging.buffer, shadow_cascade_buffer_, 1, &cascade_region);
+    }
+    if (copy_environment) {
+        vkCmdCopyBuffer(cmd, staging.buffer, environment_params_buffer_, 1, &environment_region);
     }
     if (!material_copies_.empty()) {
         vkCmdCopyBuffer(cmd, staging.buffer, material_buffer_,

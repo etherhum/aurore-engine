@@ -2,6 +2,7 @@
 # cascade shadow orchestration extracted from samples/lighting_demo. No dependency on ecs,
 # scene, assets or the editor: its input is a flat camera + light list + draw list.
 add_library(aurore_scene_renderer STATIC
+    src/environment_builder.cpp
     src/scene_logic.cpp
     src/scene_renderer.cpp
 )
@@ -34,6 +35,12 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/light_culling.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/shadow_depth.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/environment_background.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/environment_background.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/environment_equirect_to_cube.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/environment_cube_downsample.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/environment_prefilter.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/environment_brdf_lookup.comp.slang"
 )
 
 target_compile_definitions(aurore_scene_renderer

@@ -1,0 +1,9 @@
+# Research: 0028 - Environment import command (MAINT-0028)
+
+Prepared 2026-12-01 by 0024:T007 from main `646db04` and the 0024:T006 live finding. Facts only; nothing was built for this file.
+
+- `AssetManager::import_project_environment(source)` (`engine/assets/src/asset_manager.cpp`, declared in `asset_manager.hpp`): locates `source` inside the open project's `Assets/` (it throws for a file outside it), decodes with `decode_hdr_image_file` first (a refused file gets no sidecar), writes or reuses the sidecar (`"kind": "environment"`, importer `environment_hdr`, version 1) beside it and adds the catalog entry; the same file again returns the same id; it throws on an id clash or a sidecar of another kind and leaves nothing behind (`NewFileGuard`). It has no caller outside tests.
+- The mesh path to copy: `editor/asset_import.hpp` documents `import_model` (parse and validate first; a file outside `Assets/` is copied to `Assets/Models/<stem>/`, an existing destination refused; the sidecar and catalog entry added; failures remove the created files; never throws) and the File menu dispatch lives in `editor/menu_bar.*` (`MenuCommand::ImportMesh`, `LoadScene`, `SaveScene`, `SaveSceneAs`, `Quit`) and `main.cpp`. The native dialog titled "Import Mesh" is a Windows common dialog whose title is its window name.
+- Browser and Scene panel: `AssetBrowser::refresh(catalog)` and the Refresh button (`editor/asset_browser_panel.cpp`) rescan sidecars only; the Scene window's environment list is `environment_choices` (`editor/environment_authoring.*`) over the catalog.
+- Test fixtures: `tests/test_environment_asset.cpp` has a tiny `.hdr` writer and the refusal cases; `tests/test_editor_environment.cpp` and `test_editor_placement.cpp` use a temporary project.
+- The live finding (0024:T006, `docs/known-issues.md` KI-0020): extra environments needed hand-written sidecars; the sample ships with its own.

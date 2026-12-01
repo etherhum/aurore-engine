@@ -261,9 +261,11 @@ TEST_CASE("A viewport drop is placed through the real camera maths", "[editor][p
     }
 }
 
-TEST_CASE("Only meshes and materials are accepted by the viewport", "[editor][placement]") {
+TEST_CASE("The viewport accepts meshes, materials and environments but not textures",
+          "[editor][placement]") {
     CHECK(viewport_accepts_asset(AssetKind::Mesh));
     CHECK(viewport_accepts_asset(AssetKind::Material));
+    CHECK(viewport_accepts_asset(AssetKind::Environment));
     CHECK_FALSE(viewport_accepts_asset(AssetKind::Texture));
 }
 

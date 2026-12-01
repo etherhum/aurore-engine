@@ -1,6 +1,6 @@
 # Plan: 0024 - HDR skylight (M22 / Phase 12e-skylight)
 
-Status: DRAFT (2026-11-09) — PREPARED, not started. Prepared by 0023:T006. No design is approved; the decomposition below is a draft that T000 may re-split, preserving R1-R10.
+Status: VALIDATION_PENDING (2026-12-01; M22 closes when PR#148 is verified MERGED) — see tasks.md for the delivered tasks and the T007 convergence; the technical design is approved as [ADR-0023](../../../docs/decisions/ADR-0023-hdr-skylight.md) (2026-11-28). T000 re-split the draft: T001 and T001a (the RHI), T003 and T003a (the build and the shader integration); IDs T000-T007 and R1-R10 are preserved. Prepared by 0023:T006.
 
 ## Authority and starting boundary
 
@@ -33,31 +33,37 @@ Minimum packet, based on actual source and official references rather than guess
 - Enumerate concrete affected files/interfaces and any needed amendments to ADR-0003/0009/0020/0021/0022. Keep generic engine APIs free of editor concepts. Give every mutation and resource exactly one owner. Any dependency is its own approval.
 - Present alternatives, recommendation, rejected options, consequences, revisit criteria; ask for explicit human disposition per decision area, in plain product terms (the human asked for plain-language explanations in 0020-0023 and delegated some engineering choices to "what a real engine like Unity or Unreal does"; record each answer exactly).
 
-**Gate:** T001-T006 cannot start until T000's actual architecture approval, plan amendments, concrete affected-file/read-set lists and behavioral test contracts are recorded and T000 delivery is verified. No source implementation or prototype belongs to T000.
+**Gate (satisfied by the recorded approval and T000's verified delivery):** T001+ start only after T000's delivery is verified. The human's answers and Main's resolutions are in the [tasks receipt](tasks.md#t000-architecture-approval-receipt); the decisions, bounds and revisit criteria are in [ADR-0023](../../../docs/decisions/ADR-0023-hdr-skylight.md). A needed RHI change, dependency, scene-schema or ownership change outside ADR-0023, or an open bound that cannot be met, returns to human disposition. The packet's recommendation for D3 (CPU filtering) was not selected: the human chose GPU compute, kept as the documented fallback.
 
-## Implementation boundaries (draft; T000 re-verifies and may re-split)
+## Implementation boundaries (approved by ADR-0023; T000 re-split)
 
-Behavioral test contract common to all tasks: CPU tests are ImGui-free and use `CountingDevice`/`NullDevice` or a stricter fake that detects an unknown or repeated destroy; permanent tests cover behavior and boundaries (reference values for decode and filtering, degenerate and non-finite inputs, cap and failure paths, a single undo step per edit, persistence round trips, an unresolved asset), never wiring or constants.
+Behavioral test contract common to all tasks: CPU tests are ImGui-free and use `CountingDevice`/`NullDevice` or a stricter fake that detects an unknown or repeated destroy; permanent tests cover behavior and boundaries (reference values for decode, the diffuse projection and half conversion, degenerate and non-finite inputs, cap and failure paths, a single undo step per edit, persistence round trips, an unresolved asset), never wiring or constants. The GPU filtering maths cannot run in CI (KI-0001): it is checked by a CPU reference in `tests/` against analytic cases and compared with the GPU result live on real hardware (ADR-0023 section 9), which is mandatory evidence, not optional.
 
-### T001 — Float/HDR texture and cubemap resource path (RHI)
-The approved additive resource calls (float format, mips, cube or the approved alternative, registration for sampling, the processing hooks), every `Device` implementer and fake, the Vulkan backend with barriers, bounded slot or binding allocation and failure diagnostics, CPU tests with the stricter fake and a throwaway real-GPU smoke with validation on; no asset, shader or editor change.
+### T001 - Sampled image, RGBA16F and the device-global environment binding (RHI, first half)
+`Format::R16G16B16A16_SFLOAT` with the format-feature query, `Device::create_sampled_image`, `bind_environment`, `update_environment`, set-0 bindings 7-9, pool entries, constants, the always-valid placeholders, every `Device` implementer and fake, the Vulkan backend, CPU tests with the stricter fake and a throwaway real-GPU smoke with validation on; no compute call, no asset, shader or editor change.
 
-### T002 — Environment asset kind, decoding and content
-The approved decoder (and its dependency approval), the asset kind or role with sidecar identity, catalog/browser/preview wiring that does not render yet, the licensed sample environment recorded with its source and license, and the CPU tests (decode against reference pixels, refusal of malformed or unsupported files, float preservation, catalog and `WrongKind` behavior).
+### T001a - The compute side of the RHI (storage views, subresource transitions, the blocking compute job)
+Storage-image descriptors and pool entry, sampled-input visibility for compute (a job-only binding range or a second set, chosen and recorded), the subresource-range `transition_image`, the compute-readable sampled state, `Device::run_compute_job`, every implementer and fake, CPU tests and a throwaway real-GPU smoke (a known pattern written and read back) with validation on; no environment shader.
 
-### T003 — Environment processing and shader integration
-The approved filtering/irradiance/BRDF processing, its resources and lifetime, the shader integration (diffuse and specular lookups replacing or extending the constant ambient under the approved fallback, the parameter buffer, the permutations of the samples), the scene renderer inputs, and the CPU tests of the processed data against reference values; the lit samples and both tabs keep their no-environment result.
+### T002 - Environment asset kind, decoding and content
+`AssetKind::Environment`, the sidecar and `environment_hdr` importer, `decode_hdr_image` with every refusal, `AssetManager::resolve_environment`, the browser's fourth kind and CPU-tone-mapped thumbnail, the CC0 sample environment with its recorded license, `.gitattributes`, and the CPU tests; no GPU environment resource, no shader, no authoring.
 
-### T004 — Authoring, persistence and exposure
-The approved model (component, scene entry or project setting), the Inspector or Scene-panel controls for the asset, intensity and orientation, the undoable edits, the save/load entries with the approved tolerance for old files and unresolved assets, and the approved exposure scope; CPU tests of the history entries and the persistence round trip.
+### T003 - GPU environment build, CPU diffuse projection and the resource owner
+The compute shaders and pipelines in `engine/scene_renderer` (equirect to source cube with mips, the roughness-prefiltered chain, the BRDF lookup), the orchestration through `Device::run_compute_job`, the CPU SH projection and half conversion, `EnvironmentParams`, `EnvironmentMap`, the CPU reference and the live GPU-versus-reference comparison, the disk-cache technical-debt entry; no fragment-shader integration.
 
-### T005 — Browser, previews and the visible environment
-The approved browser behavior for the environment kind, the preview environment and metal thumbnails, the optional visible environment (background pass) and the fallback; the descriptor and preview budgets; CPU tests of the request/cache logic changes.
+### T003a - Shader integration and renderer inputs
+The three bindings and the IBL branch in `textured_mesh.frag.slang` (replacing the constant ambient only when `has_environment`), `FrameInput`/`upload_environment`, `begin_frame` binding, the preview-rig bypass, `validate_descriptor_binding`, every permutation, the no-environment equality proof and the lit-sample smoke; no authoring, no background pass.
 
-### T006 — Live acceptance
+### T004 - Authoring and persistence (no separate exposure control)
+`scene::EnvironmentSettings`, the optional scene-root `environment` entry (version 1), `EnvironmentEdit` with drag coalescing, the Scene-panel "Environment" section, the environment drop, the editor `EnvironmentState` (resolve, build, bind, release), the unresolved-asset fallback with one diagnostic, and the CPU tests.
+
+### T005 - Visible background and browser/preview finish
+The opt-in background pass in the Renderer tab, the preview isolation proof and the budgets, polish of the thumbnail and drop feedback, and the CPU tests of any request/cache logic changed.
+
+### T006 - Live acceptance
 The complete live matrix below with real logs, the approved measurements and the required behavioral regressions. Bounded corrections only; no new mechanism.
 
-### T007 — Convergence and next reservation
+### T007 - Convergence and next reservation
 Code vs Spec vs Plan vs Tasks/ADRs and the full DoD, the self-demo and the documentation-only M23 (0025 spotlights) bundle with its own research/approval first task. The handoff carries what M22 leaves for M23 (the GPU light ABI and culling with the environment present, the one-shadowed-view limit, the exposure/tone-map decision, the preview environment).
 
 ## Validation protocols

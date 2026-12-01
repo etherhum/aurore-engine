@@ -10,10 +10,13 @@ namespace aurore::rhi {
 
 class VulkanCommandList final : public CommandList {
 public:
+    // `compute_job_set` is the set kComputeJobDescriptorSet that bind_pipeline binds for a
+    // compute pipeline; it is null outside Device::run_compute_job (a frame binds set 0 only).
     VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                       VkImageView swapchain_image_view, VkExtent2D extent,
                       VulkanResourceManager& resources, VulkanPipelineManager& pipelines,
-                      VkDescriptorSet bindless_set = VK_NULL_HANDLE);
+                      VkDescriptorSet bindless_set = VK_NULL_HANDLE,
+                      VkDescriptorSet compute_job_set = VK_NULL_HANDLE);
     ~VulkanCommandList() override = default;
 
     void transition_swapchain_image(SwapchainImageBarrier barrier) override;
@@ -35,6 +38,8 @@ public:
 
     void push_constants(PipelineHandle pipeline, const void* data, std::uint32_t size) override;
     void transition_image(ImageHandle image, ResourceState before, ResourceState after) override;
+    void transition_image(ImageHandle image, const ImageSubresourceRange& range,
+                          ResourceState before, ResourceState after) override;
     void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                   std::uint32_t group_count_z) override;
     void memory_barrier(ResourceState before, ResourceState after) override;
@@ -47,6 +52,9 @@ public:
     }
 
 private:
+    // A command list of Device::run_compute_job has no swapchain or render pass: frame and
+    // graphics commands throw std::logic_error there instead of recording invalid commands.
+    void reject_in_compute_job(const char* command) const;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     VkImage swapchain_image_ = VK_NULL_HANDLE;
     VkImageView swapchain_image_view_ = VK_NULL_HANDLE;
@@ -54,6 +62,7 @@ private:
     VulkanResourceManager& resources_;
     VulkanPipelineManager& pipelines_;
     VkDescriptorSet bindless_set_ = VK_NULL_HANDLE;
+    VkDescriptorSet compute_job_set_ = VK_NULL_HANDLE;
 };
 
 } // namespace aurore::rhi

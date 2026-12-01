@@ -7,6 +7,7 @@
 #include "vulkan_barriers.hpp"
 #include "vulkan_command_list.hpp"
 #include "vulkan_common.hpp"
+#include "vulkan_compute_job.hpp"
 #include "vulkan_deletion_queue.hpp"
 #include "vulkan_descriptors.hpp"
 #include "vulkan_device_selection.hpp"
@@ -61,6 +62,13 @@ public:
 
     void update_shadow_cascades(const void* data, std::uint32_t cascade_count) override;
 
+    [[nodiscard]] ImageHandle create_sampled_image(const SampledImageDesc& desc,
+                                                   std::span<const std::byte> data) override;
+    void bind_environment(ImageHandle cube, ImageHandle brdf_lookup) override;
+    void update_environment(const void* data, std::size_t size) override;
+    bool run_compute_job(const ComputeJobDesc& desc,
+                         const std::function<void(CommandList&)>& record) override;
+
     bool render_frame(const std::function<void(CommandList&)>& record_commands) override;
 
     [[nodiscard]] const VulkanDeviceInfo& info() const noexcept {
@@ -90,6 +98,13 @@ private:
     // invalid Texture, with the error logged, on slot exhaustion or an image the backend refuses.
     Texture make_texture(const TextureDesc& desc, const void* pixels, std::size_t size);
 
+    // Creates the always-valid 1 x 1 environment placeholders and writes them to bindings 7 and 8
+    // (device init: no frame is in flight yet).
+    void create_environment_placeholders();
+    // Rewrites bindings 7 and 8 from the requested images, falling back to the placeholders. Only
+    // called with every frame in flight finished (render_frame).
+    void apply_environment_binding();
+
     void initialize_pixel_readback();
     void destroy_pixel_readback() noexcept;
 
@@ -99,11 +114,19 @@ private:
     std::unique_ptr<VulkanFrameContext> frame_context_;
     std::unique_ptr<VulkanResourceManager> resources_;
     std::unique_ptr<VulkanBindlessDescriptors> bindless_;
+    // The compute-job set layout and private submission objects (0024:T001a). Declared before
+    // pipelines_ (whose compute layouts carry the set layout) and destroyed after it.
+    std::unique_ptr<VulkanComputeJobs> compute_jobs_;
     std::unique_ptr<VulkanPipelineManager> pipelines_;
     // The engine's single, permanently-allocated shadow map depth image
     // array (spec 0009 T009) - created at device-init time, destroyed
     // in ~VulkanDevice() before resources_.reset().
     ImageHandle shadow_map_image_{};
+    // The 1 x 1 images bindings 7 and 8 hold until an environment is bound (ADR-0023 section 4),
+    // and the request/dirty state of the environment bindings. Destroyed in ~VulkanDevice().
+    ImageHandle environment_placeholder_cube_{};
+    ImageHandle environment_placeholder_brdf_{};
+    EnvironmentBindingState environment_binding_{};
     VkBuffer readback_buffer_ = VK_NULL_HANDLE;
     VmaAllocation readback_allocation_ = VK_NULL_HANDLE;
     VmaAllocationInfo readback_allocation_info_{};
@@ -111,6 +134,9 @@ private:
     VkCommandBuffer readback_command_buffer_ = VK_NULL_HANDLE;
     VkFence readback_fence_ = VK_NULL_HANDLE;
     bool recording_frame_ = false;
+    // True while run_compute_job's callback records: a job is not re-entrant and no frame may
+    // start inside it.
+    bool in_compute_job_ = false;
     // Declared last (after resources_/bindless_/pipelines_) so it is
     // destroyed FIRST during ~VulkanDevice() (reverse declaration
     // order). By the time member destruction runs, wait_idle() has

@@ -21,10 +21,12 @@ struct AssetPayload {
 static_assert(std::is_trivially_copyable_v<AssetPayload>);
 
 // What a drop on a viewport image does with each kind: a mesh creates an entity, a material is
-// assigned to the entity under the drop texel and a texture is not accepted (a texture has no
+// assigned to the entity under the drop texel, an environment becomes the scene's environment
+// (ADR-0023 section 2, one undo step, 0024:T004) and a texture is not accepted (a texture has no
 // meaning on the scene; it is assigned in a material slot of the Inspector).
 [[nodiscard]] constexpr bool viewport_accepts_asset(assets::AssetKind kind) noexcept {
-    return kind == assets::AssetKind::Mesh || kind == assets::AssetKind::Material;
+    return kind == assets::AssetKind::Mesh || kind == assets::AssetKind::Material ||
+           kind == assets::AssetKind::Environment;
 }
 
 } // namespace aurore::editor

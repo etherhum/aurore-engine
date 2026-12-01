@@ -85,6 +85,16 @@ public:
 
     void update_shadow_cascades(const void*, std::uint32_t) override {}
 
+    [[nodiscard]] ImageHandle create_sampled_image(const SampledImageDesc&,
+                                                   std::span<const std::byte>) override {
+        return {};
+    }
+    void bind_environment(ImageHandle, ImageHandle) override {}
+    void update_environment(const void*, std::size_t) override {}
+    bool run_compute_job(const ComputeJobDesc&, const std::function<void(CommandList&)>&) override {
+        return false;
+    }
+
     bool render_frame(const std::function<void(CommandList&)>&) override {
         return false;
     }

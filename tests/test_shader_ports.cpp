@@ -1,5 +1,7 @@
+#include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/materials/material_params.hpp>
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/shader_system/shader_compiler.hpp>
 #include <aurore/shadows/cascade_data.hpp>
 
@@ -437,4 +439,178 @@ TEST_CASE("the world-space vertex permutation has no tangent",
     const std::vector<std::uint32_t> outputs = interface_locations(vert.spirv, 3);
     CHECK(outputs.size() == 3);
     CHECK(outputs == interface_locations(frag.spirv, 1));
+}
+
+TEST_CASE("every environment build shader compiles and binds the compute job set",
+          "[shader_system][shader_ports][environment]") {
+    // The job's images live in set 1 (rhi::kComputeJobDescriptorSet), never set 0: the sampled
+    // 2D-array slot 0, the sampled cube slot 1 and the storage image slot 2.
+    struct Expected {
+        const char* file;
+        const char* scratch;
+        const char* sampled; // nullptr = none
+        std::uint32_t sampled_binding;
+        std::uint32_t push_constant_size;
+    };
+    const Expected shaders[] = {
+        {"environment_equirect_to_cube.comp.slang", "env_equirect", "equirect",
+         aurore::rhi::kComputeJobSampledArrayBinding, 16},
+        {"environment_cube_downsample.comp.slang", "env_downsample", "source",
+         aurore::rhi::kComputeJobSampledArrayBinding, 16},
+        {"environment_prefilter.comp.slang", "env_prefilter", "source",
+         aurore::rhi::kComputeJobSampledCubeBinding, 32},
+        {"environment_brdf_lookup.comp.slang", "env_brdf", nullptr, 0, 16},
+    };
+    for (const Expected& expected : shaders) {
+        CAPTURE(expected.file);
+        const auto compiled =
+            compile_with(expected.file, ShaderStage::Compute, expected.scratch, {});
+        REQUIRE_FALSE(compiled.spirv.empty());
+        const ShaderParameter* storage = find_by_name(compiled.reflection, "destination");
+        REQUIRE(storage != nullptr);
+        CHECK(storage->set == aurore::rhi::kComputeJobDescriptorSet);
+        CHECK(storage->binding == aurore::rhi::kComputeJobStorageBinding);
+        if (expected.sampled != nullptr) {
+            const ShaderParameter* sampled = find_by_name(compiled.reflection, expected.sampled);
+            REQUIRE(sampled != nullptr);
+            CHECK(sampled->set == aurore::rhi::kComputeJobDescriptorSet);
+            CHECK(sampled->binding == expected.sampled_binding);
+        }
+        const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
+        REQUIRE(pc != nullptr);
+        CHECK(pc->push_constant_size == expected.push_constant_size);
+    }
+}
+
+TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ struct",
+          "[shader_system][shader_ports][environment]") {
+    // A probe that includes the shipped header and reads the record as a storage buffer, like the
+    // fragment shader does (0024:T003a). The element stride is the last field's end rounded up to
+    // the largest alignment, so matching every offset (the last pad included) proves the record
+    // update_environment writes is read where it was written; a mutation of either side fails.
+    using aurore::lighting::EnvironmentParams;
+    const std::filesystem::path probe = scratch_dir("env_params_probe") / "probe.comp.slang";
+    {
+        std::ofstream file(probe);
+        file << "#include \"" << shader_source("environment_params.slang").generic_string()
+             << "\"\n"
+             << "StructuredBuffer<EnvironmentParams> environment;\n"
+             << "RWStructuredBuffer<float4> output;\n"
+             << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
+             << "    output[0] = float4(evaluate_environment_diffuse_sh(environment[0], "
+                "float3(0.0, 1.0, 0.0)), environment[0].intensity + environment[0].yaw_cos + "
+                "environment[0].yaw_sin + environment[0].mip_count + "
+                "float(environment[0].flags + environment[0]._pad0 + environment[0]._pad1 + "
+                "environment[0]._pad2));\n"
+             << "}\n";
+    }
+    CompileRequest request;
+    request.source_path = probe;
+    request.stage = ShaderStage::Compute;
+    request.intermediate_dir = scratch_dir("env_params_probe");
+    REQUIRE_FALSE(compile(request).spirv.empty());
+    const nlohmann::json reflection = reflection_json_in("env_params_probe");
+    const std::pair<const char*, std::size_t> fields[] = {
+        {"diffuse_sh", offsetof(EnvironmentParams, diffuse_sh)},
+        {"intensity", offsetof(EnvironmentParams, intensity)},
+        {"yaw_cos", offsetof(EnvironmentParams, yaw_cos)},
+        {"yaw_sin", offsetof(EnvironmentParams, yaw_sin)},
+        {"mip_count", offsetof(EnvironmentParams, mip_count)},
+        {"flags", offsetof(EnvironmentParams, flags)},
+        {"_pad0", offsetof(EnvironmentParams, _pad)},
+        {"_pad1", offsetof(EnvironmentParams, _pad) + sizeof(std::uint32_t)},
+        {"_pad2", offsetof(EnvironmentParams, _pad) + 2 * sizeof(std::uint32_t)},
+    };
+    for (const auto& [name, offset] : fields) {
+        CAPTURE(name);
+        CHECK(field_offset(reflection, "environment", name) == static_cast<long>(offset));
+    }
+    CHECK(sizeof(EnvironmentParams) == 176);
+}
+
+TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 slots and reads the "
+          "record laid out like the C++ struct",
+          "[shader_system][shader_ports][environment]") {
+    using aurore::lighting::EnvironmentParams;
+    struct Permutation {
+        const char* scratch;
+        std::vector<std::pair<std::string, std::string>> defines;
+    };
+    const Permutation permutations[] = {
+        {"envfrag_default", {}},
+        {"envfrag_instanced", {{"INSTANCED_TRANSFORM", "1"}, {"ENABLE_SHADOWS", "1"}}},
+        {"envfrag_sample", {{"INSTANCED_TRANSFORM", "0"}, {"ENABLE_SHADOWS", "0"}}},
+        {"envfrag_heatmap", {{"INSTANCED_TRANSFORM", "1"}, {"DEBUG_HEATMAP", "1"}}},
+    };
+    for (const Permutation& permutation : permutations) {
+        CAPTURE(permutation.scratch);
+        const auto frag = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
+                                       permutation.scratch, permutation.defines);
+        REQUIRE_FALSE(frag.spirv.empty());
+        const struct {
+            const char* name;
+            std::uint32_t binding;
+        } expected[] = {
+            {"environmentSpecular", aurore::rhi::kEnvironmentSpecularDescriptorBinding},
+            {"environmentBrdf", aurore::rhi::kEnvironmentBrdfLookupDescriptorBinding},
+            {"environmentParams", aurore::rhi::kEnvironmentParamsDescriptorBinding},
+        };
+        for (const auto& binding : expected) {
+            CAPTURE(binding.name);
+            const ShaderParameter* parameter = find_by_name(frag.reflection, binding.name);
+            REQUIRE(parameter != nullptr);
+            CHECK(parameter->set == 0);
+            CHECK(parameter->binding == binding.binding);
+        }
+        const nlohmann::json reflection = reflection_json_in(permutation.scratch);
+        CHECK(field_offset(reflection, "environmentParams", "diffuse_sh") ==
+              static_cast<long>(offsetof(EnvironmentParams, diffuse_sh)));
+        CHECK(field_offset(reflection, "environmentParams", "intensity") ==
+              static_cast<long>(offsetof(EnvironmentParams, intensity)));
+        CHECK(field_offset(reflection, "environmentParams", "yaw_cos") ==
+              static_cast<long>(offsetof(EnvironmentParams, yaw_cos)));
+        CHECK(field_offset(reflection, "environmentParams", "yaw_sin") ==
+              static_cast<long>(offsetof(EnvironmentParams, yaw_sin)));
+        CHECK(field_offset(reflection, "environmentParams", "mip_count") ==
+              static_cast<long>(offsetof(EnvironmentParams, mip_count)));
+        CHECK(field_offset(reflection, "environmentParams", "flags") ==
+              static_cast<long>(offsetof(EnvironmentParams, flags)));
+        CHECK(field_offset(reflection, "environmentParams", "_pad2") ==
+              static_cast<long>(offsetof(EnvironmentParams, _pad) + 2 * sizeof(std::uint32_t)));
+    }
+}
+
+TEST_CASE("the environment background shaders compile with the lit set-0 bindings and a 48 byte "
+          "ray basis",
+          "[shader_system][shader_ports][environment]") {
+    using aurore::lighting::EnvironmentParams;
+    const auto vert =
+        compile_with("environment_background.vert.slang", ShaderStage::Vertex, "envbg_vert", {});
+    REQUIRE_FALSE(vert.spirv.empty());
+    CHECK(vert.reflection.parameters.empty()); // no resources: the positions come from the index
+    const auto plain = compile_with("environment_background.frag.slang", ShaderStage::Fragment,
+                                    "envbg_frag0", {{"ENTITY_ID_OUTPUT", "0"}});
+    const auto with_id = compile_with("environment_background.frag.slang", ShaderStage::Fragment,
+                                      "envbg_frag1", {{"ENTITY_ID_OUTPUT", "1"}});
+    REQUIRE_FALSE(plain.spirv.empty());
+    REQUIRE_FALSE(with_id.spirv.empty());
+    CHECK(plain.spirv != with_id.spirv);
+    for (const auto* frag : {&plain, &with_id}) {
+        const ShaderParameter* specular = find_by_name(frag->reflection, "environmentSpecular");
+        REQUIRE(specular != nullptr);
+        CHECK(specular->set == aurore::rhi::kEnvironmentSpecularDescriptorSet);
+        CHECK(specular->binding == aurore::rhi::kEnvironmentSpecularDescriptorBinding);
+        const ShaderParameter* params = find_by_name(frag->reflection, "environmentParams");
+        REQUIRE(params != nullptr);
+        CHECK(params->set == aurore::rhi::kEnvironmentParamsDescriptorSet);
+        CHECK(params->binding == aurore::rhi::kEnvironmentParamsDescriptorBinding);
+        const ShaderParameter* pc = find_by_name(frag->reflection, "pc");
+        REQUIRE(pc != nullptr);
+        CHECK(pc->push_constant_size == 48);
+    }
+    const nlohmann::json reflection = reflection_json_in("envbg_frag1");
+    CHECK(field_offset(reflection, "environmentParams", "yaw_cos") ==
+          static_cast<long>(offsetof(EnvironmentParams, yaw_cos)));
+    CHECK(field_offset(reflection, "environmentParams", "intensity") ==
+          static_cast<long>(offsetof(EnvironmentParams, intensity)));
 }
