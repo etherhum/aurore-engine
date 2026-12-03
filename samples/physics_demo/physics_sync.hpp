@@ -3,6 +3,7 @@
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/physics/physics_backend.hpp>
+#include <aurore/scene/physics_eligibility.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -34,18 +35,12 @@ private:
         [[nodiscard]] std::size_t operator()(ecs::Entity entity) const noexcept;
     };
 
-    struct Components {
-        const ecs::Transform* transform;
-        const ecs::RigidBody* rigid_body;
-        const ecs::BoxCollider* box;
-        const ecs::SphereCollider* sphere;
-    };
+    using Components = scene::PhysicsComponents;
 
     struct BodyRecord {
         physics::BodyHandle body;
         ecs::RigidBody rigid_body;
-        std::optional<core::Vec3> box_half_extents;
-        std::optional<float> sphere_radius;
+        ecs::Collider collider;
     };
 
     [[nodiscard]] std::optional<Components> eligible_components(ecs::Entity entity) const;

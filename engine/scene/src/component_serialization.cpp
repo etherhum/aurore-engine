@@ -3,9 +3,11 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene/component_serialization.hpp>
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <string>
+#include <variant>
 
 namespace aurore::ecs {
 
@@ -43,9 +45,9 @@ void from_json(const nlohmann::json& j, MeshRenderer& mesh_renderer) {
 
 namespace {
 
-using LightResult = std::expected<float, std::string>;
+using FloatResult = std::expected<float, std::string>;
 
-LightResult light_number(const nlohmann::json& value, const char* key) {
+FloatResult finite_float(const nlohmann::json& value, const char* key) {
     if (!value.is_number()) {
         return std::unexpected(std::string("\"") + key + "\" is not a number");
     }
@@ -94,7 +96,7 @@ std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
             return std::unexpected(std::string("\"color\" is not three numbers"));
         }
         for (std::size_t channel = 0; channel < light.color.size(); ++channel) {
-            const LightResult value = light_number((*it)[channel], "color");
+            const FloatResult value = finite_float((*it)[channel], "color");
             if (!value) {
                 return std::unexpected(value.error());
             }
@@ -105,7 +107,7 @@ std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
         }
     }
     if (const auto it = j.find("intensity"); it != j.end()) {
-        const LightResult value = light_number(*it, "intensity");
+        const FloatResult value = finite_float(*it, "intensity");
         if (!value) {
             return std::unexpected(value.error());
         }
@@ -115,7 +117,7 @@ std::expected<Light, std::string> light_from_json(const nlohmann::json& j) {
         light.intensity = *value;
     }
     if (const auto it = j.find("range"); it != j.end()) {
-        const LightResult value = light_number(*it, "range");
+        const FloatResult value = finite_float(*it, "range");
         if (!value) {
             return std::unexpected(value.error());
         }
@@ -158,6 +160,173 @@ std::expected<MaterialRef, std::string> material_ref_from_json(const nlohmann::j
         return std::unexpected(std::string("\"material\" is the null id"));
     }
     return MaterialRef{.material = id};
+}
+
+namespace {
+
+std::expected<core::Vec3, std::string> vec3_from_json(const nlohmann::json& value,
+                                                      const char* key) {
+    if (!value.is_array() || value.size() != 3) {
+        return std::unexpected(std::string("\"") + key + "\" is not three numbers");
+    }
+    std::array<float, 3> components{};
+    for (std::size_t axis = 0; axis < components.size(); ++axis) {
+        const FloatResult number = finite_float(value[axis], key);
+        if (!number) {
+            return std::unexpected(number.error());
+        }
+        components[axis] = *number;
+    }
+    return core::Vec3{components[0], components[1], components[2]};
+}
+
+// Reads an optional positive number (a dimension or a mass) into `out`; absent leaves the default.
+std::expected<void, std::string> optional_positive(const nlohmann::json& j, const char* key,
+                                                   float& out) {
+    const auto it = j.find(key);
+    if (it == j.end()) {
+        return {};
+    }
+    const FloatResult value = finite_float(*it, key);
+    if (!value) {
+        return std::unexpected(value.error());
+    }
+    if (*value <= 0.0F) {
+        return std::unexpected(std::string("\"") + key + "\" is not positive");
+    }
+    out = *value;
+    return {};
+}
+
+const char* motion_type_name(physics::MotionType motion_type) noexcept {
+    switch (motion_type) {
+    case physics::MotionType::Static:
+        return "static";
+    case physics::MotionType::Kinematic:
+        return "kinematic";
+    case physics::MotionType::Dynamic:
+        return "dynamic";
+    }
+    return "static";
+}
+
+} // namespace
+
+void to_json(nlohmann::json& j, const RigidBody& rigid_body) {
+    j = nlohmann::json{
+        {"motion_type", motion_type_name(rigid_body.motion_type)},
+        {"mass", rigid_body.mass},
+        {"friction", rigid_body.friction},
+        {"restitution", rigid_body.restitution},
+    };
+}
+
+std::expected<RigidBody, std::string> rigid_body_from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        return std::unexpected(std::string("not an object"));
+    }
+    RigidBody rigid_body{};
+
+    const auto motion = j.find("motion_type");
+    if (motion == j.end()) {
+        return std::unexpected(std::string("\"motion_type\" is missing"));
+    }
+    if (!motion->is_string()) {
+        return std::unexpected(std::string("\"motion_type\" is not a string"));
+    }
+    const std::string& name = motion->get_ref<const std::string&>();
+    if (name == "static") {
+        rigid_body.motion_type = physics::MotionType::Static;
+    } else if (name == "kinematic") {
+        rigid_body.motion_type = physics::MotionType::Kinematic;
+    } else if (name == "dynamic") {
+        rigid_body.motion_type = physics::MotionType::Dynamic;
+    } else {
+        return std::unexpected("unknown motion type \"" + name + "\"");
+    }
+
+    if (auto mass = optional_positive(j, "mass", rigid_body.mass); !mass) {
+        return std::unexpected(mass.error());
+    }
+    if (const auto it = j.find("friction"); it != j.end()) {
+        const FloatResult value = finite_float(*it, "friction");
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        if (*value < 0.0F) {
+            return std::unexpected(std::string("\"friction\" is negative"));
+        }
+        rigid_body.friction = *value;
+    }
+    if (const auto it = j.find("restitution"); it != j.end()) {
+        const FloatResult value = finite_float(*it, "restitution");
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        if (*value < 0.0F || *value > 1.0F) {
+            return std::unexpected(std::string("\"restitution\" is outside [0, 1]"));
+        }
+        rigid_body.restitution = *value;
+    }
+    return rigid_body;
+}
+
+void to_json(nlohmann::json& j, const Collider& collider) {
+    j = nlohmann::json{{"center", {collider.center.x, collider.center.y, collider.center.z}}};
+    if (const auto* box = std::get_if<physics::BoxShape>(&collider.shape)) {
+        j["shape"] = "box";
+        j["half_extents"] = {box->half_extents.x, box->half_extents.y, box->half_extents.z};
+    } else {
+        j["shape"] = "sphere";
+        j["radius"] = std::get<physics::SphereShape>(collider.shape).radius;
+    }
+}
+
+std::expected<Collider, std::string> collider_from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        return std::unexpected(std::string("not an object"));
+    }
+    Collider collider{};
+
+    if (const auto it = j.find("center"); it != j.end()) {
+        const auto center = vec3_from_json(*it, "center");
+        if (!center) {
+            return std::unexpected(center.error());
+        }
+        collider.center = *center;
+    }
+
+    const auto shape = j.find("shape");
+    if (shape == j.end()) {
+        return std::unexpected(std::string("\"shape\" is missing"));
+    }
+    if (!shape->is_string()) {
+        return std::unexpected(std::string("\"shape\" is not a string"));
+    }
+    const std::string& name = shape->get_ref<const std::string&>();
+    if (name == "box") {
+        physics::BoxShape box{};
+        if (const auto it = j.find("half_extents"); it != j.end()) {
+            const auto extents = vec3_from_json(*it, "half_extents");
+            if (!extents) {
+                return std::unexpected(extents.error());
+            }
+            if (extents->x <= 0.0F || extents->y <= 0.0F || extents->z <= 0.0F) {
+                return std::unexpected(std::string("\"half_extents\" is not positive"));
+            }
+            box.half_extents = *extents;
+        }
+        collider.shape = box;
+    } else if (name == "sphere") {
+        physics::SphereShape sphere{};
+        if (auto radius = optional_positive(j, "radius", sphere.radius); !radius) {
+            return std::unexpected(radius.error());
+        }
+        collider.shape = sphere;
+    } else {
+        return std::unexpected("unknown collider shape \"" + name + "\"");
+    }
+    return collider;
 }
 
 } // namespace aurore::ecs
@@ -293,6 +462,58 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                         return;
                     }
                     registry.emplace<ecs::MaterialRef>(entity, *ref);
+                },
+        },
+        // Optional, additive entries (ADR-0025 section 2 / ADR-0009 amendment): scene version
+        // stays 1 and an older file has neither key. Loading is tolerant like Light: one unusable
+        // value logs one warning and the entity loads without that component. No runtime body id
+        // is ever written (ADR-0013).
+        ComponentTypeEntry{
+            .name = "RigidBody",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::RigidBody>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::RigidBody>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    const std::expected<ecs::RigidBody, std::string> rigid_body =
+                        ecs::rigid_body_from_json(j);
+                    if (!rigid_body) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable RigidBody on entity {}: {}; the "
+                                        "entity loads without a rigid body",
+                                        entity.index, rigid_body.error());
+                        return;
+                    }
+                    registry.emplace<ecs::RigidBody>(entity, *rigid_body);
+                },
+        },
+        ComponentTypeEntry{
+            .name = "Collider",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::Collider>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::Collider>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    const std::expected<ecs::Collider, std::string> collider =
+                        ecs::collider_from_json(j);
+                    if (!collider) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable Collider on entity {}: {}; the "
+                                        "entity loads without a collider",
+                                        entity.index, collider.error());
+                        return;
+                    }
+                    registry.emplace<ecs::Collider>(entity, *collider);
                 },
         },
     };

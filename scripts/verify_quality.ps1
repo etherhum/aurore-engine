@@ -11,7 +11,17 @@ param(
     [Parameter(Mandatory)]
     [ValidateSet('Format', 'Tidy')]
     [string]$Check,
-    [string]$BuildDirectory = 'build/clang-analysis'
+    [string]$BuildDirectory = 'build/clang-analysis',
+    # Concurrent clang-tidy processes. Each translation unit is independent;
+    # output is buffered per file and printed in sorted file order.
+    [ValidateRange(1, 256)]
+    [int]$Jobs = [Environment]::ProcessorCount,
+    # Tidy only: a file of repository-relative changed paths (one per line, as
+    # `git diff --name-only` prints them). Analyzes the changed translation
+    # units plus every unit whose recorded Ninja dependencies include a changed
+    # header; a changed tool/build configuration still analyzes everything.
+    # Omit it for a full analysis.
+    [string]$ChangedPathsFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +56,7 @@ if ($Check -eq 'Format') {
     $database = Join-Path $BuildDirectory 'compile_commands.json'
     $entries = @(Get-Content -LiteralPath $database -Raw | ConvertFrom-Json)
     $ownedPaths = @($sourceRoots | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $repoRoot $_)) + [IO.Path]::DirectorySeparatorChar })
+    $sourceByObject = @{}
     $files = @($entries | ForEach-Object {
         $file = $_.file
         if (-not [IO.Path]::IsPathRooted($file)) { $file = Join-Path $_.directory $file }
@@ -59,17 +70,65 @@ if ($Check -eq 'Format') {
             if ($command -notmatch 'clang-cl(?:\.exe)?(?:"|\s)') {
                 throw "Expected a clang-cl compilation database: $file"
             }
+            if ($_.output) {
+                $object = if ([IO.Path]::IsPathRooted($_.output)) { $_.output } else { Join-Path $_.directory $_.output }
+                $sourceByObject[[IO.Path]::GetFullPath($object).ToLowerInvariant()] = $file
+            }
             $file
         }
     } | Sort-Object -Unique)
     if ($files.Count -eq 0) { throw 'No project translation units found in compile_commands.json.' }
-    foreach ($file in $files) {
-        Write-Host "clang-tidy: $file"
-        & $tool "-p=$BuildDirectory" "--config-file=$repoRoot/.clang-tidy" $file
-        $exitCode = $LASTEXITCODE
-        if ($exitCode -ne 0) {
+
+    if ($ChangedPathsFile) {
+        $changed = @(Get-Content -LiteralPath $ChangedPathsFile | ForEach-Object { $_.Trim() -replace '\\', '/' } | Where-Object { $_ })
+        $fullTrigger = '(?:^|/)\.clang-tidy$|(?:^|/)CMakeLists\.txt$|\.cmake$|^CMakePresets\.json$|^vcpkg(?:-configuration)?\.json$|^vcpkg-overlays/|^scripts/verify_quality\.ps1$|^\.github/workflows/'
+        $triggers = @($changed | Where-Object { $_ -match $fullTrigger })
+        if ($triggers.Count -gt 0) {
+            Write-Host "clang-tidy: full analysis, configuration changed: $($triggers -join ', ')"
+        } else {
+            $changedFull = @{}
+            foreach ($path in $changed) { $changedFull[[IO.Path]::GetFullPath((Join-Path $repoRoot $path)).ToLowerInvariant()] = $true }
+            $selected = @{}
+            foreach ($file in $files) { if ($changedFull.ContainsKey($file.ToLowerInvariant())) { $selected[$file] = 'changed' } }
+            $headers = @($changed | Where-Object { $_ -match '\.(?:h|hh|hpp|hxx|inl|ipp)$' })
+            if ($headers.Count -gt 0) {
+                if ($sourceByObject.Count -eq 0) { throw 'compile_commands.json has no "output" fields; cannot map header dependencies.' }
+                $ninja = (Get-Command ninja -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+                $deps = @(& $ninja -C $BuildDirectory -t deps)
+                if ($LASTEXITCODE -ne 0) { throw "ninja -t deps failed: $LASTEXITCODE" }
+                function Get-BuildPathKey([string]$Path) {
+                    $full = if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $BuildDirectory $Path }
+                    return [IO.Path]::GetFullPath($full).ToLowerInvariant()
+                }
+                $currentSource = $null
+                foreach ($line in $deps) {
+                    if ($line -match '^(\S.*?): #deps ') {
+                        $currentSource = $sourceByObject[(Get-BuildPathKey $Matches[1])]
+                    } elseif ($currentSource -and $line -match '^\s+(\S.*)$') {
+                        $dep = Get-BuildPathKey $Matches[1].Trim()
+                        if ($changedFull.ContainsKey($dep) -and -not $selected.ContainsKey($currentSource)) { $selected[$currentSource] = 'includes a changed header' }
+                    }
+                }
+            }
+            $files = @($selected.Keys | Sort-Object)
+            Write-Host "clang-tidy: changed-file analysis, $($changed.Count) changed path(s), $($headers.Count) header(s), $($files.Count) translation unit(s) selected"
+            if ($files.Count -eq 0) {
+                Write-Host 'Tidy: no changed project translation unit or included header; nothing to analyze.'
+                exit 0
+            }
+        }
+    }
+    Write-Host "clang-tidy: $($files.Count) translation unit(s), $Jobs parallel job(s)"
+    $results = $files | ForEach-Object -ThrottleLimit $Jobs -Parallel {
+        $output = & $using:tool "-p=$using:BuildDirectory" $_ 2>&1
+        [pscustomobject]@{ File = $_; ExitCode = $LASTEXITCODE; Output = @($output | ForEach-Object { "$_" }) }
+    }
+    foreach ($result in @($results | Sort-Object File)) {
+        Write-Host "clang-tidy: $($result.File)"
+        foreach ($line in $result.Output) { Write-Host $line }
+        if ($result.ExitCode -ne 0) {
             $failures++
-            Write-Host "clang-tidy failed ($exitCode): $file"
+            Write-Host "clang-tidy failed ($($result.ExitCode)): $($result.File)"
         }
     }
 }

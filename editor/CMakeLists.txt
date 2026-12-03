@@ -34,8 +34,11 @@ add_executable(aurore_editor
     asset_preview.cpp
     preview_state.cpp
     material_authoring.cpp
+    physics_authoring.cpp
+    collider_outline.cpp
     placement.cpp
     environment_authoring.cpp
+    environment_import.cpp
     environment_state.cpp
     environment_panel.cpp
 )

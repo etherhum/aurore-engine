@@ -3,6 +3,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 
+#include "test_scratch.hpp"
+
 using namespace aurore::shader_system;
 
 namespace {
@@ -15,7 +17,7 @@ std::filesystem::path fixture(const char* file_name) {
 // never race on the same intermediate .spv/.json/.d/.log files.
 std::filesystem::path scratch_dir(const char* name) {
     const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / "aurore_shader_compiler_tests" / name;
+        aurore::test::process_scratch_root() / "shader_compiler" / name;
     std::filesystem::create_directories(dir);
     return dir;
 }

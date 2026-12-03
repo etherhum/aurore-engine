@@ -35,6 +35,23 @@ public:
 
 class SelectionState;
 
+// The physics components of one entity as the history sees them (ADR-0025 section 7): nullopt
+// means the component is absent. One PhysicsEdit holds this state before and after an edit, so
+// adding, removing, a shape change and a value edit are all the same kind of entry.
+struct PhysicsState {
+    std::optional<ecs::RigidBody> rigid_body;
+    std::optional<ecs::Collider> collider;
+};
+
+// The entity's current RigidBody and Collider (both nullopt for an invalid entity).
+[[nodiscard]] PhysicsState capture_physics(const ecs::Registry& registry, ecs::Entity entity);
+
+// Writes `state` to a valid entity: each component is replaced, added or removed to match.
+void apply_physics(ecs::Registry& registry, ecs::Entity entity, const PhysicsState& state);
+
+// Exact equality (the widgets write exact values; no float noise to forgive).
+[[nodiscard]] bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept;
+
 // The two bounds of the undo stack (ADR-0018 section 3): unmeasured initial constants, oldest
 // entries are evicted first and the newest entry is always kept, even if it alone exceeds
 // `max_bytes`. Tests use small values; the editor uses the defaults.
@@ -93,6 +110,19 @@ public:
     void end_light_edit(const ecs::Registry& registry);
     void cancel_light_edit() noexcept;
     [[nodiscard]] bool light_edit_open() const noexcept;
+
+    // Physics edits (ADR-0025 section 7): one PhysicsEdit holds the entity's RigidBody and
+    // Collider before and after an edit that was already applied (add, remove, shape change,
+    // fit, motion type, or a value interaction). Replay writes both components back, adding or
+    // removing them as the state says. The same interaction coalescing as the Light component:
+    // one drag or typed value is one entry, at most one interaction of any kind is open.
+    void record_physics(ecs::Entity entity, const PhysicsState& before, const PhysicsState& after);
+    void begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity);
+    void begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity,
+                            const PhysicsState& before);
+    void end_physics_edit(const ecs::Registry& registry);
+    void cancel_physics_edit() noexcept;
+    [[nodiscard]] bool physics_edit_open() const noexcept;
 
     // Material edits (ADR-0021 section 9). Replaying a MaterialEdit needs the resident material
     // store, which the history does not know: `main` sets a MaterialApplier (not owned; it must
@@ -240,8 +270,15 @@ private:
         std::optional<scene::EnvironmentSettings> before;
         std::optional<scene::EnvironmentSettings> after;
     };
-    using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
-                               LightEdit, MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit>;
+    // The RigidBody and Collider of one entity (ADR-0025 section 7).
+    struct PhysicsEdit {
+        ecs::Entity entity;
+        PhysicsState before;
+        PhysicsState after;
+    };
+    using Entry =
+        std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit, LightEdit,
+                     MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit, PhysicsEdit>;
 
     struct Stored {
         Entry entry;
@@ -267,6 +304,11 @@ private:
         ecs::Light before;
     };
     std::optional<OpenLightEdit> open_light_edit_;
+    struct OpenPhysicsEdit {
+        ecs::Entity entity;
+        PhysicsState before;
+    };
+    std::optional<OpenPhysicsEdit> open_physics_edit_;
     struct OpenMaterialEdit {
         assets::AssetId material;
         assets::MaterialAsset before;

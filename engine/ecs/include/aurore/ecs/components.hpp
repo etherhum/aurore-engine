@@ -27,8 +27,8 @@ struct Transform {
     core::Vec3 scale{1.0F, 1.0F, 1.0F};
 };
 
-// Physics dimensions are meters, independent of Transform scale (ADR-0013).
-// Runtime body ownership stays in the sample-local synchronization owner.
+// Physics dimensions are meters, independent of Transform scale (ADR-0013, ADR-0025). Runtime
+// body ownership stays with the synchronization owner (the sample's PhysicsSync until M26).
 struct RigidBody {
     physics::MotionType motion_type = physics::MotionType::Static;
     float mass = 1.0F;
@@ -36,12 +36,14 @@ struct RigidBody {
     float restitution = 0.0F;
 };
 
-struct BoxCollider {
-    core::Vec3 half_extents{0.5F, 0.5F, 0.5F};
-};
-
-struct SphereCollider {
-    float radius = 0.5F;
+// The one collision shape of an entity (ADR-0025): a box or a sphere (physics::Shape) whose centre
+// is `center` meters from the entity's origin, in the entity's local axes. One component per
+// entity, so "exactly one collider" holds by construction. A mesh is never given one
+// automatically.
+struct Collider {
+    core::Vec3 center{0.0F, 0.0F, 0.0F};
+    physics::Shape shape{physics::BoxShape{}};
+    friend bool operator==(const Collider&, const Collider&) = default;
 };
 
 // References an imported/registered mesh asset (spec 0014-asset-

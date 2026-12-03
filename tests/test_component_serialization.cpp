@@ -3,7 +3,10 @@
 #include <aurore/scene/component_serialization.hpp>
 
 #include <array>
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <limits>
 #include <string>
@@ -56,14 +59,16 @@ TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh and first_in
     CHECK(round_tripped.first_index == original.first_index);
 }
 
-TEST_CASE("component_registry has the five entries in the documented order", "[scene]") {
+TEST_CASE("component_registry has the seven entries in the documented order", "[scene]") {
     const auto& registry = component_registry();
-    REQUIRE(registry.size() == 5);
+    REQUIRE(registry.size() == 7);
     CHECK(registry[0].name == "Transform");
     CHECK(registry[1].name == "MeshRenderer");
     CHECK(registry[2].name == "Name");
     CHECK(registry[3].name == "Light");
     CHECK(registry[4].name == "MaterialRef");
+    CHECK(registry[5].name == "RigidBody");
+    CHECK(registry[6].name == "Collider");
 }
 
 TEST_CASE("component_registry's Transform save/load round-trips through a live Registry",
@@ -391,4 +396,271 @@ TEST_CASE("a MaterialRef entry ignores unknown keys", "[scene][material]") {
     REQUIRE(loads_a_material_ref(
         nlohmann::json{{"material", id.to_string()}, {"future_key", {1, 2}}}, &loaded));
     CHECK(loaded.material == id);
+}
+
+// ADR-0025 section 2 (0026:T002a): the optional "RigidBody" and "Collider" entries.
+namespace {
+using aurore::ecs::Collider;
+using aurore::ecs::RigidBody;
+using aurore::physics::BoxShape;
+using aurore::physics::MotionType;
+using aurore::physics::SphereShape;
+
+const ComponentTypeEntry& rigid_body_entry() {
+    return component_registry()[5];
+}
+const ComponentTypeEntry& collider_entry() {
+    return component_registry()[6];
+}
+
+// Loads `value` through `entry` and reports whether the entity got a `T`.
+template <typename T>
+bool loads(const ComponentTypeEntry& entry, const nlohmann::json& value, T* out = nullptr) {
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    entry.load(registry, e, value);
+    if (!registry.has<T>(e)) {
+        return false;
+    }
+    if (out != nullptr) {
+        *out = registry.get<T>(e);
+    }
+    return true;
+}
+
+// Saves `original` through `entry`, then loads it back from the file's text form.
+template <typename T> T round_trip(const ComponentTypeEntry& entry, const T& original) {
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    registry.emplace<T>(e, original);
+    REQUIRE(entry.has(registry, e));
+    const std::string text = entry.save(registry, e).dump();
+    T loaded{};
+    REQUIRE(loads(entry, nlohmann::json::parse(text), &loaded));
+    return loaded;
+}
+
+bool same_bits(float a, float b) {
+    return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
+}
+} // namespace
+
+TEST_CASE("component_registry's RigidBody save/load round-trips every value bit for bit",
+          "[scene][physics]") {
+    // Values without a short decimal form check that the file keeps the exact float.
+    const std::vector<RigidBody> originals = {
+        RigidBody{},
+        RigidBody{.motion_type = MotionType::Kinematic,
+                  .mass = 0.1F,
+                  .friction = 0.0F,
+                  .restitution = 1.0F},
+        RigidBody{.motion_type = MotionType::Dynamic,
+                  .mass = 1.0F / 3.0F,
+                  .friction = 7.123456F,
+                  .restitution = 0.3F},
+        RigidBody{.motion_type = MotionType::Dynamic,
+                  .mass = std::numeric_limits<float>::denorm_min(),
+                  .friction = std::numeric_limits<float>::max(),
+                  .restitution = std::nextafter(1.0F, 0.0F)},
+    };
+    for (const RigidBody& original : originals) {
+        const RigidBody loaded = round_trip(rigid_body_entry(), original);
+        CHECK(loaded.motion_type == original.motion_type);
+        CHECK(same_bits(loaded.mass, original.mass));
+        CHECK(same_bits(loaded.friction, original.friction));
+        CHECK(same_bits(loaded.restitution, original.restitution));
+    }
+
+    // Exactly the documented keys: no runtime body id or handle is ever written (ADR-0013).
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    registry.emplace<RigidBody>(e, RigidBody{.motion_type = MotionType::Dynamic});
+    const nlohmann::json saved = rigid_body_entry().save(registry, e);
+    REQUIRE(saved.is_object());
+    CHECK(saved.size() == 4);
+    CHECK(saved.at("motion_type") == "dynamic");
+    CHECK(saved.contains("mass"));
+    CHECK(saved.contains("friction"));
+    CHECK(saved.contains("restitution"));
+}
+
+TEST_CASE("component_registry's Collider save/load round-trips box and sphere bit for bit",
+          "[scene][physics]") {
+    const Collider box{.center = {0.1F, -1.0F / 3.0F, 12345.678F},
+                       .shape = BoxShape{.half_extents = {0.001F, 2.5F, 1.0F / 7.0F}}};
+    const Collider sphere{.center = {-0.0F, 0.0F, 1e-30F}, .shape = SphereShape{.radius = 0.3F}};
+    for (const Collider& original : {box, sphere, Collider{}}) {
+        const Collider loaded = round_trip(collider_entry(), original);
+        CHECK(loaded.shape.index() == original.shape.index());
+        CHECK(same_bits(loaded.center.x, original.center.x));
+        CHECK(same_bits(loaded.center.y, original.center.y));
+        CHECK(same_bits(loaded.center.z, original.center.z));
+        if (const auto* expected = std::get_if<BoxShape>(&original.shape)) {
+            const auto& actual = std::get<BoxShape>(loaded.shape).half_extents;
+            CHECK(same_bits(actual.x, expected->half_extents.x));
+            CHECK(same_bits(actual.y, expected->half_extents.y));
+            CHECK(same_bits(actual.z, expected->half_extents.z));
+        } else {
+            CHECK(same_bits(std::get<SphereShape>(loaded.shape).radius,
+                            std::get<SphereShape>(original.shape).radius));
+        }
+    }
+
+    // Only the shape's own dimension is written.
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity a = registry.create();
+    const aurore::ecs::Entity b = registry.create();
+    registry.emplace<Collider>(a, box);
+    registry.emplace<Collider>(b, sphere);
+    const nlohmann::json saved_box = collider_entry().save(registry, a);
+    const nlohmann::json saved_sphere = collider_entry().save(registry, b);
+    CHECK(saved_box.size() == 3);
+    CHECK(saved_box.at("shape") == "box");
+    CHECK(saved_box.contains("half_extents"));
+    CHECK_FALSE(saved_box.contains("radius"));
+    CHECK(saved_sphere.size() == 3);
+    CHECK(saved_sphere.at("shape") == "sphere");
+    CHECK(saved_sphere.contains("radius"));
+    CHECK_FALSE(saved_sphere.contains("half_extents"));
+}
+
+TEST_CASE("RigidBody and Collider entries take the component defaults for absent optional keys",
+          "[scene][physics]") {
+    RigidBody rigid_body{.mass = 9.0F};
+    REQUIRE(loads(rigid_body_entry(), nlohmann::json{{"motion_type", "kinematic"}}, &rigid_body));
+    CHECK(rigid_body.motion_type == MotionType::Kinematic);
+    CHECK(rigid_body.mass == RigidBody{}.mass);
+    CHECK(rigid_body.friction == RigidBody{}.friction);
+    CHECK(rigid_body.restitution == RigidBody{}.restitution);
+    // A given key wins; the others still default.
+    REQUIRE(loads(rigid_body_entry(), nlohmann::json{{"motion_type", "dynamic"}, {"mass", 4}},
+                  &rigid_body));
+    CHECK(rigid_body.mass == 4.0F);
+    CHECK(rigid_body.friction == RigidBody{}.friction);
+
+    Collider collider{.center = {1.0F, 1.0F, 1.0F}};
+    REQUIRE(loads(collider_entry(), nlohmann::json{{"shape", "box"}}, &collider));
+    CHECK(collider.center == aurore::core::Vec3{0.0F});
+    CHECK(std::get<BoxShape>(collider.shape).half_extents == BoxShape{}.half_extents);
+    REQUIRE(loads(collider_entry(), nlohmann::json{{"shape", "sphere"}}, &collider));
+    CHECK(std::get<SphereShape>(collider.shape).radius == SphereShape{}.radius);
+    REQUIRE(loads(collider_entry(), nlohmann::json{{"shape", "sphere"}, {"center", {0, 2, 0}}},
+                  &collider));
+    CHECK(collider.center == aurore::core::Vec3{0.0F, 2.0F, 0.0F});
+}
+
+TEST_CASE("a RigidBody entry with an unusable value loads no component and never throws",
+          "[scene][physics]") {
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const auto body = [](const char* key, const nlohmann::json& value) {
+        return nlohmann::json{{"motion_type", "dynamic"}, {key, value}};
+    };
+    const std::vector<nlohmann::json> hostile = {
+        nlohmann::json(7),
+        nlohmann::json(nullptr),
+        nlohmann::json("dynamic"),
+        nlohmann::json::array({"dynamic"}),
+        nlohmann::json::object(), // "motion_type" is required
+        nlohmann::json{{"mass", 2}},
+        nlohmann::json{{"motion_type", "Dynamic"}},
+        nlohmann::json{{"motion_type", "rigid"}},
+        nlohmann::json{{"motion_type", 2}},
+        nlohmann::json{{"motion_type", nullptr}},
+        body("mass", 0),
+        body("mass", -1),
+        body("mass", "heavy"),
+        body("mass", nan),
+        body("mass", inf),
+        body("mass", 1e300), // finite as a double, infinite as a float
+        body("mass", nullptr),
+        body("friction", -0.1),
+        body("friction", inf),
+        body("friction", true),
+        body("restitution", -0.01),
+        body("restitution", 1.01),
+        body("restitution", nan),
+        body("restitution", "1"),
+        // Mass is rejected for every motion type, not only for a dynamic body.
+        nlohmann::json{{"motion_type", "static"}, {"mass", 0}},
+        nlohmann::json{{"motion_type", "kinematic"}, {"mass", -5}},
+    };
+    for (const nlohmann::json& value : hostile) {
+        INFO(value.dump());
+        CHECK_NOTHROW(loads<RigidBody>(rigid_body_entry(), value));
+        CHECK_FALSE(loads<RigidBody>(rigid_body_entry(), value));
+        CHECK_FALSE(aurore::ecs::rigid_body_from_json(value).has_value());
+        CHECK_FALSE(aurore::ecs::rigid_body_from_json(value).error().empty());
+    }
+}
+
+TEST_CASE("a Collider entry with an unusable value loads no component and never throws",
+          "[scene][physics]") {
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<nlohmann::json> hostile = {
+        nlohmann::json(7),
+        nlohmann::json(nullptr),
+        nlohmann::json("box"),
+        nlohmann::json::array({"box"}),
+        nlohmann::json::object(), // "shape" is required
+        nlohmann::json{{"half_extents", {1, 1, 1}}},
+        nlohmann::json{{"shape", "capsule"}}, // M28, not this format
+        nlohmann::json{{"shape", "Box"}},
+        nlohmann::json{{"shape", 0}},
+        nlohmann::json{{"shape", "box"}, {"center", {0, 0}}},
+        nlohmann::json{{"shape", "box"}, {"center", {0, 0, 0, 0}}},
+        nlohmann::json{{"shape", "box"}, {"center", "origin"}},
+        nlohmann::json{{"shape", "box"}, {"center", {0, nan, 0}}},
+        nlohmann::json{{"shape", "box"}, {"center", {0, 0, inf}}},
+        nlohmann::json{{"shape", "box"}, {"center", {1e300, 0, 0}}},
+        nlohmann::json{{"shape", "box"}, {"center", {0, "1", 0}}},
+        nlohmann::json{{"shape", "box"}, {"half_extents", {1, 1}}},
+        nlohmann::json{{"shape", "box"}, {"half_extents", 1}},
+        nlohmann::json{{"shape", "box"}, {"half_extents", {1, 0, 1}}},
+        nlohmann::json{{"shape", "box"}, {"half_extents", {1, 1, -1}}},
+        nlohmann::json{{"shape", "box"}, {"half_extents", {1, inf, 1}}},
+        nlohmann::json{{"shape", "box"}, {"half_extents", {nan, 1, 1}}},
+        nlohmann::json{{"shape", "sphere"}, {"radius", 0}},
+        nlohmann::json{{"shape", "sphere"}, {"radius", -0.5}},
+        nlohmann::json{{"shape", "sphere"}, {"radius", "big"}},
+        nlohmann::json{{"shape", "sphere"}, {"radius", inf}},
+        nlohmann::json{{"shape", "sphere"}, {"radius", nan}},
+        nlohmann::json{{"shape", "sphere"}, {"radius", {1}}},
+        nlohmann::json{{"shape", "sphere"}, {"center", nullptr}},
+    };
+    for (const nlohmann::json& value : hostile) {
+        INFO(value.dump());
+        CHECK_NOTHROW(loads<Collider>(collider_entry(), value));
+        CHECK_FALSE(loads<Collider>(collider_entry(), value));
+        CHECK_FALSE(aurore::ecs::collider_from_json(value).has_value());
+        CHECK_FALSE(aurore::ecs::collider_from_json(value).error().empty());
+    }
+}
+
+TEST_CASE("RigidBody and Collider entries ignore unknown keys and the other shape's dimension",
+          "[scene][physics]") {
+    RigidBody rigid_body;
+    REQUIRE(loads(rigid_body_entry(),
+                  nlohmann::json{{"motion_type", "static"}, {"body_id", 42}, {"future", {1}}},
+                  &rigid_body));
+    CHECK(rigid_body.motion_type == MotionType::Static);
+
+    // A sphere's file may carry a stale "half_extents" (or a box a "radius"): it is not this
+    // shape's dimension and is ignored, even when it would be unusable for the other shape.
+    Collider collider;
+    REQUIRE(loads(collider_entry(),
+                  nlohmann::json{{"shape", "sphere"}, {"radius", 2}, {"half_extents", {0, 0, 0}}},
+                  &collider));
+    CHECK(std::get<SphereShape>(collider.shape).radius == 2.0F);
+    REQUIRE(loads(collider_entry(),
+                  nlohmann::json{{"shape", "box"}, {"radius", -1}, {"future_key", "x"}},
+                  &collider));
+    CHECK(std::holds_alternative<BoxShape>(collider.shape));
+    // Boundary: the smallest positive dimensions and zero friction/restitution are accepted.
+    CHECK(
+        loads<Collider>(collider_entry(), nlohmann::json{{"shape", "sphere"}, {"radius", 1e-30}}));
+    CHECK(loads<RigidBody>(
+        rigid_body_entry(),
+        nlohmann::json{{"motion_type", "dynamic"}, {"friction", 0}, {"restitution", 0}}));
 }

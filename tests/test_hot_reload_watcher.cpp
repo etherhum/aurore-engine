@@ -7,14 +7,15 @@
 #include <fstream>
 #include <thread>
 
+#include "test_scratch.hpp"
+
 using namespace aurore::shader_system;
 using namespace std::chrono_literals;
 
 namespace {
 
 std::filesystem::path make_scratch_dir(const char* name) {
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / "aurore_hot_reload_tests" / name;
+    const std::filesystem::path dir = aurore::test::process_scratch_root() / "hot_reload" / name;
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
     return dir;
@@ -55,7 +56,7 @@ bool poll_until(HotReloadWatcher& watcher, Predicate predicate,
 
 TEST_CASE("HotReloadWatcher::watch compiles a shader immediately", "[shader_system][hot_reload]") {
     const std::filesystem::path dir = make_scratch_dir("watch_initial");
-    const std::filesystem::path source = dir / "test.slang";
+    const std::filesystem::path source = dir / (dir.filename().string() + ".slang");
     write_file(source, kValidSource);
 
     HotReloadWatcher watcher(dir, [](const std::filesystem::path&, CompiledShader) {});
@@ -72,7 +73,7 @@ TEST_CASE("HotReloadWatcher::watch compiles a shader immediately", "[shader_syst
 TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched file changes",
           "[shader_system][hot_reload]") {
     const std::filesystem::path dir = make_scratch_dir("watch_reload");
-    const std::filesystem::path source = dir / "test.slang";
+    const std::filesystem::path source = dir / (dir.filename().string() + ".slang");
     write_file(source, kValidSource);
 
     std::vector<std::uint32_t> reloaded_spirv;
@@ -100,7 +101,7 @@ TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched
 TEST_CASE("HotReloadWatcher does not invoke the callback when recompilation fails",
           "[shader_system][hot_reload]") {
     const std::filesystem::path dir = make_scratch_dir("watch_reload_failure");
-    const std::filesystem::path source = dir / "test.slang";
+    const std::filesystem::path source = dir / (dir.filename().string() + ".slang");
     write_file(source, kValidSource);
 
     int reload_count = 0;

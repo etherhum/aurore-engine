@@ -1,6 +1,6 @@
 # Spec: 0025 - Unshadowed spotlights (M23 / Phase 8c)
 
-Status: DRAFT (2026-12-01) — prepared by 0024:T007 (the M22 convergence and handoff) from the approved M23 reservation ([MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F2501, [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md)). Product scope is approved there; no technical design is approved. T000 researches the designs and obtains the human's explicit architecture approval before any implementation; nothing in this bundle is implemented.
+Status: DRAFT (2026-12-01; DEFERRED by ADR-0024 on 2026-12-03: it resumes after M30, the playable walking skeleton, and nothing here changes) — prepared by 0024:T007 (the M22 convergence and handoff) from the approved M23 reservation ([MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F2501, [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md)). Product scope is approved there; no technical design is approved. T000 researches the designs and obtains the human's explicit architecture approval before any implementation; nothing in this bundle is implemented.
 
 ## Purpose and ownership
 
@@ -23,7 +23,7 @@ ADR-0016 and the MILESTONES approved queue (2026-10-13) approve this stage's pro
 - **R7 - Editor visualisation.** The editor shows where a spot is and which way it points, and its cone (a marker, a cone or a gizmo), with the existing marker rules (pickable, unlit, distance-scaled); the exact form is a T000 decision.
 - **R8 - Spot shadows are out of scope.** Spot shadows and point shadows stay unscheduled follow-ons. The stage neither implements nor claims them; the one-shadowed-view and device-global light-state limits stay.
 - **R9 - Behavioral and live acceptance.** CPU-testable parts (the light model, serialization, the light feed and packing, the cluster test against a reference, history entries, failure and cap paths) are tested as behaviour, and the real editor runs on real Vulkan hardware with validation on: create a spot, aim it, change its cones, range and colour, undo/redo, save, restart, reload and see the same lighting and culling, the lit samples and every tab still working, with full logs inspected. Compilation, a window launch alone or screenshots without logs are not acceptance. Record only measurements actually performed.
-- **R10 - Gated one-task execution and convergence.** T000 researches and obtains explicit human architecture approval; T001-T003 implement only what T000 approved; T004 proves live acceptance; T005 converges and prepares the next reservation (M24 / 0026 collision authoring) as a documentation-only handoff. Every `/next` executes one task (or an approved/light batch under ADR-0015), including T000 even when approval is received in the same session. No implementation occurs in T000; verified native delivery precedes successor readiness.
+- **R10 - Gated one-task execution and convergence.** T000 researches and obtains explicit human architecture approval; T001-T003 implement only what T000 approved; T004 proves live acceptance; T005 converges and prepares the next reservation in the ROADMAP order (M25 unless the human reorders) as a documentation-only handoff. Every `/next` executes one task (or an approved/light batch under ADR-0015), including T000 even when approval is received in the same session. No implementation occurs in T000; verified native delivery precedes successor readiness.
 
 ## Architecture approval boundary
 
@@ -33,7 +33,7 @@ T000 must present, per decision area, the viable options against the then-curren
 
 - No spot or point shadows (R8), no IES profiles, light cookies or textures, no area lights, no volumetrics, no light baking, no second shadowed view and no change to the sun's cascades.
 - No change to the HDR environment (M22), the materials or the browser beyond what R6 requires; no mandatory autoexposure or exposure control unless T000 gets an approval.
-- No collision authoring (M24) and no reference scene (M25).
+- No collision authoring (M24, delivered before this stage) and no reference scene (M25).
 - No implementation, prototype or code change in T000 or in this preparation.
 
 ## Feature exit criteria

@@ -105,10 +105,12 @@ render loop + scene representation; Editor branches off once ECS + Scene
 - **Bounded scene-authoring / visual-quality block — before Phase 13b**:
   the ordered M16–M25 stages below are approved product scope, not approval
   of unchosen implementation designs.
-- **Phase 13b — Playable Character Controller** (approved later playable
-  physics milestone, after the authoring/visual-quality and collision-authoring
-  block; no assigned feature bundle). This remains vertical slice #5,
-  distinct from delivered 13a and the intervening authoring work.
+- **Phase 13b — Playable Character Controller** (vertical slice #5, distinct
+  from delivered 13a). ADR-0024 (2026-12-03) made it the next priority: the
+  playable-character block M24, M26-M30 (collision authoring, editor
+  Play/Stop, input, the character controller, the camera and the walking
+  skeleton) comes before spotlights (M23) and the reference-scene capstone
+  (M25), with polish (M31) after it; see "Playable-character priority" below.
 - **Phase 14 — Animation**
 - **Phase 15 — Audio**
 - **Phase 16 — VFX / Particles**
@@ -134,7 +136,7 @@ maintenance, not engine M16/M17.
 The seven primary stages retain this order: viewport selection → project
 assets/import → lit editor scenes → textured PBR materials → asset browser
 placement → HDR skylight → spotlights. Essentials, collision authoring and
-reference-scene acceptance are explicitly inserted below, before controller.
+reference-scene acceptance were inserted below before the controller; ADR-0024 (2026-12-03) moved the reference-scene capstone and spotlights after the playable walking skeleton.
 
 | Order / engine milestone / phase | Feature ID and path reservation | Approved bounded scope |
 | --- | --- | --- |
@@ -145,9 +147,9 @@ reference-scene acceptance are explicitly inserted below, before controller.
 | 5 / M20 / 12d-materials | 0022-textured-pbr-material-assets | Persistent material/texture references, assignment and inspector; base-color, normal, roughness, metallic and AO maps; normals/UVs/tangents, sRGB color versus linear data maps and mipmaps. PNG/JPEG/u8 ordinary images first; preserve the distinction from float HDR IBL. Small licensed rock/wood/metal/calibration content, CC0 recommended. |
 | 6 / M21 / 12b-browser | 0023-asset-browser-placement | Searchable mesh/material/texture catalog, rendered thumbnails and preview pane reusing the renderer; viewport asset drag/drop with explicit placement rule and create-selected entity. A basic list may arrive earlier; hierarchy reparent drag/drop is not asset instancing. |
 | 7 / M22 / 12e-skylight | 0024-hdr-skylight | Preserve float HDR environment data; actual diffuse/specular IBL with roughness filtering and BRDF support, intensity/orientation authoring. Visible environment optional; sky-image-only is not lighting. Exposure controls require a design gate; no mandatory autoexposure/full GI. |
-| 8 / M23 / 8c | 0025-spotlights | Position/direction/range/cone falloff, shading/culling, editor authoring and persistence. Unshadowed spots first; optional spot shadows and point shadows are separate unscheduled follow-ons. |
-| 9 / M24 / 13a-authoring | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; broader colliders or physics-component persistence require explicit design approval. Editor Play/Stop physics preview is an optional follow-on, not a mandatory controller gate. |
-| 10 / M25 / 12f-reference | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for earlier stage acceptance; final capstone before controller. |
+| 8 / M23 / 8c (deferred: resumes after M30, ADR-0024) | 0025-spotlights | Position/direction/range/cone falloff, shading/culling, editor authoring and persistence. Unshadowed spots first; optional spot shadows and point shadows are separate unscheduled follow-ons. |
+| 9 / M24 / 13a-authoring (first of the playable-character block, ADR-0024) | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; the collision-authoring design (one `Collider` component with a shape variant, saved with the scene) was approved by ADR-0025 (2026-12-03); broader colliders (capsule with M28, compound or parented bodies) need their own approval. Editor Play/Stop is M26, a separate milestone (ADR-0024). |
+| 10 / M25 / 12f-reference (deferred: resumes after M30, ADR-0024) | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for stage acceptance; the final capstone now follows M30 (ADR-0024). |
 
 The [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md) (M16) and the
 [0019 bundle](.specify/specs/0019-editor-authoring-essentials/spec.md) (M17) are
@@ -170,13 +172,41 @@ M22 handoff: the 0024 bundle prepared with its own research/approval first task)
 via PR#138 and M21 is COMPLETE; 0024:T000 (the HDR skylight research and the human architecture
 gate) recorded the human's approval of ADR-0023 and is delivered via PR#139; 0024:T001 (the
 sampled-image RHI path) is delivered via PR#140; 0024:T001a (the compute side of the RHI) is delivered via PR#141;
-0024:T002 (the environment asset kind) is delivered via PR#142; 0024:T003 (the GPU environment build) is delivered via PR#143; 0024:T003a (the shader integration and renderer inputs) is delivered via PR#144; 0024:T004 (the environment authoring and persistence) is delivered via PR#145; 0024:T005 (the visible-environment pass and the browser/preview finish) is delivered via PR#146; 0024:T006 (the real-editor acceptance) is delivered via PR#147; 0024:T007 (the M22 convergence and the M23 handoff) is validated on PR#148 (M22 is COMPLETE, and F2401 and F2402 are checked, when it is verified MERGED); the handoff prepared the 0025 spotlights bundle (DRAFT, first task a research and approval gate) and, at the human's request, MAINT-0028 (File > Import Environment..., KI-0020) which runs first.
+0024:T002 (the environment asset kind) is delivered via PR#142; 0024:T003 (the GPU environment build) is delivered via PR#143; 0024:T003a (the shader integration and renderer inputs) is delivered via PR#144; 0024:T004 (the environment authoring and persistence) is delivered via PR#145; 0024:T005 (the visible-environment pass and the browser/preview finish) is delivered via PR#146; 0024:T006 (the real-editor acceptance) is delivered via PR#147; 0024:T007 (the M22 convergence and the M23 handoff) is delivered via PR#148 and M22 is COMPLETE; MAINT-0028 (File > Import Environment..., KI-0020) is delivered via PR#149 (F2401 and F2402 are delivered); the handoff prepared the 0025 spotlights bundle (DRAFT, first task a research and approval gate) and, at the human's request, MAINT-0028 (File > Import Environment..., KI-0020) which runs first.
 
 No FBX/OBJ, skinning/animation, automated website import or blanket import
 format expansion is approved. Obtain real assets with recorded licenses;
 CC0 is a recommendation, not permission to scrape/import websites. Terrain,
 full GI, ray tracing, cooking/streaming and broad hot reload remain deferred.
 Existing Phase 14+ direction is unchanged.
+
+## Playable-character priority (2026-12-03, ADR-0024)
+
+Human approval: "Alright, i think the priority for now should be to have this
+playable character and do the rest after" (after the agent proposed the
+breakdown below and asked whether spotlights stay first). This approves product
+priority and the milestone cut only; every design (collider persistence and
+shapes, the Play-mode ownership, the input API, the character and capsule API,
+the camera model, interpolation) stays gated in the owning bundle's first task.
+It amends ADR-0016's order after M22; M23 (spotlights) and M25 (the
+reference-scene capstone) are deferred, not cancelled, and resume after M30.
+
+| Order | Milestone / phase | Feature path | Demonstrable outcome |
+| --- | --- | --- | --- |
+| 1 | M24 / 13a-authoring | 0026-collision-authoring | Add, edit, see, save and reload box and sphere colliders on scene entities |
+| 2 | M26 / 13c-playmode | 0029-editor-play-stop | Press Play: physics runs in the editor; press Stop: the scene is exactly as before |
+| 3 | M27 / 13d-input | 0030-input-actions | Named actions (move, look, jump) from keyboard, mouse and gamepad with cursor capture |
+| 4 | M28 / 13b-controller | 0031-character-controller | A capsule character walks, jumps, takes slopes and steps, blocked by walls, in Play |
+| 5 | M29 / 13e-camera | 0032-character-camera | A third-person follow camera without wall clipping, chosen as the scene camera |
+| 6 | M30 / 13f-walking-skeleton | 0033-playable-walking-skeleton | Walk, jump and look around a starter scene in Play, end to end (slice #5) |
+| 7 | M31 / 13g-character-polish | 0034-character-polish | Smooth motion, a character mesh and facing (animation stays Phase 14) |
+
+M26 and M27 are independent. M24's bundle (0026) is delivered through T004 and M26's bundle (0029, DRAFT) is prepared by 0026:T005; each
+milestone's final task prepares the next bundle. Planning conventions for these
+bundles: milestones named by user-visible outcome, requirements as observable
+behaviour, about three to six tasks each, the research-and-approval first task
+kept only for real architecture decisions, and a thin end-to-end path before
+deepening any part.
 
 ## Vertical slices (functional checkpoints, cut across phases)
 

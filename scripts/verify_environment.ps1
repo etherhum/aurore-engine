@@ -50,6 +50,7 @@ function Test-ToolVersion([string]$Name, [string]$Executable, [string[]]$Argumen
 Test-ToolVersion 'Git' 'git' @('--version') 'git version (?<version>\d+\.\d+\.\d+)' ([version]'2.40.0')
 Test-ToolVersion 'CMake' 'cmake' @('--version') 'cmake version (?<version>\d+\.\d+\.\d+)' ([version]'3.28.0')
 Test-ToolVersion 'Ninja' 'ninja' @('--version') '(?<version>\d+\.\d+(?:\.\d+)?)' ([version]'1.11.0')
+Test-ToolVersion 'sccache' 'sccache' @('--version') 'sccache (?<version>\d+\.\d+\.\d+)' ([version]'0.20.1')
 Test-ToolVersion 'MSVC' 'cl' @('/?') 'Version (?<version>\d+\.\d+\.\d+) for x64' ([version]'19.51.0')
 Test-ToolVersion 'Clang (clang-cl)' 'clang-cl' @('--version') 'clang version (?<version>\d+\.\d+\.\d+)' ([version]'20.1.8')
 Test-ToolVersion 'clang-format' 'clang-format' @('--version') 'clang-format version (?<version>\d+\.\d+\.\d+)' ([version]'20.1.8')

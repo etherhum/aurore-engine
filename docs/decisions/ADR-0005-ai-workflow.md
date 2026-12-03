@@ -4,6 +4,7 @@ Status: ACCEPTED (2026-08-18)
 Amended: 2026-10-06 — current user-authorized architectural-audit reconciliation;
 Oh My Pi added as a tool adapter, not a new source of project authority.
 Amendment record: [0016 maintenance spec](../../.specify/specs/0016-development-protocol/spec.md).
+Amended: 2026-12-03 — human-approved (audit plan E): Claude Code replaces Oh My Pi and OpenCode as the working tool. Layer 2 adapters are now `CLAUDE.md` (imports `AGENTS.md`), `.claude/commands/next.md` (the unchanged `/next` protocol), `.claude/agents/*.md` (the former OpenCode roles) and `.claude/settings.json`. `.omp/`, `.opencode/` and `opencode.json` are removed. Layer 1 (`AGENTS.md`, constitution, `.specify/`) is unchanged and still tool-agnostic; the text below is the original decision.
 
 ## Context
 

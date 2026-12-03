@@ -54,6 +54,25 @@ template <typename... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
            a.range == b.range && a.cast_shadows == b.cast_shadows;
 }
 
+[[nodiscard]] bool same_rigid_body(const ecs::RigidBody& a, const ecs::RigidBody& b) noexcept {
+    return a.motion_type == b.motion_type && a.mass == b.mass && a.friction == b.friction &&
+           a.restitution == b.restitution;
+}
+
+template <typename Component>
+void write_optional(ecs::Registry& registry, ecs::Entity entity,
+                    const std::optional<Component>& value) {
+    if (!value.has_value()) {
+        if (registry.has<Component>(entity)) {
+            registry.remove<Component>(entity);
+        }
+    } else if (registry.has<Component>(entity)) {
+        registry.get<Component>(entity) = *value;
+    } else {
+        registry.emplace<Component>(entity, *value);
+    }
+}
+
 [[nodiscard]] bool valid_or_null(const ecs::Registry& registry, ecs::Entity entity) noexcept {
     return entity == ecs::kNullEntity || registry.valid(entity);
 }
@@ -96,6 +115,32 @@ void rewrite_snapshot(EntitySnapshot& snapshot,
 
 } // namespace
 
+PhysicsState capture_physics(const ecs::Registry& registry, ecs::Entity entity) {
+    PhysicsState state;
+    if (!registry.valid(entity)) {
+        return state;
+    }
+    if (registry.has<ecs::RigidBody>(entity)) {
+        state.rigid_body = registry.get<ecs::RigidBody>(entity);
+    }
+    if (registry.has<ecs::Collider>(entity)) {
+        state.collider = registry.get<ecs::Collider>(entity);
+    }
+    return state;
+}
+
+void apply_physics(ecs::Registry& registry, ecs::Entity entity, const PhysicsState& state) {
+    write_optional(registry, entity, state.rigid_body);
+    write_optional(registry, entity, state.collider);
+}
+
+bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept {
+    const bool bodies_equal =
+        a.rigid_body.has_value() == b.rigid_body.has_value() &&
+        (!a.rigid_body.has_value() || same_rigid_body(*a.rigid_body, *b.rigid_body));
+    return bodies_equal && a.collider == b.collider;
+}
+
 EditHistory::EditHistory(EditHistoryLimits limits) : limits_(limits) {}
 
 void EditHistory::record_transform(ecs::Entity entity, const ecs::Transform& before,
@@ -134,6 +179,7 @@ void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entit
                                        const ecs::Transform& before) {
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_physics_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
@@ -180,6 +226,7 @@ void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity en
                                    const ecs::Light& before) {
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_physics_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
@@ -204,6 +251,53 @@ void EditHistory::cancel_light_edit() noexcept {
 
 bool EditHistory::light_edit_open() const noexcept {
     return open_light_edit_.has_value();
+}
+
+void EditHistory::record_physics(ecs::Entity entity, const PhysicsState& before,
+                                 const PhysicsState& after) {
+    if (same_physics(before, after)) {
+        return;
+    }
+    push(PhysicsEdit{.entity = entity, .before = before, .after = after});
+}
+
+void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity) {
+    if (registry.valid(entity)) {
+        begin_physics_edit(registry, entity, capture_physics(registry, entity));
+    } else {
+        end_physics_edit(registry);
+    }
+}
+
+void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity,
+                                     const PhysicsState& before) {
+    end_transform_edit(registry);
+    end_light_edit(registry);
+    end_physics_edit(registry);
+    end_material_edit();
+    end_environment_edit();
+    if (registry.valid(entity)) {
+        open_physics_edit_ = OpenPhysicsEdit{.entity = entity, .before = before};
+    }
+}
+
+void EditHistory::end_physics_edit(const ecs::Registry& registry) {
+    if (!open_physics_edit_.has_value()) {
+        return;
+    }
+    const OpenPhysicsEdit open = *open_physics_edit_;
+    open_physics_edit_.reset();
+    if (registry.valid(open.entity)) {
+        record_physics(open.entity, open.before, capture_physics(registry, open.entity));
+    }
+}
+
+void EditHistory::cancel_physics_edit() noexcept {
+    open_physics_edit_.reset();
+}
+
+bool EditHistory::physics_edit_open() const noexcept {
+    return open_physics_edit_.has_value();
 }
 
 void EditHistory::set_material_applier(MaterialApplier* applier) noexcept {
@@ -264,6 +358,7 @@ void EditHistory::record_environment(const std::optional<scene::EnvironmentSetti
 void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_physics_edit(registry);
     end_material_edit();
     environment_open_ = true;
     environment_entry_live_ = false;
@@ -283,6 +378,7 @@ void EditHistory::begin_material_edit(const ecs::Registry& registry,
                                       const assets::MaterialAsset& before) {
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_physics_edit(registry);
     end_material_edit();
     end_environment_edit();
     open_material_edit_ = OpenMaterialEdit{.material = material, .before = before};
@@ -415,6 +511,7 @@ void EditHistory::clear() noexcept {
     undo_bytes_ = 0;
     open_edit_.reset();
     open_light_edit_.reset();
+    open_physics_edit_.reset();
     open_material_edit_.reset();
     environment_open_ = false;
     environment_entry_live_ = false;
@@ -435,6 +532,7 @@ void EditHistory::push(Entry entry) {
             [](const MaterialAssignmentEdit&) -> std::size_t { return 0; },
             [](const MaterialEdit&) -> std::size_t { return 0; },
             [](const EnvironmentEdit&) -> std::size_t { return 0; },
+            [](const PhysicsEdit&) -> std::size_t { return 0; },
             [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
             [](const DeleteEdit& edit) -> std::size_t {
                 return snapshot_bytes(edit.snapshot) + edit.children.size() * sizeof(ecs::Entity);
@@ -457,6 +555,7 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
     // An interaction still open belongs to the edit about to be replayed.
     end_transform_edit(registry);
     end_light_edit(registry);
+    end_physics_edit(registry);
     end_material_edit();
     end_environment_edit();
 
@@ -492,6 +591,14 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                     return false;
                 }
                 registry.get<ecs::Light>(edit.entity) = undoing ? edit.before : edit.after;
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](PhysicsEdit& edit) {
+                if (!registry.valid(edit.entity)) {
+                    return false;
+                }
+                apply_physics(registry, edit.entity, undoing ? edit.before : edit.after);
                 selection.select(registry, edit.entity);
                 return true;
             },
@@ -628,6 +735,7 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
                        [&](TransformEdit& edit) { fix(edit.entity); },
                        [&](NameEdit& edit) { fix(edit.entity); },
                        [&](LightEdit& edit) { fix(edit.entity); },
+                       [&](PhysicsEdit& edit) { fix(edit.entity); },
                        [&](MaterialAssignmentEdit& edit) { fix(edit.entity); },
                        [](MaterialEdit&) {},
                        [](EnvironmentEdit&) {},

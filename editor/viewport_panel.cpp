@@ -1,6 +1,9 @@
 #include "viewport_panel.hpp"
 
+#include <aurore/ecs/view.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
+#include <aurore/scene/physics_eligibility.hpp>
+#include <aurore/scene/world_transform.hpp>
 
 #include <cmath>
 #include <cstring>
@@ -10,6 +13,7 @@
 #include <optional>
 #include <string>
 
+#include "collider_outline.hpp"
 #include "edit_history.hpp"
 #include "gizmo.hpp"
 
@@ -119,6 +123,31 @@ void draw_drop_marker(ViewportPoint cursor, const std::optional<DropPoint>& drop
                        color, text.c_str());
 }
 
+constexpr ImU32 kColliderEligible = IM_COL32(80, 220, 120, 255);
+constexpr ImU32 kColliderIneligible = IM_COL32(255, 176, 40, 255);
+constexpr float kColliderLineThickness = 1.5F;
+
+// One collider's outline on the image: green when the entity becomes a physics body, amber when
+// it does not (the Inspector says why). No depth test (ADR-0025 section 8).
+void draw_collider_outline(ImDrawList& draw_list, ecs::Registry& registry, ecs::Entity entity,
+                           const core::Mat4& view, const core::Mat4& projection,
+                           const OutlineRect& rect) {
+    if (!registry.valid(entity) || !registry.has<ecs::Collider>(entity) ||
+        !registry.has<scene::WorldTransform>(entity)) {
+        return;
+    }
+    const ColliderPose pose = collider_pose(registry.get<scene::WorldTransform>(entity).matrix);
+    const ImU32 color =
+        scene::classify_physics_body(registry, entity) ? kColliderEligible : kColliderIneligible;
+    for (const WorldSegment& segment :
+         collider_outline_segments(registry.get<ecs::Collider>(entity), pose)) {
+        if (const auto line = project_outline_segment(segment, view, projection, rect)) {
+            draw_list.AddLine(ImVec2(line->ax, line->ay), ImVec2(line->bx, line->by), color,
+                              kColliderLineThickness);
+        }
+    }
+}
+
 } // namespace
 
 std::optional<DropPoint> ViewportPanel::drop_point_at(ViewportPoint cursor) const noexcept {
@@ -161,7 +190,7 @@ void ViewportPanel::handle_asset_drop() {
 
 void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
                                const core::Mat4& view, const core::Mat4& projection,
-                               EditHistory& history) {
+                               EditHistory& history, bool show_all_colliders) {
     pick_request_.reset();
     drop_request_.reset();
     // Pre-existing gap (found during T004 manual verification, unrelated
@@ -226,6 +255,27 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
         // The asset drop target comes right after the image item, before the gizmo adds items.
         if (image.visible) {
             handle_asset_drop();
+        }
+
+        // The collider outlines: draw-list lines only (no item), below the gizmo and clipped to
+        // the image, so hover, picking and the drop target are unchanged.
+        if (image.visible) {
+            const ImVec2 image_size = ImGui::GetItemRectSize();
+            const OutlineRect rect{
+                .x = image.min.x, .y = image.min.y, .width = image_size.x, .height = image_size.y};
+            ImDrawList& draw_list = *ImGui::GetWindowDrawList();
+            draw_list.PushClipRect(ImVec2(image.min.x, image.min.y),
+                                   ImVec2(image.max.x, image.max.y), true);
+            ecs::Registry& registry = current_scene.registry();
+            if (show_all_colliders) {
+                for (const auto& [entity, collider] : ecs::View<ecs::Collider>(registry)) {
+                    static_cast<void>(collider);
+                    draw_collider_outline(draw_list, registry, entity, view, projection, rect);
+                }
+            } else {
+                draw_collider_outline(draw_list, registry, selected, view, projection, rect);
+            }
+            draw_list.PopClipRect();
         }
 
         // The gizmo must be drawn while this window is still current

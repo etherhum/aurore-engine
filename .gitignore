@@ -37,3 +37,9 @@ Thumbs.db
 
 # Shader compilation cache
 shaders/**/*.spv.cache
+
+# Claude Code local overrides
+.claude/settings.local.json
+
+# Editor UI layout written to the working directory
+/imgui.ini

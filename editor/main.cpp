@@ -60,6 +60,7 @@
 #include "editor_args.hpp"
 #include "entity_ops.hpp"
 #include "environment_authoring.hpp"
+#include "environment_import.hpp"
 #include "environment_panel.hpp"
 #include "environment_state.hpp"
 #include "frame_selection.hpp"
@@ -605,8 +606,19 @@ int main() {
     const std::array<platform::FileFilter, 2> texture_file_filters = {
         platform::FileFilter{.name = "PNG and JPEG images", .pattern = "*.png;*.jpg;*.jpeg"},
         platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+    // File > Import Environment... (0028:T000): a Radiance .hdr, registered as an environment
+    // asset; the Scene window's combo and the Assets window list it on the next frame.
+    const std::array<platform::FileFilter, 2> environment_file_filters = {
+        platform::FileFilter{.name = "Radiance HDR images", .pattern = "*.hdr"},
+        platform::FileFilter{.name = "All files", .pattern = "*.*"}};
     std::string import_status;
     bool import_failed = false;
+    const auto import_environment_from = [&](const std::filesystem::path& path) {
+        const editor::EnvironmentImportResult imported =
+            editor::import_environment(asset_manager, path);
+        import_status = imported.message;
+        import_failed = !imported.ok;
+    };
     const auto import_mesh_from = [&](const std::filesystem::path& path) {
         const editor::ImportResult imported =
             editor::import_model(asset_manager, *editor_scene, selection, edit_history, path);
@@ -669,6 +681,8 @@ int main() {
     // The dockable Assets window and its View > Assets toggle (0023:T001).
     editor::AssetBrowserPanel asset_browser_panel;
     bool assets_panel_open = true;
+    // Session-only (never serialized): outlines of every collider, not only the selected one.
+    bool show_all_colliders = false;
     // The thumbnails and the preview pane of the Assets window (0023:T003): a second,
     // preview-only scene renderer plus pooled images, shading with the editor's default material.
     std::unique_ptr<editor::AssetPreview> asset_preview;
@@ -686,6 +700,12 @@ int main() {
                                                   project.assets_dir());
             },
         .import_mesh = import_mesh_from,
+        .choose_environment_to_import =
+            [&] {
+                return platform::open_file_dialog(app.window(), "Import Environment",
+                                                  environment_file_filters, project.assets_dir());
+            },
+        .import_environment = import_environment_from,
         .choose_scene_to_open =
             [&] {
                 return platform::open_file_dialog(app.window(), "Load Scene", scene_file_filters,
@@ -713,6 +733,7 @@ int main() {
         .create_directional_light = [&] { create_light_action(ecs::LightType::Directional); },
         .create_point_light = [&] { create_light_action(ecs::LightType::Point); },
         .toggle_assets_panel = [&] { assets_panel_open = !assets_panel_open; },
+        .toggle_show_all_colliders = [&] { show_all_colliders = !show_all_colliders; },
     };
     const auto current_menu_state = [&] {
         return editor::MenuState{.can_undo = edit_history.can_undo(),
@@ -720,6 +741,7 @@ int main() {
                                  .has_selection = selection.selected(editor_scene->registry()) !=
                                                   ecs::kNullEntity,
                                  .assets_panel_open = assets_panel_open,
+                                 .show_all_colliders = show_all_colliders,
                                  .gizmo_active = ImGuizmo::IsUsing()};
     };
 
@@ -869,7 +891,7 @@ int main() {
                               camera_view,
                               core::perspective(panel_camera.fov_radians, panel_camera.aspect,
                                                 panel_camera.near_plane, panel_camera.far_plane),
-                              edit_history);
+                              edit_history, show_all_colliders);
             // Applied before Hierarchy/Inspector and this frame's render so both show
             // the pick immediately; the gizmo target converges by the next UI frame.
             if (const auto texel = panel->take_pick_request()) {

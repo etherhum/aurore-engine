@@ -1,6 +1,7 @@
 # ADR-0002: Build system and dependency management
 
 Status: ACCEPTED (2026-08-18)
+Amended: 2026-12-03 — human-approved in a Claude Code session (selection **Tu lances winget en admin**): sccache 0.20.1 (Mozilla, Apache-2.0) is a required CI build tool, installed machine-wide with `winget install --id Mozilla.sccache --version 0.20.1 --scope machine`. It is a compiler launcher, not a linked dependency, and is opt-in locally (`-DCMAKE_CXX_COMPILER_LAUNCHER=sccache`). With it, MSVC-style debug info is embedded in objects (`/Z7`). Removing the launcher restores the previous build unchanged.
 
 ## Context
 

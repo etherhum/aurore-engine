@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "test_scratch.hpp"
+
 using namespace aurore::shader_system;
 
 namespace {
@@ -26,8 +28,7 @@ std::filesystem::path shader_source(const char* file_name) {
 }
 
 std::filesystem::path scratch_dir(const char* name) {
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / "aurore_shader_port_tests" / name;
+    const std::filesystem::path dir = aurore::test::process_scratch_root() / "shader_ports" / name;
     std::filesystem::create_directories(dir);
     return dir;
 }

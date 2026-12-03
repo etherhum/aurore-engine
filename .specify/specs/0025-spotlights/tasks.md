@@ -1,6 +1,6 @@
 # Tasks: 0025 - Unshadowed spotlights
 
-Status: DRAFT (2026-12-01) — prepared by 0024:T007 from the approved M23 reservation; all six tasks (T000-T005) are pending and nothing is approved. T000 (research, the decision packet and the human's architecture approval) runs first and may re-split the later tasks, preserving IDs and requirements R1-R10. M23 starts only after M22's terminal delivery and MAINT-0028's delivery are verified. T001+ implement only what the T000 ADR approves.
+Status: DRAFT (2026-12-01; DEFERRED by ADR-0024 on 2026-12-03: it resumes after M30, the playable walking skeleton, and nothing here changes) — prepared by 0024:T007 from the approved M23 reservation; all six tasks (T000-T005) are pending and nothing is approved. T000 (research, the decision packet and the human's architecture approval) runs first and may re-split the later tasks, preserving IDs and requirements R1-R10. M23 is deferred by ADR-0024: it starts only after M30's terminal delivery (the playable walking skeleton); M22 and MAINT-0028 are already delivered. T001+ implement only what the T000 ADR approves.
 
 ## Shared task contract
 
@@ -12,7 +12,7 @@ Before successor execution verify the predecessor's PR is MERGED with a successf
 
 ## Atomic tasks
 
-- [ ] T000 — Research spotlight architecture and obtain explicit human approval.
+- [ ] T000 — Research spotlight architecture and obtain explicit human approval (deferred by ADR-0024: starts only after M30 is delivered).
   Weight: heavy
   Depends on: 0028:T000
   Requirements: spec.md R1-R10 and Architecture approval boundary; ADR-0016 product scope and item 7; accepted ADR-0003/0009/0017/0020/0022/0023 constraints; KI-0001/0003/0004/0005/0017/0018; TD-0007.
@@ -77,15 +77,15 @@ Before successor execution verify the predecessor's PR is MERGED with a successf
   PR: pending actual owned PR; declare real number/URL before final CI.
   Publication: pending until MERGED.
 
-- [ ] T005 — Converge M23 and prepare the next approved M24 bundle.
+- [ ] T005 — Converge M23 and prepare the next approved bundle.
   Weight: heavy
   Depends on: T004
-  Requirements: spec.md R10 and Feature exit criteria; all R1-R9 acceptance; constitution applicable DoD; ADR-0016 and the owning MILESTONES M24 reservation.
-  Scope: explicit Code vs Spec vs Plan vs Tasks/ADRs/DoD review, final observed feature rollups/checkpoint/evidence, a meaningful human self-demo, and preparation of the real next bundle from the approved M24 / Phase 13a reservation (collision authoring) as a documentation-only handoff with its own first research/human architecture task. No M24 engine/editor implementation, unselected architecture approval or invented stage/priority.
-  Read: common read set; the complete delivered 0025 spec/plan, task evidence and ADR; actual affected code/tests and T004 live evidence; constitution DoD; the approved M24 scope in ROADMAP/MILESTONES/FEATURES and ADR-0016; the delivered 0024 T007 handoff as the pattern.
+  Requirements: spec.md R10 and Feature exit criteria; all R1-R9 acceptance; constitution applicable DoD; ADR-0016, ADR-0024 and the owning MILESTONES reservation of the next milestone (M25 unless the human reorders).
+  Scope: explicit Code vs Spec vs Plan vs Tasks/ADRs/DoD review, final observed feature rollups/checkpoint/evidence, a meaningful human self-demo, and preparation of the real next bundle from the next approved reservation in the ROADMAP order (M25 unless the human reorders) as a documentation-only handoff with its own first research/human architecture task. No successor-milestone engine/editor implementation, unselected architecture approval or invented stage/priority.
+  Read: common read set; the complete delivered 0025 spec/plan, task evidence and ADR; actual affected code/tests and T004 live evidence; constitution DoD; the next milestone's approved scope in ROADMAP/MILESTONES/FEATURES and ADR-0016; the delivered 0024 T007 handoff as the pattern.
   Acceptance: no missing R1-R9 implementation, stale callers, unapproved design drift, untested behavioral boundary, unsafe lifetime, unfinished scaffold or acceptance gap; applicable DoD and independent convergence review recorded; global owners reflect observed M23 delivery and the selected next bundle; the next bundle is complete, readable and recoverable with a deterministic first research/approval task.
   Validation: documentary requirement/ADR/source/test/evidence convergence plus V-DOC; V-CODE/V-GUI only for new source changes or uncovered acceptance.
-  Approval gate: the approved M24 reservation determines successor identity/scope; new M24 designs remain future explicit human approvals. No product stage is inferred and no M24 task executes here.
+  Approval gate: the approved reservation of the next milestone determines successor identity/scope; its new designs remain future explicit human approvals. No product stage is inferred and no successor task executes here.
   Evidence: pending; record commands, revisions, environment, observed results and review.
   PR: pending actual owned PR; declare real number/URL before final CI.
   Publication: pending until MERGED.

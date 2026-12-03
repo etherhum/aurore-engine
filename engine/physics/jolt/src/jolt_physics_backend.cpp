@@ -3,6 +3,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <algorithm>
@@ -55,17 +56,22 @@ JPH::Quat jolt_rotation(const glm::quat& rotation) {
             static_cast<float>(z / length), static_cast<float>(w / length)};
 }
 
-JPH::EMotionType validate_desc(const BodyDesc& desc) {
-    if (desc.box_half_extents.has_value() == desc.sphere_radius.has_value()) {
-        throw std::invalid_argument("Body requires exactly one box or sphere collider");
-    }
-    if (desc.box_half_extents) {
-        const auto& extents = *desc.box_half_extents;
+void validate_shape(const Shape& shape) {
+    if (const auto* box = std::get_if<BoxShape>(&shape)) {
+        const auto& extents = box->half_extents;
         if (!is_finite(extents) || extents.x <= 0.0F || extents.y <= 0.0F || extents.z <= 0.0F) {
             throw std::invalid_argument("Box half extents must be finite and positive");
         }
-    } else if (!std::isfinite(*desc.sphere_radius) || *desc.sphere_radius <= 0.0F) {
+    } else if (const auto& sphere = std::get<SphereShape>(shape);
+               !std::isfinite(sphere.radius) || sphere.radius <= 0.0F) {
         throw std::invalid_argument("Sphere radius must be finite and positive");
+    }
+}
+
+JPH::EMotionType validate_desc(const BodyDesc& desc) {
+    validate_shape(desc.shape);
+    if (!is_finite(desc.shape_offset)) {
+        throw std::invalid_argument("Body shape offset must be finite");
     }
     if (!std::isfinite(desc.friction) || desc.friction < 0.0F) {
         throw std::invalid_argument("Body friction must be finite and nonnegative");
@@ -87,9 +93,9 @@ JPH::EMotionType validate_desc(const BodyDesc& desc) {
     throw std::invalid_argument("Body motion type is invalid");
 }
 
-JPH::ShapeRefC create_shape(const BodyDesc& desc) {
-    if (desc.box_half_extents) {
-        const auto& extents = *desc.box_half_extents;
+JPH::ShapeRefC create_primitive_shape(const Shape& shape) {
+    if (const auto* box = std::get_if<BoxShape>(&shape)) {
+        const auto& extents = box->half_extents;
         const JPH::Vec3 half_extents{extents.x, extents.y, extents.z};
         // Keep the requested outer dimensions, even below the default radius.
         const float convex_radius = std::min(JPH::cDefaultConvexRadius, half_extents.ReduceMin());
@@ -101,7 +107,25 @@ JPH::ShapeRefC create_shape(const BodyDesc& desc) {
         }
         return result.Get();
     }
-    JPH::SphereShapeSettings settings(*desc.sphere_radius);
+    JPH::SphereShapeSettings settings(std::get<SphereShape>(shape).radius);
+    settings.SetEmbedded();
+    const auto result = settings.Create();
+    if (result.HasError()) {
+        throw std::invalid_argument(result.GetError().c_str());
+    }
+    return result.Get();
+}
+
+JPH::ShapeRefC create_shape(const BodyDesc& desc) {
+    JPH::ShapeRefC primitive = create_primitive_shape(desc.shape);
+    const auto& offset = desc.shape_offset;
+    if (offset == core::Vec3{0.0F, 0.0F, 0.0F}) {
+        return primitive;
+    }
+    // The body keeps the pose of its origin (Jolt's body position and the kinematic target are
+    // origin-relative); the wrapper places the primitive at the offset inside that frame.
+    JPH::RotatedTranslatedShapeSettings settings(JPH::Vec3(offset.x, offset.y, offset.z),
+                                                 JPH::Quat::sIdentity(), primitive.GetPtr());
     settings.SetEmbedded();
     const auto result = settings.Create();
     if (result.HasError()) {

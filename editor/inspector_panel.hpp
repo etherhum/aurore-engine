@@ -39,9 +39,10 @@ struct ComponentInspectorEntry {
     ComponentInspectorDrawFn draw;
 };
 
-// The explicit component-type registry draw_inspector_panel() iterates over: Transform, Light
-// and Material (an entity with a MeshRenderer, 0022:T005). `MeshRenderer` itself is not
-// registered: its mesh reference has no editor surface (the asset browser is M21).
+// The explicit component-type registry draw_inspector_panel() iterates over: Transform, Light,
+// Material (an entity with a MeshRenderer, 0022:T005), Rigid Body and Collider (ADR-0025
+// section 7; the panel also draws an "Add Component" menu for the last two). `MeshRenderer`
+// itself is not registered: its mesh reference has no editor surface (the asset browser is M21).
 [[nodiscard]] const std::vector<ComponentInspectorEntry>& component_inspector_registry();
 
 // The mutable state the Material inspector entry shares with `main` across frames (ADR-0021

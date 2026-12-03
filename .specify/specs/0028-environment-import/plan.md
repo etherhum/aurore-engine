@@ -1,6 +1,6 @@
 # Plan: 0028 - Environment import command (MAINT-0028)
 
-Status: DRAFT (2026-12-01) — prepared by 0024:T007; one task, executed when selected by `/next` after M22's terminal delivery is verified.
+Status: COMPLETE (2026-12-03; PR#149 delivered; was IN_PROGRESS from 2026-12-01 and DRAFT) — prepared by 0024:T007; one task, executed when selected by `/next` after M22's terminal delivery is verified.
 
 ## Authority and starting boundary
 

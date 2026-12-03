@@ -1,6 +1,6 @@
 # Plan: 0025 - Unshadowed spotlights (M23 / Phase 8c)
 
-Status: DRAFT (2026-12-01) — prepared by 0024:T007; nothing is approved or implemented. The task decomposition below is a draft that T000 may re-split under the repository task protocol, preserving IDs T000-T005 and requirements R1-R10.
+Status: DRAFT (2026-12-01; DEFERRED by ADR-0024 on 2026-12-03: it resumes after M30, the playable walking skeleton, and nothing here changes) — prepared by 0024:T007; nothing is approved or implemented. The task decomposition below is a draft that T000 may re-split under the repository task protocol, preserving IDs T000-T005 and requirements R1-R10.
 
 ## Authority and starting boundary
 
@@ -11,7 +11,7 @@ It builds on delivered contracts: the scene renderer, the light model and the cl
 ## Fresh-session recovery
 
 1. Read the constitution and injected repository instructions, PROJECT_STATUS checkpoint, MILESTONES execution index, this feature's spec and the selected task record. Follow the existing `/next` protocol and ADR-0015.
-2. Verify the predecessor's PR is MERGED with a successful run and cleaned-up branch (`gh pr view`/`gh run list`, ADR-0015 2026-10-15 amendment). M23 starts only after M22's terminal delivery (the PR that carries 0024:T007) **and** MAINT-0028's delivery are verified.
+2. Verify the predecessor's PR is MERGED with a successful run and cleaned-up branch (`gh pr view`/`gh run list`, ADR-0015 2026-10-15 amendment). M23 is deferred by ADR-0024 and starts only after M30's terminal delivery (the playable walking skeleton); M22 and MAINT-0028 are already delivered.
 3. Create the ordinary owned **0025:T000** branch; reconcile only observed `[x]`/index/checkpoint facts there (never a bookkeeping PR), then run `pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json`.
 4. Execute only the first incomplete task. T000 (research, decision packet and the human decision, a new ADR) ends after its own delivery; once its delivery is verified the next task is **T001**, never a later one.
 
@@ -54,7 +54,7 @@ Create menu and Hierarchy buttons, Inspector fields, history, the marker or cone
 The complete live matrix below with real logs, the approved measurements and the required behavioural regressions. Bounded corrections only; no new mechanism.
 
 ### T005 - Convergence and next reservation
-Code vs Spec vs Plan vs Tasks/ADRs and the full DoD, the self-demo and the documentation-only M24 (0026 collision authoring) handoff with its own research/approval first task. The handoff carries what M23 leaves for M24.
+Code vs Spec vs Plan vs Tasks/ADRs and the full DoD, the self-demo and the documentation-only handoff of the next reserved milestone in the ROADMAP order at that time (M25 unless the human reorders) with its own research/approval first task. The handoff carries what M23 leaves for the next milestone.
 
 ## Validation protocols
 

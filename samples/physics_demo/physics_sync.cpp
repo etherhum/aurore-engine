@@ -1,31 +1,14 @@
 #include "physics_sync.hpp"
 
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/scene/physics_eligibility.hpp>
 
 #include <bit>
-#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
 
 namespace aurore::samples {
-namespace {
-
-bool is_finite(const core::Vec3& value) noexcept {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-bool valid_rotation(const glm::quat& rotation) noexcept {
-    // Component checks avoid float-norm underflow/overflow. The backend normalizes
-    // every finite nonzero quaternion using double intermediates.
-    return std::isfinite(rotation.x) && std::isfinite(rotation.y) && std::isfinite(rotation.z) &&
-           std::isfinite(rotation.w) &&
-           (rotation.x != 0.0F || rotation.y != 0.0F || rotation.z != 0.0F || rotation.w != 0.0F);
-}
-
-} // namespace
-
 PhysicsSync::PhysicsSync(ecs::Registry& registry, physics::PhysicsBackend& backend)
     : registry_(registry), backend_(backend) {}
 
@@ -39,50 +22,11 @@ std::size_t PhysicsSync::EntityHash::operator()(ecs::Entity entity) const noexce
 }
 
 std::optional<PhysicsSync::Components> PhysicsSync::eligible_components(ecs::Entity entity) const {
-    if (!registry_.has<ecs::Transform>(entity) || !registry_.has<ecs::RigidBody>(entity) ||
-        (registry_.has<scene::Parent>(entity) &&
-         registry_.get<scene::Parent>(entity).parent != ecs::kNullEntity)) {
+    const auto classified = scene::classify_physics_body(registry_, entity);
+    if (!classified) {
         return std::nullopt;
     }
-
-    const bool has_box = registry_.has<ecs::BoxCollider>(entity);
-    const bool has_sphere = registry_.has<ecs::SphereCollider>(entity);
-    if (has_box == has_sphere) {
-        return std::nullopt;
-    }
-
-    const auto& transform = registry_.get<ecs::Transform>(entity);
-    const auto& rigid_body = registry_.get<ecs::RigidBody>(entity);
-    if (!is_finite(transform.position) || !valid_rotation(transform.rotation) ||
-        !std::isfinite(rigid_body.friction) || rigid_body.friction < 0.0F ||
-        !std::isfinite(rigid_body.restitution) || rigid_body.restitution < 0.0F ||
-        rigid_body.restitution > 1.0F) {
-        return std::nullopt;
-    }
-    switch (rigid_body.motion_type) {
-    case physics::MotionType::Static:
-    case physics::MotionType::Kinematic:
-        break;
-    case physics::MotionType::Dynamic:
-        if (!std::isfinite(rigid_body.mass) || rigid_body.mass <= 0.0F) {
-            return std::nullopt;
-        }
-        break;
-    default:
-        return std::nullopt;
-    }
-
-    const auto* box = has_box ? &registry_.get<ecs::BoxCollider>(entity) : nullptr;
-    const auto* sphere = has_sphere ? &registry_.get<ecs::SphereCollider>(entity) : nullptr;
-    if (box != nullptr) {
-        const auto& extents = box->half_extents;
-        if (!is_finite(extents) || extents.x <= 0.0F || extents.y <= 0.0F || extents.z <= 0.0F) {
-            return std::nullopt;
-        }
-    } else if (!std::isfinite(sphere->radius) || sphere->radius <= 0.0F) {
-        return std::nullopt;
-    }
-    return Components{&transform, &rigid_body, box, sphere};
+    return *classified;
 }
 
 bool PhysicsSync::same_configuration(const BodyRecord& record,
@@ -96,16 +40,13 @@ bool PhysicsSync::same_configuration(const BodyRecord& record,
         previous.friction != current.friction || previous.restitution != current.restitution) {
         return false;
     }
-    if (components.box != nullptr) {
-        return record.box_half_extents.has_value() &&
-               *record.box_half_extents == components.box->half_extents;
-    }
-    return record.sphere_radius.has_value() && *record.sphere_radius == components.sphere->radius;
+    return record.collider == *components.collider;
 }
 
 PhysicsSync::BodyRecord PhysicsSync::create_body(const Components& components) {
     const auto& transform = *components.transform;
     const auto& rigid_body = *components.rigid_body;
+    const auto& collider = *components.collider;
     const physics::BodyDesc desc{
         .motion_type = rigid_body.motion_type,
         .position = transform.position,
@@ -113,17 +54,11 @@ PhysicsSync::BodyRecord PhysicsSync::create_body(const Components& components) {
         .mass = rigid_body.mass,
         .friction = rigid_body.friction,
         .restitution = rigid_body.restitution,
-        .box_half_extents = components.box != nullptr
-                                ? std::optional<core::Vec3>{components.box->half_extents}
-                                : std::nullopt,
-        .sphere_radius = components.sphere != nullptr
-                             ? std::optional<float>{components.sphere->radius}
-                             : std::nullopt,
+        .shape = collider.shape,
+        .shape_offset = collider.center,
     };
-    return BodyRecord{.body = backend_.create_body(desc),
-                      .rigid_body = rigid_body,
-                      .box_half_extents = desc.box_half_extents,
-                      .sphere_radius = desc.sphere_radius};
+    return BodyRecord{
+        .body = backend_.create_body(desc), .rigid_body = rigid_body, .collider = collider};
 }
 
 void PhysicsSync::add_body(ecs::Entity entity, const Components& components) {

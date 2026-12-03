@@ -1,6 +1,6 @@
 # ADR-0013: Physics foundation integration and ownership
 
-Status: ACCEPTED (2026-10-12)
+Status: ACCEPTED (2026-10-12); the component, `BodyDesc` shape and physics-persistence parts are amended for collision authoring by [ADR-0025](ADR-0025-collision-authoring.md) (2026-12-03)
 Approval evidence: [0015:T001 human receipt](../../.specify/specs/0015-physics-foundation/tasks.md), the user's explicit selections "Approve independent pool", "Approve phased delivery", and "Approve complete contract" in the approval-checkpoint invocation.
 
 ## Context

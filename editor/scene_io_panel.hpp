@@ -39,8 +39,9 @@ struct SceneIoAction {
 // `light_warning` the lights the renderer ignores or skips (empty when none; ADR-0020 section 5):
 // both come from light_feed.hpp and are only displayed, the warning in amber.
 //
-// `import_status` is the one-line result of the last File > Import Mesh... (empty before the
-// first import; ADR-0019 section 5): shown as a status line, in red when `import_failed`.
+// `import_status` is the one-line result of the last File > Import Mesh... / Import Environment...
+// or asset drop (empty before the first one; ADR-0019 section 5): shown as a status line, in red
+// when `import_failed`.
 [[nodiscard]] SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size,
                                                 std::size_t unresolved_mesh_count,
                                                 std::size_t dirty_material_count,

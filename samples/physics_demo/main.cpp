@@ -152,8 +152,8 @@ int main() {
         floor, ecs::Transform{.position = {0.0F, -0.25F, 0.0F}, .scale = {10.0F, 0.5F, 10.0F}});
     registry.emplace<ecs::RigidBody>(floor,
                                      ecs::RigidBody{.motion_type = physics::MotionType::Static});
-    registry.emplace<ecs::BoxCollider>(floor,
-                                       ecs::BoxCollider{.half_extents = {5.0F, 0.25F, 5.0F}});
+    registry.emplace<ecs::Collider>(
+        floor, ecs::Collider{.shape = physics::BoxShape{.half_extents = {5.0F, 0.25F, 5.0F}}});
     registry.emplace<ecs::MeshRenderer>(floor, ecs::MeshRenderer{.mesh = cube_mesh});
     registry.emplace<DemoColor>(floor, DemoColor{.r = 0.45F, .g = 0.45F, .b = 0.48F});
 
@@ -173,8 +173,9 @@ int main() {
                                         .scale = {1.0F, 1.0F, 1.0F}});
                 registry.emplace<ecs::RigidBody>(
                     box, ecs::RigidBody{.motion_type = physics::MotionType::Dynamic});
-                registry.emplace<ecs::BoxCollider>(
-                    box, ecs::BoxCollider{.half_extents = {0.5F, 0.5F, 0.5F}});
+                registry.emplace<ecs::Collider>(
+                    box,
+                    ecs::Collider{.shape = physics::BoxShape{.half_extents = {0.5F, 0.5F, 0.5F}}});
                 registry.emplace<ecs::MeshRenderer>(box, ecs::MeshRenderer{.mesh = cube_mesh});
                 registry.emplace<DemoColor>(box, kLayerColors[layer]);
             }

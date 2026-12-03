@@ -23,8 +23,10 @@ bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
     case MenuCommand::ToggleAssetsPanel:
+    case MenuCommand::ToggleShowAllColliders:
         return true;
     case MenuCommand::ImportMesh:
+    case MenuCommand::ImportEnvironment:
     case MenuCommand::LoadScene:
     case MenuCommand::SaveScene:
     case MenuCommand::SaveSceneAs:
@@ -38,6 +40,8 @@ const char* menu_label(MenuCommand command) noexcept {
     switch (command) {
     case MenuCommand::ImportMesh:
         return "Import Mesh...";
+    case MenuCommand::ImportEnvironment:
+        return "Import Environment...";
     case MenuCommand::LoadScene:
         return "Load Scene...";
     case MenuCommand::SaveScene:
@@ -62,6 +66,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Point Light";
     case MenuCommand::ToggleAssetsPanel:
         return "Assets";
+    case MenuCommand::ToggleShowAllColliders:
+        return "Show All Colliders";
     }
     return "";
 }
@@ -79,6 +85,7 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::FrameSelected:
         return "F";
     case MenuCommand::ImportMesh:
+    case MenuCommand::ImportEnvironment:
     case MenuCommand::LoadScene:
     case MenuCommand::SaveScene:
     case MenuCommand::SaveSceneAs:
@@ -86,6 +93,7 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
     case MenuCommand::ToggleAssetsPanel:
+    case MenuCommand::ToggleShowAllColliders:
         return "";
     }
     return "";
@@ -102,6 +110,14 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
             return false;
         }
         ops.import_mesh(*chosen);
+        return true;
+    }
+    case MenuCommand::ImportEnvironment: {
+        const std::optional<std::filesystem::path> chosen = ops.choose_environment_to_import();
+        if (!chosen.has_value()) {
+            return false;
+        }
+        ops.import_environment(*chosen);
         return true;
     }
     case MenuCommand::LoadScene: {
@@ -149,6 +165,9 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
         return true;
     case MenuCommand::ToggleAssetsPanel:
         ops.toggle_assets_panel();
+        return true;
+    case MenuCommand::ToggleShowAllColliders:
+        ops.toggle_show_all_colliders();
         return true;
     }
     return false;

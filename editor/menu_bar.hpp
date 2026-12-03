@@ -20,6 +20,8 @@ namespace aurore::editor {
 // Import Mesh... (0020:T003a) opens the OS dialog and hands the chosen file to the import.
 enum class MenuCommand : std::uint8_t {
     ImportMesh,
+    // File > Import Environment... (0028:T000): the OS dialog for a Radiance .hdr and the import.
+    ImportEnvironment,
     LoadScene,
     SaveScene,
     SaveSceneAs,
@@ -33,6 +35,9 @@ enum class MenuCommand : std::uint8_t {
     CreatePointLight,
     // View > Assets: shows or hides the dockable Assets window (0023:T001).
     ToggleAssetsPanel,
+    // View > Show All Colliders: session-only toggle of the collider outlines of every entity
+    // (0026:T003a, ADR-0025 section 8); the selected entity's outline is always drawn.
+    ToggleShowAllColliders,
 };
 
 // The editor facts that decide whether a command can run right now. Plain values captured by
@@ -43,6 +48,8 @@ struct MenuState {
     bool has_selection = false;
     // The Assets window is currently shown (the View > Assets check mark).
     bool assets_panel_open = false;
+    // "Show All Colliders" is on (the View check mark).
+    bool show_all_colliders = false;
     // A gizmo drag owns the pointer and an edit interaction is open: nothing that replaces,
     // saves or replays the scene may run until it ends (the shortcuts are gated the same way,
     // ADR-0018 section 3). Quit is always available.
@@ -62,6 +69,8 @@ struct MenuState {
 struct MenuOperations {
     std::function<std::optional<std::filesystem::path>()> choose_mesh_to_import;
     std::function<void(const std::filesystem::path&)> import_mesh;
+    std::function<std::optional<std::filesystem::path>()> choose_environment_to_import;
+    std::function<void(const std::filesystem::path&)> import_environment;
     std::function<std::optional<std::filesystem::path>()> choose_scene_to_open;
     std::function<std::optional<std::filesystem::path>()> choose_scene_to_save;
     std::function<std::filesystem::path()> current_scene_path;
@@ -79,6 +88,8 @@ struct MenuOperations {
     std::function<void()> create_point_light;
     // View > Assets: the same toggle the window's own close button flips.
     std::function<void()> toggle_assets_panel;
+    // View > Show All Colliders: flips the session-only flag (never persisted).
+    std::function<void()> toggle_show_all_colliders;
 };
 
 // Runs `command` when it is enabled for `state`. Returns true when an operation ran. A disabled

@@ -19,14 +19,13 @@
 
 using aurore::assets::AssetId;
 using aurore::core::Vec3;
-using aurore::ecs::BoxCollider;
+using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::MaterialRef;
 using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
 using aurore::ecs::RigidBody;
-using aurore::ecs::SphereCollider;
 using aurore::ecs::Transform;
 using aurore::editor::capture_subtree;
 using aurore::editor::create_entity;
@@ -161,9 +160,12 @@ TEST_CASE("duplicate_entity copies a root and selects the copy", "[editor][ops]"
     registry.emplace<MeshRenderer>(source, MeshRenderer{.mesh = mesh, .first_index = 6});
     registry.emplace<MaterialRef>(source, MaterialRef{.material = material});
     registry.emplace<DemoColor>(source, DemoColor{.r = 0.1F, .g = 0.2F, .b = 0.3F});
-    registry.emplace<RigidBody>(source);
-    registry.emplace<BoxCollider>(source);
-    registry.emplace<SphereCollider>(source);
+    const RigidBody body{
+        .motion_type = aurore::physics::MotionType::Dynamic, .mass = 3.5F, .restitution = 0.25F};
+    const Collider collider{.center = {0.0F, 0.5F, 0.0F},
+                            .shape = aurore::physics::SphereShape{.radius = 0.75F}};
+    registry.emplace<RigidBody>(source, body);
+    registry.emplace<Collider>(source, collider);
     selection.select(registry, source);
 
     const Entity copy = duplicate_entity(scene, selection, source);
@@ -183,11 +185,20 @@ TEST_CASE("duplicate_entity copies a root and selects the copy", "[editor][ops]"
     CHECK(registry.get<MaterialRef>(copy).material == material);
     REQUIRE(registry.has<DemoColor>(copy));
     CHECK(registry.get<DemoColor>(copy).g == 0.2F);
-    CHECK_FALSE(registry.has<RigidBody>(copy));
-    CHECK_FALSE(registry.has<BoxCollider>(copy));
-    CHECK_FALSE(registry.has<SphereCollider>(copy));
-    // The original keeps everything, including physics, untouched.
-    CHECK(registry.has<RigidBody>(source));
+    // ADR-0025 section 3: a duplicate keeps the physics data (registry entries), as every
+    // surveyed engine does; this replaces the earlier test that a duplicate dropped it.
+    REQUIRE(registry.has<RigidBody>(copy));
+    CHECK(registry.get<RigidBody>(copy).motion_type == body.motion_type);
+    CHECK(registry.get<RigidBody>(copy).mass == body.mass);
+    CHECK(registry.get<RigidBody>(copy).friction == body.friction);
+    CHECK(registry.get<RigidBody>(copy).restitution == body.restitution);
+    REQUIRE(registry.has<Collider>(copy));
+    CHECK(registry.get<Collider>(copy) == collider);
+    // The copy's physics is its own: editing it leaves the original untouched.
+    registry.get<Collider>(copy).center.y = 9.0F;
+    registry.get<RigidBody>(copy).mass = 1.0F;
+    CHECK(registry.get<Collider>(source) == collider);
+    CHECK(registry.get<RigidBody>(source).mass == body.mass);
     CHECK(registry.get<MaterialRef>(source).material == material);
 }
 
@@ -347,6 +358,10 @@ TEST_CASE("A snapshot outlives its subtree and reproduces it", "[editor][ops]") 
     // An unresolved reference is captured and restored like any other: nothing is re-resolved.
     const AssetId material = AssetId::generate();
     registry.emplace<MaterialRef>(leaf, MaterialRef{.material = material});
+    const Collider collider{.center = {0.0F, 1.0F, 0.0F},
+                            .shape = aurore::physics::BoxShape{.half_extents = {1.0F, 2.0F, 3.0F}}};
+    registry.emplace<RigidBody>(root, RigidBody{.friction = 0.9F});
+    registry.emplace<Collider>(root, collider);
 
     const auto snapshot = capture_subtree(registry, root);
     REQUIRE(delete_entity(scene, leaf));
@@ -356,6 +371,10 @@ TEST_CASE("A snapshot outlives its subtree and reproduces it", "[editor][ops]") 
     const Entity restored = instantiate_subtree(scene, snapshot);
 
     CHECK(registry.get<Name>(restored).value == "Root");
+    REQUIRE(registry.has<RigidBody>(restored));
+    CHECK(registry.get<RigidBody>(restored).friction == 0.9F);
+    REQUIRE(registry.has<Collider>(restored));
+    CHECK(registry.get<Collider>(restored) == collider);
     REQUIRE(children_of(scene, restored).size() == 1);
     const Entity restored_leaf = children_of(scene, restored)[0];
     CHECK(registry.get<Name>(restored_leaf).value == "Leaf");

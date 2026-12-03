@@ -11,13 +11,16 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
 #include <imgui.h>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 #include "edit_history.hpp"
 #include "entity_name.hpp"
 #include "light_feed.hpp"
 #include "material_authoring.hpp"
+#include "physics_authoring.hpp"
 
 namespace aurore::editor {
 
@@ -355,6 +358,182 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
     return changed;
 }
 
+bool has_rigid_body(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::RigidBody>(entity);
+}
+
+bool has_collider(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::Collider>(entity);
+}
+
+// The physics widgets' ids in g_open_widget (transform 0-2, light 10-13, material 20-24). One
+// interaction (a drag or a typed value) is one PhysicsEdit holding the RigidBody and Collider as
+// they were before the widget could change them this frame (ADR-0025 section 7).
+constexpr int kMassWidget = 30;
+constexpr int kFrictionWidget = 31;
+constexpr int kRestitutionWidget = 32;
+constexpr int kCenterWidget = 33;
+constexpr int kHalfExtentsWidget = 34;
+constexpr int kRadiusWidget = 35;
+constexpr float kPhysicsDragSpeed = 0.01F;
+
+void track_physics_widget(const ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                          int widget, const PhysicsState& before_widget) {
+    if (ImGui::IsItemActivated()) {
+        history.begin_physics_edit(registry, entity, before_widget);
+        g_open_widget = widget;
+    }
+    if (ImGui::IsItemDeactivated() && g_open_widget == widget) {
+        history.end_physics_edit(registry);
+        g_open_widget = kNoWidget;
+    }
+}
+
+// The eligibility rule of ADR-0013/0025, explained when the entity does not become a body.
+void draw_physics_status(const ecs::Registry& registry, ecs::Entity entity) {
+    if (const std::optional<std::string_view> message = physics_status_message(registry, entity)) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+        ImGui::TextWrapped("%.*s", static_cast<int>(message->size()), message->data());
+        ImGui::PopStyleColor();
+    }
+}
+
+bool draw_rigid_body_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                               MaterialInspectorContext& /*materials*/) {
+    draw_physics_status(registry, entity);
+    bool changed = false;
+
+    static constexpr std::array<const char*, 3> kMotionLabels = {"Static", "Kinematic", "Dynamic"};
+    static constexpr std::array<physics::MotionType, 3> kMotionTypes = {
+        physics::MotionType::Static, physics::MotionType::Kinematic, physics::MotionType::Dynamic};
+    const physics::MotionType current = registry.get<ecs::RigidBody>(entity).motion_type;
+    const char* current_label = kMotionLabels[0];
+    for (std::size_t i = 0; i < kMotionTypes.size(); ++i) {
+        if (kMotionTypes[i] == current) {
+            current_label = kMotionLabels[i];
+        }
+    }
+    if (ImGui::BeginCombo("Motion", current_label)) {
+        for (std::size_t i = 0; i < kMotionTypes.size(); ++i) {
+            if (ImGui::Selectable(kMotionLabels[i], kMotionTypes[i] == current)) {
+                changed |= set_motion_type(registry, history, entity, kMotionTypes[i]);
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    ecs::RigidBody& body = registry.get<ecs::RigidBody>(entity);
+    const auto value_widget = [&](const char* label, float* value, float low, float high,
+                                  const char* format, ImGuiSliderFlags extra, int widget) {
+        const PhysicsState before = capture_physics(registry, entity);
+        const bool edited = ImGui::DragFloat(label, value, kPhysicsDragSpeed, low, high, format,
+                                             ImGuiSliderFlags_AlwaysClamp | extra);
+        if (edited) {
+            clamp_rigid_body(body);
+        }
+        track_physics_widget(registry, entity, history, widget, before);
+        changed |= edited;
+    };
+    value_widget("Mass (kg)", &body.mass, kMinMass, kMaxMass, "%.3f", ImGuiSliderFlags_Logarithmic,
+                 kMassWidget);
+    value_widget("Friction", &body.friction, 0.0F, kMaxFriction, "%.3f", ImGuiSliderFlags_None,
+                 kFrictionWidget);
+    value_widget("Restitution", &body.restitution, 0.0F, kMaxRestitution, "%.3f",
+                 ImGuiSliderFlags_None, kRestitutionWidget);
+
+    if (ImGui::Button("Remove Rigid Body")) {
+        changed |= remove_rigid_body(registry, history, entity);
+    }
+    return changed;
+}
+
+bool draw_collider_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                             MaterialInspectorContext& context) {
+    draw_physics_status(registry, entity);
+    bool changed = false;
+
+    const ColliderShapeKind kind = collider_shape_kind(registry.get<ecs::Collider>(entity));
+    if (ImGui::BeginCombo("Shape", kind == ColliderShapeKind::Box ? "Box" : "Sphere")) {
+        if (ImGui::Selectable("Box", kind == ColliderShapeKind::Box)) {
+            changed |= set_collider_shape(registry, history, entity, ColliderShapeKind::Box);
+        }
+        if (ImGui::Selectable("Sphere", kind == ColliderShapeKind::Sphere)) {
+            changed |= set_collider_shape(registry, history, entity, ColliderShapeKind::Sphere);
+        }
+        ImGui::EndCombo();
+    }
+
+    // Fetched after the shape selector, which may have replaced the shape alternative.
+    ecs::Collider& collider = registry.get<ecs::Collider>(entity);
+    PhysicsState before = capture_physics(registry, entity);
+    bool edited =
+        ImGui::DragFloat3("Center (m)", &collider.center.x, kPhysicsDragSpeed, -kMaxColliderCenter,
+                          kMaxColliderCenter, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    if (edited) {
+        clamp_collider(collider);
+    }
+    track_physics_widget(registry, entity, history, kCenterWidget, before);
+    changed |= edited;
+
+    before = capture_physics(registry, entity);
+    if (auto* box = std::get_if<physics::BoxShape>(&collider.shape)) {
+        edited = ImGui::DragFloat3("Half Extents (m)", &box->half_extents.x, kPhysicsDragSpeed,
+                                   kMinColliderSize, kMaxColliderSize, "%.3f",
+                                   ImGuiSliderFlags_AlwaysClamp);
+        if (edited) {
+            clamp_collider(collider);
+        }
+        track_physics_widget(registry, entity, history, kHalfExtentsWidget, before);
+    } else if (auto* sphere = std::get_if<physics::SphereShape>(&collider.shape)) {
+        edited =
+            ImGui::DragFloat("Radius (m)", &sphere->radius, kPhysicsDragSpeed, kMinColliderSize,
+                             kMaxColliderSize, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        if (edited) {
+            clamp_collider(collider);
+        }
+        track_physics_widget(registry, entity, history, kRadiusWidget, before);
+    }
+    changed |= edited;
+
+    if (registry.has<ecs::MeshRenderer>(entity)) {
+        if (ImGui::Button("Fit to Mesh")) {
+            changed |= fit_collider_to_mesh(registry, context.assets, history, entity);
+        }
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Remove Collider")) {
+        changed |= remove_collider(registry, history, entity);
+    }
+    return changed;
+}
+
+// The "Add Component" menu (ADR-0025 section 7): Rigid Body and Collider > Box/Sphere, each
+// offered only while the entity does not have it.
+void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                             MaterialInspectorContext& context) {
+    if (ImGui::Button("Add Component")) {
+        ImGui::OpenPopup("AddComponent");
+    }
+    if (!ImGui::BeginPopup("AddComponent")) {
+        return;
+    }
+    if (ImGui::MenuItem("Rigid Body", nullptr, false, !registry.has<ecs::RigidBody>(entity))) {
+        static_cast<void>(add_rigid_body(registry, history, entity));
+    }
+    if (ImGui::BeginMenu("Collider", !registry.has<ecs::Collider>(entity))) {
+        if (ImGui::MenuItem("Box")) {
+            static_cast<void>(
+                add_collider(registry, context.assets, history, entity, ColliderShapeKind::Box));
+        }
+        if (ImGui::MenuItem("Sphere")) {
+            static_cast<void>(
+                add_collider(registry, context.assets, history, entity, ColliderShapeKind::Sphere));
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndPopup();
+}
+
 // The name field's pending edit (see NameEditSession for the commit/discard rules).
 NameEditSession g_name_edit;
 
@@ -398,6 +577,16 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .has = has_material_target,
             .draw = draw_material_inspector,
         },
+        ComponentInspectorEntry{
+            .name = "Rigid Body",
+            .has = has_rigid_body,
+            .draw = draw_rigid_body_inspector,
+        },
+        ComponentInspectorEntry{
+            .name = "Collider",
+            .has = has_collider,
+            .draw = draw_collider_inspector,
+        },
     };
     return registry;
 }
@@ -410,6 +599,7 @@ void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
     if (g_open_widget != kNoWidget && !ImGui::IsAnyItemActive()) {
         history.end_transform_edit(current_scene.registry());
         history.end_light_edit(current_scene.registry());
+        history.end_physics_edit(current_scene.registry());
         history.end_material_edit();
         g_open_widget = kNoWidget;
     }
@@ -434,6 +624,9 @@ void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
             }
         }
     }
+
+    ImGui::Separator();
+    draw_add_component_menu(current_scene.registry(), selected, history, materials);
 
     ImGui::End();
 }

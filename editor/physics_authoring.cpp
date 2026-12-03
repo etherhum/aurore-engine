@@ -1,0 +1,219 @@
+#include "physics_authoring.hpp"
+
+#include <aurore/scene/physics_eligibility.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <variant>
+
+#include "edit_history.hpp"
+
+namespace aurore::editor {
+
+namespace {
+
+[[nodiscard]] float clamp_finite(float value, float fallback, float low, float high) noexcept {
+    return std::clamp(std::isfinite(value) ? value : fallback, low, high);
+}
+
+[[nodiscard]] bool finite(const core::Vec3& value) noexcept {
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+[[nodiscard]] core::Vec3 entity_scale(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::Transform>(entity) ? registry.get<ecs::Transform>(entity).scale
+                                                : core::Vec3{1.0F, 1.0F, 1.0F};
+}
+
+// Applies `after` to the entity's physics components and records the change as one entry.
+bool apply_and_record(ecs::Registry& registry, EditHistory& history, ecs::Entity entity,
+                      const PhysicsState& before, const PhysicsState& after) {
+    if (same_physics(before, after)) {
+        return false;
+    }
+    apply_physics(registry, entity, after);
+    history.record_physics(entity, before, after);
+    return true;
+}
+
+} // namespace
+
+ColliderShapeKind collider_shape_kind(const ecs::Collider& collider) noexcept {
+    return std::holds_alternative<physics::SphereShape>(collider.shape) ? ColliderShapeKind::Sphere
+                                                                        : ColliderShapeKind::Box;
+}
+
+void clamp_rigid_body(ecs::RigidBody& rigid_body) noexcept {
+    const ecs::RigidBody defaults{};
+    rigid_body.mass = clamp_finite(rigid_body.mass, defaults.mass, kMinMass, kMaxMass);
+    rigid_body.friction = clamp_finite(rigid_body.friction, defaults.friction, 0.0F, kMaxFriction);
+    rigid_body.restitution =
+        clamp_finite(rigid_body.restitution, defaults.restitution, 0.0F, kMaxRestitution);
+}
+
+void clamp_collider(ecs::Collider& collider) noexcept {
+    for (int axis = 0; axis < 3; ++axis) {
+        collider.center[axis] =
+            clamp_finite(collider.center[axis], 0.0F, -kMaxColliderCenter, kMaxColliderCenter);
+    }
+    if (auto* box = std::get_if<physics::BoxShape>(&collider.shape)) {
+        for (int axis = 0; axis < 3; ++axis) {
+            box->half_extents[axis] = clamp_finite(box->half_extents[axis], kDefaultColliderSize,
+                                                   kMinColliderSize, kMaxColliderSize);
+        }
+    } else if (auto* sphere = std::get_if<physics::SphereShape>(&collider.shape)) {
+        sphere->radius =
+            clamp_finite(sphere->radius, kDefaultColliderSize, kMinColliderSize, kMaxColliderSize);
+    }
+}
+
+std::optional<assets::MeshBounds> entity_mesh_bounds(const ecs::Registry& registry,
+                                                     const assets::AssetManager& asset_manager,
+                                                     ecs::Entity entity) {
+    if (!registry.valid(entity) || !registry.has<ecs::MeshRenderer>(entity)) {
+        return std::nullopt;
+    }
+    const auto& renderer = registry.get<ecs::MeshRenderer>(entity);
+    const assets::MeshAsset* mesh = asset_manager.find(renderer.mesh);
+    if (mesh == nullptr) {
+        return std::nullopt;
+    }
+    const std::optional<assets::SubMesh> sub_mesh =
+        assets::find_sub_mesh(*mesh, renderer.first_index);
+    if (!sub_mesh || !sub_mesh->bounds.valid || !finite(sub_mesh->bounds.min) ||
+        !finite(sub_mesh->bounds.max) ||
+        glm::any(glm::greaterThan(sub_mesh->bounds.min, sub_mesh->bounds.max))) {
+        return std::nullopt;
+    }
+    return sub_mesh->bounds;
+}
+
+ecs::Collider fit_collider(const std::optional<assets::MeshBounds>& bounds, const core::Vec3& scale,
+                           ColliderShapeKind kind) {
+    core::Vec3 center{0.0F};
+    core::Vec3 half_extents{kDefaultColliderSize};
+    if (bounds.has_value() && bounds->valid && finite(scale)) {
+        const core::Vec3 fitted_center = (bounds->min + bounds->max) * 0.5F * scale;
+        const core::Vec3 fitted_half = (bounds->max - bounds->min) * 0.5F * glm::abs(scale);
+        if (finite(fitted_center) && finite(fitted_half)) {
+            center = fitted_center;
+            half_extents = fitted_half;
+        }
+    }
+    ecs::Collider collider{.center = center,
+                           .shape = physics::BoxShape{.half_extents = half_extents}};
+    if (kind == ColliderShapeKind::Sphere) {
+        collider.shape = physics::SphereShape{
+            .radius = std::max({half_extents.x, half_extents.y, half_extents.z})};
+    }
+    clamp_collider(collider);
+    return collider;
+}
+
+ecs::Collider with_shape_kind(const ecs::Collider& collider, ColliderShapeKind kind) {
+    if (collider_shape_kind(collider) == kind) {
+        return collider;
+    }
+    ecs::Collider result = collider;
+    if (const auto* box = std::get_if<physics::BoxShape>(&collider.shape)) {
+        result.shape = physics::SphereShape{
+            .radius = std::max({box->half_extents.x, box->half_extents.y, box->half_extents.z})};
+    } else if (const auto* sphere = std::get_if<physics::SphereShape>(&collider.shape)) {
+        result.shape = physics::BoxShape{.half_extents = core::Vec3{sphere->radius}};
+    }
+    clamp_collider(result);
+    return result;
+}
+
+bool add_rigid_body(ecs::Registry& registry, EditHistory& history, ecs::Entity entity) {
+    if (!registry.valid(entity) || registry.has<ecs::RigidBody>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.rigid_body = ecs::RigidBody{};
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+bool add_collider(ecs::Registry& registry, const assets::AssetManager& asset_manager,
+                  EditHistory& history, ecs::Entity entity, ColliderShapeKind kind) {
+    if (!registry.valid(entity) || registry.has<ecs::Collider>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.collider = fit_collider(entity_mesh_bounds(registry, asset_manager, entity),
+                                  entity_scale(registry, entity), kind);
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+bool remove_rigid_body(ecs::Registry& registry, EditHistory& history, ecs::Entity entity) {
+    if (!registry.valid(entity) || !registry.has<ecs::RigidBody>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.rigid_body.reset();
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+bool remove_collider(ecs::Registry& registry, EditHistory& history, ecs::Entity entity) {
+    if (!registry.valid(entity) || !registry.has<ecs::Collider>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.collider.reset();
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+bool set_collider_shape(ecs::Registry& registry, EditHistory& history, ecs::Entity entity,
+                        ColliderShapeKind kind) {
+    if (!registry.valid(entity) || !registry.has<ecs::Collider>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.collider = with_shape_kind(*before.collider, kind);
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+bool set_motion_type(ecs::Registry& registry, EditHistory& history, ecs::Entity entity,
+                     physics::MotionType motion_type) {
+    if (!registry.valid(entity) || !registry.has<ecs::RigidBody>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.rigid_body->motion_type = motion_type;
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+bool fit_collider_to_mesh(ecs::Registry& registry, const assets::AssetManager& asset_manager,
+                          EditHistory& history, ecs::Entity entity) {
+    if (!registry.valid(entity) || !registry.has<ecs::Collider>(entity) ||
+        !registry.has<ecs::MeshRenderer>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.collider =
+        fit_collider(entity_mesh_bounds(registry, asset_manager, entity),
+                     entity_scale(registry, entity), collider_shape_kind(*before.collider));
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+std::optional<std::string_view> physics_status_message(const ecs::Registry& registry,
+                                                       ecs::Entity entity) {
+    if (!registry.valid(entity) ||
+        (!registry.has<ecs::RigidBody>(entity) && !registry.has<ecs::Collider>(entity))) {
+        return std::nullopt;
+    }
+    const auto classified = scene::classify_physics_body(registry, entity);
+    if (classified.has_value()) {
+        return std::nullopt;
+    }
+    return scene::physics_ineligibility_message(classified.error());
+}
+
+} // namespace aurore::editor

@@ -1,7 +1,7 @@
 # Aurore Engine — Constitution
 
 Status: ACTIVE
-Version: 1.3.0
+Version: 1.4.0
 Last updated: 2026-10-15
 
 This document defines the non-negotiable rules of the Aurore project. It is
@@ -46,9 +46,9 @@ faster.
 - Source control: Git + GitHub. Repository is currently **private**.
 - Physics: abstraction over a pluggable backend; initial backend is Jolt
   Physics (see ADR-0004).
-- AI workflow: tool-agnostic spec-driven development, with OMP `/next`
-  and OpenCode as adapters over repository memory (see ADR-0005 and
-  ADR-0012). No tool session or adapter owns product/architecture truth.
+- AI workflow: tool-agnostic spec-driven development, with Claude Code
+  (`.claude/`, `CLAUDE.md`) as the adapter over repository memory (see
+  ADR-0005 and ADR-0012). No tool session or adapter owns product/architecture truth.
 
 Any change to a decision in this section is an **architecture change** and
 requires the process in Section 7.
@@ -83,7 +83,7 @@ bookkeeping PR. No evidence release or archive is required.
 | `docs/known-issues.md` | Registry of known bugs/limitations |
 | `docs/performance/*.json` | Performance baselines |
 | `docs/architecture/overview.md` | Navigation to current contracts; no competing decisions |
-| `.omp/commands/next.md` | Tool adapter for AGENTS.md's one-task execution protocol |
+| `.claude/commands/next.md` | Tool adapter for AGENTS.md's one-task execution protocol |
 
 If two documents disagree: stop, identify the owning document, fix the
 others, and write/update an ADR if the disagreement stems from an
@@ -180,3 +180,8 @@ corresponding ADR.
   is recorded as a ledger line and verified with `gh pr view`/`gh run list`.
   All approval, acceptance, review, DoD, protected-CI, exact-head merge and
   one-task-per-`/next` gates are unchanged.
+- 1.4.0 (2026-12-03): Human-approved move from Oh My Pi/OpenCode to Claude
+  Code (audit plan E, "Oui, cet ordre"). `.omp/` and `opencode.json` are
+  removed; the `/next` protocol moves unchanged to `.claude/commands/next.md`
+  and the OpenCode agent roles to `.claude/agents/`. No rule, gate or
+  ownership changes.

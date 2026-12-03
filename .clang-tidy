@@ -7,7 +7,23 @@ Checks: >
   cppcoreguidelines-*,
   readability-*,
   -modernize-use-trailing-return-type,
-  -readability-identifier-length
+  -readability-identifier-length,
+  -cppcoreguidelines-avoid-do-while,
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-vararg,
+  -bugprone-easily-swappable-parameters,
+  -performance-enum-size
+
+# Human-approved 2026-12-03 (Claude Code session, step A of the clang-tidy
+# cleanup): the checks disabled above do not fit a Vulkan engine (do-while
+# in VK_CHECK-style macros, Vulkan unions, unchecked operator[] and pointer
+# arithmetic/reinterpret_cast on mapped GPU memory, logging varargs,
+# swappable-parameter and enum-size style advice). Magic numbers stay enabled
+# in engine code. tests/.clang-tidy relaxes test-only noise further.
 
 # Approved 2026-10-09: all configured checks still run and are reported.
 # These correctness/security/local-copy checks block delivery; generic API,

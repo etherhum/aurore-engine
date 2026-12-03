@@ -710,3 +710,203 @@ TEST_CASE("Scene::load ignores unknown root keys, the tolerance an older reader 
     std::filesystem::remove(path);
     std::filesystem::remove(resaved);
 }
+
+// ADR-0025 section 2 (0026:T002a): RigidBody and Collider persist with the scene at version 1.
+namespace {
+template <typename T> std::size_t count_of(Scene& scene) {
+    std::size_t count = 0;
+    for (auto [entity, component] : aurore::ecs::View<T>(scene.registry())) {
+        (void)entity;
+        (void)component;
+        ++count;
+    }
+    return count;
+}
+
+Entity find_named(Scene& scene, const std::string& name) {
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
+        (void)transform;
+        if (name_of(scene, entity) == name) {
+            return entity;
+        }
+    }
+    return aurore::ecs::kNullEntity;
+}
+} // namespace
+
+TEST_CASE("Scene save/load round-trips rigid bodies and colliders exactly and keeps version 1",
+          "[scene][physics]") {
+    using aurore::ecs::Collider;
+    using aurore::ecs::RigidBody;
+    using aurore::physics::BoxShape;
+    using aurore::physics::MotionType;
+    using aurore::physics::SphereShape;
+    const auto path = temp_scene_path("physics");
+    const auto resaved = temp_scene_path("physics_resaved");
+
+    const RigidBody crate_body{.motion_type = MotionType::Dynamic,
+                               .mass = 1.0F / 3.0F,
+                               .friction = 0.7F,
+                               .restitution = 0.1F};
+    const Collider crate_collider{.center = {0.0F, 0.35F, -0.1F},
+                                  .shape = BoxShape{.half_extents = {0.3F, 0.35F, 1.0F / 7.0F}}};
+    const Collider ball_collider{.center = {0.0F, 0.0F, 0.0F},
+                                 .shape = SphereShape{.radius = 0.25F}};
+    {
+        Scene original;
+        auto& registry = original.registry();
+        const Entity crate = registry.create();
+        const Entity ball = registry.create();
+        const Entity body_only = registry.create();
+        const Entity child = registry.create();
+        for (const Entity e : {crate, ball, body_only, child}) {
+            registry.emplace<Transform>(e, Transform{.position = {1.0F, 2.0F, 3.0F}});
+        }
+        registry.emplace<aurore::ecs::Name>(crate, aurore::ecs::Name{.value = "Crate"});
+        registry.emplace<aurore::ecs::Name>(ball, aurore::ecs::Name{.value = "Ball"});
+        registry.emplace<aurore::ecs::Name>(body_only, aurore::ecs::Name{.value = "BodyOnly"});
+        registry.emplace<aurore::ecs::Name>(child, aurore::ecs::Name{.value = "Child"});
+        registry.emplace<RigidBody>(crate, crate_body);
+        registry.emplace<Collider>(crate, crate_collider);
+        registry.emplace<Collider>(ball, ball_collider); // a collider alone is kept as authored
+        registry.emplace<RigidBody>(body_only, RigidBody{.motion_type = MotionType::Kinematic});
+        // Physics data on a child is saved as authored; eligibility is not a save concern.
+        original.set_parent(child, crate);
+        registry.emplace<RigidBody>(child, RigidBody{});
+        registry.emplace<Collider>(child, Collider{});
+        // Physics data on an entity without a Transform is not enumerated (KI-0008): not saved.
+        const Entity no_transform = registry.create();
+        registry.emplace<RigidBody>(no_transform, crate_body);
+        registry.emplace<Collider>(no_transform, crate_collider);
+        original.save(path);
+    }
+
+    const nlohmann::json file = read_json(path);
+    CHECK(file.at("version").get<int>() == 1);
+    CHECK(file.at("entities").size() == 4);
+    // No runtime body id is ever written: the entries hold exactly their documented keys.
+    for (const auto& entity : file.at("entities")) {
+        const auto& components = entity.at("components");
+        if (components.contains("RigidBody")) {
+            CHECK(components.at("RigidBody").size() == 4);
+        }
+        if (components.contains("Collider")) {
+            CHECK(components.at("Collider").size() == 3);
+        }
+    }
+
+    Scene loaded;
+    REQUIRE_NOTHROW(loaded.load(path));
+    CHECK(count_of<RigidBody>(loaded) == 3);
+    CHECK(count_of<Collider>(loaded) == 3);
+    auto& registry = loaded.registry();
+    const Entity crate = find_named(loaded, "Crate");
+    const Entity ball = find_named(loaded, "Ball");
+    const Entity body_only = find_named(loaded, "BodyOnly");
+    const Entity child = find_named(loaded, "Child");
+    REQUIRE(registry.valid(crate));
+    REQUIRE(registry.valid(ball));
+    REQUIRE(registry.valid(body_only));
+    REQUIRE(registry.valid(child));
+
+    REQUIRE(registry.has<RigidBody>(crate));
+    const RigidBody& body = registry.get<RigidBody>(crate);
+    CHECK(body.motion_type == crate_body.motion_type);
+    CHECK(body.mass == crate_body.mass);
+    CHECK(body.friction == crate_body.friction);
+    CHECK(body.restitution == crate_body.restitution);
+    REQUIRE(registry.has<Collider>(crate));
+    CHECK(registry.get<Collider>(crate) == crate_collider);
+    CHECK_FALSE(registry.has<RigidBody>(ball));
+    REQUIRE(registry.has<Collider>(ball));
+    CHECK(registry.get<Collider>(ball) == ball_collider);
+    REQUIRE(registry.has<RigidBody>(body_only));
+    CHECK(registry.get<RigidBody>(body_only).motion_type == MotionType::Kinematic);
+    CHECK_FALSE(registry.has<Collider>(body_only));
+    CHECK(registry.has<Parent>(child));
+    CHECK(registry.has<RigidBody>(child));
+    CHECK(registry.has<Collider>(child));
+
+    // A second save writes the same physics entries: nothing drifts across a reload.
+    loaded.save(resaved);
+    const nlohmann::json second = read_json(resaved);
+    REQUIRE(second.at("entities").size() == file.at("entities").size());
+    // Matched by name, not by array position, so the check does not depend on pool order.
+    const auto components_named = [](const nlohmann::json& scene_file, const std::string& name) {
+        for (const auto& entity : scene_file.at("entities")) {
+            if (entity.at("components").value("Name", std::string()) == name) {
+                return entity.at("components");
+            }
+        }
+        return nlohmann::json();
+    };
+    for (const char* name : {"Crate", "Ball", "BodyOnly", "Child"}) {
+        INFO(name);
+        const nlohmann::json before = components_named(file, name);
+        const nlohmann::json after = components_named(second, name);
+        REQUIRE(before.is_object());
+        REQUIRE(after.is_object());
+        CHECK(before.value("RigidBody", nlohmann::json()) ==
+              after.value("RigidBody", nlohmann::json()));
+        CHECK(before.value("Collider", nlohmann::json()) ==
+              after.value("Collider", nlohmann::json()));
+    }
+    std::filesystem::remove(path);
+    std::filesystem::remove(resaved);
+}
+
+TEST_CASE("Scene::load of a version-1 file without physics entries loads unchanged",
+          "[scene][physics]") {
+    const auto path = temp_scene_path("legacy_no_physics");
+    write_scene_file(path, scene_with());
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    CHECK(entity_count(scene) == 1);
+    CHECK(count_of<aurore::ecs::RigidBody>(scene) == 0);
+    CHECK(count_of<aurore::ecs::Collider>(scene) == 0);
+    // Re-saving adds no physics key to an entity that has none.
+    const auto resaved = temp_scene_path("legacy_no_physics_resaved");
+    scene.save(resaved);
+    const nlohmann::json resaved_file = read_json(resaved);
+    const auto& components = resaved_file.at("entities")[0].at("components");
+    CHECK_FALSE(components.contains("RigidBody"));
+    CHECK_FALSE(components.contains("Collider"));
+    std::filesystem::remove(path);
+    std::filesystem::remove(resaved);
+}
+
+TEST_CASE("Scene::load keeps every entity and the usable physics when one value is unusable",
+          "[scene][physics]") {
+    const auto path = temp_scene_path("hostile_physics");
+    {
+        std::ofstream file(path);
+        file << R"({"version": 1, "entities": [)"
+             << R"({"id": 0, "parent_ref": null, "components": {)" << kTransformJson
+             << R"(, "RigidBody": {"motion_type": "dynamic", "mass": 0},)"
+             << R"( "Collider": {"shape": "box", "half_extents": [1, 1, 1]}}},)"
+             << R"({"id": 1, "parent_ref": null, "components": {)" << kTransformJson
+             << R"(, "RigidBody": {"motion_type": "static"},)"
+             << R"( "Collider": {"shape": "sphere", "radius": -2}}},)"
+             << R"({"id": 2, "parent_ref": null, "components": {)" << kTransformJson
+             << R"(, "RigidBody": 7, "Collider": "box"}},)"
+             << R"({"id": 3, "parent_ref": null, "components": {)" << kTransformJson
+             << R"(, "RigidBody": {"motion_type": "dynamic", "mass": 2},)"
+             << R"( "Collider": {"shape": "sphere", "radius": 0.5}}}]})";
+    }
+
+    Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    CHECK(entity_count(scene) == 4); // no unusable value drops its entity
+    // Entity 0 keeps its collider, entity 1 its body, entity 3 both; the rest are dropped.
+    CHECK(count_of<aurore::ecs::RigidBody>(scene) == 2);
+    CHECK(count_of<aurore::ecs::Collider>(scene) == 2);
+    std::size_t complete = 0;
+    for (auto [entity, body] : aurore::ecs::View<aurore::ecs::RigidBody>(scene.registry())) {
+        if (scene.registry().has<aurore::ecs::Collider>(entity)) {
+            ++complete;
+            CHECK(body.mass == 2.0F);
+        }
+    }
+    CHECK(complete == 1);
+    std::filesystem::remove(path);
+}

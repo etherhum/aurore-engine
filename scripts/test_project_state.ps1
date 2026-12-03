@@ -44,7 +44,7 @@ function New-StateFixture([string]$Name, [hashtable]$Changes) {
     }
     $path = Join-Path $fixtureRoot $Name
     foreach ($relative in @('AGENTS.md', '.specify/memory/constitution.md', 'ROADMAP.md', 'FEATURES.md',
-                            '.omp/commands/next.md', '.specify/templates/task-template.md',
+                            '.claude/commands/next.md', '.specify/templates/task-template.md',
                             'docs/architecture/overview.md', 'docs/decisions/ADR-0012-resumable-task-protocol.md',
                             '.specify/specs/0000-project-foundation/README.md')) {
         Write-FixtureFile (Join-Path $path $relative) "# Independent fixture context`n"

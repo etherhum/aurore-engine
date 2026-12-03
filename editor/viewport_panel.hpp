@@ -73,8 +73,11 @@ public:
     // The image is also the drop target of the browser's asset payload (submitted right after the
     // image and before the gizmo): while a mesh or material payload hovers it, a marker previews
     // the drop point; the release records one AssetDropRequest. A texture payload is not accepted.
+    // The collider outlines (ADR-0025 section 8) are drawn on the image: the selected entity's
+    // always, every collider's when `show_all_colliders`. They are ImGui lines, so they never
+    // change picking, selection or the entity-id target.
     void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
-                    const core::Mat4& projection, EditHistory& history);
+                    const core::Mat4& projection, EditHistory& history, bool show_all_colliders);
 
     // Hands this frame's admitted click to Main exactly once. Call right after
     // draw_panel(), before Hierarchy/Inspector and the frame's render; an

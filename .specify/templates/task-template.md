@@ -15,7 +15,7 @@ including suffixes. Cross-feature task references are fully qualified.
   Read: spec.md; relevant plan heading; affected contract/source references.
   Acceptance: observable behavior/boundary; not merely fields copied or compilation.
   Validation: focused local command/preset/tests and actual changed-path smoke; risk-triggered extra checks with reason; full applicable final CI. State expected outcomes.
-  Evidence: date, command/scenario, revision/environment, observed result and durable reference.
+  Evidence: date, command/scenario, revision/environment, observed result and durable reference. At most about 800 characters per Evidence/Publication line: name the command, the result and a pointer (PR, run id, file), not the log.
   PR: actual owned PR number and URL; record before final CI, not a guessed future PR.
   Publication: pending until MERGED; the next ordinary task writes the delivery line (PR, reviewed head, merge commit, CI run id/conclusion).
 ```
@@ -53,8 +53,11 @@ bookkeeping PR, commit directly to main or rerun prior implementation. Keep
 historical Git archives and delivered records unchanged. Individual completion
 never implies final feature convergence/DoD; those applicable duties must
 already be satisfied and recorded. Keep evidence entries concise: command,
-result, pointer; commit a zip of raw artifacts (screenshots, logs, captures)
-only when it cannot be regenerated.
+result, pointer, about 800 characters per line at most (since 2026-12-03:
+older ledgers have lines of up to 11 KB that every `/next` pays for in
+context). Put long observations in the PR description or a linked file under
+the feature directory instead. Commit raw artifacts (screenshots, logs,
+captures) only when they cannot be regenerated.
 
 For amendments, record date, exact changed scope, approval where required,
 and evidence; preserve historical provenance instead of rewriting it as

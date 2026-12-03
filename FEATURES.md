@@ -470,7 +470,9 @@ prepublication snapshot, not current closure.
       workers, with opaque backend-owned body handles (R1/R2; T004 delivered
       in PRs #76/#77, not feature/milestone acceptance).
 - [x] F1502 — Public RigidBody/BoxCollider/SphereCollider components and
-      approved ECS -> physics dependency (R3).
+      approved ECS -> physics dependency (R3). As amended by ADR-0025 (0026:T002):
+      one `Collider` component (box or sphere shape and a centre) replaces
+      BoxCollider/SphereCollider.
 - [x] F1503 — Sample-owned generation-aware root-entity synchronization,
       body lifetime/configuration reconciliation and motion driving (R4).
 - [x] F1504 — Real-hardware falling/collision/settling physics_demo with
@@ -642,20 +644,20 @@ Bundle (COMPLETE 2026-11-28): `.specify/specs/0023-asset-browser-placement/` (sp
 
 ### M22 / Phase 12e-skylight — HDR skylight (feature 0024 reservation)
 
-- [ ] F2401 — Float-preserving HDR load and actual diffuse/specular IBL,
+- [x] F2401 — Float-preserving HDR load and actual diffuse/specular IBL,
       roughness filtering/BRDF support; optional visible environment is not
       a substitute for lighting.
-- [ ] F2402 — Environment intensity/orientation authoring; exposure-control
+- [x] F2402 — Environment intensity/orientation authoring; exposure-control
       scope at human design gate, no mandatory autoexposure/full GI.
 
-Bundle (VALIDATION_PENDING 2026-12-01; closes when PR#148 is verified MERGED): `.specify/specs/0024-hdr-skylight/` (spec R1-R10, plan, research with the T000 decision packet, tasks T000, T001, T001a, T002, T003, T003a, T004-T007). T000 recorded the human's architecture approval ([ADR-0023](docs/decisions/ADR-0023-hdr-skylight.md): Radiance `.hdr` only through stb with no new dependency, a fourth `environment` asset kind, a GPU compute build of the specular chain and the BRDF lookup in a blocking one-shot job with the 9 diffuse numbers on the CPU, additive RHI calls and device-global set-0 bindings 7-9, previews isolated from the environment, one optional scene-level environment entry with yaw only, intensity as the only brightness control and an opt-in background, no new module) and is delivered (PR#139, reviewed b943854a, merge 1f9aab3c, run 46156159264; verified 2026-11-28 with gh/git, branch absent); T001 (the sampled-image RHI path: `Format::R16G16B16A16_SFLOAT`, `Device::create_sampled_image`, `bind_environment`/`update_environment`, set-0 bindings 7-9 with placeholders) is delivered (PR#140), T001a (the compute side: `Device::run_compute_job` over a second descriptor set, the subresource-range `transition_image` and `ResourceState::ComputeShaderReadOnly`) is delivered (PR#141), T002 (the `environment` asset kind, the Radiance decoder and the licensed sample sky) is delivered via PR#142; T003 (the GPU environment build, the CPU diffuse projection and the resource owner) is delivered via PR#143; T003a (the lit shader lights with a bound environment through `FrameInput`) is delivered via PR#144; T004 (the scene-level environment authored in the Scene window, undoable, saved with the scene and built on load, no background pass yet) is delivered via PR#145; T005 (the optional environment background in the Renderer tab, never picked, and the preview isolation proof) is delivered via PR#146; T006 (the full live acceptance) is delivered via PR#147; T007 (the convergence, the DoD record and the M23 handoff: the 0025 spotlights bundle and the MAINT-0028 environment import command, which closes KI-0020) is validated on PR#148.
+Bundle (COMPLETE 2026-12-01): `.specify/specs/0024-hdr-skylight/` (spec R1-R10, plan, research with the T000 decision packet, tasks T000, T001, T001a, T002, T003, T003a, T004-T007). T000 recorded the human's architecture approval ([ADR-0023](docs/decisions/ADR-0023-hdr-skylight.md): Radiance `.hdr` only through stb with no new dependency, a fourth `environment` asset kind, a GPU compute build of the specular chain and the BRDF lookup in a blocking one-shot job with the 9 diffuse numbers on the CPU, additive RHI calls and device-global set-0 bindings 7-9, previews isolated from the environment, one optional scene-level environment entry with yaw only, intensity as the only brightness control and an opt-in background, no new module) and is delivered (PR#139, reviewed b943854a, merge 1f9aab3c, run 46156159264; verified 2026-11-28 with gh/git, branch absent); T001 (the sampled-image RHI path: `Format::R16G16B16A16_SFLOAT`, `Device::create_sampled_image`, `bind_environment`/`update_environment`, set-0 bindings 7-9 with placeholders) is delivered (PR#140), T001a (the compute side: `Device::run_compute_job` over a second descriptor set, the subresource-range `transition_image` and `ResourceState::ComputeShaderReadOnly`) is delivered (PR#141), T002 (the `environment` asset kind, the Radiance decoder and the licensed sample sky) is delivered via PR#142; T003 (the GPU environment build, the CPU diffuse projection and the resource owner) is delivered via PR#143; T003a (the lit shader lights with a bound environment through `FrameInput`) is delivered via PR#144; T004 (the scene-level environment authored in the Scene window, undoable, saved with the scene and built on load, no background pass yet) is delivered via PR#145; T005 (the optional environment background in the Renderer tab, never picked, and the preview isolation proof) is delivered via PR#146; T006 (the full live acceptance) is delivered via PR#147; T007 (the convergence, the DoD record and the M23 handoff: the 0025 spotlights bundle and the MAINT-0028 environment import command, which closes KI-0020) is delivered via PR#148.
 
 ### M23 / Phase 8c — Spotlights (feature 0025 reservation)
 
 - [ ] F2501 — Unshadowed spot position/direction/range/cone falloff,
       shading/culling, editor authoring and persistence first.
 
-Bundle (DRAFT, prepared 2026-12-01 by 0024:T007): `.specify/specs/0025-spotlights/` (spec R1-R10, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved). Optional spot shadows and
+Bundle (DRAFT and DEFERRED by ADR-0024 on 2026-12-03: M23 resumes after M30, the playable walking skeleton; prepared 2026-12-01 by 0024:T007): `.specify/specs/0025-spotlights/` (spec R1-R10, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved). Optional spot shadows and
 point shadows remain separate unscheduled follow-ons, not this stage. It follows the human-scheduled maintenance item MAINT-0028 (`.specify/specs/0028-environment-import/`, File > Import Environment...).
 
 ### M24 / Phase 13a-authoring — Collision authoring (feature 0026 reservation)
@@ -667,8 +669,7 @@ point shadows remain separate unscheduled follow-ons, not this stage. It follows
       explicitly before implementing them; final reference acceptance must
       exercise preserved collider references under the approved design.
 
-Reserved path: `.specify/specs/0026-collision-authoring/`. Play/Stop physics
-preview is an optional follow-on, not a mandatory controller gate.
+Bundle (IN_PROGRESS since 2026-12-03, the first stage of the playable-character block, ADR-0024): `.specify/specs/0026-collision-authoring/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003, T003a, T004, T005; T000 recorded the priority and opened the bundle, T001 obtained the human's architecture approval recorded as [ADR-0025](docs/decisions/ADR-0025-collision-authoring.md): one `Collider` component with a shape variant and a centre, saved with the scene, an ImGui outline overlay, capsule with M28; T000-T004 are delivered (PR#150, #151, #152, #161, #162, #164, #165) and T005 converges the stage and prepares the M26 bundle). The editor Play/Stop preview is M26, not this stage.
 
 ### M25 / Phase 12f-reference — Reference scene acceptance (feature 0027 reservation)
 
@@ -677,10 +678,36 @@ preview is an optional follow-on, not a mandatory controller gate.
       earlier stage acceptance, not only at the capstone.
 - [ ] F2702 — Import/place/edit/save/restart/reload preserves mesh/material/
       texture/light/collider references; inspect actual logs, final capstone
-      before Phase 13b controller.
+      (after the playable walking skeleton, ADR-0024).
 
-Reserved path: `.specify/specs/0027-reference-scene-acceptance/`. M17–M25
+Deferred by ADR-0024 (2026-12-03): M25 resumes after M30, which builds the minimal floor and props the walking skeleton needs. Reserved path: `.specify/specs/0027-reference-scene-acceptance/`. M17–M25
 paths are reservations, not existing implementation plans. M16's final
 handoff prepares the real 0019 bundle. Phase 12b cooking/streaming/broad hot
 reload, terrain, full GI, ray tracing and all-format import remain deferred;
 Phase 14+ direction and historical acceptance are unchanged.
+
+### M26-M31 / Phases 13c-13g — The playable-character block (reservations from ADR-0024, 2026-12-03)
+
+- [ ] F2901 — M26 editor Play/Stop: the physics synchronization becomes engine
+      code; Play runs authored bodies in the editor and Stop restores the scene
+      exactly. Reserved path: `.specify/specs/0029-editor-play-stop/`.
+
+Bundle (DRAFT, prepared 2026-12-03 by 0026:T005): `.specify/specs/0029-editor-play-stop/` (spec R1-R8, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved).
+
+- [ ] F3001 — M27 input actions: named move/look/jump actions over keyboard,
+      mouse and gamepad, cursor capture. Reserved path:
+      `.specify/specs/0030-input-actions/`.
+- [ ] F3101 — M28 character controller (Phase 13b proper): a capsule character
+      on the Jolt character support behind the Jolt-free interface. Reserved
+      path: `.specify/specs/0031-character-controller/`.
+- [ ] F3201 — M29 character camera: a camera component and a third-person follow
+      camera with obstruction handling. Reserved path:
+      `.specify/specs/0032-character-camera/`.
+- [ ] F3301 — M30 playable walking skeleton: vertical slice #5 on a starter scene
+      in Play. Reserved path: `.specify/specs/0033-playable-walking-skeleton/`.
+- [ ] F3401 — M31 character polish: interpolation, a character mesh and facing.
+      Reserved path: `.specify/specs/0034-character-polish/`.
+
+These paths are reservations, not plans; each milestone's final task prepares
+the next real bundle, and every design stays gated in that bundle's first task.
+

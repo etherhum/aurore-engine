@@ -29,8 +29,9 @@ using aurore::scene::Scene;
 
 namespace {
 
-constexpr std::array<MenuCommand, 13> kAllCommands = {
+constexpr std::array<MenuCommand, 15> kAllCommands = {
     MenuCommand::ImportMesh,
+    MenuCommand::ImportEnvironment,
     MenuCommand::LoadScene,
     MenuCommand::SaveScene,
     MenuCommand::SaveSceneAs,
@@ -43,6 +44,7 @@ constexpr std::array<MenuCommand, 13> kAllCommands = {
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
     MenuCommand::ToggleAssetsPanel,
+    MenuCommand::ToggleShowAllColliders,
 };
 
 // Records which operation ran (and with which path) so a command is proven to reach exactly its
@@ -50,6 +52,7 @@ constexpr std::array<MenuCommand, 13> kAllCommands = {
 struct Recorder {
     std::vector<std::string> calls;
     std::optional<std::filesystem::path> mesh_choice;
+    std::optional<std::filesystem::path> environment_choice;
     std::optional<std::filesystem::path> open_choice;
     std::optional<std::filesystem::path> save_choice;
     std::filesystem::path current = "current.json";
@@ -63,6 +66,15 @@ struct Recorder {
                 },
             .import_mesh =
                 [this](const std::filesystem::path& p) { calls.push_back("import:" + p.string()); },
+            .choose_environment_to_import =
+                [this] {
+                    calls.emplace_back("choose_environment");
+                    return environment_choice;
+                },
+            .import_environment =
+                [this](const std::filesystem::path& p) {
+                    calls.push_back("import_environment:" + p.string());
+                },
             .choose_scene_to_open =
                 [this] {
                     calls.emplace_back("choose_open");
@@ -87,6 +99,7 @@ struct Recorder {
             .create_directional_light = [this] { calls.emplace_back("create_directional"); },
             .create_point_light = [this] { calls.emplace_back("create_point"); },
             .toggle_assets_panel = [this] { calls.emplace_back("toggle_assets"); },
+            .toggle_show_all_colliders = [this] { calls.emplace_back("toggle_colliders"); },
         };
     }
 };
@@ -101,6 +114,7 @@ MenuState everything_available() {
 TEST_CASE("Each command is enabled only when its operation can do something", "[editor][menu]") {
     const MenuState none{};
     CHECK(command_enabled(MenuCommand::Quit, none));
+    CHECK(command_enabled(MenuCommand::ImportEnvironment, none));
     CHECK(command_enabled(MenuCommand::LoadScene, none));
     CHECK(command_enabled(MenuCommand::SaveScene, none));
     CHECK(command_enabled(MenuCommand::SaveSceneAs, none));
@@ -132,7 +146,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 9> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 10> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::Undo, "undo"},
             {MenuCommand::Redo, "redo"},
@@ -142,6 +156,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreateDirectionalLight, "create_directional"},
             {MenuCommand::CreatePointLight, "create_point"},
             {MenuCommand::ToggleAssetsPanel, "toggle_assets"},
+            {MenuCommand::ToggleShowAllColliders, "toggle_colliders"},
         }};
         for (const auto& [command, expected] : cases) {
             Recorder recorder;
@@ -173,6 +188,13 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
         CHECK(run(MenuCommand::ImportMesh, recorder));
         CHECK(recorder.calls == std::vector<std::string>{"choose_mesh", "import:models/rock.glb"});
     }
+    SECTION("Import Environment imports what the open dialog returned") {
+        Recorder recorder;
+        recorder.environment_choice = std::filesystem::path("skies/dawn.hdr");
+        CHECK(run(MenuCommand::ImportEnvironment, recorder));
+        CHECK(recorder.calls ==
+              std::vector<std::string>{"choose_environment", "import_environment:skies/dawn.hdr"});
+    }
 }
 
 TEST_CASE("A cancelled dialog does nothing", "[editor][menu]") {
@@ -192,6 +214,11 @@ TEST_CASE("A cancelled dialog does nothing", "[editor][menu]") {
     const MenuOperations mesh_ops = mesh_cancelled.ops();
     CHECK_FALSE(execute_menu_command(MenuCommand::ImportMesh, state, mesh_ops));
     CHECK(mesh_cancelled.calls == std::vector<std::string>{"choose_mesh"});
+
+    Recorder environment_cancelled;
+    const MenuOperations environment_ops = environment_cancelled.ops();
+    CHECK_FALSE(execute_menu_command(MenuCommand::ImportEnvironment, state, environment_ops));
+    CHECK(environment_cancelled.calls == std::vector<std::string>{"choose_environment"});
 }
 
 TEST_CASE("A disabled command runs nothing, not even a dialog", "[editor][menu]") {
@@ -214,6 +241,7 @@ TEST_CASE("A disabled command runs nothing, not even a dialog", "[editor][menu]"
             }
             Recorder recorder;
             recorder.mesh_choice = std::filesystem::path("m.glb");
+            recorder.environment_choice = std::filesystem::path("e.hdr");
             recorder.open_choice = std::filesystem::path("a.json");
             recorder.save_choice = std::filesystem::path("b.json");
             const MenuOperations ops = recorder.ops();

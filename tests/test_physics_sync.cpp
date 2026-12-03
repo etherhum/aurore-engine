@@ -1,30 +1,39 @@
 #include <aurore/ecs/components.hpp>
+#include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/ecs/view.hpp>
 #include <aurore/physics/physics_backend.hpp>
+#include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/scene.hpp>
 
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <filesystem>
+#include <fstream>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../samples/physics_demo/physics_sync.hpp"
 
 using aurore::core::Vec3;
-using aurore::ecs::BoxCollider;
+using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::Registry;
 using aurore::ecs::RigidBody;
-using aurore::ecs::SphereCollider;
 using aurore::ecs::Transform;
 using aurore::physics::BodyDesc;
 using aurore::physics::BodyHandle;
 using aurore::physics::BodyTransform;
+using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
+using aurore::physics::SphereShape;
 using aurore::samples::PhysicsSync;
 using Catch::Matchers::WithinAbs;
 
@@ -41,7 +50,7 @@ Entity add_box(Registry& registry, Vec3 position, MotionType motion = MotionType
     const auto entity = registry.create();
     registry.emplace<Transform>(entity, Transform{.position = position});
     registry.emplace<RigidBody>(entity, RigidBody{.motion_type = motion});
-    registry.emplace<BoxCollider>(entity, BoxCollider{.half_extents = half_extents});
+    registry.emplace<Collider>(entity, Collider{.shape = BoxShape{.half_extents = half_extents}});
     return entity;
 }
 
@@ -49,11 +58,15 @@ Entity add_floor(Registry& registry, float x = 0.0F, MotionType motion = MotionT
     return add_box(registry, {x, -0.5F, 0.0F}, motion, {2.0F, 0.5F, 2.0F});
 }
 
+BoxShape& box_of(Registry& registry, Entity entity) {
+    return std::get<BoxShape>(registry.get<Collider>(entity).shape);
+}
+
 BodyDesc probe_desc(Vec3 position) {
     BodyDesc desc;
     desc.motion_type = MotionType::Dynamic;
     desc.position = position;
-    desc.box_half_extents = Vec3{0.5F};
+    desc.shape = BoxShape{.half_extents = Vec3{0.5F}};
     return desc;
 }
 
@@ -89,8 +102,7 @@ TEST_CASE("PhysicsSync dynamic roots read back pose while render scale stays ind
         body, aurore::scene::Parent{.parent = aurore::ecs::kNullEntity});
     SECTION("box dimensions") {}
     SECTION("sphere dimensions") {
-        registry.remove<BoxCollider>(body);
-        registry.emplace<SphereCollider>(body, SphereCollider{.radius = 0.5F});
+        registry.get<Collider>(body).shape = SphereShape{.radius = 0.5F};
     }
     const Vec3 initial_scale{4.0F, 2.0F, 3.0F};
     registry.get<Transform>(body).scale = initial_scale;
@@ -112,10 +124,10 @@ TEST_CASE("PhysicsSync dynamic roots read back pose while render scale stays ind
 
     // Explicit physical resizing recreates at the edited ECS pose; scale alone did not.
     registry.get<Transform>(body).position.y = 4.0F;
-    if (registry.has<BoxCollider>(body)) {
-        registry.get<BoxCollider>(body).half_extents.y = 1.0F;
+    if (auto* box = std::get_if<BoxShape>(&registry.get<Collider>(body).shape)) {
+        box->half_extents.y = 1.0F;
     } else {
-        registry.get<SphereCollider>(body).radius = 1.0F;
+        std::get<SphereShape>(registry.get<Collider>(body).shape).radius = 1.0F;
     }
     sync.step(0.0F);
     REQUIRE_THAT(registry.get<Transform>(body).position.y, WithinAbs(4.0F, pose_tolerance));
@@ -187,7 +199,7 @@ TEST_CASE("PhysicsSync entity and required-component removal release sleeping co
     Registry registry;
     PhysicsSync sync(registry, *backend);
     const auto floor = add_floor(registry);
-    enum class Removal { Entity, Transform, RigidBody, BoxCollider, SphereCollider };
+    enum class Removal { Entity, Transform, RigidBody, ColliderBox, ColliderSphere };
     Removal removal = Removal::Entity;
     SECTION("entity deletion") {}
     SECTION("Transform removal") {
@@ -196,14 +208,13 @@ TEST_CASE("PhysicsSync entity and required-component removal release sleeping co
     SECTION("RigidBody removal") {
         removal = Removal::RigidBody;
     }
-    SECTION("BoxCollider removal") {
-        removal = Removal::BoxCollider;
+    SECTION("box collider removal") {
+        removal = Removal::ColliderBox;
     }
-    SECTION("SphereCollider removal") {
-        removal = Removal::SphereCollider;
+    SECTION("sphere collider removal") {
+        removal = Removal::ColliderSphere;
         // A centered probe has the same expected contact height on this sphere.
-        registry.remove<BoxCollider>(floor);
-        registry.emplace<SphereCollider>(floor, SphereCollider{.radius = 2.0F});
+        registry.get<Collider>(floor).shape = SphereShape{.radius = 2.0F};
         registry.get<Transform>(floor).position.y = -2.0F;
     }
     const auto probe = backend->create_body(probe_desc({0.0F, 3.0F, 0.0F}));
@@ -220,11 +231,9 @@ TEST_CASE("PhysicsSync entity and required-component removal release sleeping co
     case Removal::RigidBody:
         registry.remove<RigidBody>(floor);
         break;
-    case Removal::BoxCollider:
-        registry.remove<BoxCollider>(floor);
-        break;
-    case Removal::SphereCollider:
-        registry.remove<SphereCollider>(floor);
+    case Removal::ColliderBox:
+    case Removal::ColliderSphere:
+        registry.remove<Collider>(floor);
         break;
     }
     advance(sync, 6);
@@ -237,15 +246,15 @@ TEST_CASE("PhysicsSync entity and required-component removal release sleeping co
         if (!registry.has<RigidBody>(floor)) {
             registry.emplace<RigidBody>(floor);
         }
-        if (removal == Removal::SphereCollider) {
-            if (!registry.has<SphereCollider>(floor)) {
-                registry.emplace<SphereCollider>(floor, SphereCollider{.radius = 2.0F});
+        if (removal == Removal::ColliderSphere) {
+            if (!registry.has<Collider>(floor)) {
+                registry.emplace<Collider>(floor, Collider{.shape = SphereShape{.radius = 2.0F}});
             }
             registry.get<Transform>(floor).position = {12.0F, -2.0F, 0.0F};
         } else {
-            if (!registry.has<BoxCollider>(floor)) {
-                registry.emplace<BoxCollider>(floor,
-                                              BoxCollider{.half_extents = {2.0F, 0.5F, 2.0F}});
+            if (!registry.has<Collider>(floor)) {
+                registry.emplace<Collider>(
+                    floor, Collider{.shape = BoxShape{.half_extents = {2.0F, 0.5F, 2.0F}}});
             }
             registry.get<Transform>(floor).position = {12.0F, -0.5F, 0.0F};
         }
@@ -275,7 +284,7 @@ TEST_CASE("PhysicsSync recycled generations never inherit an old dynamic associa
     SECTION("eligible recycled entity with identical body configuration starts fresh") {
         eligible = true;
         registry.emplace<RigidBody>(replacement, RigidBody{.motion_type = MotionType::Dynamic});
-        registry.emplace<BoxCollider>(replacement);
+        registry.emplace<Collider>(replacement);
     }
     sync.step(0.25F);
     CHECK_THAT(registry.get<Transform>(replacement).position.x, WithinAbs(8.0F, pose_tolerance));
@@ -331,7 +340,7 @@ TEST_CASE("PhysicsSync destruction leaves no colliding body behind", "[physics][
     CHECK(backend->get_transform(other_probe).position.y < -10.0F);
 }
 
-TEST_CASE("PhysicsSync exclusive valid shapes recover from invalid collider states",
+TEST_CASE("PhysicsSync valid shapes recover from invalid collider states",
           "[physics][physics_sync]") {
     auto backend = PhysicsBackend::create();
     Registry registry;
@@ -343,22 +352,27 @@ TEST_CASE("PhysicsSync exclusive valid shapes recover from invalid collider stat
         floors.push_back(floor);
         return floor;
     };
-    SECTION("no collider and two colliders have no precedence") {
-        registry.remove<BoxCollider>(candidate());
-        registry.emplace<SphereCollider>(candidate(), SphereCollider{.radius = 2.0F});
+    SECTION("no collider") {
+        registry.remove<Collider>(candidate());
+    }
+    SECTION("each centre axis must be finite") {
+        for (const float invalid : {nan_value, infinity, -infinity}) {
+            for (int axis = 0; axis < 3; ++axis) {
+                registry.get<Collider>(candidate()).center[axis] = invalid;
+            }
+        }
     }
     SECTION("each box axis must be finite and strictly positive") {
         for (const float invalid : {0.0F, -1.0F, nan_value, infinity, -infinity}) {
             for (int axis = 0; axis < 3; ++axis) {
-                registry.get<BoxCollider>(candidate()).half_extents[axis] = invalid;
+                box_of(registry, candidate()).half_extents[axis] = invalid;
             }
         }
     }
     SECTION("sphere radius must be finite and strictly positive") {
         for (const float invalid : {0.0F, -1.0F, nan_value, infinity, -infinity}) {
             const auto floor = candidate();
-            registry.remove<BoxCollider>(floor);
-            registry.emplace<SphereCollider>(floor, SphereCollider{.radius = invalid});
+            registry.get<Collider>(floor).shape = SphereShape{.radius = invalid};
         }
     }
     std::vector<BodyHandle> probes;
@@ -370,14 +384,13 @@ TEST_CASE("PhysicsSync exclusive valid shapes recover from invalid collider stat
     for (std::size_t i = 0; i < floors.size(); ++i) {
         CAPTURE(i);
         CHECK(backend->get_transform(probes[i]).position.y < -10.0F);
-        registry.remove<BoxCollider>(floors[i]);
-        registry.remove<SphereCollider>(floors[i]);
+        registry.remove<Collider>(floors[i]);
         // Alternate corrected shapes to prove that neither kind has precedence.
         if (i % 2 == 0) {
-            registry.emplace<BoxCollider>(floors[i],
-                                          BoxCollider{.half_extents = {2.0F, 0.5F, 2.0F}});
+            registry.emplace<Collider>(
+                floors[i], Collider{.shape = BoxShape{.half_extents = {2.0F, 0.5F, 2.0F}}});
         } else {
-            registry.emplace<SphereCollider>(floors[i], SphereCollider{.radius = 0.5F});
+            registry.emplace<Collider>(floors[i], Collider{.shape = SphereShape{.radius = 0.5F}});
         }
         const auto position = registry.get<Transform>(floors[i]).position;
         probes[i] = backend->create_body(probe_desc({position.x, 3.0F, 0.0F}));
@@ -406,11 +419,11 @@ TEST_CASE("PhysicsSync invalidating a mapped pose or collider removes its old co
     SECTION("zero quaternion") {
         registry.get<Transform>(floor).rotation = glm::quat{0.0F, 0.0F, 0.0F, 0.0F};
     }
-    SECTION("second collider added to mapped entity") {
-        registry.emplace<SphereCollider>(floor);
+    SECTION("mapped collider centre becomes invalid") {
+        registry.get<Collider>(floor).center.x = nan_value;
     }
     SECTION("mapped collider becomes invalid") {
-        registry.get<BoxCollider>(floor).half_extents.z = -1.0F;
+        box_of(registry, floor).half_extents.z = -1.0F;
     }
     SECTION("mapped friction becomes invalid") {
         registry.get<RigidBody>(floor).friction = -1.0F;
@@ -422,8 +435,7 @@ TEST_CASE("PhysicsSync invalidating a mapped pose or collider removes its old co
     advance(sync);
     CHECK(backend->get_transform(probe).position.y < -10.0F);
     registry.get<Transform>(floor) = Transform{.position = {12.0F, 0.5F, 0.0F}};
-    registry.get<BoxCollider>(floor).half_extents = {2.0F, 0.5F, 2.0F};
-    registry.remove<SphereCollider>(floor);
+    registry.get<Collider>(floor) = Collider{.shape = BoxShape{.half_extents = {2.0F, 0.5F, 2.0F}}};
     registry.get<RigidBody>(floor) = RigidBody{};
     const auto restored_probe = backend->create_body(probe_desc({12.0F, 3.0F, 0.0F}));
     advance(sync);
@@ -499,7 +511,6 @@ TEST_CASE("PhysicsSync body configuration edits recreate at current pose with fr
     const auto body = add_box(registry, {0.0F, 10.0F, 0.0F});
     enum class Edit { Mass, Friction, Restitution, BoxSize, SphereSize, Shape, Static, Kinematic };
     Edit edit = Edit::Mass;
-    bool sphere = false;
     SECTION("mass") {}
     SECTION("friction") {
         edit = Edit::Friction;
@@ -512,9 +523,7 @@ TEST_CASE("PhysicsSync body configuration edits recreate at current pose with fr
     }
     SECTION("sphere dimensions") {
         edit = Edit::SphereSize;
-        sphere = true;
-        registry.remove<BoxCollider>(body);
-        registry.emplace<SphereCollider>(body);
+        registry.get<Collider>(body).shape = SphereShape{};
     }
     SECTION("shape kind") {
         edit = Edit::Shape;
@@ -539,15 +548,13 @@ TEST_CASE("PhysicsSync body configuration edits recreate at current pose with fr
         registry.get<RigidBody>(body).restitution = 1.0F;
         break;
     case Edit::BoxSize:
-        registry.get<BoxCollider>(body).half_extents.x = 0.75F;
+        box_of(registry, body).half_extents.x = 0.75F;
         break;
     case Edit::SphereSize:
-        registry.get<SphereCollider>(body).radius = 0.75F;
+        std::get<SphereShape>(registry.get<Collider>(body).shape).radius = 0.75F;
         break;
     case Edit::Shape:
-        sphere = true;
-        registry.remove<BoxCollider>(body);
-        registry.emplace<SphereCollider>(body);
+        registry.get<Collider>(body).shape = SphereShape{};
         break;
     case Edit::Static:
         registry.get<RigidBody>(body).motion_type = MotionType::Static;
@@ -562,12 +569,7 @@ TEST_CASE("PhysicsSync body configuration edits recreate at current pose with fr
     fresh.mass = rigid_body.mass;
     fresh.friction = rigid_body.friction;
     fresh.restitution = rigid_body.restitution;
-    if (sphere) {
-        fresh.box_half_extents.reset();
-        fresh.sphere_radius = registry.get<SphereCollider>(body).radius;
-    } else {
-        fresh.box_half_extents = registry.get<BoxCollider>(body).half_extents;
-    }
+    fresh.shape = registry.get<Collider>(body).shape;
     const auto reference_body = reference->create_body(fresh);
     sync.step(0.0F);
     check_pose(registry.get<Transform>(body), reference->get_transform(reference_body));
@@ -596,7 +598,7 @@ TEST_CASE("PhysicsSync restored dynamic eligibility starts without its old falli
     }
     SECTION("collider restored") {
         missing = Missing::Collider;
-        registry.remove<BoxCollider>(body);
+        registry.remove<Collider>(body);
     }
     SECTION("dynamic mass corrected") {
         missing = Missing::ValidMass;
@@ -611,7 +613,7 @@ TEST_CASE("PhysicsSync restored dynamic eligibility starts without its old falli
         registry.emplace<RigidBody>(body, RigidBody{.motion_type = MotionType::Dynamic});
         break;
     case Missing::Collider:
-        registry.emplace<BoxCollider>(body);
+        registry.emplace<Collider>(body);
         break;
     case Missing::ValidMass:
         registry.get<RigidBody>(body).mass = 1.0F;
@@ -728,7 +730,7 @@ TEST_CASE("PhysicsSync rejects invalid frame time before creating removing drivi
     const auto dynamic = add_box(registry, {40.0F, 10.0F, 0.0F});
     sync.step(0.0F);
     registry.get<Transform>(driven_floor).position.x = 8.0F;
-    registry.remove<BoxCollider>(removed_floor);
+    registry.remove<Collider>(removed_floor);
     add_floor(registry, 24.0F);
     registry.get<Transform>(dynamic).position.y = 20.0F;
     std::array<BodyHandle, 4> probes{};
@@ -746,4 +748,116 @@ TEST_CASE("PhysicsSync rejects invalid frame time before creating removing drivi
     CHECK(backend->get_transform(probes[1]).position.y < -10.0F);
     CHECK_THAT(backend->get_transform(probes[2]).position.y, WithinAbs(0.5F, resting_tolerance));
     CHECK(backend->get_transform(probes[3]).position.y < -10.0F);
+}
+
+TEST_CASE("PhysicsSync places the collider at its centre and recreates the body when it changes",
+          "[physics][physics_sync]") {
+    auto backend = PhysicsBackend::create();
+    Registry registry;
+    PhysicsSync sync(registry, *backend);
+    add_floor(registry); // its top face is at y = 0
+    const auto body = add_box(registry, {0.0F, 4.0F, 0.0F});
+    registry.get<Collider>(body).center = {0.0F, 0.5F, 0.0F};
+    advance(sync);
+    // The collider rests on the floor with its centre 0.5 m above it, so the entity origin
+    // (the pose that is written back) is at the floor.
+    CHECK_THAT(registry.get<Transform>(body).position.y, WithinAbs(0.0F, resting_tolerance));
+
+    // Editing the centre recreates the body at the edited ECS pose.
+    registry.get<Transform>(body).position.y = 4.0F;
+    registry.get<Collider>(body).center = {0.0F, -0.25F, 0.0F};
+    sync.step(0.0F);
+    REQUIRE_THAT(registry.get<Transform>(body).position.y, WithinAbs(4.0F, pose_tolerance));
+    advance(sync);
+    CHECK_THAT(registry.get<Transform>(body).position.y, WithinAbs(0.75F, resting_tolerance));
+}
+
+// 0026:T002a (spec R7, ADR-0025 section 2): a scene file with authored physics, loaded through
+// Scene::load, drives the existing synchronization rules to exactly the eligible bodies.
+TEST_CASE("PhysicsSync simulates a loaded scene's authored bodies and only those",
+          "[physics][physics_sync][scene]") {
+    const auto transform = [](float x, float y) {
+        return nlohmann::json{{"position", {x, y, 0.0F}},
+                              {"rotation", {1.0F, 0.0F, 0.0F, 0.0F}},
+                              {"scale", {1.0F, 1.0F, 1.0F}}};
+    };
+    const auto entity = [&](int id, const nlohmann::json& parent, const char* name, float x,
+                            float y, nlohmann::json physics) {
+        physics["Transform"] = transform(x, y);
+        physics["Name"] = name;
+        return nlohmann::json{{"id", id}, {"parent_ref", parent}, {"components", physics}};
+    };
+    const nlohmann::json dynamic_body = {{"motion_type", "dynamic"}, {"mass", 2}};
+    const nlohmann::json file = {
+        {"version", 1},
+        {"entities",
+         nlohmann::json::array({
+             entity(0, nullptr, "Floor", 0.0F, -0.5F,
+                    {{"RigidBody", {{"motion_type", "static"}}},
+                     {"Collider", {{"shape", "box"}, {"half_extents", {4, 0.5, 2}}}}}),
+             // The box's centre sits 0.5 m above its origin, so the origin rests on the floor.
+             entity(1, nullptr, "Crate", -2.0F, 4.0F,
+                    {{"RigidBody", dynamic_body},
+                     {"Collider",
+                      {{"shape", "box"},
+                       {"center", {0, 0.5, 0}},
+                       {"half_extents", {0.5, 0.5, 0.5}}}}}),
+             entity(2, nullptr, "Ball", 2.0F, 3.0F,
+                    {{"RigidBody", dynamic_body},
+                     {"Collider", {{"shape", "sphere"}, {"radius", 0.25}}}}),
+             // Ineligible: a child (ADR-0013), and a body whose collider was unusable and dropped.
+             entity(3, 1, "Child", 0.0F, 2.0F,
+                    {{"RigidBody", dynamic_body}, {"Collider", {{"shape", "sphere"}}}}),
+             entity(4, nullptr, "Broken", 0.0F, 6.0F,
+                    {{"RigidBody", dynamic_body},
+                     {"Collider", {{"shape", "sphere"}, {"radius", -1}}}}),
+             entity(5, nullptr, "No physics", 0.0F, 7.0F, nlohmann::json::object()),
+         })},
+    };
+    const auto path = std::filesystem::temp_directory_path() / "aurore_physics_sync_loaded.json";
+    {
+        std::ofstream out(path);
+        out << file.dump(2);
+    }
+    aurore::scene::Scene scene;
+    REQUIRE_NOTHROW(scene.load(path));
+    std::filesystem::remove(path);
+
+    Registry& registry = scene.registry();
+    std::unordered_map<std::string, Entity> by_name;
+    for (auto [e, name] : aurore::ecs::View<aurore::ecs::Name>(registry)) {
+        by_name.emplace(name.value, e);
+    }
+    REQUIRE(by_name.size() == 6);
+    const Entity crate = by_name.at("Crate");
+    const Entity ball = by_name.at("Ball");
+    const Entity child = by_name.at("Child");
+    const Entity broken = by_name.at("Broken");
+    const Entity no_physics = by_name.at("No physics");
+    REQUIRE(registry.has<Collider>(crate));
+    CHECK(registry.get<Collider>(crate).center == Vec3{0.0F, 0.5F, 0.0F});
+    REQUIRE_FALSE(registry.has<Collider>(broken)); // the unusable collider was dropped on load
+    CHECK(aurore::scene::classify_physics_body(registry, child).error() ==
+          aurore::scene::PhysicsIneligibility::HasParent);
+    CHECK(aurore::scene::classify_physics_body(registry, broken).error() ==
+          aurore::scene::PhysicsIneligibility::MissingCollider);
+    CHECK(aurore::scene::classify_physics_body(registry, no_physics).error() ==
+          aurore::scene::PhysicsIneligibility::MissingRigidBody);
+
+    auto backend = PhysicsBackend::create();
+    PhysicsSync sync(registry, *backend);
+    sync.step(0.25F);
+    CHECK(registry.get<Transform>(crate).position.y < 4.0F); // falling
+    CHECK(registry.get<Transform>(ball).position.y < 3.0F);
+    advance(sync, 16);
+
+    CHECK_THAT(registry.get<Transform>(crate).position.y, WithinAbs(0.0F, resting_tolerance));
+    CHECK_THAT(registry.get<Transform>(crate).position.x, WithinAbs(-2.0F, resting_tolerance));
+    CHECK_THAT(registry.get<Transform>(ball).position.y, WithinAbs(0.25F, resting_tolerance));
+    CHECK_THAT(registry.get<Transform>(ball).position.x, WithinAbs(2.0F, resting_tolerance));
+    // The static floor and every ineligible entity keep their authored poses.
+    CHECK(registry.get<Transform>(by_name.at("Floor")).position.y == -0.5F);
+    CHECK(registry.get<Transform>(child).position.y == 2.0F);
+    CHECK(registry.get<Transform>(broken).position.y == 6.0F);
+    CHECK(registry.get<Transform>(no_physics).position.y == 7.0F);
 }

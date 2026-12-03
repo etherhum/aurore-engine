@@ -72,6 +72,7 @@ add_executable(aurore_tests
     test_gltf_tangents.cpp
     test_physics_backend.cpp
     test_physics_sync.cpp
+    test_physics_eligibility.cpp
     ../samples/physics_demo/physics_sync.cpp
     test_editor_selection.cpp
     ../editor/selection_state.cpp
@@ -97,6 +98,8 @@ add_executable(aurore_tests
     ../editor/editor_args.cpp
     test_editor_asset_import.cpp
     ../editor/asset_import.cpp
+    test_editor_environment_import.cpp
+    ../editor/environment_import.cpp
     test_editor_scene_draws.cpp
     ../editor/scene_draws.cpp
     test_editor_builtin_cube.cpp
@@ -107,6 +110,10 @@ add_executable(aurore_tests
     ../editor/light_marker.cpp
     test_editor_material_authoring.cpp
     ../editor/material_authoring.cpp
+    test_editor_collider_outline.cpp
+    ../editor/collider_outline.cpp
+    test_editor_physics_authoring.cpp
+    ../editor/physics_authoring.cpp
     test_editor_asset_browser.cpp
     ../editor/asset_browser.cpp
     test_editor_thumbnail_cache.cpp

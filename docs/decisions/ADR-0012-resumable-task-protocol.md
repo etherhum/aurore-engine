@@ -28,7 +28,7 @@ How can a fresh agent resume deterministically without loading every document, s
 
 ## Decision
 
-Choose the third option. `AGENTS.md` owns operational rules; `.omp/commands/next.md` adapts them to OMP and is readable by other tools. OpenCode remains supported; its agent discovery/permissions are not assumed to apply to OMP.
+Choose the third option. `AGENTS.md` owns operational rules; `.omp/commands/next.md` adapts them to OMP and is readable by other tools (since 2026-12-03 the same protocol lives in `.claude/commands/next.md`; see the ADR-0005 amendment). OpenCode remains supported; its agent discovery/permissions are not assumed to apply to OMP.
 
 `MILESTONES.md`'s execution index owns work-item/feature/dependency/committed closure mappings. `PROJECT_STATUS.md` owns the qualified task checkpoint and phase. Feature `tasks.md` owns definitions, acceptance and committed state/evidence, with only late actual CI/merge/cleanup supplemented by its declared, verified ADR-0015 evidence-release receipt. Specs/ADRs remain requirement/decision authorities; architecture overview is navigation.
 

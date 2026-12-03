@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.28)
 
+# The project does not use C++20 named modules; skip CMake's per-source module
+# dependency scan (one extra compiler invocation per translation unit).
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+# A compiler cache (sccache, requested with CMAKE_CXX_COMPILER_LAUNCHER) cannot
+# cache /Zi objects that share one PDB: embed debug info in the objects (/Z7).
+# The linker still produces the executable's PDB.
+if (CMAKE_CXX_COMPILER_LAUNCHER MATCHES "sccache")
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+endif()
+
 # vcpkg installs dependencies inside project(); select Jolt's ASan compiler
 # first so its ABI-tracked per-port build matches the instrumented consumer.
 if (AURORE_ENABLE_ASAN)

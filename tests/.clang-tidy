@@ -1,0 +1,14 @@
+# Inherits the repository configuration (human-approved 2026-12-03) and turns
+# off checks that only report Catch2/test-fixture noise: literal expectations,
+# long TEST_CASE bodies, optionals already guarded by REQUIRE, unnamed
+# parameters of test doubles and C arrays in fixtures.
+InheritParentConfig: true
+Checks: >
+  -cppcoreguidelines-avoid-magic-numbers,
+  -readability-magic-numbers,
+  -readability-function-cognitive-complexity,
+  -bugprone-unchecked-optional-access,
+  -readability-named-parameter,
+  -cppcoreguidelines-avoid-c-arrays,
+  -modernize-avoid-c-arrays,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay

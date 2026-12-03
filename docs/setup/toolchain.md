@@ -12,6 +12,7 @@ requirements, not a claim that newly added checks have already passed.
 | LLVM | clang-cl, clang-format and clang-tidy 20.1.8+, identical versions from one full LLVM installation | Secondary compiler, formatting and analysis |
 | CMake | 3.28+ | Repository CMake/preset requirements |
 | Ninja | 1.11+ | Generator used by every preset |
+| sccache | 0.20.1+, `winget install --id Mozilla.sccache --scope machine`, then grant the runner services read access (below) | Compiler cache: required by CI (ADR-0002 2026-12-03), optional locally via `-DCMAKE_CXX_COMPILER_LAUNCHER=sccache` |
 | Git | 2.40+ | Repository maintenance baseline |
 | vcpkg | Bootstrapped checkout; dependencies pinned by `vcpkg.json` builtin-baseline | `VCPKG_ROOT`; CI bootstrap commit is pinned in `ci.yml` |
 | Vulkan SDK | LunarG 1.4.357.0+ (headers 1.4.357+) | x64 loader library, headers, validation layers, SDK tools |
@@ -21,6 +22,17 @@ requirements, not a claim that newly added checks have already passed.
 | RenderDoc | Recommended, optional for toolchain diagnosis | Manual frame captures when required by a feature |
 | GPU/vendor driver | Working Vulkan ICD for loader/device diagnosis; real GPU for interactive rendering evidence | Use current vendor driver; WMI inventory is not Vulkan validation |
 | Tracy / vendor profiling tools | Optional until a feature needs them | Profiling; not an existing CI regression gate |
+
+A machine-scope winget install keeps the sccache package folder readable only
+by the installing user, administrators and SYSTEM, so the `NETWORK SERVICE`
+runner services cannot start `sccache.exe` through the
+`C:\Program Files\WinGet\Links` symlink (CI run 47121377145: "sccache.exe
+failed to run"). From an elevated shell, grant `BUILTIN\Users` read/execute,
+as for the rest of Program Files:
+
+```powershell
+icacls "C:\Program Files\WinGet\Packages\Mozilla.sccache_Microsoft.Winget.Source_8wekyb3d8bbwe" /grant "*S-1-5-32-545:(OI)(CI)RX" /T
+```
 
 Use the [Windows setup instructions](windows.md) for installation. LLVM must
 include its `compiler-rt` x64 sanitizer libraries, not just clang-cl.exe.
@@ -80,7 +92,7 @@ tests and an actual changed-path smoke. Use an existing CTest `-R` selector
 when it covers the affected behavior; otherwise run that preset's suite.
 Expand local compiler/Release/sanitizer/analysis checks for affected configuration,
 memory/UB, dependency/build, diagnostic or performance risk, recording why.
-Do not routinely duplicate all six presets/Tidy before final full protected CI.
+Do not routinely duplicate the CI presets/Tidy before final full protected CI.
 CI still runs all applicable checks below before merge. Required GPU/UI scenarios,
 approvals, explicit task acceptance and feature DoD are unchanged; no omitted
 local command is reported as executed. Documentation-only acceptance uses
@@ -120,11 +132,22 @@ cmake --build --preset clang-analysis
 
 Ninja exports `build/clang-analysis/compile_commands.json`. Building first
 provides generated headers/shaders and dependencies. The quality script runs
-`clang-tidy -p=<build-directory> --config-file=<repo>/.clang-tidy <source>` for
+`clang-tidy -p=<build-directory> <source>` for
 each project translation unit, using clang-cl compile commands and the x64
-SDK include environment. It excludes fetched third-party translation units,
+SDK include environment. Translation units run concurrently (`-Jobs`, default
+the logical processor count); each file's output is buffered and printed in
+sorted file order, and any nonzero exit still fails the check. It excludes fetched third-party translation units,
 not project code. Header filtering accepts absolute or relative project paths,
-including tests/samples/benchmarks. All existing check families still run.
+including tests/samples/benchmarks. Each source uses the nearest `.clang-tidy`: the
+repository file, and `tests/.clang-tidy` (inherits it) for tests. Since the
+2026-12-03 human-approved step A, a short list of checks unsuited to a Vulkan
+engine is disabled everywhere and test-fixture noise in tests; both files
+record the list and reasons. All other check families still run.
+`-ChangedPathsFile <list>` (used by pull-request CI, ADR-0014 2026-12-03)
+restricts the run to changed translation units and the units whose Ninja
+dependencies include a changed header; configuration changes fall back to a
+full run, and an empty selection passes with a message. Without the option the
+whole project is analyzed.
 The 2026-10-09 human-approved policy separates **blocking** compiler,
 analyzer, correctness and local-copy diagnostics (the explicit
 `WarningsAsErrors` list in `.clang-tidy`) from **advisory** generic API,
@@ -241,7 +264,7 @@ The 2026-10-12 human-approved [ADR-0014](../decisions/ADR-0014-ci-task-delivery.
 policy uses draft PRs for intermediate pushes, then final PR CI on Ready for
 review/non-draft changes; manual dispatch runs full checks. There is no
 duplicate main push run. Full code/build/dependency/CI/script/instruction/
-unknown change scope still runs all six compiler/test presets, clang-tidy,
+unknown change scope still runs all five CI compiler/test presets, clang-tidy,
 formatting and state. An explicit non-executable documentation/evidence-only
 allowlist runs current mandatory scope/state/fixture checks without compiling
 the engine; skipped checks are not claimed as passing tests.
@@ -293,7 +316,7 @@ git ls-remote --heads origin refs/heads/<branch>   # empty
 Nothing else is published. Protected main requires the fail-closed `quality-gate`
 on the exact head, so MERGED implies the applicable full/documentary gate passed.
 Documentation scope runs state/scope/gate with engine/analysis/format explicitly
-skipped (not passing tests); full scope runs all six presets, Tidy, Format and gate.
+skipped (not passing tests); full scope runs the five CI presets (`clang-debug` is local-only since the ADR-0014 2026-12-03 amendment), Tidy, Format and gate.
 
 **Recovery and delivery record.** The next `/next` verifies the predecessor with:
 

@@ -2,6 +2,7 @@
 
 Status: ACCEPTED (2026-10-13) — product scope and execution priority only; unchosen implementation architecture remains gated.
 Approval evidence: [0018:T000](../../.specify/specs/0018-editor-viewport-selection/tasks.md) records the user's acceptance of the proposed sequence and instruction: "Alright seems good to me, document all of this (roadmap, project status, ETC) so we can start work on it at the next /new and /next."
+Amended by: [ADR-0024](ADR-0024-playable-character-priority.md) (2026-12-03): the playable-character block now precedes spotlights and the reference-scene capstone; the rest of this ADR stands.
 Amends: [ADR-0013](ADR-0013-physics-foundation-integration.md)'s immediate-next-physics scheduling statement, not its delivered M15 API, threading, memory, lifetime, shape or timing contract. [ROADMAP](../../ROADMAP.md) owns the revised ordering; [MILESTONES](../../MILESTONES.md) owns active/reserved work-item mapping.
 
 ## Context

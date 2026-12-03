@@ -143,14 +143,29 @@ second-runner setup. Keep compiler/SDK installations read-only prerequisites;
 restart a service only after an independently approved environment change.
 
 The host has 16 physical/32 logical CPU cores and about 31 GiB RAM. CI sets
-`CMAKE_BUILD_PARALLEL_LEVEL=8` **per lane** for project builds and
-`VCPKG_MAX_CONCURRENCY=8` for underlying dependency build systems. These
-limit build parallelism, not all host processes or memory. Two builds can
-thus use up to 16 build workers while other work competes for CPU and RAM,
-disk and installed tools. Do not share `_work`, build trees or mutable vcpkg
-checkouts between lanes. Existing vcpkg binary caching is not a shared
-compilation workspace or verification evidence. Do not promise a speedup
-before measuring actual overlapping jobs and end-to-end timings.
+`CMAKE_BUILD_PARALLEL_LEVEL=16` **per lane** for project builds and
+`VCPKG_MAX_CONCURRENCY=16` for underlying dependency build systems; test
+presets run CTest with 16 jobs. These limit build/test parallelism, not all
+host processes or memory. Two lanes can thus use up to 32 workers (the logical
+core count) while other work competes for CPU and RAM, disk and installed
+tools. Raised from 8 on 2026-12-03 after run 47108554025 showed each build
+job compiling and testing serially-bounded on an otherwise idle host.
+Do not share `_work`, build trees or mutable vcpkg checkouts between lanes.
+vcpkg binary packages are cached per lane in
+`%RUNNER_TOOL_CACHE%\aurore-vcpkg-binary` (`files` provider, keyed by vcpkg
+ABI hashes; run-vcpkg's default `x-gha` provider was removed upstream and
+cached nothing). The vcpkg tool itself is a persistent per-lane checkout of
+the official repository at the commit pinned in `ci.yml`
+(`%RUNNER_TOOL_CACHE%\aurore-vcpkg`, bootstrapped once per commit) instead of
+a fresh clone and tool download in every job. Delete that directory to force a dependency rebuild. The
+cache is not a shared compilation workspace or verification evidence.
+sccache (machine-wide install, see toolchain.md) caches compiler outputs per
+lane: `%RUNNER_TOOL_CACHE%\aurore-sccache`, 20 GB, its own server port
+(4226 + the runner name's numeric suffix). Build logs print `sccache
+--show-stats`; delete the directory to force full compilation. Defender
+real-time scanning locked freshly linked executables (run 47117192897
+attempt 2, `clang-release`); the human reported adding Defender exclusions for both
+runners' `_work` directories and the local `build/` on 2026-12-03.
 
 ## Step 4 — Point `ci.yml` at the self-hosted runner (already applied)
 

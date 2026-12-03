@@ -1331,3 +1331,55 @@ TEST_CASE("Material entries obey the entry and byte bounds with the other entrie
         CHECK(world.history.undo_bytes() <= per_entry * 2);
     }
 }
+
+// ADR-0025 section 3 (0026:T002a): RigidBody and Collider are registry entries, so the snapshots
+// behind delete-undo, redo and duplicate-undo/redo carry them exactly.
+TEST_CASE("Delete and duplicate undo/redo keep the rigid body and collider exactly",
+          "[editor][history][physics]") {
+    using aurore::ecs::Collider;
+    using aurore::ecs::RigidBody;
+    World world;
+    const Entity crate = world.make("Crate");
+    const RigidBody body{.motion_type = aurore::physics::MotionType::Dynamic,
+                         .mass = 2.5F,
+                         .friction = 0.25F,
+                         .restitution = 0.5F};
+    const Collider collider{.center = {0.0F, 0.5F, 0.0F},
+                            .shape = aurore::physics::BoxShape{.half_extents = {0.5F, 1.0F, 0.5F}}};
+    world.registry().emplace<RigidBody>(crate, body);
+    world.registry().emplace<Collider>(crate, collider);
+    const auto check_physics = [&](Entity entity) {
+        REQUIRE(world.registry().has<RigidBody>(entity));
+        const RigidBody& actual = world.registry().get<RigidBody>(entity);
+        CHECK(actual.motion_type == body.motion_type);
+        CHECK(actual.mass == body.mass);
+        CHECK(actual.friction == body.friction);
+        CHECK(actual.restitution == body.restitution);
+        REQUIRE(world.registry().has<Collider>(entity));
+        CHECK(world.registry().get<Collider>(entity) == collider);
+    };
+
+    SECTION("delete, undo, redo, undo") {
+        REQUIRE(world.history.erase(world.scene, world.selection, crate));
+        REQUIRE(world.undo());
+        const Entity restored = world.selection.selected(world.registry());
+        REQUIRE(world.registry().valid(restored));
+        check_physics(restored);
+        REQUIRE(world.redo());
+        CHECK_FALSE(world.registry().valid(restored));
+        REQUIRE(world.undo());
+        check_physics(world.selection.selected(world.registry()));
+    }
+    SECTION("duplicate, undo, redo") {
+        const Entity copy = world.history.duplicate(world.scene, world.selection, crate);
+        REQUIRE(copy != kNullEntity);
+        check_physics(copy);
+        REQUIRE(world.undo());
+        CHECK_FALSE(world.registry().valid(copy));
+        REQUIRE(world.redo());
+        const Entity recopy = world.selection.selected(world.registry());
+        REQUIRE(recopy != crate);
+        check_physics(recopy);
+        check_physics(crate); // the original is untouched throughout
+    }
+}

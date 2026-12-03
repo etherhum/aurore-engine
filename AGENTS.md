@@ -1,9 +1,10 @@
 # AGENTS.md — Operating manual for AI agents working on Aurore
 
 This file is generic on purpose: it must be usable by any AI coding tool
-(opencode, Claude Code, Cursor, GitHub Copilot in JetBrains/CLion, etc.).
-Tool-specific adapters live under `.opencode/` and `.omp/`; they mirror
-the rules here and never replace the tool-agnostic project memory.
+(Claude Code, Cursor, GitHub Copilot in JetBrains/CLion, etc.).
+Claude Code is the primary tool (since 2026-12-03); its adapters live under
+`.claude/` (`commands/next.md`, `agents/`, `settings.json`) and `CLAUDE.md`.
+They mirror the rules here and never replace the tool-agnostic project memory.
 Read this file, `.specify/memory/constitution.md`, and `PROJECT_STATUS.md`
 before doing anything non-trivial. Do not assume conversation memory is
 sufficient. The repository is the source of truth (Constitution, Section 4).
@@ -19,7 +20,8 @@ Use applicable instruction files already injected by the harness. Read:
    procedures and affected source/callers as needed.
 
 Read research and historical feature/milestone sections conditionally,
-not the entire documentation tree. `start.md` is historical only.
+not the entire documentation tree. The original brief (`start.md`) and the
+evidence zips were removed on 2026-12-03 and remain in Git history.
 `docs/architecture/overview.md` navigates current contracts; it does not
 override accepted ADRs. Tool-agent files apply only to available agents.
 Do not duplicate or inline-import the complete project context.
@@ -39,8 +41,8 @@ ROADMAP -> MILESTONE -> FEATURE -> SPEC -> PLAN -> ONE TASK -> IMPLEMENT
 ```
 
 For `/next`, or an unqualified request to "go"/"continue", execute
-`.omp/commands/next.md`'s protocol. Other tools may read that Markdown
-directly; OMP command discovery is not required to understand it.
+`.claude/commands/next.md`'s protocol. Other tools may read that Markdown
+directly; slash-command discovery is not required to understand it.
 
 `PROJECT_STATUS.md` owns the selected execution checkpoint;
 `MILESTONES.md` owns the ordered milestone/maintenance index and
@@ -72,7 +74,7 @@ and research when needed. Keep applicable validation/evidence in the
 task ledger rather than a duplicate per-feature checklist. Reuse
 `.specify/templates/task-template.md`. `/next` executes one task, or one batch
 of up to three consecutive *light* tasks in a single PR (definition and limits
-in `.omp/commands/next.md` section 3 and the ADR-0015 2026-10-15 batching
+in `.claude/commands/next.md` section 3 and the ADR-0015 2026-10-15 batching
 amendment); heavy tasks always run alone. Explicit human maintenance batches
 may contain independent tasks.
 
@@ -208,13 +210,13 @@ test, ignore a benchmark regression, add an arbitrary dependency, modify
 systems out of scope for the current task, or declare a feature DONE
 without convergence + validation.
 
-## 10. Agent specialization (see `.opencode/agent/`)
+## 10. Agent specialization (see `.claude/agents/`)
 
 Agents/subagents communicate through repository artifacts (specs, ADRs,
 status, tasks, reports) — not through implicit conversation memory. Each
 specialized agent has a defined scope, allowed files/modules, forbidden
 actions, required reading, and validation requirements. See individual
-files under `.opencode/agent/`.
+files under `.claude/agents/` (Claude Code subagents).
 
 ## 11. Git workflow
 
@@ -330,7 +332,7 @@ Added 2026-10-16 as a navigation aid for agents with a limited context window
 (about 200k tokens). It changes only *how* to find and read things. It does not
 change `/next`, task selection, task states, approval gates, delivery, the
 reads that section 0 requires or any ADR; on any conflict, sections 0-13, the
-constitution and `.omp/commands/next.md` win. Sizes are approximate (about
+constitution and `.claude/commands/next.md` win. Sizes are approximate (about
 3.5 characters per token, measured 2026-10-16) and drift; recount rather than
 trust them.
 
@@ -395,7 +397,11 @@ write into the project.
   `Read:` line, which is the task's read set. Do not widen it without a reason.
 - `PROJECT_STATUS.md`: the Execution checkpoint block at the top and the
   "Next allowed action" at the end are authoritative; the dated paragraphs
-  between them are history, read conditionally (section 0).
+  between them are history, read conditionally (section 0). Older history is
+  archived verbatim in `docs/history/` (status before 2026-12-01, milestone
+  records M0-M15); do not read it unless a cited record requires it. When the
+  dashboard grows past about 20 KB again, archive the oldest dated paragraphs
+  there the same way.
 - Do not read other features' `.specify/specs/**` unless the active task, the
   prerequisite/delivery check or a cited anchor requires that record, and never
   read `MILESTONES.md` or `docs/decisions/*` in full: use the execution index and

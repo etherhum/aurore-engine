@@ -14,8 +14,8 @@ constexpr int kSceneFileVersion = 1;
 } // namespace
 
 // Persists every entity that has at least one registered serializable
-// component (the registered ones: Transform, MeshRenderer, Name, Light and MaterialRef; no
-// runtime pointer, slot or index is serialized). Entities with
+// component (the registered ones: Transform, MeshRenderer, Name, Light, MaterialRef, RigidBody
+// and Collider; no runtime pointer, slot, index or body id is serialized). Entities with
 // no serializable component (e.g. a bare, component-less entity) are
 // not part of the saved file - there would be nothing meaningful to
 // reconstruct for them on load anyway.

@@ -1,0 +1,69 @@
+#pragma once
+
+// The collider outline of the editor viewport (ADR-0025 section 8, 0026:T003a): ImGui-free pure
+// functions so every rule is testable. The geometry maps a Collider and the entity's world pose
+// (position and rotation, the scale ignored as ADR-0013 does) to world-space line segments; the
+// projection is a separate step with near-plane clipping, so a later debug-line pass can reuse
+// the segments. The ImGui drawing lives in viewport_panel.cpp. No depth test: an outline shows
+// through meshes (a known limitation of the approved design).
+
+#include <aurore/core/math.hpp>
+#include <aurore/ecs/components.hpp>
+
+#include <glm/gtc/quaternion.hpp>
+#include <optional>
+#include <vector>
+
+namespace aurore::editor {
+
+struct WorldSegment {
+    core::Vec3 a;
+    core::Vec3 b;
+};
+
+struct ScreenSegment {
+    float ax = 0.0F;
+    float ay = 0.0F;
+    float bx = 0.0F;
+    float by = 0.0F;
+};
+
+// The pose a collider takes from an entity's world matrix: its translation and the rotation of
+// its axes with the scale removed (columns normalized; a mirrored matrix gets its X axis
+// flipped so the result stays a rotation).
+struct ColliderPose {
+    core::Vec3 position{0.0F};
+    glm::quat rotation{1.0F, 0.0F, 0.0F, 0.0F};
+};
+[[nodiscard]] ColliderPose collider_pose(const core::Mat4& world) noexcept;
+
+inline constexpr int kSphereCircleSegments = 48;
+inline constexpr int kBoxEdgeCount = 12;
+
+// A box: its 12 edges. A sphere: three great circles (the local XY, YZ and ZX planes) of
+// kSphereCircleSegments segments each. The collider centre is offset in the entity's rotated
+// frame. A collider with a non-finite or non-positive dimension, or a non-finite centre or pose,
+// yields no segments.
+[[nodiscard]] std::vector<WorldSegment> collider_outline_segments(const ecs::Collider& collider,
+                                                                  const ColliderPose& pose);
+
+// The target rectangle in screen pixels (the viewport image).
+struct OutlineRect {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+};
+
+// Points closer than this to the camera plane (view-space depth, meters) are clipped away.
+inline constexpr float kOutlineNearDistance = 0.05F;
+
+// Projects a world segment with `view` and `projection` (Vulkan convention, as the renderer
+// uses: Y down, so no flip is applied) into `rect`. The segment is clipped to the near distance
+// first; nullopt when it is entirely behind it, non-finite, or the rectangle is empty.
+[[nodiscard]] std::optional<ScreenSegment> project_outline_segment(const WorldSegment& segment,
+                                                                   const core::Mat4& view,
+                                                                   const core::Mat4& projection,
+                                                                   const OutlineRect& rect);
+
+} // namespace aurore::editor

@@ -1,6 +1,6 @@
 # Plan: 0024 - HDR skylight (M22 / Phase 12e-skylight)
 
-Status: VALIDATION_PENDING (2026-12-01; M22 closes when PR#148 is verified MERGED) — see tasks.md for the delivered tasks and the T007 convergence; the technical design is approved as [ADR-0023](../../../docs/decisions/ADR-0023-hdr-skylight.md) (2026-11-28). T000 re-split the draft: T001 and T001a (the RHI), T003 and T003a (the build and the shader integration); IDs T000-T007 and R1-R10 are preserved. Prepared by 0023:T006.
+Status: COMPLETE (2026-12-01; PR#148 delivered) — see tasks.md for the delivered tasks and the T007 convergence; the technical design is approved as [ADR-0023](../../../docs/decisions/ADR-0023-hdr-skylight.md) (2026-11-28). T000 re-split the draft: T001 and T001a (the RHI), T003 and T003a (the build and the shader integration); IDs T000-T007 and R1-R10 are preserved. Prepared by 0023:T006.
 
 ## Authority and starting boundary
 

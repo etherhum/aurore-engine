@@ -19,17 +19,16 @@ duplicate live status.
 - `docs/decisions/` — Architecture Decision Records (ADRs).
 - `docs/setup/` — Windows development environment setup.
 - `docs/architecture/overview.md` — current subsystem-contract navigation.
-- `.omp/commands/next.md` — conservative one-task resume protocol.
+- `.claude/commands/next.md` — conservative one-task resume protocol (`/next`).
 
 ## Resume development
 
-Start OMP from the repository root in a fresh session, verify `/next` is
-listed, then invoke it. It reads repository state, recovers/selects one
-task, checks approval/acceptance, validates/publishes only owned work, and
-stops. Other tools can follow the same Markdown protocol through
-`AGENTS.md`; unqualified "go"/"continue" means that protocol, not an
-invitation to invent scope. Unknown OMP slash input can fall through as
-ordinary text, so command discovery must be verified.
+Start Claude Code from the repository root and invoke `/next` (or say
+"continue"). It reads repository state, recovers/selects one task (or one
+batch of light tasks), checks approval/acceptance, validates/publishes only
+owned work, and stops. Other tools can follow the same Markdown protocol
+through `AGENTS.md`; unqualified "go"/"continue" means that protocol, not an
+invitation to invent scope.
 
 Run `pwsh -NoProfile -File scripts/verify_project_state.ps1` for read-only
 state consistency. Add `-RequireReady` to reject a correctly recorded

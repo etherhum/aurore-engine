@@ -54,6 +54,30 @@ void to_json(nlohmann::json& j, const MaterialRef& ref);
 [[nodiscard]] std::expected<MaterialRef, std::string>
 material_ref_from_json(const nlohmann::json& j);
 
+// RigidBody serialization (0026:T002a, ADR-0025 section 2, the optional additive "RigidBody" entry
+// of ADR-0009's amendment): {"motion_type": "static"|"kinematic"|"dynamic", "mass": f,
+// "friction": f, "restitution": f}. to_json writes every key; no runtime body id is ever written.
+void to_json(nlohmann::json& j, const RigidBody& rigid_body);
+
+// Tolerant parse: "motion_type" is required, a missing optional key takes the RigidBody default and
+// an unknown key is ignored; the first unusable value returns its description instead of a
+// RigidBody. Unusable: not an object, a missing, non-string or unknown "motion_type", a non-number
+// or non-finite (as a float) value, a non-positive "mass" (for every motion type), a negative
+// "friction", a "restitution" outside [0, 1]. Never throws.
+[[nodiscard]] std::expected<RigidBody, std::string> rigid_body_from_json(const nlohmann::json& j);
+
+// Collider serialization (0026:T002a, ADR-0025 section 2, the optional additive "Collider" entry):
+// {"shape": "box"|"sphere", "center": [x, y, z], "half_extents": [x, y, z] (box) or "radius": f
+// (sphere)}, meters. to_json writes the shape, the centre and the shape's own dimension only.
+void to_json(nlohmann::json& j, const Collider& collider);
+
+// Tolerant parse: "shape" is required, a missing "center" is 0 and a missing dimension is the shape
+// default (0.5 m); an unknown key (including the other shape's dimension) is ignored; the first
+// unusable value returns its description instead of a Collider. Unusable: not an object, a
+// missing, non-string or unknown "shape", a "center" or "half_extents" that is not three finite
+// numbers, a non-positive half extent or radius, a non-number or non-finite "radius". Never throws.
+[[nodiscard]] std::expected<Collider, std::string> collider_from_json(const nlohmann::json& j);
+
 } // namespace aurore::ecs
 
 namespace aurore::scene {
@@ -82,8 +106,8 @@ struct ComponentTypeEntry {
 // hierarchy is expressed structurally via "parent_ref" (plan.md's "Data
 // layout"), and WorldTransform is derived/recomputed, never serialized.
 // MeshRenderer is registered as of spec 0014-asset-pipeline-foundation
-// T008. The optional Name, Light and MaterialRef entries follow it in this order (the registry
-// has five entries).
+// T008. The optional Name, Light, MaterialRef, RigidBody and Collider entries follow it in this
+// order (the registry has seven entries).
 [[nodiscard]] const std::vector<ComponentTypeEntry>& component_registry();
 
 } // namespace aurore::scene

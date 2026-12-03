@@ -165,6 +165,8 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
 
 **Status: OPEN (2026-11-02). Classification: measurement coverage debt. Severity: low. Owner: editor/scene renderer ([0021](../.specify/specs/0021-editor-lit-scene-rendering/spec.md)).**
 
+**Update (2026-12-03, 0026:T005):** M24's T004 could not take the approved collider-outline frame-cost measurement because the editor still has no committed frame-timing log; the human skipped it. The same hook would serve the M26 Play/Stop scenarios (T000 of 0029 decides whether a measurement mechanism is approved).
+
 - **Problem / impact:** the only editor lit-scene figures are the
   [0021:T006 baseline](performance/editor-lit-scene-baseline.md): GPU timestamps of
   the whole recorded frame from a throwaway, uncommitted patch, in a Debug build with

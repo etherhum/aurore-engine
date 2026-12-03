@@ -24,13 +24,13 @@ BodyDesc box_desc(Vec3 position, MotionType motion = MotionType::Dynamic) {
     BodyDesc desc;
     desc.motion_type = motion;
     desc.position = position;
-    desc.box_half_extents = Vec3{0.5F};
+    desc.shape = BoxShape{.half_extents = Vec3{0.5F}};
     return desc;
 }
 
 BodyDesc floor_desc(MotionType motion = MotionType::Static) {
     auto desc = box_desc({0.0F, -0.5F, 0.0F}, motion);
-    desc.box_half_extents = Vec3{5.0F, 0.5F, 5.0F};
+    desc.shape = BoxShape{.half_extents = Vec3{5.0F, 0.5F, 5.0F}};
     return desc;
 }
 
@@ -54,8 +54,7 @@ TEST_CASE("PhysicsBackend box and sphere fall and settle on a real floor", "[phy
     auto desc = box_desc({0.0F, 4.0F, 0.0F});
     SECTION("box") {}
     SECTION("sphere") {
-        desc.box_half_extents.reset();
-        desc.sphere_radius = 0.5F;
+        desc.shape = SphereShape{.radius = 0.5F};
     }
     const auto body = backend->create_body(desc);
     backend->step(0.25F);
@@ -184,18 +183,21 @@ TEST_CASE("PhysicsBackend invalid descriptors cannot mutate an existing world", 
     const auto before = backend->get_transform(body);
     auto candidate = box_desc({0.0F, 3.0F, 0.0F}, MotionType::Static);
     // A leaked candidate would overlap the probe and change its trajectory.
-    candidate.box_half_extents = Vec3{2.0F};
+    candidate.shape = BoxShape{.half_extents = Vec3{2.0F}};
     const auto reject = [&](const BodyDesc& desc) {
         REQUIRE_THROWS_AS(backend->create_body(desc), std::invalid_argument);
         check_pose(backend->get_transform(body), before);
     };
-    SECTION("exactly one shape") {
-        auto invalid = candidate;
-        invalid.box_half_extents.reset();
-        reject(invalid);
-        invalid = candidate;
-        invalid.sphere_radius = 2.0F;
-        reject(invalid);
+    SECTION("finite shape offset") {
+        for (const float value : {nan_value, infinity, -infinity}) {
+            CAPTURE(value);
+            for (int axis = 0; axis < 3; ++axis) {
+                CAPTURE(axis);
+                auto invalid = candidate;
+                invalid.shape_offset[axis] = value;
+                reject(invalid);
+            }
+        }
     }
     SECTION("finite positive box axes and sphere radius") {
         for (const float value : {0.0F, -1.0F, nan_value, infinity, -infinity}) {
@@ -203,12 +205,11 @@ TEST_CASE("PhysicsBackend invalid descriptors cannot mutate an existing world", 
             for (int axis = 0; axis < 3; ++axis) {
                 CAPTURE(axis);
                 auto invalid = candidate;
-                (*invalid.box_half_extents)[axis] = value;
+                std::get<BoxShape>(invalid.shape).half_extents[axis] = value;
                 reject(invalid);
             }
             auto invalid = candidate;
-            invalid.box_half_extents.reset();
-            invalid.sphere_radius = value;
+            invalid.shape = SphereShape{.radius = value};
             reject(invalid);
         }
     }
@@ -275,7 +276,7 @@ TEST_CASE("PhysicsBackend normalizes finite quaternion norms without changing sh
     auto backend = PhysicsBackend::create();
     backend->create_body(floor_desc());
     auto desc = box_desc({0.0F, 4.0F, 0.0F});
-    desc.box_half_extents = Vec3{1.0F, 0.5F, 0.5F};
+    desc.shape = BoxShape{.half_extents = Vec3{1.0F, 0.5F, 0.5F}};
     desc.rotation = glm::quat{scale, 0.0F, 0.0F, scale};
     const auto body = backend->create_body(desc);
     const auto expected_rotation = glm::angleAxis(glm::radians(90.0F), Vec3{0.0F, 0.0F, 1.0F});
@@ -317,7 +318,7 @@ TEST_CASE("PhysicsBackend ignores unused static and kinematic mass during real c
 TEST_CASE("PhysicsBackend static edits immediately relocate the floor contact", "[physics]") {
     auto backend = PhysicsBackend::create();
     auto floor = floor_desc();
-    floor.box_half_extents = Vec3{2.0F, 0.5F, 2.0F};
+    floor.shape = BoxShape{.half_extents = Vec3{2.0F, 0.5F, 2.0F}};
     const auto platform = backend->create_body(floor);
     SECTION("moving the floor relocates collision before any tick") {
         const auto old_probe = backend->create_body(box_desc({0.0F, 3.0F, 0.0F}));
@@ -496,8 +497,7 @@ TEST_CASE("PhysicsBackend body identities and simultaneous backend lifetimes rem
         {
             auto temporary = PhysicsBackend::create();
             auto sphere = box_desc({3.0F, 3.0F, 0.0F});
-            sphere.box_half_extents.reset();
-            sphere.sphere_radius = 0.5F;
+            sphere.shape = SphereShape{.radius = 0.5F};
             const auto probe = survivor->create_body(sphere);
             const auto temporary_body = temporary->create_body(box_desc({0.0F, 3.0F, 0.0F}));
             temporary->step(tick);
@@ -518,4 +518,84 @@ TEST_CASE("PhysicsBackend body identities and simultaneous backend lifetimes rem
         restarted->step(tick);
         CHECK(restarted->get_transform(body).position.y < 2.999F);
     }
+}
+
+TEST_CASE("PhysicsBackend a dynamic body with a shape offset rests with the shape on the floor",
+          "[physics]") {
+    auto backend = PhysicsBackend::create();
+    backend->create_body(floor_desc());
+    auto desc = box_desc({0.0F, 4.0F, 0.0F});
+    desc.shape_offset = Vec3{0.0F, 0.5F, 0.0F};
+    float expected_origin_y = 0.0F; // the shape centre rests 0.5 m above the floor
+    SECTION("box") {}
+    SECTION("sphere") {
+        desc.shape = SphereShape{.radius = 0.5F};
+    }
+    SECTION("a shape lower than its origin") {
+        desc.shape_offset = Vec3{0.0F, -0.25F, 0.0F};
+        expected_origin_y = 0.75F;
+    }
+    const auto body = backend->create_body(desc);
+    // The pose is the origin's: the offset is never added to what the body reports.
+    check_pose(backend->get_transform(body), {desc.position, desc.rotation});
+    advance_quarters(*backend);
+    const auto settled = backend->get_transform(body);
+    CHECK_THAT(settled.position.y, WithinAbs(expected_origin_y, resting_tolerance));
+    CHECK_THAT(settled.position.x, WithinAbs(0.0F, resting_tolerance));
+    CHECK_THAT(settled.position.z, WithinAbs(0.0F, resting_tolerance));
+}
+
+TEST_CASE("PhysicsBackend a static shape offset follows the body's frame and driven poses",
+          "[physics]") {
+    auto backend = PhysicsBackend::create();
+    // A floor slab whose top face is at the body origin's height, offset below its origin.
+    auto slab = floor_desc();
+    slab.position = {0.0F, 0.0F, 0.0F};
+    slab.shape_offset = Vec3{0.0F, -0.5F, 0.0F};
+    const auto body = backend->create_body(slab);
+    const auto probe_at = [&](float x) { return backend->create_body(box_desc({x, 3.0F, 0.0F})); };
+    SECTION("the offset applies at creation") {
+        const auto probe = probe_at(0.0F);
+        advance_quarters(*backend);
+        CHECK_THAT(backend->get_transform(probe).position.y, WithinAbs(0.5F, resting_tolerance));
+    }
+    SECTION("a driven pose moves the offset shape with the origin") {
+        backend->set_driven_transform(body, {{20.0F, 0.0F, 0.0F}, slab.rotation});
+        const auto vacated = probe_at(0.0F);
+        const auto arrived = probe_at(20.0F);
+        advance_quarters(*backend);
+        CHECK(backend->get_transform(vacated).position.y < -10.0F);
+        CHECK_THAT(backend->get_transform(arrived).position.y, WithinAbs(0.5F, resting_tolerance));
+        check_pose(backend->get_transform(body), {{20.0F, 0.0F, 0.0F}, slab.rotation});
+    }
+    SECTION("the offset is expressed in the body's rotated frame") {
+        // 90 degrees about Z turns the local -Y offset into world +X, so a unit cube
+        // centred one metre along +X has its top face at y = 0.5.
+        auto rotated = box_desc({0.0F, 0.0F, 0.0F}, MotionType::Static);
+        rotated.rotation = glm::angleAxis(glm::radians(90.0F), Vec3{0.0F, 0.0F, 1.0F});
+        rotated.shape_offset = Vec3{0.0F, -1.0F, 0.0F};
+        backend->destroy_body(body);
+        backend->create_body(rotated);
+        const auto on_cube = probe_at(1.0F);
+        const auto beside = probe_at(-1.0F);
+        advance_quarters(*backend);
+        CHECK_THAT(backend->get_transform(on_cube).position.y, WithinAbs(1.0F, resting_tolerance));
+        CHECK(backend->get_transform(beside).position.y < -10.0F);
+    }
+}
+
+TEST_CASE("PhysicsBackend a kinematic body with a shape offset keeps the origin pose",
+          "[physics]") {
+    auto backend = PhysicsBackend::create();
+    auto slab = floor_desc(MotionType::Kinematic);
+    slab.position = {0.0F, 0.0F, 0.0F};
+    slab.shape_offset = Vec3{0.0F, -0.5F, 0.0F};
+    const auto body = backend->create_body(slab);
+    const BodyTransform target{{8.0F, 0.0F, 0.0F}, slab.rotation};
+    backend->set_driven_transform(body, target);
+    advance_quarters(*backend, 4);
+    check_pose(backend->get_transform(body), target);
+    const auto probe = backend->create_body(box_desc({8.0F, 3.0F, 0.0F}));
+    advance_quarters(*backend);
+    CHECK_THAT(backend->get_transform(probe).position.y, WithinAbs(0.5F, resting_tolerance));
 }
