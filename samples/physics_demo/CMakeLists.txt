@@ -1,6 +1,5 @@
 add_executable(physics_demo
     main.cpp
-    physics_sync.cpp
 )
 
 target_link_libraries(physics_demo

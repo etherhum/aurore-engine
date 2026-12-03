@@ -6,6 +6,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 using namespace aurore::physics;
 using aurore::core::Vec3;
@@ -598,4 +599,34 @@ TEST_CASE("PhysicsBackend a kinematic body with a shape offset keeps the origin 
     const auto probe = backend->create_body(box_desc({8.0F, 3.0F, 0.0F}));
     advance_quarters(*backend);
     CHECK_THAT(backend->get_transform(probe).position.y, WithinAbs(0.5F, resting_tolerance));
+}
+
+// 0029:T004: a full world (the 1024-body capacity) with every dynamic body resting on one floor at
+// the same time steps without overflowing the pair or contact buffers and every body settles.
+TEST_CASE("PhysicsBackend a full world of bodies resting on one floor steps and settles",
+          "[physics]") {
+    auto backend = PhysicsBackend::create();
+    auto floor = floor_desc();
+    floor.shape = BoxShape{.half_extents = Vec3{10.0F, 0.5F, 10.0F}};
+    backend->create_body(floor);
+    constexpr int grid = 32;
+    constexpr int dynamic_count = 1023; // plus the floor: the backend's capacity of 1024
+    constexpr float half_extent = 0.2F;
+    std::vector<BodyHandle> boxes;
+    boxes.reserve(dynamic_count);
+    for (int i = 0; i < dynamic_count; ++i) {
+        const int column = i % grid;
+        const int row = i / grid;
+        BodyDesc desc;
+        desc.motion_type = MotionType::Dynamic;
+        desc.position = Vec3{(static_cast<float>(column) * 0.6F) - 9.3F, 1.0F,
+                             (static_cast<float>(row) * 0.6F) - 9.3F};
+        desc.shape = BoxShape{.half_extents = Vec3{half_extent}};
+        boxes.push_back(backend->create_body(desc));
+    }
+    advance_quarters(*backend);
+    for (const BodyHandle box : boxes) {
+        CHECK_THAT(backend->get_transform(box).position.y,
+                   WithinAbs(half_extent, resting_tolerance));
+    }
 }

@@ -46,6 +46,18 @@ settings, ordinary presets, Debug consumer and every annotation/quality gate.
 This justified build amendment changes no simulation/public API policy;
 real-Jolt ASan smoke and full affected acceptance remain required.
 
+0029:T004 backend-buffer correction (2026-12-03): the editor Play live
+acceptance found that a full world (1024 bodies, about 1000 resting on one
+floor at once) overflowed Jolt's body-pair and contact-constraint buffers,
+which were sized equal to the 1024-body capacity, and hit a Jolt assertion in
+Debug. The human selected **"Raise buffers in T004 (Recommended)"**: the
+backend-private constants become 65536 body pairs and 10240 contact
+constraints (Jolt's own sample ratios); the body capacity, the temporary
+allocator, the public API and every policy above are unchanged. Measured cost:
+about +9.5 MB private memory per backend (Debug, about 10.6-11.2 MB before and
+19.8-20.3 MB after). Evidence and the regression test are in the
+[0029 T004 ledger entry](../../.specify/specs/0029-editor-play-stop/tasks.md).
+
 ## Consequences
 
 - At the original 2026-10-12 approval snapshot, public API/module changes were authorized but unimplemented and T002-T008 remained pending. Current implementation/acceptance/delivery belongs to the owning 0015 ledger; this historical consequence is not a present blocker or a substitute for observed evidence. The decision above is unchanged.

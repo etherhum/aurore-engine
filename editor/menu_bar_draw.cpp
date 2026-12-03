@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "menu_bar.hpp"
+#include "play_mode_style.hpp"
 
 namespace aurore::editor {
 
@@ -16,6 +17,12 @@ bool command_item(MenuCommand command, const MenuState& state, bool checked = fa
 }
 
 } // namespace
+
+ImVec4 play_mode_color(EditorMode mode) {
+    // Playing: a clear green; paused: amber. Edit mode has no indication.
+    return mode == EditorMode::Paused ? ImVec4(1.0F, 0.72F, 0.15F, 1.0F)
+                                      : ImVec4(0.25F, 0.85F, 0.35F, 1.0F);
+}
 
 std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
     std::optional<MenuCommand> activated;
@@ -70,6 +77,31 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
             activated = MenuCommand::ToggleShowAllColliders;
         }
         ImGui::EndMenu();
+    }
+    constexpr std::array<MenuCommand, 4> kPlayCommands = {MenuCommand::Play, MenuCommand::Pause,
+                                                          MenuCommand::Step, MenuCommand::Stop};
+    if (ImGui::BeginMenu("Play")) {
+        for (const MenuCommand command : kPlayCommands) {
+            if (command_item(command, state)) {
+                activated = command;
+            }
+        }
+        ImGui::EndMenu();
+    }
+
+    // The Play controls on the bar itself (ADR-0026 section 5), then the mode label.
+    ImGui::Separator();
+    // A distinct ID scope: the same labels already name the Play menu and its items.
+    ImGui::PushID("PlayControls");
+    for (const MenuCommand command : kPlayCommands) {
+        if (ImGui::MenuItem(menu_label(command), nullptr, false, command_enabled(command, state))) {
+            activated = command;
+        }
+    }
+    ImGui::PopID();
+    if (const char* label = editor_mode_label(editor_mode(state))) {
+        ImGui::Separator();
+        ImGui::TextColored(play_mode_color(editor_mode(state)), "%s", label);
     }
 
     ImGui::EndMainMenuBar();

@@ -1,14 +1,15 @@
-#include "physics_sync.hpp"
+#include "aurore/simulation/physics_sync.hpp"
 
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
 
-namespace aurore::samples {
+namespace aurore::simulation {
 PhysicsSync::PhysicsSync(ecs::Registry& registry, physics::PhysicsBackend& backend)
     : registry_(registry), backend_(backend) {}
 
@@ -147,4 +148,4 @@ void PhysicsSync::reset() {
     }
 }
 
-} // namespace aurore::samples
+} // namespace aurore::simulation

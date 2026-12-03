@@ -165,6 +165,8 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
 
 **Status: OPEN (2026-11-02). Classification: measurement coverage debt. Severity: low. Owner: editor/scene renderer ([0021](../.specify/specs/0021-editor-lit-scene-rendering/spec.md)).**
 
+**Update (2026-12-04, 0029:T005):** M26 committed the first editor timing record, deliberately narrow: ADR-0026 section 8's one log line per Play session at Stop (bodies, frames, physics ticks, mean and maximum CPU frame time, Play copy time, Stop time; no per-frame log, no GPU timestamp, nothing outside Play). 0029:T004 recorded its figures (the T004 evidence and ADR-0026 convergence notes). The items below stay open for edit-mode, GPU and Release figures.
+
 **Update (2026-12-03, 0026:T005):** M24's T004 could not take the approved collider-outline frame-cost measurement because the editor still has no committed frame-timing log; the human skipped it. The same hook would serve the M26 Play/Stop scenarios (T000 of 0029 decides whether a measurement mechanism is approved).
 
 - **Problem / impact:** the only editor lit-scene figures are the

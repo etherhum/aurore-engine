@@ -60,6 +60,10 @@ struct MaterialInspectorContext {
 
     assets::AssetManager& assets;
     std::optional<TexturePickRequest> texture_pick;
+    // Set by `main` each frame while playing (ADR-0026 section 3): material asset editing
+    // (values, texture slots, New Material) is shown disabled with this reason; assigning an
+    // existing material to the entity stays available.
+    std::optional<std::string> edit_refusal;
     std::string status;
     bool status_ok = true;
 

@@ -22,8 +22,11 @@ constexpr float jolt_step_seconds = static_cast<float>(fixed_step_seconds);
 constexpr double max_frame_seconds = 0.25;
 constexpr int max_ticks_per_call = 15;
 constexpr JPH::uint max_bodies = 1024;
-constexpr JPH::uint max_body_pairs = 1024;
-constexpr JPH::uint max_contact_constraints = 1024;
+// Every body may touch at once: equal to max_bodies, the pair and contact buffers overflowed with
+// about 1000 bodies resting on one floor (a Jolt assertion in Debug, 0029:T004). These are the
+// ratios of Jolt's own samples (65536 pairs, 10240 contact constraints), approved 2026-12-03.
+constexpr JPH::uint max_body_pairs = 65536;
+constexpr JPH::uint max_contact_constraints = 10240;
 constexpr std::size_t temp_allocator_bytes = 10 * 1024 * 1024;
 
 bool is_finite(const core::Vec3& value) noexcept {

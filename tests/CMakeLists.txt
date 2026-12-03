@@ -73,7 +73,6 @@ add_executable(aurore_tests
     test_physics_backend.cpp
     test_physics_sync.cpp
     test_physics_eligibility.cpp
-    ../samples/physics_demo/physics_sync.cpp
     test_editor_selection.cpp
     ../editor/selection_state.cpp
     test_editor_viewport_pick.cpp
@@ -87,6 +86,9 @@ add_executable(aurore_tests
     ../editor/edit_history.cpp
     test_editor_entity_ops.cpp
     ../editor/entity_ops.cpp
+    test_editor_play_session.cpp
+    test_editor_play_editing.cpp
+    ../editor/play_session.cpp
     test_editor_frame_selection.cpp
     ../editor/frame_selection.cpp
     test_editor_menu_bar.cpp

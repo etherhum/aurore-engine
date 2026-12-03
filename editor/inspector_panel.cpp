@@ -284,6 +284,14 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
         ImGui::EndCombo();
     }
 
+    // Material asset editing writes asset files outside the Play copy: disabled while playing.
+    const bool asset_editing_refused = context.edit_refusal.has_value();
+    if (asset_editing_refused) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+        ImGui::TextWrapped("%s", context.edit_refusal->c_str());
+        ImGui::PopStyleColor();
+    }
+    ImGui::BeginDisabled(asset_editing_refused);
     static std::array<char, 65> new_material_name{};
     ImGui::InputTextWithHint("##new_material_name", "New material name", new_material_name.data(),
                              new_material_name.size());
@@ -347,6 +355,7 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
         ImGui::Separator();
         draw_texture_slots(context, history, assigned, *resident);
     }
+    ImGui::EndDisabled();
 
     if (!context.status.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, context.status_ok

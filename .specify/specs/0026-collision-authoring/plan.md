@@ -1,6 +1,6 @@
 # Plan: 0026 - Collision authoring (M24 / Phase 13a-authoring)
 
-Status: VALIDATION_PENDING (2026-12-03; M24 closes when PR#166 is verified MERGED; was IN_PROGRESS) — opened by 0026:T000; T001 re-split the implementation under [ADR-0025](../../../docs/decisions/ADR-0025-collision-authoring.md): T002 (physics data model and eligibility), T002a (persistence), T003 (Inspector authoring, history and fit), T003a (the overlay), then T004 and T005; IDs and R1-R8 preserved. The sections below describe the approved boundaries; ADR-0025 owns the design.
+Status: COMPLETE (2026-12-03; T005 delivered through PR#166, verified by 0029:T000) — opened by 0026:T000; T001 re-split the implementation under [ADR-0025](../../../docs/decisions/ADR-0025-collision-authoring.md): T002 (physics data model and eligibility), T002a (persistence), T003 (Inspector authoring, history and fit), T003a (the overlay), then T004 and T005; IDs and R1-R8 preserved. The sections below describe the approved boundaries; ADR-0025 owns the design.
 
 ## Authority and starting boundary
 

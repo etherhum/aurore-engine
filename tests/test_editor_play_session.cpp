@@ -1,0 +1,508 @@
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/name.hpp>
+#include <aurore/ecs/view.hpp>
+#include <aurore/physics/physics_backend.hpp>
+#include <aurore/scene/component_serialization.hpp>
+#include <aurore/scene/environment_settings.hpp>
+#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/scene/scene.hpp>
+#include <aurore/simulation/physics_sync.hpp>
+
+#include <array>
+#include <bit>
+#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "../editor/demo_color.hpp"
+#include "../editor/edit_history.hpp"
+#include "../editor/entity_ops.hpp"
+#include "../editor/play_session.hpp"
+#include "../editor/selection_state.hpp"
+
+using aurore::assets::AssetId;
+using aurore::core::Vec3;
+using aurore::ecs::Collider;
+using aurore::ecs::Entity;
+using aurore::ecs::kNullEntity;
+using aurore::ecs::Light;
+using aurore::ecs::LightType;
+using aurore::ecs::MaterialRef;
+using aurore::ecs::MeshRenderer;
+using aurore::ecs::Name;
+using aurore::ecs::Registry;
+using aurore::ecs::RigidBody;
+using aurore::ecs::Transform;
+using aurore::editor::capture_entity;
+using aurore::editor::copy_scene_for_play;
+using aurore::editor::count_physics_bodies;
+using aurore::editor::DemoColor;
+using aurore::editor::EditHistory;
+using aurore::editor::kMaxPlayBodies;
+using aurore::editor::PlaySession;
+using aurore::editor::PlayStartStatus;
+using aurore::editor::SelectionState;
+using aurore::physics::BoxShape;
+using aurore::physics::MotionType;
+using aurore::physics::PhysicsBackend;
+using aurore::physics::SphereShape;
+using aurore::scene::Children;
+using aurore::scene::EnvironmentSettings;
+using aurore::scene::Parent;
+using aurore::scene::Scene;
+using aurore::simulation::PhysicsSync;
+
+namespace {
+
+constexpr float kTick = 1.0F / 60.0F;
+
+struct Fixture {
+    std::unique_ptr<Scene> scene = std::make_unique<Scene>();
+    Entity floor = kNullEntity;
+    Entity box = kNullEntity;
+    Entity lamp = kNullEntity;
+    Entity bulb = kNullEntity;
+    Entity leaf = kNullEntity;
+};
+
+Entity add(Scene& scene, const Transform& transform, const char* name,
+           Entity parent = kNullEntity) {
+    auto& registry = scene.registry();
+    const Entity entity = registry.create();
+    registry.emplace<Transform>(entity, transform);
+    registry.emplace<Name>(entity, Name{.value = name});
+    if (parent != kNullEntity) {
+        scene.set_parent(entity, parent);
+    }
+    return entity;
+}
+
+// Every component_registry() entry, DemoColor, a three-level hierarchy, a dynamic body that falls
+// onto a static one, and an environment.
+Fixture make_fixture() {
+    Fixture f;
+    Scene& scene = *f.scene;
+    auto& registry = scene.registry();
+    f.floor = add(scene, Transform{.position = {0.0F, -0.5F, 0.0F}}, "Floor");
+    registry.emplace<RigidBody>(f.floor, RigidBody{.motion_type = MotionType::Static});
+    registry.emplace<Collider>(f.floor,
+                               Collider{.shape = BoxShape{.half_extents = {4.0F, 0.5F, 4.0F}}});
+    registry.emplace<MeshRenderer>(f.floor, MeshRenderer{.mesh = AssetId::generate()});
+    registry.emplace<MaterialRef>(f.floor, MaterialRef{.material = AssetId::generate()});
+    registry.emplace<DemoColor>(f.floor, DemoColor{.r = 0.1F, .g = 0.2F, .b = 0.3F});
+
+    f.box = add(scene,
+                Transform{.position = {0.1F, 3.0F, -0.2F},
+                          .rotation = glm::angleAxis(0.4F, Vec3{0.0F, 0.0F, 1.0F}),
+                          .scale = {1.5F, 1.5F, 1.5F}},
+                "Box");
+    registry.emplace<RigidBody>(
+        f.box, RigidBody{.motion_type = MotionType::Dynamic, .mass = 2.0F, .friction = 0.7F});
+    registry.emplace<Collider>(
+        f.box, Collider{.center = {0.0F, 0.1F, 0.0F}, .shape = SphereShape{.radius = 0.45F}});
+
+    f.lamp = add(scene, Transform{.position = {2.0F, 4.0F, 1.0F}}, "Lamp");
+    registry.emplace<Light>(f.lamp, Light{.type = LightType::Directional, .intensity = 0.8F});
+    f.bulb = add(scene, Transform{.position = {0.0F, -1.0F, 0.0F}}, "Bulb", f.lamp);
+    registry.emplace<Light>(f.bulb, Light{.type = LightType::Point, .range = 6.0F});
+    f.leaf = add(scene, Transform{.position = {0.3F, 0.0F, 0.0F}}, "Leaf", f.bulb);
+    registry.emplace<MeshRenderer>(f.leaf,
+                                   MeshRenderer{.mesh = AssetId::generate(), .first_index = 3});
+    registry.emplace<DemoColor>(f.leaf, DemoColor{.r = 0.9F, .g = 0.8F, .b = 0.7F});
+
+    scene.set_environment(EnvironmentSettings{
+        .asset = AssetId::generate(), .intensity = 1.25F, .yaw_degrees = 30.0F, .visible = true});
+    return f;
+}
+
+void no_prepare(Scene& /*scene*/) {}
+
+std::vector<std::uint32_t> transform_bits(const Transform& transform) {
+    const auto& p = transform.position;
+    const auto& r = transform.rotation;
+    const auto& s = transform.scale;
+    return {std::bit_cast<std::uint32_t>(p.x), std::bit_cast<std::uint32_t>(p.y),
+            std::bit_cast<std::uint32_t>(p.z), std::bit_cast<std::uint32_t>(r.w),
+            std::bit_cast<std::uint32_t>(r.x), std::bit_cast<std::uint32_t>(r.y),
+            std::bit_cast<std::uint32_t>(r.z), std::bit_cast<std::uint32_t>(s.x),
+            std::bit_cast<std::uint32_t>(s.y), std::bit_cast<std::uint32_t>(s.z)};
+}
+
+// Every live entity with a Transform, with its exact transform bits and its saved components.
+struct EntityRecord {
+    Entity entity;
+    std::vector<std::uint32_t> bits;
+    nlohmann::json components;
+    Entity parent;
+    std::vector<Entity> children;
+};
+
+std::vector<EntityRecord> record_scene(Scene& scene) {
+    std::vector<EntityRecord> records;
+    auto& registry = scene.registry();
+    for (auto [entity, transform] : aurore::ecs::View<Transform>(registry)) {
+        records.push_back(EntityRecord{
+            .entity = entity,
+            .bits = transform_bits(transform),
+            .components = capture_entity(registry, entity).components,
+            .parent =
+                registry.has<Parent>(entity) ? registry.get<Parent>(entity).parent : kNullEntity,
+            .children = registry.has<Children>(entity) ? registry.get<Children>(entity).children
+                                                       : std::vector<Entity>{}});
+    }
+    return records;
+}
+
+void check_same_records(const std::vector<EntityRecord>& expected,
+                        const std::vector<EntityRecord>& actual) {
+    REQUIRE(actual.size() == expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        CHECK(actual[i].entity == expected[i].entity);
+        CHECK(actual[i].bits == expected[i].bits);
+        CHECK(actual[i].components == expected[i].components);
+        CHECK(actual[i].parent == expected[i].parent);
+        CHECK(actual[i].children == expected[i].children);
+    }
+}
+
+std::string file_text(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+struct ScopedFile {
+    std::filesystem::path path =
+        std::filesystem::temp_directory_path() /
+        ("aurore_play_session_" + AssetId::generate().to_string() + ".json");
+    ScopedFile() = default;
+    ScopedFile(const ScopedFile&) = delete;
+    ScopedFile& operator=(const ScopedFile&) = delete;
+    ~ScopedFile() {
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+};
+
+Entity named(Registry& registry, const std::string& name) {
+    for (auto [entity, value] : aurore::ecs::View<Name>(registry)) {
+        if (value.value == name) {
+            return entity;
+        }
+    }
+    return kNullEntity;
+}
+
+void add_static_boxes(Scene& scene, std::size_t count) {
+    auto& registry = scene.registry();
+    for (std::size_t i = 0; i < count; ++i) {
+        const Entity entity = registry.create();
+        const std::size_t column_index = i % 32;
+        const std::size_t row_index = i / 32;
+        const auto column = static_cast<float>(column_index);
+        const auto row = static_cast<float>(row_index);
+        registry.emplace<Transform>(entity,
+                                    Transform{.position = {column * 2.0F, 0.0F, row * 2.0F}});
+        registry.emplace<RigidBody>(entity, RigidBody{.motion_type = MotionType::Static});
+        registry.emplace<Collider>(entity, Collider{});
+    }
+}
+
+} // namespace
+
+TEST_CASE("The Play copy carries every registered component, the hierarchy and the environment",
+          "[editor][play]") {
+    Fixture f = make_fixture();
+    auto& authored = f.scene->registry();
+    // The fixture covers every registry entry, so a new serializable component is copied too.
+    for (const auto& entry : aurore::scene::component_registry()) {
+        bool present = false;
+        for (auto [entity, transform] : aurore::ecs::View<Transform>(authored)) {
+            present = present || entry.has(authored, entity);
+        }
+        INFO(entry.name);
+        CHECK(present);
+    }
+
+    const auto before = record_scene(*f.scene);
+    auto copy = copy_scene_for_play(*f.scene);
+    check_same_records(before, record_scene(*f.scene)); // the authored scene is untouched
+
+    auto& runtime = copy.scene->registry();
+    REQUIRE(copy.handles.size() == before.size());
+    const auto runtime_of = [&](Entity authored_entity) {
+        for (const auto& remap : copy.handles) {
+            if (remap.from == authored_entity) {
+                return remap.to;
+            }
+        }
+        return kNullEntity;
+    };
+    for (const auto& record : before) {
+        const Entity mirror = runtime_of(record.entity);
+        REQUIRE(runtime.valid(mirror));
+        CHECK(capture_entity(runtime, mirror).components == record.components);
+        CHECK(transform_bits(runtime.get<Transform>(mirror)) == record.bits);
+        CHECK(runtime.has<DemoColor>(mirror) == authored.has<DemoColor>(record.entity));
+        if (authored.has<DemoColor>(record.entity)) {
+            CHECK(runtime.get<DemoColor>(mirror).r == authored.get<DemoColor>(record.entity).r);
+        }
+        const Entity runtime_parent =
+            runtime.has<Parent>(mirror) ? runtime.get<Parent>(mirror).parent : kNullEntity;
+        CHECK(runtime_parent == runtime_of(record.parent));
+        std::vector<Entity> mapped_children;
+        mapped_children.reserve(record.children.size());
+        for (const Entity child : record.children) {
+            mapped_children.push_back(runtime_of(child));
+        }
+        const std::vector<Entity> runtime_children = runtime.has<Children>(mirror)
+                                                         ? runtime.get<Children>(mirror).children
+                                                         : std::vector<Entity>{};
+        CHECK(runtime_children == mapped_children);
+    }
+    CHECK(copy.scene->environment() == f.scene->environment());
+    CHECK(count_physics_bodies(runtime) == 2);
+}
+
+TEST_CASE("Stop puts back the identical authored scene after simulated frames", "[editor][play]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    const Scene* authored_object = f.scene.get();
+    const auto before = record_scene(*f.scene);
+    ScopedFile saved_before;
+    f.scene->save(saved_before.path);
+
+    const auto started = session.play(f.scene, selection, no_prepare);
+    REQUIRE(started.status == PlayStartStatus::Started);
+    CHECK(started.bodies == 2);
+    REQUIRE(session.playing());
+    CHECK(f.scene.get() != authored_object);
+    const Entity runtime_box = named(f.scene->registry(), "Box");
+    for (int i = 0; i < 8; ++i) {
+        CHECK(session.advance(f.scene, selection, 0.25F).stepped);
+    }
+    // The runtime body fell and came to rest on the floor; the authored one never moved.
+    CHECK(f.scene->registry().get<Transform>(runtime_box).position.y < 1.0F);
+
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK_FALSE(session.playing());
+    CHECK(f.scene.get() == authored_object);
+    check_same_records(before, record_scene(*f.scene));
+    CHECK(f.scene->environment().has_value());
+    // No simulated pose or runtime id reaches a save.
+    ScopedFile saved_after;
+    f.scene->save(saved_after.path);
+    CHECK(file_text(saved_after.path) == file_text(saved_before.path));
+    CHECK(session.stats().frames == 8);
+    CHECK(session.stats().ticks == 120);
+    CHECK(session.stats().bodies == 2);
+}
+
+TEST_CASE("The selection follows Play and Stop through the copy's handles", "[editor][play]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    selection.select(f.scene->registry(), f.box);
+    const auto epoch = selection.scene_epoch();
+
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(selection.scene_epoch() > epoch);
+    const Entity selected_in_play = selection.selected(f.scene->registry());
+    REQUIRE(selected_in_play != kNullEntity);
+    CHECK(f.scene->registry().get<Name>(selected_in_play).value == "Box");
+
+    selection.select(f.scene->registry(), named(f.scene->registry(), "Leaf"));
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK(selection.selected(f.scene->registry()) == f.leaf);
+
+    // An entity that exists only in Play has no authored origin: Stop clears the selection.
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(selection.selected(f.scene->registry()) == named(f.scene->registry(), "Leaf"));
+    const Entity runtime_only = f.scene->registry().create();
+    f.scene->registry().emplace<Transform>(runtime_only);
+    selection.select(f.scene->registry(), runtime_only);
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK(selection.selected(f.scene->registry()) == kNullEntity);
+}
+
+TEST_CASE("Pause stops stepping and Step advances exactly one tick", "[editor][play]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    // The reference: the same copy simulated tick by tick.
+    auto reference = copy_scene_for_play(*f.scene);
+    auto reference_backend = PhysicsBackend::create();
+    PhysicsSync reference_sync(reference.scene->registry(), *reference_backend);
+    reference_sync.step(0.0F);
+    const Entity reference_box = named(reference.scene->registry(), "Box");
+
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    const Entity box = named(f.scene->registry(), "Box");
+    const auto pose = [&] { return transform_bits(f.scene->registry().get<Transform>(box)); };
+    const auto reference_pose = [&] {
+        return transform_bits(reference.scene->registry().get<Transform>(reference_box));
+    };
+
+    CHECK_FALSE(session.step_once(f.scene, selection).stepped); // only while paused
+    session.pause();
+    CHECK(session.paused());
+    const auto paused_pose = pose();
+    CHECK_FALSE(session.advance(f.scene, selection, 0.25F).stepped);
+    CHECK(pose() == paused_pose);
+    CHECK(session.stats().ticks == 0);
+
+    CHECK(session.step_once(f.scene, selection).stepped);
+    CHECK(session.stats().ticks == 1);
+    reference_sync.step(kTick);
+    CHECK(pose() == reference_pose());
+    CHECK(pose() != paused_pose);
+
+    session.resume();
+    CHECK_FALSE(session.paused());
+    CHECK(session.advance(f.scene, selection, 0.25F).stepped);
+    CHECK(session.stats().ticks == 16);
+    for (int i = 0; i < 15; ++i) {
+        reference_sync.step(kTick);
+    }
+    CHECK(pose() == reference_pose());
+    REQUIRE(session.stop(f.scene, selection));
+}
+
+TEST_CASE("Play is refused above the body limit and changes nothing", "[editor][play]") {
+    auto scene = std::make_unique<Scene>();
+    add_static_boxes(*scene, kMaxPlayBodies + 1);
+    SelectionState selection;
+    PlaySession session;
+    const Scene* authored_object = scene.get();
+    const auto epoch = selection.scene_epoch();
+
+    const auto refused = session.play(scene, selection, no_prepare);
+    CHECK(refused.status == PlayStartStatus::TooManyBodies);
+    CHECK(refused.bodies == kMaxPlayBodies + 1);
+    CHECK(refused.message.find("1025") != std::string::npos);
+    CHECK_FALSE(session.playing());
+    CHECK(scene.get() == authored_object);
+    CHECK(selection.scene_epoch() == epoch);
+
+    // At the limit Play starts (the first entity of a fresh registry is index 0, generation 0).
+    scene->registry().destroy(Entity{.index = 0, .generation = 0});
+    const auto started = session.play(scene, selection, no_prepare);
+    CHECK(started.status == PlayStartStatus::Started);
+    CHECK(started.bodies == kMaxPlayBodies);
+    REQUIRE(session.stop(scene, selection));
+    CHECK(scene.get() == authored_object);
+}
+
+TEST_CASE("A backend failure during Play stops it and restores the authored scene",
+          "[editor][play]") {
+    auto scene = std::make_unique<Scene>();
+    add_static_boxes(*scene, kMaxPlayBodies);
+    SelectionState selection;
+    PlaySession session;
+    const Scene* authored_object = scene.get();
+    REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
+
+    // One more body on the copy exceeds the backend capacity at the next step.
+    add_static_boxes(*scene, 1);
+    const auto failed = session.advance(scene, selection, kTick);
+    CHECK_FALSE(failed.stepped);
+    CHECK_FALSE(failed.error.empty());
+    CHECK_FALSE(session.playing());
+    CHECK(scene.get() == authored_object);
+    CHECK(count_physics_bodies(scene->registry()) == kMaxPlayBodies);
+
+    // A refused Play start leaves nothing behind either.
+    const auto throwing =
+        session.play(scene, selection, [](Scene&) { throw std::runtime_error("prepare failed"); });
+    CHECK(throwing.status == PlayStartStatus::Failed);
+    CHECK(throwing.message.find("prepare failed") != std::string::npos);
+    CHECK_FALSE(session.playing());
+    CHECK(scene.get() == authored_object);
+}
+
+TEST_CASE("Play runs the prepare step on the copy only, and twice-Play is refused",
+          "[editor][play]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    int prepared = 0;
+    Scene* prepared_scene = nullptr;
+    const Scene* authored_object = f.scene.get();
+    REQUIRE(session
+                .play(f.scene, selection,
+                      [&](Scene& copy) {
+                          ++prepared;
+                          prepared_scene = &copy;
+                      })
+                .status == PlayStartStatus::Started);
+    CHECK(prepared == 1);
+    CHECK(prepared_scene == f.scene.get());
+    CHECK(prepared_scene != authored_object);
+    CHECK(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::AlreadyPlaying);
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK_FALSE(session.stop(f.scene, selection));
+}
+
+TEST_CASE("Play after a scene load restores the loaded scene", "[editor][play]") {
+    Fixture f = make_fixture();
+    ScopedFile file;
+    f.scene->save(file.path);
+
+    auto slot = std::make_unique<Scene>();
+    SelectionState selection;
+    EditHistory history;
+    aurore::editor::load_scene_preserving_selection(slot, selection, history, file.path,
+                                                    no_prepare);
+    const Scene* loaded_object = slot.get();
+    const auto before = record_scene(*slot);
+
+    PlaySession session;
+    REQUIRE(session.play(slot, selection, no_prepare).status == PlayStartStatus::Started);
+    for (int i = 0; i < 4; ++i) {
+        CHECK(session.advance(slot, selection, 0.25F).stepped);
+    }
+    REQUIRE(session.stop(slot, selection));
+    CHECK(slot.get() == loaded_object);
+    check_same_records(before, record_scene(*slot));
+}
+
+TEST_CASE("Repeated Play/Stop cycles behave identically and keep the authored history",
+          "[editor][play]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    EditHistory history;
+    // An authored edit before Play stays undoable after any number of cycles.
+    const Entity created = history.create(*f.scene, selection, kNullEntity);
+    REQUIRE(f.scene->registry().valid(created));
+    const auto before = record_scene(*f.scene);
+
+    PlaySession session;
+    std::vector<std::uint32_t> first_cycle_pose;
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+        for (int i = 0; i < 6; ++i) {
+            CHECK(session.advance(f.scene, selection, 0.25F).stepped);
+        }
+        const auto pose =
+            transform_bits(f.scene->registry().get<Transform>(named(f.scene->registry(), "Box")));
+        if (cycle == 0) {
+            first_cycle_pose = pose;
+        } else {
+            CHECK(pose == first_cycle_pose);
+        }
+        REQUIRE(session.stop(f.scene, selection));
+        check_same_records(before, record_scene(*f.scene));
+    }
+
+    CHECK(history.can_undo());
+    CHECK(history.undo(*f.scene, selection));
+    CHECK_FALSE(f.scene->registry().valid(created));
+}

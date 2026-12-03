@@ -71,6 +71,7 @@
 #include "material_authoring.hpp"
 #include "menu_bar.hpp"
 #include "placement.hpp"
+#include "play_session.hpp"
 #include "preview_geometry.hpp"
 #include "scene_draws.hpp"
 #include "scene_io_panel.hpp"
@@ -365,6 +366,15 @@ int main() {
     editor::MaterialInspectorContext material_context(asset_manager);
     // Ties the scene's environment to the GPU build and the renderer (0024:T004).
     editor::EnvironmentState environment_state(*device, asset_manager);
+    // Play mode (ADR-0026): while playing, `editor_scene` holds the runtime copy and the session
+    // parks the authored scene. Declared after the scene slot so it goes first; it is stopped
+    // (the authored scene restored) before the frame loop's owners are torn down.
+    editor::PlaySession play_session;
+    // Every authoring path records into the active history: the Play history while playing (edits
+    // on the runtime copy, discarded at Stop), the authored one otherwise (ADR-0026 section 3).
+    const auto active_history = [&]() -> editor::EditHistory& {
+        return play_session.active_history(edit_history);
+    };
     ecs::Entity root = editor_scene->registry().create();
     editor_scene->registry().emplace<ecs::Transform>(root,
                                                      ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
@@ -468,10 +478,28 @@ int main() {
         std::memcpy(scene_path_buffer, default_path.c_str(), default_path.size() + 1);
     }
 
+    // The Scene panel's one-line result of the last import, drop or refused file operation.
+    std::string import_status;
+    bool import_failed = false;
+    // Save, Load and Import are refused while playing (ADR-0026 section 3): nothing changes and
+    // the reason shows in the Scene panel line and the log.
+    const auto refused_in_play = [&](editor::PlayGuardedAction action) {
+        std::optional<std::string> refusal = editor::refuse_while_playing(play_session, action);
+        if (!refusal.has_value()) {
+            return false;
+        }
+        import_status = std::move(*refusal);
+        import_failed = true;
+        return true;
+    };
+
     // Operations shared by the keyboard shortcuts, the Hierarchy/Scene panel buttons and the
     // main menu bar (ADR-0019 section 4): each menu item calls exactly what the existing
     // control already runs, so they cannot diverge.
     const auto save_scene_to = [&](const std::filesystem::path& path) {
+        if (refused_in_play(editor::PlayGuardedAction::SaveScene)) {
+            return;
+        }
         // Edited materials are written with the scene (ADR-0021 section 9); a failure keeps
         // that material dirty and is reported, and the scene is still written.
         const editor::MaterialSaveSummary saved_materials =
@@ -498,6 +526,9 @@ int main() {
         }
     };
     const auto load_scene_from = [&](const std::filesystem::path& path) {
+        if (refused_in_play(editor::PlayGuardedAction::LoadScene)) {
+            return;
+        }
         const std::string text = editor::scene_path_to_text(path);
         if (text.size() >= sizeof(scene_path_buffer)) {
             AURORE_LOG_ERROR("Editor", "Scene load failed: path longer than {} bytes: {}",
@@ -528,18 +559,18 @@ int main() {
         }
     };
     const auto undo_action = [&] {
-        if (!edit_history.undo(*editor_scene, selection)) {
+        if (!active_history().undo(*editor_scene, selection)) {
             AURORE_LOG_INFO("Editor", "Undo: nothing to undo");
         }
     };
     const auto redo_action = [&] {
-        if (!edit_history.redo(*editor_scene, selection)) {
+        if (!active_history().redo(*editor_scene, selection)) {
             AURORE_LOG_INFO("Editor", "Redo: nothing to redo");
         }
     };
     const auto duplicate_action = [&] {
         const ecs::Entity source = selection.selected(editor_scene->registry());
-        const ecs::Entity copy = edit_history.duplicate(*editor_scene, selection, source);
+        const ecs::Entity copy = active_history().duplicate(*editor_scene, selection, source);
         if (copy != ecs::kNullEntity) {
             AURORE_LOG_INFO("Editor", "Duplicated entity {}:{} as {}:{}", source.index,
                             source.generation, copy.index, copy.generation);
@@ -550,11 +581,11 @@ int main() {
     // Create menu / Hierarchy buttons: one undoable entry, a child of the selection or a root,
     // selected on creation.
     const auto create_empty_action = [&] {
-        static_cast<void>(edit_history.create(*editor_scene, selection,
-                                              selection.selected(editor_scene->registry())));
+        static_cast<void>(active_history().create(*editor_scene, selection,
+                                                  selection.selected(editor_scene->registry())));
     };
     const auto create_light_action = [&](ecs::LightType type) {
-        static_cast<void>(edit_history.create_light(
+        static_cast<void>(active_history().create_light(
             *editor_scene, selection, selection.selected(editor_scene->registry()), type));
     };
     // The orbit state changes here; the matrices of an already-built frame are unchanged, so
@@ -611,17 +642,21 @@ int main() {
     const std::array<platform::FileFilter, 2> environment_file_filters = {
         platform::FileFilter{.name = "Radiance HDR images", .pattern = "*.hdr"},
         platform::FileFilter{.name = "All files", .pattern = "*.*"}};
-    std::string import_status;
-    bool import_failed = false;
     const auto import_environment_from = [&](const std::filesystem::path& path) {
+        if (refused_in_play(editor::PlayGuardedAction::ImportEnvironment)) {
+            return;
+        }
         const editor::EnvironmentImportResult imported =
             editor::import_environment(asset_manager, path);
         import_status = imported.message;
         import_failed = !imported.ok;
     };
     const auto import_mesh_from = [&](const std::filesystem::path& path) {
+        if (refused_in_play(editor::PlayGuardedAction::ImportMesh)) {
+            return;
+        }
         const editor::ImportResult imported =
-            editor::import_model(asset_manager, *editor_scene, selection, edit_history, path);
+            editor::import_model(asset_manager, *editor_scene, selection, active_history(), path);
         import_status = imported.message;
         import_failed = !imported.ok;
     };
@@ -636,7 +671,7 @@ int main() {
             editor::ImportResult placed;
             if (point.has_value()) {
                 placed = editor::place_cataloged_mesh(asset_manager, *editor_scene, selection,
-                                                      edit_history, drop.id, point->position);
+                                                      active_history(), drop.id, point->position);
             } else {
                 placed.message = "Not placed: the view under the cursor is not available";
                 AURORE_LOG_ERROR("Editor", "{}", placed.message);
@@ -651,13 +686,13 @@ int main() {
             editor::AuthoringResult assigned;
             if (texel.has_value()) {
                 assigned = editor::drop_material(
-                    asset_manager, editor_scene->registry(), edit_history, selection, *texel,
+                    asset_manager, editor_scene->registry(), active_history(), selection, *texel,
                     drop.id, [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
                         return panel.read_pixel(x, y, scene_epoch);
                     });
             } else {
                 assigned = editor::assign_dropped_material(asset_manager, editor_scene->registry(),
-                                                           edit_history, std::nullopt, drop.id);
+                                                           active_history(), std::nullopt, drop.id);
             }
             material_context.report(assigned.ok, assigned.message);
             // The Inspector shows its line only for an entity with a mesh; the Scene panel
@@ -668,7 +703,7 @@ int main() {
             // The scene environment (ADR-0023 sections 2 and 6): one undo step; the asset must be
             // an environment of the project. The GPU build follows on the next frame.
             const editor::AuthoringResult set = editor::drop_environment(
-                asset_manager.catalog(), *editor_scene, edit_history, drop.id);
+                asset_manager.catalog(), *editor_scene, active_history(), drop.id);
             import_status = set.message;
             import_failed = !set.ok;
             if (set.ok) {
@@ -678,6 +713,45 @@ int main() {
             }
         }
     };
+    // Play mode controls (ADR-0026 sections 4, 5 and 7): the Play menu, the bar's controls, Ctrl+P
+    // and Escape. Each scene swap invalidates picking (the selection epoch changes too); a
+    // refusal or failure shows in the Scene panel line (and the log, PlaySession).
+    const auto report_play_error = [&](const std::string& message) {
+        import_status = message;
+        import_failed = true;
+    };
+    const auto play_action = [&] {
+        if (play_session.paused()) {
+            play_session.resume();
+            return;
+        }
+        const editor::PlayStartResult started =
+            play_session.play(editor_scene, selection, [&](scene::Scene& runtime) {
+                static_cast<void>(editor::prepare_editor_scene(runtime.registry(), asset_manager));
+            });
+        if (started.status == editor::PlayStartStatus::Started) {
+            invalidate_all_picking();
+            import_status = "Playing: " + std::to_string(started.bodies) + " physics bodies";
+            import_failed = false;
+        } else {
+            report_play_error(started.message);
+        }
+    };
+    const auto stop_action = [&] {
+        if (play_session.stop(editor_scene, selection)) {
+            invalidate_all_picking();
+            import_status = "Stopped: the scene is back as it was before Play";
+            import_failed = false;
+        }
+    };
+    const auto step_action = [&] {
+        const editor::PlayFrameResult stepped = play_session.step_once(editor_scene, selection);
+        if (!stepped.error.empty()) {
+            invalidate_all_picking();
+            report_play_error(stepped.error);
+        }
+    };
+
     // The dockable Assets window and its View > Assets toggle (0023:T001).
     editor::AssetBrowserPanel asset_browser_panel;
     bool assets_panel_open = true;
@@ -694,29 +768,37 @@ int main() {
         return 1;
     }
     const editor::MenuOperations menu_ops{
-        .choose_mesh_to_import =
-            [&] {
-                return platform::open_file_dialog(app.window(), "Import Mesh", mesh_file_filters,
-                                                  project.assets_dir());
-            },
+        .choose_mesh_to_import = [&]() -> std::optional<std::filesystem::path> {
+            if (refused_in_play(editor::PlayGuardedAction::ImportMesh)) {
+                return std::nullopt;
+            }
+            return platform::open_file_dialog(app.window(), "Import Mesh", mesh_file_filters,
+                                              project.assets_dir());
+        },
         .import_mesh = import_mesh_from,
-        .choose_environment_to_import =
-            [&] {
-                return platform::open_file_dialog(app.window(), "Import Environment",
-                                                  environment_file_filters, project.assets_dir());
-            },
+        .choose_environment_to_import = [&]() -> std::optional<std::filesystem::path> {
+            if (refused_in_play(editor::PlayGuardedAction::ImportEnvironment)) {
+                return std::nullopt;
+            }
+            return platform::open_file_dialog(app.window(), "Import Environment",
+                                              environment_file_filters, project.assets_dir());
+        },
         .import_environment = import_environment_from,
-        .choose_scene_to_open =
-            [&] {
-                return platform::open_file_dialog(app.window(), "Load Scene", scene_file_filters,
-                                                  scene_dialog_folder());
-            },
-        .choose_scene_to_save =
-            [&] {
-                return platform::save_file_dialog(
-                    app.window(), "Save Scene As", scene_file_filters, scene_dialog_folder(),
-                    editor::scene_path_to_text(current_scene_path().filename()));
-            },
+        .choose_scene_to_open = [&]() -> std::optional<std::filesystem::path> {
+            if (refused_in_play(editor::PlayGuardedAction::LoadScene)) {
+                return std::nullopt;
+            }
+            return platform::open_file_dialog(app.window(), "Load Scene", scene_file_filters,
+                                              scene_dialog_folder());
+        },
+        .choose_scene_to_save = [&]() -> std::optional<std::filesystem::path> {
+            if (refused_in_play(editor::PlayGuardedAction::SaveScene)) {
+                return std::nullopt;
+            }
+            return platform::save_file_dialog(
+                app.window(), "Save Scene As", scene_file_filters, scene_dialog_folder(),
+                editor::scene_path_to_text(current_scene_path().filename()));
+        },
         .current_scene_path = current_scene_path,
         .load_scene = load_scene_from,
         .save_scene = save_scene_to,
@@ -734,15 +816,21 @@ int main() {
         .create_point_light = [&] { create_light_action(ecs::LightType::Point); },
         .toggle_assets_panel = [&] { assets_panel_open = !assets_panel_open; },
         .toggle_show_all_colliders = [&] { show_all_colliders = !show_all_colliders; },
+        .play = play_action,
+        .pause = [&] { play_session.pause(); },
+        .step = step_action,
+        .stop = stop_action,
     };
     const auto current_menu_state = [&] {
-        return editor::MenuState{.can_undo = edit_history.can_undo(),
-                                 .can_redo = edit_history.can_redo(),
+        return editor::MenuState{.can_undo = active_history().can_undo(),
+                                 .can_redo = active_history().can_redo(),
                                  .has_selection = selection.selected(editor_scene->registry()) !=
                                                   ecs::kNullEntity,
                                  .assets_panel_open = assets_panel_open,
                                  .show_all_colliders = show_all_colliders,
-                                 .gizmo_active = ImGuizmo::IsUsing()};
+                                 .gizmo_active = ImGuizmo::IsUsing(),
+                                 .playing = play_session.playing(),
+                                 .paused = play_session.paused()};
     };
 
     int last_width = app.window().width();
@@ -751,21 +839,28 @@ int main() {
     float last_mouse_y = app.input().state().mouse_y();
 
     app.run([&](float delta_seconds) {
-        (void)delta_seconds; // no longer needed - the demo auto-rotation
-                             // that used it was removed (T004 as-built
-                             // note: it fought with gizmo edits every
-                             // frame, overwriting them unconditionally).
+        // delta_seconds steps the Play simulation only (the session's backend owns the fixed step).
         const auto& input = app.input().state();
         // WantTextInput is last frame's ImGui state: Escape belongs to an active text
         // field (it cancels the edit) and must not close the editor (ADR-0018 section 1).
         // A menu or popup that is open owns Escape too (it closes it, it must not close the
         // editor).
+        // While playing, Escape stops Play instead (ADR-0026 section 5); it is refused like the
+        // Stop command while a gizmo drag owns the input.
         if (input.was_pressed(Key::Escape) && !ImGui::GetIO().WantTextInput &&
             !ImGui::IsPopupOpen(nullptr,
                                 ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
-            AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
-            app.window().request_close();
-            return;
+            const editor::MenuState escape_state = current_menu_state();
+            if (editor::escape_command(escape_state) == editor::MenuCommand::Stop) {
+                if (editor::command_enabled(editor::MenuCommand::Stop, escape_state)) {
+                    AURORE_LOG_INFO("Editor", "Escape pressed, stopping Play.");
+                    stop_action();
+                }
+            } else {
+                AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
+                app.window().request_close();
+                return;
+            }
         }
 
         const int cur_width = app.window().width();
@@ -784,6 +879,17 @@ int main() {
             last_height = cur_height;
             invalidate_all_picking();
             device->resize_swapchain(cur_width, cur_height);
+        }
+
+        // Play: one frame of simulation (not while minimized, above, or paused). A backend
+        // failure has already stopped Play and restored the authored scene.
+        if (play_session.playing()) {
+            const editor::PlayFrameResult played =
+                play_session.advance(editor_scene, selection, delta_seconds);
+            if (!played.error.empty()) {
+                invalidate_all_picking();
+                report_play_error(played.error);
+            }
         }
 
         scene::propagate_world_transforms(editor_scene->registry());
@@ -887,11 +993,11 @@ int main() {
                 panel_camera.aspect =
                     static_cast<float>(panel->width()) / static_cast<float>(panel->height());
             }
-            panel->draw_panel(*editor_scene, selection.selected(editor_scene->registry()),
-                              camera_view,
-                              core::perspective(panel_camera.fov_radians, panel_camera.aspect,
-                                                panel_camera.near_plane, panel_camera.far_plane),
-                              edit_history, show_all_colliders);
+            panel->draw_panel(
+                *editor_scene, selection.selected(editor_scene->registry()), camera_view,
+                core::perspective(panel_camera.fov_radians, panel_camera.aspect,
+                                  panel_camera.near_plane, panel_camera.far_plane),
+                active_history(), show_all_colliders, editor::editor_mode(current_menu_state()));
             // Applied before Hierarchy/Inspector and this frame's render so both show
             // the pick immediately; the gizmo target converges by the next UI frame.
             if (const auto texel = panel->take_pick_request()) {
@@ -923,9 +1029,11 @@ int main() {
         }
         rendered_view = editor::choose_rendered_view(view_states, rendered_view);
         const editor::HierarchyActions hierarchy_actions =
-            editor::draw_hierarchy_panel(*editor_scene, selection, edit_history);
+            editor::draw_hierarchy_panel(*editor_scene, selection, active_history());
+        material_context.edit_refusal =
+            editor::play_refusal(play_session, editor::PlayGuardedAction::EditMaterialAsset);
         editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
-                                     selection.scene_epoch(), edit_history, material_context);
+                                     selection.scene_epoch(), active_history(), material_context);
         asset_preview->begin_frame(asset_manager.catalog());
         asset_browser_panel.draw(asset_manager, *asset_preview, assets_panel_open);
         // A browser asset released over a view image (0023:T004), handled after the panels like
@@ -947,17 +1055,21 @@ int main() {
         // The scene's environment (ADR-0023 section 6): reconcile the GPU build with the scene's
         // value (assignment, load, undo/redo), then draw the Scene panel's section.
         environment_state.sync(*editor_scene);
-        editor::draw_environment_section(*editor_scene, edit_history, asset_manager.catalog(),
+        editor::draw_environment_section(*editor_scene, active_history(), asset_manager.catalog(),
                                          environment_state.status());
         // The OS dialog of a material texture slot runs here, after the panels, like the menu
         // commands (the Inspector only records the request).
         if (material_context.texture_pick.has_value()) {
             const editor::TexturePickRequest request = *material_context.texture_pick;
             material_context.texture_pick.reset();
-            if (const std::optional<std::filesystem::path> chosen = platform::open_file_dialog(
-                    app.window(), "Choose Texture", texture_file_filters, project.assets_dir())) {
+            if (std::optional<std::string> refusal = editor::refuse_while_playing(
+                    play_session, editor::PlayGuardedAction::EditMaterialAsset)) {
+                material_context.report(false, std::move(*refusal));
+            } else if (const std::optional<std::filesystem::path> chosen =
+                           platform::open_file_dialog(app.window(), "Choose Texture",
+                                                      texture_file_filters, project.assets_dir())) {
                 const editor::AuthoringResult result = editor::set_material_texture_from_file(
-                    asset_manager, edit_history, request.material, request.slot, *chosen);
+                    asset_manager, active_history(), request.material, request.slot, *chosen);
                 material_context.report(result.ok, result.message);
             }
         }
@@ -999,6 +1111,14 @@ int main() {
         }
         if (duplicate_key) {
             duplicate_action();
+        }
+        // Ctrl+P toggles Play and Stop (ADR-0026 section 5), after the panels like the menu.
+        const bool play_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                              !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_P, false);
+        if (play_key) {
+            const editor::MenuState play_state = current_menu_state();
+            static_cast<void>(editor::execute_menu_command(editor::play_toggle_command(play_state),
+                                                           play_state, menu_ops));
         }
 
         // Frame Selected: the F key (no Ctrl/Alt) or the Hierarchy context entry.
@@ -1086,6 +1206,9 @@ int main() {
             panel->finish_frame(submitted);
         }
     });
+
+    // Quitting while playing stops first: the authored scene is restored (ADR-0026 section 6).
+    static_cast<void>(play_session.stop(editor_scene, selection));
 
     // ADR-0021 section 9: edited materials are written by File > Save; one that was not is
     // reported here (the editor has no exit prompt).

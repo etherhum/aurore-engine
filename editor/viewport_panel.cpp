@@ -16,6 +16,7 @@
 #include "collider_outline.hpp"
 #include "edit_history.hpp"
 #include "gizmo.hpp"
+#include "play_mode_style.hpp"
 
 namespace aurore::editor {
 
@@ -190,7 +191,7 @@ void ViewportPanel::handle_asset_drop() {
 
 void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
                                const core::Mat4& view, const core::Mat4& projection,
-                               EditHistory& history, bool show_all_colliders) {
+                               EditHistory& history, bool show_all_colliders, EditorMode mode) {
     pick_request_.reset();
     drop_request_.reset();
     // Pre-existing gap (found during T004 manual verification, unrelated
@@ -274,6 +275,18 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
                 }
             } else {
                 draw_collider_outline(draw_list, registry, selected, view, projection, rect);
+            }
+            // The Play indication: draw-list only, like the outlines.
+            if (const char* label = editor_mode_label(mode)) {
+                const ImU32 color = ImGui::ColorConvertFloat4ToU32(play_mode_color(mode));
+                constexpr float kBorder = 3.0F;
+                constexpr float kInset = kBorder * 0.5F;
+                constexpr float kLabelMargin = 8.0F;
+                draw_list.AddRect(ImVec2(image.min.x + kInset, image.min.y + kInset),
+                                  ImVec2(image.max.x - kInset, image.max.y - kInset), color, 0.0F,
+                                  0, kBorder);
+                draw_list.AddText(ImVec2(image.min.x + kLabelMargin, image.min.y + kLabelMargin),
+                                  color, label);
             }
             draw_list.PopClipRect();
         }

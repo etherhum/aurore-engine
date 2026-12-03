@@ -352,6 +352,7 @@ trust them.
 | `assets` | core, rhi, materials (since 0022:T002), nlohmann_json; private: stb_image header (decode only, the implementation unit stays in rhi) and mikktspace (tangents, since 0022:T003) | about 33k |
 | `ecs` | core, assets, physics (reaches materials/rhi/render_graph/shader_system transitively; no direct materials link since 0022:T004) | 8k |
 | `scene` | core, ecs, nlohmann_json | 6k |
+| `simulation` | ecs, scene, physics (no editor/ImGui/renderer; added by 0029:T001, ADR-0026) | 2k |
 | `editor/` | `aurore_engine` umbrella, imgui, imguizmo | about 112k (392 KB, 66 files, recounted 2026-11-09 after M21) |
 | `samples/`, `tests/`, `shaders/` | umbrella | 43k, about 229k (801 KB), about 13k (recounted 2026-11-09) |
 
@@ -443,7 +444,7 @@ write into the project.
 | Render graph, materials, lighting, shadows, shaders | `engine/render_graph`, `materials`, `lighting`, `shadows`, `shaders/` | 35k |
 | Scene data | `engine/ecs`, `engine/scene` | 27k |
 | Assets | `engine/assets`, `tests/test_gltf_import.cpp`, `test_asset_*` | 49k |
-| Physics | `engine/physics`, `tests/test_physics_*` | 22k |
+| Physics | `engine/physics`, `engine/simulation`, `tests/test_physics_*` | 22k |
 | Editor | `editor/`, `tests/test_editor_*` | about 100k |
 | Platform and shader system | `engine/platform`, `engine/shader_system` | 20k |
 | State and docs | `.specify`, `PROJECT_STATUS.md`, `MILESTONES.md`, `scripts/*.ps1` | on demand |

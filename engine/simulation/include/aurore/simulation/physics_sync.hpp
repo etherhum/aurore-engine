@@ -13,8 +13,9 @@ namespace aurore::ecs {
 class Registry;
 }
 
-namespace aurore::samples {
+namespace aurore::simulation {
 
+// The one owner of the entity-to-body rule (ADR-0025 eligibility, ADR-0026 section 1).
 // Owns bodies for one single-threaded registry/backend pair. Reset before replacing
 // either owner, and destroy this helper before the registry or backend.
 class PhysicsSync final {
@@ -55,4 +56,4 @@ private:
     std::unordered_map<ecs::Entity, BodyRecord, EntityHash> bodies_;
 };
 
-} // namespace aurore::samples
+} // namespace aurore::simulation

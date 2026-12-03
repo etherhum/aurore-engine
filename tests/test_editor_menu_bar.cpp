@@ -5,7 +5,9 @@
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -13,6 +15,7 @@
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
 #include "../editor/menu_bar.hpp"
+#include "../editor/play_session.hpp"
 #include "../editor/selection_state.hpp"
 
 using aurore::ecs::Entity;
@@ -20,16 +23,22 @@ using aurore::ecs::kNullEntity;
 using aurore::ecs::Transform;
 using aurore::editor::command_enabled;
 using aurore::editor::EditHistory;
+using aurore::editor::editor_mode;
+using aurore::editor::editor_mode_label;
+using aurore::editor::EditorMode;
+using aurore::editor::escape_command;
 using aurore::editor::execute_menu_command;
 using aurore::editor::MenuCommand;
 using aurore::editor::MenuOperations;
 using aurore::editor::MenuState;
+using aurore::editor::play_toggle_command;
+using aurore::editor::PlaySession;
 using aurore::editor::SelectionState;
 using aurore::scene::Scene;
 
 namespace {
 
-constexpr std::array<MenuCommand, 15> kAllCommands = {
+constexpr std::array<MenuCommand, 19> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::LoadScene,
@@ -45,6 +54,10 @@ constexpr std::array<MenuCommand, 15> kAllCommands = {
     MenuCommand::CreatePointLight,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleShowAllColliders,
+    MenuCommand::Play,
+    MenuCommand::Pause,
+    MenuCommand::Step,
+    MenuCommand::Stop,
 };
 
 // Records which operation ran (and with which path) so a command is proven to reach exactly its
@@ -100,6 +113,10 @@ struct Recorder {
             .create_point_light = [this] { calls.emplace_back("create_point"); },
             .toggle_assets_panel = [this] { calls.emplace_back("toggle_assets"); },
             .toggle_show_all_colliders = [this] { calls.emplace_back("toggle_colliders"); },
+            .play = [this] { calls.emplace_back("play"); },
+            .pause = [this] { calls.emplace_back("pause"); },
+            .step = [this] { calls.emplace_back("step"); },
+            .stop = [this] { calls.emplace_back("stop"); },
         };
     }
 };
@@ -381,4 +398,148 @@ TEST_CASE("Scene path text round-trips non-ASCII names losslessly", "[editor][me
 
     CHECK(aurore::editor::scene_path_from_text("").empty());
     CHECK(aurore::editor::scene_path_to_text(std::filesystem::path{}).empty());
+}
+
+TEST_CASE("The Play commands follow the Play state", "[editor][menu][play]") {
+    const MenuState edit{};
+    const MenuState playing{.playing = true};
+    const MenuState paused{.playing = true, .paused = true};
+
+    CHECK(command_enabled(MenuCommand::Play, edit));
+    CHECK_FALSE(command_enabled(MenuCommand::Pause, edit));
+    CHECK_FALSE(command_enabled(MenuCommand::Step, edit));
+    CHECK_FALSE(command_enabled(MenuCommand::Stop, edit));
+
+    CHECK_FALSE(command_enabled(MenuCommand::Play, playing));
+    CHECK(command_enabled(MenuCommand::Pause, playing));
+    CHECK_FALSE(command_enabled(MenuCommand::Step, playing));
+    CHECK(command_enabled(MenuCommand::Stop, playing));
+
+    CHECK(command_enabled(MenuCommand::Play, paused)); // resumes
+    CHECK_FALSE(command_enabled(MenuCommand::Pause, paused));
+    CHECK(command_enabled(MenuCommand::Step, paused));
+    CHECK(command_enabled(MenuCommand::Stop, paused));
+
+    // A gizmo drag blocks them like every scene command.
+    MenuState dragging = paused;
+    dragging.gizmo_active = true;
+    for (const MenuCommand command :
+         {MenuCommand::Play, MenuCommand::Pause, MenuCommand::Step, MenuCommand::Stop}) {
+        CHECK_FALSE(command_enabled(command, dragging));
+    }
+
+    // Each runs exactly its own operation.
+    struct Run {
+        MenuCommand command;
+        MenuState state;
+        const char* operation;
+    };
+    const std::array<Run, 4> runs = {{
+        {.command = MenuCommand::Play, .state = edit, .operation = "play"},
+        {.command = MenuCommand::Pause, .state = playing, .operation = "pause"},
+        {.command = MenuCommand::Step, .state = paused, .operation = "step"},
+        {.command = MenuCommand::Stop, .state = playing, .operation = "stop"},
+    }};
+    for (const Run& run : runs) {
+        Recorder recorder;
+        const MenuOperations ops = recorder.ops();
+        CHECK(execute_menu_command(run.command, run.state, ops));
+        CHECK(recorder.calls == std::vector<std::string>{run.operation});
+    }
+    // A disabled Play command runs nothing.
+    Recorder idle;
+    const MenuOperations idle_ops = idle.ops();
+    CHECK_FALSE(execute_menu_command(MenuCommand::Stop, edit, idle_ops));
+    CHECK_FALSE(execute_menu_command(MenuCommand::Step, playing, idle_ops));
+    CHECK(idle.calls.empty());
+
+    // Mode indication, Ctrl+P and Escape.
+    CHECK(editor_mode(edit) == EditorMode::Edit);
+    CHECK(editor_mode(playing) == EditorMode::Playing);
+    CHECK(editor_mode(paused) == EditorMode::Paused);
+    CHECK(editor_mode_label(EditorMode::Edit) == nullptr);
+    CHECK(std::string(editor_mode_label(EditorMode::Playing)) == "PLAYING");
+    CHECK(std::string(editor_mode_label(EditorMode::Paused)) == "PAUSED");
+    CHECK(play_toggle_command(edit) == MenuCommand::Play);
+    CHECK(play_toggle_command(playing) == MenuCommand::Stop);
+    CHECK(play_toggle_command(paused) == MenuCommand::Stop);
+    CHECK(escape_command(edit) == MenuCommand::Quit);
+    CHECK(escape_command(playing) == MenuCommand::Stop);
+    CHECK(escape_command(paused) == MenuCommand::Stop);
+}
+
+TEST_CASE("The Play controls drive the real Play session", "[editor][menu][play]") {
+    auto scene = std::make_unique<Scene>();
+    auto& registry = scene->registry();
+    const Entity floor = registry.create();
+    registry.emplace<Transform>(floor, Transform{.position = {0.0F, -0.5F, 0.0F}});
+    registry.emplace<aurore::ecs::RigidBody>(
+        floor, aurore::ecs::RigidBody{.motion_type = aurore::physics::MotionType::Static});
+    registry.emplace<aurore::ecs::Collider>(
+        floor, aurore::ecs::Collider{
+                   .shape = aurore::physics::BoxShape{.half_extents = {4.0F, 0.5F, 4.0F}}});
+    const Entity box = registry.create();
+    registry.emplace<Transform>(box, Transform{.position = {0.0F, 3.0F, 0.0F}});
+    registry.emplace<aurore::ecs::RigidBody>(
+        box, aurore::ecs::RigidBody{.motion_type = aurore::physics::MotionType::Dynamic});
+    registry.emplace<aurore::ecs::Collider>(
+        box, aurore::ecs::Collider{.shape = aurore::physics::SphereShape{.radius = 0.5F}});
+    const Scene* authored = scene.get();
+
+    SelectionState selection;
+    selection.select(scene->registry(), box);
+    PlaySession session;
+    std::uint64_t ticks_before_step = 0;
+    MenuOperations ops;
+    ops.play = [&] {
+        if (session.paused()) {
+            session.resume();
+            return;
+        }
+        static_cast<void>(session.play(scene, selection, [](Scene& /*runtime*/) {}));
+    };
+    ops.pause = [&] { session.pause(); };
+    ops.step = [&] {
+        ticks_before_step = session.stats().ticks;
+        static_cast<void>(session.step_once(scene, selection));
+    };
+    ops.stop = [&] { static_cast<void>(session.stop(scene, selection)); };
+    const auto state = [&] {
+        return MenuState{.playing = session.playing(), .paused = session.paused()};
+    };
+    const auto box_height = [&] {
+        const Entity selected = selection.selected(scene->registry());
+        REQUIRE(selected != kNullEntity);
+        return scene->registry().get<Transform>(selected).position.y;
+    };
+
+    // Ctrl+P starts Play.
+    REQUIRE(execute_menu_command(play_toggle_command(state()), state(), ops));
+    REQUIRE(session.playing());
+    CHECK(editor_mode(state()) == EditorMode::Playing);
+    CHECK(scene.get() != authored);
+    REQUIRE(session.advance(scene, selection, 0.25F).stepped);
+    const float fallen = box_height();
+    CHECK(fallen < 3.0F);
+
+    // Pause holds the pose; Step runs one tick; Play resumes.
+    REQUIRE(execute_menu_command(MenuCommand::Pause, state(), ops));
+    CHECK(editor_mode(state()) == EditorMode::Paused);
+    CHECK_FALSE(session.advance(scene, selection, 0.25F).stepped);
+    CHECK(box_height() == fallen);
+    REQUIRE(execute_menu_command(MenuCommand::Step, state(), ops));
+    CHECK(session.stats().ticks == ticks_before_step + 1);
+    REQUIRE(execute_menu_command(MenuCommand::Play, state(), ops));
+    CHECK(editor_mode(state()) == EditorMode::Playing);
+    CHECK(session.advance(scene, selection, 0.25F).stepped);
+
+    // Escape stops Play and restores the authored scene and selection.
+    REQUIRE(execute_menu_command(escape_command(state()), state(), ops));
+    CHECK_FALSE(session.playing());
+    CHECK(scene.get() == authored);
+    CHECK(selection.selected(scene->registry()) == box);
+    CHECK(scene->registry().get<Transform>(box).position.y == 3.0F);
+    CHECK(editor_mode(state()) == EditorMode::Edit);
+    // In edit mode Escape is Quit again.
+    CHECK(escape_command(state()) == MenuCommand::Quit);
 }

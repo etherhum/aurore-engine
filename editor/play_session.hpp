@@ -1,0 +1,213 @@
+#pragma once
+
+#include <aurore/ecs/entity.hpp>
+#include <aurore/ecs/registry.hpp>
+#include <aurore/physics/physics_backend.hpp>
+#include <aurore/scene/scene.hpp>
+#include <aurore/simulation/physics_sync.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "edit_history.hpp"
+#include "entity_ops.hpp"
+#include "selection_state.hpp"
+
+namespace aurore::editor {
+
+// The editor's Play mode (ADR-0026 sections 2, 4, 6 and 7). ImGui-free; main thread only.
+//
+// Play builds a runtime copy of the authored scene, parks the authored `Scene` object untouched
+// in this session and puts the copy in the editor's scene slot, so every panel, the renderer and
+// picking use it. The copy's rigid bodies are simulated by a `simulation::PhysicsSync` over a
+// physics backend owned by this session. Stop destroys the sync, then the backend, then the
+// runtime scene, and puts the authored scene object back: exactness is by construction (same
+// object, handles, values, hierarchy and environment). The selection follows both swaps through
+// the copy's handle map. Nothing here is serialized or recorded in the authored edit history.
+//
+// Editing in Play (ADR-0026 section 3): the session owns a separate Play `EditHistory`, created
+// at Play and destroyed at Stop. The editor's authoring paths act on the active scene (the copy)
+// and record into active_history(), so undo/redo during Play act on the Play history only and
+// every Play edit is discarded with the copy. File operations and material asset editing are
+// refused while playing (refuse_while_playing).
+//
+// The owner calls stop() before destroying the session or the scene slot (quitting while playing
+// stops first). A session destroyed while playing frees the parked authored scene.
+
+// The physics backend's body capacity: Play is refused above it (ADR-0026 section 7).
+inline constexpr std::size_t kMaxPlayBodies = 1024;
+
+// The runtime copy and, for every copied entity, its authored handle (`from`) and its runtime
+// handle (`to`), in copy order.
+struct RuntimeCopy {
+    std::unique_ptr<scene::Scene> scene;
+    std::vector<HandleRemap> handles;
+};
+
+// Copies every root subtree of `authored` (the roots a save writes: entities with a Transform and
+// no Parent, in their iteration order) through capture_subtree/instantiate_subtree, which carry
+// every component_registry() entry plus DemoColor and the Children order, and the environment.
+// `authored` is not modified (non-const only because ecs::View needs it).
+[[nodiscard]] RuntimeCopy copy_scene_for_play(scene::Scene& authored);
+
+// The entities of `registry` that become physics bodies (scene::classify_physics_body).
+[[nodiscard]] std::size_t count_physics_bodies(ecs::Registry& registry);
+
+enum class PlayStartStatus : std::uint8_t {
+    Started,
+    AlreadyPlaying,
+    TooManyBodies, // nothing changed; `message` gives the count
+    Failed,        // nothing changed; `message` gives the cause
+};
+
+struct PlayStartResult {
+    PlayStartStatus status = PlayStartStatus::Failed;
+    std::size_t bodies = 0;
+    std::string message;
+};
+
+// One frame or one Step. `error` non-empty: the backend failed, Play stopped and the authored
+// scene is back in the slot.
+struct PlayFrameResult {
+    bool stepped = false;
+    std::string error;
+};
+
+// What one Play session measured, logged once at Stop (ADR-0026 section 8).
+struct PlaySessionStats {
+    std::size_t bodies = 0;
+    std::uint64_t frames = 0;     // frames that stepped the simulation (not paused)
+    std::uint64_t ticks = 0;      // 1/60 s physics ticks, including Steps
+    double frame_seconds_sum = 0; // over `frames`
+    double frame_seconds_max = 0;
+    double copy_seconds = 0; // Play: copy, prepare, body creation
+    double stop_seconds = 0; // Stop: teardown and restore
+};
+
+class PlaySession {
+public:
+    PlaySession() = default;
+    ~PlaySession();
+    PlaySession(const PlaySession&) = delete;
+    PlaySession& operator=(const PlaySession&) = delete;
+    PlaySession(PlaySession&&) = delete;
+    PlaySession& operator=(PlaySession&&) = delete;
+
+    // Starts Play on `current_scene`. `prepare(Scene&)` runs on the copy before it is used (the
+    // editor passes prepare_editor_scene). Refused when already playing or when the copy has more
+    // than kMaxPlayBodies bodies; any failure leaves the scene slot, the selection and this
+    // session unchanged.
+    template <typename PrepareScene>
+    PlayStartResult play(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
+                         PrepareScene&& prepare) {
+        if (playing()) {
+            return {.status = PlayStartStatus::AlreadyPlaying,
+                    .bodies = 0,
+                    .message = "Already playing"};
+        }
+        const auto started = Clock::now();
+        try {
+            RuntimeCopy copy = copy_scene_for_play(*current_scene);
+            std::forward<PrepareScene>(prepare)(*copy.scene);
+            return commit_play(std::move(copy), current_scene, selection, started);
+        } catch (const std::exception& ex) {
+            return failed_play(ex.what());
+        }
+    }
+
+    // Ends Play and restores the authored scene. Returns false (nothing done) when not playing.
+    bool stop(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection);
+
+    // Advances the simulation by one frame's delta unless paused (the backend's own fixed step:
+    // 1/60 s ticks, 0.25 s clamp).
+    PlayFrameResult advance(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
+                            float frame_delta_seconds);
+
+    // Pause and resume while playing; ignored otherwise.
+    void pause() noexcept;
+    void resume() noexcept;
+
+    // While paused: exactly one 1/60 s tick. Not stepped otherwise.
+    PlayFrameResult step_once(std::unique_ptr<scene::Scene>& current_scene,
+                              SelectionState& selection);
+
+    [[nodiscard]] bool playing() const noexcept {
+        return authored_ != nullptr;
+    }
+    [[nodiscard]] bool paused() const noexcept {
+        return playing() && paused_;
+    }
+
+    // The Play history while playing (edits on the runtime copy), nullptr otherwise.
+    [[nodiscard]] EditHistory* play_history() noexcept {
+        return history_.get();
+    }
+    // The history every authoring path records into: the Play history while playing, `authored`
+    // otherwise.
+    [[nodiscard]] EditHistory& active_history(EditHistory& authored) noexcept {
+        return history_ != nullptr ? *history_ : authored;
+    }
+
+    // The current session's measurements while playing, the last session's after Stop.
+    [[nodiscard]] const PlaySessionStats& stats() const noexcept {
+        return stats_;
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    PlayStartResult commit_play(RuntimeCopy copy, std::unique_ptr<scene::Scene>& current_scene,
+                                SelectionState& selection, Clock::time_point started);
+    static PlayStartResult failed_play(const char* cause);
+    PlayFrameResult step_simulation(std::unique_ptr<scene::Scene>& current_scene,
+                                    SelectionState& selection, float delta_seconds);
+    [[nodiscard]] ecs::Entity runtime_of(ecs::Entity authored) const noexcept;
+    [[nodiscard]] ecs::Entity authored_of(ecs::Entity runtime) const noexcept;
+
+    // Declared in reverse destruction order (ADR-0026 section 6): the sync goes before the
+    // backend it uses, then the Play history, then the parked authored scene (the runtime scene
+    // lives in the owner's slot).
+    std::unique_ptr<scene::Scene> authored_;
+    std::unique_ptr<EditHistory> history_;
+    std::unique_ptr<physics::PhysicsBackend> backend_;
+    std::unique_ptr<simulation::PhysicsSync> sync_;
+    std::vector<HandleRemap> handles_; // from = authored, to = runtime
+    bool paused_ = false;
+    // Measurement only (the tick count of the log line): mirrors the backend's documented step
+    // contract; it never drives the simulation.
+    double tick_accumulator_ = 0.0;
+    PlaySessionStats stats_;
+};
+
+// The operations refused while playing (ADR-0026 section 3): each changes nothing and says why.
+enum class PlayGuardedAction : std::uint8_t {
+    SaveScene,
+    LoadScene,
+    ImportMesh,
+    ImportEnvironment,
+    EditMaterialAsset, // material parameters, texture slots and New Material (asset files)
+};
+
+// The approved reasons.
+inline constexpr std::string_view kStopPlayFirst = "Stop Play first";
+inline constexpr std::string_view kStopPlayToEditMaterials = "Stop Play to edit materials";
+
+// The one-line refusal of `action` while `session` is playing ("Save refused: Stop Play first"),
+// nullopt when it is allowed.
+[[nodiscard]] std::optional<std::string> play_refusal(const PlaySession& session,
+                                                      PlayGuardedAction action);
+
+// play_refusal, and a refusal is also logged once (a warning). Every guarded operation calls this
+// first and, on a refusal, changes nothing and shows the returned line.
+[[nodiscard]] std::optional<std::string> refuse_while_playing(const PlaySession& session,
+                                                              PlayGuardedAction action);
+
+} // namespace aurore::editor

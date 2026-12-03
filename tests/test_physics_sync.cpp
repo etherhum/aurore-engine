@@ -5,11 +5,15 @@
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/simulation/physics_sync.hpp>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -18,8 +22,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-#include "../samples/physics_demo/physics_sync.hpp"
 
 using aurore::core::Vec3;
 using aurore::ecs::Collider;
@@ -34,7 +36,7 @@ using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
 using aurore::physics::SphereShape;
-using aurore::samples::PhysicsSync;
+using aurore::simulation::PhysicsSync;
 using Catch::Matchers::WithinAbs;
 
 namespace {
@@ -860,4 +862,97 @@ TEST_CASE("PhysicsSync simulates a loaded scene's authored bodies and only those
     CHECK(registry.get<Transform>(child).position.y == 2.0F);
     CHECK(registry.get<Transform>(broken).position.y == 6.0F);
     CHECK(registry.get<Transform>(no_physics).position.y == 7.0F);
+}
+TEST_CASE("PhysicsSync simulates identical authored worlds to identical poses bit for bit",
+          "[physics][physics_sync][simulation]") {
+    // Two independent owners over the same authoring and the same frame deltas: the moved
+    // module must stay a deterministic function of its inputs (ADR-0026 section 8).
+    const auto author = [](Registry& registry) {
+        std::vector<Entity> movers;
+        movers.reserve(5);
+        add_floor(registry);
+        for (int i = 0; i < 4; ++i) {
+            const float offset = static_cast<float>(i);
+            const auto box = add_box(registry, {0.3F * offset, 1.0F + (1.1F * offset), 0.1F});
+            registry.get<Transform>(box).rotation =
+                glm::angleAxis(glm::radians(17.0F * offset), Vec3{0.0F, 0.0F, 1.0F});
+            movers.push_back(box);
+        }
+        const auto ball = add_box(registry, {-0.4F, 6.0F, 0.2F});
+        registry.get<Collider>(ball) =
+            Collider{.center = Vec3{0.0F, 0.1F, 0.0F}, .shape = SphereShape{.radius = 0.4F}};
+        movers.push_back(ball);
+        return movers;
+    };
+    const std::array deltas{tick, 0.25F, 0.007F, tick * 2.5F, 0.0F, 0.031F};
+
+    auto first_backend = PhysicsBackend::create();
+    auto second_backend = PhysicsBackend::create();
+    Registry first;
+    Registry second;
+    const auto first_movers = author(first);
+    const auto second_movers = author(second);
+    PhysicsSync first_sync(first, *first_backend);
+    PhysicsSync second_sync(second, *second_backend);
+    for (int frame = 0; frame < 120; ++frame) {
+        const float delta = deltas.at(static_cast<std::size_t>(frame) % deltas.size());
+        first_sync.step(delta);
+        second_sync.step(delta);
+    }
+
+    REQUIRE(first_movers.size() == second_movers.size());
+    for (std::size_t i = 0; i < first_movers.size(); ++i) {
+        const auto& a = first.get<Transform>(first_movers[i]);
+        const auto& b = second.get<Transform>(second_movers[i]);
+        for (int axis = 0; axis < 3; ++axis) {
+            CHECK(std::bit_cast<std::uint32_t>(a.position[axis]) ==
+                  std::bit_cast<std::uint32_t>(b.position[axis]));
+        }
+        for (int axis = 0; axis < 4; ++axis) {
+            CHECK(std::bit_cast<std::uint32_t>(a.rotation[axis]) ==
+                  std::bit_cast<std::uint32_t>(b.rotation[axis]));
+        }
+    }
+    // The run actually simulated: the bodies fell from their authored heights.
+    CHECK(first.get<Transform>(first_movers.back()).position.y < 5.0F);
+}
+
+TEST_CASE("PhysicsSync at the backend body capacity throws without leaking and then recovers",
+          "[physics][physics_sync][simulation]") {
+    // The backend holds at most 1024 bodies (ADR-0026 section 7). One more eligible entity
+    // makes the reconciling step throw; every body that was created stays owned, nothing is
+    // stepped, and freeing one slot lets the next step create the missing body.
+    constexpr int capacity = 1024;
+    constexpr int row_length = 32;
+    auto backend = PhysicsBackend::create();
+    Registry registry;
+    std::vector<Entity> entities;
+    entities.reserve(static_cast<std::size_t>(capacity) + 1U);
+    for (int i = 0; i <= capacity; ++i) {
+        const int column = i % row_length;
+        const int row = i / row_length;
+        const Vec3 position{static_cast<float>(column) * 2.0F, 0.0F,
+                            static_cast<float>(row) * 2.0F};
+        entities.push_back(add_box(registry, position, MotionType::Static));
+    }
+    {
+        PhysicsSync sync(registry, *backend);
+        CHECK_THROWS_AS(sync.step(0.0F), std::runtime_error);
+        CHECK_THROWS_AS(backend->create_body(probe_desc({0.0F, 100.0F, 0.0F})), std::runtime_error);
+
+        registry.destroy(entities.front());
+        sync.step(0.0F);
+        CHECK_THROWS_AS(backend->create_body(probe_desc({0.0F, 100.0F, 0.0F})), std::runtime_error);
+    }
+    // Destroying the owner released every slot it held.
+    std::vector<BodyHandle> probes;
+    probes.reserve(static_cast<std::size_t>(capacity));
+    for (int i = 0; i < capacity; ++i) {
+        probes.push_back(
+            backend->create_body(probe_desc({0.0F, 100.0F + static_cast<float>(i), 0.0F})));
+    }
+    CHECK(probes.size() == static_cast<std::size_t>(capacity));
+    for (const auto probe : probes) {
+        backend->destroy_body(probe);
+    }
 }

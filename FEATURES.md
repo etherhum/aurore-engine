@@ -662,14 +662,14 @@ point shadows remain separate unscheduled follow-ons, not this stage. It follows
 
 ### M24 / Phase 13a-authoring — Collision authoring (feature 0026 reservation)
 
-- [ ] F2601 — Explicit collision authoring before controller; visible
+- [x] F2601 — Explicit collision authoring before controller; visible
       imported meshes are not automatically physical. Preserve root-entity,
       meter, box/sphere and runtime-ID nonserialization boundaries.
-- [ ] F2602 — Approve broader collider/physics-component persistence designs
+- [x] F2602 — Approve broader collider/physics-component persistence designs
       explicitly before implementing them; final reference acceptance must
       exercise preserved collider references under the approved design.
 
-Bundle (IN_PROGRESS since 2026-12-03, the first stage of the playable-character block, ADR-0024): `.specify/specs/0026-collision-authoring/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003, T003a, T004, T005; T000 recorded the priority and opened the bundle, T001 obtained the human's architecture approval recorded as [ADR-0025](docs/decisions/ADR-0025-collision-authoring.md): one `Collider` component with a shape variant and a centre, saved with the scene, an ImGui outline overlay, capsule with M28; T000-T004 are delivered (PR#150, #151, #152, #161, #162, #164, #165) and T005 converges the stage and prepares the M26 bundle). The editor Play/Stop preview is M26, not this stage.
+Bundle (COMPLETE 2026-12-03, the first stage of the playable-character block, ADR-0024): `.specify/specs/0026-collision-authoring/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003, T003a, T004, T005; T000 recorded the priority and opened the bundle, T001 obtained the human's architecture approval recorded as [ADR-0025](docs/decisions/ADR-0025-collision-authoring.md): one `Collider` component with a shape variant and a centre, saved with the scene, an ImGui outline overlay, capsule with M28; T000-T005 are delivered (PR#150, #151, #152, #161, #162, #164, #165, #166); T005 converged the stage and prepared the M26 bundle). The editor Play/Stop preview is M26, not this stage.
 
 ### M25 / Phase 12f-reference — Reference scene acceptance (feature 0027 reservation)
 
@@ -692,11 +692,14 @@ Phase 14+ direction and historical acceptance are unchanged.
       code; Play runs authored bodies in the editor and Stop restores the scene
       exactly. Reserved path: `.specify/specs/0029-editor-play-stop/`.
 
-Bundle (DRAFT, prepared 2026-12-03 by 0026:T005): `.specify/specs/0029-editor-play-stop/` (spec R1-R8, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved).
+Bundle (IN_PROGRESS since 2026-12-03, prepared by 0026:T005): `.specify/specs/0029-editor-play-stop/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003-T005; T000 obtained the architecture approval, [ADR-0026](docs/decisions/ADR-0026-editor-play-stop.md): an `aurore_simulation` module, a runtime copy restored by swap at Stop, edits discarded at Stop, Play/Pause/Step/Stop; T000-T004 are delivered (PR#167-PR#172) and T005 converges the stage and prepares the M27 bundle).
 
 - [ ] F3001 — M27 input actions: named move/look/jump actions over keyboard,
       mouse and gamepad, cursor capture. Reserved path:
       `.specify/specs/0030-input-actions/`.
+
+Bundle (DRAFT, prepared 2026-12-04 by 0029:T005): `.specify/specs/0030-input-actions/` (spec R1-R8, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved).
+
 - [ ] F3101 — M28 character controller (Phase 13b proper): a capsule character
       on the Jolt character support behind the Jolt-free interface. Reserved
       path: `.specify/specs/0031-character-controller/`.

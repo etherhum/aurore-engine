@@ -6,6 +6,7 @@
 #include <aurore/platform/application.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
+#include <aurore/simulation/physics_sync.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -20,8 +21,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include "physics_sync.hpp"
 
 using aurore::platform::Application;
 using aurore::platform::Key;
@@ -220,7 +219,7 @@ int main() {
 
     {
         // This owner ends before either its registry or backend.
-        aurore::samples::PhysicsSync sync(registry, *backend);
+        aurore::simulation::PhysicsSync sync(registry, *backend);
         app.run([&](float delta_seconds) {
             if (app.window().should_close()) {
                 return;

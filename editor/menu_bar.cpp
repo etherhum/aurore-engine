@@ -25,6 +25,14 @@ bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
         return true;
+    case MenuCommand::Play:
+        return !state.playing || state.paused;
+    case MenuCommand::Pause:
+        return state.playing && !state.paused;
+    case MenuCommand::Step:
+        return state.playing && state.paused;
+    case MenuCommand::Stop:
+        return state.playing;
     case MenuCommand::ImportMesh:
     case MenuCommand::ImportEnvironment:
     case MenuCommand::LoadScene:
@@ -68,6 +76,14 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Assets";
     case MenuCommand::ToggleShowAllColliders:
         return "Show All Colliders";
+    case MenuCommand::Play:
+        return "Play";
+    case MenuCommand::Pause:
+        return "Pause";
+    case MenuCommand::Step:
+        return "Step";
+    case MenuCommand::Stop:
+        return "Stop";
     }
     return "";
 }
@@ -84,6 +100,12 @@ const char* menu_shortcut(MenuCommand command) noexcept {
         return "Ctrl+D";
     case MenuCommand::FrameSelected:
         return "F";
+    case MenuCommand::Play:
+        return "Ctrl+P";
+    case MenuCommand::Stop:
+        return "Ctrl+P / Esc";
+    case MenuCommand::Pause:
+    case MenuCommand::Step:
     case MenuCommand::ImportMesh:
     case MenuCommand::ImportEnvironment:
     case MenuCommand::LoadScene:
@@ -169,8 +191,47 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
     case MenuCommand::ToggleShowAllColliders:
         ops.toggle_show_all_colliders();
         return true;
+    case MenuCommand::Play:
+        ops.play();
+        return true;
+    case MenuCommand::Pause:
+        ops.pause();
+        return true;
+    case MenuCommand::Step:
+        ops.step();
+        return true;
+    case MenuCommand::Stop:
+        ops.stop();
+        return true;
     }
     return false;
+}
+
+EditorMode editor_mode(const MenuState& state) noexcept {
+    if (!state.playing) {
+        return EditorMode::Edit;
+    }
+    return state.paused ? EditorMode::Paused : EditorMode::Playing;
+}
+
+const char* editor_mode_label(EditorMode mode) noexcept {
+    switch (mode) {
+    case EditorMode::Playing:
+        return "PLAYING";
+    case EditorMode::Paused:
+        return "PAUSED";
+    case EditorMode::Edit:
+        return nullptr;
+    }
+    return nullptr;
+}
+
+MenuCommand play_toggle_command(const MenuState& state) noexcept {
+    return state.playing ? MenuCommand::Stop : MenuCommand::Play;
+}
+
+MenuCommand escape_command(const MenuState& state) noexcept {
+    return state.playing ? MenuCommand::Stop : MenuCommand::Quit;
 }
 
 std::filesystem::path scene_path_from_text(std::string_view utf8) {

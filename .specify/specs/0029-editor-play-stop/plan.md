@@ -1,6 +1,6 @@
 # Plan: 0029 - Editor Play/Stop (M26 / Phase 13c-playmode)
 
-Status: DRAFT (2026-12-03) — prepared by 0026:T005 from the approved M26 reservation (ADR-0024); T000 (research, the decision packet and the human's architecture approval) runs first and may re-split T001-T003, preserving IDs and R1-R8. The sections below describe boundaries to be confirmed or replaced by the T000 ADR; they are not approved designs.
+Status: VALIDATION_PENDING (2026-12-04; M26 closes when the 0029:T005 PR is verified MERGED; was IN_PROGRESS since 2026-12-03, opened by 0029:T000 after M24's verified delivery) — prepared by 0026:T005 from the approved M26 reservation (ADR-0024); T000 (research, the decision packet and the human's architecture approval) runs first and may re-split T001-T003, preserving IDs and R1-R8. The sections below describe boundaries to be confirmed or replaced by the T000 ADR; they are not approved designs.
 
 ## Authority and starting boundary
 
@@ -33,7 +33,9 @@ Minimum packet, based on actual source and official references rather than guess
 
 **Gate:** T001+ start only after T000's delivery is verified and the human's answers and Main's resolutions are in the [tasks receipt](tasks.md). A needed backend or public-API change, scene-schema change, ownership change or dependency outside the approved ADR returns to human disposition.
 
-## Implementation boundaries (to be approved by the T000 ADR)
+## Implementation boundaries (approved by ADR-0026, 2026-12-03)
+
+[ADR-0026](../../../docs/decisions/ADR-0026-editor-play-stop.md) approved the design; the task split is T001 (module), T002 (Play session), T002a (editing on the copy and refusals), T003 (controls), T004, T005. The headings below keep the original wording where it still holds; [tasks](tasks.md) owns the exact scopes.
 
 Behavioral test contract common to all tasks: CPU tests are ImGui-free; permanent tests cover behaviour and boundaries (body lifecycle, determinism of a fixed number of steps, restore exactness over every registered component, repeated cycles, refusals, no runtime id in serialization or history), never wiring or constants alone.
 
@@ -45,6 +47,9 @@ The approved module and the migration of the physics sample and its tests; CPU t
 
 ### T002 - Play/Stop state, restore and stepping
 The approved restore mechanism and its exactness tests, the editor state machine and fixed-step driving, and the approved edit/save/load/undo policy; ImGui-free.
+
+### T002a - Editing on the runtime copy and the Play refusals
+The authoring paths on the active scene and a Play history discarded at Stop; Save/Load/Import and material asset editing refused while playing; ImGui-free.
 
 ### T003 - Editor controls and mode indication
 Play and Stop controls, the mode indication, the read-only states and their reasons.

@@ -38,6 +38,13 @@ enum class MenuCommand : std::uint8_t {
     // View > Show All Colliders: session-only toggle of the collider outlines of every entity
     // (0026:T003a, ADR-0025 section 8); the selected entity's outline is always drawn.
     ToggleShowAllColliders,
+    // The Play menu and the bar's Play controls (ADR-0026 section 5). Play starts Play from edit
+    // mode and resumes while paused; Pause holds the simulation; Step (while paused) runs one
+    // 1/60 s tick; Stop restores the authored scene.
+    Play,
+    Pause,
+    Step,
+    Stop,
 };
 
 // The editor facts that decide whether a command can run right now. Plain values captured by
@@ -54,7 +61,25 @@ struct MenuState {
     // saves or replays the scene may run until it ends (the shortcuts are gated the same way,
     // ADR-0018 section 3). Quit is always available.
     bool gizmo_active = false;
+    // Play mode (ADR-0026): playing, and paused while playing.
+    bool playing = false;
+    bool paused = false;
 };
+
+// What the editor is doing, for the views' mode indication (ADR-0026 section 5).
+enum class EditorMode : std::uint8_t { Edit, Playing, Paused };
+
+[[nodiscard]] EditorMode editor_mode(const MenuState& state) noexcept;
+
+// "PLAYING" / "PAUSED"; nullptr in edit mode (no indication).
+[[nodiscard]] const char* editor_mode_label(EditorMode mode) noexcept;
+
+// Ctrl+P toggles Play and Stop: Stop while playing (paused included), Play otherwise.
+[[nodiscard]] MenuCommand play_toggle_command(const MenuState& state) noexcept;
+
+// Escape stops Play while playing and closes the editor in edit mode (ADR-0026 section 5,
+// amending ADR-0018 section 1 for Play only).
+[[nodiscard]] MenuCommand escape_command(const MenuState& state) noexcept;
 
 [[nodiscard]] bool command_enabled(MenuCommand command, const MenuState& state) noexcept;
 
@@ -90,6 +115,11 @@ struct MenuOperations {
     std::function<void()> toggle_assets_panel;
     // View > Show All Colliders: flips the session-only flag (never persisted).
     std::function<void()> toggle_show_all_colliders;
+    // The Play controls: the editor's PlaySession (start or resume, pause, one tick, stop).
+    std::function<void()> play;
+    std::function<void()> pause;
+    std::function<void()> step;
+    std::function<void()> stop;
 };
 
 // Runs `command` when it is enabled for `state`. Returns true when an operation ran. A disabled
@@ -101,7 +131,8 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
 [[nodiscard]] std::filesystem::path scene_path_from_text(std::string_view utf8);
 [[nodiscard]] std::string scene_path_to_text(const std::filesystem::path& path);
 
-// Draws the main menu bar (File, Edit, Create, View) and returns the command the user activated
+// Draws the main menu bar (File, Edit, Create, View, Play, then the Play/Pause/Step/Stop controls
+// and the mode label on the bar itself) and returns the command the user activated
 // this frame. Call once per frame after ImGui::NewFrame() and before the dockspace, so the dock
 // layout's work area already excludes the bar. Items are disabled per `command_enabled`.
 [[nodiscard]] std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state);
