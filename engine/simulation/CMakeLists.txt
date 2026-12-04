@@ -1,8 +1,10 @@
-# engine/simulation - runtime systems that drive scene entities (ADR-0026 section 1).
-# Links ecs, scene and physics only: no editor, ImGui or renderer concept.
+# engine/simulation - runtime systems that drive scene entities (ADR-0026 section 1) and the
+# simulation tick clock (ADR-0027 section 5). Links ecs, scene, physics and input only: no
+# editor, ImGui or renderer concept.
 
 add_library(aurore_simulation STATIC
     src/physics_sync.cpp
+    src/tick_clock.cpp
 )
 
 target_include_directories(aurore_simulation
@@ -15,6 +17,7 @@ target_link_libraries(aurore_simulation
         aurore_ecs
         aurore_scene
         aurore_physics
+        aurore_input
 )
 
 target_compile_features(aurore_simulation PUBLIC cxx_std_23)

@@ -45,6 +45,20 @@ public:
     // specific type outside platform-specific backend code.
     [[nodiscard]] virtual void* native_handle() const = 0;
 
+    // Whether this window has the keyboard focus (spec 0030-input-actions T003).
+    [[nodiscard]] virtual bool has_focus() const = 0;
+
+    // Cursor capture (spec 0030-input-actions T003, ADR-0027 section 3): hides the cursor and
+    // confines it to the rectangle (client-area pixels, x/y of the top-left corner). Relative
+    // motion keeps arriving (InputState::mouse_delta_x/y). The window itself releases the capture
+    // when it loses focus, is minimized, moved or resized, closed or destroyed, so the cursor
+    // can never stay trapped or hidden; the owner reads cursor_captured() to notice. A zero or
+    // negative size is ignored.
+    virtual void capture_cursor(int x, int y, int width, int height) = 0;
+    // Shows the cursor and frees it; nothing happens when it is not captured.
+    virtual void release_cursor() = 0;
+    [[nodiscard]] virtual bool cursor_captured() const = 0;
+
     // Raw OS message hook (spec 0012-editor-shell T002): invoked at the
     // very top of the window's message procedure, before any engine-
     // internal handling, with the native window handle and the raw

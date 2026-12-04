@@ -11,6 +11,9 @@ namespace aurore::physics {
 
 enum class MotionType { Static, Kinematic, Dynamic };
 
+// The fixed simulation tick (ADR-0013): every backend tick advances exactly this much time.
+inline constexpr double kFixedTickSeconds = 1.0 / 60.0;
+
 struct BodyTransform {
     core::Vec3 position;
     glm::quat rotation;
@@ -63,6 +66,13 @@ public:
     // Accumulate 1/60-second ticks; retain remainder, clamp delta to 0.25 seconds.
     // Negative/nonfinite delta rejects without mutation; discarded time is lost.
     virtual void step(float frame_delta_seconds) = 0;
+
+    // Advances exactly one kFixedTickSeconds tick, for a caller that owns the fixed-step clock
+    // (ADR-0027 section 5, simulation::TickClock). The same tick as each tick of step(): N calls
+    // match a step() that runs N ticks. It neither reads nor changes step()'s retained remainder;
+    // a caller uses one of the two ways to advance a backend, not both.
+    virtual void step_one_tick() = 0;
+
     [[nodiscard]] virtual BodyTransform get_transform(BodyHandle body) const = 0;
 };
 

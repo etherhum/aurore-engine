@@ -630,3 +630,52 @@ TEST_CASE("PhysicsBackend a full world of bodies resting on one floor steps and 
                    WithinAbs(half_extent, resting_tolerance));
     }
 }
+
+// 0030:T001a (ADR-0027 section 5): the additive one-tick call is the same tick as step()'s.
+TEST_CASE("PhysicsBackend one-tick stepping matches step through contact, bit for bit",
+          "[physics][tick_clock]") {
+    auto backend = PhysicsBackend::create();
+    auto reference = PhysicsBackend::create();
+    backend->create_body(floor_desc());
+    reference->create_body(floor_desc());
+    const auto body = backend->create_body(box_desc({0.0F, 4.0F, 0.0F}));
+    const auto reference_body = reference->create_body(box_desc({0.0F, 4.0F, 0.0F}));
+    const auto kinematic =
+        backend->create_body(box_desc({3.0F, 1.0F, 0.0F}, MotionType::Kinematic));
+    const auto reference_kinematic =
+        reference->create_body(box_desc({3.0F, 1.0F, 0.0F}, MotionType::Kinematic));
+    backend->set_driven_transform(kinematic, {{3.0F, 2.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 0.0F}});
+    reference->set_driven_transform(reference_kinematic,
+                                    {{3.0F, 2.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 0.0F}});
+
+    // 12 quarters (180 ticks) bring the box down onto the floor and to rest.
+    for (int frame = 0; frame < 12; ++frame) {
+        reference->step(0.25F);
+        for (int tick_index = 0; tick_index < 15; ++tick_index) {
+            backend->step_one_tick();
+        }
+        const auto actual = backend->get_transform(body);
+        const auto expected = reference->get_transform(reference_body);
+        CHECK(actual.position == expected.position);
+        CHECK(actual.rotation == expected.rotation);
+        CHECK(backend->get_transform(kinematic).position ==
+              reference->get_transform(reference_kinematic).position);
+    }
+    CHECK_THAT(backend->get_transform(body).position.y, WithinAbs(0.5F, resting_tolerance));
+}
+
+TEST_CASE("PhysicsBackend one-tick stepping leaves step's retained remainder alone",
+          "[physics][tick_clock]") {
+    auto backend = PhysicsBackend::create();
+    auto reference = PhysicsBackend::create();
+    const auto body = backend->create_body(box_desc({0.0F, 10.0F, 0.0F}));
+    const auto reference_body = reference->create_body(box_desc({0.0F, 10.0F, 0.0F}));
+    // Half a tick waits in step()'s accumulator; one explicit tick neither uses nor clears it.
+    backend->step(tick / 2.0F);
+    backend->step_one_tick();
+    reference->step_one_tick();
+    check_pose(backend->get_transform(body), reference->get_transform(reference_body));
+    backend->step(tick / 2.0F);
+    reference->step_one_tick();
+    check_pose(backend->get_transform(body), reference->get_transform(reference_body));
+}

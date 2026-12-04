@@ -1,6 +1,6 @@
 # Plan: 0030 - Input actions (M27 / Phase 13d-input)
 
-Status: DRAFT (2026-12-04) — prepared by 0029:T005 from the approved M27 reservation (ADR-0024); T000 (research, the decision packet and the human's architecture approval) runs first and may re-split T001-T003, preserving IDs and R1-R8. The sections below describe boundaries to be confirmed or replaced by the T000 ADR; they are not approved designs.
+Status: IN_PROGRESS (2026-12-04; opened by 0030:T000 after M26's verified delivery; was DRAFT; T000-T004 delivered through PR#174-PR#179, T005 converges M27) — prepared by 0029:T005 from the approved M27 reservation (ADR-0024); T000 obtained the human's architecture approval, [ADR-0027](../../../docs/decisions/ADR-0027-input-actions.md), and re-split the implementation into T001, T001a, T002 and T003 (IDs and R1-R8 preserved). The implementation boundaries below are the approved ones; ADR-0027 owns the design.
 
 ## Authority and starting boundary
 
@@ -34,7 +34,7 @@ Minimum packet, based on actual source and official references rather than guess
 
 **Gate:** T001+ start only after T000's delivery is verified and the human's answers and Main's resolutions are in the [tasks receipt](tasks.md). A needed public-API change, new module, dependency, file format or ownership change outside the approved ADR returns to human disposition.
 
-## Implementation boundaries (to be approved by the T000 ADR)
+## Implementation boundaries (approved by ADR-0027, 2026-12-04)
 
 Behavioral test contract common to all tasks: CPU tests are ImGui-free and window-free; permanent tests cover behaviour and boundaries (binding resolution, device combination, dead zone, diagonal normalization, the R5 per-tick rules over recorded sequences, focus loss, connection changes through a fake device, capture/release state transitions), never wiring or constants alone.
 
@@ -42,16 +42,19 @@ Behavioral test contract common to all tasks: CPU tests are ImGui-free and windo
 The packet above, the human's actual approval recorded exactly, a new ADR, and the later tasks' scopes updated to the approved design.
 
 ### T001 - Action layer with keyboard and relative mouse
-The approved module and API, default keyboard/mouse bindings, relative mouse motion, focus-loss clearing and the per-tick snapshot rules; CPU tests; no editor surface beyond what the demo needs.
+The new `aurore_input` module (links core and platform) with `move`/`look`/`jump` and their fixed default keyboard and mouse bindings; Win32 Raw Input relative motion and focus-loss clearing in the platform layer behind SDK-free headers; CPU tests; existing `InputState` consumers unchanged; no capture, gamepad or editor surface.
+
+### T001a - Simulation tick clock and per-tick snapshots
+The tick clock in `aurore_simulation` (1/60 s, 0.25 s clamp, 15 ticks) and the additive one-tick `PhysicsBackend` call (ADR-0013 amendment), the R5 snapshot rules (an edge reaches exactly one tick, held on every tick, relative motion consumed once, nothing dropped by a zero-tick frame) and the `PlaySession` driving the clock instead of `step(frame_delta)`; CPU tests with a fake clock; the physics sample unchanged.
 
 ### T002 - Gamepad
-The approved gamepad backend behind the platform boundary, default stick/button bindings, the dead zone and connection changes; CPU tests through a fake device.
+The vcpkg `gameinput` dependency (3.4.218, ADR-0027 section 2) used only in the platform's Windows source, default stick/button bindings, the circular dead zone, connection changes logged once, and running without gamepads when the runtime is missing; CPU tests through a fake device.
 
 ### T003 - Play integration, cursor capture and demo surface
-Capture and release in Play, the routing between editor and gameplay input, and the approved demo surface showing the actions live.
+Click-to-capture in a view, Escape releasing before stopping Play, release on Pause/Stop/focus loss/minimize/close, the ADR-0027 section 6 routing (ImGui and the orbit camera suspended while captured, only Escape and Ctrl+P live), and the Input panel.
 
 ### T004 - Real-editor acceptance
-The live matrix below with real logs and a real gamepad, the approved measurements and the required behavioural regressions. Bounded corrections only; no new mechanism.
+The live matrix below with real logs, the approved measurements and the required behavioural regressions. Bounded corrections only; no new mechanism. The gamepad scenario (V-GUI 2) needs a real gamepad; none existed on 2026-12-04, so it stays pending until one is available or the human dispositions it.
 
 ### T005 - Convergence and next reservation
 Code vs Spec vs Plan vs Tasks/ADRs and the full DoD, the self-demo and the documentation-only M28 (0031 character controller) bundle with its own research/approval first task.

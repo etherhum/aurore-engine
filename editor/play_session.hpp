@@ -2,9 +2,11 @@
 
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene/scene.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/simulation/tick_clock.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -126,10 +128,13 @@ public:
     // Ends Play and restores the authored scene. Returns false (nothing done) when not playing.
     bool stop(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection);
 
-    // Advances the simulation by one frame's delta unless paused (the backend's own fixed step:
-    // 1/60 s ticks, 0.25 s clamp).
+    // Advances the simulation by one frame unless paused, through the simulation tick clock
+    // (ADR-0027 section 5: 1/60 s ticks, 0.25 s clamp, at most 15 ticks). `frame_actions` are
+    // this frame's input actions; each tick gets its own snapshot (no per-tick system reads them
+    // before M28). A frame that runs no tick still reconciles the bodies.
     PlayFrameResult advance(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
-                            float frame_delta_seconds);
+                            float frame_delta_seconds,
+                            const input::ActionState& frame_actions = {});
 
     // Pause and resume while playing; ignored otherwise.
     void pause() noexcept;
@@ -137,7 +142,13 @@ public:
 
     // While paused: exactly one 1/60 s tick. Not stepped otherwise.
     PlayFrameResult step_once(std::unique_ptr<scene::Scene>& current_scene,
-                              SelectionState& selection);
+                              SelectionState& selection,
+                              const input::ActionState& frame_actions = {});
+
+    // The action snapshot of the last tick run in this session (none yet: all zero).
+    [[nodiscard]] const input::ActionState& last_tick_actions() const noexcept {
+        return last_tick_actions_;
+    }
 
     [[nodiscard]] bool playing() const noexcept {
         return authored_ != nullptr;
@@ -167,8 +178,11 @@ private:
     PlayStartResult commit_play(RuntimeCopy copy, std::unique_ptr<scene::Scene>& current_scene,
                                 SelectionState& selection, Clock::time_point started);
     static PlayStartResult failed_play(const char* cause);
-    PlayFrameResult step_simulation(std::unique_ptr<scene::Scene>& current_scene,
-                                    SelectionState& selection, float delta_seconds);
+    // Runs `run` (the clock's frame or single tick); a backend failure stops Play.
+    template <typename Run>
+    PlayFrameResult run_simulation(std::unique_ptr<scene::Scene>& current_scene,
+                                   SelectionState& selection, Run&& run);
+    void run_tick(const input::ActionState& tick_actions);
     [[nodiscard]] ecs::Entity runtime_of(ecs::Entity authored) const noexcept;
     [[nodiscard]] ecs::Entity authored_of(ecs::Entity runtime) const noexcept;
 
@@ -181,9 +195,9 @@ private:
     std::unique_ptr<simulation::PhysicsSync> sync_;
     std::vector<HandleRemap> handles_; // from = authored, to = runtime
     bool paused_ = false;
-    // Measurement only (the tick count of the log line): mirrors the backend's documented step
-    // contract; it never drives the simulation.
-    double tick_accumulator_ = 0.0;
+    // Drives every tick of the session; its tick count is the session line's tick count.
+    simulation::TickClock clock_;
+    input::ActionState last_tick_actions_;
     PlaySessionStats stats_;
 };
 

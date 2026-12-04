@@ -225,6 +225,14 @@ is unchanged.
   presets use the standard triplet. Compiler path is passed before vcpkg
   install with ABI tracking; never disable compiler tracking or annotations.
   This does not change the Debug consumer or waive real backend smoke.
+- GameInput (vcpkg `gameinput` 3.4.218 at the pinned baseline; ADR-0027,
+  0030:T002) is Microsoft's `Microsoft.GameInput` NuGet package: a header
+  and a static `gameinput.lib` linked privately by `aurore_platform` for
+  gamepads only. Building and the CPU tests need no runtime (the tests use a
+  fake gamepad). Running with gamepads needs the GameInput runtime installed
+  (`GameInputRedist.msi`, installed by the port under
+  `vcpkg_installed/x64-windows/tools`); without it the editor and samples log
+  "Gamepad input unavailable" once and run without gamepads.
 - When changing LLVM installations, refresh each affected configure preset with
   `cmake --fresh --preset <preset>` and confirm `CMAKE_CXX_COMPILER` in the
   resulting CMake cache names the selected installation before building.

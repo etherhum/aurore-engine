@@ -956,3 +956,59 @@ TEST_CASE("PhysicsSync at the backend body capacity throws without leaking and t
         backend->destroy_body(probe);
     }
 }
+
+// 0030:T001a (ADR-0027 section 5): tick() is step()'s tick; reconcile() applies edits without one.
+TEST_CASE("PhysicsSync tick-by-tick simulation matches frame stepping bit for bit",
+          "[physics][physics_sync][tick_clock]") {
+    auto backend = PhysicsBackend::create();
+    auto reference_backend = PhysicsBackend::create();
+    Registry registry;
+    Registry reference_registry;
+    add_floor(registry);
+    add_floor(reference_registry);
+    const auto box = add_box(registry, {0.0F, 3.0F, 0.0F});
+    const auto reference_box = add_box(reference_registry, {0.0F, 3.0F, 0.0F});
+    PhysicsSync sync(registry, *backend);
+    PhysicsSync reference(reference_registry, *reference_backend);
+
+    for (int frame = 0; frame < 12; ++frame) {
+        reference.step(0.25F);
+        for (int tick_index = 0; tick_index < 15; ++tick_index) {
+            sync.tick();
+        }
+        const auto& actual = registry.get<Transform>(box);
+        const auto& expected = reference_registry.get<Transform>(reference_box);
+        CHECK(actual.position == expected.position);
+        CHECK(actual.rotation == expected.rotation);
+    }
+    CHECK_THAT(registry.get<Transform>(box).position.y, WithinAbs(0.5F, resting_tolerance));
+}
+
+TEST_CASE("PhysicsSync reconcile applies edits and creates bodies without a tick",
+          "[physics][physics_sync][tick_clock]") {
+    auto backend = PhysicsBackend::create();
+    Registry registry;
+    PhysicsSync sync(registry, *backend);
+    const auto floor = add_floor(registry);
+    const auto box = add_box(registry, {8.0F, 3.0F, 0.0F});
+    sync.reconcile();
+    // The dynamic box exists but has not moved: no tick ran.
+    CHECK(registry.get<Transform>(box).position == Vec3{8.0F, 3.0F, 0.0F});
+
+    // The static floor moves under the box immediately; the next ticks land the box on it.
+    registry.get<Transform>(floor).position = Vec3{8.0F, -0.5F, 0.0F};
+    sync.reconcile();
+    CHECK(registry.get<Transform>(box).position == Vec3{8.0F, 3.0F, 0.0F});
+    // Proof that reconcile() alone moved the floor: a probe advanced by the backend only (no
+    // further sync call) lands on it at its new place.
+    const auto probe = backend->create_body(probe_desc({8.5F, 6.0F, 0.0F}));
+    for (int tick_index = 0; tick_index < 180; ++tick_index) {
+        backend->step_one_tick();
+    }
+    CHECK_THAT(backend->get_transform(probe).position.y, WithinAbs(0.5F, resting_tolerance));
+    backend->destroy_body(probe);
+    for (int tick_index = 0; tick_index < 180; ++tick_index) {
+        sync.tick();
+    }
+    CHECK_THAT(registry.get<Transform>(box).position.y, WithinAbs(0.5F, resting_tolerance));
+}

@@ -74,3 +74,7 @@ The human selected the independent-pool and phased-delivery options, not the sha
 ## Future reconsideration criteria
 
 Revisit worker sharing when profiling demonstrates contention or concrete scheduler requirements justify a separately approved design. Expand shapes, queries or controller behavior only for the approved next gameplay slice. Parented physics needs explicit world/local ownership; physics persistence needs format/lifetime approval. If the pinned Jolt package cannot satisfy an approved policy, stop and amend the spec/plan through human approval rather than implementing a fallback.
+
+## Amendment (2026-12-04, ADR-0027)
+
+[ADR-0027](ADR-0027-input-actions.md) (human-approved in 0030:T000) moves the owner of the fixed step out of `PhysicsBackend::step`: a tick clock in `aurore_simulation` keeps the same 1/60 s tick, 0.25 s clamp and 15-tick cap, takes one input snapshot per tick and advances physics through an additive one-tick backend call. `step(frame_delta)` stays for callers that do not use the clock. Nothing else in this ADR changes; implementation is 0030:T001a.

@@ -17,6 +17,7 @@
     "imguizmo",
     "tinygltf",
     "joltphysics",
-    "mikktspace"
+    "mikktspace",
+    "gameinput"
   ]
 }

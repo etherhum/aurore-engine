@@ -57,3 +57,7 @@ As built, with no deviation from the decisions above: `engine/simulation` (`auro
 - Material tuning in Play becomes necessary: a material override layer for the copy.
 - Scenes approach the 1024-body capacity in practice, or the measured Play copy time is noticeable: revisit capacity or an incremental copy.
 - Gameplay systems need variable-rate or substepped time.
+
+## Amendment (2026-12-04, ADR-0027)
+
+[ADR-0027](ADR-0027-input-actions.md) (human-approved in 0030:T000) amends section 4 (the Play session drives the simulation tick clock instead of passing the frame delta to `PhysicsSync::step`, with the same tick, clamp, Pause and Step behaviour) and section 5 (in Play, Escape first releases a captured mouse, and stops Play only when the mouse is not captured). Implementation is 0030:T001a and T003. Clerical consequence recorded by 0030:T001a: because the tick clock in `aurore_simulation` takes one action snapshot per tick (ADR-0027 section 5), section 1's link list for `aurore_simulation` now also includes `aurore_input` (which links only core and platform); no other module link changes.

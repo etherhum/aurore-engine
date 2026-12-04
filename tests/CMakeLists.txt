@@ -24,6 +24,8 @@ add_executable(aurore_tests
     test_tracked_allocator.cpp
     test_job_system.cpp
     test_input.cpp
+    test_input_actions.cpp
+    test_tick_clock.cpp
     test_file_dialog_args.cpp
     test_rhi_types.cpp
     test_sampled_image.cpp
@@ -89,6 +91,8 @@ add_executable(aurore_tests
     test_editor_play_session.cpp
     test_editor_play_editing.cpp
     ../editor/play_session.cpp
+    test_editor_play_input.cpp
+    ../editor/play_input.cpp
     test_editor_frame_selection.cpp
     ../editor/frame_selection.cpp
     test_editor_menu_bar.cpp

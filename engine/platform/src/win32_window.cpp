@@ -11,11 +11,15 @@
 #include <string>
 #include <windowsx.h>
 
+#include "win32_gamepad.hpp"
+
 namespace aurore::platform {
 
 namespace {
 
 constexpr const wchar_t* kWindowClassName = L"AuroreWindowClass";
+constexpr USHORT kGenericDesktopPage = 0x01; // HID_USAGE_PAGE_GENERIC
+constexpr USHORT kMouseUsage = 0x02;         // HID_USAGE_GENERIC_MOUSE
 
 std::wstring to_wide(const std::string& utf8) {
     if (utf8.empty()) {
@@ -58,6 +62,10 @@ Key key_from_vk(WPARAM vk) {
         return Key::Left;
     case VK_RIGHT:
         return Key::Right;
+    case 'P':
+        return Key::P;
+    case VK_CONTROL:
+        return Key::Control;
     default:
         return Key::Unknown;
     }
@@ -83,12 +91,16 @@ public:
             return;
         }
 
+        register_raw_mouse();
+
         ShowWindow(hwnd_, SW_SHOW);
         UpdateWindow(hwnd_);
     }
 
     ~Win32Window() override {
+        release_cursor();
         if (hwnd_ != nullptr) {
+            unregister_raw_mouse();
             DestroyWindow(hwnd_);
             hwnd_ = nullptr;
         }
@@ -103,6 +115,7 @@ public:
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        poll_gamepad();
     }
 
     [[nodiscard]] bool should_close() const override {
@@ -127,7 +140,115 @@ public:
         message_hook_ = std::move(hook);
     }
 
+    [[nodiscard]] bool has_focus() const override {
+        return hwnd_ != nullptr && GetFocus() == hwnd_;
+    }
+
+    void capture_cursor(int x, int y, int width, int height) override {
+        if (hwnd_ == nullptr || width <= 0 || height <= 0 || !has_focus()) {
+            return;
+        }
+        POINT top_left{x, y};
+        POINT bottom_right{x + width, y + height};
+        if (ClientToScreen(hwnd_, &top_left) == FALSE ||
+            ClientToScreen(hwnd_, &bottom_right) == FALSE) {
+            return;
+        }
+        const RECT clip{top_left.x, top_left.y, bottom_right.x, bottom_right.y};
+        if (ClipCursor(&clip) == FALSE) {
+            AURORE_LOG_WARN("Platform", "ClipCursor failed (GetLastError={}): mouse not captured",
+                            GetLastError());
+            return;
+        }
+        if (!cursor_hidden_) {
+            // ShowCursor keeps a display counter: one hide here, one show in release_cursor().
+            ShowCursor(FALSE);
+            cursor_hidden_ = true;
+        }
+        cursor_captured_ = true;
+    }
+
+    void release_cursor() override {
+        if (!cursor_captured_) {
+            return;
+        }
+        ClipCursor(nullptr);
+        if (cursor_hidden_) {
+            ShowCursor(TRUE);
+            cursor_hidden_ = false;
+        }
+        cursor_captured_ = false;
+    }
+
+    [[nodiscard]] bool cursor_captured() const override {
+        return cursor_captured_;
+    }
+
 private:
+    // Relative mouse motion through Raw Input (spec 0030 T001, ADR-0027
+    // section 1). Flags 0: WM_INPUT arrives only while this window is in
+    // the foreground and the legacy WM_MOUSEMOVE/button messages keep
+    // flowing, so the absolute cursor and every existing consumer are
+    // unchanged. A failure only loses relative motion; it is logged once.
+    void register_raw_mouse() const {
+        RAWINPUTDEVICE device{};
+        device.usUsagePage = kGenericDesktopPage;
+        device.usUsage = kMouseUsage;
+        device.dwFlags = 0;
+        device.hwndTarget = hwnd_;
+        if (RegisterRawInputDevices(&device, 1, sizeof(RAWINPUTDEVICE)) == FALSE) {
+            AURORE_LOG_WARN("Platform",
+                            "RegisterRawInputDevices failed (GetLastError={}): no relative "
+                            "mouse motion",
+                            GetLastError());
+        }
+    }
+
+    // The registration is per process: remove it so it never targets a
+    // destroyed window (a later window registers again).
+    static void unregister_raw_mouse() {
+        RAWINPUTDEVICE device{};
+        device.usUsagePage = kGenericDesktopPage;
+        device.usUsage = kMouseUsage;
+        device.dwFlags = RIDEV_REMOVE;
+        device.hwndTarget = nullptr;
+        RegisterRawInputDevices(&device, 1, sizeof(RAWINPUTDEVICE));
+    }
+
+    // One gamepad poll per frame, after the messages (spec 0030 T002,
+    // ADR-0027 section 2). In the background the pad reads idle, like the
+    // keyboard after WM_KILLFOCUS. Each connection change is logged once.
+    void poll_gamepad() {
+        const bool foreground = hwnd_ != nullptr && GetForegroundWindow() == hwnd_;
+        switch (input_.on_gamepad(gamepad_.poll(foreground))) {
+        case GamepadChange::Connected:
+            AURORE_LOG_INFO("Platform", "Gamepad connected");
+            break;
+        case GamepadChange::Disconnected:
+            AURORE_LOG_INFO("Platform", "Gamepad disconnected");
+            break;
+        case GamepadChange::None:
+            break;
+        }
+    }
+
+    void handle_raw_input(LPARAM lparam) {
+        RAWINPUT raw{};
+        UINT size = sizeof(raw);
+        const UINT read = GetRawInputData(reinterpret_cast<HRAWINPUT>(lparam), RID_INPUT, &raw,
+                                          &size, sizeof(RAWINPUTHEADER));
+        if (read == static_cast<UINT>(-1) || read == 0U || raw.header.dwType != RIM_TYPEMOUSE) {
+            return;
+        }
+        // Absolute reports (tablets, remote desktop) carry positions, not
+        // motion; they are left to WM_MOUSEMOVE.
+        if ((raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0) {
+            return;
+        }
+        input_.on_mouse_relative(static_cast<float>(raw.data.mouse.lLastX),
+                                 static_cast<float>(raw.data.mouse.lLastY));
+    }
+
     static void register_class_once() {
         static std::once_flag flag;
         std::call_once(flag, [] {
@@ -173,13 +294,21 @@ private:
 
         switch (msg) {
         case WM_CLOSE:
+            release_cursor();
             should_close_ = true;
             return 0;
 
         case WM_SIZE:
+            // A new size or a minimize leaves the clip rectangle stale: release (ADR-0027
+            // section 3); the owner notices through cursor_captured().
+            release_cursor();
             width_ = LOWORD(lparam);
             height_ = HIWORD(lparam);
             return 0;
+
+        case WM_MOVE:
+            release_cursor();
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
 
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
@@ -220,6 +349,19 @@ private:
                                    static_cast<float>(WHEEL_DELTA));
             return 0;
 
+        case WM_INPUT:
+            handle_raw_input(lparam);
+            // DefWindowProc must still run for WM_INPUT so the system can
+            // clean up the raw input data.
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+
+        case WM_KILLFOCUS:
+            // Alt+Tab, a click in another window, minimizing: nothing stays
+            // held (ADR-0027 section 1).
+            input_.on_focus_lost();
+            release_cursor();
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+
         default:
             return DefWindowProcW(hwnd, msg, wparam, lparam);
         }
@@ -231,6 +373,9 @@ private:
     int height_;
     bool should_close_ = false;
     RawMessageHook message_hook_;
+    GameInputGamepad gamepad_;
+    bool cursor_captured_ = false;
+    bool cursor_hidden_ = false;
 };
 
 std::unique_ptr<Window> Window::create(const WindowDesc& desc, InputSystem& input) {

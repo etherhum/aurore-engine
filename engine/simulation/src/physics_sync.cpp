@@ -86,7 +86,18 @@ void PhysicsSync::step(float frame_delta_seconds) {
     if (!std::isfinite(frame_delta_seconds) || frame_delta_seconds < 0.0F) {
         throw std::invalid_argument("Physics frame delta must be finite and nonnegative");
     }
+    reconcile();
+    backend_.step(frame_delta_seconds);
+    write_back();
+}
 
+void PhysicsSync::tick() {
+    reconcile();
+    backend_.step_one_tick();
+    write_back();
+}
+
+void PhysicsSync::reconcile() {
     for (auto it = bodies_.begin(); it != bodies_.end();) {
         const auto components = eligible_components(it->first);
         if (!components) {
@@ -123,9 +134,9 @@ void PhysicsSync::step(float frame_delta_seconds) {
             add_body(entity, *components);
         }
     }
+}
 
-    backend_.step(frame_delta_seconds);
-
+void PhysicsSync::write_back() {
     // Eligibility cannot change during a single-threaded backend step: physics
     // knows nothing about ECS. Keep a generation/component guard at the write site.
     for (const auto& [entity, record] : bodies_) {

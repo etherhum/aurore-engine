@@ -65,12 +65,14 @@
 #include "environment_state.hpp"
 #include "frame_selection.hpp"
 #include "hierarchy_panel.hpp"
+#include "input_panel.hpp"
 #include "inspector_panel.hpp"
 #include "light_feed.hpp"
 #include "light_marker.hpp"
 #include "material_authoring.hpp"
 #include "menu_bar.hpp"
 #include "placement.hpp"
+#include "play_input.hpp"
 #include "play_session.hpp"
 #include "preview_geometry.hpp"
 #include "scene_draws.hpp"
@@ -233,13 +235,22 @@ int main() {
     bool apply_initial_layout =
         editor::dock_settings_are_fresh(io.IniFilename != nullptr ? io.IniFilename : "");
 
-    app.window().set_message_hook(
-        [](void* hwnd, std::uint32_t msg, std::uintptr_t wparam, std::intptr_t lparam) -> bool {
-            const LRESULT result = ImGui_ImplWin32_WndProcHandler(
-                static_cast<HWND>(hwnd), static_cast<UINT>(msg), static_cast<WPARAM>(wparam),
-                static_cast<LPARAM>(lparam));
-            return result != 0;
-        });
+    // While the mouse is captured in Play, ImGui gets no mouse or keyboard message (ADR-0027
+    // section 6); the platform still records them for the actions, Escape and Ctrl+P.
+    bool imgui_input_blocked = false;
+    app.window().set_message_hook([&imgui_input_blocked](void* hwnd, std::uint32_t msg,
+                                                         std::uintptr_t wparam,
+                                                         std::intptr_t lparam) -> bool {
+        const bool input_message = (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
+                                   (msg >= WM_KEYFIRST && msg <= WM_KEYLAST);
+        if (imgui_input_blocked && input_message) {
+            return false;
+        }
+        const LRESULT result = ImGui_ImplWin32_WndProcHandler(
+            static_cast<HWND>(hwnd), static_cast<UINT>(msg), static_cast<WPARAM>(wparam),
+            static_cast<LPARAM>(lparam));
+        return result != 0;
+    });
 
     ImGui_ImplWin32_Init(app.window().native_handle());
     io.BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
@@ -374,6 +385,31 @@ int main() {
     // on the runtime copy, discarded at Stop), the authored one otherwise (ADR-0026 section 3).
     const auto active_history = [&]() -> editor::EditHistory& {
         return play_session.active_history(edit_history);
+    };
+    // Play input (ADR-0027 sections 3, 6 and 7): click-to-capture, the release rules and the
+    // Input panel's model, all ImGui-free (play_input.hpp).
+    editor::PlayMouseCapture play_capture;
+    editor::InputPanelModel input_panel_model;
+    const auto block_imgui_input = [&](bool blocked) {
+        constexpr ImGuiConfigFlags kCapturedFlags = ImGuiConfigFlags_NoMouse |
+                                                    ImGuiConfigFlags_NoKeyboard |
+                                                    ImGuiConfigFlags_NoMouseCursorChange;
+        imgui_input_blocked = blocked;
+        // The capturing click's button-up never reaches ImGui while blocked: no button stays held.
+        ImGuiIO& io = ImGui::GetIO();
+        for (int button = 0; button < ImGuiMouseButton_COUNT; ++button) {
+            io.AddMouseButtonEvent(button, false);
+        }
+        if (blocked) {
+            ImGui::GetIO().ConfigFlags |= kCapturedFlags;
+        } else {
+            ImGui::GetIO().ConfigFlags &= ~kCapturedFlags;
+        }
+    };
+    const auto release_capture = [&](editor::CaptureRelease reason) {
+        app.window().release_cursor();
+        block_imgui_input(false);
+        AURORE_LOG_INFO("Editor", "Mouse released: {}", editor::capture_release_text(reason));
     };
     ecs::Entity root = editor_scene->registry().create();
     editor_scene->registry().emplace<ecs::Transform>(root,
@@ -731,6 +767,7 @@ int main() {
             });
         if (started.status == editor::PlayStartStatus::Started) {
             invalidate_all_picking();
+            input_panel_model.clear();
             import_status = "Playing: " + std::to_string(started.bodies) + " physics bodies";
             import_failed = false;
         } else {
@@ -841,15 +878,39 @@ int main() {
     app.run([&](float delta_seconds) {
         // delta_seconds steps the Play simulation only (the session's backend owns the fixed step).
         const auto& input = app.input().state();
+        // Ctrl+P while the mouse is captured: ImGui gets no keys then, so it is read here from the
+        // platform keys (ADR-0027 section 6); it stops Play like the shortcut, which releases.
+        if (play_capture.captured() && editor::captured_ctrl_p(input)) {
+            const editor::MenuState play_state = current_menu_state();
+            static_cast<void>(editor::execute_menu_command(editor::play_toggle_command(play_state),
+                                                           play_state, menu_ops));
+        }
+        // The capture's releases (ADR-0027 section 3), before Escape's own meaning: Escape while
+        // captured only releases; Pause, Stop, focus loss, minimizing and the window's own
+        // release always release.
+        const bool escape_pressed = input.was_pressed(Key::Escape) &&
+                                    !ImGui::GetIO().WantTextInput &&
+                                    !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId |
+                                                                     ImGuiPopupFlags_AnyPopupLevel);
+        const editor::CaptureFrame capture_frame{.playing = play_session.playing(),
+                                                 .paused = play_session.paused(),
+                                                 .focused = app.window().has_focus(),
+                                                 .minimized = app.window().width() <= 0 ||
+                                                              app.window().height() <= 0,
+                                                 .escape_pressed = escape_pressed,
+                                                 .window_captured = app.window().cursor_captured()};
+        const editor::CaptureUpdate capture_update = play_capture.begin_frame(capture_frame);
+        if (capture_update.release != editor::CaptureRelease::None) {
+            release_capture(capture_update.release);
+        }
         // WantTextInput is last frame's ImGui state: Escape belongs to an active text
         // field (it cancels the edit) and must not close the editor (ADR-0018 section 1).
         // A menu or popup that is open owns Escape too (it closes it, it must not close the
         // editor).
         // While playing, Escape stops Play instead (ADR-0026 section 5); it is refused like the
         // Stop command while a gizmo drag owns the input.
-        if (input.was_pressed(Key::Escape) && !ImGui::GetIO().WantTextInput &&
-            !ImGui::IsPopupOpen(nullptr,
-                                ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+        // Escape that released the capture does nothing else (ADR-0027 section 3).
+        if (escape_pressed && !capture_update.escape_consumed) {
             const editor::MenuState escape_state = current_menu_state();
             if (editor::escape_command(escape_state) == editor::MenuCommand::Stop) {
                 if (editor::command_enabled(editor::MenuCommand::Stop, escape_state)) {
@@ -882,10 +943,18 @@ int main() {
         }
 
         // Play: one frame of simulation (not while minimized, above, or paused). A backend
-        // failure has already stopped Play and restored the authored scene.
+        // failure has already stopped Play and restored the authored scene. The actions come from
+        // the routed devices (ADR-0027 section 6): keyboard and mouse only while captured, the
+        // gamepad while running unless a text field has the keyboard (last frame's ImGui state).
         if (play_session.playing()) {
-            const editor::PlayFrameResult played =
-                play_session.advance(editor_scene, selection, delta_seconds);
+            const editor::ActionRouting routing =
+                editor::route_actions(play_capture.captured(), play_session.playing(),
+                                      play_session.paused(), ImGui::GetIO().WantTextInput);
+            const editor::FrameActions frame_actions =
+                editor::resolve_frame_actions(input, routing, delta_seconds);
+            input_panel_model.add_frame(frame_actions);
+            const editor::PlayFrameResult played = play_session.advance(
+                editor_scene, selection, delta_seconds, frame_actions.combined);
             if (!played.error.empty()) {
                 invalidate_all_picking();
                 report_play_error(played.error);
@@ -919,8 +988,11 @@ int main() {
         last_mouse_x = mouse_x;
         last_mouse_y = mouse_y;
 
-        if (std::ranges::any_of(view_panels,
-                                [](const auto& panel) { return panel->is_hovered(); })) {
+        // Suspended while the mouse is captured (ADR-0027 section 6): the hover flag is a frame
+        // old.
+        if (!play_capture.captured() && std::ranges::any_of(view_panels, [](const auto& panel) {
+                return panel->is_hovered();
+            })) {
             constexpr float kOrbitSpeed = 0.005F;
             constexpr float kPanSpeed = 0.0015F;
             constexpr float kZoomSpeed = 0.5F;
@@ -1000,7 +1072,26 @@ int main() {
                 active_history(), show_all_colliders, editor::editor_mode(current_menu_state()));
             // Applied before Hierarchy/Inspector and this frame's render so both show
             // the pick immediately; the gizmo target converges by the next UI frame.
-            if (const auto texel = panel->take_pick_request()) {
+            const std::optional<editor::ViewportTexel> texel = panel->take_pick_request();
+            // While Play runs, a click in a view captures the mouse instead of picking
+            // (ADR-0027 section 3); paused, it picks as before.
+            if (texel.has_value() && play_session.playing() && !play_session.paused()) {
+                if (play_capture.click_in_view(capture_frame)) {
+                    const editor::ViewportImageRegion& image = panel->image_region();
+                    app.window().capture_cursor(static_cast<int>(image.min.x),
+                                                static_cast<int>(image.min.y),
+                                                static_cast<int>(image.max.x - image.min.x),
+                                                static_cast<int>(image.max.y - image.min.y));
+                    if (app.window().cursor_captured()) {
+                        block_imgui_input(true);
+                        AURORE_LOG_INFO("Editor", "Mouse captured in {} (Escape releases)",
+                                        panel->title());
+                    } else {
+                        play_capture.capture_failed();
+                        AURORE_LOG_WARN("Editor", "Mouse capture refused by the window");
+                    }
+                }
+            } else if (texel.has_value()) {
                 const bool applied = editor::apply_viewport_pick(
                     selection, editor_scene->registry(), *texel,
                     [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
@@ -1042,6 +1133,16 @@ int main() {
             if (const auto drop = panel->take_drop_request()) {
                 handle_asset_drop(*panel, *drop);
             }
+        }
+
+        // The Input panel, shown while playing (ADR-0027 section 7).
+        if (play_session.playing()) {
+            editor::draw_input_panel(
+                editor::InputPanelView{.model = &input_panel_model,
+                                       .last_tick = play_session.last_tick_actions(),
+                                       .captured = play_capture.captured(),
+                                       .paused = play_session.paused(),
+                                       .gamepad_connected = input.gamepad_connected()});
         }
 
         const editor::LightSummary light_summary = make_light_summary();
@@ -1207,6 +1308,10 @@ int main() {
         }
     });
 
+    // Closing never leaves the cursor trapped or hidden (the window also releases on close).
+    if (play_capture.captured()) {
+        release_capture(editor::CaptureRelease::WindowLost);
+    }
     // Quitting while playing stops first: the authored scene is restored (ADR-0026 section 6).
     static_cast<void>(play_session.stop(editor_scene, selection));
 

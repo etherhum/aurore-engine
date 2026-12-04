@@ -341,7 +341,8 @@ trust them.
 | Module (`engine/<m>`, target `aurore_<m>`) | Links to | Approx. C++ tokens |
 |---|---|---|
 | `core` | spdlog, glm | 4k |
-| `platform` | core, Win32 | 9k |
+| `platform` | core, Win32, GameInput (private; gamepads since 0030:T002) | 10k |
+| `input` | core, platform (named actions; added by 0030:T001, ADR-0027) | 1k |
 | `physics` | core, Jolt (no ecs/rhi) | 6k |
 | `rhi` | core, Vulkan, VMA; `rhi/vulkan/src` is the backend | 64k (API 9k, backend 55k) |
 | `render_graph` | rhi | 5k |
@@ -352,7 +353,7 @@ trust them.
 | `assets` | core, rhi, materials (since 0022:T002), nlohmann_json; private: stb_image header (decode only, the implementation unit stays in rhi) and mikktspace (tangents, since 0022:T003) | about 33k |
 | `ecs` | core, assets, physics (reaches materials/rhi/render_graph/shader_system transitively; no direct materials link since 0022:T004) | 8k |
 | `scene` | core, ecs, nlohmann_json | 6k |
-| `simulation` | ecs, scene, physics (no editor/ImGui/renderer; added by 0029:T001, ADR-0026) | 2k |
+| `simulation` | ecs, scene, physics, input (no editor/ImGui/renderer; added by 0029:T001, ADR-0026; tick clock since 0030:T001a, ADR-0027) | 3k |
 | `editor/` | `aurore_engine` umbrella, imgui, imguizmo | about 112k (392 KB, 66 files, recounted 2026-11-09 after M21) |
 | `samples/`, `tests/`, `shaders/` | umbrella | 43k, about 229k (801 KB), about 13k (recounted 2026-11-09) |
 

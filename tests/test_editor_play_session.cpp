@@ -506,3 +506,58 @@ TEST_CASE("Repeated Play/Stop cycles behave identically and keep the authored hi
     CHECK(history.undo(*f.scene, selection));
     CHECK_FALSE(f.scene->registry().valid(created));
 }
+
+// 0030:T001a (ADR-0027 section 5): Play runs on the simulation tick clock and hands each tick
+// its own action snapshot.
+TEST_CASE("Play hands each tick its action snapshot through the tick clock",
+          "[editor][play][tick_clock]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+
+    const aurore::input::ActionState jump_pressed{.move = {.x = 0.0F, .y = 1.0F},
+                                                  .look = {.x = 5.0F, .y = 0.0F},
+                                                  .jump = {.held = true, .pressed = true}};
+    // Half a tick: no tick runs, the press waits.
+    CHECK(session.advance(f.scene, selection, kTick / 2.0F, jump_pressed).stepped);
+    CHECK(session.stats().ticks == 0);
+    CHECK_FALSE(session.last_tick_actions().jump.pressed);
+
+    // The next half tick completes one tick, which gets the press, the motion and the latest move.
+    const aurore::input::ActionState held{
+        .move = {.x = 0.0F, .y = 1.0F}, .look = {.x = 1.0F, .y = 0.0F}, .jump = {.held = true}};
+    CHECK(session.advance(f.scene, selection, kTick / 2.0F, held).stepped);
+    CHECK(session.stats().ticks == 1);
+    CHECK(session.last_tick_actions().jump.pressed);
+    CHECK(session.last_tick_actions().jump.held);
+    CHECK(session.last_tick_actions().look.x == 6.0F);
+    CHECK(session.last_tick_actions().move.y == 1.0F);
+
+    // A Step while paused is one tick with its own snapshot; the press is not repeated.
+    session.pause();
+    CHECK(session.step_once(f.scene, selection, held).stepped);
+    CHECK(session.stats().ticks == 2);
+    CHECK_FALSE(session.last_tick_actions().jump.pressed);
+    CHECK(session.last_tick_actions().jump.held);
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK(session.stats().ticks == 2);
+}
+
+TEST_CASE("A Step while paused leaves the frames' remainder for after Resume",
+          "[editor][play][tick_clock]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(session.advance(f.scene, selection, kTick / 2.0F).stepped);
+    CHECK(session.stats().ticks == 0);
+    session.pause();
+    CHECK(session.step_once(f.scene, selection).stepped);
+    CHECK(session.stats().ticks == 1);
+    session.resume();
+    // The half tick from before the pause completes with this half tick.
+    CHECK(session.advance(f.scene, selection, kTick / 2.0F).stepped);
+    CHECK(session.stats().ticks == 2);
+    REQUIRE(session.stop(f.scene, selection));
+}

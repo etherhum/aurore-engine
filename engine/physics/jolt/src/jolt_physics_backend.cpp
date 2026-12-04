@@ -17,7 +17,7 @@
 namespace aurore::physics {
 namespace {
 
-constexpr double fixed_step_seconds = 1.0 / 60.0;
+constexpr double fixed_step_seconds = kFixedTickSeconds;
 constexpr float jolt_step_seconds = static_cast<float>(fixed_step_seconds);
 constexpr double max_frame_seconds = 0.25;
 constexpr int max_ticks_per_call = 15;
@@ -150,6 +150,13 @@ BodyHandle next_body_handle() {
         if (next.compare_exchange_weak(value, successor, std::memory_order_relaxed)) {
             return {value};
         }
+    }
+}
+
+void throw_on_update_error(JPH::EPhysicsUpdateError error) {
+    if (error != JPH::EPhysicsUpdateError::None) {
+        throw std::runtime_error("Jolt physics update failed with error flags " +
+                                 std::to_string(static_cast<JPH::uint32>(error)));
     }
 }
 
@@ -297,26 +304,30 @@ void JoltPhysicsBackend::step(float frame_delta_seconds) {
     // boundary; it is far below the spacing of float frame deltas near h.
     constexpr double boundary_tolerance =
         fixed_step_seconds * 8.0 * std::numeric_limits<double>::epsilon();
-    auto& body_interface = physics_system_.GetBodyInterface();
     for (int tick = 0; tick < max_ticks_per_call &&
                        accumulated_seconds_ + boundary_tolerance >= fixed_step_seconds;
          ++tick) {
-        for (const auto& [handle, record] : bodies_) {
-            if (record.motion_type == MotionType::Kinematic) {
-                // Re-submit every tick so a completed move holds the target
-                // rather than retaining the previous tick's nonzero velocity.
-                body_interface.MoveKinematic(record.id, record.target_position,
-                                             record.target_rotation, jolt_step_seconds);
-            }
-        }
-        const auto error =
-            physics_system_.Update(jolt_step_seconds, 1, &temp_allocator_, &job_system_);
+        const auto error = run_tick();
         accumulated_seconds_ = std::max(0.0, accumulated_seconds_ - fixed_step_seconds);
-        if (error != JPH::EPhysicsUpdateError::None) {
-            throw std::runtime_error("Jolt physics update failed with error flags " +
-                                     std::to_string(static_cast<JPH::uint32>(error)));
+        throw_on_update_error(error);
+    }
+}
+
+void JoltPhysicsBackend::step_one_tick() {
+    throw_on_update_error(run_tick());
+}
+
+JPH::EPhysicsUpdateError JoltPhysicsBackend::run_tick() {
+    auto& body_interface = physics_system_.GetBodyInterface();
+    for (const auto& [handle, record] : bodies_) {
+        if (record.motion_type == MotionType::Kinematic) {
+            // Re-submit every tick so a completed move holds the target
+            // rather than retaining the previous tick's nonzero velocity.
+            body_interface.MoveKinematic(record.id, record.target_position, record.target_rotation,
+                                         jolt_step_seconds);
         }
     }
+    return physics_system_.Update(jolt_step_seconds, 1, &temp_allocator_, &job_system_);
 }
 
 BodyTransform JoltPhysicsBackend::get_transform(BodyHandle body) const {

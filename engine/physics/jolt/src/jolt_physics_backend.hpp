@@ -24,6 +24,7 @@ public:
     void destroy_body(BodyHandle body) override;
     void set_driven_transform(BodyHandle body, const BodyTransform& target) override;
     void step(float frame_delta_seconds) override;
+    void step_one_tick() override;
     [[nodiscard]] BodyTransform get_transform(BodyHandle body) const override;
 
 private:
@@ -38,6 +39,8 @@ private:
     const BodyRecord& body_record(BodyHandle body) const;
     JPH::AABox body_bounds(const JPH::BodyID& id) const;
     void wake_bodies_near(JPH::AABox bounds);
+    // One fixed tick shared by step() and step_one_tick(); returns Jolt's error flags.
+    [[nodiscard]] JPH::EPhysicsUpdateError run_tick();
 
     // Reverse destruction: join workers, destroy solver/shapes, release workspace,
     // then filters and finally the process-global registration lease.

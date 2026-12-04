@@ -1,5 +1,11 @@
+# GameInput (vcpkg `gameinput`, ADR-0027 section 2): gamepads only, linked
+# privately and used only by src/win32_gamepad.cpp; no GameInput type appears
+# in a public header.
+find_package(gameinput CONFIG REQUIRED)
+
 add_library(aurore_platform STATIC
     src/win32_window.cpp
+    src/win32_gamepad.cpp
     src/win32_file_dialog.cpp
     src/file_dialog_args.cpp
 )
@@ -17,6 +23,7 @@ target_link_libraries(aurore_platform
         gdi32
         ole32
         shell32
+        Microsoft::GameInput
 )
 
 target_compile_features(aurore_platform PUBLIC cxx_std_23)

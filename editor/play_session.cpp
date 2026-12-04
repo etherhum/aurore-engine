@@ -7,32 +7,11 @@
 #include <aurore/scene/physics_eligibility.hpp>
 
 #include <algorithm>
-#include <limits>
+#include <utility>
 
 namespace aurore::editor {
 
 namespace {
-
-// The physics backend's documented step contract (ADR-0013, physics_backend.hpp): 1/60 s ticks,
-// the frame delta clamped to 0.25 s, at most 15 ticks per call, the remainder kept. Used only to
-// count ticks for the session log line.
-constexpr double kFixedStepSeconds = 1.0 / 60.0;
-constexpr double kMaxFrameSeconds = 0.25;
-constexpr int kMaxTicksPerCall = 15;
-constexpr float kStepSeconds = static_cast<float>(kFixedStepSeconds);
-
-std::uint64_t count_ticks(double& accumulator, float delta_seconds) noexcept {
-    accumulator += std::min(static_cast<double>(delta_seconds), kMaxFrameSeconds);
-    constexpr double boundary_tolerance =
-        kFixedStepSeconds * 8.0 * std::numeric_limits<double>::epsilon();
-    std::uint64_t ticks = 0;
-    for (int tick = 0;
-         tick < kMaxTicksPerCall && accumulator + boundary_tolerance >= kFixedStepSeconds; ++tick) {
-        accumulator = std::max(0.0, accumulator - kFixedStepSeconds);
-        ++ticks;
-    }
-    return ticks;
-}
 
 double milliseconds(double seconds) noexcept {
     return seconds * 1000.0;
@@ -98,11 +77,11 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
         return refused;
     }
 
-    // Bodies are created now (a zero delta reconciles without a tick), so a backend failure
-    // refuses Play before anything is swapped.
+    // Bodies are created now (reconciled without a tick), so a backend failure refuses Play
+    // before anything is swapped.
     auto backend = physics::PhysicsBackend::create();
     auto sync = std::make_unique<simulation::PhysicsSync>(copy.scene->registry(), *backend);
-    sync->step(0.0F);
+    sync->reconcile();
     auto history = std::make_unique<EditHistory>();
 
     // Commit: nothing below throws.
@@ -114,7 +93,8 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     backend_ = std::move(backend);
     sync_ = std::move(sync);
     paused_ = false;
-    tick_accumulator_ = 0.0;
+    clock_.reset();
+    last_tick_actions_ = input::ActionState{};
     stats_ = PlaySessionStats{};
     stats_.bodies = bodies;
 
@@ -163,27 +143,44 @@ bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionSt
     return true;
 }
 
-PlayFrameResult PlaySession::step_simulation(std::unique_ptr<scene::Scene>& current_scene,
-                                             SelectionState& selection, float delta_seconds) {
+void PlaySession::run_tick(const input::ActionState& tick_actions) {
+    // Per-tick systems read `tick_actions` here, before physics (none before M28).
+    last_tick_actions_ = tick_actions;
+    sync_->tick();
+}
+
+template <typename Run>
+PlayFrameResult PlaySession::run_simulation(std::unique_ptr<scene::Scene>& current_scene,
+                                            SelectionState& selection, Run&& run) {
     try {
-        sync_->step(delta_seconds);
+        std::forward<Run>(run)();
     } catch (const std::exception& ex) {
+        stats_.ticks = clock_.total_ticks();
         PlayFrameResult failure{.stepped = false,
                                 .error = std::string("Play stopped: ") + ex.what()};
         AURORE_LOG_ERROR("Editor", "{}", failure.error);
         static_cast<void>(stop(current_scene, selection));
         return failure;
     }
-    stats_.ticks += count_ticks(tick_accumulator_, delta_seconds);
+    stats_.ticks = clock_.total_ticks();
     return {.stepped = true, .error = {}};
 }
 
 PlayFrameResult PlaySession::advance(std::unique_ptr<scene::Scene>& current_scene,
-                                     SelectionState& selection, float frame_delta_seconds) {
+                                     SelectionState& selection, float frame_delta_seconds,
+                                     const input::ActionState& frame_actions) {
     if (!playing() || paused_) {
         return {};
     }
-    PlayFrameResult result = step_simulation(current_scene, selection, frame_delta_seconds);
+    PlayFrameResult result = run_simulation(current_scene, selection, [&] {
+        const int ticks =
+            clock_.advance(frame_delta_seconds, frame_actions,
+                           [&](const input::ActionState& tick_actions) { run_tick(tick_actions); });
+        if (ticks == 0) {
+            // Static edits apply at once even when the frame runs no tick (ADR-0013).
+            sync_->reconcile();
+        }
+    });
     if (result.stepped) {
         ++stats_.frames;
         stats_.frame_seconds_sum += frame_delta_seconds;
@@ -204,13 +201,15 @@ void PlaySession::resume() noexcept {
 }
 
 PlayFrameResult PlaySession::step_once(std::unique_ptr<scene::Scene>& current_scene,
-                                       SelectionState& selection) {
+                                       SelectionState& selection,
+                                       const input::ActionState& frame_actions) {
     if (!paused()) {
         return {};
     }
-    // The backend keeps less than one tick of remainder after every call, so one tick's delta
-    // always runs exactly one tick.
-    return step_simulation(current_scene, selection, kStepSeconds);
+    return run_simulation(current_scene, selection, [&] {
+        clock_.run_one_tick(
+            frame_actions, [&](const input::ActionState& tick_actions) { run_tick(tick_actions); });
+    });
 }
 
 std::optional<std::string> play_refusal(const PlaySession& session, PlayGuardedAction action) {

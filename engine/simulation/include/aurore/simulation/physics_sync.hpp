@@ -28,7 +28,19 @@ public:
     PhysicsSync(PhysicsSync&&) = delete;
     PhysicsSync& operator=(PhysicsSync&&) = delete;
 
+    // Reconciles bodies with the registry, advances the backend by one frame's delta (its own
+    // fixed step) and writes dynamic poses back. For callers without a tick clock.
     void step(float frame_delta_seconds);
+
+    // With a tick clock (ADR-0027 section 5, TickClock): reconcile, exactly one backend tick
+    // (PhysicsBackend::step_one_tick), write back. Use either step() or tick() on one backend.
+    void tick();
+
+    // Brings bodies in line with the registry without simulating: creates, destroys and
+    // recreates bodies and applies static poses and kinematic targets. For a frame that runs no
+    // tick, so static edits still apply at once (ADR-0013).
+    void reconcile();
+
     void reset();
 
 private:
@@ -50,6 +62,7 @@ private:
     [[nodiscard]] BodyRecord create_body(const Components& components);
     void add_body(ecs::Entity entity, const Components& components);
     void drive_body(const BodyRecord& record, const Components& components);
+    void write_back();
 
     ecs::Registry& registry_;
     physics::PhysicsBackend& backend_;
