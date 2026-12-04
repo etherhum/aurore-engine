@@ -6,6 +6,7 @@ add_library(aurore_scene STATIC
     src/world_transform.cpp
     src/component_serialization.cpp
     src/physics_eligibility.cpp
+    src/camera_eligibility.cpp
     src/scene.cpp
 )
 

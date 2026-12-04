@@ -35,6 +35,8 @@ public:
     void set_character_position(CharacterHandle character, core::Vec3 position) override;
     [[nodiscard]] CharacterState get_character_state(CharacterHandle character) const override;
 
+    [[nodiscard]] std::optional<SphereCastHit> cast_sphere(const SphereCast& cast) const override;
+
 private:
     struct BodyRecord {
         JPH::BodyID id;

@@ -35,18 +35,20 @@ public:
 
 class SelectionState;
 
-// The physics components of one entity as the history sees them (ADR-0025 section 7, and the
-// CharacterController of ADR-0028 section 4): nullopt means the component is absent. One
+// The physics and Play components of one entity as the history sees them (ADR-0025 section 7, the
+// CharacterController of ADR-0028 section 4 and the Camera of ADR-0029 section 1): nullopt means
+// the component is absent. One
 // PhysicsEdit holds this state before and after an edit, so adding, removing, a shape change and
 // a value edit are all the same kind of entry.
 struct PhysicsState {
     std::optional<ecs::RigidBody> rigid_body;
     std::optional<ecs::Collider> collider;
     std::optional<ecs::CharacterController> character_controller;
+    std::optional<ecs::Camera> camera;
 };
 
-// The entity's current RigidBody, Collider and CharacterController (all nullopt for an invalid
-// entity).
+// The entity's current RigidBody, Collider, CharacterController and Camera (all nullopt for an
+// invalid entity).
 [[nodiscard]] PhysicsState capture_physics(const ecs::Registry& registry, ecs::Entity entity);
 
 // Writes `state` to a valid entity: each component is replaced, added or removed to match.

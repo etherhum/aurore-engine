@@ -700,19 +700,21 @@ Bundle (COMPLETE 2026-12-04, prepared by 0026:T005): `.specify/specs/0029-editor
 
 Bundle (COMPLETE 2026-12-04, prepared by 0029:T005): `.specify/specs/0030-input-actions/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T001a, T002, T003-T005; T000 obtained the architecture approval, [ADR-0027](docs/decisions/ADR-0027-input-actions.md): a new `aurore_input` module, GameInput gamepads from vcpkg, click-to-capture with Escape releasing first, fixed default bindings, one tick clock in `aurore_simulation`, an Input panel; T000-T005 are delivered (PR#174-PR#180; T004 proved the live matrix with a PS5 DualSense); T005 prepared the M28 bundle).
 
-- [ ] F3101 — M28 character controller (Phase 13b proper): a capsule character
+- [x] F3101 — M28 character controller (Phase 13b proper): a capsule character
       on the Jolt character support behind the Jolt-free interface. Reserved
       path: `.specify/specs/0031-character-controller/`.
 
-Bundle (IN_PROGRESS since 2026-12-04, prepared by 0030:T005): `.specify/specs/0031-character-controller/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003-T005; T000 obtained the architecture approval, [ADR-0028](docs/decisions/ADR-0028-character-controller.md): Jolt `CharacterVirtual` behind a Jolt-free character API with a private capsule, a `CharacterSystem` in `aurore_simulation`, a saved `CharacterController` component with tunable fields, `move` relative to the view's yaw at Play start, a committed course scene; T001+ pending).
+Bundle (COMPLETE 2026-12-04, prepared by 0030:T005): `.specify/specs/0031-character-controller/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003-T005; T000 obtained the architecture approval, [ADR-0028](docs/decisions/ADR-0028-character-controller.md): Jolt `CharacterVirtual` behind a Jolt-free character API with a private capsule, a `CharacterSystem` in `aurore_simulation`, a saved `CharacterController` component with tunable fields, `move` relative to the view's yaw at Play start, a committed course scene; T000-T005 are delivered (PR#181-PR#188; T004's live matrix was partly executed and the rest waived by the human); T005 prepared the M29 bundle).
 
 - [ ] F3201 — M29 character camera: a camera component and a third-person follow
       camera with obstruction handling. Reserved path:
       `.specify/specs/0032-character-camera/`.
 
-Bundle (DRAFT, prepared by 0031:T005 on 2026-12-04): `.specify/specs/0032-character-camera/` (spec R1-R8, plan, research with the source facts, tasks T000-T005); only the product scope is approved (ADR-0024), T000 obtains the architecture approval before any implementation.
+Bundle (IN_PROGRESS since 2026-12-04, prepared by 0031:T005): `.specify/specs/0032-character-camera/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T001a, T002-T005; T000 obtained the architecture approval, [ADR-0029](docs/decisions/ADR-0029-character-camera.md): a saved `Camera` component, a per-tick `CameraSystem` in `aurore_simulation`, a Jolt-free sphere cast pulling the camera in, the follow camera rendering in Play, `move` relative to the live camera yaw, the extended character course; T001-T004 delivered, T004's unexecuted live matrix waived by the human (not passed); T005 converges it; F3201 is checked when T005's delivery is verified).
 - [ ] F3301 — M30 playable walking skeleton: vertical slice #5 on a starter scene
       in Play. Reserved path: `.specify/specs/0033-playable-walking-skeleton/`.
+
+Bundle (DRAFT, prepared 2026-12-04 by 0032:T005): `.specify/specs/0033-playable-walking-skeleton/` (spec R1-R6, plan, research with the source facts, tasks T000-T005; T000 is the research and human approval gate for the starter scene and any integration change, and nothing is approved).
 - [ ] F3401 — M31 character polish: interpolation, a character mesh and facing.
       Reserved path: `.specify/specs/0034-character-polish/`.
 

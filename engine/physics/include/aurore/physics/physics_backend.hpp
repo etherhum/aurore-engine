@@ -6,6 +6,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
+#include <optional>
 #include <variant>
 
 namespace aurore::physics {
@@ -51,6 +52,27 @@ struct BodyDesc {
     // the pose of its origin: `position`, `get_transform` and `set_driven_transform` never
     // include the offset.
     core::Vec3 shape_offset{0.0F, 0.0F, 0.0F};
+};
+
+// A sphere swept along a straight line (ADR-0029 section 3), in world meters.
+struct SphereCast {
+    // The sphere's centre at the start (finite).
+    core::Vec3 origin{0.0F, 0.0F, 0.0F};
+    // The sweep direction (finite and nonzero); the call normalizes it.
+    core::Vec3 direction{0.0F, 0.0F, -1.0F};
+    // How far the centre travels (finite and nonnegative).
+    float max_distance = 1.0F;
+    // Finite and positive.
+    float radius = 0.2F;
+};
+
+// The nearest body a sphere cast touches.
+struct SphereCastHit {
+    // How far the centre travelled along the normalized direction before touching, in [0,
+    // max_distance]; 0 when the sphere already overlaps the body at the origin.
+    float distance = 0.0F;
+    // The touched surface's unit normal, facing back toward the sphere.
+    core::Vec3 normal{0.0F, 1.0F, 0.0F};
 };
 
 // Jolt-free body lifecycle and fixed-step simulation boundary (ADR-0013).
@@ -107,6 +129,13 @@ public:
     virtual void set_character_position(CharacterHandle character, core::Vec3 position) = 0;
 
     [[nodiscard]] virtual CharacterState get_character_state(CharacterHandle character) const = 0;
+
+    // The nearest body hit by `cast`, or none (ADR-0029 section 3: the camera's obstruction test,
+    // not a general query API). Every body is seen, static, kinematic and dynamic; characters are
+    // not. It reads the bodies as they were after the last tick (or as created/driven since) and
+    // changes nothing. Invalid casts throw std::invalid_argument.
+    [[nodiscard]] virtual std::optional<SphereCastHit>
+    cast_sphere(const SphereCast& cast) const = 0;
 };
 
 } // namespace aurore::physics

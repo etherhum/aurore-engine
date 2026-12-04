@@ -60,3 +60,7 @@ As built, with no deviation from the decisions above: the platform layer reads R
 ## Amendment (2026-12-04, ADR-0028)
 
 [ADR-0028](ADR-0028-character-controller.md) (human-approved in 0031:T000) fills the per-tick slot of section 5 with `simulation::CharacterSystem`, which reads `move` and `jump` from each tick's snapshot (jump on its pressed edge); `look` stays unused until M29. Actions, bindings, capture and routing are unchanged.
+
+## Amendment (2026-12-04, ADR-0029)
+
+[ADR-0029](ADR-0029-character-camera.md) (human-approved in 0032:T000) gives `look` its consumer: the per-tick `simulation::CameraSystem` turns each tick's `look` delta into yaw and pitch with the camera's `sensitivity` (radians per count, for both devices alike). Actions, bindings, capture, release and routing are unchanged. Not yet implemented (0032 T002).

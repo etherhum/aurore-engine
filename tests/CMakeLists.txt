@@ -74,10 +74,13 @@ add_executable(aurore_tests
     test_gltf_tangents.cpp
     test_physics_backend.cpp
     test_physics_character.cpp
+    test_physics_sphere_cast.cpp
     test_character_system.cpp
+    test_camera_system.cpp
     test_character_course.cpp
     test_physics_sync.cpp
     test_physics_eligibility.cpp
+    test_camera_component.cpp
     test_editor_selection.cpp
     ../editor/selection_state.cpp
     test_editor_viewport_pick.cpp
@@ -124,6 +127,8 @@ add_executable(aurore_tests
     test_editor_physics_authoring.cpp
     test_editor_character_authoring.cpp
     ../editor/physics_authoring.cpp
+    test_editor_camera_authoring.cpp
+    ../editor/camera_authoring.cpp
     test_editor_asset_browser.cpp
     ../editor/asset_browser.cpp
     test_editor_thumbnail_cache.cpp

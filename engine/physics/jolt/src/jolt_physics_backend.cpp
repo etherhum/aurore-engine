@@ -2,10 +2,12 @@
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <algorithm>
 #include <atomic>
@@ -504,6 +506,58 @@ CharacterState JoltPhysicsBackend::get_character_state(CharacterHandle character
         break;
     }
     return state;
+}
+
+std::optional<SphereCastHit> JoltPhysicsBackend::cast_sphere(const SphereCast& cast) const {
+    if (!is_finite(cast.origin)) {
+        throw std::invalid_argument("Sphere cast origin must be finite");
+    }
+    const float direction_length = glm::length(cast.direction);
+    if (!is_finite(cast.direction) || !std::isfinite(direction_length) ||
+        !(direction_length > 0.0F)) {
+        throw std::invalid_argument("Sphere cast direction must be finite and nonzero");
+    }
+    if (!std::isfinite(cast.max_distance) || cast.max_distance < 0.0F) {
+        throw std::invalid_argument("Sphere cast distance must be finite and nonnegative");
+    }
+    if (!std::isfinite(cast.radius) || !(cast.radius > 0.0F)) {
+        throw std::invalid_argument("Sphere cast radius must be finite and positive");
+    }
+
+    const core::Vec3 direction = cast.direction / direction_length;
+    // A stack shape: the cast holds a raw pointer and never takes a reference.
+    JPH::SphereShape sphere(cast.radius);
+    sphere.SetEmbedded();
+    const auto start = JPH::RMat44::sTranslation(jolt_position(cast.origin));
+    const JPH::RShapeCast shape_cast(&sphere, JPH::Vec3::sOne(), start,
+                                     JPH::Vec3(direction.x, direction.y, direction.z) *
+                                         cast.max_distance);
+    JPH::ShapeCastSettings settings;
+    // Every authored shape is convex (box, sphere). A convex hit is only "back facing" when the
+    // sphere starts inside the body and moves out of it; colliding with it reports that start
+    // overlap at distance 0 (ADR-0029 section 3) instead of seeing through the body.
+    settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+    // Every layer is seen (as a moving object would); characters have no body, so no cast sees
+    // them.
+    const auto broad_phase_filter =
+        physics_system_.GetDefaultBroadPhaseLayerFilter(jolt_layers::moving);
+    const auto layer_filter = physics_system_.GetDefaultLayerFilter(jolt_layers::moving);
+    physics_system_.GetNarrowPhaseQuery().CastShape(shape_cast, settings, JPH::RVec3::sZero(),
+                                                    collector, broad_phase_filter, layer_filter);
+    if (!collector.HadHit()) {
+        return std::nullopt;
+    }
+
+    const JPH::ShapeCastResult& result = collector.mHit;
+    SphereCastHit hit;
+    hit.distance = std::clamp(result.mFraction * cast.max_distance, 0.0F, cast.max_distance);
+    // The penetration axis points from the sphere into the body; the surface normal faces back.
+    const JPH::Vec3 axis = result.mPenetrationAxis;
+    const float axis_length = axis.Length();
+    hit.normal = std::isfinite(axis_length) && axis_length > 1.0e-6F ? to_vec3(-axis / axis_length)
+                                                                     : -direction;
+    return hit;
 }
 
 void JoltPhysicsBackend::update_characters() {

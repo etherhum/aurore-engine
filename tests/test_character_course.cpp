@@ -2,6 +2,8 @@
 // `projects/Sandbox/Assets/Scenes/character_course.json`, played through the editor's Play session
 // on the real physics backend. The course is built with the editor's boxes (the built-in unit cube
 // scaled to the box, a static box collider of the same size, a Sandbox material) and one character.
+// 0032:T003 (ADR-0029 section 6) added the follow camera, a low-ceiling tunnel and a pillar; the
+// M28 elements are unchanged.
 //
 // The hidden case "[.][course-generate]" writes the file from build_course() below; run it only to
 // change the course on purpose:
@@ -14,15 +16,20 @@
 #include <aurore/ecs/view.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
+#include <aurore/scene/camera_eligibility.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/simulation/camera_system.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <glm/gtc/quaternion.hpp>
+#include <iterator>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 
 #include "../editor/builtin_assets.hpp"
@@ -84,6 +91,16 @@ constexpr float kSlopeNearZ = -2.0F;
 constexpr float kGentleSlopeDegrees = 30.0F;
 constexpr float kSteepSlopeDegrees = 55.0F;
 constexpr Vec3 kCrateStart{3.0F, 0.25F, 1.5F};
+// The tunnel, left of the side wall: open at both ends along Z (z in [-6, 0]), inside x in
+// [-9.5, -7.5], its ceiling's underside 2.2 m above the floor (the 1.8 m character fits, the
+// default follow camera does not).
+constexpr float kTunnelX = -8.5F;
+constexpr float kTunnelNearZ = 0.0F;
+constexpr float kTunnelFarZ = -6.0F;
+constexpr float kTunnelCeiling = 2.2F;
+// A 3 m pillar, 0.6 m square, between the start and the back wall.
+constexpr Vec3 kPillarCenter{-3.0F, 1.5F, -2.0F};
+constexpr Vec3 kPillarHalfExtents{0.3F, 1.5F, 0.3F};
 
 Entity add_box(Scene& scene, const char* name, Vec3 center, Vec3 half_extents, AssetId material,
                Quat rotation = Quat{1.0F, 0.0F, 0.0F, 0.0F},
@@ -167,6 +184,31 @@ void build_course(Scene& scene) {
     registry.emplace<Transform>(player, Transform{.position = kPlayerStart});
     registry.emplace<Name>(player, Name{.value = "Player"});
     registry.emplace<CharacterController>(player, CharacterController{});
+
+    // 0032 (ADR-0029 section 6), after the M28 elements so their records are unchanged. The
+    // low-ceiling tunnel: two walls and a roof slab.
+    const float tunnel_mid_z = (kTunnelNearZ + kTunnelFarZ) / 2.0F;
+    const float tunnel_half_length = (kTunnelNearZ - kTunnelFarZ) / 2.0F;
+    static_cast<void>(
+        add_box(scene, "Tunnel Left Wall",
+                {kTunnelX - 1.0F - kWallHalfThickness, kTunnelCeiling / 2.0F, tunnel_mid_z},
+                {kWallHalfThickness, kTunnelCeiling / 2.0F, tunnel_half_length}, kSteel));
+    static_cast<void>(
+        add_box(scene, "Tunnel Right Wall",
+                {kTunnelX + 1.0F + kWallHalfThickness, kTunnelCeiling / 2.0F, tunnel_mid_z},
+                {kWallHalfThickness, kTunnelCeiling / 2.0F, tunnel_half_length}, kSteel));
+    static_cast<void>(
+        add_box(scene, "Tunnel Roof", {kTunnelX, kTunnelCeiling + 0.15F, tunnel_mid_z},
+                {1.0F + (2.0F * kWallHalfThickness), 0.15F, tunnel_half_length}, kRock));
+    // The pillar (0032).
+    static_cast<void>(add_box(scene, "Pillar", kPillarCenter, kPillarHalfExtents, kSteel));
+
+    // The follow camera (ADR-0029 sections 1 and 6): the component's defaults on its own root
+    // entity, whose Transform does not place it.
+    const Entity camera = registry.create();
+    registry.emplace<Transform>(camera, Transform{.position = {0.0F, 3.0F, 7.0F}});
+    registry.emplace<Name>(camera, Name{.value = "Follow Camera"});
+    registry.emplace<aurore::ecs::Camera>(camera, aurore::ecs::Camera{});
 }
 
 std::filesystem::path course_path() {
@@ -264,8 +306,15 @@ TEST_CASE("The committed course loads with one usable character and static boxes
         CHECK((registry.get<RigidBody>(entity).motion_type == MotionType::Dynamic) == crate);
         ++boxes;
     }
-    CHECK(boxes == 10);
+    CHECK(boxes == 14);
     CHECK(named(registry, "Sun") != kNullEntity);
+    // The one follow camera (0032), with the component's defaults, chosen by Play.
+    const Entity camera = named(registry, "Follow Camera");
+    REQUIRE(camera != kNullEntity);
+    CHECK(registry.get<aurore::ecs::Camera>(camera) == aurore::ecs::Camera{});
+    const aurore::scene::PlayCameraChoice choice = aurore::scene::choose_play_camera(registry);
+    CHECK(choice.chosen == camera);
+    CHECK(choice.ignored.empty());
 }
 
 TEST_CASE("On the course the character stands, walks to the ledge and lands on the lower floor",
@@ -366,4 +415,157 @@ TEST_CASE("The view's yaw at Play start turns the course's walking direction",
     CHECK(std::abs(end.z - start.z) < 1e-3F);
     REQUIRE(session.stop(scene, selection));
     CHECK(session.reference_yaw() == 0.0F);
+}
+
+// 0032:T003 (ADR-0029 sections 2-6): the course's follow camera in Play.
+namespace {
+
+const aurore::simulation::CameraSystem& camera_of(const CoursePlay& play) {
+    const aurore::simulation::CameraSystem* cameras = play.session.camera_system();
+    REQUIRE(cameras != nullptr);
+    REQUIRE(cameras->active());
+    return *cameras;
+}
+
+} // namespace
+
+TEST_CASE("On the course Play renders through the follow camera behind the player",
+          "[character][course][camera]") {
+    CoursePlay play;
+    const Entity camera = named(play.scene->registry(), "Follow Camera");
+    CHECK(camera_of(play).camera_entity() == camera);
+    // The first frame is already behind the player (yaw 0: the camera on its +Z side), above it,
+    // at the full distance in the open, looking toward it.
+    const std::optional<aurore::core::Camera> view = play.session.follow_camera(16.0F / 9.0F);
+    REQUIRE(view.has_value());
+    CHECK(view->aspect == 16.0F / 9.0F);
+    CHECK(std::abs(view->fov_radians - (60.0F * kDegrees)) < 1e-6F);
+    CHECK(view->position.z > play.feet().z + 3.0F);
+    CHECK(view->position.y > play.feet().y + 1.6F);
+    CHECK(std::abs(view->position.x - play.feet().x) < 1e-4F);
+    CHECK(camera_of(play).boom() == aurore::ecs::Camera{}.distance);
+    CHECK((view->target - view->position).z < 0.0F);
+
+    // Walking forward the camera follows, staying behind.
+    play.walk(60, 0.0F, 1.0F);
+    const std::optional<aurore::core::Camera> later = play.session.follow_camera(1.0F);
+    REQUIRE(later.has_value());
+    CHECK(later->position.z < view->position.z - 3.0F);
+    CHECK(later->position.z > play.feet().z);
+}
+
+TEST_CASE("On the course `look` turns the camera and forward walks away from it",
+          "[character][course][camera]") {
+    CoursePlay play;
+    const float sensitivity = aurore::ecs::Camera{}.sensitivity;
+    // A quarter turn right in mouse counts: forward becomes +X.
+    ActionState look;
+    look.look = {.x = (std::numbers::pi_v<float> / 2.0F) / sensitivity, .y = 0.0F};
+    play.run(1, look);
+    CHECK(std::abs(camera_of(play).yaw() + (std::numbers::pi_v<float> / 2.0F)) < 1e-5F);
+    CHECK(play.session.reference_yaw() == camera_of(play).yaw());
+    play.run(30, ActionState{}); // the camera swings behind
+    const Vec3 start = play.feet();
+    play.walk(24, 0.0F, 1.0F); // 2 m at 5 m/s
+    CHECK(std::abs((play.feet().x - start.x) - 2.0F) < 0.05F);
+    CHECK(std::abs(play.feet().z - start.z) < 1e-3F);
+    // The camera is on the -X side, behind the walking direction.
+    const std::optional<aurore::core::Camera> view = play.session.follow_camera(1.0F);
+    REQUIRE(view.has_value());
+    CHECK(view->position.x < play.feet().x - 3.0F);
+}
+
+TEST_CASE("On the course the tunnel's ceiling pulls the camera in and it returns outside",
+          "[character][course][camera]") {
+    CoursePlay play;
+    const float distance = aurore::ecs::Camera{}.distance;
+    play.place({kTunnelX, 0.0F, (kTunnelNearZ + kTunnelFarZ) / 2.0F});
+    play.run(60, ActionState{});
+    CHECK(std::abs(play.feet().y) < 0.05F); // the character fits under the ceiling
+    // The sphere (radius 0.2) rising at 15 degrees from the 1.6 m pivot meets the 2.2 m ceiling
+    // after 0.4 / sin(15 degrees), about 1.55 m.
+    const float pulled = camera_of(play).boom();
+    CHECK(pulled < 1.6F);
+    CHECK(pulled > 1.4F);
+    const std::optional<aurore::core::Camera> inside = play.session.follow_camera(1.0F);
+    REQUIRE(inside.has_value());
+    CHECK(inside->position.y < kTunnelCeiling - 0.19F); // never through the roof
+
+    // Out of the tunnel's near end (the camera behind, +Z, in the open): the boom grows back
+    // smoothly, without jumping, to the full distance.
+    play.walk(48, 0.0F, -1.0F); // 4 m backward to z = 1, the camera beyond the opening
+    float previous = camera_of(play).boom();
+    for (int i = 0; i < 120; ++i) {
+        play.run(1, ActionState{});
+        const float boom = camera_of(play).boom();
+        CHECK(boom >= previous - 1e-5F);
+        CHECK(boom - previous < 0.3F);
+        previous = boom;
+    }
+    CHECK(std::abs(camera_of(play).boom() - distance) < 0.01F);
+}
+
+TEST_CASE("On the course the pillar between the player and the camera pulls it in",
+          "[character][course][camera]") {
+    CoursePlay play;
+    // The player 2.5 m beyond the pillar (-Z): the camera behind it, at +Z, would be inside or
+    // past the pillar.
+    play.place({kPillarCenter.x, 0.0F, kPillarCenter.z - 2.5F});
+    play.run(100, ActionState{}); // the boom's return after the pivot's move has settled
+    // The sphere stops at the pillar's far face (2.2 m horizontally from the pivot) less its
+    // radius.
+    const float boom = camera_of(play).boom();
+    const float horizontal = 2.5F - kPillarHalfExtents.z - 0.2F;
+    CHECK(std::abs((boom * std::cos(15.0F * kDegrees)) - horizontal) < 0.05F);
+    const std::optional<aurore::core::Camera> view = play.session.follow_camera(1.0F);
+    REQUIRE(view.has_value());
+    CHECK(view->position.z < kPillarCenter.z - kPillarHalfExtents.z);
+}
+
+TEST_CASE("On the course Pause freezes the camera with the player and Stop restores the scene",
+          "[character][course][camera]") {
+    auto scene = std::make_unique<Scene>();
+    scene->load(course_path());
+    const std::filesystem::path before_path =
+        std::filesystem::temp_directory_path() /
+        ("aurore_course_before_" + AssetId::generate().to_string() + ".json");
+    const std::filesystem::path after_path =
+        std::filesystem::temp_directory_path() /
+        ("aurore_course_after_" + AssetId::generate().to_string() + ".json");
+    scene->save(before_path);
+    SelectionState selection;
+    PlaySession session;
+    REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
+    ActionState walk_and_look;
+    walk_and_look.move = {.x = 0.0F, .y = 1.0F};
+    walk_and_look.look = {.x = 40.0F, .y = 10.0F};
+    for (int i = 0; i < 20; ++i) {
+        REQUIRE(session.advance(scene, selection, kTick, walk_and_look).stepped);
+    }
+    session.pause();
+    const aurore::core::Camera paused = *session.follow_camera(1.0F);
+    CHECK_FALSE(session.advance(scene, selection, 0.25F, walk_and_look).stepped);
+    const aurore::core::Camera still = *session.follow_camera(1.0F);
+    CHECK(still.position == paused.position);
+    CHECK(still.target == paused.target);
+    // Step advances both by one tick: the yaw turns by this tick's look and the camera moves.
+    const float yaw = session.camera_system()->yaw();
+    REQUIRE(session.step_once(scene, selection, walk_and_look).stepped);
+    CHECK(std::abs(session.camera_system()->yaw() -
+                   (yaw - (40.0F * aurore::ecs::Camera{}.sensitivity))) < 1e-6F);
+    CHECK(session.follow_camera(1.0F)->position != paused.position);
+    session.resume();
+
+    REQUIRE(session.stop(scene, selection));
+    CHECK_FALSE(session.follow_camera(1.0F).has_value());
+    CHECK(session.camera_system() == nullptr);
+    scene->save(after_path);
+    const auto text = [](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    };
+    CHECK(text(after_path) == text(before_path));
+    std::error_code ignored;
+    std::filesystem::remove(before_path, ignored);
+    std::filesystem::remove(after_path, ignored);
 }

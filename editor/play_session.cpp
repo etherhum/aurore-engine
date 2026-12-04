@@ -62,10 +62,11 @@ std::size_t count_physics_bodies(ecs::Registry& registry) {
 }
 
 PlaySession::~PlaySession() {
-    // The character system and the sync must go before the registry and backend they reference;
-    // the owner normally stopped first.
-    characters_.reset();
-    sync_.reset();
+    // The camera system, the character system and the sync must go before the registry and backend
+    // they reference; the owner normally stopped first.
+    cameras_ = nullptr;
+    characters_ = nullptr;
+    sync_ = nullptr;
     backend_.reset();
 }
 
@@ -101,8 +102,13 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     auto characters =
         std::make_unique<simulation::CharacterSystem>(copy.scene->registry(), *backend);
     characters->spawn();
-    // Kept for the session (ADR-0028 section 6); the editor view does not follow the character.
+    // Without a follow camera kept for the session (ADR-0028 section 6); with one the camera
+    // starts at this yaw and hands its live yaw over every tick (ADR-0029 section 5).
     characters->set_reference_yaw(reference_yaw_radians);
+    // The follow camera (ADR-0029 sections 2 and 4), placed behind the character at once; inactive
+    // without a character or an eligible camera. The editor's own camera is never touched.
+    auto cameras = std::make_unique<simulation::CameraSystem>(copy.scene->registry(), *backend);
+    cameras->start(characters->character_entity(), reference_yaw_radians);
     auto history = std::make_unique<EditHistory>();
 
     // Commit: nothing below throws.
@@ -114,6 +120,7 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     backend_ = std::move(backend);
     sync_ = std::move(sync);
     characters_ = std::move(characters);
+    cameras_ = std::move(cameras);
     paused_ = false;
     clock_.reset();
     last_tick_actions_ = input::ActionState{};
@@ -138,11 +145,12 @@ bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionSt
     const ecs::Entity authored_selection =
         authored_of(selection.selected(current_scene->registry()));
 
-    // Destruction order (ADR-0026 section 6): character system, sync, backend, Play history (every
-    // Play edit is discarded), runtime scene; then the authored scene object goes back into the
-    // slot.
-    characters_.reset();
-    sync_.reset();
+    // Destruction order (ADR-0026 section 6): camera system, character system, sync, backend, Play
+    // history (every Play edit is discarded), runtime scene; then the authored scene object goes
+    // back into the slot.
+    cameras_ = nullptr;
+    characters_ = nullptr;
+    sync_ = nullptr;
     backend_.reset();
     history_.reset();
     current_scene.reset();
@@ -168,12 +176,26 @@ bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionSt
 }
 
 void PlaySession::run_tick(const input::ActionState& tick_actions) {
-    // ADR-0028 section 3: the character's velocity from this tick's snapshot, the one backend tick
-    // (bodies and character together), then the character's feet back to its entity.
+    // ADR-0029 section 5: the camera's `look` and its yaw handed to the character, then ADR-0028
+    // section 3 (the character's velocity from this tick's snapshot, the one backend tick for
+    // bodies and character together, the character's feet back to its entity), then the camera
+    // follows the written-back feet and fits its boom against the bodies after the tick.
     last_tick_actions_ = tick_actions;
+    cameras_->apply_look(tick_actions);
+    if (cameras_->active()) {
+        characters_->set_reference_yaw(cameras_->yaw());
+    }
     characters_->before_tick(tick_actions);
     sync_->tick();
     characters_->after_tick();
+    cameras_->follow(characters_->character_entity());
+}
+
+std::optional<core::Camera> PlaySession::follow_camera(float aspect) const {
+    if (!playing() || cameras_ == nullptr) {
+        return std::nullopt;
+    }
+    return cameras_->view(aspect);
 }
 
 template <typename Run>

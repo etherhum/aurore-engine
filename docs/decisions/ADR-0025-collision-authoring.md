@@ -75,3 +75,7 @@ Revisit the overlay when a depth-correct outline is needed or Play-mode debug dr
 ## Amendment (2026-12-04, ADR-0028)
 
 [ADR-0028](ADR-0028-character-controller.md) (human-approved in 0031:T000) adds a third optional component entry, `CharacterController`, under the same additive, tolerant rules as section 2 (scene version 1). Section 4's capsule is resolved as the character's own data: authored bodies keep box and sphere. An entity with a character is not also a body. Not yet implemented (0031 T002).
+
+## Amendment (2026-12-04, ADR-0029)
+
+[ADR-0029](ADR-0029-character-camera.md) (human-approved in 0032:T000) adds a fourth optional component entry, `Camera`, under the same additive, tolerant rules as section 2 (scene version 1), authored through Add Component and an Inspector section. Colliders, bodies and their entries are unchanged. Not yet implemented (0032 T001a).

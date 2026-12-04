@@ -129,6 +129,9 @@ PhysicsState capture_physics(const ecs::Registry& registry, ecs::Entity entity) 
     if (registry.has<ecs::CharacterController>(entity)) {
         state.character_controller = registry.get<ecs::CharacterController>(entity);
     }
+    if (registry.has<ecs::Camera>(entity)) {
+        state.camera = registry.get<ecs::Camera>(entity);
+    }
     return state;
 }
 
@@ -136,6 +139,7 @@ void apply_physics(ecs::Registry& registry, ecs::Entity entity, const PhysicsSta
     write_optional(registry, entity, state.rigid_body);
     write_optional(registry, entity, state.collider);
     write_optional(registry, entity, state.character_controller);
+    write_optional(registry, entity, state.camera);
 }
 
 bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept {
@@ -143,7 +147,7 @@ bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept {
         a.rigid_body.has_value() == b.rigid_body.has_value() &&
         (!a.rigid_body.has_value() || same_rigid_body(*a.rigid_body, *b.rigid_body));
     return bodies_equal && a.collider == b.collider &&
-           a.character_controller == b.character_controller;
+           a.character_controller == b.character_controller && a.camera == b.camera;
 }
 
 EditHistory::EditHistory(EditHistoryLimits limits) : limits_(limits) {}

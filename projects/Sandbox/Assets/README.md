@@ -92,14 +92,18 @@ bytes), the repository's authoritative licence record is CC0-1.0, and the attrib
 
 ## Scenes
 
-### `Scenes/character_course.json` (0031:T003, ADR-0028 section 7)
+### `Scenes/character_course.json` (0031:T003, ADR-0028 section 7; extended by 0032:T003, ADR-0029 section 6)
 
 Added 2026-12-04, project-authored (no third-party content). The M28 character course, reusable
 by M29/M30: boxes drawn with the editor's built-in cube and the Sandbox materials, each a static
 box collider of the same size (a floor ending at a ledge with a lower floor 1.5 m below, a wall
 and a corner, a 30 degree and a 55 degree slope with a platform at the gentle one's top, 0.2 m and
 0.5 m steps, a 5 kg dynamic crate), a directional light and one `CharacterController` player with
-the component's defaults, facing down the course from the editor's default view. It is written
+the component's defaults, facing down the course from the editor's default view. 0032:T003 appended,
+after those unchanged entities, a "Follow Camera" entity with the `Camera` component's defaults (Play
+renders through it), a tunnel left of the side wall whose roof underside is 2.2 m above the floor
+(the character fits, the camera is pulled in) and a 3 m pillar between the start and the back wall.
+It is written
 by the hidden test `[course-generate]` in `tests/test_character_course.cpp` (run it only to change
 the course on purpose); the other cases there play the committed file on the real physics
 backend. Open it with File > Load; the editor never writes it unless saved over.

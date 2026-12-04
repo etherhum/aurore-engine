@@ -386,6 +386,84 @@ character_controller_from_json(const nlohmann::json& j) {
     return controller;
 }
 
+void to_json(nlohmann::json& j, const Camera& camera) {
+    j = nlohmann::json{
+        {"fov_degrees", camera.fov_degrees},
+        {"near", camera.near_plane},
+        {"far", camera.far_plane},
+        {"distance", camera.distance},
+        {"pivot_height", camera.pivot_height},
+        {"min_pitch_degrees", camera.min_pitch_degrees},
+        {"max_pitch_degrees", camera.max_pitch_degrees},
+        {"sensitivity", camera.sensitivity},
+        {"follow_damping", camera.follow_damping},
+        {"collision_radius", camera.collision_radius},
+    };
+}
+
+std::expected<Camera, std::string> camera_from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        return std::unexpected(std::string("not an object"));
+    }
+    Camera camera{};
+    const std::array<std::pair<const char*, float*>, 10> fields{{
+        {"fov_degrees", &camera.fov_degrees},
+        {"near", &camera.near_plane},
+        {"far", &camera.far_plane},
+        {"distance", &camera.distance},
+        {"pivot_height", &camera.pivot_height},
+        {"min_pitch_degrees", &camera.min_pitch_degrees},
+        {"max_pitch_degrees", &camera.max_pitch_degrees},
+        {"sensitivity", &camera.sensitivity},
+        {"follow_damping", &camera.follow_damping},
+        {"collision_radius", &camera.collision_radius},
+    }};
+    for (const auto& [key, out] : fields) {
+        if (const auto it = j.find(key); it != j.end()) {
+            const FloatResult value = finite_float(*it, key);
+            if (!value) {
+                return std::unexpected(value.error());
+            }
+            *out = *value;
+        }
+    }
+    if (camera.fov_degrees < kMinCameraFovDegrees || camera.fov_degrees > kMaxCameraFovDegrees) {
+        return std::unexpected(std::string("\"fov_degrees\" is outside [10, 170]"));
+    }
+    if (camera.near_plane <= 0.0F) {
+        return std::unexpected(std::string("\"near\" is not positive"));
+    }
+    if (camera.far_plane <= camera.near_plane) {
+        return std::unexpected(std::string("\"far\" is not greater than \"near\""));
+    }
+    if (camera.distance < kMinCameraDistance || camera.distance > kMaxCameraDistance) {
+        return std::unexpected(std::string("\"distance\" is outside [0.5, 20]"));
+    }
+    if (camera.pivot_height < 0.0F || camera.pivot_height > kMaxCameraPivotHeight) {
+        return std::unexpected(std::string("\"pivot_height\" is outside [0, 5]"));
+    }
+    if (camera.min_pitch_degrees < -kMaxCameraPitchDegrees) {
+        return std::unexpected(std::string("\"min_pitch_degrees\" is below -89"));
+    }
+    if (camera.max_pitch_degrees > kMaxCameraPitchDegrees) {
+        return std::unexpected(std::string("\"max_pitch_degrees\" is above 89"));
+    }
+    if (camera.min_pitch_degrees >= camera.max_pitch_degrees) {
+        return std::unexpected(
+            std::string("\"min_pitch_degrees\" is not less than \"max_pitch_degrees\""));
+    }
+    if (camera.sensitivity <= 0.0F || camera.sensitivity > kMaxCameraSensitivity) {
+        return std::unexpected(std::string("\"sensitivity\" is outside (0, 0.05]"));
+    }
+    if (camera.follow_damping < 0.0F || camera.follow_damping > kMaxCameraFollowDamping) {
+        return std::unexpected(std::string("\"follow_damping\" is outside [0, 2]"));
+    }
+    if (camera.collision_radius <= 0.0F || camera.collision_radius > kMaxCameraCollisionRadius) {
+        return std::unexpected(std::string("\"collision_radius\" is outside (0, 1]"));
+    }
+    return camera;
+}
+
 } // namespace aurore::ecs
 
 namespace aurore::scene {
@@ -598,6 +676,32 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                         return;
                     }
                     registry.emplace<ecs::CharacterController>(entity, *controller);
+                },
+        },
+        // Optional, additive entry (ADR-0029 section 1, amending ADR-0025 section 2 and ADR-0009):
+        // scene version stays 1, absent keys take the defaults and an unusable value logs one
+        // warning and the entity loads without the component. No runtime camera state is written.
+        ComponentTypeEntry{
+            .name = "Camera",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::Camera>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::Camera>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    const std::expected<ecs::Camera, std::string> camera = ecs::camera_from_json(j);
+                    if (!camera) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable Camera on entity {}: {}; the entity "
+                                        "loads without a camera",
+                                        entity.index, camera.error());
+                        return;
+                    }
+                    registry.emplace<ecs::Camera>(entity, *camera);
                 },
         },
     };

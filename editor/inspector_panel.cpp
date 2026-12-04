@@ -16,6 +16,7 @@
 #include <string_view>
 #include <variant>
 
+#include "camera_authoring.hpp"
 #include "edit_history.hpp"
 #include "entity_name.hpp"
 #include "light_feed.hpp"
@@ -379,6 +380,10 @@ bool has_character_controller(const ecs::Registry& registry, ecs::Entity entity)
     return registry.has<ecs::CharacterController>(entity);
 }
 
+bool has_camera(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::Camera>(entity);
+}
+
 // The physics widgets' ids in g_open_widget (transform 0-2, light 10-13, material 20-24). One
 // interaction (a drag or a typed value) is one PhysicsEdit holding the RigidBody, Collider and
 // CharacterController as they were before the widget could change them this frame (ADR-0025
@@ -395,6 +400,17 @@ constexpr int kCharacterWalkSpeedWidget = 38;
 constexpr int kCharacterJumpHeightWidget = 39;
 constexpr int kCharacterSlopeWidget = 40;
 constexpr int kCharacterStepHeightWidget = 41;
+// The camera's widgets (ADR-0029 section 1) use the same PhysicsEdit interactions.
+constexpr int kCameraFovWidget = 42;
+constexpr int kCameraNearWidget = 43;
+constexpr int kCameraFarWidget = 44;
+constexpr int kCameraDistanceWidget = 45;
+constexpr int kCameraPivotHeightWidget = 46;
+constexpr int kCameraMinPitchWidget = 47;
+constexpr int kCameraMaxPitchWidget = 48;
+constexpr int kCameraSensitivityWidget = 49;
+constexpr int kCameraFollowDampingWidget = 50;
+constexpr int kCameraCollisionRadiusWidget = 51;
 constexpr float kPhysicsDragSpeed = 0.01F;
 
 void track_physics_widget(const ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
@@ -569,8 +585,64 @@ bool draw_character_controller_inspector(ecs::Registry& registry, ecs::Entity en
     return changed;
 }
 
-// The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4): Rigid Body, Collider >
-// Box/Sphere and Character Controller, each offered only while the entity does not have it.
+// The Play camera (ADR-0029 section 1): why Play does not use it, its ten values with clamped
+// widgets (one interaction is one PhysicsEdit, as for the character) and its removal. The bounds
+// that depend on another value (far, the pitch limits) follow it, as the character's height
+// follows its radius.
+bool draw_camera_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                           MaterialInspectorContext& /*materials*/) {
+    if (const std::optional<std::string> message = camera_status_message(registry, entity)) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+        ImGui::TextWrapped("%s", message->c_str());
+        ImGui::PopStyleColor();
+    }
+    ImGui::TextDisabled("Play follows the character with it; its Transform is not used.");
+    bool changed = false;
+    ecs::Camera& camera = registry.get<ecs::Camera>(entity);
+    const auto value_widget = [&](const char* label, float* value, float speed, float low,
+                                  float high, const char* format, int widget) {
+        const PhysicsState before = capture_physics(registry, entity);
+        const bool edited =
+            ImGui::DragFloat(label, value, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp);
+        if (edited) {
+            clamp_camera(camera);
+        }
+        track_physics_widget(registry, entity, history, widget, before);
+        changed |= edited;
+    };
+    value_widget("Field of View (deg)", &camera.fov_degrees, 0.1F, ecs::kMinCameraFovDegrees,
+                 ecs::kMaxCameraFovDegrees, "%.1f", kCameraFovWidget);
+    value_widget("Near (m)", &camera.near_plane, 0.001F, kMinCameraNearPlane, kMaxCameraNearPlane,
+                 "%.3f", kCameraNearWidget);
+    value_widget("Far (m)", &camera.far_plane, 0.5F, camera.near_plane + kMinCameraPlaneGap,
+                 kMaxCameraFarPlane, "%.1f", kCameraFarWidget);
+    value_widget("Distance (m)", &camera.distance, kPhysicsDragSpeed, ecs::kMinCameraDistance,
+                 ecs::kMaxCameraDistance, "%.2f", kCameraDistanceWidget);
+    value_widget("Pivot Height (m)", &camera.pivot_height, kPhysicsDragSpeed, 0.0F,
+                 ecs::kMaxCameraPivotHeight, "%.2f", kCameraPivotHeightWidget);
+    value_widget("Min Pitch (deg)", &camera.min_pitch_degrees, 0.1F, -ecs::kMaxCameraPitchDegrees,
+                 camera.max_pitch_degrees - kMinCameraPitchGapDegrees, "%.1f",
+                 kCameraMinPitchWidget);
+    value_widget("Max Pitch (deg)", &camera.max_pitch_degrees, 0.1F,
+                 camera.min_pitch_degrees + kMinCameraPitchGapDegrees, ecs::kMaxCameraPitchDegrees,
+                 "%.1f", kCameraMaxPitchWidget);
+    value_widget("Sensitivity (rad/count)", &camera.sensitivity, 0.0001F, kMinCameraSensitivity,
+                 ecs::kMaxCameraSensitivity, "%.4f", kCameraSensitivityWidget);
+    value_widget("Follow Damping (s)", &camera.follow_damping, kPhysicsDragSpeed, 0.0F,
+                 ecs::kMaxCameraFollowDamping, "%.2f", kCameraFollowDampingWidget);
+    value_widget("Collision Radius (m)", &camera.collision_radius, 0.001F,
+                 kMinCameraCollisionRadius, ecs::kMaxCameraCollisionRadius, "%.3f",
+                 kCameraCollisionRadiusWidget);
+
+    if (ImGui::Button("Remove Camera")) {
+        changed |= remove_camera(registry, history, entity);
+    }
+    return changed;
+}
+
+// The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4, ADR-0029 section 1): Rigid
+// Body, Collider > Box/Sphere, Character Controller and Camera, each offered only while the entity
+// does not have it.
 void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                              MaterialInspectorContext& context) {
     if (ImGui::Button("Add Component")) {
@@ -596,6 +668,9 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
     if (ImGui::MenuItem("Character Controller", nullptr, false,
                         !registry.has<ecs::CharacterController>(entity))) {
         static_cast<void>(add_character_controller(registry, history, entity));
+    }
+    if (ImGui::MenuItem("Camera", nullptr, false, !registry.has<ecs::Camera>(entity))) {
+        static_cast<void>(add_camera(registry, history, entity));
     }
     ImGui::EndPopup();
 }
@@ -657,6 +732,11 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .name = "Character Controller",
             .has = has_character_controller,
             .draw = draw_character_controller_inspector,
+        },
+        ComponentInspectorEntry{
+            .name = "Camera",
+            .has = has_camera,
+            .draw = draw_camera_inspector,
         },
     };
     return registry;

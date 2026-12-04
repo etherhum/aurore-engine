@@ -761,8 +761,9 @@ int main() {
             play_session.resume();
             return;
         }
-        // `move` is relative to the view's horizontal facing now, kept for the session; the view
-        // does not follow the character (ADR-0028 section 6).
+        // The editor view's horizontal facing now: the follow camera's starting yaw (ADR-0029
+        // section 2), or without one the yaw `move` is relative to for the session (ADR-0028
+        // section 6). The editor view itself is not moved by Play.
         const editor::PlayStartResult started = play_session.play(
             editor_scene, selection,
             [&](scene::Scene& runtime) {
@@ -1043,9 +1044,20 @@ int main() {
             camera.aspect = static_cast<float>(aspect_panel.width()) /
                             static_cast<float>(aspect_panel.height());
         }
-        const core::Mat4 camera_view = camera.view();
-        const core::Mat4 camera_projection = core::perspective(camera.fov_radians, camera.aspect,
-                                                               camera.near_plane, camera.far_plane);
+        // While Play runs (paused or not) with a character and an eligible camera, the views
+        // render, pick and place gizmos through the follow camera (ADR-0029 section 4). Play never
+        // reads or writes the orbit state above, so Stop shows the editor view unchanged. The drop
+        // fallback distance follows the camera that renders (the follow camera's boom).
+        const std::optional<core::Camera> follow_camera = play_session.follow_camera(camera.aspect);
+        const core::Camera view_camera = follow_camera.value_or(camera);
+        const float view_distance =
+            follow_camera.has_value() && play_session.camera_system() != nullptr
+                ? std::max(play_session.camera_system()->boom(), kMinOrbitDistance)
+                : orbit_state.distance;
+        const core::Mat4 camera_view = view_camera.view();
+        const core::Mat4 camera_projection =
+            core::perspective(view_camera.fov_radians, view_camera.aspect, view_camera.near_plane,
+                              view_camera.far_plane);
 
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplWin32_NewFrame();
@@ -1064,7 +1076,7 @@ int main() {
         // admission follow the visible one(s).
         for (const auto& panel : view_panels) {
             // The gizmo manipulates against this window's own aspect, not another view's.
-            core::Camera panel_camera = camera;
+            core::Camera panel_camera = view_camera;
             if (panel->height() > 0) {
                 panel_camera.aspect =
                     static_cast<float>(panel->width()) / static_cast<float>(panel->height());
@@ -1244,7 +1256,7 @@ int main() {
         core::Mat4 render_view = camera_view;
         core::Mat4 render_projection = camera_projection;
         if (rendered_panel != nullptr) {
-            core::Camera render_camera = camera;
+            core::Camera render_camera = view_camera;
             render_camera.aspect = static_cast<float>(rendered_panel->width()) /
                                    static_cast<float>(rendered_panel->height());
             render_view = render_camera.view();
@@ -1297,7 +1309,7 @@ int main() {
             for (const auto& panel : view_panels) {
                 panel->render(cmd, panel.get() == rendered_panel ? renderer.get() : nullptr,
                               render_view, render_projection, selection.scene_epoch(),
-                              orbit_state.distance);
+                              view_distance);
             }
 
             const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};

@@ -201,7 +201,7 @@ reference-scene capstone) are deferred, not cancelled, and resume after M30.
 | 6 | M30 / 13f-walking-skeleton | 0033-playable-walking-skeleton | Walk, jump and look around a starter scene in Play, end to end (slice #5) |
 | 7 | M31 / 13g-character-polish | 0034-character-polish | Smooth motion, a character mesh and facing (animation stays Phase 14) |
 
-M26 and M27 are independent. M24 (0026) is COMPLETE (2026-12-03); M26 (0029) is COMPLETE (2026-12-04); M27 (0030) is COMPLETE (2026-12-04); M28 (0031) is IN_PROGRESS since 2026-12-04 (ADR-0028 accepted by 0031:T000; T001-T004 delivered, T005 prepares the DRAFT 0032 bundle); each
+M26 and M27 are independent. M24 (0026) is COMPLETE (2026-12-03); M26 (0029) is COMPLETE (2026-12-04); M27 (0030) is COMPLETE (2026-12-04); M28 (0031) is COMPLETE (2026-12-04); M29 (0032) is IN_PROGRESS since 2026-12-04 (ADR-0029 accepted by 0032:T000; T001-T004 delivered, T005 converges it and prepared the DRAFT M30 bundle 0033); each
 milestone's final task prepares the next bundle. Planning conventions for these
 bundles: milestones named by user-visible outcome, requirements as observable
 behaviour, about three to six tasks each, the research-and-approval first task

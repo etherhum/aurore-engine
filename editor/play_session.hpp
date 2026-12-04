@@ -1,11 +1,13 @@
 #pragma once
 
+#include <aurore/core/camera.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/simulation/camera_system.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 #include <aurore/simulation/tick_clock.hpp>
@@ -32,9 +34,11 @@ namespace aurore::editor {
 // Play builds a runtime copy of the authored scene, parks the authored `Scene` object untouched
 // in this session and puts the copy in the editor's scene slot, so every panel, the renderer and
 // picking use it. The copy's rigid bodies are simulated by a `simulation::PhysicsSync` over a
-// physics backend owned by this session, and its one character (ADR-0028) by a
-// `simulation::CharacterSystem` over the same backend. Stop destroys the character system, the
-// sync, then the backend, then the runtime scene, and puts the authored scene object back:
+// physics backend owned by this session, its one character (ADR-0028) by a
+// `simulation::CharacterSystem` over the same backend, and its follow camera (ADR-0029) by a
+// `simulation::CameraSystem` that only reads them. Stop destroys the camera system, the character
+// system, the sync, then the backend, then the runtime scene, and puts the authored scene object
+// back:
 // exactness is by construction (same
 // object, handles, values, hierarchy and environment). The selection follows both swaps through
 // the copy's handle map. Nothing here is serialized or recorded in the authored edit history.
@@ -114,9 +118,11 @@ public:
     PlaySession& operator=(PlaySession&&) = delete;
 
     // Starts Play on `current_scene`. `prepare(Scene&)` runs on the copy before it is used (the
-    // editor passes prepare_editor_scene). `reference_yaw_radians` is the yaw the character's
-    // `move` is relative to for the whole session (ADR-0028 section 6: the editor passes
-    // reference_yaw_from_view of its view at Play start; simulation::planar_move_direction).
+    // editor passes prepare_editor_scene). `reference_yaw_radians` is the editor view's yaw at
+    // Play start (the editor passes reference_yaw_from_view; simulation::planar_move_direction):
+    // with a follow camera it is the camera's starting yaw and `move` then follows the live camera
+    // yaw (ADR-0029 sections 2 and 5); without one `move` stays relative to it for the whole
+    // session (ADR-0028 section 6).
     // Refused when already playing or when the copy has more than kMaxPlayBodies bodies; any
     // failure leaves the scene slot, the selection and this session unchanged.
     template <typename PrepareScene>
@@ -143,9 +149,10 @@ public:
 
     // Advances the simulation by one frame unless paused, through the simulation tick clock
     // (ADR-0027 section 5: 1/60 s ticks, 0.25 s clamp, at most 15 ticks). `frame_actions` are
-    // this frame's input actions; each tick gets its own snapshot, which the character system reads
-    // before the physics tick (ADR-0028 section 3). A frame that runs no tick still reconciles the
-    // bodies.
+    // this frame's input actions; each tick gets its own snapshot. Tick order (ADR-0029 section
+    // 5): the camera's `look`, the camera yaw handed to the character as its reference yaw, the
+    // character's velocity, the physics tick, the character write-back, the camera's follow and
+    // obstruction. A frame that runs no tick still reconciles the bodies.
     PlayFrameResult advance(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
                             float frame_delta_seconds,
                             const input::ActionState& frame_actions = {});
@@ -192,10 +199,23 @@ public:
         return characters_ != nullptr ? characters_->character_entity() : ecs::kNullEntity;
     }
 
-    // The reference yaw taken at Play start while playing, otherwise 0.
+    // The character's reference yaw while playing (the live camera yaw with a follow camera, the
+    // Play-start yaw otherwise), otherwise 0.
     [[nodiscard]] float reference_yaw() const noexcept {
         return characters_ != nullptr ? characters_->reference_yaw() : 0.0F;
     }
+
+    // The camera system while playing (inactive without a character or an eligible camera),
+    // nullptr otherwise.
+    [[nodiscard]] const simulation::CameraSystem* camera_system() const noexcept {
+        return cameras_.get();
+    }
+
+    // The follow camera while Play runs, paused or not, with a character and an eligible camera
+    // (ADR-0029 section 4): the editor renders, picks and places gizmos through it. nullopt
+    // otherwise: the editor uses its own camera, exactly as in M28. The editor's camera is never
+    // read or written by Play.
+    [[nodiscard]] std::optional<core::Camera> follow_camera(float aspect) const;
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -212,14 +232,15 @@ private:
     [[nodiscard]] ecs::Entity runtime_of(ecs::Entity authored) const noexcept;
     [[nodiscard]] ecs::Entity authored_of(ecs::Entity runtime) const noexcept;
 
-    // Declared in reverse destruction order (ADR-0026 section 6): the character system and the sync
-    // go before the backend they use, then the Play history, then the parked authored scene (the
-    // runtime scene lives in the owner's slot).
+    // Declared in reverse destruction order (ADR-0026 section 6): the camera system, the character
+    // system and the sync go before the backend they use, then the Play history, then the parked
+    // authored scene (the runtime scene lives in the owner's slot).
     std::unique_ptr<scene::Scene> authored_;
     std::unique_ptr<EditHistory> history_;
     std::unique_ptr<physics::PhysicsBackend> backend_;
     std::unique_ptr<simulation::PhysicsSync> sync_;
     std::unique_ptr<simulation::CharacterSystem> characters_;
+    std::unique_ptr<simulation::CameraSystem> cameras_;
     std::vector<HandleRemap> handles_; // from = authored, to = runtime
     bool paused_ = false;
     // Drives every tick of the session; its tick count is the session line's tick count.

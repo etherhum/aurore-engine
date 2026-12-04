@@ -1,6 +1,6 @@
 # Plan: 0032 - Character camera (M29 / Phase 13e-camera)
 
-Status: DRAFT (2026-12-04) — prepared by 0031:T005 from the approved M29 reservation (ADR-0024). Only product scope is approved; T000 obtains the architecture approval before any implementation. M28 (0031) precedes it in the execution order; its terminal delivery is verified through its convergence PR.
+Status: IN_PROGRESS (2026-12-04; opened by 0032:T000 after M28's verified delivery; was DRAFT) — prepared by 0031:T005 from the approved M29 reservation (ADR-0024); T000 obtained the human's architecture approval, [ADR-0029](../../../docs/decisions/ADR-0029-character-camera.md), and re-split the implementation into T001, T001a, T002 and T003 (IDs and R1-R8 preserved). T001+ implement only what ADR-0029 approves.
 
 ## Authority and starting boundary
 
@@ -14,16 +14,17 @@ Read PROJECT_STATUS's checkpoint, this feature's spec, the selected task and its
 
 T000 presents the six decision areas of the spec's Architecture approval boundary, each with options against the then-current source, a recommendation, rejected alternatives, consequences, unmeasured cost hypotheses and revisit criteria, as AskUserQuestion-style forms for the human. It cites official references (Cinemachine and Unreal spring-arm documentation, the Jolt query documentation at the installed 5.6.0 version) with URL and access date, records the human's exact answers as a new ADR (expected ADR-0029) with the amendments they need (ADR-0013 queries, ADR-0028 yaw/reference direction, ADR-0009/0025 if a camera is saved), re-splits T001-T003 to the approved design preserving IDs and R1-R8, and states whether a gamepad is available for T004. Documentation only.
 
-## Implementation boundaries (to be fixed by T000)
+## Implementation boundaries (fixed by T000, ADR-0029)
 
 ### T000 - Research, decision packet and architecture approval (documentation only)
-### T001 - Camera data and the obstruction query on the physics boundary
-### T002 - Follow/orbit camera logic (CPU tested against the real physics backend)
-### T003 - Play integration: the scene camera in Play, `look`, restore on Stop
-### T004 - Real-editor acceptance
+### T001 - The Jolt-free `cast_sphere` query on `PhysicsBackend` (ADR-0029 section 3), real-backend tests
+### T001a - `ecs::Camera`, its tolerant scene entry and the editor authoring surface (Add Component, Inspector section, undo) (ADR-0029 section 1)
+### T002 - `simulation::CameraSystem`: look, follow damping, pull-in and return, the camera yaw as the character's reference (CPU tested against the real physics backend) (sections 2, 3, 5)
+### T003 - Play integration: tick order, the follow camera rendering/picking in Play, the editor view untouched at Stop, the extended course (sections 4, 5, 6)
+### T004 - Real-editor acceptance (keyboard and mouse; gamepad `look` waived by the human on 2026-12-04)
 ### T005 - Convergence and next reservation (M30 / 0033 playable walking skeleton)
 
-Each is bounded by the spec's non-goals; none exists in code before T000's approved delivery.
+Each is bounded by the spec's non-goals and ADR-0029; none exists in code before T000's approved delivery.
 
 ## Validation protocols
 

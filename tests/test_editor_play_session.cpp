@@ -126,6 +126,8 @@ Fixture make_fixture() {
     // The Play character (ADR-0028), standing on the floor away from the falling box.
     f.player = add(scene, Transform{.position = {2.5F, 0.0F, 2.5F}}, "Player");
     registry.emplace<CharacterController>(f.player, CharacterController{.walk_speed = 3.0F});
+    // The Play camera's settings (ADR-0029 section 1), on the character's own entity.
+    registry.emplace<aurore::ecs::Camera>(f.player, aurore::ecs::Camera{.distance = 5.0F});
 
     scene.set_environment(EnvironmentSettings{
         .asset = AssetId::generate(), .intensity = 1.25F, .yaw_degrees = 30.0F, .visible = true});
@@ -709,4 +711,107 @@ TEST_CASE("A saved scene with a character loads it back and plays it",
     REQUIRE(session.play(loaded, selection, no_prepare).status == PlayStartStatus::Started);
     CHECK(session.character_entity() == named(loaded->registry(), "Player"));
     REQUIRE(session.stop(loaded, selection));
+}
+
+// 0032:T003 (ADR-0029 sections 4 and 5): the follow camera in the Play session.
+TEST_CASE("Play hands the camera yaw to the character each tick and follows after the write-back",
+          "[editor][play][camera]") {
+    Fixture f = make_fixture();
+    // Follow at once, so the pivot sits exactly on this tick's written-back feet.
+    f.scene->registry().get<aurore::ecs::Camera>(f.player).follow_damping = 0.0F;
+    SelectionState selection;
+    PlaySession session;
+    CHECK_FALSE(session.follow_camera(1.0F).has_value());
+    CHECK(session.camera_system() == nullptr);
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    const Entity player = named(f.scene->registry(), "Player");
+    const auto feet = [&] { return f.scene->registry().get<Transform>(player).position; };
+    REQUIRE(session.camera_system() != nullptr);
+    REQUIRE(session.camera_system()->active());
+    CHECK(session.camera_system()->camera_entity() == player);
+    for (int i = 0; i < 10; ++i) {
+        CHECK(session.advance(f.scene, selection, kTick).stepped);
+    }
+
+    // One tick turning and walking: the turn applies before the character's velocity, so this
+    // tick already walks along the new yaw; the camera then follows the new feet.
+    const float sensitivity = aurore::ecs::Camera{}.sensitivity;
+    aurore::input::ActionState turn_and_walk;
+    turn_and_walk.move = {.x = 0.0F, .y = 1.0F};
+    turn_and_walk.look = {.x = 200.0F, .y = 0.0F};
+    const Vec3 before = feet();
+    CHECK(session.advance(f.scene, selection, kTick, turn_and_walk).stepped);
+    const float yaw = -200.0F * sensitivity;
+    CHECK(std::abs(session.camera_system()->yaw() - yaw) < 1e-6F);
+    CHECK(session.reference_yaw() == session.camera_system()->yaw());
+    const Vec3 step = feet() - before;
+    const Vec3 expected =
+        aurore::simulation::planar_move_direction({.x = 0.0F, .y = 1.0F}, yaw) * (3.0F * kTick);
+    CHECK(std::abs(step.x - expected.x) < 1e-3F);
+    CHECK(std::abs(step.z - expected.z) < 1e-3F);
+    CHECK(glm::length(session.camera_system()->pivot() - (feet() + Vec3{0.0F, 1.6F, 0.0F})) <
+          1e-5F);
+
+    // The follow camera is what the editor renders with, at the editor's aspect.
+    const std::optional<aurore::core::Camera> view = session.follow_camera(2.0F);
+    REQUIRE(view.has_value());
+    CHECK(view->aspect == 2.0F);
+    CHECK(glm::length(view->position - (session.camera_system()->pivot() -
+                                        (aurore::simulation::camera_view_direction(
+                                             yaw, session.camera_system()->pitch()) *
+                                         session.camera_system()->boom()))) < 1e-5F);
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK_FALSE(session.follow_camera(2.0F).has_value());
+}
+
+TEST_CASE("Without a camera or a character Play keeps the editor camera and M28's walking rule",
+          "[editor][play][camera]") {
+    SelectionState selection;
+    PlaySession session;
+    aurore::input::ActionState look_and_walk;
+    look_and_walk.move = {.x = 0.0F, .y = 1.0F};
+    look_and_walk.look = {.x = 300.0F, .y = -50.0F};
+
+    // A character and no camera: no follow camera, and `look` never turns the walking direction.
+    Fixture f = make_fixture();
+    f.scene->registry().remove<aurore::ecs::Camera>(f.player);
+    const float quarter = std::numbers::pi_v<float> / 2.0F;
+    REQUIRE(session.play(f.scene, selection, no_prepare, quarter).status ==
+            PlayStartStatus::Started);
+    REQUIRE(session.camera_system() != nullptr);
+    CHECK_FALSE(session.camera_system()->active());
+    for (int i = 0; i < 20; ++i) {
+        CHECK(session.advance(f.scene, selection, kTick, look_and_walk).stepped);
+    }
+    CHECK_FALSE(session.follow_camera(1.0F).has_value());
+    CHECK(session.reference_yaw() == quarter);
+    REQUIRE(session.stop(f.scene, selection));
+
+    // A camera and no character: no follow camera either.
+    Fixture g = make_fixture();
+    g.scene->registry().remove<CharacterController>(g.player);
+    REQUIRE(session.play(g.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(session.character_entity() == kNullEntity);
+    CHECK_FALSE(session.camera_system()->active());
+    CHECK(session.advance(g.scene, selection, kTick, look_and_walk).stepped);
+    CHECK_FALSE(session.follow_camera(1.0F).has_value());
+    REQUIRE(session.stop(g.scene, selection));
+}
+
+TEST_CASE("A camera removed during Play hands the view back to the editor camera",
+          "[editor][play][camera]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    const auto before = record_scene(*f.scene);
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    const Entity player = named(f.scene->registry(), "Player");
+    CHECK(session.advance(f.scene, selection, kTick).stepped);
+    REQUIRE(session.follow_camera(1.0F).has_value());
+    // A Play edit (discarded at Stop) removes the camera: the next tick drops it.
+    f.scene->registry().remove<aurore::ecs::Camera>(player);
+    CHECK(session.advance(f.scene, selection, kTick).stepped);
+    CHECK_FALSE(session.follow_camera(1.0F).has_value());
+    REQUIRE(session.stop(f.scene, selection));
+    check_same_records(before, record_scene(*f.scene));
 }

@@ -38,6 +38,7 @@ add_executable(aurore_editor
     preview_state.cpp
     material_authoring.cpp
     physics_authoring.cpp
+    camera_authoring.cpp
     collider_outline.cpp
     placement.cpp
     environment_authoring.cpp

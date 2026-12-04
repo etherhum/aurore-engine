@@ -82,3 +82,7 @@ Revisit worker sharing when profiling demonstrates contention or concrete schedu
 ## Amendment (2026-12-04, ADR-0028)
 
 [ADR-0028](ADR-0028-character-controller.md) (human-approved in 0031:T000) adds a character surface beside bodies: `CharacterHandle`, `CharacterDesc`, `CharacterState` and five `PhysicsBackend` calls implemented with Jolt `CharacterVirtual`, with a capsule private to the character (`physics::Shape` stays box and sphere) and no public scene query. Characters are updated at the start of each backend tick, single-threaded, before `PhysicsSystem::Update`. The Jolt-free header rule, meters, root-only eligibility and the non-serialization of runtime ids are unchanged. Not yet implemented (0031 T001).
+
+## Amendment (2026-12-04, ADR-0029)
+
+[ADR-0029](ADR-0029-character-camera.md) (human-approved in 0032:T000) adds the first public scene query to the Jolt-free boundary: `PhysicsBackend::cast_sphere(const SphereCast&) const -> std::optional<SphereCastHit>` (origin, direction, maximum distance and radius in meters; the nearest body hit's distance and normal), implemented with Jolt `NarrowPhaseQuery::CastShape`. It sees every body and no character, changes nothing and is single-threaded like the rest of the backend; no Jolt type enters the public header. It is one call for the camera's obstruction, not a general query API. Implemented by 0032:T001 (ADR-0029 "As built").

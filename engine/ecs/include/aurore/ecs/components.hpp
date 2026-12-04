@@ -65,6 +65,39 @@ struct CharacterController {
 // through up to it).
 inline constexpr float kMaxCharacterWalkSpeed = 20.0F;
 
+// The Play follow camera's settings (ADR-0029 section 1). The entity's Transform does not place
+// the camera: in Play it orbits the character (simulation's camera system, 0032:T002), so the
+// component may sit on any root entity, including the character's. Angles in degrees, lengths in
+// meters, the follow damping in seconds, the sensitivity in radians per `look` count. Valid values
+// (scene::valid_camera, the ranges below): finite, fov_degrees in [10, 170], 0 < near_plane <
+// far_plane, distance in [0.5, 20], pivot_height in [0, 5], -89 <= min_pitch_degrees <
+// max_pitch_degrees <= 89 (pitch is the elevation above the pivot's horizontal plane), sensitivity
+// in (0, 0.05], follow_damping in [0, 2] (0 follows at once), collision_radius in (0, 1].
+struct Camera {
+    float fov_degrees = 60.0F;
+    float near_plane = 0.1F;  // saved as "near"
+    float far_plane = 200.0F; // saved as "far"
+    float distance = 4.0F;
+    float pivot_height = 1.6F; // above the character's feet
+    float min_pitch_degrees = -60.0F;
+    float max_pitch_degrees = 70.0F;
+    float sensitivity = 0.0025F;
+    float follow_damping = 0.1F;
+    float collision_radius = 0.2F;
+    friend bool operator==(const Camera&, const Camera&) = default;
+};
+
+// The valid ranges of Camera (ADR-0029 section 1).
+inline constexpr float kMinCameraFovDegrees = 10.0F;
+inline constexpr float kMaxCameraFovDegrees = 170.0F;
+inline constexpr float kMinCameraDistance = 0.5F;
+inline constexpr float kMaxCameraDistance = 20.0F;
+inline constexpr float kMaxCameraPivotHeight = 5.0F;
+inline constexpr float kMaxCameraPitchDegrees = 89.0F; // the limits lie in [-89, 89]
+inline constexpr float kMaxCameraSensitivity = 0.05F;
+inline constexpr float kMaxCameraFollowDamping = 2.0F;
+inline constexpr float kMaxCameraCollisionRadius = 1.0F;
+
 // References an imported/registered mesh asset (spec 0014-asset-
 // pipeline-foundation T007, human-approved 2026-09-16).
 // `engine/ecs` gains a dependency on the new `engine/assets` module,

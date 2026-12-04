@@ -578,6 +578,247 @@
       },
       "id": 11,
       "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            1.100000023841858,
+            3.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Tunnel Left Wall",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -9.75,
+            1.100000023841858,
+            -3.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.200000047683716,
+            6.0
+          ]
+        }
+      },
+      "id": 12,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            1.100000023841858,
+            3.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Tunnel Right Wall",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -7.25,
+            1.100000023841858,
+            -3.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.200000047683716,
+            6.0
+          ]
+        }
+      },
+      "id": 13,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            1.5,
+            0.15000000596046448,
+            3.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Tunnel Roof",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -8.5,
+            2.3500001430511475,
+            -3.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            0.30000001192092896,
+            6.0
+          ]
+        }
+      },
+      "id": 14,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.30000001192092896,
+            1.5,
+            0.30000001192092896
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Pillar",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -3.0,
+            1.5,
+            -2.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.6000000238418579,
+            3.0,
+            0.6000000238418579
+          ]
+        }
+      },
+      "id": 15,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Camera": {
+          "collision_radius": 0.20000000298023224,
+          "distance": 4.0,
+          "far": 200.0,
+          "follow_damping": 0.10000000149011612,
+          "fov_degrees": 60.0,
+          "max_pitch_degrees": 70.0,
+          "min_pitch_degrees": -60.0,
+          "near": 0.10000000149011612,
+          "pivot_height": 1.600000023841858,
+          "sensitivity": 0.0024999999441206455
+        },
+        "Name": "Follow Camera",
+        "Transform": {
+          "position": [
+            0.0,
+            3.0,
+            7.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 16,
+      "parent_ref": null
     }
   ],
   "version": 1

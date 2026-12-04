@@ -1,6 +1,6 @@
 # Spec: 0032 - Character camera (M29 / Phase 13e-camera)
 
-Status: DRAFT (2026-12-04) — prepared by 0031:T005 from the approved M29 reservation ([ADR-0024](../../../docs/decisions/ADR-0024-playable-character-priority.md), [MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F3201). Product scope is approved there. Every technical design (whether a camera is a saved component, its fields, the follow rules, the obstruction method, which camera renders in Play, how the character's facing and the `look` action interact with the camera, and the physics queries the obstruction needs) is NOT approved: T000 researches them and obtains the human's explicit architecture approval before any implementation.
+Status: IN_PROGRESS (2026-12-04; opened by 0032:T000 after M28's verified delivery; was DRAFT) — prepared by 0031:T005 from the approved M29 reservation ([ADR-0024](../../../docs/decisions/ADR-0024-playable-character-priority.md), [MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F3201). Product scope is approved there. Every technical design (a saved camera component and its fields, the follow rules, the obstruction method and its physics query, which camera renders in Play, how the walking direction and `look` interact with the camera, the course) was approved by 0032:T000 on 2026-12-04 as [ADR-0029](../../../docs/decisions/ADR-0029-character-camera.md); the T000 delivery is verified before T001 starts.
 
 ## Purpose and ownership
 

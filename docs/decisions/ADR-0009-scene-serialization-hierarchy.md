@@ -105,3 +105,7 @@ Approved in [ADR-0025](ADR-0025-collision-authoring.md) section 2 (0026:T001), u
 ## Amendment (2026-12-04): optional `"CharacterController"` component entry
 
 Approved in [ADR-0028](ADR-0028-character-controller.md) section 4 (0031:T000), under the 2026-10-15 additive-entry amendment: an optional `"CharacterController"` entry (`radius`, `height`, `walk_speed`, `jump_height`, `max_slope_degrees`, `step_height`), absent keys taking the defaults, tolerant loading like `"Collider"`; `kSceneFileVersion` stays 1 and an older binary drops the entry on re-save. Not yet implemented (0031 T002).
+
+## Amendment (2026-12-04): optional `"Camera"` component entry
+
+Approved in [ADR-0029](ADR-0029-character-camera.md) section 1 (0032:T000), under the 2026-10-15 additive-entry amendment: an optional `"Camera"` entry (`fov_degrees`, `near`, `far`, `distance`, `pivot_height`, `min_pitch_degrees`, `max_pitch_degrees`, `sensitivity`, `follow_damping`, `collision_radius`), absent keys taking the defaults, tolerant loading like `"CharacterController"`; `kSceneFileVersion` stays 1 and an older binary drops the entry on re-save. Not yet implemented (0032 T001a).

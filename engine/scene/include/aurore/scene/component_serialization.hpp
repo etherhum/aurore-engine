@@ -91,6 +91,19 @@ void to_json(nlohmann::json& j, const CharacterController& controller);
 [[nodiscard]] std::expected<CharacterController, std::string>
 character_controller_from_json(const nlohmann::json& j);
 
+// Camera serialization (0032:T001a, ADR-0029 section 1, the optional additive "Camera" entry):
+// {"fov_degrees", "near", "far", "distance", "pivot_height", "min_pitch_degrees",
+// "max_pitch_degrees", "sensitivity", "follow_damping", "collision_radius"}. to_json writes every
+// key; no runtime camera state (yaw, pitch, pivot, boom) is ever written.
+void to_json(nlohmann::json& j, const Camera& camera);
+
+// Tolerant parse: a missing key takes the Camera default and an unknown key is ignored; the first
+// unusable value returns its description instead of a Camera. Unusable: not an object, a
+// non-number or non-finite (as a float) value, or a value outside scene::valid_camera's ranges
+// (checked on the merged values, so a given "near" is checked against the default "far"). Never
+// throws.
+[[nodiscard]] std::expected<Camera, std::string> camera_from_json(const nlohmann::json& j);
+
 } // namespace aurore::ecs
 
 namespace aurore::scene {
@@ -119,8 +132,8 @@ struct ComponentTypeEntry {
 // hierarchy is expressed structurally via "parent_ref" (plan.md's "Data
 // layout"), and WorldTransform is derived/recomputed, never serialized.
 // MeshRenderer is registered as of spec 0014-asset-pipeline-foundation
-// T008. The optional Name, Light, MaterialRef, RigidBody, Collider and CharacterController entries
-// follow it in this order (the registry has eight entries).
+// T008. The optional Name, Light, MaterialRef, RigidBody, Collider, CharacterController and Camera
+// entries follow it in this order (the registry has nine entries).
 [[nodiscard]] const std::vector<ComponentTypeEntry>& component_registry();
 
 } // namespace aurore::scene

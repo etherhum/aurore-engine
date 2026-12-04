@@ -65,3 +65,7 @@ As built, with no deviation from the decisions above: `engine/simulation` (`auro
 ## Amendment (2026-12-04, ADR-0028)
 
 [ADR-0028](ADR-0028-character-controller.md) (human-approved in 0031:T000) adds the first per-tick system to the Play session: a `simulation::CharacterSystem` reads the tick's actions before `PhysicsSync::tick()` and writes its character's position back after it, created on the runtime copy at Play and destroyed with it at Stop; the session takes the view's horizontal yaw at Play start as the movement reference. The exact restore, Pause and Step are unchanged. Not yet implemented (0031 T002, T003).
+
+## Amendment (2026-12-04, ADR-0029)
+
+[ADR-0029](ADR-0029-character-camera.md) (human-approved in 0032:T000) adds a second per-tick system to the Play session: a `simulation::CameraSystem` created on the runtime copy at Play and destroyed with it at Stop, run in the order camera `look`, character velocity, `PhysicsSync::tick()`, character write-back, camera follow. While Play runs (paused or not) with a character and an eligible camera, the editor renders, picks and places gizmos through the follow camera; the editor's orbit state is not touched by Play, so after Stop the view is exactly as before. The exact restore is unchanged: the camera state is runtime-only. Not yet implemented (0032 T002, T003).
