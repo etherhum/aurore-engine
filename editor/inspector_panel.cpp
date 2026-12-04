@@ -375,15 +375,26 @@ bool has_collider(const ecs::Registry& registry, ecs::Entity entity) {
     return registry.has<ecs::Collider>(entity);
 }
 
+bool has_character_controller(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::CharacterController>(entity);
+}
+
 // The physics widgets' ids in g_open_widget (transform 0-2, light 10-13, material 20-24). One
-// interaction (a drag or a typed value) is one PhysicsEdit holding the RigidBody and Collider as
-// they were before the widget could change them this frame (ADR-0025 section 7).
+// interaction (a drag or a typed value) is one PhysicsEdit holding the RigidBody, Collider and
+// CharacterController as they were before the widget could change them this frame (ADR-0025
+// section 7, ADR-0028 section 4).
 constexpr int kMassWidget = 30;
 constexpr int kFrictionWidget = 31;
 constexpr int kRestitutionWidget = 32;
 constexpr int kCenterWidget = 33;
 constexpr int kHalfExtentsWidget = 34;
 constexpr int kRadiusWidget = 35;
+constexpr int kCharacterRadiusWidget = 36;
+constexpr int kCharacterHeightWidget = 37;
+constexpr int kCharacterWalkSpeedWidget = 38;
+constexpr int kCharacterJumpHeightWidget = 39;
+constexpr int kCharacterSlopeWidget = 40;
+constexpr int kCharacterStepHeightWidget = 41;
 constexpr float kPhysicsDragSpeed = 0.01F;
 
 void track_physics_widget(const ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
@@ -516,8 +527,50 @@ bool draw_collider_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
     return changed;
 }
 
-// The "Add Component" menu (ADR-0025 section 7): Rigid Body and Collider > Box/Sphere, each
-// offered only while the entity does not have it.
+// The character (ADR-0028 section 4): why Play does not use it, its six values with clamped
+// widgets (one interaction is one PhysicsEdit, as for the collider) and its removal.
+bool draw_character_controller_inspector(ecs::Registry& registry, ecs::Entity entity,
+                                         EditHistory& history,
+                                         MaterialInspectorContext& /*materials*/) {
+    if (const std::optional<std::string> message = character_status_message(registry, entity)) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+        ImGui::TextWrapped("%s", message->c_str());
+        ImGui::PopStyleColor();
+    }
+    bool changed = false;
+    ecs::CharacterController& controller = registry.get<ecs::CharacterController>(entity);
+    const auto value_widget = [&](const char* label, float* value, float low, float high,
+                                  const char* format, int widget) {
+        const PhysicsState before = capture_physics(registry, entity);
+        const bool edited = ImGui::DragFloat(label, value, kPhysicsDragSpeed, low, high, format,
+                                             ImGuiSliderFlags_AlwaysClamp);
+        if (edited) {
+            clamp_character(controller);
+        }
+        track_physics_widget(registry, entity, history, widget, before);
+        changed |= edited;
+    };
+    value_widget("Radius (m)", &controller.radius, kMinCharacterRadius, kMaxCharacterRadius, "%.3f",
+                 kCharacterRadiusWidget);
+    value_widget("Height (m)", &controller.height, 2.0F * controller.radius, kMaxCharacterHeight,
+                 "%.3f", kCharacterHeightWidget);
+    value_widget("Walk Speed (m/s)", &controller.walk_speed, 0.0F, ecs::kMaxCharacterWalkSpeed,
+                 "%.2f", kCharacterWalkSpeedWidget);
+    value_widget("Jump Height (m)", &controller.jump_height, 0.0F, kMaxCharacterJumpHeight, "%.3f",
+                 kCharacterJumpHeightWidget);
+    value_widget("Max Slope (deg)", &controller.max_slope_degrees, kMinCharacterSlopeDegrees,
+                 kMaxCharacterSlopeDegrees, "%.1f", kCharacterSlopeWidget);
+    value_widget("Step Height (m)", &controller.step_height, 0.0F, kMaxCharacterStepHeight, "%.3f",
+                 kCharacterStepHeightWidget);
+
+    if (ImGui::Button("Remove Character Controller")) {
+        changed |= remove_character_controller(registry, history, entity);
+    }
+    return changed;
+}
+
+// The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4): Rigid Body, Collider >
+// Box/Sphere and Character Controller, each offered only while the entity does not have it.
 void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                              MaterialInspectorContext& context) {
     if (ImGui::Button("Add Component")) {
@@ -539,6 +592,10 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
                 add_collider(registry, context.assets, history, entity, ColliderShapeKind::Sphere));
         }
         ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Character Controller", nullptr, false,
+                        !registry.has<ecs::CharacterController>(entity))) {
+        static_cast<void>(add_character_controller(registry, history, entity));
     }
     ImGui::EndPopup();
 }
@@ -596,6 +653,11 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .has = has_collider,
             .draw = draw_collider_inspector,
         },
+        ComponentInspectorEntry{
+            .name = "Character Controller",
+            .has = has_character_controller,
+            .draw = draw_character_controller_inspector,
+        },
     };
     return registry;
 }
@@ -629,7 +691,11 @@ void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
     for (const auto& entry : component_inspector_registry()) {
         if (entry.has(current_scene.registry(), selected)) {
             if (ImGui::CollapsingHeader(entry.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+                // One ID scope per section: widgets of different sections may share a label
+                // (the collider's and the character's "Radius (m)").
+                ImGui::PushID(entry.name.c_str());
                 entry.draw(current_scene.registry(), selected, history, materials);
+                ImGui::PopID();
             }
         }
     }

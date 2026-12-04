@@ -71,3 +71,7 @@ As built, with no deviation from the decisions above: one `ecs::Collider` (shape
 ## Future reconsideration criteria
 
 Revisit the overlay when a depth-correct outline is needed or Play-mode debug draw (M26-M29) needs many lines: the segment function is the reuse point for a line pass. Revisit the single-collider model with a multi-shape (compound) body, the AAA-standard extension, for props that need several shapes (a separate approval: shape list, per-shape pose, Jolt compound shapes, list editing and outlines), and with a parented-body design (explicit world/local ownership approval). Revisit the capsule shape and character data in M28. Revisit the tolerant loader and the dropped-on-resave behaviour if a schema version bump or a migration becomes necessary (KI-0008, ADR-0009). Revisit the limits above when real scenes exceed them.
+
+## Amendment (2026-12-04, ADR-0028)
+
+[ADR-0028](ADR-0028-character-controller.md) (human-approved in 0031:T000) adds a third optional component entry, `CharacterController`, under the same additive, tolerant rules as section 2 (scene version 1). Section 4's capsule is resolved as the character's own data: authored bodies keep box and sphere. An entity with a character is not also a body. Not yet implemented (0031 T002).

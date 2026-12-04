@@ -1,8 +1,9 @@
-# engine/simulation - runtime systems that drive scene entities (ADR-0026 section 1) and the
-# simulation tick clock (ADR-0027 section 5). Links ecs, scene, physics and input only: no
+# engine/simulation - runtime systems that drive scene entities (ADR-0026 section 1; the character
+# system of ADR-0028 section 3) and the simulation tick clock (ADR-0027 section 5). Links ecs, scene, physics and input only: no
 # editor, ImGui or renderer concept.
 
 add_library(aurore_simulation STATIC
+    src/character_system.cpp
     src/physics_sync.cpp
     src/tick_clock.cpp
 )

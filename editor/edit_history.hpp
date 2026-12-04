@@ -35,15 +35,18 @@ public:
 
 class SelectionState;
 
-// The physics components of one entity as the history sees them (ADR-0025 section 7): nullopt
-// means the component is absent. One PhysicsEdit holds this state before and after an edit, so
-// adding, removing, a shape change and a value edit are all the same kind of entry.
+// The physics components of one entity as the history sees them (ADR-0025 section 7, and the
+// CharacterController of ADR-0028 section 4): nullopt means the component is absent. One
+// PhysicsEdit holds this state before and after an edit, so adding, removing, a shape change and
+// a value edit are all the same kind of entry.
 struct PhysicsState {
     std::optional<ecs::RigidBody> rigid_body;
     std::optional<ecs::Collider> collider;
+    std::optional<ecs::CharacterController> character_controller;
 };
 
-// The entity's current RigidBody and Collider (both nullopt for an invalid entity).
+// The entity's current RigidBody, Collider and CharacterController (all nullopt for an invalid
+// entity).
 [[nodiscard]] PhysicsState capture_physics(const ecs::Registry& registry, ecs::Entity entity);
 
 // Writes `state` to a valid entity: each component is replaced, added or removed to match.
@@ -111,11 +114,12 @@ public:
     void cancel_light_edit() noexcept;
     [[nodiscard]] bool light_edit_open() const noexcept;
 
-    // Physics edits (ADR-0025 section 7): one PhysicsEdit holds the entity's RigidBody and
-    // Collider before and after an edit that was already applied (add, remove, shape change,
-    // fit, motion type, or a value interaction). Replay writes both components back, adding or
-    // removing them as the state says. The same interaction coalescing as the Light component:
-    // one drag or typed value is one entry, at most one interaction of any kind is open.
+    // Physics edits (ADR-0025 section 7, ADR-0028 section 4): one PhysicsEdit holds the entity's
+    // RigidBody, Collider and CharacterController before and after an edit that was already
+    // applied (add, remove, shape change, fit, motion type, or a value interaction). Replay writes
+    // the three components back, adding or removing them as the state says. The same interaction
+    // coalescing as the Light component: one drag or typed value is one entry, at most one
+    // interaction of any kind is open.
     void record_physics(ecs::Entity entity, const PhysicsState& before, const PhysicsState& after);
     void begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity);
     void begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity,
@@ -270,7 +274,7 @@ private:
         std::optional<scene::EnvironmentSettings> before;
         std::optional<scene::EnvironmentSettings> after;
     };
-    // The RigidBody and Collider of one entity (ADR-0025 section 7).
+    // The RigidBody, Collider and CharacterController of one entity (ADR-0025 section 7).
     struct PhysicsEdit {
         ecs::Entity entity;
         PhysicsState before;

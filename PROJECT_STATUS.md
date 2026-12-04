@@ -9,15 +9,41 @@ preserved in Git and referenced feature/milestone records.
 
 ## Execution checkpoint
 
-- Milestone: M27
-- Feature: 0030-input-actions
-- Task: 0030:T005
+- Milestone: M28
+- Feature: 0031-character-controller
+- Task: 0031:T005
 - Phase: publication
-- Branch: feature/0030-m27-convergence
-- Integration base: c9184a74ad5c4821cea5f0f2f83f28741ef42122
+- Branch: feature/0031-converge-m28
+- Integration base: e3b950e685a46423801a219a191066c88c96d45e
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`. 0030:T005 is `[v]` in publication through sole PR#180 on feature/0030-m27-convergence; verify its Ready/CI `quality-gate`/exact-head merge/cleanup (`scripts/verify_delivery.ps1 -Pr <n>`), then fold `[x]`, M27 COMPLETE and F3001 on the 0031:T000 branch and start 0031:T000 (character-controller research and the human architecture gate).
+- Resume: Run `/next`. 0031:T005 is `[v]` in publication through sole PR#188 on feature/0031-converge-m28; verify its Ready/CI `quality-gate`/exact-head merge/cleanup (`scripts/verify_delivery.ps1 -Pr 188`), then fold `[x]`, M28/0031 COMPLETE and F3101 on the 0032:T000 branch and start 0032:T000 (camera research and human architecture approval).
+
+**0031:T004 delivery recovered (2026-12-04):** sole PR#187 reviewed `a1ada4164b4aa4203f51a32b944a081682b87510` MERGED at `e3b950e685a46423801a219a191066c88c96d45e`; workflow `CI` run `47413058908` success; branch cleaned up (`scripts/verify_delivery.ps1 -Pr 187`). T004 `[x]` folded on the 0031:T005 branch.
+
+**0031:T005 local acceptance (2026-12-04, PR#188):** M28 convergence recorded (R1-R6 observed live or tested, R7's live part accepted under the human's recorded waiver of the unexecuted scenarios), the DRAFT 0032 character-camera bundle prepared as a documentation-only handoff, V-DOC consistent. M28 closure folds on the 0032:T000 branch after the merge.
+
+**0031:T003 delivery recovered (2026-12-04):** sole PR#186 reviewed `1e4c3b84d23e03c53801d66084dc269a29540f27` MERGED at `b6aa9c16850893757a9a62f92256f265011d671d`; workflow `CI` run `47409103401` success; branch cleaned up (`scripts/verify_delivery.ps1 -Pr 186`). T003 `[x]` folded on the 0031:T004 branch.
+
+**0031:T003 local acceptance (2026-12-04):** the view's yaw at Play start as the character's reference direction (`editor::reference_yaw_from_view`, `PlaySession::play`), the fixed view and the committed course `projects/Sandbox/Assets/Scenes/character_course.json`; msvc-debug 881/881 (9 new, 7 playing the committed course on the real backend), Format, Tidy on the changed units; the human drove live V-GUI 1 and 4 on the course with keyboard and gamepad (validation on), Main inspected the clean log (two identified light warnings). Evidence in the 0031 ledger; PR#186.
+
+**0031:T002a delivery recovered (2026-12-04):** sole PR#184 reviewed `56b94f0bd3b5d957928539616c06e3aa438802be` MERGED at `cd51966dfb51d3baf2c0f945bdca30633a9cf33e` (second parent equals the reviewed head); workflow `CI` run `47384653454` success including `quality-gate`; branch absent locally and on the remote (`scripts/verify_delivery.ps1 -Pr 184`). T002a `[x]` folded on the 0031:T003 branch.
+
+**0031:T002a local acceptance (2026-12-04):** Add Component > Character Controller, the Inspector section with clamped widgets through the physics history entry (`PhysicsState` carries the CharacterController), the "why Play does not use it" message, the upright capsule outline and one ImGui ID scope per Inspector section (review fix); msvc-debug 872/872 (7 new), Format, Tidy on the changed units; the human ran the live authoring smoke on the build with validation on (add, edit, undo/redo, Remove, a second character, a collider radius beside the character's), Main inspected the clean log. Evidence in the 0031 ledger; PR#184.
+
+**0031:T002 delivery recovered (2026-12-04):** sole PR#183 reviewed `4d5716aa0bbc5d6562836d5e67b3155a62efce58` MERGED at `8b133b830446ab804ba56df43b5415eef299facc` (second parent equals the reviewed head); workflow `CI` run `47365986584` success including `quality-gate`; branch absent locally and on the remote (`scripts/verify_delivery.ps1 -Pr 183`). T002 `[x]` folded on the 0031:T002a branch.
+
+**0031:T002 local acceptance (2026-12-04):** `ecs::CharacterController` with its optional scene entry (version 1, tolerant), the character and body-skip eligibility rules, `simulation::CharacterSystem` (ADR-0028 section 5 rules from the tick snapshot, one root character per Play, edits during Play, write-back) and the Play session's calls; msvc-debug 865/865 (17 new), Format, Tidy on the changed units, clang-asan/ubsan 167/167 on the affected cases; a live editor smoke with validation on (fall and land, W walks 5 m, Space jumps, Pause/Step, Stop restores, clean log); independent review applied. ADR-0028 "As built" records a measured backend margin: a nonzero step height climbs edges up to about 0.1 m above it. Evidence in the 0031 ledger; PR#183.
+
+**0031:T001 delivery recovered (2026-12-04):** sole PR#182 reviewed `fbd81b40e2b258b0dde9e325048d1d192f998acd` MERGED at `d5214d174d88bb78568b9c0774d926c5967f380b` (second parent equals the reviewed head); workflow `CI` run `47324848735` success including `quality-gate`; branch absent locally and on the remote (`scripts/verify_delivery.ps1 -Pr 182`). T001 `[x]` folded on the 0031:T002 branch.
+
+**0031:T001 local acceptance (2026-12-04):** the Jolt-free character surface (`character.hpp`, five `PhysicsBackend` calls, the human-approved `kGravityMetersPerSecondSquared`) implemented with Jolt `CharacterVirtual`; 9 behavioural tests on the real backend; msvc-debug 848/848, Format, Tidy on the changed units, clang-asan/ubsan physics and character cases 61/61, `physics_demo` smoke clean; independent review findings fixed; ADR-0028 "As built" records that a light body dropped on the character rests on it and a heavier one sinks through. Evidence in the 0031 ledger; PR#182.
+
+**0031:T000 delivery recovered (2026-12-04):** sole PR#181 reviewed `4c5648212c0964056f65a1f78c66ea6786cc1aa2` MERGED at `ca94d91056b08a435521e0ebe8fb98f6fb143717` (second parent equals the reviewed head); workflow `CI` run `47320950688` success including `quality-gate`; branch absent locally and on the remote (`scripts/verify_delivery.ps1 -Pr 181`). T000 `[x]` folded on the 0031:T001 branch.
+
+**0031:T000 local acceptance (2026-12-04):** the human approved the four decision forms (mechanism "Virtual char (Recommended)", authoring "Saved, fields (Recommended)", direction "View at Play start (Recommended)", demo course "Committed scene (Recommended)"), recorded as ADR-0028 (ACCEPTED) with dated amendments to ADR-0009/0013/0025/0026/0027; the research record cites the installed Jolt 5.6.0 headers and the Jolt and Unity references; T002 re-split into T002 and T002a; M27 folded COMPLETE. Documentation only; V-DOC passed. PR#181.
+
+**0030:T005 delivery recovered (2026-12-04):** sole PR#180 reviewed `24c1726ee1546c5288e84dfb89b32e9ee341094c` MERGED at `640c568746c330023679cd1f195a5d2398a5470c` (second parent equals the reviewed head); workflow `CI` run `47317864003` success including `quality-gate`; branch absent locally and on the remote (`scripts/verify_delivery.ps1 -Pr 180`). T005 `[x]`, M27 COMPLETE and F3001 folded on the 0031:T000 branch.
 
 **0030:T005 local acceptance (2026-12-04):** M27 is converged (the T005 evidence in the ledger, ADR-0027 "Convergence notes"): R1-R8 map to code, tests (839/839 on msvc-debug) and the T004 live record; no TODO, stale caller or scaffold in the source delta; the DoD is recorded; no measurement was approved. The handoff prepared one DRAFT bundle as documentation only: `.specify/specs/0031-character-controller/` (M28, spec R1-R8, plan, research with the Jolt 5.6.0 character facts, tasks T000-T005; T000 is a research and human architecture approval gate, nothing approved). The M26 dated paragraphs moved to `docs/history/project-status-2026.md`. PR#180.
 
@@ -96,4 +122,4 @@ Older dated paragraphs (2026-10-06 to 2026-12-01) are archived verbatim in [docs
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — verify or resume 0030:T005's single-PR delivery (PR#180: Ready, current-head `quality-gate`, exact-head merge, cleanup); only after verified delivery fold M27 COMPLETE and select 0031:T000 (ADR-0015 2026-10-15 amendments).
+**Only allowed action:** `/next` — verify or resume 0031:T003's single-PR delivery (PR#186: Ready, current-head `quality-gate`, exact-head merge, cleanup); only after verified delivery fold T003 `[x]` and select 0031:T004 (ADR-0015 2026-10-15 amendments).

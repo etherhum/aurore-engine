@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
 #include <variant>
 
 namespace aurore::ecs {
@@ -329,6 +330,62 @@ std::expected<Collider, std::string> collider_from_json(const nlohmann::json& j)
     return collider;
 }
 
+void to_json(nlohmann::json& j, const CharacterController& controller) {
+    j = nlohmann::json{
+        {"radius", controller.radius},
+        {"height", controller.height},
+        {"walk_speed", controller.walk_speed},
+        {"jump_height", controller.jump_height},
+        {"max_slope_degrees", controller.max_slope_degrees},
+        {"step_height", controller.step_height},
+    };
+}
+
+std::expected<CharacterController, std::string>
+character_controller_from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        return std::unexpected(std::string("not an object"));
+    }
+    CharacterController controller{};
+    const std::array<std::pair<const char*, float*>, 6> fields{{
+        {"radius", &controller.radius},
+        {"height", &controller.height},
+        {"walk_speed", &controller.walk_speed},
+        {"jump_height", &controller.jump_height},
+        {"max_slope_degrees", &controller.max_slope_degrees},
+        {"step_height", &controller.step_height},
+    }};
+    for (const auto& [key, out] : fields) {
+        if (const auto it = j.find(key); it != j.end()) {
+            const FloatResult value = finite_float(*it, key);
+            if (!value) {
+                return std::unexpected(value.error());
+            }
+            *out = *value;
+        }
+    }
+    if (controller.radius <= 0.0F) {
+        return std::unexpected(std::string("\"radius\" is not positive"));
+    }
+    if (controller.height < 2.0F * controller.radius) {
+        return std::unexpected(std::string("\"height\" is less than twice the radius"));
+    }
+    if (controller.walk_speed < 0.0F || controller.walk_speed > kMaxCharacterWalkSpeed) {
+        return std::unexpected("\"walk_speed\" is outside [0, " +
+                               std::to_string(static_cast<int>(kMaxCharacterWalkSpeed)) + "]");
+    }
+    if (controller.jump_height < 0.0F) {
+        return std::unexpected(std::string("\"jump_height\" is negative"));
+    }
+    if (controller.max_slope_degrees <= 0.0F || controller.max_slope_degrees >= 90.0F) {
+        return std::unexpected(std::string("\"max_slope_degrees\" is outside (0, 90)"));
+    }
+    if (controller.step_height < 0.0F) {
+        return std::unexpected(std::string("\"step_height\" is negative"));
+    }
+    return controller;
+}
+
 } // namespace aurore::ecs
 
 namespace aurore::scene {
@@ -514,6 +571,33 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                         return;
                     }
                     registry.emplace<ecs::Collider>(entity, *collider);
+                },
+        },
+        // Optional, additive entry (ADR-0028 section 4, amending ADR-0025 section 2 and ADR-0009):
+        // scene version stays 1, absent keys take the defaults and an unusable value logs one
+        // warning and the entity loads without the component. No runtime character id is written.
+        ComponentTypeEntry{
+            .name = "CharacterController",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::CharacterController>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::CharacterController>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    const std::expected<ecs::CharacterController, std::string> controller =
+                        ecs::character_controller_from_json(j);
+                    if (!controller) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable CharacterController on entity {}: {}; "
+                                        "the entity loads without a character controller",
+                                        entity.index, controller.error());
+                        return;
+                    }
+                    registry.emplace<ecs::CharacterController>(entity, *controller);
                 },
         },
     };

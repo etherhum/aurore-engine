@@ -73,6 +73,9 @@ add_executable(aurore_tests
     test_tangent_generation.cpp
     test_gltf_tangents.cpp
     test_physics_backend.cpp
+    test_physics_character.cpp
+    test_character_system.cpp
+    test_character_course.cpp
     test_physics_sync.cpp
     test_physics_eligibility.cpp
     test_editor_selection.cpp
@@ -119,6 +122,7 @@ add_executable(aurore_tests
     test_editor_collider_outline.cpp
     ../editor/collider_outline.cpp
     test_editor_physics_authoring.cpp
+    test_editor_character_authoring.cpp
     ../editor/physics_authoring.cpp
     test_editor_asset_browser.cpp
     ../editor/asset_browser.cpp

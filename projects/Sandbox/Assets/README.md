@@ -90,6 +90,20 @@ Mackey") still says CC-BY 4.0; the file is kept unmodified (its sidecar hash is 
 bytes), the repository's authoritative licence record is CC0-1.0, and the attribution above
 (Ed Mackey, Analytical Graphics, Inc.) satisfies CC-BY 4.0 as well, so either reading is honoured.
 
+## Scenes
+
+### `Scenes/character_course.json` (0031:T003, ADR-0028 section 7)
+
+Added 2026-12-04, project-authored (no third-party content). The M28 character course, reusable
+by M29/M30: boxes drawn with the editor's built-in cube and the Sandbox materials, each a static
+box collider of the same size (a floor ending at a ledge with a lower floor 1.5 m below, a wall
+and a corner, a 30 degree and a 55 degree slope with a platform at the gentle one's top, 0.2 m and
+0.5 m steps, a 5 kg dynamic crate), a directional light and one `CharacterController` player with
+the component's defaults, facing down the course from the editor's default view. It is written
+by the hidden test `[course-generate]` in `tests/test_character_course.cpp` (run it only to change
+the course on purpose); the other cases there play the committed file on the real physics
+backend. Open it with File > Load; the editor never writes it unless saved over.
+
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 
 Added 2026-11-28. An environment asset is a Radiance `.hdr` file (RGBE, run-length encoded,

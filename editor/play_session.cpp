@@ -7,6 +7,7 @@
 #include <aurore/scene/physics_eligibility.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace aurore::editor {
@@ -18,6 +19,17 @@ double milliseconds(double seconds) noexcept {
 }
 
 } // namespace
+
+float reference_yaw_from_view(core::Vec3 view_forward) noexcept {
+    // planar_move_direction's forward at yaw y is (-sin y, 0, -cos y).
+    constexpr float kMinHorizontalLength = 1.0e-4F;
+    const float x = view_forward.x;
+    const float z = view_forward.z;
+    if (!std::isfinite(x) || !std::isfinite(z) || std::hypot(x, z) < kMinHorizontalLength) {
+        return 0.0F;
+    }
+    return std::atan2(-x, -z);
+}
 
 RuntimeCopy copy_scene_for_play(scene::Scene& authored) {
     ecs::Registry& registry = authored.registry();
@@ -50,7 +62,9 @@ std::size_t count_physics_bodies(ecs::Registry& registry) {
 }
 
 PlaySession::~PlaySession() {
-    // The sync must go before the registry it references; the owner normally stopped first.
+    // The character system and the sync must go before the registry and backend they reference;
+    // the owner normally stopped first.
+    characters_.reset();
     sync_.reset();
     backend_.reset();
 }
@@ -65,7 +79,8 @@ PlayStartResult PlaySession::failed_play(const char* cause) {
 
 PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
                                          std::unique_ptr<scene::Scene>& current_scene,
-                                         SelectionState& selection, Clock::time_point started) {
+                                         SelectionState& selection, Clock::time_point started,
+                                         float reference_yaw_radians) {
     const std::size_t bodies = count_physics_bodies(copy.scene->registry());
     if (bodies > kMaxPlayBodies) {
         PlayStartResult refused{.status = PlayStartStatus::TooManyBodies,
@@ -82,6 +97,12 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     auto backend = physics::PhysicsBackend::create();
     auto sync = std::make_unique<simulation::PhysicsSync>(copy.scene->registry(), *backend);
     sync->reconcile();
+    // The character too (ADR-0028 sections 3 and 4): at most one, created on the copy.
+    auto characters =
+        std::make_unique<simulation::CharacterSystem>(copy.scene->registry(), *backend);
+    characters->spawn();
+    // Kept for the session (ADR-0028 section 6); the editor view does not follow the character.
+    characters->set_reference_yaw(reference_yaw_radians);
     auto history = std::make_unique<EditHistory>();
 
     // Commit: nothing below throws.
@@ -92,6 +113,7 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     history_ = std::move(history);
     backend_ = std::move(backend);
     sync_ = std::move(sync);
+    characters_ = std::move(characters);
     paused_ = false;
     clock_.reset();
     last_tick_actions_ = input::ActionState{};
@@ -116,8 +138,10 @@ bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionSt
     const ecs::Entity authored_selection =
         authored_of(selection.selected(current_scene->registry()));
 
-    // Destruction order (ADR-0026 section 6): sync, backend, Play history (every Play edit is
-    // discarded), runtime scene; then the authored scene object goes back into the slot.
+    // Destruction order (ADR-0026 section 6): character system, sync, backend, Play history (every
+    // Play edit is discarded), runtime scene; then the authored scene object goes back into the
+    // slot.
+    characters_.reset();
     sync_.reset();
     backend_.reset();
     history_.reset();
@@ -144,9 +168,12 @@ bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionSt
 }
 
 void PlaySession::run_tick(const input::ActionState& tick_actions) {
-    // Per-tick systems read `tick_actions` here, before physics (none before M28).
+    // ADR-0028 section 3: the character's velocity from this tick's snapshot, the one backend tick
+    // (bodies and character together), then the character's feet back to its entity.
     last_tick_actions_ = tick_actions;
+    characters_->before_tick(tick_actions);
     sync_->tick();
+    characters_->after_tick();
 }
 
 template <typename Run>

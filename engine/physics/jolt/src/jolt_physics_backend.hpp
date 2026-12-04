@@ -6,8 +6,10 @@
 
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <cstdint>
+#include <map>
 #include <unordered_map>
 
 #include "jolt_layers.hpp"
@@ -27,6 +29,12 @@ public:
     void step_one_tick() override;
     [[nodiscard]] BodyTransform get_transform(BodyHandle body) const override;
 
+    CharacterHandle create_character(const CharacterDesc& desc) override;
+    void destroy_character(CharacterHandle character) override;
+    void set_character_velocity(CharacterHandle character, core::Vec3 velocity) override;
+    void set_character_position(CharacterHandle character, core::Vec3 position) override;
+    [[nodiscard]] CharacterState get_character_state(CharacterHandle character) const override;
+
 private:
     struct BodyRecord {
         JPH::BodyID id;
@@ -35,10 +43,21 @@ private:
         JPH::Quat target_rotation;
     };
 
+    struct CharacterRecord {
+        JPH::Ref<JPH::CharacterVirtual> character;
+        JPH::CharacterVirtual::ExtendedUpdateSettings update_settings;
+        JPH::Vec3 desired_velocity = JPH::Vec3::sZero();
+        JPH::Vec3 last_velocity = JPH::Vec3::sZero();
+    };
+
     BodyRecord& body_record(BodyHandle body);
     const BodyRecord& body_record(BodyHandle body) const;
     JPH::AABox body_bounds(const JPH::BodyID& id) const;
     void wake_bodies_near(JPH::AABox bounds);
+    CharacterRecord& character_record(CharacterHandle character);
+    const CharacterRecord& character_record(CharacterHandle character) const;
+    // Moves every character by one tick, in creation order, before the bodies are simulated.
+    void update_characters();
     // One fixed tick shared by step() and step_one_tick(); returns Jolt's error flags.
     [[nodiscard]] JPH::EPhysicsUpdateError run_tick();
 
@@ -52,6 +71,9 @@ private:
     JPH::PhysicsSystem physics_system_;
     JPH::JobSystemThreadPool job_system_;
     std::unordered_map<std::uint64_t, BodyRecord> bodies_;
+    // Ordered by handle, which is creation order: characters update deterministically. Declared
+    // after physics_system_ so every character is released before the system it queries.
+    std::map<std::uint64_t, CharacterRecord> characters_;
     double accumulated_seconds_ = 0.0;
 };
 

@@ -78,3 +78,7 @@ Revisit worker sharing when profiling demonstrates contention or concrete schedu
 ## Amendment (2026-12-04, ADR-0027)
 
 [ADR-0027](ADR-0027-input-actions.md) (human-approved in 0030:T000) moves the owner of the fixed step out of `PhysicsBackend::step`: a tick clock in `aurore_simulation` keeps the same 1/60 s tick, 0.25 s clamp and 15-tick cap, takes one input snapshot per tick and advances physics through an additive one-tick backend call. `step(frame_delta)` stays for callers that do not use the clock. Nothing else in this ADR changes; implementation is 0030:T001a.
+
+## Amendment (2026-12-04, ADR-0028)
+
+[ADR-0028](ADR-0028-character-controller.md) (human-approved in 0031:T000) adds a character surface beside bodies: `CharacterHandle`, `CharacterDesc`, `CharacterState` and five `PhysicsBackend` calls implemented with Jolt `CharacterVirtual`, with a capsule private to the character (`physics::Shape` stays box and sphere) and no public scene query. Characters are updated at the start of each backend tick, single-threaded, before `PhysicsSystem::Update`. The Jolt-free header rule, meters, root-only eligibility and the non-serialization of runtime ids are unchanged. Not yet implemented (0031 T001).

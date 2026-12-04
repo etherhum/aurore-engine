@@ -59,9 +59,9 @@ TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh and first_in
     CHECK(round_tripped.first_index == original.first_index);
 }
 
-TEST_CASE("component_registry has the seven entries in the documented order", "[scene]") {
+TEST_CASE("component_registry has the eight entries in the documented order", "[scene]") {
     const auto& registry = component_registry();
-    REQUIRE(registry.size() == 7);
+    REQUIRE(registry.size() == 8);
     CHECK(registry[0].name == "Transform");
     CHECK(registry[1].name == "MeshRenderer");
     CHECK(registry[2].name == "Name");
@@ -69,6 +69,7 @@ TEST_CASE("component_registry has the seven entries in the documented order", "[
     CHECK(registry[4].name == "MaterialRef");
     CHECK(registry[5].name == "RigidBody");
     CHECK(registry[6].name == "Collider");
+    CHECK(registry[7].name == "CharacterController");
 }
 
 TEST_CASE("component_registry's Transform save/load round-trips through a live Registry",
@@ -663,4 +664,100 @@ TEST_CASE("RigidBody and Collider entries ignore unknown keys and the other shap
     CHECK(loads<RigidBody>(
         rigid_body_entry(),
         nlohmann::json{{"motion_type", "dynamic"}, {"friction", 0}, {"restitution", 0}}));
+}
+
+// ADR-0028 section 4 (0031:T002): the optional "CharacterController" entry.
+namespace {
+using aurore::ecs::CharacterController;
+
+const ComponentTypeEntry& character_entry() {
+    return component_registry()[7];
+}
+} // namespace
+
+TEST_CASE("component_registry's CharacterController save/load round-trips every value bit for bit",
+          "[scene][character]") {
+    const std::vector<CharacterController> originals = {
+        CharacterController{},
+        CharacterController{.radius = 1.0F / 3.0F,
+                            .height = 2.0F / 3.0F,
+                            .walk_speed = 20.0F,
+                            .jump_height = 0.0F,
+                            .max_slope_degrees = 89.99F,
+                            .step_height = 0.0F},
+        CharacterController{.radius = 0.25F,
+                            .height = 1.7123456F,
+                            .walk_speed = 0.0F,
+                            .jump_height = 2.345678F,
+                            .max_slope_degrees = 0.001F,
+                            .step_height = 0.123456F},
+    };
+    for (const CharacterController& original : originals) {
+        const CharacterController loaded = round_trip(character_entry(), original);
+        CHECK(same_bits(loaded.radius, original.radius));
+        CHECK(same_bits(loaded.height, original.height));
+        CHECK(same_bits(loaded.walk_speed, original.walk_speed));
+        CHECK(same_bits(loaded.jump_height, original.jump_height));
+        CHECK(same_bits(loaded.max_slope_degrees, original.max_slope_degrees));
+        CHECK(same_bits(loaded.step_height, original.step_height));
+    }
+
+    // Exactly the six documented keys: no runtime character id is ever written.
+    aurore::ecs::Registry registry;
+    const aurore::ecs::Entity e = registry.create();
+    registry.emplace<CharacterController>(e);
+    const nlohmann::json saved = character_entry().save(registry, e);
+    REQUIRE(saved.is_object());
+    CHECK(saved.size() == 6);
+    for (const char* key :
+         {"radius", "height", "walk_speed", "jump_height", "max_slope_degrees", "step_height"}) {
+        INFO(key);
+        CHECK(saved.contains(key));
+    }
+}
+
+TEST_CASE("a CharacterController entry takes the defaults for absent keys and ignores unknown ones",
+          "[scene][character]") {
+    CharacterController controller{.radius = 9.0F, .height = 99.0F};
+    REQUIRE(loads(character_entry(), nlohmann::json::object(), &controller));
+    CHECK(controller == CharacterController{});
+    REQUIRE(loads(character_entry(),
+                  nlohmann::json{{"walk_speed", 3}, {"character_id", 7}, {"future", {1, 2}}},
+                  &controller));
+    CHECK(controller.walk_speed == 3.0F);
+    CHECK(controller.radius == CharacterController{}.radius);
+    CHECK(controller.step_height == CharacterController{}.step_height);
+    // A given radius is checked against the default height (and the other way round).
+    CHECK(loads<CharacterController>(character_entry(), nlohmann::json{{"radius", 0.9}}));
+    CHECK_FALSE(loads<CharacterController>(character_entry(), nlohmann::json{{"radius", 0.91}}));
+}
+
+TEST_CASE("a CharacterController entry with an unusable value loads no component and never throws",
+          "[scene][character]") {
+    const double inf = std::numeric_limits<double>::infinity();
+    const std::vector<nlohmann::json> hostile = {
+        nlohmann::json::array(),
+        nlohmann::json("character"),
+        nlohmann::json(nullptr),
+        nlohmann::json{{"radius", "0.3"}},
+        nlohmann::json{{"radius", 0}},
+        nlohmann::json{{"radius", -0.3}},
+        nlohmann::json{{"height", inf}},
+        nlohmann::json{{"height", 1e300}},
+        nlohmann::json{{"height", 0.5}},
+        nlohmann::json{{"walk_speed", -1}},
+        nlohmann::json{{"walk_speed", 20.5}},
+        nlohmann::json{{"jump_height", -0.1}},
+        nlohmann::json{{"jump_height", true}},
+        nlohmann::json{{"max_slope_degrees", 0}},
+        nlohmann::json{{"max_slope_degrees", 90}},
+        nlohmann::json{{"step_height", -0.01}},
+        nlohmann::json{{"step_height", {0.1}}},
+    };
+    for (const nlohmann::json& value : hostile) {
+        INFO(value.dump());
+        CHECK_NOTHROW(static_cast<void>(loads<CharacterController>(character_entry(), value)));
+        CHECK_FALSE(loads<CharacterController>(character_entry(), value));
+        CHECK_FALSE(aurore::ecs::character_controller_from_json(value).has_value());
+    }
 }

@@ -761,10 +761,14 @@ int main() {
             play_session.resume();
             return;
         }
-        const editor::PlayStartResult started =
-            play_session.play(editor_scene, selection, [&](scene::Scene& runtime) {
+        // `move` is relative to the view's horizontal facing now, kept for the session; the view
+        // does not follow the character (ADR-0028 section 6).
+        const editor::PlayStartResult started = play_session.play(
+            editor_scene, selection,
+            [&](scene::Scene& runtime) {
                 static_cast<void>(editor::prepare_editor_scene(runtime.registry(), asset_manager));
-            });
+            },
+            editor::reference_yaw_from_view(camera.target - camera.position));
         if (started.status == editor::PlayStartStatus::Started) {
             invalidate_all_picking();
             input_panel_model.clear();

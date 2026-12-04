@@ -47,6 +47,19 @@ inline constexpr int kBoxEdgeCount = 12;
 [[nodiscard]] std::vector<WorldSegment> collider_outline_segments(const ecs::Collider& collider,
                                                                   const ColliderPose& pose);
 
+// The character's capsule (ADR-0028 section 4, 0031:T002a). The character never tilts, so the
+// capsule is upright in world space whatever the entity's rotation, with its feet (the bottom of
+// the capsule) at `feet`: the two horizontal circles where the hemispheres meet the cylinder,
+// four vertical lines joining them on the world X and Z axes, and four half circles over the
+// hemispheres in the XY and ZY planes (kCapsuleArcSegments segments each). A controller whose
+// radius is not positive and finite or whose height is not finite and at least twice the radius,
+// or a non-finite `feet`, yields no segments.
+inline constexpr int kCapsuleArcSegments = kSphereCircleSegments / 2;
+inline constexpr int kCapsuleSegmentCount =
+    (2 * kSphereCircleSegments) + 4 + (4 * kCapsuleArcSegments);
+[[nodiscard]] std::vector<WorldSegment>
+character_outline_segments(const ecs::CharacterController& controller, const core::Vec3& feet);
+
 // The target rectangle in screen pixels (the viewport image).
 struct OutlineRect {
     float x = 0.0F;

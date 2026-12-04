@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <variant>
 
 #include "edit_history.hpp"
@@ -65,6 +66,24 @@ void clamp_collider(ecs::Collider& collider) noexcept {
         sphere->radius =
             clamp_finite(sphere->radius, kDefaultColliderSize, kMinColliderSize, kMaxColliderSize);
     }
+}
+
+void clamp_character(ecs::CharacterController& controller) noexcept {
+    const ecs::CharacterController defaults{};
+    controller.radius =
+        clamp_finite(controller.radius, defaults.radius, kMinCharacterRadius, kMaxCharacterRadius);
+    controller.height = std::max(clamp_finite(controller.height, defaults.height,
+                                              2.0F * kMinCharacterRadius, kMaxCharacterHeight),
+                                 2.0F * controller.radius);
+    controller.walk_speed =
+        clamp_finite(controller.walk_speed, defaults.walk_speed, 0.0F, ecs::kMaxCharacterWalkSpeed);
+    controller.jump_height =
+        clamp_finite(controller.jump_height, defaults.jump_height, 0.0F, kMaxCharacterJumpHeight);
+    controller.max_slope_degrees =
+        clamp_finite(controller.max_slope_degrees, defaults.max_slope_degrees,
+                     kMinCharacterSlopeDegrees, kMaxCharacterSlopeDegrees);
+    controller.step_height =
+        clamp_finite(controller.step_height, defaults.step_height, 0.0F, kMaxCharacterStepHeight);
 }
 
 std::optional<assets::MeshBounds> entity_mesh_bounds(const ecs::Registry& registry,
@@ -201,6 +220,48 @@ bool fit_collider_to_mesh(ecs::Registry& registry, const assets::AssetManager& a
         fit_collider(entity_mesh_bounds(registry, asset_manager, entity),
                      entity_scale(registry, entity), collider_shape_kind(*before.collider));
     return apply_and_record(registry, history, entity, before, after);
+}
+
+bool add_character_controller(ecs::Registry& registry, EditHistory& history, ecs::Entity entity) {
+    if (!registry.valid(entity) || registry.has<ecs::CharacterController>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.character_controller = ecs::CharacterController{};
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+bool remove_character_controller(ecs::Registry& registry, EditHistory& history,
+                                 ecs::Entity entity) {
+    if (!registry.valid(entity) || !registry.has<ecs::CharacterController>(entity)) {
+        return false;
+    }
+    const PhysicsState before = capture_physics(registry, entity);
+    PhysicsState after = before;
+    after.character_controller.reset();
+    return apply_and_record(registry, history, entity, before, after);
+}
+
+std::optional<std::string> character_status_message(const ecs::Registry& registry,
+                                                    ecs::Entity entity) {
+    if (!registry.valid(entity) || !registry.has<ecs::CharacterController>(entity)) {
+        return std::nullopt;
+    }
+    const auto classified = scene::classify_character(registry, entity);
+    if (!classified.has_value()) {
+        return std::string(scene::character_ineligibility_message(classified.error()));
+    }
+    // The character Play uses is the eligible one with the lowest entity index; every index
+    // below a live entity's is a created record, so generation_of is meaningful for it.
+    for (std::uint32_t index = 0; index < entity.index; ++index) {
+        const ecs::Entity other{index, registry.generation_of(index)};
+        if (registry.valid(other) && registry.has<ecs::CharacterController>(other) &&
+            scene::classify_character(registry, other).has_value()) {
+            return std::format("Play uses one character, entity {}; this one is ignored.", index);
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<std::string_view> physics_status_message(const ecs::Registry& registry,

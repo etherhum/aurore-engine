@@ -9,6 +9,7 @@
 #include <string_view>
 
 using aurore::core::Vec3;
+using aurore::ecs::CharacterController;
 using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::Registry;
@@ -17,6 +18,8 @@ using aurore::ecs::Transform;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::SphereShape;
+using aurore::scene::CharacterIneligibility;
+using aurore::scene::classify_character;
 using aurore::scene::classify_physics_body;
 using aurore::scene::PhysicsIneligibility;
 
@@ -175,14 +178,117 @@ TEST_CASE("every ineligibility reason has its own message", "[physics][physics_e
     std::set<std::string_view> messages;
     for (const auto reason :
          {PhysicsIneligibility::MissingTransform, PhysicsIneligibility::HasParent,
-          PhysicsIneligibility::MissingRigidBody, PhysicsIneligibility::MissingCollider,
-          PhysicsIneligibility::InvalidTransform, PhysicsIneligibility::InvalidRigidBody,
-          PhysicsIneligibility::InvalidCollider}) {
+          PhysicsIneligibility::HasCharacterController, PhysicsIneligibility::MissingRigidBody,
+          PhysicsIneligibility::MissingCollider, PhysicsIneligibility::InvalidTransform,
+          PhysicsIneligibility::InvalidRigidBody, PhysicsIneligibility::InvalidCollider}) {
         const std::string_view message = aurore::scene::physics_ineligibility_message(reason);
         CHECK_FALSE(message.empty());
         messages.insert(message);
     }
-    CHECK(messages.size() == 7);
+    CHECK(messages.size() == 8);
+
+    std::set<std::string_view> character_messages;
+    for (const auto reason :
+         {CharacterIneligibility::MissingTransform, CharacterIneligibility::HasParent,
+          CharacterIneligibility::MissingCharacterController,
+          CharacterIneligibility::InvalidTransform,
+          CharacterIneligibility::InvalidCharacterController}) {
+        const std::string_view message = aurore::scene::character_ineligibility_message(reason);
+        CHECK_FALSE(message.empty());
+        character_messages.insert(message);
+    }
+    CHECK(character_messages.size() == 5);
+}
+
+TEST_CASE("an entity with a character controller is never a physics body (ADR-0028)",
+          "[physics][physics_eligibility][character]") {
+    Registry registry;
+    const Entity entity = physics_entity(registry);
+    REQUIRE(classify_physics_body(registry, entity).has_value());
+    registry.emplace<CharacterController>(entity);
+    require_reason(registry, entity, PhysicsIneligibility::HasCharacterController);
+    SECTION("even with an invalid character controller") {
+        registry.get<CharacterController>(entity).radius = nan_value;
+        require_reason(registry, entity, PhysicsIneligibility::HasCharacterController);
+    }
+    SECTION("the parent rule is reported first") {
+        registry.emplace<aurore::scene::Parent>(entity,
+                                                aurore::scene::Parent{.parent = registry.create()});
+        require_reason(registry, entity, PhysicsIneligibility::HasParent);
+    }
+}
+
+TEST_CASE("classify_character accepts a valid root and names the first failing rule",
+          "[physics_eligibility][character]") {
+    Registry registry;
+    const Entity entity = registry.create();
+    registry.emplace<Transform>(entity);
+    registry.emplace<CharacterController>(entity);
+    const auto require_character_reason = [&](CharacterIneligibility reason) {
+        const auto classified = classify_character(registry, entity);
+        REQUIRE_FALSE(classified.has_value());
+        CHECK(classified.error() == reason);
+    };
+
+    SECTION("valid, also with a body's components") {
+        registry.emplace<RigidBody>(entity);
+        registry.emplace<Collider>(entity);
+        const auto classified = classify_character(registry, entity);
+        REQUIRE(classified.has_value());
+        CHECK(classified->transform == &registry.get<Transform>(entity));
+        CHECK(classified->controller == &registry.get<CharacterController>(entity));
+    }
+    SECTION("no Transform") {
+        registry.remove<Transform>(entity);
+        require_character_reason(CharacterIneligibility::MissingTransform);
+    }
+    SECTION("a parent (root-only rule)") {
+        registry.emplace<aurore::scene::Parent>(entity,
+                                                aurore::scene::Parent{.parent = registry.create()});
+        registry.get<CharacterController>(entity).radius = -1.0F;
+        require_character_reason(CharacterIneligibility::HasParent);
+    }
+    SECTION("no character controller") {
+        registry.remove<CharacterController>(entity);
+        require_character_reason(CharacterIneligibility::MissingCharacterController);
+    }
+    SECTION("value rules: transform, then controller") {
+        registry.get<Transform>(entity).position.y = infinity;
+        registry.get<CharacterController>(entity).height = 0.1F;
+        require_character_reason(CharacterIneligibility::InvalidTransform);
+        registry.get<Transform>(entity).position.y = 0.0F;
+        require_character_reason(CharacterIneligibility::InvalidCharacterController);
+    }
+    SECTION("a deleted entity") {
+        registry.destroy(entity);
+        require_character_reason(CharacterIneligibility::MissingTransform);
+    }
+}
+
+TEST_CASE("character controller validity boundaries", "[physics_eligibility][character]") {
+    using aurore::scene::valid_character_controller;
+    CHECK(valid_character_controller(CharacterController{}));
+    // Boundaries that are valid: a sphere-shaped capsule, standing still, no jump, no step, the
+    // highest speed.
+    CHECK(valid_character_controller(CharacterController{.radius = 0.5F, .height = 1.0F}));
+    CHECK(valid_character_controller(CharacterController{.walk_speed = 0.0F}));
+    CHECK(valid_character_controller(
+        CharacterController{.walk_speed = aurore::ecs::kMaxCharacterWalkSpeed}));
+    CHECK(valid_character_controller(CharacterController{.jump_height = 0.0F}));
+    CHECK(valid_character_controller(CharacterController{.step_height = 0.0F}));
+    CHECK(valid_character_controller(CharacterController{.max_slope_degrees = 89.9F}));
+
+    CHECK_FALSE(valid_character_controller(CharacterController{.radius = 0.0F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.radius = nan_value}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.radius = 0.5F, .height = 0.99F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.height = infinity}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.walk_speed = -0.1F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.walk_speed = 20.01F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.jump_height = -0.1F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.max_slope_degrees = 0.0F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.max_slope_degrees = 90.0F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.step_height = -0.01F}));
+    CHECK_FALSE(valid_character_controller(CharacterController{.step_height = nan_value}));
 }
 
 TEST_CASE("physics value validity boundaries", "[physics][physics_eligibility]") {

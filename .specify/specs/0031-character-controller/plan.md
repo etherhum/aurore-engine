@@ -1,6 +1,6 @@
 # Plan: 0031 - Character controller (M28 / Phase 13b-controller)
 
-Status: DRAFT (2026-12-04) — prepared by 0030:T005 from the approved M28 reservation (ADR-0024); T000 (research, the decision packet and the human's architecture approval) runs first and may re-split T001-T003, preserving IDs and R1-R8. The sections below describe boundaries to be confirmed or replaced by the T000 ADR; they are not approved designs.
+Status: IN_PROGRESS (2026-12-04; opened by 0031:T000 after M27's verified delivery; was DRAFT) — prepared by 0030:T005 from the approved M28 reservation (ADR-0024); T000 obtained the human's architecture approval, [ADR-0028](../../../docs/decisions/ADR-0028-character-controller.md), and re-split the implementation into T001, T002, T002a and T003 (IDs and R1-R8 preserved). The implementation boundaries below are the approved ones; ADR-0028 owns the design.
 
 ## Authority and starting boundary
 
@@ -34,7 +34,7 @@ Minimum packet, based on actual source and official references rather than guess
 
 **Gate:** T001+ start only after T000's delivery is verified and the human's answers and Main's resolutions are in the [tasks receipt](tasks.md). A needed public-API change, new module, dependency, file format or ownership change outside the approved ADR returns to human disposition.
 
-## Implementation boundaries (to be approved by the T000 ADR)
+## Implementation boundaries (approved by ADR-0028)
 
 Behavioral test contract common to all tasks: CPU tests are ImGui-free and window-free and run the real physics backend; permanent tests cover behaviour and boundaries (walking speed and stopping, jump only when grounded, gravity and landing, slope and step limits, wall blocking and sliding, ground state, determinism over a recorded sequence, validation of bad parameters, Play/Stop restore with a character), never wiring or constants alone.
 
@@ -42,13 +42,16 @@ Behavioral test contract common to all tasks: CPU tests are ImGui-free and windo
 The packet above, the human's actual approval recorded exactly, a new ADR (with the ADR-0013 amendments), and the later tasks' scopes updated to the approved design.
 
 ### T001 - Physics boundary: capsule and character
-The approved capsule shape and character surface on `PhysicsBackend` and its Jolt implementation, any approved query, and behavioural tests against the real backend; no ECS, scene or editor change.
+The character surface on `PhysicsBackend` (ADR-0028 section 2) implemented with Jolt `CharacterVirtual` and a private capsule, updated at the start of each tick, and behavioural tests against the real backend; no public query, no capsule in `physics::Shape`, no ECS, scene or editor change.
 
-### T002 - Character system and authoring
-The approved character component (and its scene persistence if approved), the per-tick character system in the approved owner, driven by the action snapshot before physics, and the editor's authoring surface and outline; behavioural tests of the system and of Play/Stop restore.
+### T002 - Character component, scene entry and system
+`ecs::CharacterController` and its additive scene entry, `simulation::CharacterSystem` with the ADR-0028 movement rules driven by the action snapshot before physics, the `PhysicsSync` skip rule and the Play session's calls; behavioural tests of the rules, the round trip and Play/Stop restore.
+
+### T002a - Editor authoring surface
+Add Component > Character Controller, the Inspector section through the physics history entry, and the capsule outline; ImGui-free logic tested, a live smoke.
 
 ### T003 - Play integration and demo course
-The character in the editor's Play session, the approved movement direction and watching rule, and the approved demo course.
+The view's yaw at Play start as the reference direction, the fixed view, and the committed course scene in `projects/Sandbox/Assets/Scenes/`.
 
 ### T004 - Real-editor acceptance
 The live matrix below with real logs, keyboard/mouse and a gamepad, the approved measurements and the required behavioural regressions. Bounded corrections only; no new mechanism.

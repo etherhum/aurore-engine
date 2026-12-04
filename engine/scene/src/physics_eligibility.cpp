@@ -59,6 +59,9 @@ classify_physics_body(const ecs::Registry& registry, ecs::Entity entity) {
     if (registry.has<Parent>(entity) && registry.get<Parent>(entity).parent != ecs::kNullEntity) {
         return std::unexpected(PhysicsIneligibility::HasParent);
     }
+    if (registry.has<ecs::CharacterController>(entity)) {
+        return std::unexpected(PhysicsIneligibility::HasCharacterController);
+    }
     if (!registry.has<ecs::RigidBody>(entity)) {
         return std::unexpected(PhysicsIneligibility::MissingRigidBody);
     }
@@ -87,6 +90,9 @@ std::string_view physics_ineligibility_message(PhysicsIneligibility reason) noex
         return "Not simulated: the entity has no Transform.";
     case PhysicsIneligibility::HasParent:
         return "Not simulated: physics bodies must be root entities (this one has a parent).";
+    case PhysicsIneligibility::HasCharacterController:
+        return "Not simulated as a body: the entity is a character (its Character Controller is "
+               "its collision).";
     case PhysicsIneligibility::MissingRigidBody:
         return "Not simulated: a Collider needs a Rigid Body (use Static for scenery).";
     case PhysicsIneligibility::MissingCollider:
@@ -100,6 +106,55 @@ std::string_view physics_ineligibility_message(PhysicsIneligibility reason) noex
         return "Not simulated: the Collider has an invalid size or centre.";
     }
     return "Not simulated.";
+}
+
+bool valid_character_controller(const ecs::CharacterController& controller) noexcept {
+    const auto finite = [](float value) noexcept { return std::isfinite(value); };
+    return finite(controller.radius) && finite(controller.height) &&
+           finite(controller.walk_speed) && finite(controller.jump_height) &&
+           finite(controller.max_slope_degrees) && finite(controller.step_height) &&
+           controller.radius > 0.0F && controller.height >= 2.0F * controller.radius &&
+           controller.walk_speed >= 0.0F && controller.walk_speed <= ecs::kMaxCharacterWalkSpeed &&
+           controller.jump_height >= 0.0F && controller.max_slope_degrees > 0.0F &&
+           controller.max_slope_degrees < 90.0F && controller.step_height >= 0.0F;
+}
+
+std::expected<CharacterComponents, CharacterIneligibility>
+classify_character(const ecs::Registry& registry, ecs::Entity entity) {
+    if (!registry.has<ecs::Transform>(entity)) {
+        return std::unexpected(CharacterIneligibility::MissingTransform);
+    }
+    if (registry.has<Parent>(entity) && registry.get<Parent>(entity).parent != ecs::kNullEntity) {
+        return std::unexpected(CharacterIneligibility::HasParent);
+    }
+    if (!registry.has<ecs::CharacterController>(entity)) {
+        return std::unexpected(CharacterIneligibility::MissingCharacterController);
+    }
+    const auto& transform = registry.get<ecs::Transform>(entity);
+    const auto& controller = registry.get<ecs::CharacterController>(entity);
+    if (!valid_physics_transform(transform)) {
+        return std::unexpected(CharacterIneligibility::InvalidTransform);
+    }
+    if (!valid_character_controller(controller)) {
+        return std::unexpected(CharacterIneligibility::InvalidCharacterController);
+    }
+    return CharacterComponents{.transform = &transform, .controller = &controller};
+}
+
+std::string_view character_ineligibility_message(CharacterIneligibility reason) noexcept {
+    switch (reason) {
+    case CharacterIneligibility::MissingTransform:
+        return "Not a character: the entity has no Transform.";
+    case CharacterIneligibility::HasParent:
+        return "Not a character: characters must be root entities (this one has a parent).";
+    case CharacterIneligibility::MissingCharacterController:
+        return "Not a character: the entity has no Character Controller.";
+    case CharacterIneligibility::InvalidTransform:
+        return "Not a character: the Transform position or rotation is not a valid number.";
+    case CharacterIneligibility::InvalidCharacterController:
+        return "Not a character: the Character Controller has an invalid value.";
+    }
+    return "Not a character.";
 }
 
 } // namespace aurore::scene

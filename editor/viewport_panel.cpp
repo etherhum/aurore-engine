@@ -16,6 +16,7 @@
 #include "collider_outline.hpp"
 #include "edit_history.hpp"
 #include "gizmo.hpp"
+#include "physics_authoring.hpp"
 #include "play_mode_style.hpp"
 
 namespace aurore::editor {
@@ -149,6 +150,29 @@ void draw_collider_outline(ImDrawList& draw_list, ecs::Registry& registry, ecs::
     }
 }
 
+// The character's capsule outline (ADR-0028 section 4), beside the collider outlines and with
+// their colours: green for the character Play uses, amber when Play does not use it (the
+// Inspector says why). Upright at the entity's world position, which is the feet.
+void draw_character_outline(ImDrawList& draw_list, ecs::Registry& registry, ecs::Entity entity,
+                            const core::Mat4& view, const core::Mat4& projection,
+                            const OutlineRect& rect) {
+    if (!registry.valid(entity) || !registry.has<ecs::CharacterController>(entity) ||
+        !registry.has<scene::WorldTransform>(entity)) {
+        return;
+    }
+    const core::Vec3 feet =
+        collider_pose(registry.get<scene::WorldTransform>(entity).matrix).position;
+    const ImU32 color = character_status_message(registry, entity).has_value() ? kColliderIneligible
+                                                                               : kColliderEligible;
+    for (const WorldSegment& segment :
+         character_outline_segments(registry.get<ecs::CharacterController>(entity), feet)) {
+        if (const auto line = project_outline_segment(segment, view, projection, rect)) {
+            draw_list.AddLine(ImVec2(line->ax, line->ay), ImVec2(line->bx, line->by), color,
+                              kColliderLineThickness);
+        }
+    }
+}
+
 } // namespace
 
 std::optional<DropPoint> ViewportPanel::drop_point_at(ViewportPoint cursor) const noexcept {
@@ -258,8 +282,8 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
             handle_asset_drop();
         }
 
-        // The collider outlines: draw-list lines only (no item), below the gizmo and clipped to
-        // the image, so hover, picking and the drop target are unchanged.
+        // The collider and character outlines: draw-list lines only (no item), below the gizmo and
+        // clipped to the image, so hover, picking and the drop target are unchanged.
         if (image.visible) {
             const ImVec2 image_size = ImGui::GetItemRectSize();
             const OutlineRect rect{
@@ -273,8 +297,14 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
                     static_cast<void>(collider);
                     draw_collider_outline(draw_list, registry, entity, view, projection, rect);
                 }
+                for (const auto& [entity, controller] :
+                     ecs::View<ecs::CharacterController>(registry)) {
+                    static_cast<void>(controller);
+                    draw_character_outline(draw_list, registry, entity, view, projection, rect);
+                }
             } else {
                 draw_collider_outline(draw_list, registry, selected, view, projection, rect);
+                draw_character_outline(draw_list, registry, selected, view, projection, rect);
             }
             // The Play indication: draw-list only, like the outlines.
             if (const char* label = editor_mode_label(mode)) {

@@ -1,0 +1,584 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            10.0,
+            0.25,
+            8.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "ac47e271-1b7f-4ae1-8965-7b06bab79107"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Floor",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            -0.25,
+            -4.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            20.0,
+            0.5,
+            16.0
+          ]
+        }
+      },
+      "id": 0,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            10.0,
+            0.25,
+            6.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "ac47e271-1b7f-4ae1-8965-7b06bab79107"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Lower Floor",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            -1.75,
+            -18.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            20.0,
+            0.5,
+            12.0
+          ]
+        }
+      },
+      "id": 1,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            1.0,
+            4.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Side Wall",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -6.0,
+            1.0,
+            -4.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            8.0
+          ]
+        }
+      },
+      "id": 2,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            2.0,
+            1.0,
+            0.25
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Back Wall",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -4.0,
+            1.0,
+            -8.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            4.0,
+            2.0,
+            0.5
+          ]
+        }
+      },
+      "id": 3,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.75,
+            0.10000000149011612,
+            1.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Step 0.2 m",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            -1.5,
+            0.10000000149011612,
+            -4.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            0.20000000298023224,
+            2.0
+          ]
+        }
+      },
+      "id": 4,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.75,
+            0.25,
+            1.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Step 0.5 m",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            1.5,
+            0.25,
+            -4.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            0.5,
+            2.0
+          ]
+        }
+      },
+      "id": 5,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            1.0,
+            0.25,
+            2.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Slope 30 deg",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            4.5,
+            0.7834936380386353,
+            -3.857050895690918
+          ],
+          "rotation": [
+            0.9659258127212524,
+            0.258819043636322,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0,
+            0.5,
+            4.0
+          ]
+        }
+      },
+      "id": 6,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Slope Platform",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            4.5,
+            1.0,
+            -6.464101791381836
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0,
+            2.0,
+            2.0
+          ]
+        }
+      },
+      "id": 7,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            1.0,
+            0.25,
+            1.5
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "fe3aaa9f-a6b6-4401-9be9-32906b1d41f6"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Slope 55 deg",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 1.0,
+          "motion_type": "static",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            7.5,
+            1.0853339433670044,
+            -3.065152645111084
+          ],
+          "rotation": [
+            0.8870108127593994,
+            0.4617486000061035,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0,
+            0.5,
+            3.0
+          ]
+        }
+      },
+      "id": 8,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Collider": {
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "half_extents": [
+            0.25,
+            0.25,
+            0.25
+          ],
+          "shape": "box"
+        },
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Crate",
+        "RigidBody": {
+          "friction": 0.5,
+          "mass": 5.0,
+          "motion_type": "dynamic",
+          "restitution": 0.0
+        },
+        "Transform": {
+          "position": [
+            3.0,
+            0.25,
+            1.5
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      },
+      "id": 9,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Light": {
+          "cast_shadows": true,
+          "color": [
+            1.0,
+            0.9700000286102295,
+            0.9200000166893005
+          ],
+          "intensity": 0.6000000238418579,
+          "range": 0.0,
+          "type": "directional"
+        },
+        "Name": "Sun",
+        "Transform": {
+          "position": [
+            -1.5,
+            4.0,
+            1.0
+          ],
+          "rotation": [
+            0.8297587633132935,
+            -0.45989179611206055,
+            0.27658623456954956,
+            0.1532972753047943
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 10,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "CharacterController": {
+          "height": 1.7999999523162842,
+          "jump_height": 1.0,
+          "max_slope_degrees": 45.0,
+          "radius": 0.30000001192092896,
+          "step_height": 0.30000001192092896,
+          "walk_speed": 5.0
+        },
+        "Name": "Player",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 11,
+      "parent_ref": null
+    }
+  ],
+  "version": 1
+}

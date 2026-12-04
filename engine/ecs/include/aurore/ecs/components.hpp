@@ -46,6 +46,25 @@ struct Collider {
     friend bool operator==(const Collider&, const Collider&) = default;
 };
 
+// The player character of an entity (ADR-0028 section 4): an upright capsule whose feet are at the
+// entity's origin, in meters, and its movement values. Play spawns one character from it
+// (simulation::CharacterSystem); an entity with it is not also a physics body. Valid values
+// (scene::valid_character_controller): finite, radius > 0, height >= 2 * radius, walk_speed in
+// [0, kMaxCharacterWalkSpeed], jump_height >= 0, max_slope_degrees in (0, 90), step_height >= 0.
+struct CharacterController {
+    float radius = 0.3F;
+    float height = 1.8F; // total, the feet at the entity's origin
+    float walk_speed = 5.0F;
+    float jump_height = 1.0F;
+    float max_slope_degrees = 45.0F;
+    float step_height = 0.3F;
+    friend bool operator==(const CharacterController&, const CharacterController&) = default;
+};
+
+// The highest authored walking speed, meters per second (ADR-0028 section 5: no wall is passed
+// through up to it).
+inline constexpr float kMaxCharacterWalkSpeed = 20.0F;
+
 // References an imported/registered mesh asset (spec 0014-asset-
 // pipeline-foundation T007, human-approved 2026-09-16).
 // `engine/ecs` gains a dependency on the new `engine/assets` module,

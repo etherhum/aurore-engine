@@ -5,6 +5,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <initializer_list>
 #include <variant>
 
 namespace aurore::editor {
@@ -19,17 +20,22 @@ bool positive_finite(float v) noexcept {
     return std::isfinite(v) && v > 0.0F;
 }
 
-void append_circle(std::vector<WorldSegment>& out, const core::Vec3& center,
-                   const core::Vec3& axis_u, const core::Vec3& axis_v, float radius) {
+// `segments` segments from axis_u (angle 0) towards axis_v over `sweep` radians.
+void append_arc(std::vector<WorldSegment>& out, const core::Vec3& center, const core::Vec3& axis_u,
+                const core::Vec3& axis_v, float radius, float sweep, int segments) {
     core::Vec3 previous = center + axis_u * radius;
-    for (int i = 1; i <= kSphereCircleSegments; ++i) {
-        const float angle = glm::two_pi<float>() * static_cast<float>(i) /
-                            static_cast<float>(kSphereCircleSegments);
+    for (int i = 1; i <= segments; ++i) {
+        const float angle = sweep * static_cast<float>(i) / static_cast<float>(segments);
         const core::Vec3 next =
             center + (axis_u * std::cos(angle) + axis_v * std::sin(angle)) * radius;
         out.push_back({previous, next});
         previous = next;
     }
+}
+
+void append_circle(std::vector<WorldSegment>& out, const core::Vec3& center,
+                   const core::Vec3& axis_u, const core::Vec3& axis_v, float radius) {
+    append_arc(out, center, axis_u, axis_v, radius, glm::two_pi<float>(), kSphereCircleSegments);
 }
 
 } // namespace
@@ -102,6 +108,34 @@ std::vector<WorldSegment> collider_outline_segments(const ecs::Collider& collide
         append_circle(out, center, ay, az, sphere->radius);
         append_circle(out, center, az, ax, sphere->radius);
     }
+    return out;
+}
+
+std::vector<WorldSegment> character_outline_segments(const ecs::CharacterController& controller,
+                                                     const core::Vec3& feet) {
+    std::vector<WorldSegment> out;
+    const float radius = controller.radius;
+    const float height = controller.height;
+    if (!finite_vec(feet) || !positive_finite(radius) || !std::isfinite(height) ||
+        height < 2.0F * radius) {
+        return out;
+    }
+    const core::Vec3 x(1.0F, 0.0F, 0.0F);
+    const core::Vec3 y(0.0F, 1.0F, 0.0F);
+    const core::Vec3 z(0.0F, 0.0F, 1.0F);
+    const core::Vec3 bottom = feet + y * radius;
+    const core::Vec3 top = feet + y * (height - radius);
+    out.reserve(kCapsuleSegmentCount);
+    append_circle(out, bottom, x, z, radius);
+    append_circle(out, top, x, z, radius);
+    for (const core::Vec3& side : {x, -x, z, -z}) {
+        out.push_back({bottom + side * radius, top + side * radius});
+    }
+    const float half_turn = glm::pi<float>();
+    append_arc(out, bottom, x, -y, radius, half_turn, kCapsuleArcSegments);
+    append_arc(out, bottom, z, -y, radius, half_turn, kCapsuleArcSegments);
+    append_arc(out, top, x, y, radius, half_turn, kCapsuleArcSegments);
+    append_arc(out, top, z, y, radius, half_turn, kCapsuleArcSegments);
     return out;
 }
 

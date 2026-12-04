@@ -1,10 +1,12 @@
 #pragma once
 
+#include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 #include <aurore/simulation/tick_clock.hpp>
 
@@ -30,8 +32,10 @@ namespace aurore::editor {
 // Play builds a runtime copy of the authored scene, parks the authored `Scene` object untouched
 // in this session and puts the copy in the editor's scene slot, so every panel, the renderer and
 // picking use it. The copy's rigid bodies are simulated by a `simulation::PhysicsSync` over a
-// physics backend owned by this session. Stop destroys the sync, then the backend, then the
-// runtime scene, and puts the authored scene object back: exactness is by construction (same
+// physics backend owned by this session, and its one character (ADR-0028) by a
+// `simulation::CharacterSystem` over the same backend. Stop destroys the character system, the
+// sync, then the backend, then the runtime scene, and puts the authored scene object back:
+// exactness is by construction (same
 // object, handles, values, hierarchy and environment). The selection follows both swaps through
 // the copy's handle map. Nothing here is serialized or recorded in the authored edit history.
 //
@@ -43,6 +47,12 @@ namespace aurore::editor {
 //
 // The owner calls stop() before destroying the session or the scene slot (quitting while playing
 // stops first). A session destroyed while playing frees the parked authored scene.
+
+// The reference yaw for Play (ADR-0028 section 6) from the view's forward direction: the yaw about
+// +Y, in the convention of simulation::planar_move_direction, whose forward is `view_forward`
+// projected on the ground (so "forward" walks away from the viewer). A view looking (nearly)
+// straight up or down has no horizontal facing and gives 0 (forward -Z). Non-finite input gives 0.
+[[nodiscard]] float reference_yaw_from_view(core::Vec3 view_forward) noexcept;
 
 // The physics backend's body capacity: Play is refused above it (ADR-0026 section 7).
 inline constexpr std::size_t kMaxPlayBodies = 1024;
@@ -104,12 +114,14 @@ public:
     PlaySession& operator=(PlaySession&&) = delete;
 
     // Starts Play on `current_scene`. `prepare(Scene&)` runs on the copy before it is used (the
-    // editor passes prepare_editor_scene). Refused when already playing or when the copy has more
-    // than kMaxPlayBodies bodies; any failure leaves the scene slot, the selection and this
-    // session unchanged.
+    // editor passes prepare_editor_scene). `reference_yaw_radians` is the yaw the character's
+    // `move` is relative to for the whole session (ADR-0028 section 6: the editor passes
+    // reference_yaw_from_view of its view at Play start; simulation::planar_move_direction).
+    // Refused when already playing or when the copy has more than kMaxPlayBodies bodies; any
+    // failure leaves the scene slot, the selection and this session unchanged.
     template <typename PrepareScene>
     PlayStartResult play(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
-                         PrepareScene&& prepare) {
+                         PrepareScene&& prepare, float reference_yaw_radians = 0.0F) {
         if (playing()) {
             return {.status = PlayStartStatus::AlreadyPlaying,
                     .bodies = 0,
@@ -119,7 +131,8 @@ public:
         try {
             RuntimeCopy copy = copy_scene_for_play(*current_scene);
             std::forward<PrepareScene>(prepare)(*copy.scene);
-            return commit_play(std::move(copy), current_scene, selection, started);
+            return commit_play(std::move(copy), current_scene, selection, started,
+                               reference_yaw_radians);
         } catch (const std::exception& ex) {
             return failed_play(ex.what());
         }
@@ -130,8 +143,9 @@ public:
 
     // Advances the simulation by one frame unless paused, through the simulation tick clock
     // (ADR-0027 section 5: 1/60 s ticks, 0.25 s clamp, at most 15 ticks). `frame_actions` are
-    // this frame's input actions; each tick gets its own snapshot (no per-tick system reads them
-    // before M28). A frame that runs no tick still reconciles the bodies.
+    // this frame's input actions; each tick gets its own snapshot, which the character system reads
+    // before the physics tick (ADR-0028 section 3). A frame that runs no tick still reconciles the
+    // bodies.
     PlayFrameResult advance(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
                             float frame_delta_seconds,
                             const input::ActionState& frame_actions = {});
@@ -172,11 +186,23 @@ public:
         return stats_;
     }
 
+    // The runtime entity of the Play character while playing (ADR-0028 section 4), otherwise
+    // ecs::kNullEntity.
+    [[nodiscard]] ecs::Entity character_entity() const noexcept {
+        return characters_ != nullptr ? characters_->character_entity() : ecs::kNullEntity;
+    }
+
+    // The reference yaw taken at Play start while playing, otherwise 0.
+    [[nodiscard]] float reference_yaw() const noexcept {
+        return characters_ != nullptr ? characters_->reference_yaw() : 0.0F;
+    }
+
 private:
     using Clock = std::chrono::steady_clock;
 
     PlayStartResult commit_play(RuntimeCopy copy, std::unique_ptr<scene::Scene>& current_scene,
-                                SelectionState& selection, Clock::time_point started);
+                                SelectionState& selection, Clock::time_point started,
+                                float reference_yaw_radians);
     static PlayStartResult failed_play(const char* cause);
     // Runs `run` (the clock's frame or single tick); a backend failure stops Play.
     template <typename Run>
@@ -186,13 +212,14 @@ private:
     [[nodiscard]] ecs::Entity runtime_of(ecs::Entity authored) const noexcept;
     [[nodiscard]] ecs::Entity authored_of(ecs::Entity runtime) const noexcept;
 
-    // Declared in reverse destruction order (ADR-0026 section 6): the sync goes before the
-    // backend it uses, then the Play history, then the parked authored scene (the runtime scene
-    // lives in the owner's slot).
+    // Declared in reverse destruction order (ADR-0026 section 6): the character system and the sync
+    // go before the backend they use, then the Play history, then the parked authored scene (the
+    // runtime scene lives in the owner's slot).
     std::unique_ptr<scene::Scene> authored_;
     std::unique_ptr<EditHistory> history_;
     std::unique_ptr<physics::PhysicsBackend> backend_;
     std::unique_ptr<simulation::PhysicsSync> sync_;
+    std::unique_ptr<simulation::CharacterSystem> characters_;
     std::vector<HandleRemap> handles_; // from = authored, to = runtime
     bool paused_ = false;
     // Drives every tick of the session; its tick count is the session line's tick count.

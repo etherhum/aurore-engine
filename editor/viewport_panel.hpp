@@ -74,8 +74,9 @@ public:
     // The image is also the drop target of the browser's asset payload (submitted right after the
     // image and before the gizmo): while a mesh or material payload hovers it, a marker previews
     // the drop point; the release records one AssetDropRequest. A texture payload is not accepted.
-    // The collider outlines (ADR-0025 section 8) are drawn on the image: the selected entity's
-    // always, every collider's when `show_all_colliders`. They are ImGui lines, so they never
+    // The collider outlines (ADR-0025 section 8) and the character capsule outlines (ADR-0028
+    // section 4) are drawn on the image: the selected entity's always, every one when
+    // `show_all_colliders`. They are ImGui lines, so they never
     // change picking, selection or the entity-id target. Outside edit mode, `mode` draws the Play
     // indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
     void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,

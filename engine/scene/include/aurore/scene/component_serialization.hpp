@@ -78,6 +78,19 @@ void to_json(nlohmann::json& j, const Collider& collider);
 // numbers, a non-positive half extent or radius, a non-number or non-finite "radius". Never throws.
 [[nodiscard]] std::expected<Collider, std::string> collider_from_json(const nlohmann::json& j);
 
+// CharacterController serialization (0031:T002, ADR-0028 section 4, the optional additive
+// "CharacterController" entry): {"radius", "height", "walk_speed", "jump_height",
+// "max_slope_degrees", "step_height"}, meters, meters per second and degrees. to_json writes every
+// key.
+void to_json(nlohmann::json& j, const CharacterController& controller);
+
+// Tolerant parse: a missing key takes the CharacterController default and an unknown key is
+// ignored; the first unusable value returns its description instead of a CharacterController.
+// Unusable: not an object, a non-number or non-finite (as a float) value, or a value outside
+// scene::valid_character_controller's ranges. Never throws.
+[[nodiscard]] std::expected<CharacterController, std::string>
+character_controller_from_json(const nlohmann::json& j);
+
 } // namespace aurore::ecs
 
 namespace aurore::scene {
@@ -106,8 +119,8 @@ struct ComponentTypeEntry {
 // hierarchy is expressed structurally via "parent_ref" (plan.md's "Data
 // layout"), and WorldTransform is derived/recomputed, never serialized.
 // MeshRenderer is registered as of spec 0014-asset-pipeline-foundation
-// T008. The optional Name, Light, MaterialRef, RigidBody and Collider entries follow it in this
-// order (the registry has seven entries).
+// T008. The optional Name, Light, MaterialRef, RigidBody, Collider and CharacterController entries
+// follow it in this order (the registry has eight entries).
 [[nodiscard]] const std::vector<ComponentTypeEntry>& component_registry();
 
 } // namespace aurore::scene

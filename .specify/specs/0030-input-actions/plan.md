@@ -1,6 +1,6 @@
 # Plan: 0030 - Input actions (M27 / Phase 13d-input)
 
-Status: IN_PROGRESS (2026-12-04; opened by 0030:T000 after M26's verified delivery; was DRAFT; T000-T004 delivered through PR#174-PR#179, T005 converges M27) — prepared by 0029:T005 from the approved M27 reservation (ADR-0024); T000 obtained the human's architecture approval, [ADR-0027](../../../docs/decisions/ADR-0027-input-actions.md), and re-split the implementation into T001, T001a, T002 and T003 (IDs and R1-R8 preserved). The implementation boundaries below are the approved ones; ADR-0027 owns the design.
+Status: COMPLETE (2026-12-04; T000-T005 delivered through PR#174-PR#180, T005 verified by 0031:T000; opened by 0030:T000 after M26's verified delivery) — prepared by 0029:T005 from the approved M27 reservation (ADR-0024); T000 obtained the human's architecture approval, [ADR-0027](../../../docs/decisions/ADR-0027-input-actions.md), and re-split the implementation into T001, T001a, T002 and T003 (IDs and R1-R8 preserved). The implementation boundaries below are the approved ones; ADR-0027 owns the design.
 
 ## Authority and starting boundary
 

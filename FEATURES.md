@@ -694,21 +694,23 @@ Phase 14+ direction and historical acceptance are unchanged.
 
 Bundle (COMPLETE 2026-12-04, prepared by 0026:T005): `.specify/specs/0029-editor-play-stop/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003-T005; T000 obtained the architecture approval, [ADR-0026](docs/decisions/ADR-0026-editor-play-stop.md): an `aurore_simulation` module, a runtime copy restored by swap at Stop, edits discarded at Stop, Play/Pause/Step/Stop; T000-T005 are delivered (PR#167-PR#173); T005 prepared the M27 bundle).
 
-- [ ] F3001 — M27 input actions: named move/look/jump actions over keyboard,
+- [x] F3001 — M27 input actions: named move/look/jump actions over keyboard,
       mouse and gamepad, cursor capture. Reserved path:
       `.specify/specs/0030-input-actions/`.
 
-Bundle (IN_PROGRESS since 2026-12-04, prepared by 0029:T005): `.specify/specs/0030-input-actions/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T001a, T002, T003-T005; T000 obtained the architecture approval, [ADR-0027](docs/decisions/ADR-0027-input-actions.md): a new `aurore_input` module, GameInput gamepads from vcpkg, click-to-capture with Escape releasing first, fixed default bindings, one tick clock in `aurore_simulation`, an Input panel; T000-T004 are delivered (PR#174-PR#179; T004 proved the live matrix with a PS5 DualSense) and T005 converges the stage and prepares the M28 bundle).
+Bundle (COMPLETE 2026-12-04, prepared by 0029:T005): `.specify/specs/0030-input-actions/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T001a, T002, T003-T005; T000 obtained the architecture approval, [ADR-0027](docs/decisions/ADR-0027-input-actions.md): a new `aurore_input` module, GameInput gamepads from vcpkg, click-to-capture with Escape releasing first, fixed default bindings, one tick clock in `aurore_simulation`, an Input panel; T000-T005 are delivered (PR#174-PR#180; T004 proved the live matrix with a PS5 DualSense); T005 prepared the M28 bundle).
 
 - [ ] F3101 — M28 character controller (Phase 13b proper): a capsule character
       on the Jolt character support behind the Jolt-free interface. Reserved
       path: `.specify/specs/0031-character-controller/`.
 
-Bundle (DRAFT, prepared 2026-12-04 by 0030:T005): `.specify/specs/0031-character-controller/` (spec R1-R8, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved).
+Bundle (IN_PROGRESS since 2026-12-04, prepared by 0030:T005): `.specify/specs/0031-character-controller/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003-T005; T000 obtained the architecture approval, [ADR-0028](docs/decisions/ADR-0028-character-controller.md): Jolt `CharacterVirtual` behind a Jolt-free character API with a private capsule, a `CharacterSystem` in `aurore_simulation`, a saved `CharacterController` component with tunable fields, `move` relative to the view's yaw at Play start, a committed course scene; T001+ pending).
 
 - [ ] F3201 — M29 character camera: a camera component and a third-person follow
       camera with obstruction handling. Reserved path:
       `.specify/specs/0032-character-camera/`.
+
+Bundle (DRAFT, prepared by 0031:T005 on 2026-12-04): `.specify/specs/0032-character-camera/` (spec R1-R8, plan, research with the source facts, tasks T000-T005); only the product scope is approved (ADR-0024), T000 obtains the architecture approval before any implementation.
 - [ ] F3301 — M30 playable walking skeleton: vertical slice #5 on a starter scene
       in Play. Reserved path: `.specify/specs/0033-playable-walking-skeleton/`.
 - [ ] F3401 — M31 character polish: interpolation, a character mesh and facing.

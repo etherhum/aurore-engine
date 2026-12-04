@@ -1,7 +1,8 @@
 #pragma once
 
 // Which entities become physics bodies (ADR-0013's rule, shared by ADR-0025): an entity with a
-// Transform and no parent, a RigidBody and a Collider, all with valid values. This is the only
+// Transform and no parent, no CharacterController (ADR-0028), a RigidBody and a Collider, all with
+// valid values. This is the only
 // copy of the rule: the sample's PhysicsSync (and later the editor's Play mode) creates bodies
 // from `classify_physics_body`, and the editor explains an entity that does not become one with
 // `physics_ineligibility_message`. Pure logic over the registry; no ImGui, no physics backend.
@@ -22,6 +23,8 @@ namespace aurore::scene {
 enum class PhysicsIneligibility : std::uint8_t {
     MissingTransform,
     HasParent,
+    // A character entity is never also a body (ADR-0028 section 4).
+    HasCharacterController,
     MissingRigidBody,
     MissingCollider,
     InvalidTransform,
@@ -51,5 +54,33 @@ classify_physics_body(const ecs::Registry& registry, ecs::Entity entity);
 
 // A fixed one-line explanation per reason, for display.
 [[nodiscard]] std::string_view physics_ineligibility_message(PhysicsIneligibility reason) noexcept;
+
+// Which entities can become the Play character (ADR-0028 section 4): an entity with a Transform and
+// no parent and a CharacterController, all with valid values. Whether it is also the one character
+// Play accepts is the character system's choice. Checked in this order.
+enum class CharacterIneligibility : std::uint8_t {
+    MissingTransform,
+    HasParent,
+    MissingCharacterController,
+    InvalidTransform,
+    InvalidCharacterController,
+};
+
+// The components of an eligible character entity. Valid until the registry's storage changes.
+struct CharacterComponents {
+    const ecs::Transform* transform;
+    const ecs::CharacterController* controller;
+};
+
+// Finite values, radius > 0, height >= 2 * radius, walk_speed in [0, kMaxCharacterWalkSpeed],
+// jump_height >= 0, max_slope_degrees in (0, 90) and step_height >= 0.
+[[nodiscard]] bool valid_character_controller(const ecs::CharacterController& controller) noexcept;
+
+[[nodiscard]] std::expected<CharacterComponents, CharacterIneligibility>
+classify_character(const ecs::Registry& registry, ecs::Entity entity);
+
+// A fixed one-line explanation per reason, for display.
+[[nodiscard]] std::string_view
+character_ineligibility_message(CharacterIneligibility reason) noexcept;
 
 } // namespace aurore::scene

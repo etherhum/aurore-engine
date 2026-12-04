@@ -7,17 +7,20 @@
 #include <aurore/scene/environment_settings.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 
 #include <array>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -30,6 +33,7 @@
 
 using aurore::assets::AssetId;
 using aurore::core::Vec3;
+using aurore::ecs::CharacterController;
 using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
@@ -71,6 +75,7 @@ struct Fixture {
     Entity lamp = kNullEntity;
     Entity bulb = kNullEntity;
     Entity leaf = kNullEntity;
+    Entity player = kNullEntity;
 };
 
 Entity add(Scene& scene, const Transform& transform, const char* name,
@@ -86,7 +91,7 @@ Entity add(Scene& scene, const Transform& transform, const char* name,
 }
 
 // Every component_registry() entry, DemoColor, a three-level hierarchy, a dynamic body that falls
-// onto a static one, and an environment.
+// onto a static one, a character and an environment.
 Fixture make_fixture() {
     Fixture f;
     Scene& scene = *f.scene;
@@ -117,6 +122,10 @@ Fixture make_fixture() {
     registry.emplace<MeshRenderer>(f.leaf,
                                    MeshRenderer{.mesh = AssetId::generate(), .first_index = 3});
     registry.emplace<DemoColor>(f.leaf, DemoColor{.r = 0.9F, .g = 0.8F, .b = 0.7F});
+
+    // The Play character (ADR-0028), standing on the floor away from the falling box.
+    f.player = add(scene, Transform{.position = {2.5F, 0.0F, 2.5F}}, "Player");
+    registry.emplace<CharacterController>(f.player, CharacterController{.walk_speed = 3.0F});
 
     scene.set_environment(EnvironmentSettings{
         .asset = AssetId::generate(), .intensity = 1.25F, .yaw_degrees = 30.0F, .visible = true});
@@ -560,4 +569,144 @@ TEST_CASE("A Step while paused leaves the frames' remainder for after Resume",
     CHECK(session.advance(f.scene, selection, kTick / 2.0F).stepped);
     CHECK(session.stats().ticks == 2);
     REQUIRE(session.stop(f.scene, selection));
+}
+
+// 0031:T002 (ADR-0028 sections 3 and 4): the Play session's one character.
+TEST_CASE("Play moves the character per tick from the snapshot; Pause, Step and Stop keep their "
+          "contracts",
+          "[editor][play][character]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    const auto before = record_scene(*f.scene);
+    ScopedFile saved_before;
+    f.scene->save(saved_before.path);
+    CHECK(session.character_entity() == kNullEntity);
+
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    const Entity player = named(f.scene->registry(), "Player");
+    REQUIRE(session.character_entity() == player);
+    const auto feet = [&] { return f.scene->registry().get<Transform>(player).position; };
+    for (int i = 0; i < 10; ++i) {
+        CHECK(session.advance(f.scene, selection, kTick).stepped); // settles on the floor
+    }
+    const Vec3 start = feet();
+
+    // Forward (yaw 0: -Z) at the component's 3 m/s for 30 ticks.
+    aurore::input::ActionState forward;
+    forward.move = {.x = 0.0F, .y = 1.0F};
+    for (int i = 0; i < 30; ++i) {
+        CHECK(session.advance(f.scene, selection, kTick, forward).stepped);
+    }
+    CHECK(session.stats().ticks == 40);
+    CHECK(std::abs((feet().z - start.z) + 1.5F) < 0.05F);
+    CHECK(std::abs(feet().x - start.x) < 1e-3F);
+
+    // Pause freezes it whatever the input; Step advances exactly one tick.
+    session.pause();
+    const Vec3 paused = feet();
+    CHECK_FALSE(session.advance(f.scene, selection, 0.25F, forward).stepped);
+    CHECK(feet() == paused);
+    CHECK(session.step_once(f.scene, selection, forward).stepped);
+    CHECK(std::abs((feet().z - paused.z) + (3.0F * kTick)) < 1e-3F);
+    session.resume();
+
+    // Stop restores the authored scene exactly; the authored player never moved.
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK(session.character_entity() == kNullEntity);
+    check_same_records(before, record_scene(*f.scene));
+    ScopedFile saved_after;
+    f.scene->save(saved_after.path);
+    CHECK(file_text(saved_after.path) == file_text(saved_before.path));
+    CHECK(file_text(saved_after.path).find("\"CharacterController\"") != std::string::npos);
+
+    // A second Play spawns it again from the authored place.
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    const Entity again = named(f.scene->registry(), "Player");
+    CHECK(session.character_entity() == again);
+    CHECK(f.scene->registry().get<Transform>(again).position == Vec3{2.5F, 0.0F, 2.5F});
+    REQUIRE(session.stop(f.scene, selection));
+}
+
+// 0031:T003 (ADR-0028 section 6): `move` is relative to the view's horizontal facing at Play start.
+TEST_CASE("The reference yaw is the view's horizontal facing", "[editor][play][character]") {
+    using aurore::editor::reference_yaw_from_view;
+    using aurore::simulation::planar_move_direction;
+    const auto forward_of = [](Vec3 view) {
+        return planar_move_direction({.x = 0.0F, .y = 1.0F}, reference_yaw_from_view(view));
+    };
+    const auto near = [](Vec3 a, Vec3 b) { return glm::length(a - b) < 1e-5F; };
+
+    // The editor's default view looks along -Z: yaw 0.
+    CHECK(reference_yaw_from_view({0.0F, -0.3F, -1.0F}) == 0.0F);
+    // Forward walks away from the viewer, on the ground, whatever the pitch and length.
+    CHECK(near(forward_of({1.0F, 0.0F, 0.0F}), {1.0F, 0.0F, 0.0F}));
+    CHECK(near(forward_of({0.0F, 0.5F, 4.0F}), {0.0F, 0.0F, 1.0F}));
+    CHECK(near(forward_of({-2.0F, -5.0F, 0.0F}), {-1.0F, 0.0F, 0.0F}));
+    const float d = std::sqrt(0.5F);
+    CHECK(near(forward_of({3.0F, -1.0F, -3.0F}), {d, 0.0F, -d}));
+    // Right stays right of forward (seen from above).
+    const Vec3 right =
+        planar_move_direction({.x = 1.0F, .y = 0.0F}, reference_yaw_from_view({1.0F, 0.0F, 0.0F}));
+    CHECK(near(right, {0.0F, 0.0F, 1.0F}));
+    // The editor's orbit view (target - eye at orbit yaw a) gives yaw a.
+    for (const float a : {-2.5F, -0.4F, 0.0F, 1.0F, 3.0F}) {
+        const Vec3 view =
+            -Vec3{std::cos(0.32F) * std::sin(a), std::sin(0.32F), std::cos(0.32F) * std::cos(a)};
+        CHECK(std::abs(reference_yaw_from_view(view) - a) < 1e-5F);
+    }
+    // No horizontal facing, or a non-finite one: 0.
+    CHECK(reference_yaw_from_view({0.0F, -1.0F, 0.0F}) == 0.0F);
+    CHECK(reference_yaw_from_view({0.0F, 0.0F, 0.0F}) == 0.0F);
+    CHECK(reference_yaw_from_view({std::nanf(""), 0.0F, -1.0F}) == 0.0F);
+}
+
+TEST_CASE("Play keeps the reference yaw for the session and moves the character along it",
+          "[editor][play][character]") {
+    Fixture f = make_fixture();
+    SelectionState selection;
+    PlaySession session;
+    const float quarter = std::numbers::pi_v<float> / 2.0F; // forward -X
+    REQUIRE(session.play(f.scene, selection, no_prepare, quarter).status ==
+            PlayStartStatus::Started);
+    CHECK(session.reference_yaw() == quarter);
+    const Entity player = named(f.scene->registry(), "Player");
+    const auto feet = [&] { return f.scene->registry().get<Transform>(player).position; };
+    for (int i = 0; i < 10; ++i) {
+        CHECK(session.advance(f.scene, selection, kTick).stepped);
+    }
+    const Vec3 start = feet();
+    aurore::input::ActionState forward;
+    forward.move = {.x = 0.0F, .y = 1.0F};
+    for (int i = 0; i < 20; ++i) { // 1 m at 3 m/s
+        CHECK(session.advance(f.scene, selection, kTick, forward).stepped);
+    }
+    CHECK(std::abs((feet().x - start.x) + 1.0F) < 0.05F);
+    CHECK(std::abs(feet().z - start.z) < 1e-3F);
+    REQUIRE(session.stop(f.scene, selection));
+    CHECK(session.reference_yaw() == 0.0F);
+
+    // A later Play takes its own yaw (the default here).
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(session.reference_yaw() == 0.0F);
+    REQUIRE(session.stop(f.scene, selection));
+}
+
+TEST_CASE("A saved scene with a character loads it back and plays it",
+          "[editor][play][character]") {
+    Fixture f = make_fixture();
+    ScopedFile file;
+    f.scene->save(file.path);
+    auto loaded = std::make_unique<Scene>();
+    loaded->load(file.path);
+    const Entity player = named(loaded->registry(), "Player");
+    REQUIRE(loaded->registry().has<CharacterController>(player));
+    CHECK(loaded->registry().get<CharacterController>(player) ==
+          CharacterController{.walk_speed = 3.0F});
+
+    SelectionState selection;
+    PlaySession session;
+    REQUIRE(session.play(loaded, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(session.character_entity() == named(loaded->registry(), "Player"));
+    REQUIRE(session.stop(loaded, selection));
 }

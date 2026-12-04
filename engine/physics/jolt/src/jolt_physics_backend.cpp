@@ -3,6 +3,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
@@ -10,6 +11,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -153,6 +155,70 @@ BodyHandle next_body_handle() {
     }
 }
 
+void validate_character_desc(const CharacterDesc& desc) {
+    if (!is_finite(desc.position)) {
+        throw std::invalid_argument("Character position must be finite");
+    }
+    if (!std::isfinite(desc.radius) || desc.radius <= 0.0F) {
+        throw std::invalid_argument("Character radius must be finite and positive");
+    }
+    if (!std::isfinite(desc.height) || desc.height < 2.0F * desc.radius) {
+        throw std::invalid_argument(
+            "Character height must be finite and at least twice the radius");
+    }
+    if (!std::isfinite(desc.max_slope_degrees) || desc.max_slope_degrees <= 0.0F ||
+        desc.max_slope_degrees >= 90.0F) {
+        throw std::invalid_argument(
+            "Character maximum slope must be finite and in (0, 90) degrees");
+    }
+    if (!std::isfinite(desc.step_height) || desc.step_height < 0.0F) {
+        throw std::invalid_argument("Character step height must be finite and nonnegative");
+    }
+    if (!std::isfinite(desc.push_strength) || desc.push_strength < 0.0F) {
+        throw std::invalid_argument("Character push strength must be finite and nonnegative");
+    }
+}
+
+JPH::ShapeRefC create_character_shape(const CharacterDesc& desc) {
+    const float half_cylinder = 0.5F * desc.height - desc.radius;
+    if (half_cylinder <= 0.0F) {
+        // A height of exactly twice the radius is a sphere; Jolt's capsule needs a cylinder part.
+        JPH::SphereShapeSettings settings(desc.radius);
+        settings.SetEmbedded();
+        const auto result = settings.Create();
+        if (result.HasError()) {
+            throw std::invalid_argument(result.GetError().c_str());
+        }
+        return result.Get();
+    }
+    JPH::CapsuleShapeSettings settings(half_cylinder, desc.radius);
+    settings.SetEmbedded();
+    const auto result = settings.Create();
+    if (result.HasError()) {
+        throw std::invalid_argument(result.GetError().c_str());
+    }
+    return result.Get();
+}
+
+CharacterHandle next_character_handle() {
+    // Never reused, like body handles, so a stale handle cannot name a later character.
+    static std::atomic<std::uint64_t> next{1};
+    auto value = next.load(std::memory_order_relaxed);
+    for (;;) {
+        if (value == 0) {
+            throw std::overflow_error("Physics character handle identities exhausted");
+        }
+        const auto successor = value == std::numeric_limits<std::uint64_t>::max() ? 0 : value + 1;
+        if (next.compare_exchange_weak(value, successor, std::memory_order_relaxed)) {
+            return {value};
+        }
+    }
+}
+
+core::Vec3 to_vec3(JPH::Vec3Arg value) {
+    return {value.GetX(), value.GetY(), value.GetZ()};
+}
+
 void throw_on_update_error(JPH::EPhysicsUpdateError error) {
     if (error != JPH::EPhysicsUpdateError::None) {
         throw std::runtime_error("Jolt physics update failed with error flags " +
@@ -178,6 +244,7 @@ JoltPhysicsBackend::JoltPhysicsBackend()
       job_system_(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, worker_count()) {
     physics_system_.Init(max_bodies, 0, max_body_pairs, max_contact_constraints,
                          broad_phase_layers_, broad_phase_filter_, object_pair_filter_);
+    physics_system_.SetGravity(JPH::Vec3(0.0F, -kGravityMetersPerSecondSquared, 0.0F));
 }
 
 JoltPhysicsBackend::~JoltPhysicsBackend() {
@@ -318,6 +385,7 @@ void JoltPhysicsBackend::step_one_tick() {
 }
 
 JPH::EPhysicsUpdateError JoltPhysicsBackend::run_tick() {
+    update_characters();
     auto& body_interface = physics_system_.GetBodyInterface();
     for (const auto& [handle, record] : bodies_) {
         if (record.motion_type == MotionType::Kinematic) {
@@ -338,6 +406,134 @@ BodyTransform JoltPhysicsBackend::get_transform(BodyHandle body) const {
     return {{static_cast<float>(position.GetX()), static_cast<float>(position.GetY()),
              static_cast<float>(position.GetZ())},
             {rotation.GetW(), rotation.GetX(), rotation.GetY(), rotation.GetZ()}};
+}
+
+CharacterHandle JoltPhysicsBackend::create_character(const CharacterDesc& desc) {
+    validate_character_desc(desc);
+    JPH::CharacterVirtualSettings settings;
+    settings.SetEmbedded();
+    settings.mShape = create_character_shape(desc);
+    // The character's position is its feet: the capsule's centre sits half its height above.
+    settings.mShapeOffset = JPH::Vec3(0.0F, 0.5F * desc.height, 0.0F);
+    settings.mMaxSlopeAngle = desc.max_slope_degrees * std::numbers::pi_v<float> / 180.0F;
+    settings.mMaxStrength = desc.push_strength;
+    // Only contacts on the lower hemisphere support the character, so a wall or a ceiling
+    // touched by the cylinder or the top never counts as ground.
+    settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -desc.radius);
+
+    CharacterRecord record;
+    record.character = new JPH::CharacterVirtual(&settings, jolt_position(desc.position),
+                                                 JPH::Quat::sIdentity(), 0, &physics_system_);
+    record.update_settings.mWalkStairsStepUp = JPH::Vec3(0.0F, desc.step_height, 0.0F);
+    // Keep the floor over the step height, and at least over a small drop so that walking down a
+    // walkable slope at speed does not hop when the step height is zero.
+    constexpr float min_stick_to_floor = 0.1F;
+    record.update_settings.mStickToFloorStepDown =
+        JPH::Vec3(0.0F, -std::max(desc.step_height, min_stick_to_floor), 0.0F);
+
+    const auto handle = next_character_handle();
+    characters_.emplace(handle.value, std::move(record));
+    return handle;
+}
+
+JoltPhysicsBackend::CharacterRecord&
+JoltPhysicsBackend::character_record(CharacterHandle character) {
+    const auto found = characters_.find(character.value);
+    if (found == characters_.end()) {
+        throw std::invalid_argument("Physics character handle is invalid, stale, or foreign");
+    }
+    return found->second;
+}
+
+const JoltPhysicsBackend::CharacterRecord&
+JoltPhysicsBackend::character_record(CharacterHandle character) const {
+    const auto found = characters_.find(character.value);
+    if (found == characters_.end()) {
+        throw std::invalid_argument("Physics character handle is invalid, stale, or foreign");
+    }
+    return found->second;
+}
+
+void JoltPhysicsBackend::destroy_character(CharacterHandle character) {
+    static_cast<void>(character_record(character));
+    characters_.erase(character.value);
+}
+
+void JoltPhysicsBackend::set_character_velocity(CharacterHandle character, core::Vec3 velocity) {
+    auto& record = character_record(character);
+    if (!is_finite(velocity)) {
+        throw std::invalid_argument("Character velocity must be finite");
+    }
+    record.desired_velocity = JPH::Vec3(velocity.x, velocity.y, velocity.z);
+}
+
+void JoltPhysicsBackend::set_character_position(CharacterHandle character, core::Vec3 position) {
+    auto& record = character_record(character);
+    if (!is_finite(position)) {
+        throw std::invalid_argument("Character position must be finite");
+    }
+    record.character->SetPosition(jolt_position(position));
+    record.last_velocity = JPH::Vec3::sZero();
+    // Jolt keeps the old contacts after a teleport: find the new ones so the ground state and
+    // normal describe the new place at once.
+    const auto broad_phase_filter =
+        physics_system_.GetDefaultBroadPhaseLayerFilter(jolt_layers::moving);
+    const auto layer_filter = physics_system_.GetDefaultLayerFilter(jolt_layers::moving);
+    record.character->RefreshContacts(broad_phase_filter, layer_filter, JPH::BodyFilter{},
+                                      JPH::ShapeFilter{}, temp_allocator_);
+}
+
+CharacterState JoltPhysicsBackend::get_character_state(CharacterHandle character) const {
+    const auto& record = character_record(character);
+    const auto& jolt = *record.character;
+    CharacterState state;
+    state.position = to_vec3(JPH::Vec3(jolt.GetPosition()));
+    state.velocity = to_vec3(record.last_velocity);
+    switch (jolt.GetGroundState()) {
+    case JPH::CharacterBase::EGroundState::OnGround:
+        state.ground = GroundState::OnGround;
+        state.ground_normal = to_vec3(jolt.GetGroundNormal());
+        break;
+    case JPH::CharacterBase::EGroundState::OnSteepGround:
+        state.ground = GroundState::OnSteepGround;
+        state.ground_normal = to_vec3(jolt.GetGroundNormal());
+        break;
+    case JPH::CharacterBase::EGroundState::NotSupported:
+    case JPH::CharacterBase::EGroundState::InAir:
+        state.ground = GroundState::InAir;
+        break;
+    }
+    return state;
+}
+
+void JoltPhysicsBackend::update_characters() {
+    if (characters_.empty()) {
+        return;
+    }
+    // Characters see every layer (as a moving object would) and are updated on this thread,
+    // outside PhysicsSystem::Update, with the backend's workspace.
+    const auto broad_phase_filter =
+        physics_system_.GetDefaultBroadPhaseLayerFilter(jolt_layers::moving);
+    const auto layer_filter = physics_system_.GetDefaultLayerFilter(jolt_layers::moving);
+    const JPH::BodyFilter body_filter;
+    const JPH::ShapeFilter shape_filter;
+    const auto gravity = physics_system_.GetGravity();
+    for (auto& [handle, record] : characters_) {
+        auto& character = *record.character;
+        const auto before = character.GetPosition();
+        character.SetLinearVelocity(record.desired_velocity);
+        character.ExtendedUpdate(jolt_step_seconds, gravity, record.update_settings,
+                                 broad_phase_filter, layer_filter, body_filter, shape_filter,
+                                 temp_allocator_);
+        // The tick's motion, but its vertical part is kept between zero and the requested vertical
+        // velocity: a stair climbed or a floor kept moves the feet by up to the step height in one
+        // tick, which is a position correction, not a speed the caller should carry on with.
+        const auto motion = JPH::Vec3(character.GetPosition() - before) / jolt_step_seconds;
+        const float requested_y = record.desired_velocity.GetY();
+        const float vertical =
+            std::clamp(motion.GetY(), std::min(requested_y, 0.0F), std::max(requested_y, 0.0F));
+        record.last_velocity = JPH::Vec3(motion.GetX(), vertical, motion.GetZ());
+    }
 }
 
 } // namespace aurore::physics

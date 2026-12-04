@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace aurore::editor {
@@ -31,6 +32,16 @@ inline constexpr float kMinMass = 0.001F; // kilograms
 inline constexpr float kMaxMass = 100000.0F;
 // The size of a collider that has nothing to fit to (ADR-0025 section 5).
 inline constexpr float kDefaultColliderSize = 0.5F;
+// The character widget limits (ADR-0028 section 4; unmeasured initial constants, 0031:T002a).
+// Every value inside them is valid (scene::valid_character_controller) once clamp_character
+// has raised the height to at least twice the radius.
+inline constexpr float kMinCharacterRadius = 0.05F; // meters
+inline constexpr float kMaxCharacterRadius = 5.0F;
+inline constexpr float kMaxCharacterHeight = 20.0F; // total, meters (at least 2 * radius)
+inline constexpr float kMaxCharacterJumpHeight = 10.0F;
+inline constexpr float kMinCharacterSlopeDegrees = 1.0F;
+inline constexpr float kMaxCharacterSlopeDegrees = 89.0F;
+inline constexpr float kMaxCharacterStepHeight = 2.0F;
 
 enum class ColliderShapeKind : std::uint8_t { Box, Sphere };
 
@@ -42,6 +53,10 @@ void clamp_rigid_body(ecs::RigidBody& rigid_body) noexcept;
 // A non-finite centre axis becomes 0 and a non-finite dimension kDefaultColliderSize before
 // clamping.
 void clamp_collider(ecs::Collider& collider) noexcept;
+// A non-finite value takes the component default before clamping; the walking speed is clamped
+// to [0, ecs::kMaxCharacterWalkSpeed] and the height, after its own limits, is raised to twice
+// the radius when it is below it (the radius wins, so dragging the radius up grows the height).
+void clamp_character(ecs::CharacterController& controller) noexcept;
 
 // The bounds of the sub-mesh the entity's MeshRenderer draws, in the mesh's local space; nullopt
 // when the entity has no MeshRenderer, the asset is not loaded, the sub-mesh does not exist or
@@ -82,6 +97,19 @@ bool set_motion_type(ecs::Registry& registry, EditHistory& history, ecs::Entity 
 // Collider and a MeshRenderer; unusable bounds give the default collider, as on Add.
 bool fit_collider_to_mesh(ecs::Registry& registry, const assets::AssetManager& asset_manager,
                           EditHistory& history, ecs::Entity entity);
+
+// Add Component > Character Controller (ADR-0028 section 4): the component defaults; and its
+// removal. Each records one PhysicsEdit, like the collider operations above.
+bool add_character_controller(ecs::Registry& registry, EditHistory& history, ecs::Entity entity);
+bool remove_character_controller(ecs::Registry& registry, EditHistory& history, ecs::Entity entity);
+
+// Why the entity's character is not used by Play, for the Inspector: the eligibility reason
+// (scene::character_ineligibility_message), or, for an eligible entity, that Play uses another
+// one (it takes the first eligible entity in ascending entity index order, as
+// simulation::CharacterSystem::spawn does). nullopt for the character Play uses and for an
+// entity without a CharacterController.
+[[nodiscard]] std::optional<std::string> character_status_message(const ecs::Registry& registry,
+                                                                  ecs::Entity entity);
 
 // Why the entity does not become a physics body (scene::physics_ineligibility_message), for the
 // Inspector; nullopt for an eligible entity and for one with neither a RigidBody nor a Collider.
