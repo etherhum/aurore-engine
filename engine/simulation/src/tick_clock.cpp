@@ -25,6 +25,11 @@ int TickClock::consume_due_ticks(float frame_delta_seconds) {
     return due;
 }
 
+float TickClock::remainder_fraction() const noexcept {
+    return static_cast<float>(
+        std::clamp(accumulated_seconds_ / physics::kFixedTickSeconds, 0.0, 1.0));
+}
+
 void TickClock::reset() noexcept {
     accumulated_seconds_ = 0.0;
     total_ticks_ = 0;

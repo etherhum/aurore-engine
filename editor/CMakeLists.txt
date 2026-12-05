@@ -15,6 +15,7 @@ add_executable(aurore_editor
     entity_name.cpp
     edit_history.cpp
     entity_ops.cpp
+    display_world.cpp
     play_session.cpp
     play_input.cpp
     input_panel.cpp

@@ -54,6 +54,7 @@
 #include "builtin_cube.hpp"
 #include "demo_color.hpp"
 #include "demo_scene.hpp"
+#include "display_world.hpp"
 #include "dock_layout.hpp"
 #include "dock_settings.hpp"
 #include "edit_history.hpp"
@@ -471,6 +472,8 @@ int main() {
     // every frame.
     std::optional<editor::ViewMode> rendered_view;
     std::vector<scene_renderer::Draw> draw_list;
+    // Play's display matrices of the moved roots, rebuilt for each rendered frame (ADR-0030).
+    editor::DisplayWorld display_world;
     std::uint32_t last_skipped_draws = 0;
     // The scene's lights as the renderer consumes them, rebuilt each frame; the last ignored/
     // skipped light text that was logged (a change is logged once, not every frame).
@@ -1045,10 +1048,14 @@ int main() {
                             static_cast<float>(aspect_panel.height());
         }
         // While Play runs (paused or not) with a character and an eligible camera, the views
-        // render, pick and place gizmos through the follow camera (ADR-0029 section 4). Play never
-        // reads or writes the orbit state above, so Stop shows the editor view unchanged. The drop
-        // fallback distance follows the camera that renders (the follow camera's boom).
-        const std::optional<core::Camera> follow_camera = play_session.follow_camera(camera.aspect);
+        // render, pick and place gizmos through the follow camera (ADR-0029 section 4), at its
+        // display pose (ADR-0030 section 5): blended between its last two tick states while
+        // running, the exact tick state while paused or after a Step, so a paused pick or gizmo
+        // matches what is drawn. Play never reads or writes the orbit state above, so Stop shows
+        // the editor view unchanged. The drop fallback distance follows the camera that renders
+        // (the follow camera's boom).
+        const std::optional<core::Camera> follow_camera =
+            play_session.display_follow_camera(camera.aspect);
         const core::Camera view_camera = follow_camera.value_or(camera);
         const float view_distance =
             follow_camera.has_value() && play_session.camera_system() != nullptr
@@ -1263,8 +1270,13 @@ int main() {
             render_projection =
                 core::perspective(render_camera.fov_radians, render_camera.aspect,
                                   render_camera.near_plane, render_camera.far_plane);
+            // Play's moved roots and their children draw at their display poses (ADR-0030
+            // section 5); the registry keeps the tick state for everything else.
+            display_world.rebuild(editor_scene->registry(), play_session.display_poses(),
+                                  play_session.display_alpha());
             editor::collect_scene_draws(editor_scene->registry(), asset_manager, *rendered_view,
-                                        draw_material, error_draw_material, draw_list);
+                                        draw_material, error_draw_material, draw_list,
+                                        &display_world);
             editor::append_light_marker_draws(editor_scene->registry(), asset_manager,
                                               render_camera.position, draw_material, draw_list);
             scene_renderer::EnvironmentFrame environment_frame =

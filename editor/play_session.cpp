@@ -123,6 +123,7 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     cameras_ = std::move(cameras);
     paused_ = false;
     clock_.reset();
+    poses_.reset();
     last_tick_actions_ = input::ActionState{};
     stats_ = PlaySessionStats{};
     stats_.bodies = bodies;
@@ -157,6 +158,7 @@ bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionSt
     current_scene = std::move(authored_);
     handles_.clear();
     paused_ = false;
+    poses_.reset();
 
     selection.scene_replaced();
     if (authored_selection != ecs::kNullEntity) {
@@ -175,11 +177,13 @@ bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionSt
     return true;
 }
 
-void PlaySession::run_tick(const input::ActionState& tick_actions) {
+void PlaySession::run_tick(ecs::Registry& registry, const input::ActionState& tick_actions) {
     // ADR-0029 section 5: the camera's `look` and its yaw handed to the character, then ADR-0028
     // section 3 (the character's velocity from this tick's snapshot, the one backend tick for
     // bodies and character together, the character's feet back to its entity), then the camera
     // follows the written-back feet and fits its boom against the bodies after the tick.
+    // The display poses only read (ADR-0030 section 5): what this tick moves blends from here.
+    poses_.before_tick(registry, characters_->character_entity(), cameras_.get());
     last_tick_actions_ = tick_actions;
     cameras_->apply_look(tick_actions);
     if (cameras_->active()) {
@@ -189,6 +193,24 @@ void PlaySession::run_tick(const input::ActionState& tick_actions) {
     sync_->tick();
     characters_->after_tick();
     cameras_->follow(characters_->character_entity());
+    poses_.after_tick(registry, characters_->character_entity(), cameras_.get());
+}
+
+float PlaySession::display_alpha() const noexcept {
+    return playing() && !paused_ ? clock_.remainder_fraction() : 1.0F;
+}
+
+ecs::Transform PlaySession::display_transform(ecs::Entity entity,
+                                              const ecs::Transform& live) const {
+    return playing() ? poses_.transform(entity, live, display_alpha()) : live;
+}
+
+std::optional<core::Camera> PlaySession::display_follow_camera(float aspect) const {
+    if (!playing() || cameras_ == nullptr) {
+        return std::nullopt;
+    }
+    const std::optional<simulation::CameraPose> pose = poses_.camera(display_alpha());
+    return pose.has_value() ? cameras_->view(aspect, *pose) : cameras_->view(aspect);
 }
 
 std::optional<core::Camera> PlaySession::follow_camera(float aspect) const {
@@ -222,9 +244,10 @@ PlayFrameResult PlaySession::advance(std::unique_ptr<scene::Scene>& current_scen
         return {};
     }
     PlayFrameResult result = run_simulation(current_scene, selection, [&] {
-        const int ticks =
-            clock_.advance(frame_delta_seconds, frame_actions,
-                           [&](const input::ActionState& tick_actions) { run_tick(tick_actions); });
+        const int ticks = clock_.advance(frame_delta_seconds, frame_actions,
+                                         [&](const input::ActionState& tick_actions) {
+                                             run_tick(current_scene->registry(), tick_actions);
+                                         });
         if (ticks == 0) {
             // Static edits apply at once even when the frame runs no tick (ADR-0013).
             sync_->reconcile();
@@ -256,8 +279,9 @@ PlayFrameResult PlaySession::step_once(std::unique_ptr<scene::Scene>& current_sc
         return {};
     }
     return run_simulation(current_scene, selection, [&] {
-        clock_.run_one_tick(
-            frame_actions, [&](const input::ActionState& tick_actions) { run_tick(tick_actions); });
+        clock_.run_one_tick(frame_actions, [&](const input::ActionState& tick_actions) {
+            run_tick(current_scene->registry(), tick_actions);
+        });
     });
 }
 

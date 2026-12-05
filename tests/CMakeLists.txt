@@ -78,6 +78,8 @@ add_executable(aurore_tests
     test_character_system.cpp
     test_camera_system.cpp
     test_character_course.cpp
+    test_starter_scene.cpp
+    test_display_poses.cpp
     test_physics_sync.cpp
     test_physics_eligibility.cpp
     test_camera_component.cpp
@@ -114,6 +116,8 @@ add_executable(aurore_tests
     ../editor/environment_import.cpp
     test_editor_scene_draws.cpp
     ../editor/scene_draws.cpp
+    test_editor_display_world.cpp
+    ../editor/display_world.cpp
     test_editor_builtin_cube.cpp
     ../editor/builtin_cube.cpp
     test_editor_light_feed.cpp

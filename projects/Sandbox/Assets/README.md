@@ -81,6 +81,11 @@ unmodified. The model has no `TANGENT` attribute by design: it tests tangent gen
 assets for the PNG decode path (the packed ORM image is occlusion in R, roughness in G, metallic
 in B).
 
+`Models/NormalTangentTest/NormalTangentTest.material.json` (0033:T001a, project-authored, the
+human's answer "Add its material (Recommended)" on 2026-12-05) draws the model with its own PNGs:
+`BaseColor` as base colour, `Normal` as normal and the packed ORM image in the occlusion,
+roughness and metallic slots; every factor is 1. It references the existing texture ids only.
+
 Licence: the model's own `LICENSE.md` states "All files directly associated with the model
 including all text, image and binary files: Creative Commons Zero v1.0 Universal
 [SPDX license identifier: "CC0-1.0"]" and `metadata.json` credits Ed Mackey, Analytical
@@ -90,6 +95,31 @@ Mackey") still says CC-BY 4.0; the file is kept unmodified (its sidecar hash is 
 bytes), the repository's authoritative licence record is CC0-1.0, and the attribution above
 (Ed Mackey, Analytical Graphics, Inc.) satisfies CC-BY 4.0 as well, so either reading is honoured.
 
+## Props (0033:T001, ADR-0030 section 2)
+
+Added 2026-12-05. Four [Poly Haven](https://polyhaven.com/) models, the 1k glTF downloads
+(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/<id>/<id>_1k.gltf`, its `.bin` and the
+1k JPGs under `Models/jpg/1k/<id>/`), fetched 2026-12-04 with the human's per-file approval and
+committed byte-identical (each file's MD5 matched the Poly Haven API `files` record): one folder
+per model under `Props/<id>/` keeping the download's layout (`<id>_1k.gltf`, `<id>.bin`,
+`textures/<id>[_variant]_{diff,nor_gl,arm}_1k.jpg`, all 1024 x 1024). Geometry is in meters with the
+feet at y = 0. The importer reads the geometry only (KI-0011) and ignores the glTF's own material
+with its info line, so each model has a project material `Props/<id>/<id>.material.json`: `diff` as
+base colour (sRGB), `nor_gl` as normal (OpenGL convention), and the packed `arm` map in the
+occlusion (R), roughness (G) and metallic (B) slots; every factor is 1. The `.gltf`, texture and
+material files have generated sidecars like the assets above; the `.bin` is read through its
+`.gltf` and has none.
+
+| Model | Authors (Poly Haven) | Size on disk | Note |
+|---|---|---|---|
+| [`wooden_crate_02`](https://polyhaven.com/a/wooden_crate_02) | James Ray Cock, Jurita Burger | 2,236,220 B | two nodes: the body and the lid 0.42 m above it |
+| [`Barrel_01`](https://polyhaven.com/a/Barrel_01) | Jorge Camacho | 692,947 B | the "explosive" texture variant |
+| [`concrete_road_barrier`](https://polyhaven.com/a/concrete_road_barrier) | Amal Kumar | 3,750,787 B | 31,514 vertices |
+| [`painted_wooden_bench`](https://polyhaven.com/a/painted_wooden_bench) | Kirill Sannikov | 1,989,639 B | |
+
+Licence: CC0 1.0 Universal, like every Poly Haven asset ([polyhaven.com/license](https://polyhaven.com/license),
+the same terms as the sky below); credit is not required, courtesy credit: "<model> by <authors>,
+polyhaven.com, CC0".
 ## Scenes
 
 ### `Scenes/character_course.json` (0031:T003, ADR-0028 section 7; extended by 0032:T003, ADR-0029 section 6)
@@ -107,6 +137,23 @@ It is written
 by the hidden test `[course-generate]` in `tests/test_character_course.cpp` (run it only to change
 the course on purpose); the other cases there play the committed file on the real physics
 backend. Open it with File > Load; the editor never writes it unless saved over.
+
+### `Scenes/starter_scene.json` (0033:T001a, ADR-0030 sections 1 and 3)
+
+Added 2026-12-05, project-authored from the assets above (no new third-party content). The M30
+starter scene: a 24 x 24 m wood-floored courtyard closed by 3 m rock walls, the Kloppenheim sky as
+the scene environment (shown as the background) and a directional light; a steel platform 2 m high
+reached by a stair of 0.25 m risers and a 25 degree ramp, an arch, three rock blocks; the four props
+(three `wooden_crate_02` crates as light 5 kg dynamic bodies the character pushes, the barrier, the
+barrel and the bench); one `sphere.glb` sphere (its first sub-mesh, 0.6 m radius) with the Rock
+material; the NormalTangentTest panel as a plaque on the east wall; one `CharacterController`
+player and one "Follow Camera" with the components' defaults. Every drawn root is a static box or
+sphere collider of its drawn size (the barrel and bench are bounded by boxes); a crate's lid and the
+plaque's mesh are children of their body. It is written by the hidden test `[starter-generate]` in
+`tests/test_starter_scene.cpp`, which reads the imported meshes' bounds from this project (run it
+only to change the scene on purpose); the other cases there load and play the committed file on the
+real physics backend. Open it with File > Load. `sphere.glb` has no texture coordinates, so the
+Rock material shows as a flat colour on the sphere.
 
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 

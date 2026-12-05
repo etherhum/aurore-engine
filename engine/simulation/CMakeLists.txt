@@ -5,6 +5,7 @@
 add_library(aurore_simulation STATIC
     src/camera_system.cpp
     src/character_system.cpp
+    src/display_poses.cpp
     src/physics_sync.cpp
     src/tick_clock.cpp
 )

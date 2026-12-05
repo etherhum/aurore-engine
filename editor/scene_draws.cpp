@@ -22,7 +22,7 @@ bool background_for_view(ViewMode mode, bool scene_shows_background) noexcept {
 
 void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
-                         std::vector<scene_renderer::Draw>& out) {
+                         std::vector<scene_renderer::Draw>& out, const DisplayWorld* display) {
     out.clear();
     const std::uint32_t flags = instance_flags(mode);
     for (auto [entity, transform, mesh_renderer, color] :
@@ -50,7 +50,9 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
         draw.index_buffer = mesh->index_buffer;
         draw.first_index = sub_mesh->first_index;
         draw.index_count = sub_mesh->index_count;
-        draw.model = registry.get<scene::WorldTransform>(entity).matrix;
+        const core::Mat4* display_matrix = display != nullptr ? display->find(entity) : nullptr;
+        draw.model = display_matrix != nullptr ? *display_matrix
+                                               : registry.get<scene::WorldTransform>(entity).matrix;
         draw.color = {color.r, color.g, color.b, 1.0F};
         draw.entity_index = entity.index;
         draw.entity_generation = entity.generation;

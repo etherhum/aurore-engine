@@ -3,6 +3,7 @@
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene/world_transform.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/simulation/display_poses.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "../editor/demo_color.hpp"
+#include "../editor/display_world.hpp"
 #include "../editor/scene_draws.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
@@ -353,4 +355,46 @@ TEST_CASE("the Viewport view chooses the same material per entity", "[editor][dr
     REQUIRE(world.draws.size() == 1);
     CHECK(world.draws[0].material_index == lit_slot);
     CHECK((world.draws[0].flags & aurore::scene_renderer::kInstanceFlagUnlit) != 0U);
+}
+
+TEST_CASE("collect_scene_draws draws Play's moved roots at their display matrices",
+          "[editor][draws][play][display]") {
+    World world;
+    const Entity moved = world.make(Transform{.position = {0.0F, 2.0F, 0.0F}}, world.whole);
+    const Entity still = world.make(Transform{.position = {5.0F, 0.0F, 0.0F}}, world.whole);
+    auto& registry = world.scene.registry();
+
+    // Two ticks of a runtime-only record that moves `moved` (as the Play character) down 1 m.
+    aurore::simulation::DisplayPoses poses;
+    for (int tick = 0; tick < 2; ++tick) {
+        poses.before_tick(registry, moved, nullptr);
+        registry.get<Transform>(moved).position.y -= 1.0F;
+        poses.after_tick(registry, moved, nullptr);
+    }
+    aurore::scene::propagate_world_transforms(registry);
+    aurore::editor::DisplayWorld display;
+    display.rebuild(registry, poses, 0.5F);
+    REQUIRE(display.size() == 1);
+
+    collect_scene_draws(registry, world.assets, ViewMode::Lit, kMaterial, kErrorMaterial,
+                        world.draws, &display);
+    REQUIRE(world.draws.size() == 2);
+    for (const Draw& draw : world.draws) {
+        const Entity entity{.index = draw.entity_index, .generation = draw.entity_generation};
+        if (entity == moved) {
+            CHECK(draw.model == *display.find(moved));
+            CHECK(draw.model[3].y == Approx(0.5F)); // halfway between y = 1 and y = 0
+            CHECK(registry.get<WorldTransform>(moved).matrix[3].y == Approx(0.0F));
+        } else {
+            CHECK(entity == still);
+            CHECK(draw.model == registry.get<WorldTransform>(still).matrix);
+        }
+    }
+
+    // Without display matrices every draw uses its WorldTransform (the tick state).
+    world.collect(ViewMode::Lit);
+    for (const Draw& draw : world.draws) {
+        const Entity entity{.index = draw.entity_index, .generation = draw.entity_generation};
+        CHECK(draw.model == registry.get<WorldTransform>(entity).matrix);
+    }
 }

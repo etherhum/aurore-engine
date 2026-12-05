@@ -54,6 +54,11 @@ public:
         return total_ticks_;
     }
 
+    // How far the accumulated time is into the next tick, as a fraction of a tick in [0, 1]: the
+    // blend weight of the display poses between the last two tick states (ADR-0030 section 5).
+    // A frame clamped at kMaxTicksPerFrame can leave more than a tick accumulated; that gives 1.
+    [[nodiscard]] float remainder_fraction() const noexcept;
+
     // Back to no time, no ticks and no pending input.
     void reset() noexcept;
 

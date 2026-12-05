@@ -3,6 +3,7 @@
 #include <aurore/assets/material_asset.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -40,6 +41,19 @@ std::string read_text(const std::filesystem::path& path) {
 
 constexpr const char* kMaterialSets[] = {"CorrugatedSteel009", "Rock051", "WoodFloor043"};
 
+// The four Poly Haven CC0 props (0033:T001, ADR-0030 section 2): the folder/file stem and the
+// model's extent in meters along x, y and z as its glTF accessors record it (feet at y = 0).
+struct PropFacts {
+    const char* id;
+    float extent[3];
+};
+constexpr PropFacts kProps[] = {
+    {"wooden_crate_02", {0.529F, 0.445F, 1.166F}}, // the body sub-mesh; the lid is a second node
+    {"Barrel_01", {0.563F, 0.880F, 0.563F}},
+    {"concrete_road_barrier", {1.545F, 0.831F, 0.639F}},
+    {"painted_wooden_bench", {1.165F, 0.889F, 0.497F}},
+};
+
 } // namespace
 
 TEST_CASE("the committed Sandbox content catalogs cleanly by kind", "[assets][content]") {
@@ -48,10 +62,12 @@ TEST_CASE("the committed Sandbox content catalogs cleanly by kind", "[assets][co
     manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
 
     CHECK(manager.catalog().diagnostics().empty());
-    // sphere.glb and NormalTangentTest.gltf; 15 ambientCG maps and the model's 3 PNGs; 3 materials.
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Mesh).size() == 2);
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Texture).size() == 18);
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Material).size() == 3);
+    // sphere.glb, NormalTangentTest.gltf and the four Poly Haven props (0033:T001); 15 ambientCG
+    // maps, the model's 3 PNGs and 3 maps per prop; 3 ambientCG materials, one per prop and the
+    // NormalTangentTest plaque's (0033:T001a).
+    CHECK(manager.catalog().entries_of_kind(AssetKind::Mesh).size() == 6);
+    CHECK(manager.catalog().entries_of_kind(AssetKind::Texture).size() == 30);
+    CHECK(manager.catalog().entries_of_kind(AssetKind::Material).size() == 8);
     // The licensed Poly Haven sky (0024:T002).
     CHECK(manager.catalog().entries_of_kind(AssetKind::Environment).size() == 1);
 }
@@ -78,7 +94,7 @@ TEST_CASE("every committed sidecar matches its file and every id is unique", "[a
             CHECK(ids.insert(entry.id).second);
         }
     }
-    CHECK(ids.size() == 24);
+    CHECK(ids.size() == 45);
 }
 
 TEST_CASE("the three material sets resolve with five distinct textures each",
@@ -155,4 +171,91 @@ TEST_CASE("the NormalTangentTest model and its PNG textures load from the projec
         CHECK(device.texture_desc(*gpu)->width == 2048);
         CHECK(device.texture_desc(*gpu)->height == 2048);
     }
+
+    // Its material (0033:T001a, the starter scene's plaque): the base colour, the normal map and
+    // the packed occlusion/roughness/metallic map, in the writer's exact format.
+    const std::filesystem::path relative = folder / "NormalTangentTest.material.json";
+    const auto material = manager.resolve_path(relative);
+    REQUIRE(material.has_value());
+    REQUIRE(manager.resolve_material(*material).status == ResolveStatus::Loaded);
+    const aurore::assets::ResidentMaterial* resident = manager.find_material(*material);
+    REQUIRE(resident != nullptr);
+    const auto texture_at = [&](TextureSlot slot) {
+        return resident->asset.textures[static_cast<std::size_t>(slot)];
+    };
+    CHECK(texture_at(TextureSlot::BaseColor) ==
+          manager.resolve_path(folder / "NormalTangentTest_BaseColor.png"));
+    CHECK(texture_at(TextureSlot::Normal) ==
+          manager.resolve_path(folder / "NormalTangentTest_Normal.png"));
+    const auto orm =
+        manager.resolve_path(folder / "NormalTangentTest_OcclusionRoughnessMetallic.png");
+    CHECK(texture_at(TextureSlot::Occlusion) == orm);
+    CHECK(texture_at(TextureSlot::Roughness) == orm);
+    CHECK(texture_at(TextureSlot::Metallic) == orm);
+    CHECK(serialize_material(load_material_file(sandbox_assets() / relative)) ==
+          read_text(sandbox_assets() / relative));
+}
+
+TEST_CASE("the four Poly Haven props import in meters with their textured materials",
+          "[assets][content][material]") {
+    CountingDevice device;
+    AssetManager manager(device);
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+
+    for (const PropFacts& prop : kProps) {
+        INFO(prop.id);
+        const std::filesystem::path folder = std::filesystem::path("Props") / prop.id;
+
+        // The mesh: geometry only (KI-0011), in meters, standing on y = 0.
+        const auto mesh = manager.resolve_path(folder / (std::string(prop.id) + "_1k.gltf"));
+        REQUIRE(mesh.has_value());
+        CHECK(manager.resolve(*mesh).status == ResolveStatus::Loaded);
+        const aurore::assets::MeshAsset* asset = manager.find(*mesh);
+        REQUIRE(asset != nullptr);
+        CHECK(asset->index_count > 0);
+        // Sub-mesh bounds are in each mesh's own space (node transforms apply when the model is
+        // placed as entities), so the first sub-mesh - the whole model, or the crate's body - is
+        // measured. The crate's lid is a second sub-mesh, its node 0.42 m above the body's.
+        const bool crate = std::string(prop.id) == "wooden_crate_02";
+        REQUIRE(asset->sub_meshes.size() == (crate ? 2U : 1U));
+        const aurore::assets::MeshBounds& bounds = asset->sub_meshes[0].bounds;
+        REQUIRE(bounds.valid);
+        const aurore::core::Vec3 size = bounds.max - bounds.min;
+        CHECK(bounds.min.y > -0.02F);
+        CHECK(std::abs(size.x - prop.extent[0]) < 0.03F);
+        CHECK(std::abs(size.y - prop.extent[1]) < 0.03F);
+        CHECK(std::abs(size.z - prop.extent[2]) < 0.03F);
+
+        // The material: diff as base colour, nor_gl as normal, the packed arm map in the
+        // occlusion, roughness and metallic slots; every slot resolves to a 1024x1024 image.
+        const std::filesystem::path relative = folder / (std::string(prop.id) + ".material.json");
+        const auto material = manager.resolve_path(relative);
+        REQUIRE(material.has_value());
+        REQUIRE(manager.resolve_material(*material).status == ResolveStatus::Loaded);
+        const aurore::assets::ResidentMaterial* resident = manager.find_material(*material);
+        REQUIRE(resident != nullptr);
+        const auto texture_at = [&](TextureSlot slot) {
+            return resident->asset.textures[static_cast<std::size_t>(slot)];
+        };
+        const AssetId arm = texture_at(TextureSlot::Occlusion);
+        CHECK(texture_at(TextureSlot::Roughness) == arm);
+        CHECK(texture_at(TextureSlot::Metallic) == arm);
+        CHECK(texture_at(TextureSlot::BaseColor) != arm);
+        CHECK(texture_at(TextureSlot::Normal) != arm);
+        CHECK(texture_at(TextureSlot::BaseColor) != texture_at(TextureSlot::Normal));
+        for (std::size_t slot = 0; slot < kTextureSlotCount; ++slot) {
+            INFO(slot);
+            REQUIRE(resident->texture_indices[slot] != aurore::rhi::kInvalidBindlessIndex);
+            const aurore::rhi::Texture* gpu =
+                manager.find_texture(resident->asset.textures[slot],
+                                     aurore::assets::role_of(static_cast<TextureSlot>(slot)));
+            REQUIRE(gpu != nullptr);
+            CHECK(device.texture_desc(*gpu)->width == 1024);
+            CHECK(device.texture_desc(*gpu)->height == 1024);
+        }
+        // The file is already in the writer's exact format.
+        CHECK(serialize_material(load_material_file(sandbox_assets() / relative)) ==
+              read_text(sandbox_assets() / relative));
+    }
+    CHECK(device.live_materials() == 4);
 }

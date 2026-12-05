@@ -1,6 +1,6 @@
 # Spec: 0033 - Playable walking skeleton (M30 / Phase 13f-walking-skeleton)
 
-Status: DRAFT (2026-12-04) — prepared by 0032:T005 from the approved M30 reservation ([ADR-0024](../../../docs/decisions/ADR-0024-playable-character-priority.md), [MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F3301). Product scope is approved there. Every technical choice (what the starter scene contains and where it lives, which existing import and material paths build it, whether any engine or editor change is needed at all, the acceptance matrix and any measurement) is NOT approved: T000 researches them and obtains the human's explicit approval before any implementation.
+Status: IN_PROGRESS, converging (2026-12-05: T000-T004 delivered, PR#196-#201; T005 records the convergence and the human's choice of M31 next; M30 closes when its delivery is folded on the 0034:T000 branch; opened 2026-12-04 by 0033:T000) — prepared by 0032:T005 from the approved M30 reservation ([ADR-0024](../../../docs/decisions/ADR-0024-playable-character-priority.md), [MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F3301). Product scope is approved there. T000 obtained the human's decisions on 2026-12-04, recorded as [ADR-0030](../../../docs/decisions/ADR-0030-playable-walking-skeleton.md) (ACCEPTED): a new generated starter scene with the sky, four committed Poly Haven CC0 props and the two existing imported meshes, static colliders plus pushable crates, File > Load only, render interpolation of everything that moves in Play pulled forward from M31 (R7, amending this spec's non-goals), keyboard and mouse only for T004.
 
 ## Purpose and ownership
 
@@ -19,7 +19,8 @@ ADR-0024 (2026-12-03) schedules the playable walking skeleton as the sixth stage
 - **R3 - Integration gaps closed, not hidden.** Anything the slice shows missing or broken in the delivered stages (for example a prop whose collider does not match its mesh, a material path that cannot be used for props, a camera or character edge on real content) is recorded; a fix within an approved contract is done in this feature, anything else goes to the human as an explicit decision (ADR amendment, deferral or debt entry), never silently.
 - **R4 - The editor keeps its contracts.** Authoring, picking, gizmos, undo/redo, import, save/load, capture, routing, Pause/Step/Stop and the other editor behaviours keep working with the starter scene open; no ImGui in testable logic.
 - **R5 - Behavioral and live acceptance.** CPU-testable parts (the committed scene loads, its bodies and character are eligible, a walk across it on the real physics backend reaches the intended places, the camera is chosen) are tested window-free. The real editor runs on real hardware with validation on and the person walks, jumps and looks around the starter scene, with full logs inspected. Record only measurements actually performed; a waived scenario is recorded as a waiver, not a pass.
-- **R6 - Gated one-task execution and convergence.** T000 researches and obtains explicit human approval (a new ADR only if a technical decision needs one, otherwise the recorded answers); T001-T003 implement only what T000 approved; T004 proves acceptance; T005 converges, closes the playable-character block and records the human's choice of the next stage (M31 versus the deferred M23/M25) as a documentation-only handoff. Every `/next` executes one task (or an ADR-0015 light batch). No implementation before T000's delivery is verified.
+- **R6 - Gated one-task execution and convergence.** T000 researches and obtains explicit human approval (a new ADR only if a technical decision needs one, otherwise the recorded answers); T001-T003 implement only what T000 approved (re-split by T000: T001 props, T001a scene, T002 simulation interpolation, T003 editor interpolated rendering); T004 proves acceptance; T005 converges, closes the playable-character block and records the human's choice of the next stage (M31 versus the deferred M23/M25) as a documentation-only handoff. Every `/next` executes one task (or an ADR-0015 light batch). No implementation before T000's delivery is verified.
+- **R7 - Smooth motion in Play (added 2026-12-04 by the human's T000 answer, ADR-0030 section 5).** While Play runs, the view shows the character, the dynamic bodies and the follow camera blended between their last two tick states, so motion is smooth at any display rate; the simulation, its determinism, the saved scene and the exact restore are unchanged; paused or right after Step the view shows the exact tick state.
 
 ## Architecture approval boundary
 
@@ -27,13 +28,13 @@ T000 presents, per decision area, the viable options against the then-current so
 
 ## Bounded non-goals
 
-- No interpolation, character mesh, facing or animation (M31, Phase 14); no new character or camera rules beyond ADR-0028/0029 unless T000 gets an approval.
+- No character mesh, facing or animation (M31, Phase 14); interpolation is in scope only as R7 and ADR-0030 section 5 (moved from M31 by the human on 2026-12-04); no new character or camera rules beyond ADR-0028/0029/0030.
 - No standalone game executable, packaging or runtime outside the editor's Play mode.
 - No spotlights (M23, deferred) and no final reference-scene capstone (M25, deferred); only the minimal floor and props the slice needs.
-- No new asset format, importer or material model; no mesh or convex-hull colliders unless approved.
+- No new asset format, importer or material model; no mesh or convex-hull colliders. New content is limited to the four Poly Haven CC0 props approved in ADR-0030 section 2.
 - No audio, UI/HUD, gameplay rules, enemies, pickups or multiplayer.
 - No implementation, prototype or code change before T000's approved delivery.
 
 ## Feature exit criteria
 
-R1-R5 work end-to-end through the designs approved in T000; R5 behavioral and live acceptance with durable evidence and an applicable quality pass; Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all ordered tasks have verified native delivery. Observable exit (MILESTONES M30): a person walks, jumps and looks around the starter scene in the editor's Play mode; no screenshot-only or code-reading substitute.
+R1-R5 and R7 work end-to-end through the designs approved in T000 (ADR-0030); R5 behavioral and live acceptance with durable evidence and an applicable quality pass; Code vs Spec vs Plan vs Tasks/DoD convergence is recorded and all ordered tasks have verified native delivery. Observable exit (MILESTONES M30): a person walks, jumps and looks around the starter scene in the editor's Play mode; no screenshot-only or code-reading substitute.

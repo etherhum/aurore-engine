@@ -14,6 +14,8 @@
 #include <optional>
 #include <vector>
 
+#include "display_world.hpp"
+
 namespace aurore::editor {
 
 // The two docked views of the one scene: Viewport shows the flat albedo, Renderer the PBR-lit
@@ -57,9 +59,14 @@ struct DrawMaterial {
 // colour white (the material owns the colour; DemoColor does not apply); an entity whose
 // reference is not resident draws `error_material`, also white, so it stays visible and
 // pickable. It never resolves or logs: the scene load reports each unresolved id once.
+//
+// While Play runs (ADR-0030 section 5) the editor passes its display matrices: an entity found
+// there draws with its display matrix (its blended pose) instead of its WorldTransform; without
+// display, or for an entity not in it, the draw uses the WorldTransform (the tick state).
 void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
-                         std::vector<scene_renderer::Draw>& out);
+                         std::vector<scene_renderer::Draw>& out,
+                         const DisplayWorld* display = nullptr);
 
 // What the editor knows about one view this frame.
 struct ViewState {

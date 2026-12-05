@@ -706,17 +706,17 @@ Bundle (COMPLETE 2026-12-04, prepared by 0029:T005): `.specify/specs/0030-input-
 
 Bundle (COMPLETE 2026-12-04, prepared by 0030:T005): `.specify/specs/0031-character-controller/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T002, T002a, T003-T005; T000 obtained the architecture approval, [ADR-0028](docs/decisions/ADR-0028-character-controller.md): Jolt `CharacterVirtual` behind a Jolt-free character API with a private capsule, a `CharacterSystem` in `aurore_simulation`, a saved `CharacterController` component with tunable fields, `move` relative to the view's yaw at Play start, a committed course scene; T000-T005 are delivered (PR#181-PR#188; T004's live matrix was partly executed and the rest waived by the human); T005 prepared the M29 bundle).
 
-- [ ] F3201 — M29 character camera: a camera component and a third-person follow
+- [x] F3201 — M29 character camera: a camera component and a third-person follow
       camera with obstruction handling. Reserved path:
       `.specify/specs/0032-character-camera/`.
 
-Bundle (IN_PROGRESS since 2026-12-04, prepared by 0031:T005): `.specify/specs/0032-character-camera/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T001a, T002-T005; T000 obtained the architecture approval, [ADR-0029](docs/decisions/ADR-0029-character-camera.md): a saved `Camera` component, a per-tick `CameraSystem` in `aurore_simulation`, a Jolt-free sphere cast pulling the camera in, the follow camera rendering in Play, `move` relative to the live camera yaw, the extended character course; T001-T004 delivered, T004's unexecuted live matrix waived by the human (not passed); T005 converges it; F3201 is checked when T005's delivery is verified).
+Bundle (COMPLETE 2026-12-04, prepared by 0031:T005): `.specify/specs/0032-character-camera/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T001a, T002-T005; T000 obtained the architecture approval, [ADR-0029](docs/decisions/ADR-0029-character-camera.md): a saved `Camera` component, a per-tick `CameraSystem` in `aurore_simulation`, a Jolt-free sphere cast pulling the camera in, the follow camera rendering in Play, `move` relative to the live camera yaw, the extended character course; T000-T005 are delivered (PR#189-PR#195; T004's unexecuted live matrix waived by the human, not passed); T005 prepared the M30 bundle).
 - [ ] F3301 — M30 playable walking skeleton: vertical slice #5 on a starter scene
-      in Play. Reserved path: `.specify/specs/0033-playable-walking-skeleton/`.
+      in Play, with smooth (interpolated) motion. Reserved path: `.specify/specs/0033-playable-walking-skeleton/`.
 
-Bundle (DRAFT, prepared 2026-12-04 by 0032:T005): `.specify/specs/0033-playable-walking-skeleton/` (spec R1-R6, plan, research with the source facts, tasks T000-T005; T000 is the research and human approval gate for the starter scene and any integration change, and nothing is approved).
-- [ ] F3401 — M31 character polish: interpolation, a character mesh and facing.
-      Reserved path: `.specify/specs/0034-character-polish/`.
+Bundle (IN_PROGRESS since 2026-12-04, prepared by 0032:T005): `.specify/specs/0033-playable-walking-skeleton/` (spec R1-R6, plan, research with the source facts, tasks T000-T005; T000 obtained the decisions, [ADR-0030](docs/decisions/ADR-0030-playable-walking-skeleton.md): a generated starter scene with the sky, four committed Poly Haven CC0 props, static colliders plus pushable crates, File > Load, render interpolation of everything that moves in Play; T000 delivered (PR#196), T001 delivered (PR#197), T001a delivered (PR#198), T002 delivered (PR#199), T003 delivered (PR#200), T004 delivered (PR#201), T005 converges M30 on its PR; the human chose M31 as the next stage on 2026-12-05).
+- [ ] F3401 — M31 character polish: a character mesh and facing (interpolation moved to M30 by ADR-0030, 2026-12-04).
+      Bundle (DRAFT, prepared by 0033:T005 on 2026-12-05 after the human chose M31 next): `.specify/specs/0034-character-polish/` (spec R1-R6, plan, research, tasks T000-T005; T000 is the research and human approval gate, nothing approved).
 
 These paths are reservations, not plans; each milestone's final task prepares
 the next real bundle, and every design stays gated in that bundle's first task.

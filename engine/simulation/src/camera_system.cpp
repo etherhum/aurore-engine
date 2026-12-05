@@ -103,12 +103,16 @@ void CameraSystem::reset() noexcept {
 }
 
 std::optional<core::Camera> CameraSystem::view(float aspect) const {
+    return view(aspect, pose());
+}
+
+std::optional<core::Camera> CameraSystem::view(float aspect, const CameraPose& pose) const {
     if (!active()) {
         return std::nullopt;
     }
-    const core::Vec3 direction = camera_view_direction(yaw_, pitch_);
+    const core::Vec3 direction = camera_view_direction(pose.yaw, pose.pitch);
     core::Camera result;
-    result.position = pivot_ - (boom_ * direction);
+    result.position = pose.pivot - (pose.boom * direction);
     result.target = result.position + direction;
     result.up = core::Vec3{0.0F, 1.0F, 0.0F};
     result.fov_radians = camera_.fov_degrees * kRadiansPerDegree;

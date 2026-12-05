@@ -32,6 +32,16 @@ inline constexpr float kCameraReturnSeconds = 0.3F;
 // the camera's elevation above the pivot: positive looks down).
 [[nodiscard]] core::Vec3 camera_view_direction(float yaw_radians, float pitch_radians) noexcept;
 
+// The follow camera's runtime state after a tick (ADR-0029 section 2): what view() renders from.
+// Display interpolation (ADR-0030 section 5) blends two of these.
+struct CameraPose {
+    core::Vec3 pivot{0.0F, 0.0F, 0.0F};
+    float yaw = 0.0F;   // radians, unwrapped (it accumulates `look`)
+    float pitch = 0.0F; // radians
+    float boom = 0.0F;  // meters
+    friend bool operator==(const CameraPose&, const CameraPose&) = default;
+};
+
 // The third-person follow camera of Play (ADR-0029 sections 2, 3 and 5) for one single-threaded
 // registry/backend pair, with the same lifetime rules as CharacterSystem (one per pair, reset or
 // destroyed before either goes). It never writes to the registry or the backend: its yaw, pitch,
@@ -95,11 +105,17 @@ public:
     [[nodiscard]] float boom() const noexcept {
         return boom_;
     }
+    [[nodiscard]] CameraPose pose() const noexcept {
+        return {.pivot = pivot_, .yaw = yaw_, .pitch = pitch_, .boom = boom_};
+    }
 
     // The camera to render with while active: at the pivot minus the view direction times the
     // boom, looking along the view direction (its target is one meter ahead, so a zero boom still
     // has a defined view), with the component's field of view and clip planes and `aspect`.
     [[nodiscard]] std::optional<core::Camera> view(float aspect) const;
+    // The same view from `pose` instead of the current state (a display pose, ADR-0030 section 5),
+    // with the chosen camera's settings; nullopt while inactive.
+    [[nodiscard]] std::optional<core::Camera> view(float aspect, const CameraPose& pose) const;
 
 private:
     // The camera's settings if its entity still has an eligible one; otherwise logs once and

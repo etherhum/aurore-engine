@@ -69,3 +69,7 @@ As built, with no deviation from the decisions above: `engine/simulation` (`auro
 ## Amendment (2026-12-04, ADR-0029)
 
 [ADR-0029](ADR-0029-character-camera.md) (human-approved in 0032:T000) adds a second per-tick system to the Play session: a `simulation::CameraSystem` created on the runtime copy at Play and destroyed with it at Stop, run in the order camera `look`, character velocity, `PhysicsSync::tick()`, character write-back, camera follow. While Play runs (paused or not) with a character and an eligible camera, the editor renders, picks and places gizmos through the follow camera; the editor's orbit state is not touched by Play, so after Stop the view is exactly as before. The exact restore is unchanged: the camera state is runtime-only. Not yet implemented (0032 T002, T003).
+
+## Amendment (2026-12-04, ADR-0030)
+
+[ADR-0030](ADR-0030-playable-walking-skeleton.md) (human-approved in 0033:T000) section 5: while Play runs, the editor draws the Play-moved root entities and renders through the follow camera at the blend of their last two tick states; paused or right after Step it shows the exact tick state. The blended poses are runtime-only display data in `aurore_simulation`; the ticks, the registry, picking, gizmos and the exact restore at Stop are unchanged. Not yet implemented (0033 T002, T003).

@@ -1,6 +1,6 @@
 # Research: 0033 - Playable walking skeleton (M30 / Phase 13f-walking-skeleton)
 
-Status: DRAFT (2026-12-04) — source facts and unselected options recorded by 0032:T005 so that T000 starts from a verified baseline. Nothing here is a decision or an approval; T000 re-verifies every fact against the then-current source.
+Status: IN_PROGRESS, converging (2026-12-05: T000-T004 delivered, PR#196-#201; T005 records the convergence and the human's choice of M31 next; M30 closes when its delivery is folded on the 0034:T000 branch; opened 2026-12-04 by 0033:T000) — source facts and unselected options recorded by 0032:T005 so that T000 starts from a verified baseline. Nothing here is a decision or an approval; T000 re-verifies every fact against the then-current source.
 
 ## Source baseline (main after M29's T004, 2026-12-04)
 
@@ -29,3 +29,17 @@ Status: DRAFT (2026-12-04) — source facts and unselected options recorded by 0
 ## Measurement scenarios (unmeasured hypotheses)
 
 - None approved. The per-session Play timing line (ADR-0026) is the only timing record; the starter scene is expected to stay well within the 1024-body Play limit.
+
+## T000 research record (2026-12-04, main 52599a7)
+
+Re-verified at main `52599a7` (M29 complete). These are the facts the human's decisions rest on; the decisions themselves are [ADR-0030](../../../docs/decisions/ADR-0030-playable-walking-skeleton.md).
+
+- **Course.** `character_course.json` has 17 entities and no `environment` key (no sky); entities use the built-in cube (`555c2936-...`) with `MaterialRef`, `RigidBody` and box `Collider` whose half extents are given in meters independent of the render scale (ADR-0025 section 5).
+- **Scene environment.** `scene::EnvironmentSettings` (`engine/scene/include/aurore/scene/environment_settings.hpp`) is saved as the optional root key `environment` {asset, intensity, yaw_degrees, visible}; a generated scene can set the Kloppenheim sky by its asset id.
+- **Editor entry.** `editor/main.cpp` builds demo content at startup (cube hierarchy, the first `sphere.glb` sphere at scale 800, a demo sun) and never opens `editor_scene.json` by itself; scenes open through File > Load (`load_scene_from`).
+- **Importer.** KI-0011: glTF geometry and node hierarchy only; materials, textures, skinning and animation are ignored with a diagnostic. A textured prop is therefore the mesh plus texture assets and a `.material.json`. `Models/NormalTangentTest` (a 2.22 x 2.15 x 0.09 unit plaque, one mesh, 3983 vertices) has the mesh and its three texture assets but had no `.material.json` (*corrected by 0033:T001a on 2026-12-05*: the earlier text said it already was one; T001a added its material with the human's approval).
+- **Interpolation hooks.** `simulation::TickClock` keeps the fractional remainder (`accumulated_seconds_`) with no accessor; `CameraSystem` exposes yaw, pitch, pivot and boom and builds a `core::Camera` per call; the editor propagates world transforms from the registry each frame (`scene::propagate_world_transforms`, `editor/main.cpp`) and asks `PlaySession::follow_camera(aspect)` for the Play view. Only root entities move in Play (ADR-0013).
+- **Realistic props (Poly Haven public API, `api.polyhaven.com/info/<id>` and `/files/<id>`, read 2026-12-04; 522 models listed).** Licence CC0 for all Poly Haven assets (already recorded for the sky in the Assets README). 1k glTF totals (glTF + bin + `diff`/`nor_gl`/`arm` 1k JPGs) and dimensions (mm): `wooden_crate_02` 2.13 MB, 1166 x 529 x 464, 5176 polygons, James Ray Cock and Jurita Burger; `Barrel_01` 0.66 MB, 563 x 563 x 880, 2682 polygons, Jorge Camacho; `concrete_road_barrier` 3.58 MB, 1545 x 641 x 835, 80776 polygons, Amal Kumar; `painted_wooden_bench` 1.90 MB, 1165 x 497 x 889, 630 polygons, Kirill Sannikov. Also considered: `wooden_crate_01` (2.17 MB, smaller), `boulder_01` (5.50 MB, 123976 polygons, a box only approximates it), `namaqualand_boulder_02` (4.90 MB), `stone_01` (3.55 MB, 15 cm). The `arm` map packs occlusion (R), roughness (G) and metallic (B), the channels the material slots read.
+- **Gaps found.** (1) The character, dynamic bodies and camera move in 1/60 s steps (ADR-0029 consequence); (2) picking and gizmos through the follow camera while paused were implemented but never checked live (waived in 0032:T004); (3) the course has no sky. No other gap was found in source; T001-T004 may still find some.
+- **Gamepad.** A PS5 DualSense was used in 0030:T004; the human chose keyboard and mouse only for M30's T004.
+- **Unmeasured cost hypotheses.** Twelve 1k textures and four materials are far below the caps (KI-0010); blending a few poses per frame is negligible next to the tick; the one-tick display lag is about 17 ms. A real later scenario: T004's Play run on the starter scene with the session timing line.

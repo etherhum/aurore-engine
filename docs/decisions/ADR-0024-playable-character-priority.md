@@ -50,3 +50,7 @@ Renumbering the reserved milestones (breaks every cross-reference), a single "pl
 ## Future reconsideration criteria
 
 Reorder only for explicit human product direction or a measured constraint (for example a physics or input design that forces a different dependency order). Revisit the milestone cut when a bundle's first task shows it is larger than about six tasks, and the deferral of M23/M25 when the walking skeleton is accepted.
+
+## Amendment (2026-12-04, ADR-0030)
+
+[ADR-0030](ADR-0030-playable-walking-skeleton.md) (human-approved in 0033:T000: "Oui, M31 = modèle + orientation") moves physics/render interpolation from M31 into M30 (0033 T002 and T003). M31 (0034) keeps the character mesh and its facing; animation stays Phase 14. The order of the block and the deferral of M23 and M25 are unchanged.

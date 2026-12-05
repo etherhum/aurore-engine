@@ -9,6 +9,7 @@
 #include <aurore/scene/scene.hpp>
 #include <aurore/simulation/camera_system.hpp>
 #include <aurore/simulation/character_system.hpp>
+#include <aurore/simulation/display_poses.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 #include <aurore/simulation/tick_clock.hpp>
 
@@ -217,6 +218,22 @@ public:
     // read or written by Play.
     [[nodiscard]] std::optional<core::Camera> follow_camera(float aspect) const;
 
+    // Display interpolation (ADR-0030 section 5). The blend weight for the display poses: the tick
+    // clock's remainder fraction while Play runs, 1 (the exact tick state) while paused, right
+    // after a Step and when not playing.
+    [[nodiscard]] float display_alpha() const noexcept;
+    // The runtime-only display poses fed by every tick of this session (empty when not playing).
+    [[nodiscard]] const simulation::DisplayPoses& display_poses() const noexcept {
+        return poses_;
+    }
+    // The Transform to draw the runtime `entity` with: its blended pose at display_alpha() when it
+    // is a moved root with two tick states, `live` otherwise. Picking, gizmos and the Inspector
+    // keep using the tick state (`live`).
+    [[nodiscard]] ecs::Transform display_transform(ecs::Entity entity,
+                                                   const ecs::Transform& live) const;
+    // follow_camera() from the blended camera state at display_alpha().
+    [[nodiscard]] std::optional<core::Camera> display_follow_camera(float aspect) const;
+
 private:
     using Clock = std::chrono::steady_clock;
 
@@ -228,7 +245,7 @@ private:
     template <typename Run>
     PlayFrameResult run_simulation(std::unique_ptr<scene::Scene>& current_scene,
                                    SelectionState& selection, Run&& run);
-    void run_tick(const input::ActionState& tick_actions);
+    void run_tick(ecs::Registry& registry, const input::ActionState& tick_actions);
     [[nodiscard]] ecs::Entity runtime_of(ecs::Entity authored) const noexcept;
     [[nodiscard]] ecs::Entity authored_of(ecs::Entity runtime) const noexcept;
 
@@ -241,6 +258,8 @@ private:
     std::unique_ptr<simulation::PhysicsSync> sync_;
     std::unique_ptr<simulation::CharacterSystem> characters_;
     std::unique_ptr<simulation::CameraSystem> cameras_;
+    // Runtime-only, never written to the registry (ADR-0030 section 5); reset at Play and Stop.
+    simulation::DisplayPoses poses_;
     std::vector<HandleRemap> handles_; // from = authored, to = runtime
     bool paused_ = false;
     // Drives every tick of the session; its tick count is the session line's tick count.
