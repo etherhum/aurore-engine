@@ -155,6 +155,12 @@ only to change the scene on purpose); the other cases there load and play the co
 real physics backend. Open it with File > Load. `sphere.glb` has no texture coordinates, so the
 Rock material shows as a flat colour on the sphere.
 
+0034:T001 (ADR-0031 sections 1 and 2) gave the player a blocky body: three children of `Player`
+drawn with the built-in cube, a torso from the feet to 1.4 m, a head and a visor on the head's
+front (local -Z), all inside the default capsule's bounding cylinder (radius 0.3 m, height 1.8 m).
+The torso and head have no material (the editor's default tint); the visor uses the Steel
+material. They have no collider, so the camera and the character ignore them.
+
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 
 Added 2026-11-28. An environment asset is a Radiance `.hdr` file (RGBE, run-length encoded,

@@ -1,25 +1,36 @@
 // 0033:T003 (ADR-0030 section 5, spec R7): the editor's display matrices of Play. A moved root and
 // its descendants draw at the blended pose while the registry keeps the tick state; paused, after
 // a Step, on a snap and outside Play nothing is overridden; on the committed starter scene a
-// falling crate and its lid draw blended through the Play session. Window-free and ImGui-free.
+// falling crate and its lid draw blended through the Play session. 0034:T003 (ADR-0031): the
+// character's body turns with its root in Play, keeps the tick yaw paused, is restored exactly at
+// Stop and never pulls in the follow camera. Window-free and ImGui-free.
 
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/components.hpp>
+#include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene/world_transform.hpp>
+#include <aurore/simulation/camera_system.hpp>
+#include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/display_poses.hpp>
 
+#include <array>
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <numbers>
+#include <string>
+#include <tuple>
+#include <vector>
 
 #include "../editor/display_world.hpp"
 #include "../editor/play_session.hpp"
@@ -223,4 +234,190 @@ TEST_CASE("Play on the starter scene draws a falling crate and its lid at the bl
     REQUIRE(session.stop(scene, selection));
     display.rebuild(scene->registry(), session.display_poses(), session.display_alpha());
     CHECK(display.size() == 0);
+}
+
+namespace {
+
+Entity named(Registry& registry, const std::string& name) {
+    for (auto [entity, value] : aurore::ecs::View<aurore::ecs::Name>(registry)) {
+        if (value.value == name) {
+            return entity;
+        }
+    }
+    return kNullEntity;
+}
+
+std::vector<std::uint32_t> transform_bits(const Transform& transform) {
+    const auto& p = transform.position;
+    const auto& r = transform.rotation;
+    const auto& s = transform.scale;
+    return {std::bit_cast<std::uint32_t>(p.x), std::bit_cast<std::uint32_t>(p.y),
+            std::bit_cast<std::uint32_t>(p.z), std::bit_cast<std::uint32_t>(r.w),
+            std::bit_cast<std::uint32_t>(r.x), std::bit_cast<std::uint32_t>(r.y),
+            std::bit_cast<std::uint32_t>(r.z), std::bit_cast<std::uint32_t>(s.x),
+            std::bit_cast<std::uint32_t>(s.y), std::bit_cast<std::uint32_t>(s.z)};
+}
+
+// The ground front (local -Z on the XZ plane) of `rotation`.
+Vec3 front_of(const glm::quat& rotation) {
+    const Vec3 front = rotation * Vec3{0.0F, 0.0F, -1.0F};
+    return glm::normalize(Vec3{front.x, 0.0F, front.z});
+}
+
+constexpr std::array<const char*, 3> kBodyParts{"Torso", "Head", "Visor"};
+
+} // namespace
+
+// 0034:T003 (ADR-0031 sections 3, 5 and 6; ADR-0026): the starter scene's body in the editor's
+// Play session. The facing turns the root and the body follows it through DisplayWorld; Pause and
+// Step keep the tick yaw; Stop restores the authored rotation and the body exactly.
+TEST_CASE("Play on the starter scene turns the character's body toward its walk and Stop restores "
+          "it",
+          "[editor][play][display][character]") {
+    auto scene = std::make_unique<Scene>();
+    scene->load(starter_path());
+    Registry& authored = scene->registry();
+    const Entity authored_player = named(authored, "Player");
+    REQUIRE(authored_player != kNullEntity);
+    std::vector<std::vector<std::uint32_t>> authored_bits{
+        transform_bits(authored.get<Transform>(authored_player))};
+    for (const char* part : kBodyParts) {
+        const Entity entity = named(authored, part);
+        REQUIRE(entity != kNullEntity);
+        REQUIRE(authored.get<Parent>(entity).parent == authored_player);
+        authored_bits.push_back(transform_bits(authored.get<Transform>(entity)));
+    }
+    const glm::quat authored_rotation = authored.get<Transform>(authored_player).rotation;
+
+    SelectionState selection;
+    PlaySession session;
+    REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
+    Registry& registry = scene->registry();
+    const Entity player = named(registry, "Player");
+    REQUIRE(session.character_entity() == player);
+    const auto rotation = [&] { return registry.get<Transform>(player).rotation; };
+    for (int i = 0; i < 10; ++i) { // settles without input: the facing is kept
+        REQUIRE(session.advance(scene, selection, kTick).stepped);
+    }
+    CHECK(rotation() == authored_rotation);
+
+    // Walk "right": one tick turns the root one 12-degree step toward the move direction.
+    aurore::input::ActionState right;
+    right.move = {.x = 1.0F, .y = 0.0F};
+    const Vec3 direction =
+        aurore::simulation::planar_move_direction(right.move, session.reference_yaw());
+    const float step = glm::radians(aurore::simulation::kCharacterTurnRateDegreesPerSecond) * kTick;
+    const glm::quat before_turn = rotation();
+    REQUIRE(session.advance(scene, selection, kTick, right).stepped);
+    CHECK(rotation() == aurore::simulation::character_facing(before_turn, direction, step));
+
+    // A frame of 1.5 ticks: the root and its body draw at the blended yaw between the two ticks.
+    REQUIRE(session.advance(scene, selection, kTick * 1.5F, right).stepped);
+    aurore::scene::propagate_world_transforms(registry);
+    DisplayWorld display;
+    display.rebuild(registry, session.display_poses(), session.display_alpha());
+    const Transform& live = registry.get<Transform>(player);
+    const Transform blended = session.display_transform(player, live);
+    CHECK(blended.rotation != live.rotation);
+    const Mat4 root_world = local_matrix(blended);
+    REQUIRE(display.find(player) != nullptr);
+    CHECK(*display.find(player) == root_world);
+    for (const char* part : kBodyParts) {
+        const Entity entity = named(registry, part);
+        REQUIRE(display.find(entity) != nullptr);
+        CHECK(*display.find(entity) == root_world * local_matrix(registry.get<Transform>(entity)));
+        // The registry keeps the tick state: the body's world is the live root's.
+        CHECK(registry.get<WorldTransform>(entity).matrix ==
+              local_matrix(live) * local_matrix(registry.get<Transform>(entity)));
+    }
+
+    // Pause keeps the tick yaw whatever the input; a Step turns one step; both draw the tick state.
+    session.pause();
+    const glm::quat paused = rotation();
+    CHECK_FALSE(session.advance(scene, selection, 0.25F, right).stepped);
+    CHECK(rotation() == paused);
+    display.rebuild(registry, session.display_poses(), session.display_alpha());
+    CHECK(display.size() == 0);
+    REQUIRE(session.step_once(scene, selection, right).stepped);
+    CHECK(rotation() == aurore::simulation::character_facing(paused, direction, step));
+    display.rebuild(registry, session.display_poses(), session.display_alpha());
+    CHECK(display.size() == 0);
+    session.resume();
+
+    // Walking on, the front reaches the walking direction and stays there at rest.
+    for (int i = 0; i < 15; ++i) {
+        REQUIRE(session.advance(scene, selection, kTick, right).stepped);
+    }
+    CHECK(glm::length(front_of(rotation()) - direction) < 1e-4F);
+    const glm::quat reached = rotation();
+    for (int i = 0; i < 20; ++i) {
+        REQUIRE(session.advance(scene, selection, kTick).stepped);
+    }
+    CHECK(rotation() == reached);
+
+    // Stop restores the authored root and body bit for bit.
+    REQUIRE(session.stop(scene, selection));
+    Registry& restored = scene->registry();
+    const Entity restored_player = named(restored, "Player");
+    REQUIRE(restored_player != kNullEntity);
+    std::vector<std::vector<std::uint32_t>> restored_bits{
+        transform_bits(restored.get<Transform>(restored_player))};
+    for (const char* part : kBodyParts) {
+        const Entity entity = named(restored, part);
+        REQUIRE(entity != kNullEntity);
+        CHECK(restored.get<Parent>(entity).parent == restored_player);
+        restored_bits.push_back(transform_bits(restored.get<Transform>(entity)));
+    }
+    CHECK(restored_bits == authored_bits);
+}
+
+// 0034:T003 (ADR-0031 section 5, ADR-0029): the body has no collider, so the follow camera's
+// sphere cast never sees it: the same walk and look give the same camera with and without it.
+TEST_CASE("The character's body never pulls in the follow camera's boom",
+          "[editor][play][camera][character]") {
+    const auto run = [](bool with_body) {
+        auto scene = std::make_unique<Scene>();
+        scene->load(starter_path());
+        if (!with_body) {
+            // Moved far away instead of deleted: the same entities, out of any cast.
+            for (const char* part : kBodyParts) {
+                const Entity entity = named(scene->registry(), part);
+                REQUIRE(entity != kNullEntity);
+                scene->registry().get<Transform>(entity).position.y += 500.0F;
+            }
+        }
+        SelectionState selection;
+        PlaySession session;
+        REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
+        REQUIRE(session.camera_system() != nullptr);
+        REQUIRE(session.camera_system()->active());
+        aurore::input::ActionState walk_and_look;
+        walk_and_look.move = {.x = 0.6F, .y = 0.8F};
+        walk_and_look.look = {.x = 40.0F, .y = 25.0F}; // turns and tilts the boom over the body
+        std::vector<std::array<float, 6>> states;
+        for (int i = 0; i < 10; ++i) { // at the spawn, before the walk takes it near the props
+            REQUIRE(session.advance(scene, selection, kTick).stepped);
+        }
+        const float spawn_boom = session.camera_system()->boom();
+        for (int i = 0; i < 60; ++i) {
+            REQUIRE(session
+                        .advance(scene, selection, kTick,
+                                 i < 40 ? walk_and_look : aurore::input::ActionState{})
+                        .stepped);
+            const auto* camera = session.camera_system();
+            states.push_back({camera->pivot().x, camera->pivot().y, camera->pivot().z,
+                              camera->yaw(), camera->pitch(), camera->boom()});
+        }
+        const float distance =
+            scene->registry()
+                .get<aurore::ecs::Camera>(session.camera_system()->camera_entity())
+                .distance;
+        REQUIRE(session.stop(scene, selection));
+        return std::tuple{states, spawn_boom, distance};
+    };
+    const auto [with_body, spawn_boom, distance] = run(true);
+    const auto [without_body, unused_boom, unused_distance] = run(false);
+    CHECK(with_body == without_body);
+    // The pivot sits inside the head, yet at the spawn the boom has its full length.
+    CHECK(std::abs(spawn_boom - distance) < 1e-3F);
 }

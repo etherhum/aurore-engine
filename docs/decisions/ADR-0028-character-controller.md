@@ -66,3 +66,7 @@ Sections 6 and 7 are implemented as decided. `PlaySession::play` takes the refer
 ## Amendment (2026-12-04, ADR-0029)
 
 [ADR-0029](ADR-0029-character-camera.md) (human-approved in 0032:T000) amends two sections. Section 2: "No ray, shape-cast or overlap query becomes public" no longer holds; one read-only `cast_sphere` becomes public for the camera, and it does not see characters. Section 6: when the runtime scene has an eligible camera, the character's reference yaw is the camera's yaw, set every tick after `look` turned the camera and before `CharacterSystem::before_tick`, so `move` forward walks away from the camera; without a camera the Play-start view yaw applies for the session as before. Not yet implemented (0032 T002, T003).
+
+## Amendment (2026-12-05, ADR-0031)
+
+Section 3's "rotation unchanged: facing is M31" is amended by [ADR-0031](ADR-0031-character-body-facing.md) section 3: after writing the position, `CharacterSystem` also turns the character root's `Transform` rotation (a pure yaw) toward the tick's move direction at a constant 720 degrees per second and leaves it untouched on a tick without move input. The movement rules (section 5), the direction reference (section 6) and the exact restore at Stop are unchanged. Implementation belongs to 0034:T002.

@@ -1616,6 +1616,96 @@
     },
     {
       "components": {
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Torso",
+        "Transform": {
+          "position": [
+            0.0,
+            0.699999988079071,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.4000000059604645,
+            1.399999976158142,
+            0.23999999463558197
+          ]
+        }
+      },
+      "id": 34,
+      "parent_ref": 33
+    },
+    {
+      "components": {
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Head",
+        "Transform": {
+          "position": [
+            0.0,
+            1.600000023841858,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.30000001192092896,
+            0.30000001192092896,
+            0.30000001192092896
+          ]
+        }
+      },
+      "id": 35,
+      "parent_ref": 33
+    },
+    {
+      "components": {
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Visor",
+        "Transform": {
+          "position": [
+            0.0,
+            1.6200000047683716,
+            -0.16500000655651093
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.20000000298023224,
+            0.07999999821186066,
+            0.05000000074505806
+          ]
+        }
+      },
+      "id": 36,
+      "parent_ref": 33
+    },
+    {
+      "components": {
         "Camera": {
           "collision_radius": 0.20000000298023224,
           "distance": 4.0,
@@ -1648,7 +1738,7 @@
           ]
         }
       },
-      "id": 34,
+      "id": 37,
       "parent_ref": null
     }
   ],

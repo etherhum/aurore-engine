@@ -8,6 +8,7 @@
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/simulation/character_system.hpp>
+#include <aurore/simulation/display_poses.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <cstdint>
+#include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <numbers>
 #include <vector>
@@ -36,9 +38,13 @@ using aurore::physics::CharacterState;
 using aurore::physics::GroundState;
 using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
+using aurore::simulation::character_facing;
 using aurore::simulation::character_velocity;
 using aurore::simulation::CharacterSystem;
+using aurore::simulation::DisplayPoses;
 using aurore::simulation::kCharacterAirControl;
+using aurore::simulation::kCharacterTurnRateDegreesPerSecond;
+using Quat = glm::quat;
 using aurore::simulation::PhysicsSync;
 using aurore::simulation::planar_move_direction;
 using Catch::Matchers::WithinAbs;
@@ -130,6 +136,26 @@ float horizontal_length(Vec3 v) {
     return std::sqrt((v.x * v.x) + (v.z * v.z));
 }
 
+constexpr float kDegrees = std::numbers::pi_v<float> / 180.0F;
+// The facing's largest turn per 1/60 s tick: 12 degrees (ADR-0031 section 4).
+constexpr float kTurnStep = kCharacterTurnRateDegreesPerSecond * kDegrees * kTick;
+
+Quat yaw_rotation(float degrees) {
+    return glm::angleAxis(degrees * kDegrees, Vec3{0.0F, 1.0F, 0.0F});
+}
+
+// The yaw, in degrees, of a rotation's front (local -Z) on the ground.
+float yaw_degrees(const Quat& rotation) {
+    const Vec3 front = rotation * Vec3{0.0F, 0.0F, -1.0F};
+    return std::atan2(-front.x, -front.z) / kDegrees;
+}
+
+// True when `rotation` is a pure yaw (its up axis stays +Y).
+bool is_pure_yaw(const Quat& rotation) {
+    const Vec3 up = rotation * Vec3{0.0F, 1.0F, 0.0F};
+    return std::abs(up.x) < 1e-5F && std::abs(up.z) < 1e-5F && std::abs(up.y - 1.0F) < 1e-5F;
+}
+
 } // namespace
 
 TEST_CASE("move maps to the ground plane relative to the reference yaw", "[character]") {
@@ -187,6 +213,156 @@ TEST_CASE("The movement rule: immediate on the ground, jump on the pressed edge,
         CHECK_THAT(v.x, WithinAbs(2.0F + (kCharacterAirControl * (wanted - 2.0F)), 1e-5));
         CHECK(v.z == 0.0F);
     }
+}
+
+TEST_CASE("The facing rule turns toward the direction by at most one step on the shorter arc",
+          "[character][facing]") {
+    CHECK_THAT(kTurnStep / kDegrees, WithinAbs(12.0, 1e-4));
+
+    SECTION("it reaches a direction within one step exactly, with its front along it") {
+        // -Z is yaw 0, +X is yaw -90, -X is yaw 90 (planar_move_direction's convention).
+        CHECK_THAT(
+            yaw_degrees(character_facing(yaw_rotation(5.0F), {0.0F, 0.0F, -1.0F}, kTurnStep)),
+            WithinAbs(0.0, 1e-4));
+        const Quat east = character_facing(yaw_rotation(-85.0F), {3.0F, 0.0F, 0.0F}, kTurnStep);
+        const Vec3 front = east * Vec3{0.0F, 0.0F, -1.0F};
+        CHECK_THAT(front.x, WithinAbs(1.0, 1e-5));
+        CHECK_THAT(front.z, WithinAbs(0.0, 1e-5));
+    }
+    SECTION("a larger turn advances by exactly one step") {
+        CHECK_THAT(yaw_degrees(character_facing(Quat{1.0F, 0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F},
+                                                kTurnStep)),
+                   WithinAbs(-12.0, 1e-4));
+        CHECK_THAT(yaw_degrees(character_facing(Quat{1.0F, 0.0F, 0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F},
+                                                kTurnStep)),
+                   WithinAbs(12.0, 1e-4));
+    }
+    SECTION("it takes the shorter arc across the half-turn") {
+        // From 170 toward -170 (= 190): +12 through 180, not -340. Yaw y's front is
+        // (-sin y, 0, -cos y).
+        const Vec3 toward = {-std::sin(-170.0F * kDegrees), 0.0F, -std::cos(-170.0F * kDegrees)};
+        CHECK_THAT(
+            std::remainder(yaw_degrees(character_facing(yaw_rotation(170.0F), toward, kTurnStep)) -
+                               182.0F,
+                           360.0F),
+            WithinAbs(0.0, 1e-3));
+        // An exact half-turn goes counter-clockwise (a positive yaw step).
+        CHECK_THAT(yaw_degrees(character_facing(Quat{1.0F, 0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F},
+                                                kTurnStep)),
+                   WithinAbs(12.0, 1e-4));
+    }
+    SECTION("no horizontal direction keeps the rotation exactly, tilt included") {
+        const Quat tilted = glm::normalize(Quat{0.9F, 0.3F, 0.2F, 0.1F});
+        CHECK(character_facing(tilted, {0.0F, 0.0F, 0.0F}, kTurnStep) == tilted);
+        CHECK(character_facing(tilted, {0.0F, -1.0F, 0.0F}, kTurnStep) == tilted);
+    }
+    SECTION("a turn drops a tilt: the result is a pure yaw") {
+        const Quat tilted =
+            yaw_rotation(30.0F) * glm::angleAxis(20.0F * kDegrees, Vec3{1.0F, 0.0F, 0.0F});
+        const Quat turned = character_facing(tilted, {0.0F, 0.0F, -1.0F}, kTurnStep);
+        CHECK(is_pure_yaw(turned));
+        CHECK_THAT(yaw_degrees(turned), WithinAbs(18.0, 1e-3));
+    }
+}
+
+TEST_CASE("A walking character turns to face its move direction at the turn rate",
+          "[character][facing]") {
+    World world;
+    const Entity player = add_character(world.registry, {0.0F, 0.0F, 0.0F});
+    world.start();
+    world.run({}, 10);
+    const Quat start = world.registry.get<Transform>(player).rotation;
+    CHECK(start == Quat{1.0F, 0.0F, 0.0F, 0.0F}); // no input yet: the authored rotation stays
+
+    // Walking +X (yaw -90 degrees): 12 degrees per tick, there after 8 ticks.
+    world.tick(moving(1.0F, 0.0F));
+    CHECK_THAT(yaw_degrees(world.registry.get<Transform>(player).rotation), WithinAbs(-12.0, 1e-3));
+    world.run(moving(1.0F, 0.0F), 6);
+    CHECK_THAT(yaw_degrees(world.registry.get<Transform>(player).rotation), WithinAbs(-84.0, 1e-3));
+    world.tick(moving(1.0F, 0.0F));
+    const Quat facing_east = world.registry.get<Transform>(player).rotation;
+    CHECK_THAT(yaw_degrees(facing_east), WithinAbs(-90.0, 1e-3));
+    CHECK(is_pure_yaw(facing_east));
+
+    SECTION("at rest it keeps its facing exactly") {
+        world.run({}, 30);
+        CHECK(world.registry.get<Transform>(player).rotation == facing_east);
+    }
+    SECTION("in the air without input it keeps its facing; with input it turns") {
+        world.tick(jump_pressed());
+        world.run({}, 10);
+        CHECK(world.feet(player).y > 0.3F); // still airborne
+        CHECK(world.registry.get<Transform>(player).rotation == facing_east);
+        world.tick(moving(0.0F, 1.0F)); // toward -Z, yaw 0
+        CHECK_THAT(yaw_degrees(world.registry.get<Transform>(player).rotation),
+                   WithinAbs(-78.0, 1e-3));
+    }
+    SECTION("the reference yaw turns the facing with the direction") {
+        world.characters->set_reference_yaw(std::numbers::pi_v<float> / 2.0F); // forward is -X
+        world.run(moving(0.0F, 1.0F), 20);
+        CHECK_THAT(yaw_degrees(world.registry.get<Transform>(player).rotation),
+                   WithinAbs(90.0, 1e-3));
+    }
+    SECTION("pushing into a wall still faces the wall") {
+        add_box(world.registry, {2.0F, 1.0F, 0.0F}, {0.5F, 1.0F, 5.0F}); // face at x = 1.5
+        world.sync->reconcile();
+        world.run(moving(1.0F, 0.0F), 60);
+        CHECK(world.feet(player).x < 1.5F);
+        CHECK_THAT(yaw_degrees(world.registry.get<Transform>(player).rotation),
+                   WithinAbs(-90.0, 1e-3));
+    }
+}
+
+TEST_CASE("An authored rotation stays until the first move input; the facing keeps the position "
+          "rules and the scale",
+          "[character][facing]") {
+    const Quat authored =
+        yaw_rotation(30.0F) * glm::angleAxis(10.0F * kDegrees, Vec3{0.0F, 0.0F, 1.0F});
+    const auto walk = [&](bool tilted) {
+        World world;
+        const Entity player = add_character(world.registry, {0.0F, 0.0F, 0.0F});
+        world.registry.get<Transform>(player).scale = {2.0F, 2.0F, 2.0F};
+        if (tilted) {
+            world.registry.get<Transform>(player).rotation = authored;
+        }
+        world.start();
+        world.run({}, 20);
+        if (tilted) {
+            CHECK(world.registry.get<Transform>(player).rotation == authored);
+        }
+        world.run(moving(0.6F, 0.8F), 40);
+        const Transform& transform = world.registry.get<Transform>(player);
+        CHECK(is_pure_yaw(transform.rotation));
+        CHECK(transform.scale == Vec3{2.0F, 2.0F, 2.0F});
+        return transform.position;
+    };
+    // The rotation never feeds the movement: the same walk ends at the same feet, bit for bit.
+    const Vec3 from_identity = walk(false);
+    const Vec3 from_tilt = walk(true);
+    CHECK(std::bit_cast<std::uint32_t>(from_identity.x) ==
+          std::bit_cast<std::uint32_t>(from_tilt.x));
+    CHECK(std::bit_cast<std::uint32_t>(from_identity.z) ==
+          std::bit_cast<std::uint32_t>(from_tilt.z));
+}
+
+TEST_CASE("The display poses blend the character's turning yaw between two ticks",
+          "[character][facing]") {
+    World world;
+    const Entity player = add_character(world.registry, {0.0F, 0.0F, 0.0F});
+    world.start();
+    world.run({}, 10);
+    DisplayPoses poses;
+    const auto tick = [&](const ActionState& actions) {
+        poses.before_tick(world.registry, player, nullptr);
+        world.tick(actions);
+        poses.after_tick(world.registry, player, nullptr);
+    };
+    tick(moving(1.0F, 0.0F));
+    tick(moving(1.0F, 0.0F)); // from -12 to -24 degrees
+    const Transform& live = world.registry.get<Transform>(player);
+    CHECK_THAT(yaw_degrees(poses.transform(player, live, 0.0F).rotation), WithinAbs(-12.0, 1e-3));
+    CHECK_THAT(yaw_degrees(poses.transform(player, live, 0.5F).rotation), WithinAbs(-18.0, 1e-2));
+    CHECK(poses.transform(player, live, 1.0F).rotation == live.rotation);
 }
 
 TEST_CASE("A spawned character walks at its speed, stops on release and is not faster diagonally",
@@ -409,7 +585,8 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("A recorded action sequence gives bit-equal positions in two runs", "[character]") {
+TEST_CASE("A recorded action sequence gives bit-equal positions and facings in two runs",
+          "[character]") {
     const auto run = [] {
         World world;
         add_box(world.registry, {0.0F, 0.5F, -4.0F}, {3.0F, 0.5F, 0.5F});
@@ -428,6 +605,10 @@ TEST_CASE("A recorded action sequence gives bit-equal positions in two runs", "[
             bits.push_back(std::bit_cast<std::uint32_t>(feet.x));
             bits.push_back(std::bit_cast<std::uint32_t>(feet.y));
             bits.push_back(std::bit_cast<std::uint32_t>(feet.z));
+            const Quat facing = world.registry.get<Transform>(player).rotation;
+            for (int component = 0; component < 4; ++component) {
+                bits.push_back(std::bit_cast<std::uint32_t>(facing[component]));
+            }
         }
         return bits;
     };

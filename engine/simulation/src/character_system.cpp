@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <glm/gtc/quaternion.hpp>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,7 +33,38 @@ bool same_capsule(const ecs::CharacterController& a, const ecs::CharacterControl
            a.max_slope_degrees == b.max_slope_degrees && a.step_height == b.step_height;
 }
 
+// The yaw about +Y whose front (local -Z) points along the horizontal (x, z); planar_move_direction
+// maps yaw y to the front (-sin y, 0, -cos y).
+float yaw_of(float x, float z) noexcept {
+    return std::atan2(-x, -z);
+}
+
+constexpr float kPi = std::numbers::pi_v<float>;
+constexpr float kFullTurn = 2.0F * kPi;
+// Below this horizontal length a direction or a front has no yaw.
+constexpr float kNoHorizontal = 1e-6F;
+
 } // namespace
+
+glm::quat character_facing(const glm::quat& current, core::Vec3 direction,
+                           float max_step_radians) noexcept {
+    if (std::hypot(direction.x, direction.z) <= kNoHorizontal) {
+        return current;
+    }
+    const core::Vec3 front = current * core::Vec3{0.0F, 0.0F, -1.0F};
+    const float from =
+        std::hypot(front.x, front.z) <= kNoHorizontal ? 0.0F : yaw_of(front.x, front.z);
+    float delta = yaw_of(direction.x, direction.z) - from;
+    // Into (-pi, pi]: the shorter arc, a half-turn counter-clockwise.
+    while (delta > kPi) {
+        delta -= kFullTurn;
+    }
+    while (delta <= -kPi) {
+        delta += kFullTurn;
+    }
+    const float step = std::clamp(delta, -max_step_radians, max_step_radians);
+    return glm::angleAxis(from + step, core::Vec3{0.0F, 1.0F, 0.0F});
+}
 
 core::Vec3 planar_move_direction(input::Axis2 move, float reference_yaw_radians) noexcept {
     const float sine = std::sin(reference_yaw_radians);
@@ -83,6 +116,7 @@ void CharacterSystem::create(ecs::Entity entity, const ecs::Transform& transform
     entity_ = entity;
     controller_ = controller;
     written_position_ = transform.position;
+    move_direction_ = core::Vec3{0.0F, 0.0F, 0.0F};
 }
 
 void CharacterSystem::spawn() {
@@ -159,6 +193,7 @@ void CharacterSystem::before_tick(const input::ActionState& tick_actions) {
     const physics::CharacterState state = backend_.get_character_state(character_);
     backend_.set_character_velocity(
         character_, character_velocity(state, tick_actions, controller_, reference_yaw_));
+    move_direction_ = planar_move_direction(tick_actions.move, reference_yaw_);
 }
 
 void CharacterSystem::after_tick() {
@@ -166,8 +201,12 @@ void CharacterSystem::after_tick() {
         return;
     }
     const core::Vec3 feet = backend_.get_character_state(character_).position;
-    registry_.get<ecs::Transform>(entity_).position = feet;
+    ecs::Transform& transform = registry_.get<ecs::Transform>(entity_);
+    transform.position = feet;
     written_position_ = feet;
+    constexpr float max_step = kCharacterTurnRateDegreesPerSecond * (kPi / 180.0F) * kTickSeconds;
+    transform.rotation = character_facing(transform.rotation, move_direction_, max_step);
+    move_direction_ = core::Vec3{0.0F, 0.0F, 0.0F};
 }
 
 void CharacterSystem::reset() {

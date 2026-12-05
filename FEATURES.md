@@ -657,7 +657,7 @@ Bundle (COMPLETE 2026-12-01): `.specify/specs/0024-hdr-skylight/` (spec R1-R10, 
 - [ ] F2501 — Unshadowed spot position/direction/range/cone falloff,
       shading/culling, editor authoring and persistence first.
 
-Bundle (DRAFT and DEFERRED by ADR-0024 on 2026-12-03: M23 resumes after M30, the playable walking skeleton; prepared 2026-12-01 by 0024:T007): `.specify/specs/0025-spotlights/` (spec R1-R10, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved). Optional spot shadows and
+Bundle (DRAFT and DEFERRED by ADR-0024 on 2026-12-03, deferred again by ADR-0032 on 2026-12-05 until after the nature and atmosphere block; prepared 2026-12-01 by 0024:T007): `.specify/specs/0025-spotlights/` (spec R1-R10, plan, research with the source facts, tasks T000-T005; T000 is the research and human architecture gate and nothing is approved). Optional spot shadows and
 point shadows remain separate unscheduled follow-ons, not this stage. It follows the human-scheduled maintenance item MAINT-0028 (`.specify/specs/0028-environment-import/`, File > Import Environment...).
 
 ### M24 / Phase 13a-authoring — Collision authoring (feature 0026 reservation)
@@ -680,7 +680,7 @@ Bundle (COMPLETE 2026-12-03, the first stage of the playable-character block, AD
       texture/light/collider references; inspect actual logs, final capstone
       (after the playable walking skeleton, ADR-0024).
 
-Deferred by ADR-0024 (2026-12-03): M25 resumes after M30, which builds the minimal floor and props the walking skeleton needs. Reserved path: `.specify/specs/0027-reference-scene-acceptance/`. M17–M25
+Deferred by ADR-0024 (2026-12-03): M25 resumes after M30, which builds the minimal floor and props the walking skeleton needs. Re-scoped by ADR-0032 (2026-12-05): M25 is the capstone of the nature and atmosphere block, a persistent nature reference scene after M37. Reserved path: `.specify/specs/0027-reference-scene-acceptance/`. M17–M25
 paths are reservations, not existing implementation plans. M16's final
 handoff prepares the real 0019 bundle. Phase 12b cooking/streaming/broad hot
 reload, terrain, full GI, ray tracing and all-format import remain deferred;
@@ -711,13 +711,23 @@ Bundle (COMPLETE 2026-12-04, prepared by 0030:T005): `.specify/specs/0031-charac
       `.specify/specs/0032-character-camera/`.
 
 Bundle (COMPLETE 2026-12-04, prepared by 0031:T005): `.specify/specs/0032-character-camera/` (spec R1-R8, plan, research with the source facts, tasks T000, T001, T001a, T002-T005; T000 obtained the architecture approval, [ADR-0029](docs/decisions/ADR-0029-character-camera.md): a saved `Camera` component, a per-tick `CameraSystem` in `aurore_simulation`, a Jolt-free sphere cast pulling the camera in, the follow camera rendering in Play, `move` relative to the live camera yaw, the extended character course; T000-T005 are delivered (PR#189-PR#195; T004's unexecuted live matrix waived by the human, not passed); T005 prepared the M30 bundle).
-- [ ] F3301 — M30 playable walking skeleton: vertical slice #5 on a starter scene
+- [x] F3301 — M30 playable walking skeleton: vertical slice #5 on a starter scene
       in Play, with smooth (interpolated) motion. Reserved path: `.specify/specs/0033-playable-walking-skeleton/`.
 
-Bundle (IN_PROGRESS since 2026-12-04, prepared by 0032:T005): `.specify/specs/0033-playable-walking-skeleton/` (spec R1-R6, plan, research with the source facts, tasks T000-T005; T000 obtained the decisions, [ADR-0030](docs/decisions/ADR-0030-playable-walking-skeleton.md): a generated starter scene with the sky, four committed Poly Haven CC0 props, static colliders plus pushable crates, File > Load, render interpolation of everything that moves in Play; T000 delivered (PR#196), T001 delivered (PR#197), T001a delivered (PR#198), T002 delivered (PR#199), T003 delivered (PR#200), T004 delivered (PR#201), T005 converges M30 on its PR; the human chose M31 as the next stage on 2026-12-05).
+Bundle (COMPLETE 2026-12-05, prepared by 0032:T005): `.specify/specs/0033-playable-walking-skeleton/` (spec R1-R6, plan, research with the source facts, tasks T000-T005; T000 obtained the decisions, [ADR-0030](docs/decisions/ADR-0030-playable-walking-skeleton.md): a generated starter scene with the sky, four committed Poly Haven CC0 props, static colliders plus pushable crates, File > Load, render interpolation of everything that moves in Play; T000 delivered (PR#196), T001 delivered (PR#197), T001a delivered (PR#198), T002 delivered (PR#199), T003 delivered (PR#200), T004 delivered (PR#201), T005 converged M30 and prepared the M31 bundle (PR#202); the human chose M31 as the next stage on 2026-12-05).
 - [ ] F3401 — M31 character polish: a character mesh and facing (interpolation moved to M30 by ADR-0030, 2026-12-04).
-      Bundle (DRAFT, prepared by 0033:T005 on 2026-12-05 after the human chose M31 next): `.specify/specs/0034-character-polish/` (spec R1-R6, plan, research, tasks T000-T005; T000 is the research and human approval gate, nothing approved).
+      Bundle (IN_PROGRESS since 2026-12-05, prepared by 0033:T005 after the human chose M31 next): `.specify/specs/0034-character-polish/` (spec R1-R6, plan, research, tasks T000-T005; T000 obtained the decisions, [ADR-0031](docs/decisions/ADR-0031-character-body-facing.md): a blocky body of three built-in cubes as children of the player with a Steel visor, the simulation turning the root's yaw toward the move direction at 720°/s, no editor rule change; T000-T004 delivered (PR#203-PR#207); T005 converges M31 and prepares the M32 bundle).
 
 These paths are reservations, not plans; each milestone's final task prepares
 the next real bundle, and every design stays gated in that bundle's first task.
+
+### M32-M37 / Phases 17a-17e and 16a — The nature and atmosphere block (ADR-0032, 2026-12-05)
+
+- [ ] F3501 — M32 physical sky and sun: an atmosphere-model sky set by the sun
+      direction, a sun disc agreeing with the directional light, aerial perspective,
+      sky lighting, authoring and persistence.
+
+Bundle (DRAFT 2026-12-05, prepared by 0034:T005 after the human chose the nature and atmosphere block): `.specify/specs/0035-physical-sky/` (spec R1-R8, plan, research baseline, tasks T000-T005; T000 is the research and human approval gate, nothing approved).
+
+Reserved after it, in order, each prepared by the previous stage's final task: M33 volumetric fog and light shafts; M34 terrain with layered dirt, grass and rock materials; M35 vegetation (alpha-tested foliage, instancing, wind, scattering); M36 volumetric clouds; M37 GPU particles; then M25 (F2701, F2702) as the nature reference-scene capstone. M23 (F2501) stays deferred until after the block.
 

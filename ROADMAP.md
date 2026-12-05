@@ -111,6 +111,11 @@ render loop + scene representation; Editor branches off once ECS + Scene
   Play/Stop, input, the character controller, the camera and the walking
   skeleton) comes before spotlights (M23) and the reference-scene capstone
   (M25), with polish (M31) after it; see "Playable-character priority" below.
+- **Nature and atmosphere block (ADR-0032, 2026-12-05)** — after M31: M32 physical
+  sky and sun, M33 volumetric fog and light shafts, M34 terrain, M35 vegetation,
+  M36 volumetric clouds, M37 particles, then M25 as the nature reference-scene
+  capstone; it pulls bounded parts of Phases 16 and 17 forward. See "Nature and
+  atmosphere block" below.
 - **Phase 14 — Animation**
 - **Phase 15 — Audio**
 - **Phase 16 — VFX / Particles**
@@ -147,9 +152,9 @@ reference-scene acceptance were inserted below before the controller; ADR-0024 (
 | 5 / M20 / 12d-materials | 0022-textured-pbr-material-assets | Persistent material/texture references, assignment and inspector; base-color, normal, roughness, metallic and AO maps; normals/UVs/tangents, sRGB color versus linear data maps and mipmaps. PNG/JPEG/u8 ordinary images first; preserve the distinction from float HDR IBL. Small licensed rock/wood/metal/calibration content, CC0 recommended. |
 | 6 / M21 / 12b-browser | 0023-asset-browser-placement | Searchable mesh/material/texture catalog, rendered thumbnails and preview pane reusing the renderer; viewport asset drag/drop with explicit placement rule and create-selected entity. A basic list may arrive earlier; hierarchy reparent drag/drop is not asset instancing. |
 | 7 / M22 / 12e-skylight | 0024-hdr-skylight | Preserve float HDR environment data; actual diffuse/specular IBL with roughness filtering and BRDF support, intensity/orientation authoring. Visible environment optional; sky-image-only is not lighting. Exposure controls require a design gate; no mandatory autoexposure/full GI. |
-| 8 / M23 / 8c (deferred: resumes after M30, ADR-0024) | 0025-spotlights | Position/direction/range/cone falloff, shading/culling, editor authoring and persistence. Unshadowed spots first; optional spot shadows and point shadows are separate unscheduled follow-ons. |
+| 8 / M23 / 8c (deferred: after the nature and atmosphere block, ADR-0024 and ADR-0032) | 0025-spotlights | Position/direction/range/cone falloff, shading/culling, editor authoring and persistence. Unshadowed spots first; optional spot shadows and point shadows are separate unscheduled follow-ons. |
 | 9 / M24 / 13a-authoring (first of the playable-character block, ADR-0024) | 0026-collision-authoring | Explicit collision authoring: visible imported meshes are not automatically physical. Preserve approved root-entity/meter/box-sphere/runtime-ID-nonserialization boundaries; the collision-authoring design (one `Collider` component with a shape variant, saved with the scene) was approved by ADR-0025 (2026-12-03); broader colliders (capsule with M28, compound or parented bodies) need their own approval. Editor Play/Stop is M26, a separate milestone (ADR-0024). |
-| 10 / M25 / 12f-reference (deferred: resumes after M30, ADR-0024) | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for stage acceptance; the final capstone now follows M30 (ADR-0024). |
+| 10 / M25 / 12f-reference (the capstone of the nature and atmosphere block after M37, ADR-0032) | 0027-reference-scene-acceptance | Incrementally develop a persistent reference scene (floor, rocks, props, dielectric/metal surfaces, controlled lighting); import/place/edit/save/restart/reload must preserve mesh/material/texture/light/collider references, with actual logs inspected. Use it for stage acceptance; the final capstone now follows M30 (ADR-0024). |
 
 The [0018 spec](.specify/specs/0018-editor-viewport-selection/spec.md) (M16) and the
 [0019 bundle](.specify/specs/0019-editor-authoring-essentials/spec.md) (M17) are
@@ -176,8 +181,9 @@ sampled-image RHI path) is delivered via PR#140; 0024:T001a (the compute side of
 
 No FBX/OBJ, skinning/animation, automated website import or blanket import
 format expansion is approved. Obtain real assets with recorded licenses;
-CC0 is a recommendation, not permission to scrape/import websites. Terrain,
-full GI, ray tracing, cooking/streaming and broad hot reload remain deferred.
+CC0 is a recommendation, not permission to scrape/import websites. Terrain is
+scheduled as M34 by ADR-0032; full GI, ray tracing, cooking/streaming and broad
+hot reload remain deferred.
 Existing Phase 14+ direction is unchanged.
 
 ## Playable-character priority (2026-12-03, ADR-0024)
@@ -201,7 +207,7 @@ reference-scene capstone) are deferred, not cancelled, and resume after M30.
 | 6 | M30 / 13f-walking-skeleton | 0033-playable-walking-skeleton | Walk, jump and look around a starter scene in Play, end to end (slice #5) |
 | 7 | M31 / 13g-character-polish | 0034-character-polish | A character mesh and facing (smooth motion moved to M30 by ADR-0030; animation stays Phase 14) |
 
-M26 and M27 are independent. M24 (0026) is COMPLETE (2026-12-03); M26 (0029) is COMPLETE (2026-12-04); M27 (0030) is COMPLETE (2026-12-04); M28 (0031) is COMPLETE (2026-12-04); M29 (0032) is COMPLETE (2026-12-04; ADR-0029, PR#189-PR#195; T005 prepared the M30 bundle 0033); M30 (0033) delivered T000-T004 (ADR-0030, PR#196-PR#201) and converges in T005, where the human chose M31 as the next stage on 2026-12-05 ("M31 character (Recommended)"), so M31 (0034) precedes the deferred M23 and M25; each
+M26 and M27 are independent. M24 (0026) is COMPLETE (2026-12-03); M26 (0029) is COMPLETE (2026-12-04); M27 (0030) is COMPLETE (2026-12-04); M28 (0031) is COMPLETE (2026-12-04); M29 (0032) is COMPLETE (2026-12-04; ADR-0029, PR#189-PR#195; T005 prepared the M30 bundle 0033); M30 (0033) is COMPLETE (2026-12-05; ADR-0030, PR#196-PR#202); in its T005 the human chose M31 as the next stage on 2026-12-05 ("M31 character (Recommended)"), so M31 (0034) precedes the deferred M23 and M25; each
 milestone's final task prepares the next bundle. Planning conventions for these
 bundles: milestones named by user-visible outcome, requirements as observable
 behaviour, about three to six tasks each, the research-and-approval first task
@@ -259,3 +265,24 @@ gets a note in `PROJECT_STATUS.md` and, if it reverses an ADR, a new ADR).
   checkpoint. ADR-0016 amends priority only, not ADR-0013's physics ABI,
   ownership or worker-scheduling contract. No technical design choice or additional
   scheduling change beyond the approved product order is implied.
+
+## Nature and atmosphere block (2026-12-05, ADR-0032)
+
+Human approval at 0034:T005: a realistic outdoor nature scene (a real sky and sun,
+volumetric clouds, realistic dirt, plants, particles, volumetric atmosphere) is the
+next goal; order "Sky first, clouds 5th (Recommended)", "Merge M25, defer M23
+(Recommended)". This approves priority and scope only; each stage's design is
+gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmosphere-priority.md)).
+
+| Order / engine milestone / phase | Feature | Scope |
+| --- | --- | --- |
+| 1 / M32 / 17a-sky | 0035-physical-sky (DRAFT) | A physically based sky and sun from an atmosphere model, a sun disc agreeing with the directional light, aerial perspective, sky lighting, authoring and persistence. |
+| 2 / M33 / 17b-fog | reserved | Volumetric fog and light shafts (with the temporal filtering and HDR target they need, if not built in M32). |
+| 3 / M34 / 17c-terrain | reserved | Terrain with layered dirt, grass and rock materials and its collision. |
+| 4 / M35 / 17d-vegetation | reserved | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
+| 5 / M36 / 17e-clouds | reserved | Volumetric clouds lit by the sky and sun. |
+| 6 / M37 / 16a-particles | reserved | GPU particles for the outdoor scene (dust, pollen, leaves). |
+| 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |
+
+M23 (spotlights) stays deferred until after the block. Phase 14 animation and later
+phases keep their order after it.

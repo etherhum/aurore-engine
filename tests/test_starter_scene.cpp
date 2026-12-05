@@ -4,7 +4,8 @@
 // a stair and a ramp up to a steel platform, rock blocks and an arch from the built-in cube with
 // the Sandbox materials; the four Poly Haven props (three of the crates are light dynamic bodies
 // the character pushes); one `sphere.glb` sphere with the Rock material and the NormalTangentTest
-// panel as a wall plaque; one player and one follow camera with the components' defaults. Every
+// panel as a wall plaque; one player (with the blocky body of 0034:T001, ADR-0031) and one follow
+// camera with the components' defaults. Every
 // drawn root has a static box or sphere collider of its drawn size (ADR-0025 shapes; the barrel
 // and bench are bounded by boxes). The character course is a separate scene and is unchanged.
 //
@@ -26,6 +27,7 @@
 #include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/scene.hpp>
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstdint>
@@ -137,6 +139,32 @@ constexpr Vec3 kSphereCenter{-6.0F, 0.6F, -2.0F};
 constexpr float kSphereRadius = 0.6F;
 constexpr float kPlaqueCenterY = 1.6F; // on the east wall's inner face, facing -X
 constexpr float kPlaqueZ = -2.0F;
+
+// The player's blocky body (0034:T001, ADR-0031 sections 1 and 2): three built-in cubes, children
+// of the player, inside the default capsule's bounding cylinder (radius 0.3 m, from the feet at the
+// player's origin up to 1.8 m), the visor on the head's front (local -Z, forward at yaw 0). No
+// collider: the body is drawn only. The torso and head draw with the session default material and
+// the editor's default tint; the visor with the Sandbox Steel material.
+struct BodyPart {
+    const char* name;
+    Vec3 center;
+    Vec3 half_extents;
+    bool steel;
+};
+constexpr BodyPart kBodyParts[] = {
+    {.name = "Torso",
+     .center = {0.0F, 0.7F, 0.0F},
+     .half_extents = {0.2F, 0.7F, 0.12F},
+     .steel = false},
+    {.name = "Head",
+     .center = {0.0F, 1.6F, 0.0F},
+     .half_extents = {0.15F, 0.15F, 0.15F},
+     .steel = false},
+    {.name = "Visor",
+     .center = {0.0F, 1.62F, -0.165F},
+     .half_extents = {0.1F, 0.04F, 0.025F},
+     .steel = true},
+};
 
 Entity add_named(Scene& scene, const char* name, const Transform& transform) {
     Registry& registry = scene.registry();
@@ -383,6 +411,17 @@ void build_starter(Scene& scene, const ImportedFacts& facts) {
     // The player and the follow camera: the components' defaults.
     const Entity player = add_named(scene, "Player", Transform{.position = kPlayerStart});
     registry.emplace<CharacterController>(player, CharacterController{});
+    for (const BodyPart& part : kBodyParts) {
+        const Entity box =
+            add_named(scene, part.name,
+                      Transform{.position = part.center, .scale = part.half_extents * 2.0F});
+        registry.emplace<MeshRenderer>(box,
+                                       MeshRenderer{.mesh = aurore::editor::builtin_cube_id()});
+        if (part.steel) {
+            registry.emplace<MaterialRef>(box, MaterialRef{.material = kSteel});
+        }
+        scene.set_parent(box, player);
+    }
     const Entity camera = add_named(scene, "Follow Camera",
                                     Transform{.position = kPlayerStart + Vec3{0.0F, 3.0F, 5.0F}});
     registry.emplace<aurore::ecs::Camera>(camera, aurore::ecs::Camera{});
@@ -504,8 +543,9 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
     CHECK(bodies == 28);
     CHECK(dynamic == 3);
 
-    // Everything drawn uses the built-in cube or an imported mesh with a material, and every root
-    // that draws is a body (the crate lids and the plaque's mesh are children of one).
+    // Everything drawn uses the built-in cube or an imported mesh, with a material except the
+    // player's torso and head (the default material, ADR-0031 section 2), and every root that draws
+    // is a body (the crate lids, the plaque's mesh and the player's body are children).
     const std::unordered_set<AssetId> meshes{aurore::editor::builtin_cube_id(),
                                              kCrateAsset.mesh,
                                              kBarrelAsset.mesh,
@@ -517,11 +557,14 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
     for (auto [entity, renderer] : aurore::ecs::View<MeshRenderer>(registry)) {
         INFO(registry.get<Name>(entity).value);
         CHECK(meshes.contains(renderer.mesh));
-        CHECK(registry.has<MaterialRef>(entity));
+        const std::string& name = registry.get<Name>(entity).value;
+        CHECK(registry.has<MaterialRef>(entity) == (name != "Torso" && name != "Head"));
         CHECK((registry.has<aurore::scene::Parent>(entity) || registry.has<Collider>(entity)));
         ++drawn;
     }
-    CHECK(drawn == 31); // the 28 bodies but the plaque root, the three lids and the plaque's mesh
+    // The 28 bodies but the plaque root, the three lids, the plaque's mesh and the player's three
+    // body boxes.
+    CHECK(drawn == 34);
 
     CHECK(named(registry, "Sun") != kNullEntity);
     const Entity camera = named(registry, "Follow Camera");
@@ -530,6 +573,99 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
     const aurore::scene::PlayCameraChoice choice = aurore::scene::choose_play_camera(registry);
     CHECK(choice.chosen == camera);
     CHECK(choice.ignored.empty());
+}
+
+TEST_CASE("The starter scene's player has a blocky body inside its capsule, facing -Z",
+          "[character][starter]") {
+    Scene scene;
+    scene.load(starter_path());
+    Registry& registry = scene.registry();
+    const Entity player = named(registry, "Player");
+    REQUIRE(player != kNullEntity);
+    const CharacterController& capsule = registry.get<CharacterController>(player);
+
+    // Exactly the three body boxes are the player's children, drawn by the built-in cube, with
+    // no collider or body (the camera's cast and the character never see them).
+    REQUIRE(registry.has<aurore::scene::Children>(player));
+    const auto& children = registry.get<aurore::scene::Children>(player).children;
+    REQUIRE(children.size() == std::size(kBodyParts));
+    float head_front_z = 0.0F;
+    float visor_back_z = 0.0F;
+    float visor_front_z = 0.0F;
+    for (const BodyPart& part : kBodyParts) {
+        INFO(part.name);
+        const Entity box = named(registry, part.name);
+        REQUIRE(box != kNullEntity);
+        CHECK(std::ranges::find(children, box) != children.end());
+        CHECK(registry.get<aurore::scene::Parent>(box).parent == player);
+        CHECK(registry.get<MeshRenderer>(box).mesh == aurore::editor::builtin_cube_id());
+        CHECK_FALSE(registry.has<Collider>(box));
+        CHECK_FALSE(registry.has<RigidBody>(box));
+        CHECK(registry.has<MaterialRef>(box) == part.steel);
+        if (part.steel) {
+            CHECK(registry.get<MaterialRef>(box).material == kSteel);
+        }
+
+        // The unit cube (+-0.5) scaled and placed by the box's local Transform: every corner lies
+        // in the capsule's bounding cylinder, from the feet (the player's origin) to its height.
+        const Transform& local = registry.get<Transform>(box);
+        CHECK(local.rotation == kIdentity);
+        const Vec3 half = local.scale * 0.5F;
+        CHECK(local.position.y - half.y >= -1e-6F);
+        CHECK(local.position.y + half.y <= capsule.height);
+        for (const float sx : {-1.0F, 1.0F}) {
+            for (const float sz : {-1.0F, 1.0F}) {
+                const float x = local.position.x + (sx * half.x);
+                const float z = local.position.z + (sz * half.z);
+                CHECK(std::sqrt((x * x) + (z * z)) <= capsule.radius);
+            }
+        }
+        if (std::string(part.name) == "Head") {
+            head_front_z = local.position.z - half.z;
+        }
+        if (part.steel) {
+            visor_back_z = local.position.z + half.z;
+            visor_front_z = local.position.z - half.z;
+        }
+    }
+    // The visor sits on the head's front face and protrudes toward -Z: the body faces -Z.
+    CHECK(visor_back_z >= head_front_z);
+    CHECK(visor_front_z < head_front_z);
+    CHECK(registry.get<Transform>(player).rotation == kIdentity);
+}
+
+TEST_CASE("The starter scene's player body survives a save and a load", "[character][starter]") {
+    Scene scene;
+    scene.load(starter_path());
+    const std::filesystem::path copy =
+        std::filesystem::temp_directory_path() / "aurore_starter_body_roundtrip.json";
+    scene.save(copy);
+    Scene reloaded;
+    reloaded.load(copy);
+    std::filesystem::remove(copy);
+    Registry& before = scene.registry();
+    Registry& after = reloaded.registry();
+    const Entity player = named(after, "Player");
+    REQUIRE(player != kNullEntity);
+    for (const BodyPart& part : kBodyParts) {
+        INFO(part.name);
+        const Entity original = named(before, part.name);
+        const Entity box = named(after, part.name);
+        REQUIRE(original != kNullEntity);
+        REQUIRE(box != kNullEntity);
+        CHECK(after.get<aurore::scene::Parent>(box).parent == player);
+        const Transform& a = before.get<Transform>(original);
+        const Transform& b = after.get<Transform>(box);
+        CHECK(a.position == b.position);
+        CHECK(a.rotation == b.rotation);
+        CHECK(a.scale == b.scale);
+        CHECK(after.get<MeshRenderer>(box).mesh == before.get<MeshRenderer>(original).mesh);
+        CHECK(after.has<MaterialRef>(box) == before.has<MaterialRef>(original));
+        if (after.has<MaterialRef>(box)) {
+            CHECK(after.get<MaterialRef>(box).material ==
+                  before.get<MaterialRef>(original).material);
+        }
+    }
 }
 
 TEST_CASE("The starter scene's meshes, materials and sky resolve from the project",

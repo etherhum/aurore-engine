@@ -6,6 +6,8 @@
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
 
+#include <glm/gtc/quaternion.hpp>
+
 namespace aurore::ecs {
 class Registry;
 }
@@ -15,6 +17,19 @@ namespace aurore::simulation {
 // In the air, the fraction of the gap between the character's horizontal velocity and the input's
 // that closes each tick (ADR-0028 section 5: 0.3 of the ground rate, which closes it at once).
 inline constexpr float kCharacterAirControl = 0.3F;
+
+// How fast the character's facing turns toward its move direction, in degrees per second
+// (ADR-0031 section 4): 12 degrees per 1/60 s tick, a half-turn in 0.25 s.
+inline constexpr float kCharacterTurnRateDegreesPerSecond = 720.0F;
+
+// The facing rule of ADR-0031 section 3, for one tick: `current` turned about +Y toward the
+// horizontal `direction` by at most `max_step_radians`, along the shorter arc (a half-turn turns
+// counter-clockwise seen from above), as a pure yaw whose front is local -Z (at yaw 0 the front is
+// -Z, planar_move_direction's convention). The yaw of `current` is the one of its -Z axis projected
+// on the ground (0 if it points straight up or down), so a tilt is dropped. A direction without a
+// horizontal component (no move input) returns `current` unchanged.
+[[nodiscard]] glm::quat character_facing(const glm::quat& current, core::Vec3 direction,
+                                         float max_step_radians) noexcept;
 
 // The horizontal world direction of `move` (+x right, +y forward, length at most 1) for a
 // reference yaw in radians about +Y: at yaw 0 forward is -Z and right is +X, and a positive yaw
@@ -41,8 +56,11 @@ inline constexpr float kCharacterAirControl = 0.3F;
 // the movement rules, for one single-threaded registry/backend pair (the same lifetime rules as
 // PhysicsSync: reset or destroy it before either owner goes). Per tick, before_tick() sets the
 // character's velocity from the tick's action snapshot, the caller runs exactly one backend tick
-// (PhysicsSync::tick()) and after_tick() writes the feet back to the entity's Transform position
-// (its rotation and scale are kept: facing is M31).
+// (PhysicsSync::tick()) and after_tick() writes the feet back to the entity's Transform position,
+// then turns its rotation toward the tick's move direction at kCharacterTurnRateDegreesPerSecond
+// (character_facing; ADR-0031 section 3, amending ADR-0028 section 3). A tick without move input
+// keeps the rotation, so the character keeps its facing at rest and in the air, and an authored
+// rotation stays until the first input. The scale is never written.
 //
 // One character: spawn() takes the first eligible entity (scene::classify_character) in ascending
 // entity index order. Edits while it runs: a changed capsule (radius, height, slope, step)
@@ -75,9 +93,11 @@ public:
         return reference_yaw_;
     }
 
-    // Before the backend tick: applies edits, then sets the velocity from `tick_actions`.
+    // Before the backend tick: applies edits, then sets the velocity from `tick_actions` and notes
+    // its move direction for the facing.
     void before_tick(const input::ActionState& tick_actions);
-    // After the backend tick: writes the character's feet to its entity's Transform position.
+    // After the backend tick: writes the character's feet to its entity's Transform position and
+    // turns its rotation toward the noted move direction (unchanged without move input).
     void after_tick();
 
     // Destroys the character, if any.
@@ -98,6 +118,7 @@ private:
     physics::CharacterHandle character_{};
     ecs::CharacterController controller_{};
     core::Vec3 written_position_{0.0F, 0.0F, 0.0F};
+    core::Vec3 move_direction_{0.0F, 0.0F, 0.0F}; // this tick's, for after_tick's facing
     float reference_yaw_ = 0.0F;
 };
 
