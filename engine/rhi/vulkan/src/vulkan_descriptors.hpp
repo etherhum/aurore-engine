@@ -200,6 +200,55 @@ private:
     bool dirty_ = false;
 };
 
+// The atmosphere twin of EnvironmentBindingState (ADR-0033 section 2, 0035:T001): which images the
+// caller asked to be the four device-global atmosphere lookups (transmittance, multiple
+// scattering, sky view, aerial perspective, in that order) and whether the descriptors still have
+// to be rewritten. Same rules: a null handle selects the placeholder, the latest request wins, a
+// repeated request does not dirty an applied state, destroying a requested image falls back to its
+// placeholder. Vulkan-free and unit-testable (test_rhi_volumes.cpp).
+class AtmosphereBindingState {
+public:
+    static constexpr std::size_t kCount = 4;
+
+    void request(const AtmosphereImages& images) noexcept {
+        const std::array<ImageHandle, kCount> requested{images.transmittance,
+                                                        images.multi_scattering, images.sky_view,
+                                                        images.aerial_perspective};
+        if (requested == images_) {
+            return;
+        }
+        images_ = requested;
+        dirty_ = true;
+    }
+
+    bool on_destroy(ImageHandle image) noexcept {
+        bool hit = false;
+        for (ImageHandle& slot : images_) {
+            if (image.valid() && slot == image) {
+                slot = ImageHandle{};
+                hit = true;
+            }
+        }
+        dirty_ = dirty_ || hit;
+        return hit;
+    }
+
+    [[nodiscard]] bool dirty() const noexcept {
+        return dirty_;
+    }
+    // The requested images in binding order (null = the placeholder).
+    [[nodiscard]] const std::array<ImageHandle, kCount>& images() const noexcept {
+        return images_;
+    }
+    void mark_applied() noexcept {
+        dirty_ = false;
+    }
+
+private:
+    std::array<ImageHandle, kCount> images_{};
+    bool dirty_ = false;
+};
+
 // Global bindless descriptor set (spec 0003 Q2: classic Descriptor
 // Indexing, not VK_EXT_descriptor_heap). A single VkDescriptorSetLayout
 // with one binding (VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -359,6 +408,15 @@ public:
     // `size` must equal kEnvironmentParamsSize. Shaped and timed exactly like write_lights(): the
     // GPU buffer changes only in record_pending_uploads(), the latest call before a frame wins.
     void write_environment_params(const void* data, std::size_t size);
+    // Re-copies the whole pending environment record at the next frame start (0035:T002b): an
+    // unbound diffuse source gives the record its CPU coefficients back.
+    void mark_environment_dirty() noexcept {
+        environment_dirty_ = true;
+    }
+
+    // Queues the atmosphere parameter record (Device::update_atmosphere, 0035:T001a): `size` must
+    // equal kAtmosphereParamsSize. Shaped and timed exactly like write_environment_params().
+    void write_atmosphere_params(const void* data, std::size_t size);
 
     // Writes the combined image/sampler descriptors of the environment cube and BRDF lookup
     // (bindings 7 and 8) with `sampler` (the device's clamp-to-edge environment sampler); the
@@ -368,10 +426,20 @@ public:
     void write_environment_images(VkImageView cube_view, VkImageView brdf_lookup_view,
                                   VkSampler sampler) const;
 
+    // Writes the four atmosphere combined image/sampler descriptors (bindings 10 to 13, 0035:T001)
+    // with `sampler` (the environment's clamp-to-edge sampler): three 2D views and one 3D view, in
+    // AtmosphereBindingState order, of sampled images in the shader-read layout. Not frame-safe by
+    // itself, exactly like write_environment_images.
+    void write_atmosphere_images(const std::array<VkImageView, 4>& views, VkSampler sampler) const;
+
     // Records the pending light/cascade uploads (if any) into `cmd`, which
     // must be in the recording state with `frame_slot`'s in-flight fence
-    // already waited. No-op when nothing is pending.
-    void record_pending_uploads(VkCommandBuffer cmd, std::uint32_t frame_slot);
+    // already waited. A non-null `diffuse_source` (Device::bind_environment_diffuse, 0035:T002b)
+    // is copied, kEnvironmentDiffuseShSize bytes at `diffuse_offset`, over the start of the
+    // environment record every call, inside the same barriers; a queued CPU record then only
+    // supplies its remaining bytes. No-op when nothing is pending and no source is given.
+    void record_pending_uploads(VkCommandBuffer cmd, std::uint32_t frame_slot,
+                                VkBuffer diffuse_source, VkDeviceSize diffuse_offset);
 
     // Writes the shadow map depth image array's combined image/sampler
     // descriptor (spec 0009 T007) - `view` must be the image's "whole
@@ -430,6 +498,12 @@ private:
     VkBuffer environment_params_buffer_ = VK_NULL_HANDLE;
     VmaAllocation environment_params_allocation_ = VK_NULL_HANDLE;
 
+    // The AtmosphereParams record (0035:T001a, binding kAtmosphereParamsDescriptorBinding): one
+    // kAtmosphereParamsSize record, zero at creation (flags = 0, no atmosphere), updated only by
+    // record_pending_uploads() like the environment record.
+    VkBuffer atmosphere_params_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation atmosphere_params_allocation_ = VK_NULL_HANDLE;
+
     // Frame-in-flight safe uploads (0021:T001a). The two storage buffers
     // above are read by up to kUploadSlotCount frames still executing on
     // the GPU, so the CPU never writes them: write_lights() /
@@ -447,6 +521,8 @@ private:
     std::vector<std::byte> pending_shadow_cascades_;
     std::vector<std::byte> pending_environment_;
     bool environment_dirty_ = false;
+    std::vector<std::byte> pending_atmosphere_;
+    bool atmosphere_dirty_ = false;
     std::size_t pending_light_bytes_ = 0;
     std::size_t pending_cascade_bytes_ = 0;
     bool lights_dirty_ = false;
@@ -457,8 +533,8 @@ private:
         void* mapped = nullptr;
     };
     // One buffer per frame slot: [lights block | shadow cascade block | material records block |
-    // environment record]; the material block is indexed like the material buffer (slot *
-    // kMaterialParamsStride).
+    // environment record | atmosphere record]; the material block is indexed like the material
+    // buffer (slot * kMaterialParamsStride).
     std::array<UploadStaging, kUploadSlotCount> upload_staging_{};
 
     // GPU-internal only (spec 0008 T007) - written by the light-culling

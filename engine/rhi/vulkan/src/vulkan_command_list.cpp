@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "vulkan_barriers.hpp"
+#include "vulkan_compute_job.hpp"
 #include "vulkan_vertex_input.hpp"
 
 namespace aurore::rhi {
@@ -12,10 +13,11 @@ VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_imag
                                      VkImageView swapchain_image_view, VkExtent2D extent,
                                      VulkanResourceManager& resources,
                                      VulkanPipelineManager& pipelines, VkDescriptorSet bindless_set,
-                                     VkDescriptorSet compute_job_set)
+                                     VkDescriptorSet compute_job_set,
+                                     VulkanComputeJobs* frame_compute, std::uint32_t frame_slot)
     : cmd_(cmd), swapchain_image_(swapchain_image), swapchain_image_view_(swapchain_image_view),
       extent_(extent), resources_(resources), pipelines_(pipelines), bindless_set_(bindless_set),
-      compute_job_set_(compute_job_set) {}
+      compute_job_set_(compute_job_set), frame_compute_(frame_compute), frame_slot_(frame_slot) {}
 
 void VulkanCommandList::reject_in_compute_job(const char* command) const {
     if (compute_job_set_ != VK_NULL_HANDLE) {
@@ -348,6 +350,25 @@ void VulkanCommandList::transition_image(ImageHandle image, const ImageSubresour
 void VulkanCommandList::dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                                  std::uint32_t group_count_z) {
     vkCmdDispatch(cmd_, group_count_x, group_count_y, group_count_z);
+}
+
+void VulkanCommandList::bind_compute_resources(PipelineHandle compute_pipeline,
+                                               const ComputeJobDesc& resources) {
+    if (compute_job_set_ != VK_NULL_HANDLE || frame_compute_ == nullptr) {
+        throw std::logic_error("bind_compute_resources is only available inside render_frame (a "
+                               "compute job's set is fixed by its ComputeJobDesc)");
+    }
+    const VkPipelineLayout layout = pipelines_.get_pipeline_layout(compute_pipeline);
+    if (!pipelines_.is_compute_pipeline(compute_pipeline) || layout == VK_NULL_HANDLE) {
+        AURORE_LOG_ERROR("RHI", "bind_compute_resources: the pipeline is not a live compute "
+                                "pipeline; nothing was bound.");
+        throw std::invalid_argument("bind_compute_resources: not a live compute pipeline");
+    }
+    if (const char* error = validate_compute_resources(resources, resources_); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "bind_compute_resources: {}; nothing was bound.", error);
+        throw std::invalid_argument(std::string("bind_compute_resources: ") + error);
+    }
+    frame_compute_->bind_in_frame(cmd_, layout, frame_slot_, resources, resources_);
 }
 
 void VulkanCommandList::memory_barrier(ResourceState before, ResourceState after) {

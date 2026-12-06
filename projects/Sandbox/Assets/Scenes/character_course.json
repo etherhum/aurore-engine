@@ -519,7 +519,7 @@
             0.9700000286102295,
             0.9200000166893005
           ],
-          "intensity": 0.6000000238418579,
+          "intensity": 23592.9609375,
           "range": 0.0,
           "type": "directional"
         },
@@ -821,5 +821,8 @@
       "parent_ref": null
     }
   ],
-  "version": 1
+  "exposure": {
+    "ev100": 15.0
+  },
+  "version": 2
 }

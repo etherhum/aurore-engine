@@ -81,6 +81,9 @@ public:
     }
     void bind_environment(rhi::ImageHandle, rhi::ImageHandle) override {}
     void update_environment(const void*, std::size_t) override {}
+    void bind_environment_diffuse(rhi::BufferHandle, std::size_t) override {}
+    void bind_atmosphere(const rhi::AtmosphereImages&) override {}
+    void update_atmosphere(const void*, std::size_t) override {}
     bool run_compute_job(const rhi::ComputeJobDesc&,
                          const std::function<void(rhi::CommandList&)>&) override {
         return false;

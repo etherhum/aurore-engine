@@ -13,6 +13,7 @@
 // toggles, and records the renderer's passes from its graph passes.
 
 #include <aurore/core/camera.hpp>
+#include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/lighting/light_data.hpp>
@@ -348,7 +349,9 @@ int main() {
     lights[0].color[0] = 1.0F;
     lights[0].color[1] = 0.97F;
     lights[0].color[2] = 0.92F;
-    lights[0].intensity = 0.6F; // dimmer than pbr_demo's sun - point lights carry this scene.
+    lights[0].intensity =
+        0.6F * core::kRelativeIntensityScale; // lux (ADR-0033 section 5), dimmer than pbr_demo's
+                                              // sun - point lights carry this scene.
 
     struct PointLightAnim {
         float radius;
@@ -366,7 +369,7 @@ int main() {
 
         lights[1 + i].type = static_cast<std::uint32_t>(lighting::LightType::Point);
         lights[1 + i].range = 2.2F;
-        lights[1 + i].intensity = 6.0F;
+        lights[1 + i].intensity = 6.0F * core::kRelativeIntensityScale; // candela
         // Distinct hues per light so culling's effect (which lights
         // reach which sphere) is visually obvious.
         const float hue = static_cast<float>(i) / static_cast<float>(kPointLightCount);

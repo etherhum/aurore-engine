@@ -102,4 +102,15 @@ scene_renderer::EnvironmentFrame EnvironmentState::frame(const scene::Scene& sce
     return frame;
 }
 
+std::optional<lighting::AtmosphereSettings>
+atmosphere_settings_for(const scene::Scene& scene) noexcept {
+    const std::optional<scene::SkySettings>& sky = scene.sky();
+    if (!sky.has_value()) {
+        return std::nullopt;
+    }
+    return lighting::AtmosphereSettings{
+        .aerosol_density = sky->aerosol_density,
+        .ground_albedo = {sky->ground_albedo[0], sky->ground_albedo[1], sky->ground_albedo[2]}};
+}
+
 } // namespace aurore::editor

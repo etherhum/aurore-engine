@@ -91,6 +91,9 @@ public:
     }
     void bind_environment(ImageHandle, ImageHandle) override {}
     void update_environment(const void*, std::size_t) override {}
+    void bind_environment_diffuse(BufferHandle, std::size_t) override {}
+    void bind_atmosphere(const AtmosphereImages&) override {}
+    void update_atmosphere(const void*, std::size_t) override {}
     bool run_compute_job(const ComputeJobDesc&, const std::function<void(CommandList&)>&) override {
         return false;
     }

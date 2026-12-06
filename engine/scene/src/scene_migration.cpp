@@ -1,0 +1,81 @@
+#include <aurore/core/light_units.hpp>
+#include <aurore/scene/scene_migration.hpp>
+#include <aurore/scene/sky_settings.hpp>
+
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace aurore::scene {
+
+namespace {
+
+int document_version(const nlohmann::json& document) {
+    if (!document.is_object()) {
+        throw std::invalid_argument("scene migration: the document is not an object");
+    }
+    const auto version = document.find("version");
+    if (version == document.end() || !version->is_number_integer()) {
+        throw std::invalid_argument("scene migration: the document has no integer version");
+    }
+    return version->get<int>();
+}
+
+// Multiplies `object[key]` by the version 1 to 2 factor when it is a number (in double, the
+// precision the JSON value carries).
+void scale_intensity(nlohmann::json& object, const char* key) {
+    if (!object.is_object()) {
+        return;
+    }
+    const auto value = object.find(key);
+    if (value == object.end() || !value->is_number()) {
+        return;
+    }
+    *value = value->get<double>() * static_cast<double>(core::kRelativeIntensityScale);
+}
+
+} // namespace
+
+nlohmann::json migrate_scene_v1_to_v2(nlohmann::json document) {
+    if (document_version(document) != 1) {
+        throw std::invalid_argument("scene migration: version 1 to 2 needs a version 1 document");
+    }
+    if (const auto entities = document.find("entities");
+        entities != document.end() && entities->is_array()) {
+        for (nlohmann::json& entity : *entities) {
+            if (!entity.is_object()) {
+                continue;
+            }
+            const auto components = entity.find("components");
+            if (components == entity.end() || !components->is_object()) {
+                continue;
+            }
+            if (const auto light = components->find("Light"); light != components->end()) {
+                scale_intensity(*light, "intensity");
+            }
+        }
+    }
+    if (const auto environment = document.find("environment"); environment != document.end()) {
+        scale_intensity(*environment, "intensity");
+    }
+    // A version 1 reader ignored any `sky` key, so a stray one must not turn the sky on now.
+    document.erase("sky");
+    document["exposure"] = exposure_settings_to_json(ExposureSettings{});
+    document["version"] = 2;
+    return document;
+}
+
+nlohmann::json migrate_scene_document(nlohmann::json document) {
+    const int version = document_version(document);
+    if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
+        throw std::invalid_argument("scene migration: unsupported scene file version " +
+                                    std::to_string(version));
+    }
+    // Each step brings the document one version forward; a later version appends its step.
+    if (version == 1) {
+        document = migrate_scene_v1_to_v2(std::move(document));
+    }
+    return document;
+}
+
+} // namespace aurore::scene

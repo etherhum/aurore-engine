@@ -79,6 +79,7 @@
 #include "scene_draws.hpp"
 #include "scene_io_panel.hpp"
 #include "selection_state.hpp"
+#include "sky_panel.hpp"
 #include "viewport_panel.hpp"
 #include "viewport_pick.hpp"
 
@@ -1181,6 +1182,8 @@ int main() {
         environment_state.sync(*editor_scene);
         editor::draw_environment_section(*editor_scene, active_history(), asset_manager.catalog(),
                                          environment_state.status());
+        // The scene's exposure and computed sky (ADR-0033 section 6).
+        editor::draw_sky_section(*editor_scene, active_history());
         // The OS dialog of a material texture slot runs here, after the panels, like the menu
         // commands (the Inspector only records the request).
         if (material_context.texture_pick.has_value()) {
@@ -1283,6 +1286,8 @@ int main() {
                 environment_state.frame(*editor_scene);
             environment_frame.background =
                 editor::background_for_view(*rendered_view, environment_frame.background);
+            const std::optional<aurore::lighting::AtmosphereSettings> atmosphere =
+                editor::atmosphere_settings_for(*editor_scene);
             renderer->begin_frame(scene_renderer::FrameInput{
                 .camera = render_camera,
                 .render_width = static_cast<std::uint32_t>(rendered_panel->width()),
@@ -1292,6 +1297,9 @@ int main() {
                 .shadows_enabled =
                     editor::shadows_for_view(*rendered_view, light_feed.sun_casts_shadows),
                 .environment = environment_frame,
+                .ev100 = editor_scene->exposure().ev100,
+                .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
+                .sky_background = editor::background_for_view(*rendered_view, true),
                 .debug_heatmap = false,
             });
             // A mesh without an attribute stream is not drawn (ADR-0020 section 3); say so once

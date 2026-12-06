@@ -1,6 +1,6 @@
 # Spec: 0035 - Physical sky and sun (M32 / Phase 17a-sky)
 
-Status: DRAFT (2026-12-05) — prepared by 0034:T005 after the human chose a nature and atmosphere block as the next goal (recorded in [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md)): "Sky first, clouds 5th (Recommended)" and "Merge M25, defer M23 (Recommended)". Product scope is approved there; no design is. T000 is the research and human approval gate.
+Status: IN_PROGRESS (2026-12-05: opened by 0035:T000 after M31's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md) (ACCEPTED): Hillaire 2020 lookup tables on the GPU with RHI additions (3D images, in-frame compute image writes, device-global atmosphere bindings, compute-job buffer output), physical light units with a manual EV100 exposure and scene format version 2 with a look-preserving migration, a camera froxel volume for aerial perspective, the environment rebuilt from the sky on change, the sun as the first directional light with a `sky` entry, the starter scene kept on its HDR image and a new generated sky scene for the acceptance, no measurement, the HDR target deferred to M33; T001-T003 re-split) — prepared by 0034:T005 after the human chose a nature and atmosphere block as the next goal (recorded in [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md)): "Sky first, clouds 5th (Recommended)" and "Merge M25, defer M23 (Recommended)". Product scope is approved there; no design is. T000 is the research and human approval gate.
 
 ## Purpose and ownership
 
@@ -26,6 +26,10 @@ On 2026-12-05 (0034:T005) the human set the new goal: "a realistic atmosphere wi
 ## Architecture approval boundary
 
 T000 presents, per decision area, the viable options against the then-current source, a recommendation, rejected alternatives, consequences, costs as unmeasured hypotheses and revisit criteria; the human approves each material choice before T001+. Areas: (1) the atmosphere technique (precomputed lookup tables in the style of Hillaire 2020 or Bruneton 2008, or an analytic sky model) and where it runs (compute passes in the scene renderer, per frame or on change); (2) the sun: units (physical illuminance or the current relative intensity), how the directional light and the sky share one sun, the sun disc, and the exposure/tonemapping consequence (M22 kept intensity as the only brightness control); (3) aerial perspective: where it is applied (the lit forward shader, a volume lookup) and its interaction with transparency (none today) and the later M33 fog; (4) sky lighting: regenerating the M22 environment maps from the sky, blending with an HDR image, or a separate ambient term, and when it is rebuilt; (5) authoring and persistence: a scene-level atmosphere entry next to the environment (ADR-0023) or a component, a time-of-day control, the scene format change and old-scene loading; (6) the render-graph, RHI, shader and push-constant consequences (KI-0004: push constants are full) and any new module; (7) the acceptance matrix, its regressions and whether any measurement is approved.
+
+## Approved design (0035:T000)
+
+[ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md) is the approved design for every decision area above (areas 1-7: sections 1, 5, 3, 4, 6, 2 and 7 of the ADR). It changes the renderer, the RHI public API, the scene format (version 2 with a migration) and the light units; each was approved by the human, the version 1 conversion rule by the human's delegation. R1-R8 stand; R5's "any scene-format change" is version 2.
 
 ## Bounded non-goals
 

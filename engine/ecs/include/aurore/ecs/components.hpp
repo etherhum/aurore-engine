@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aurore/assets/asset_id.hpp>
+#include <aurore/core/light_units.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/physics/physics_backend.hpp>
 
@@ -154,27 +155,29 @@ enum class LightType : std::uint8_t {
 // A punctual light on an entity that also carries a Transform (ADR-0020 section 5; Unity's Light
 // component, glTF KHR_lights_punctual shape). Data only: a directional light's direction is the
 // world transform's -Z axis (scale ignored) and a point light's position is its translation, both
-// derived by the consumer from the entity's WorldTransform. `color` is linear RGB, `intensity` a
-// unit-less scale of the shaders' existing radiometric convention (no photometric units), `range`
-// the point-light radius in meters (ignored for Directional) and `cast_shadows` applies to the one
-// directional light that is the sun. Defaults are the values samples/lighting_demo uses; use
-// default_light(type) for a type's complete default set.
+// derived by the consumer from the entity's WorldTransform. `color` is linear RGB, `intensity` is
+// physical (ADR-0033 section 5): illuminance in lux for a directional light, luminous intensity in
+// candela for a point light; `range` the point-light radius in meters (ignored for Directional)
+// and `cast_shadows` applies to the one directional light that is the sun. Defaults are the values
+// samples/lighting_demo used before the physical units, times core::kRelativeIntensityScale, so a
+// fresh light looks as it did at the default exposure; use default_light(type) for a type's
+// complete default set.
 struct Light {
     LightType type = LightType::Directional;
     std::array<float, 3> color{1.0F, 0.97F, 0.92F};
-    float intensity = 0.6F;
+    float intensity = 0.6F * core::kRelativeIntensityScale;
     float range = 0.0F;
     bool cast_shadows = true;
 };
 
 // The defaults of a freshly created light of `type`, from samples/lighting_demo: its sun (warm
-// white, intensity 0.6, shadowed) and its point lights (white, intensity 6, range 2.2 m, no
-// shadow; point-light shadows are out of scope).
+// white, 0.6 K lux, shadowed) and its point lights (white, 6 K candela, range 2.2 m, no shadow;
+// point-light shadows are out of scope), K = core::kRelativeIntensityScale.
 [[nodiscard]] constexpr Light default_light(LightType type) noexcept {
     if (type == LightType::Point) {
         return Light{.type = LightType::Point,
                      .color = {1.0F, 1.0F, 1.0F},
-                     .intensity = 6.0F,
+                     .intensity = 6.0F * core::kRelativeIntensityScale,
                      .range = 2.2F,
                      .cast_shadows = false};
     }

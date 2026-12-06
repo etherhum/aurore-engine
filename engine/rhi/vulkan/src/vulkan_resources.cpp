@@ -51,7 +51,9 @@ VkBufferUsageFlags to_vk_buffer_usage(BufferUsage usage) noexcept {
         flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
     }
     if (has_flag(usage, BufferUsage::StorageBuffer)) {
-        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        // A storage buffer may be the copy source of Device::bind_environment_diffuse, whose
+        // contract asks only for StorageBuffer usage (0035:T002b).
+        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     }
     if (has_flag(usage, BufferUsage::TransferSrc)) {
         flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
@@ -487,6 +489,18 @@ const VulkanImageRecord* VulkanResourceManager::find_image(ImageHandle handle) c
     return it != images_.end() && !it->second.retired ? &it->second : nullptr;
 }
 
+void VulkanResourceManager::retire_buffer(BufferHandle handle) noexcept {
+    const auto it = buffers_.find(handle.id);
+    if (it != buffers_.end()) {
+        it->second.retired = true;
+    }
+}
+
+const VulkanBufferRecord* VulkanResourceManager::find_buffer(BufferHandle handle) const noexcept {
+    const auto it = buffers_.find(handle.id);
+    return it != buffers_.end() && !it->second.retired ? &it->second : nullptr;
+}
+
 void VulkanResourceManager::destroy_image(ImageHandle handle) {
     auto it = images_.find(handle.id);
     if (it != images_.end()) {
@@ -709,6 +723,10 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     const std::uint32_t height = desc.height;
     const std::uint32_t layers = desc.array_layers;
     const std::uint32_t mips = desc.mip_levels;
+    // 0035:T001: depth > 1 is a 3D image (one layer, one mip, validated by
+    // sampled_image_desc_error).
+    const std::uint32_t depth = desc.depth;
+    const bool volume = depth > 1;
 
     if (width > max_image_dimension_2d_ || height > max_image_dimension_2d_) {
         AURORE_LOG_ERROR("RHI", "create_sampled_image: extent {}x{} exceeds the device limit {}.",
@@ -748,8 +766,8 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     VkImageCreateInfo image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image_info.flags = desc.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0U;
-    image_info.imageType = VK_IMAGE_TYPE_2D;
-    image_info.extent = {width, height, 1};
+    image_info.imageType = volume ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+    image_info.extent = {width, height, depth};
     image_info.mipLevels = mips;
     image_info.arrayLayers = layers;
     image_info.format = vk_format;
@@ -772,13 +790,14 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     }
     VK_CHECK(support_result);
     if (width > supported.maxExtent.width || height > supported.maxExtent.height ||
-        layers > supported.maxArrayLayers || mips > supported.maxMipLevels) {
+        depth > supported.maxExtent.depth || layers > supported.maxArrayLayers ||
+        mips > supported.maxMipLevels) {
         AURORE_LOG_ERROR("RHI",
-                         "create_sampled_image: {}x{} with {} layer(s) and {} mip level(s) exceeds "
-                         "the supported extent={}x{}, layers={}, mips={}.",
-                         width, height, layers, mips, supported.maxExtent.width,
-                         supported.maxExtent.height, supported.maxArrayLayers,
-                         supported.maxMipLevels);
+                         "create_sampled_image: {}x{}x{} with {} layer(s) and {} mip level(s) "
+                         "exceeds the supported extent={}x{}x{}, layers={}, mips={}.",
+                         width, height, depth, layers, mips, supported.maxExtent.width,
+                         supported.maxExtent.height, supported.maxExtent.depth,
+                         supported.maxArrayLayers, supported.maxMipLevels);
         return ImageHandle{};
     }
 
@@ -790,6 +809,7 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     record.array_layers = layers;
     record.cube = desc.cube;
     record.mip_levels = mips;
+    record.depth = depth;
 
     VkBuffer staging_buffer = VK_NULL_HANDLE;
     VmaAllocation staging_allocation = VK_NULL_HANDLE;
@@ -804,22 +824,25 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
                             &record.allocation, &alloc_info));
 
-    // The whole-image view: a cube view for a cube, a 2D-array view for other multi-layer images.
+    // The whole-image view: a 3D view for a 3D image, a cube view for a cube, a 2D-array view for
+    // other multi-layer images.
     VkImageViewCreateInfo view_info{};
     view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view_info.image = record.image;
-    view_info.viewType = desc.cube    ? VK_IMAGE_VIEW_TYPE_CUBE
+    view_info.viewType = volume       ? VK_IMAGE_VIEW_TYPE_3D
+                         : desc.cube  ? VK_IMAGE_VIEW_TYPE_CUBE
                          : layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
                                       : VK_IMAGE_VIEW_TYPE_2D;
     view_info.format = vk_format;
     view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers};
     VK_CHECK(vkCreateImageView(device_, &view_info, nullptr, &record.view));
 
-    // One 2D-array view per mip level over every layer (the storage targets of the compute side).
+    // One 2D-array view per mip level over every layer (the storage targets of the compute side);
+    // a 3D image (one level) gets one 3D view of mip 0 instead.
     record.mip_views.reserve(mips);
     for (std::uint32_t level = 0; level < mips; ++level) {
         VkImageViewCreateInfo mip_view_info = view_info;
-        mip_view_info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+        mip_view_info.viewType = volume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D_ARRAY;
         mip_view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, layers};
         VkImageView mip_view = VK_NULL_HANDLE;
         VK_CHECK(vkCreateImageView(device_, &mip_view_info, nullptr, &mip_view));
@@ -854,10 +877,11 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
                 VkBufferImageCopy region{};
                 region.bufferOffset = offset;
                 region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1};
-                region.imageExtent = {level_width, level_height, 1};
+                const std::uint32_t level_depth = sampled_image_mip_extent(depth, level);
+                region.imageExtent = {level_width, level_height, level_depth};
                 regions.push_back(region);
-                offset +=
-                    static_cast<VkDeviceSize>(level_width) * level_height * kSampledImageTexelBytes;
+                offset += static_cast<VkDeviceSize>(level_width) * level_height * level_depth *
+                          kSampledImageTexelBytes;
             }
         }
 

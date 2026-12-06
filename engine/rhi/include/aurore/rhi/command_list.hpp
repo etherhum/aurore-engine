@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/sync.hpp>
 
@@ -130,6 +131,30 @@ public:
     // itself for buffers a compute pass writes and a later pass reads.
     virtual void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                           std::uint32_t group_count_z) = 0;
+
+    // In-frame compute bindings (ADR-0033 section 2, 0035:T001): makes the resources of
+    // `resources` visible to the compute shaders of `compute_pipeline` at set
+    // kComputeJobDescriptorSet (the bindings of ComputeJobDesc), for the dispatches of
+    // compute_pipeline (or of a pipeline with an identical layout, including its push-constant
+    // size) recorded after it until the next call; call it again after binding another pipeline.
+    // Only inside Device::render_frame's callback: each call takes a fresh descriptor set from the
+    // frame slot's pool (recycled when that slot begins again, after its fence), and the transient
+    // views it creates live until that frame completed. The bind order with bind_pipeline does not
+    // matter (both use the pipeline's layout). The RHI tracks no image state: the caller
+    // transitions every subresource it names (ComputeWrite for a storage output,
+    // ComputeShaderReadOnly for a sampled input) before dispatching and into its next state after
+    // (ShaderReadOnly for fragment reads, ComputeShaderReadOnly for later compute reads), and
+    // orders buffer writes with memory_barrier.
+    // Throws std::invalid_argument (after logging one error) for an invalid `resources` (see
+    // compute_job_desc_error) or a pipeline that is not a live compute pipeline;
+    // std::runtime_error when the frame already recorded kMaxComputeBindsPerFrame binds; and
+    // std::logic_error inside a Device::run_compute_job callback, whose single set is fixed by the
+    // job's ComputeJobDesc (bind_pipeline binds it). Nothing is recorded when it throws, but the
+    // caller must catch the exception inside the render_frame callback: an exception that leaves
+    // render_frame abandons the acquired frame unsubmitted with its fence unsignalled, and the next
+    // render_frame then waits on that fence forever (true of any throwing command-list call).
+    virtual void bind_compute_resources(PipelineHandle compute_pipeline,
+                                        const ComputeJobDesc& resources) = 0;
 
     // Global (non-resource-specific) Synchronization2 memory barrier
     // (spec 0008, R3) between two ResourceStates - reuses the exact

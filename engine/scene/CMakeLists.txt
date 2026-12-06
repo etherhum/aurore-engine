@@ -3,6 +3,8 @@ find_package(nlohmann_json CONFIG REQUIRED)
 add_library(aurore_scene STATIC
     src/scene_module.cpp
     src/environment_settings.cpp
+    src/sky_settings.cpp
+    src/scene_migration.cpp
     src/world_transform.cpp
     src/component_serialization.cpp
     src/physics_eligibility.cpp

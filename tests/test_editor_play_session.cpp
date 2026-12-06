@@ -131,6 +131,10 @@ Fixture make_fixture() {
 
     scene.set_environment(EnvironmentSettings{
         .asset = AssetId::generate(), .intensity = 1.25F, .yaw_degrees = 30.0F, .visible = true});
+    // The exposure and the sky are scene data too (ADR-0033 section 6).
+    scene.set_exposure({.ev100 = 13.5F});
+    scene.set_sky(
+        aurore::scene::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
     return f;
 }
 
@@ -279,6 +283,8 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
         CHECK(runtime_children == mapped_children);
     }
     CHECK(copy.scene->environment() == f.scene->environment());
+    CHECK(copy.scene->exposure() == f.scene->exposure());
+    CHECK(copy.scene->sky() == f.scene->sky());
     CHECK(count_physics_bodies(runtime) == 2);
 }
 

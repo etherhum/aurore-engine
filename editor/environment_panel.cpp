@@ -1,5 +1,7 @@
 #include "environment_panel.hpp"
 
+#include <aurore/core/light_units.hpp>
+
 #include <algorithm>
 #include <imgui.h>
 #include <string>
@@ -10,7 +12,8 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr float kMaxIntensity = 100.0F;
+constexpr float kMaxIntensity =
+    100.0F * core::kRelativeIntensityScale; // cd/m2 per unit, 100 x the default
 constexpr float kMaxYawDegrees = 360.0F;
 
 // Applies one widget's result: a drag or a typed value brackets a history interaction so it is
@@ -56,8 +59,10 @@ void draw_environment_section(scene::Scene& scene, EditHistory& history,
 
             float intensity = edited.intensity;
             const bool intensity_changed =
-                ImGui::DragFloat("Intensity##environment", &intensity, 0.01F, 0.0F, kMaxIntensity,
-                                 "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                // Physical values are large (ADR-0033 section 5): the drag speed follows the value.
+                ImGui::DragFloat("Intensity##environment", &intensity,
+                                 std::max(1.0F, intensity * 0.005F), 0.0F, kMaxIntensity, "%.0f",
+                                 ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat);
             drag_edit(scene, history, intensity_changed, [&] {
                 edited.intensity = std::max(intensity, 0.0F);
                 set_scene_environment(scene, history, edited);

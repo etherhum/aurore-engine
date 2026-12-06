@@ -85,6 +85,10 @@ std::unique_ptr<Scene> make_scene() {
     registry.emplace<Light>(lamp, Light{.type = LightType::Point, .range = 5.0F});
     static_cast<void>(add(*scene, Transform{.position = {0.0F, 1.0F, 0.0F}}, "Bulb", lamp));
     scene->set_environment(EnvironmentSettings{.asset = AssetId::generate(), .intensity = 0.5F});
+    // The exposure and the computed sky are scene data too (ADR-0033 section 6).
+    scene->set_exposure({.ev100 = 13.5F});
+    scene->set_sky(
+        aurore::scene::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.2F, 0.3F, 0.4F}});
     return scene;
 }
 
@@ -189,6 +193,13 @@ void author_everything(Scene& scene, SelectionState& selection, EditHistory& his
     const auto environment_before = scene.environment();
     scene.set_environment(EnvironmentSettings{.asset = AssetId::generate(), .intensity = 3.0F});
     history.record_environment(environment_before, scene.environment());
+    // Exposure and sky.
+    const auto exposure_before = scene.exposure();
+    scene.set_exposure({.ev100 = 8.0F});
+    history.record_exposure(exposure_before, scene.exposure());
+    const auto sky_before = scene.sky();
+    scene.set_sky(std::nullopt);
+    history.record_sky(sky_before, scene.sky());
     // Create, duplicate (a second body), reparent, delete.
     const Entity created = history.create(scene, selection, kNullEntity);
     REQUIRE(registry.valid(created));
@@ -222,7 +233,7 @@ TEST_CASE("Edits in Play change only the copy and are discarded at Stop", "[edit
     CHECK_FALSE(play_history.can_undo());
 
     author_everything(*scene, selection, play_history);
-    CHECK(play_history.undo_count() == 10);
+    CHECK(play_history.undo_count() == 12);
     // The copy is simulated with the edits (the duplicated body included, the deleted floor gone).
     for (int i = 0; i < 4; ++i) {
         CHECK(session.advance(scene, selection, 0.25F).error.empty());
@@ -239,6 +250,9 @@ TEST_CASE("Edits in Play change only the copy and are discarded at Stop", "[edit
     CHECK(&session.active_history(authored_history) == &authored_history);
     CHECK(scene.get() == authored_object);
     check_same_records(before, record_scene(*scene));
+    CHECK(scene->exposure().ev100 == 13.5F);
+    REQUIRE(scene->sky().has_value());
+    CHECK(scene->sky()->aerosol_density == 2.0F);
     ScopedFile saved_after;
     scene->save(saved_after.path);
     CHECK(file_text(saved_after.path) == file_text(saved_before.path));

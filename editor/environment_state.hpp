@@ -2,6 +2,7 @@
 
 #include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
+#include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene/scene.hpp>
@@ -75,5 +76,11 @@ private:
     assets::AssetId failed_asset_ = assets::AssetId::null();
     EnvironmentStatus status_;
 };
+
+// The renderer's atmosphere settings for the scene's computed sky (ADR-0033 sections 1 and 6,
+// 0035:T002): the scene's `sky` entry, or none when the scene has no sky. Pass a pointer to the
+// value as FrameInput::atmosphere.
+[[nodiscard]] std::optional<lighting::AtmosphereSettings>
+atmosphere_settings_for(const scene::Scene& scene) noexcept;
 
 } // namespace aurore::editor

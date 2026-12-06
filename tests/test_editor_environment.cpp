@@ -30,8 +30,9 @@ using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
-EnvironmentSettings settings_for(const AssetId& asset, float intensity = 1.0F, float yaw = 0.0F,
-                                 bool visible = false) {
+EnvironmentSettings settings_for(const AssetId& asset,
+                                 float intensity = aurore::core::kRelativeIntensityScale,
+                                 float yaw = 0.0F, bool visible = false) {
     return {.asset = asset, .intensity = intensity, .yaw_degrees = yaw, .visible = visible};
 }
 
@@ -61,7 +62,8 @@ TEST_CASE("an environment edit is one undo step and redo restores it", "[editor]
     editor::assign_scene_environment(scene, history, sky);
     REQUIRE(scene.environment().has_value());
     CHECK(scene.environment()->asset == sky);
-    CHECK(scene.environment()->intensity == 1.0F);
+    // The default intensity is physical (ADR-0033 section 5).
+    CHECK(scene.environment()->intensity == aurore::core::kRelativeIntensityScale);
     CHECK(history.undo_count() == 1);
 
     editor::set_scene_environment(scene, history, settings_for(sky, 2.5F, 90.0F, true));
@@ -123,7 +125,7 @@ TEST_CASE("a drag of the intensity is one undo step and a drag back leaves none"
     CHECK(history.undo_count() == 2);
     CHECK(scene.environment()->intensity == 3.0F);
     REQUIRE(history.undo(scene, selection));
-    CHECK(scene.environment()->intensity == 1.0F);
+    CHECK(scene.environment()->intensity == aurore::core::kRelativeIntensityScale);
     REQUIRE(history.redo(scene, selection));
     CHECK(scene.environment()->intensity == 3.0F);
 
@@ -426,4 +428,20 @@ TEST_CASE("a build that cannot start is one failure with the cause and the scene
     CHECK(scene.environment() == settings_for(fixture.sky_a, 2.0F));
     CHECK(fixture.device.live_sampled_images() == 0);
     CHECK(fixture.device.invalid_destroys() == 0);
+}
+
+TEST_CASE("the renderer's sky is the scene's sky entry", "[editor][environment][atmosphere]") {
+    // 0035:T002: the editor feeds FrameInput::atmosphere from the scene's `sky` entry.
+    scene::Scene scene;
+    CHECK_FALSE(editor::atmosphere_settings_for(scene).has_value());
+    scene.set_sky(scene::SkySettings{.aerosol_density = 2.5F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
+    const std::optional<lighting::AtmosphereSettings> settings =
+        editor::atmosphere_settings_for(scene);
+    REQUIRE(settings.has_value());
+    CHECK(settings->aerosol_density == 2.5F);
+    CHECK(settings->ground_albedo.x == 0.1F);
+    CHECK(settings->ground_albedo.y == 0.2F);
+    CHECK(settings->ground_albedo.z == 0.3F);
+    scene.set_sky(std::nullopt);
+    CHECK_FALSE(editor::atmosphere_settings_for(scene).has_value());
 }

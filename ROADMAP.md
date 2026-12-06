@@ -207,7 +207,7 @@ reference-scene capstone) are deferred, not cancelled, and resume after M30.
 | 6 | M30 / 13f-walking-skeleton | 0033-playable-walking-skeleton | Walk, jump and look around a starter scene in Play, end to end (slice #5) |
 | 7 | M31 / 13g-character-polish | 0034-character-polish | A character mesh and facing (smooth motion moved to M30 by ADR-0030; animation stays Phase 14) |
 
-M26 and M27 are independent. M24 (0026) is COMPLETE (2026-12-03); M26 (0029) is COMPLETE (2026-12-04); M27 (0030) is COMPLETE (2026-12-04); M28 (0031) is COMPLETE (2026-12-04); M29 (0032) is COMPLETE (2026-12-04; ADR-0029, PR#189-PR#195; T005 prepared the M30 bundle 0033); M30 (0033) is COMPLETE (2026-12-05; ADR-0030, PR#196-PR#202); in its T005 the human chose M31 as the next stage on 2026-12-05 ("M31 character (Recommended)"), so M31 (0034) precedes the deferred M23 and M25; each
+M26 and M27 are independent. M24 (0026) is COMPLETE (2026-12-03); M26 (0029) is COMPLETE (2026-12-04); M27 (0030) is COMPLETE (2026-12-04); M28 (0031) is COMPLETE (2026-12-04); M29 (0032) is COMPLETE (2026-12-04; ADR-0029, PR#189-PR#195; T005 prepared the M30 bundle 0033); M30 (0033) is COMPLETE (2026-12-05; ADR-0030, PR#196-PR#202); M31 (0034) is COMPLETE (2026-12-05; ADR-0031, PR#203-PR#208); in its T005 the human chose M31 as the next stage on 2026-12-05 ("M31 character (Recommended)"), so M31 (0034) precedes the deferred M23 and M25; each
 milestone's final task prepares the next bundle. Planning conventions for these
 bundles: milestones named by user-visible outcome, requirements as observable
 behaviour, about three to six tasks each, the research-and-approval first task
@@ -276,8 +276,8 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 
 | Order / engine milestone / phase | Feature | Scope |
 | --- | --- | --- |
-| 1 / M32 / 17a-sky | 0035-physical-sky (DRAFT) | A physically based sky and sun from an atmosphere model, a sun disc agreeing with the directional light, aerial perspective, sky lighting, authoring and persistence. |
-| 2 / M33 / 17b-fog | reserved | Volumetric fog and light shafts (with the temporal filtering and HDR target they need, if not built in M32). |
+| 1 / M32 / 17a-sky | 0035-physical-sky (IN_PROGRESS; T000-T004 delivered, T005 converges; design ADR-0033) | A physically based sky and sun from an atmosphere model, a sun disc agreeing with the directional light, aerial perspective, sky lighting, authoring and persistence. |
+| 2 / M33 / 17b-fog | 0036-volumetric-fog (DRAFT; T000 approval gate) | Volumetric fog and light shafts (with the temporal filtering and HDR target they need; ADR-0033 deferred the HDR target here). |
 | 3 / M34 / 17c-terrain | reserved | Terrain with layered dirt, grass and rock materials and its collision. |
 | 4 / M35 / 17d-vegetation | reserved | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
 | 5 / M36 / 17e-clouds | reserved | Volumetric clouds lit by the sky and sun. |

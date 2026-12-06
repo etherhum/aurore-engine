@@ -20,6 +20,9 @@ struct VulkanBufferRecord {
     std::size_t size = 0;
     BufferUsage usage = BufferUsage::None;
     MemoryUsage memory = MemoryUsage::GpuOnly;
+    // Set by VulkanDevice::destroy_buffer while the deferred destruction waits for the frames in
+    // flight: find_buffer then refuses the handle, so no new descriptor can name it (0035:T001).
+    bool retired = false;
 };
 
 struct VulkanImageRecord {
@@ -51,6 +54,11 @@ struct VulkanImageRecord {
     bool cube = false;
     std::uint32_t mip_levels = 1;
     std::vector<VkImageView> mip_views;
+
+    // 0035:T001: the depth of a 3D sampled image (SampledImageDesc::depth > 1), 1 for every other
+    // image. A 3D image has one layer and one mip level; `view` is then a 3D view and `mip_views`
+    // holds one more 3D view of mip 0 (the storage target of the compute side).
+    std::uint32_t depth = 1;
 };
 
 class VulkanResourceManager {
@@ -68,6 +76,7 @@ public:
 
     [[nodiscard]] BufferHandle create_buffer(const BufferDesc& desc);
     void destroy_buffer(BufferHandle handle);
+    void retire_buffer(BufferHandle handle) noexcept;
 
     [[nodiscard]] ImageHandle create_image(const ImageDesc& desc);
     void destroy_image(ImageHandle handle);
@@ -75,6 +84,8 @@ public:
 
     // Backend-only, immediate-call observer; never retain across resource mutations.
     [[nodiscard]] const VulkanImageRecord* find_image(ImageHandle handle) const noexcept;
+    // The same for a live buffer (nullptr for an unknown, retired or destroyed handle).
+    [[nodiscard]] const VulkanBufferRecord* find_buffer(BufferHandle handle) const noexcept;
     void require_uint2_attachment_support() const;
 
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,

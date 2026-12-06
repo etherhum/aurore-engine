@@ -715,8 +715,8 @@ Bundle (COMPLETE 2026-12-04, prepared by 0031:T005): `.specify/specs/0032-charac
       in Play, with smooth (interpolated) motion. Reserved path: `.specify/specs/0033-playable-walking-skeleton/`.
 
 Bundle (COMPLETE 2026-12-05, prepared by 0032:T005): `.specify/specs/0033-playable-walking-skeleton/` (spec R1-R6, plan, research with the source facts, tasks T000-T005; T000 obtained the decisions, [ADR-0030](docs/decisions/ADR-0030-playable-walking-skeleton.md): a generated starter scene with the sky, four committed Poly Haven CC0 props, static colliders plus pushable crates, File > Load, render interpolation of everything that moves in Play; T000 delivered (PR#196), T001 delivered (PR#197), T001a delivered (PR#198), T002 delivered (PR#199), T003 delivered (PR#200), T004 delivered (PR#201), T005 converged M30 and prepared the M31 bundle (PR#202); the human chose M31 as the next stage on 2026-12-05).
-- [ ] F3401 — M31 character polish: a character mesh and facing (interpolation moved to M30 by ADR-0030, 2026-12-04).
-      Bundle (IN_PROGRESS since 2026-12-05, prepared by 0033:T005 after the human chose M31 next): `.specify/specs/0034-character-polish/` (spec R1-R6, plan, research, tasks T000-T005; T000 obtained the decisions, [ADR-0031](docs/decisions/ADR-0031-character-body-facing.md): a blocky body of three built-in cubes as children of the player with a Steel visor, the simulation turning the root's yaw toward the move direction at 720°/s, no editor rule change; T000-T004 delivered (PR#203-PR#207); T005 converges M31 and prepares the M32 bundle).
+- [x] F3401 — M31 character polish: a character mesh and facing (interpolation moved to M30 by ADR-0030, 2026-12-04).
+      Bundle (COMPLETE 2026-12-05, prepared by 0033:T005 after the human chose M31 next): `.specify/specs/0034-character-polish/` (spec R1-R6, plan, research, tasks T000-T005; T000 obtained the decisions, [ADR-0031](docs/decisions/ADR-0031-character-body-facing.md): a blocky body of three built-in cubes as children of the player with a Steel visor, the simulation turning the root's yaw toward the move direction at 720°/s, no editor rule change; T000-T004 delivered (PR#203-PR#207); T005 converged M31 and prepared the M32 bundle (PR#208)).
 
 These paths are reservations, not plans; each milestone's final task prepares
 the next real bundle, and every design stays gated in that bundle's first task.
@@ -727,7 +727,13 @@ the next real bundle, and every design stays gated in that bundle's first task.
       direction, a sun disc agreeing with the directional light, aerial perspective,
       sky lighting, authoring and persistence.
 
-Bundle (DRAFT 2026-12-05, prepared by 0034:T005 after the human chose the nature and atmosphere block): `.specify/specs/0035-physical-sky/` (spec R1-R8, plan, research baseline, tasks T000-T005; T000 is the research and human approval gate, nothing approved).
+Bundle (IN_PROGRESS since 2026-12-05, prepared by 0034:T005 after the human chose the nature and atmosphere block): `.specify/specs/0035-physical-sky/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T001b, T002, T002a, T002b, T003, T004, T005; T000 obtained the decisions, [ADR-0033](docs/decisions/ADR-0033-physical-sky-atmosphere.md): Hillaire 2020 lookup tables on the GPU with RHI additions, physical light units with EV100 and scene format version 2 with a look-preserving migration, a froxel aerial-perspective volume, the environment rebuilt from the sky on change, a `sky` entry, a new generated sky scene; T001-T003 implemented the design, T004 proved it live (PR#210-PR#217); T005 converges M32).
 
-Reserved after it, in order, each prepared by the previous stage's final task: M33 volumetric fog and light shafts; M34 terrain with layered dirt, grass and rock materials; M35 vegetation (alpha-tested foliage, instancing, wind, scattering); M36 volumetric clouds; M37 GPU particles; then M25 (F2701, F2702) as the nature reference-scene capstone. M23 (F2501) stays deferred until after the block.
+- [ ] F3601 — M33 volumetric fog and light shafts: participating media near the
+      camera lit by the sun and the sky, light shafts from the sun's shadows, a
+      stable image, authoring and persistence.
+
+Bundle (DRAFT since 2026-12-06, prepared by 0035:T005 from the ADR-0032 reservation): `.specify/specs/0036-volumetric-fog/` (spec R1-R8, plan, research, tasks T000-T005; T000 is the research and human approval gate, including the HDR target ADR-0033 deferred to M33).
+
+Reserved after it, in order, each prepared by the previous stage's final task: M34 terrain with layered dirt, grass and rock materials; M35 vegetation (alpha-tested foliage, instancing, wind, scattering); M36 volumetric clouds; M37 GPU particles; then M25 (F2701, F2702) as the nature reference-scene capstone. M23 (F2501) stays deferred until after the block.
 

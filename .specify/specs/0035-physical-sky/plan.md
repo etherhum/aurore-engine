@@ -1,6 +1,6 @@
 # Plan: 0035 - Physical sky and sun (M32 / Phase 17a-sky)
 
-Status: DRAFT (2026-12-05) — prepared by 0034:T005; boundaries are provisional until T000's human approval.
+Status: IN_PROGRESS (2026-12-05) — prepared by 0034:T005; boundaries approved by 0035:T000 as [ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md) and re-split into T001, T001a, T001b, T002, T002a, T002b, T003, T004, T005.
 
 ## Authority and starting boundary
 
@@ -14,20 +14,29 @@ Read PROJECT_STATUS's checkpoint, this bundle's spec, the selected task in [task
 
 T000 researches each area of the spec's architecture approval boundary against the then-current source and primary references (official API and shader docs, the Hillaire 2020 and Bruneton 2008 papers and their reference implementations, conference talks), records the facts and options in [research](research.md), presents compared options with a recommendation per area, unmeasured cost hypotheses and revisit criteria, obtains the human's explicit decisions and records the design as a new ADR. It re-scopes T001-T004 to the approved design without losing R1-R7.
 
-## Implementation boundaries (provisional until T000)
+## Implementation boundaries (approved by T000, ADR-0033)
 
-### T001 - Atmosphere core
-The atmosphere model and its lookup tables (or the chosen alternative), CPU-testable maths against reference values, and the GPU passes behind the scene renderer.
-### T002 - Sky, sun and aerial perspective in the renderer
-The sky background, the sun disc, the sun/light coupling and the aerial perspective on lit geometry; the sky lighting path approved by T000.
-### T003 - Editor authoring and persistence
-The sun/time-of-day and atmosphere controls, undo, save/load and Play behaviour.
+Each task is one `/next` and one PR, in this order; each depends on its predecessor's verified delivery.
+
+### T001 - RHI additions
+3D images (`ImageDesc` depth, sampled trilinear and storage), in-frame compute dispatches that bind storage images with the barriers to fragment reads, the device-global atmosphere bindings with placeholders, and a storage-buffer output for compute jobs (ADR-0033 section 2). Null/counting fakes and CPU validation tests; a Vulkan smoke with validation on (a sample or test path that writes and samples a 3D image in-frame). Main owns the slice; the `vulkan` agent may take bounded parts.
+### T001a - Atmosphere model and the settings-dependent lookups
+`AtmosphereParams` (C++ and Slang, reflection-offset test), the CPU reference integrator (transmittance, single and multiple scattering) tested against analytic limits and the reference defaults, and the transmittance and multiple-scattering compute passes in the scene renderer, rebuilt on change and compared with the CPU reference on the real backend.
+### T001b - Physical units, exposure and scene version 2
+`kSceneFileVersion` 2, the pure version 1 to 2 migration (K = 1.2 * 2^15, `ev100` 15), the optional `exposure` and `sky` root entries (`scene` module, JSON round-trip, malformed handling), exposure applied before ACES in the lit and background shaders through the device-global records (the constant-ambient fallback rescaled to the same units; the preview rig, which reads no device-global record, unchanged), every repository scene re-saved as version 2 by its generator or by load-and-save; tests that a migrated scene shades with the same inputs. No sky drawing yet.
+### T002 - Sky view, sky background, sun disc and sun transmittance
+The per-frame sky-view pass, the sky background pass (replacing the image background when a sky is present) with the sun disc, the sun's transmittance applied to the uploaded directional light; the editor draws it for a loaded scene with a `sky` entry; live smoke with validation on.
+### T002a - Aerial perspective
+The per-frame froxel volume and its application in the lit shader before exposure; live smoke.
+### T002b - Sky lighting
+The on-change cube render from the lookups, the M22 prefilter chain and the GPU diffuse projection into the environment record; the sky replaces the HDR image environment; live smoke.
+### T003 - Editor authoring and the sky scene
+Scene settings controls for `exposure` and `sky` with undo, save/load and Play/Stop restore; the generated `sky_scene.json`; no ImGui in testable logic; live smoke.
 ### T004 - Real-editor acceptance
-The V-GUI matrix on the starter scene: the sky at several sun angles, the scene lit and hazed consistently, authoring and persistence, Play, and the editor regression.
+The V-GUI matrix on `sky_scene.json` (sun at several angles: sky, disc, light, shadows, haze and ambient change together), the starter scene's HDR path and an old-version scene through the migration, authoring and persistence, Play, and the editor regression. No measurement approved.
 ### T005 - Convergence and the M33 handoff
 
-Each is bounded by the spec's non-goals and T000's approved design. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
-
+Each is bounded by the spec's non-goals and ADR-0033. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
 ## Validation protocols
 
 ### V-DOC — Documentation and readiness

@@ -69,6 +69,24 @@ struct DiffuseSh {
 [[nodiscard]] glm::vec3 evaluate_diffuse_sh(const DiffuseSh& sh,
                                             const glm::vec3& direction) noexcept;
 
+// The unit direction of the point (s, t) in [0,1]^2 (t downwards) of cube face `face`, in the
+// Vulkan face order +X, -X, +Y, -Y, +Z, -Z and its sc/tc table (cube_face_direction of
+// environment_common.slang). A face above 5 is -Z.
+[[nodiscard]] glm::vec3 cube_face_direction(std::uint32_t face, float s, float t) noexcept;
+
+// The exact solid angle of texel (x, y) of a cube face of `face_size` texels (the same on every
+// face); the six faces' texels sum to 4 pi. Zero for a zero face size.
+[[nodiscard]] double cube_texel_solid_angle(std::uint32_t x, std::uint32_t y,
+                                            std::uint32_t face_size) noexcept;
+
+// Projects the six faces of one cube level (`rgb`: 6 * face_size^2 * 3 floats, face-major in the
+// order above, then row-major from the top row) on the nine coefficients of DiffuseSh, each texel
+// read at its centre, sanitized and weighted by its exact solid angle: the CPU oracle of the GPU
+// projection (environment_diffuse_projection.comp.slang, 0035:T002b). An `rgb` span of another
+// length, or a zero face size, returns all zeros.
+[[nodiscard]] DiffuseSh project_cube_diffuse_sh(std::span<const float> rgb,
+                                                std::uint32_t face_size);
+
 // The environment parameter record (set 0, binding 9, rhi::kEnvironmentParamsSize bytes). Must
 // match EnvironmentParams of shaders/environment_params.slang (tests/test_shader_ports.cpp).
 struct EnvironmentParams {
@@ -78,7 +96,13 @@ struct EnvironmentParams {
     float yaw_sin = 0.0F;
     float mip_count = 0.0F;
     std::uint32_t flags = 0;
-    std::uint32_t _pad[3] = {0, 0, 0};
+    // The scene's exposure relative to the default (ADR-0033 section 5, 0035:T001b): EV100 minus
+    // core::kDefaultEv100. The lit and background shaders multiply radiance by
+    // core::exposure_from_ev100(core::kDefaultEv100 + ev100_offset) before the tone map, so a
+    // zeroed record (a renderer that never uploads one) is the default exposure. Written by the
+    // scene renderer whether or not the frame has an environment.
+    float ev100_offset = 0.0F;
+    std::uint32_t _pad[2] = {0, 0};
 };
 
 static_assert(sizeof(EnvironmentParams) == rhi::kEnvironmentParamsSize);
@@ -88,7 +112,8 @@ static_assert(offsetof(EnvironmentParams, yaw_cos) == 148);
 static_assert(offsetof(EnvironmentParams, yaw_sin) == 152);
 static_assert(offsetof(EnvironmentParams, mip_count) == 156);
 static_assert(offsetof(EnvironmentParams, flags) == 160);
-static_assert(offsetof(EnvironmentParams, _pad) == 164);
+static_assert(offsetof(EnvironmentParams, ev100_offset) == 164);
+static_assert(offsetof(EnvironmentParams, _pad) == 168);
 
 // has_environment set, the SH copied in (alpha 0), intensity 1, yaw 0, `mip_count` levels.
 [[nodiscard]] EnvironmentParams make_environment_params(const DiffuseSh& sh,

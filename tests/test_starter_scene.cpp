@@ -32,10 +32,13 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <glm/gtc/quaternion.hpp>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <string>
+#include <system_error>
 #include <unordered_set>
 #include <utility>
 
@@ -292,7 +295,10 @@ Entity add_crate(Scene& scene, const char* name, Vec3 position, float yaw_degree
 void build_starter(Scene& scene, const ImportedFacts& facts) {
     Registry& registry = scene.registry();
     scene.set_environment(EnvironmentSettings{
-        .asset = kSky, .intensity = 1.0F, .yaw_degrees = 0.0F, .visible = true});
+        .asset = kSky,
+        .intensity = aurore::core::kRelativeIntensityScale, // cd/m2 per unit (ADR-0033 section 5)
+        .yaw_degrees = 0.0F,
+        .visible = true});
 
     // The courtyard: the floor and its four walls.
     static_cast<void>(add_box(
@@ -440,6 +446,40 @@ Entity named(Registry& registry, const std::string& name) {
     }
     return kNullEntity;
 }
+// The sky scene (ADR-0033 section 7, 0035:T003): the starter layout under the computed sky with
+// physical light instead of the HDR image. The sun keeps the starter's direction (about 53 degrees
+// up) with a white top-of-atmosphere illuminance (the atmosphere colours what reaches the
+// scene), Earth's atmosphere over a grey ground, at the sunny-day exposure.
+constexpr float kSkySunIlluminance = 100000.0F; // lux
+constexpr aurore::scene::SkySettings kSkySceneSky{.aerosol_density = 1.0F,
+                                                  .ground_albedo = {0.3F, 0.3F, 0.3F}};
+constexpr float kSkySceneEv100 = 15.0F;
+
+void build_sky_scene(Scene& scene, const ImportedFacts& facts) {
+    build_starter(scene, facts);
+    scene.set_environment(std::nullopt);
+    scene.set_sky(kSkySceneSky);
+    scene.set_exposure({.ev100 = kSkySceneEv100});
+    Registry& registry = scene.registry();
+    Light& sun = registry.get<Light>(named(registry, "Sun"));
+    sun.color = {1.0F, 1.0F, 1.0F};
+    sun.intensity = kSkySunIlluminance;
+}
+
+std::filesystem::path sky_scene_path() {
+    return std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) / "Assets" / "Scenes" /
+           "sky_scene.json";
+}
+
+// The file's bytes with every CR removed: Scene::save writes text (CRLF on Windows) and the
+// repository stores the scenes with LF (.gitattributes), so a checkout and a fresh save differ only
+// there.
+std::string file_bytes(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    std::erase(bytes, '\r');
+    return bytes;
+}
 
 void no_prepare(Scene& /*scene*/) {}
 
@@ -501,6 +541,61 @@ TEST_CASE("Write the starter scene", "[.][starter-generate]") {
     SUCCEED("wrote " + starter_path().string());
 }
 
+TEST_CASE("Write the sky scene", "[.][sky-scene-generate]") {
+    const ImportedFacts facts = read_imported_facts();
+    Scene scene;
+    build_sky_scene(scene, facts);
+    std::filesystem::create_directories(sky_scene_path().parent_path());
+    scene.save(sky_scene_path());
+    SUCCEED("wrote " + sky_scene_path().string());
+}
+
+TEST_CASE("The committed sky scene is the starter layout under the computed sky",
+          "[starter][sky]") {
+    Scene sky;
+    sky.load(sky_scene_path());
+    Scene starter;
+    starter.load(starter_path());
+
+    CHECK_FALSE(sky.environment().has_value());
+    CHECK(sky.sky() == kSkySceneSky);
+    CHECK(sky.exposure().ev100 == kSkySceneEv100);
+    const Entity sun = named(sky.registry(), "Sun");
+    REQUIRE(sun != kNullEntity);
+    CHECK(sky.registry().get<Light>(sun).intensity == kSkySunIlluminance);
+    CHECK(sky.registry().get<Transform>(sun).rotation ==
+          starter.registry().get<Transform>(named(starter.registry(), "Sun")).rotation);
+
+    // The same entities with the same names and places; only the sun's light differs.
+    std::size_t entities = 0;
+    for (auto [entity, name] : aurore::ecs::View<Name>(starter.registry())) {
+        const Entity twin = named(sky.registry(), name.value);
+        REQUIRE(twin != kNullEntity);
+        CHECK(sky.registry().get<Transform>(twin).position ==
+              starter.registry().get<Transform>(entity).position);
+        ++entities;
+    }
+    std::size_t sky_entities = 0;
+    for (auto [entity, name] : aurore::ecs::View<Name>(sky.registry())) {
+        static_cast<void>(entity);
+        static_cast<void>(name);
+        ++sky_entities;
+    }
+    CHECK(sky_entities == entities);
+}
+
+TEST_CASE("The sky scene is reproducible byte for byte (line endings aside)", "[starter][sky]") {
+    const ImportedFacts facts = read_imported_facts();
+    Scene scene;
+    build_sky_scene(scene, facts);
+    const auto path = std::filesystem::temp_directory_path() / "aurore-sky-scene-check.json";
+    scene.save(path);
+    const std::string generated = file_bytes(path);
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    REQUIRE_FALSE(generated.empty());
+    CHECK(generated == file_bytes(sky_scene_path()));
+}
 TEST_CASE("The committed starter scene loads with its sky, bodies, character and camera",
           "[character][starter]") {
     Scene scene;

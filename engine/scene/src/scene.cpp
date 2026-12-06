@@ -2,16 +2,15 @@
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene/component_serialization.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/scene/scene_migration.hpp>
 
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace aurore::scene {
-
-namespace {
-constexpr int kSceneFileVersion = 1;
-} // namespace
 
 // Persists every entity that has at least one registered serializable
 // component (the registered ones: Transform, MeshRenderer, Name, Light, MaterialRef, RigidBody
@@ -64,10 +63,14 @@ void Scene::save(const std::filesystem::path& path) {
     }
 
     root["entities"] = std::move(json_entities);
-    // Written only when the scene has one, so a scene without an environment saves exactly as
-    // before (ADR-0023 section 6; the file version stays 1).
+    // Written only when the scene has one (ADR-0023 section 6).
     if (environment_.has_value()) {
         root["environment"] = environment_settings_to_json(*environment_);
+    }
+    // The exposure is always written; the sky only when the scene has one (ADR-0033 section 6).
+    root["exposure"] = exposure_settings_to_json(exposure_);
+    if (sky_.has_value()) {
+        root["sky"] = sky_settings_to_json(*sky_);
     }
 
     std::ofstream file(path);
@@ -88,8 +91,25 @@ void Scene::load(const std::filesystem::path& path) {
     nlohmann::json root;
     file >> root;
 
-    if (!root.contains("version") || root.at("version").get<int>() != kSceneFileVersion) {
-        AURORE_LOG_FATAL("Scene", "Unsupported scene file version in: {}", path.string());
+    // Versions 1 and 2 load; version 1 is migrated in memory first (ADR-0033 section 6). The
+    // refusal is thrown after the handler, not from inside it: a new exception thrown from a
+    // catch block trips clang-cl's AddressSanitizer string annotations on destruction.
+    std::string version_error;
+    try {
+        const bool migrated = root.is_object() && root.contains("version") &&
+                              root.at("version").is_number_integer() &&
+                              root.at("version").get<int>() < kSceneFileVersion;
+        root = migrate_scene_document(std::move(root));
+        if (migrated) {
+            AURORE_LOG_INFO("Scene", "Migrated {} to scene format version {}", path.string(),
+                            kSceneFileVersion);
+        }
+    } catch (const std::invalid_argument& error) {
+        version_error = error.what();
+    }
+    if (!version_error.empty()) {
+        AURORE_LOG_FATAL("Scene", "Unsupported scene file version in: {} ({})", path.string(),
+                         version_error);
         throw std::runtime_error("Scene::load: unsupported scene file version: " + path.string());
     }
 
@@ -104,6 +124,29 @@ void Scene::load(const std::filesystem::path& path) {
             environment_ = parsed.settings;
         } else {
             AURORE_LOG_WARN("Scene", "Ignoring the environment entry of {}: {}", path.string(),
+                            parsed.error);
+        }
+    }
+
+    // The exposure and the sky (ADR-0033 section 6): absent or malformed (one warning) means the
+    // default exposure and no sky.
+    exposure_ = ExposureSettings{};
+    if (const auto entry = root.find("exposure"); entry != root.end()) {
+        ExposureParse parsed = exposure_settings_from_json(*entry);
+        if (parsed.settings.has_value()) {
+            exposure_ = *parsed.settings;
+        } else {
+            AURORE_LOG_WARN("Scene", "Ignoring the exposure entry of {}: {}", path.string(),
+                            parsed.error);
+        }
+    }
+    sky_.reset();
+    if (const auto entry = root.find("sky"); entry != root.end()) {
+        SkyParse parsed = sky_settings_from_json(*entry);
+        if (parsed.settings.has_value()) {
+            sky_ = parsed.settings;
+        } else {
+            AURORE_LOG_WARN("Scene", "Ignoring the sky entry of {}: {}", path.string(),
                             parsed.error);
         }
     }

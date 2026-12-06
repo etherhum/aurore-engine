@@ -89,6 +89,10 @@ public:
             return;
         }
         ++buffers_destroyed_;
+        if (bound_environment_diffuse_ == buffer) {
+            bound_environment_diffuse_ = {};
+            bound_environment_diffuse_offset_ = 0;
+        }
     }
 
     rhi::ImageHandle create_image(const rhi::ImageDesc&) override {
@@ -110,6 +114,13 @@ public:
         }
         if (bound_environment_brdf_ == image) {
             bound_environment_brdf_ = {};
+        }
+        for (rhi::ImageHandle* bound :
+             {&bound_atmosphere_.transmittance, &bound_atmosphere_.multi_scattering,
+              &bound_atmosphere_.sky_view, &bound_atmosphere_.aerial_perspective}) {
+            if (*bound == image) {
+                *bound = {};
+            }
         }
     }
 
@@ -374,14 +385,93 @@ public:
         return environment_bytes_;
     }
 
-    // Mirrors Device::run_compute_job (ADR-0023 section 4, 0024:T001a): an invalid job (the same
-    // compute_job_desc_error as the backend) or an empty callback is refused and never calls
-    // `record`; a valid one calls it once with a command list that records transitions and
-    // dispatches and, like the backend, throws std::invalid_argument for a range outside the
-    // image or an image that is not live.
-    bool run_compute_job(const rhi::ComputeJobDesc& desc,
-                         const std::function<void(rhi::CommandList&)>& record) override {
-        const auto info_of =
+    // Mirrors Device::bind_environment_diffuse (ADR-0033 section 2 amendment, 0035:T002b): a null
+    // handle unbinds; a non-null one must be a live buffer with StorageBuffer usage holding
+    // kEnvironmentDiffuseShSize bytes at `offset`, otherwise the call is refused and changes
+    // nothing. Applied at once (this fake has no frames); destroy_buffer of the bound buffer
+    // unbinds it.
+    void bind_environment_diffuse(rhi::BufferHandle buffer, std::size_t offset) override {
+        if (buffer.valid()) {
+            const auto it = buffers_.find(buffer.id);
+            if (it == buffers_.end() ||
+                !rhi::has_flag(it->second.usage, rhi::BufferUsage::StorageBuffer) ||
+                offset > it->second.bytes.size() ||
+                it->second.bytes.size() - offset < rhi::kEnvironmentDiffuseShSize) {
+                ++rejected_environment_diffuse_binds_;
+                return;
+            }
+        }
+        ++environment_diffuse_binds_;
+        bound_environment_diffuse_ = buffer;
+        bound_environment_diffuse_offset_ = buffer.valid() ? offset : 0;
+    }
+    // Calls of bind_environment_diffuse that bound or unbound (and the ones refused).
+    [[nodiscard]] std::size_t environment_diffuse_binds() const {
+        return environment_diffuse_binds_;
+    }
+    [[nodiscard]] std::size_t rejected_environment_diffuse_binds() const {
+        return rejected_environment_diffuse_binds_;
+    }
+    // The bound diffuse source (null = the CPU coefficients) and its offset (0 when unbound).
+    [[nodiscard]] rhi::BufferHandle bound_environment_diffuse() const {
+        return bound_environment_diffuse_;
+    }
+    [[nodiscard]] std::size_t bound_environment_diffuse_offset() const {
+        return bound_environment_diffuse_offset_;
+    }
+
+    // Mirrors Device::bind_atmosphere (ADR-0033 section 2, 0035:T001): a non-null handle must be a
+    // live sampled image of the right shape (the first three single-layer non-cube 2D images, the
+    // aerial perspective a 3D image), otherwise the whole call is refused and changes nothing; a
+    // null handle restores the placeholder (a null bound handle here). Applied at once (this fake
+    // has no frames in flight); destroy_image of a bound image restores its placeholder.
+    void bind_atmosphere(const rhi::AtmosphereImages& images) override {
+        const auto usable = [this](rhi::ImageHandle handle, bool want_volume) {
+            if (!handle.valid()) {
+                return true;
+            }
+            const auto it = sampled_images_.find(handle.id);
+            return it != sampled_images_.end() && !it->second.cube &&
+                   it->second.array_layers == 1 && (it->second.depth > 1) == want_volume;
+        };
+        if (!usable(images.transmittance, false) || !usable(images.multi_scattering, false) ||
+            !usable(images.sky_view, false) || !usable(images.aerial_perspective, true)) {
+            ++rejected_atmosphere_binds_;
+            return;
+        }
+        ++atmosphere_binds_;
+        bound_atmosphere_ = images;
+    }
+    [[nodiscard]] std::size_t atmosphere_binds() const {
+        return atmosphere_binds_;
+    }
+    [[nodiscard]] std::size_t rejected_atmosphere_binds() const {
+        return rejected_atmosphere_binds_;
+    }
+    // The bound atmosphere images (a null handle = that binding's placeholder).
+    [[nodiscard]] const rhi::AtmosphereImages& bound_atmosphere() const {
+        return bound_atmosphere_;
+    }
+    // Mirrors Device::update_atmosphere (0035:T001a) like update_environment: a size other than
+    // kAtmosphereParamsSize throws; otherwise counts the call and keeps the last record's bytes.
+    void update_atmosphere(const void* data, std::size_t size) override {
+        if (size != rhi::kAtmosphereParamsSize) {
+            throw std::runtime_error("CountingDevice: update_atmosphere size mismatch");
+        }
+        ++atmosphere_uploads_;
+        atmosphere_bytes_.resize(size);
+        std::memcpy(atmosphere_bytes_.data(), data, size);
+    }
+    [[nodiscard]] std::size_t atmosphere_uploads() const {
+        return atmosphere_uploads_;
+    }
+    [[nodiscard]] const std::vector<std::uint8_t>& atmosphere_bytes() const {
+        return atmosphere_bytes_;
+    }
+
+    // compute_job_desc_error against this fake's live sampled images and buffers, as the backend.
+    [[nodiscard]] const char* compute_resources_error(const rhi::ComputeJobDesc& desc) const {
+        const auto image_info_of =
             [this](rhi::ImageHandle handle) -> std::optional<rhi::ComputeJobImageInfo> {
             const auto it = sampled_images_.find(handle.id);
             if (it == sampled_images_.end()) {
@@ -390,9 +480,29 @@ public:
             return rhi::ComputeJobImageInfo{.cube = it->second.cube,
                                             .usage = it->second.usage,
                                             .mip_levels = it->second.mip_levels,
-                                            .array_layers = it->second.array_layers};
+                                            .array_layers = it->second.array_layers,
+                                            .depth = it->second.depth};
         };
-        const char* error = rhi::compute_job_desc_error(desc, info_of);
+        const auto buffer_info_of =
+            [this](rhi::BufferHandle handle) -> std::optional<rhi::ComputeJobBufferInfo> {
+            const auto it = buffers_.find(handle.id);
+            if (it == buffers_.end()) {
+                return std::nullopt;
+            }
+            return rhi::ComputeJobBufferInfo{.size = it->second.bytes.size(),
+                                             .usage = it->second.usage};
+        };
+        return rhi::compute_job_desc_error(desc, image_info_of, buffer_info_of);
+    }
+
+    // Mirrors Device::run_compute_job (ADR-0023 section 4, 0024:T001a): an invalid job (the same
+    // compute_job_desc_error as the backend) or an empty callback is refused and never calls
+    // `record`; a valid one calls it once with a command list that records transitions and
+    // dispatches and, like the backend, throws std::invalid_argument for a range outside the
+    // image or an image that is not live.
+    bool run_compute_job(const rhi::ComputeJobDesc& desc,
+                         const std::function<void(rhi::CommandList&)>& record) override {
+        const char* error = compute_resources_error(desc);
         if (error == nullptr && !record) {
             error = "the record callback is empty";
         }
@@ -469,9 +579,32 @@ public:
         return job_log_;
     }
 
-    bool render_frame(const std::function<void(rhi::CommandList&)>&) override {
-        return false;
+    // render_frame returns false and records nothing unless frames are enabled (the default keeps
+    // every renderer test on its no-frame path); with frames enabled it calls the callback once
+    // with a FrameCommandList and returns true.
+    void enable_frames(bool enabled) {
+        frames_enabled_ = enabled;
     }
+    bool render_frame(const std::function<void(rhi::CommandList&)>& record) override {
+        if (!frames_enabled_ || in_compute_job_) {
+            return false;
+        }
+        frame_commands_.reset();
+        if (record) {
+            record(frame_commands_);
+        }
+        ++frames_rendered_;
+        return true;
+    }
+    [[nodiscard]] std::size_t frames_rendered() const {
+        return frames_rendered_;
+    }
+
+    // One accepted CommandList::bind_compute_resources call of a frame.
+    struct ComputeBind {
+        rhi::PipelineHandle pipeline;
+        rhi::ComputeJobDesc resources;
+    };
 
     // The command list a compute job records into. Every graphics command is a no-op: only
     // transitions and dispatches are observable.
@@ -548,6 +681,10 @@ public:
         void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
             ++dispatches;
         }
+        // A job's set is fixed by its ComputeJobDesc, like the backend.
+        void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc&) override {
+            throw std::logic_error("bind_compute_resources is only available inside render_frame");
+        }
         void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
 
     private:
@@ -558,6 +695,82 @@ public:
         const std::unordered_map<std::uint64_t, rhi::SampledImageDesc>& images_;
         const std::unordered_set<std::uint64_t>& compute_pipelines_;
     };
+
+    // The command list of an enabled frame: bind_compute_resources is validated like the backend
+    // (std::invalid_argument for an invalid desc or a pipeline that is not compute,
+    // std::runtime_error past kMaxComputeBindsPerFrame binds in one frame) and recorded; the
+    // subresource transitions and dispatches are recorded; every graphics command is a no-op.
+    class FrameCommandList final : public rhi::CommandList {
+    public:
+        explicit FrameCommandList(const CountingDevice& device) : device_(device) {}
+
+        std::vector<ComputeBind> compute_binds;
+        std::vector<RecordedTransition> transitions;
+        std::uint32_t dispatches = 0;
+
+        void reset() {
+            compute_binds.clear();
+            transitions.clear();
+            dispatches = 0;
+        }
+
+        void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
+        void begin_rendering(const float*, rhi::ImageHandle, float) override {}
+        void end_rendering() override {}
+        void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t,
+                                    float) override {}
+        void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {}
+        void bind_pipeline(rhi::PipelineHandle) override {}
+        void bind_vertex_buffer(rhi::BufferHandle) override {}
+        void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle>,
+                                 std::span<const std::uint64_t>) override {}
+        void bind_index_buffer(rhi::BufferHandle) override {}
+        void draw(std::uint32_t) override {}
+        void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {}
+        void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
+        void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
+        void transition_image(rhi::ImageHandle image, const rhi::ImageSubresourceRange& range,
+                              rhi::ResourceState before, rhi::ResourceState after) override {
+            const auto it = device_.sampled_images_.find(image.id);
+            if (it == device_.sampled_images_.end()) {
+                throw std::invalid_argument(
+                    "CountingDevice: transition_image: the image is not live");
+            }
+            if (const char* error = rhi::image_subresource_range_error(range, it->second.mip_levels,
+                                                                       it->second.array_layers);
+                error != nullptr) {
+                throw std::invalid_argument(std::string("CountingDevice: transition_image: ") +
+                                            error);
+            }
+            transitions.push_back(
+                {.image = image, .range = range, .before = before, .after = after});
+        }
+        void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
+            ++dispatches;
+        }
+        void bind_compute_resources(rhi::PipelineHandle pipeline,
+                                    const rhi::ComputeJobDesc& resources) override {
+            if (!device_.compute_pipeline_ids_.contains(pipeline.id)) {
+                throw std::invalid_argument("bind_compute_resources: not a live compute pipeline");
+            }
+            if (const char* error = device_.compute_resources_error(resources); error != nullptr) {
+                throw std::invalid_argument(std::string("bind_compute_resources: ") + error);
+            }
+            if (compute_binds.size() >= rhi::kMaxComputeBindsPerFrame) {
+                throw std::runtime_error(
+                    "bind_compute_resources: kMaxComputeBindsPerFrame binds already recorded");
+            }
+            compute_binds.push_back({.pipeline = pipeline, .resources = resources});
+        }
+        void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
+
+    private:
+        const CountingDevice& device_;
+    };
+    // What the last enabled frame recorded.
+    [[nodiscard]] const FrameCommandList& last_frame() const {
+        return frame_commands_;
+    }
 
 private:
     struct Buffer {
@@ -609,6 +822,10 @@ private:
     rhi::ImageHandle bound_environment_cube_{};
     rhi::ImageHandle bound_environment_brdf_{};
     std::vector<std::uint8_t> environment_bytes_;
+    std::size_t environment_diffuse_binds_ = 0;
+    std::size_t rejected_environment_diffuse_binds_ = 0;
+    rhi::BufferHandle bound_environment_diffuse_{};
+    std::size_t bound_environment_diffuse_offset_ = 0;
     bool in_compute_job_ = false;
     std::size_t compute_jobs_run_ = 0;
     std::size_t rejected_compute_jobs_ = 0;
@@ -621,6 +838,14 @@ private:
     std::size_t throw_compute_job_at_ = 0;
     std::unordered_set<std::uint64_t> compute_pipeline_ids_;
     JobCommandList job_commands_{sampled_images_, compute_pipeline_ids_};
+    std::size_t atmosphere_binds_ = 0;
+    std::size_t rejected_atmosphere_binds_ = 0;
+    rhi::AtmosphereImages bound_atmosphere_{};
+    std::size_t atmosphere_uploads_ = 0;
+    std::vector<std::uint8_t> atmosphere_bytes_;
+    bool frames_enabled_ = false;
+    std::size_t frames_rendered_ = 0;
+    FrameCommandList frame_commands_{*this};
 };
 
 } // namespace aurore::test

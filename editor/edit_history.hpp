@@ -168,6 +168,15 @@ public:
     void end_environment_edit() noexcept;
     [[nodiscard]] bool environment_edit_open() const noexcept;
 
+    // The scene's exposure and sky (ADR-0033 section 6, 0035:T003) are recorded the same way, one
+    // undo step per change, and share the environment interaction: a drag of the EV100, the
+    // aerosol density or the ground albedo is bracketed by begin/end_environment_edit and merges
+    // into one entry. A sky of nullopt is "no computed sky".
+    void record_exposure(const scene::ExposureSettings& before,
+                         const scene::ExposureSettings& after);
+    void record_sky(const std::optional<scene::SkySettings>& before,
+                    const std::optional<scene::SkySettings>& after);
+
     // Structural entries: performed through entity_ops, recorded, and the shared selection
     // follows (created/duplicated entity selected). Return the same results as the entity_ops
     // function they wrap; nothing is recorded when they do nothing.
@@ -276,15 +285,25 @@ private:
         std::optional<scene::EnvironmentSettings> before;
         std::optional<scene::EnvironmentSettings> after;
     };
+    // The scene's exposure and sky (ADR-0033 section 6): written into the Scene like the
+    // environment.
+    struct ExposureEdit {
+        scene::ExposureSettings before;
+        scene::ExposureSettings after;
+    };
+    struct SkyEdit {
+        std::optional<scene::SkySettings> before;
+        std::optional<scene::SkySettings> after;
+    };
     // The RigidBody, Collider and CharacterController of one entity (ADR-0025 section 7).
     struct PhysicsEdit {
         ecs::Entity entity;
         PhysicsState before;
         PhysicsState after;
     };
-    using Entry =
-        std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit, LightEdit,
-                     MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit, PhysicsEdit>;
+    using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
+                               LightEdit, MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit,
+                               ExposureEdit, SkyEdit, PhysicsEdit>;
 
     struct Stored {
         Entry entry;
@@ -292,6 +311,10 @@ private:
     };
 
     void push(Entry entry);
+    // Records one scene-level setting change (environment, exposure or sky), merging into the
+    // open environment interaction's entry while it is the newest.
+    template <typename Edit, typename Value>
+    void record_scene_setting(const Value& before, const Value& after);
     bool replay(scene::Scene& current_scene, SelectionState& selection, bool undoing);
     void rewrite_handles(const std::vector<HandleRemap>& remap);
 

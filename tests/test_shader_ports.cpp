@@ -1,3 +1,4 @@
+#include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/materials/material_params.hpp>
@@ -501,8 +502,8 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
              << "    output[0] = float4(evaluate_environment_diffuse_sh(environment[0], "
                 "float3(0.0, 1.0, 0.0)), environment[0].intensity + environment[0].yaw_cos + "
                 "environment[0].yaw_sin + environment[0].mip_count + "
-                "float(environment[0].flags + environment[0]._pad0 + environment[0]._pad1 + "
-                "environment[0]._pad2));\n"
+                "environment[0].ev100_offset + "
+                "float(environment[0].flags + environment[0]._pad1 + environment[0]._pad2));\n"
              << "}\n";
     }
     CompileRequest request;
@@ -518,9 +519,9 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
         {"yaw_sin", offsetof(EnvironmentParams, yaw_sin)},
         {"mip_count", offsetof(EnvironmentParams, mip_count)},
         {"flags", offsetof(EnvironmentParams, flags)},
-        {"_pad0", offsetof(EnvironmentParams, _pad)},
-        {"_pad1", offsetof(EnvironmentParams, _pad) + sizeof(std::uint32_t)},
-        {"_pad2", offsetof(EnvironmentParams, _pad) + 2 * sizeof(std::uint32_t)},
+        {"ev100_offset", offsetof(EnvironmentParams, ev100_offset)},
+        {"_pad1", offsetof(EnvironmentParams, _pad)},
+        {"_pad2", offsetof(EnvironmentParams, _pad) + sizeof(std::uint32_t)},
     };
     for (const auto& [name, offset] : fields) {
         CAPTURE(name);
@@ -529,6 +530,182 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
     CHECK(sizeof(EnvironmentParams) == 176);
 }
 
+TEST_CASE("atmosphere_params.slang lays AtmosphereParams out like the C++ struct",
+          "[shader_system][shader_ports][atmosphere]") {
+    // 0035:T001a: the seventh hand-kept layout (KI-0004). A probe reads every field of the record
+    // as a storage buffer, like the lookup passes; matching every offset, the last pad included,
+    // proves the record update_atmosphere writes is read where it was written.
+    using aurore::lighting::AtmosphereParams;
+    const std::filesystem::path probe = scratch_dir("atmo_params_probe") / "probe.comp.slang";
+    {
+        std::ofstream file(probe);
+        file << "#include \"" << shader_source("atmosphere_params.slang").generic_string() << "\"\n"
+             << "StructuredBuffer<AtmosphereParams> atmosphere;\n"
+             << "RWStructuredBuffer<float4> output;\n"
+             << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
+             << "    const AtmosphereParams p = atmosphere[0];\n"
+             << "    output[0] = float4(p.rayleigh_scattering + p.mie_scattering + p.mie_extinction"
+                " + p.ozone_absorption + p.ground_albedo + p.sun_direction + p.sun_illuminance + "
+                "p.camera_position, p.bottom_radius + p.top_radius + p.rayleigh_exp_scale + "
+                "p.mie_exp_scale + p.mie_phase_g + p.ozone_center + p.ozone_half_width + "
+                "p.sun_angular_radius + float(p.flags) + p._pad0 + p._pad1 + p._pad2);\n"
+             << "}\n";
+    }
+    CompileRequest request;
+    request.source_path = probe;
+    request.stage = ShaderStage::Compute;
+    request.intermediate_dir = scratch_dir("atmo_params_probe");
+    REQUIRE_FALSE(compile(request).spirv.empty());
+    const nlohmann::json reflection = reflection_json_in("atmo_params_probe");
+    const std::pair<const char*, std::size_t> fields[] = {
+        {"bottom_radius", offsetof(AtmosphereParams, bottom_radius)},
+        {"top_radius", offsetof(AtmosphereParams, top_radius)},
+        {"rayleigh_exp_scale", offsetof(AtmosphereParams, rayleigh_exp_scale)},
+        {"mie_exp_scale", offsetof(AtmosphereParams, mie_exp_scale)},
+        {"rayleigh_scattering", offsetof(AtmosphereParams, rayleigh_scattering)},
+        {"mie_phase_g", offsetof(AtmosphereParams, mie_phase_g)},
+        {"mie_scattering", offsetof(AtmosphereParams, mie_scattering)},
+        {"ozone_center", offsetof(AtmosphereParams, ozone_center)},
+        {"mie_extinction", offsetof(AtmosphereParams, mie_extinction)},
+        {"ozone_half_width", offsetof(AtmosphereParams, ozone_half_width)},
+        {"ozone_absorption", offsetof(AtmosphereParams, ozone_absorption)},
+        {"sun_angular_radius", offsetof(AtmosphereParams, sun_angular_radius)},
+        {"ground_albedo", offsetof(AtmosphereParams, ground_albedo)},
+        {"flags", offsetof(AtmosphereParams, flags)},
+        {"sun_direction", offsetof(AtmosphereParams, sun_direction)},
+        {"_pad0", offsetof(AtmosphereParams, _pad0)},
+        {"sun_illuminance", offsetof(AtmosphereParams, sun_illuminance)},
+        {"_pad1", offsetof(AtmosphereParams, _pad1)},
+        {"camera_position", offsetof(AtmosphereParams, camera_position)},
+        {"_pad2", offsetof(AtmosphereParams, _pad2)},
+    };
+    for (const auto& [name, offset] : fields) {
+        CAPTURE(name);
+        CHECK(field_offset(reflection, "atmosphere", name) == static_cast<long>(offset));
+    }
+    CHECK(sizeof(AtmosphereParams) == aurore::rhi::kAtmosphereParamsSize);
+}
+
+TEST_CASE("the atmosphere lookup passes read the record at set 0 binding 14 and write the compute "
+          "set",
+          "[shader_system][shader_ports][atmosphere]") {
+    struct Expected {
+        const char* file;
+        const char* scratch;
+        bool samples_transmittance;
+        std::uint32_t push_constant_size;
+    };
+    const Expected shaders[] = {
+        {"atmosphere_transmittance.comp.slang", "atmo_transmittance", false, 16},
+        {"atmosphere_multi_scattering.comp.slang", "atmo_multi_scattering", true, 32},
+    };
+    for (const Expected& expected : shaders) {
+        CAPTURE(expected.file);
+        const auto compiled =
+            compile_with(expected.file, ShaderStage::Compute, expected.scratch, {});
+        REQUIRE_FALSE(compiled.spirv.empty());
+        const ShaderParameter* record = find_by_name(compiled.reflection, "atmosphere");
+        REQUIRE(record != nullptr);
+        CHECK(record->set == aurore::rhi::kAtmosphereParamsDescriptorSet);
+        CHECK(record->binding == aurore::rhi::kAtmosphereParamsDescriptorBinding);
+        const ShaderParameter* storage = find_by_name(compiled.reflection, "destination");
+        REQUIRE(storage != nullptr);
+        CHECK(storage->set == aurore::rhi::kComputeJobDescriptorSet);
+        CHECK(storage->binding == aurore::rhi::kComputeJobStorageBinding);
+        const ShaderParameter* sampled = find_by_name(compiled.reflection, "transmittance");
+        CHECK((sampled != nullptr) == expected.samples_transmittance);
+        if (sampled != nullptr) {
+            CHECK(sampled->set == aurore::rhi::kComputeJobDescriptorSet);
+            CHECK(sampled->binding == aurore::rhi::kComputeJobSampledArrayBinding);
+        }
+        const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
+        REQUIRE(pc != nullptr);
+        CHECK(pc->push_constant_size == expected.push_constant_size);
+    }
+}
+
+TEST_CASE("the per-frame atmosphere passes read the device-global lookups and write the compute "
+          "set",
+          "[shader_system][shader_ports][atmosphere]") {
+    // 0035:T002 and T002a: the sky-view and aerial-perspective passes sample the transmittance and
+    // multiple-scattering lookups where Device::bind_atmosphere binds them (set 0, bindings 10 and
+    // 11), not through the compute set, and write their output through the compute set: the sky
+    // view through the storage slot, the volume through the storage-volume slot.
+    struct Expected {
+        const char* file;
+        const char* scratch;
+        std::uint32_t destination_binding;
+        std::uint32_t push_constant_size;
+    };
+    const Expected passes[] = {
+        {"atmosphere_sky_view.comp.slang", "atmo_sky_view", aurore::rhi::kComputeJobStorageBinding,
+         32},
+        {"atmosphere_aerial_perspective.comp.slang", "atmo_aerial_perspective",
+         aurore::rhi::kComputeJobStorageVolumeBinding, 64},
+    };
+    for (const Expected& pass : passes) {
+        CAPTURE(pass.file);
+        const auto compiled = compile_with(pass.file, ShaderStage::Compute, pass.scratch, {});
+        REQUIRE_FALSE(compiled.spirv.empty());
+        const auto expect_binding = [&](const char* name, std::uint32_t set,
+                                        std::uint32_t binding) {
+            CAPTURE(name);
+            const ShaderParameter* parameter = find_by_name(compiled.reflection, name);
+            REQUIRE(parameter != nullptr);
+            CHECK(parameter->set == set);
+            CHECK(parameter->binding == binding);
+        };
+        expect_binding("atmosphere", aurore::rhi::kAtmosphereParamsDescriptorSet,
+                       aurore::rhi::kAtmosphereParamsDescriptorBinding);
+        expect_binding("atmosphereTransmittance",
+                       aurore::rhi::kAtmosphereTransmittanceDescriptorSet,
+                       aurore::rhi::kAtmosphereTransmittanceDescriptorBinding);
+        expect_binding("atmosphereMultiScattering",
+                       aurore::rhi::kAtmosphereMultiScatteringDescriptorSet,
+                       aurore::rhi::kAtmosphereMultiScatteringDescriptorBinding);
+        expect_binding("destination", aurore::rhi::kComputeJobDescriptorSet,
+                       pass.destination_binding);
+        const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
+        REQUIRE(pc != nullptr);
+        CHECK(pc->push_constant_size == pass.push_constant_size);
+    }
+}
+
+TEST_CASE("the sky environment jobs read and write only the compute set",
+          "[shader_system][shader_ports][atmosphere][environment]") {
+    // 0035:T002b: a blocking job sees no set 0, so the sky cube reads the sky view at the job's
+    // 2D-array slot and the diffuse projection reads the cube at the cube slot and writes the
+    // coefficients through the storage-buffer slot.
+    const auto check = [](const char* file, const char* scratch, const char* input,
+                          std::uint32_t input_binding, const char* output,
+                          std::uint32_t output_binding, std::uint32_t push_constant_size) {
+        CAPTURE(file);
+        const auto compiled = compile_with(file, ShaderStage::Compute, scratch, {});
+        REQUIRE_FALSE(compiled.spirv.empty());
+        for (const auto& [name, binding] :
+             {std::pair{input, input_binding}, std::pair{output, output_binding}}) {
+            CAPTURE(name);
+            const ShaderParameter* parameter = find_by_name(compiled.reflection, name);
+            REQUIRE(parameter != nullptr);
+            CHECK(parameter->set == aurore::rhi::kComputeJobDescriptorSet);
+            CHECK(parameter->binding == binding);
+        }
+        for (const ShaderParameter& parameter : compiled.reflection.parameters) {
+            if (parameter.name != "pc") {
+                CHECK(parameter.set == aurore::rhi::kComputeJobDescriptorSet);
+            }
+        }
+        const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
+        REQUIRE(pc != nullptr);
+        CHECK(pc->push_constant_size == push_constant_size);
+    };
+    check("atmosphere_sky_cube.comp.slang", "atmo_sky_cube", "skyView",
+          aurore::rhi::kComputeJobSampledArrayBinding, "destination",
+          aurore::rhi::kComputeJobStorageBinding, 48);
+    check("environment_diffuse_projection.comp.slang", "env_diffuse_projection", "source",
+          aurore::rhi::kComputeJobSampledCubeBinding, "coefficients",
+          aurore::rhi::kComputeJobStorageBufferBinding, 16);
+}
 TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 slots and reads the "
           "record laid out like the C++ struct",
           "[shader_system][shader_ports][environment]") {
@@ -536,12 +713,13 @@ TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 s
     struct Permutation {
         const char* scratch;
         std::vector<std::pair<std::string, std::string>> defines;
+        bool aerial_perspective; // the heatmap returns before the aerial perspective
     };
     const Permutation permutations[] = {
-        {"envfrag_default", {}},
-        {"envfrag_instanced", {{"INSTANCED_TRANSFORM", "1"}, {"ENABLE_SHADOWS", "1"}}},
-        {"envfrag_sample", {{"INSTANCED_TRANSFORM", "0"}, {"ENABLE_SHADOWS", "0"}}},
-        {"envfrag_heatmap", {{"INSTANCED_TRANSFORM", "1"}, {"DEBUG_HEATMAP", "1"}}},
+        {"envfrag_default", {}, true},
+        {"envfrag_instanced", {{"INSTANCED_TRANSFORM", "1"}, {"ENABLE_SHADOWS", "1"}}, true},
+        {"envfrag_sample", {{"INSTANCED_TRANSFORM", "0"}, {"ENABLE_SHADOWS", "0"}}, true},
+        {"envfrag_heatmap", {{"INSTANCED_TRANSFORM", "1"}, {"DEBUG_HEATMAP", "1"}}, false},
     };
     for (const Permutation& permutation : permutations) {
         CAPTURE(permutation.scratch);
@@ -563,6 +741,21 @@ TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 s
             CHECK(parameter->set == 0);
             CHECK(parameter->binding == binding.binding);
         }
+        // The aerial perspective (0035:T002a): the froxel volume and the atmosphere record.
+        if (permutation.aerial_perspective) {
+            const std::pair<const char*, std::uint32_t> aerial[] = {
+                {"atmosphereAerialPerspective",
+                 aurore::rhi::kAtmosphereAerialPerspectiveDescriptorBinding},
+                {"atmosphere", aurore::rhi::kAtmosphereParamsDescriptorBinding},
+            };
+            for (const auto& [name, binding] : aerial) {
+                CAPTURE(name);
+                const ShaderParameter* parameter = find_by_name(frag.reflection, name);
+                REQUIRE(parameter != nullptr);
+                CHECK(parameter->set == 0);
+                CHECK(parameter->binding == binding);
+            }
+        }
         const nlohmann::json reflection = reflection_json_in(permutation.scratch);
         CHECK(field_offset(reflection, "environmentParams", "diffuse_sh") ==
               static_cast<long>(offsetof(EnvironmentParams, diffuse_sh)));
@@ -576,8 +769,10 @@ TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 s
               static_cast<long>(offsetof(EnvironmentParams, mip_count)));
         CHECK(field_offset(reflection, "environmentParams", "flags") ==
               static_cast<long>(offsetof(EnvironmentParams, flags)));
+        CHECK(field_offset(reflection, "environmentParams", "ev100_offset") ==
+              static_cast<long>(offsetof(EnvironmentParams, ev100_offset)));
         CHECK(field_offset(reflection, "environmentParams", "_pad2") ==
-              static_cast<long>(offsetof(EnvironmentParams, _pad) + 2 * sizeof(std::uint32_t)));
+              static_cast<long>(offsetof(EnvironmentParams, _pad) + sizeof(std::uint32_t)));
     }
 }
 
@@ -608,10 +803,26 @@ TEST_CASE("the environment background shaders compile with the lit set-0 binding
         const ShaderParameter* pc = find_by_name(frag->reflection, "pc");
         REQUIRE(pc != nullptr);
         CHECK(pc->push_constant_size == 48);
+        // The sky (0035:T002): the record, the transmittance and the sky-view lookups.
+        const std::pair<const char*, std::uint32_t> sky_bindings[] = {
+            {"atmosphere", aurore::rhi::kAtmosphereParamsDescriptorBinding},
+            {"atmosphereTransmittance", aurore::rhi::kAtmosphereTransmittanceDescriptorBinding},
+            {"atmosphereSkyView", aurore::rhi::kAtmosphereSkyViewDescriptorBinding},
+        };
+        for (const auto& [name, binding] : sky_bindings) {
+            CAPTURE(name);
+            const ShaderParameter* parameter = find_by_name(frag->reflection, name);
+            REQUIRE(parameter != nullptr);
+            CHECK(parameter->set == 0);
+            CHECK(parameter->binding == binding);
+        }
     }
     const nlohmann::json reflection = reflection_json_in("envbg_frag1");
     CHECK(field_offset(reflection, "environmentParams", "yaw_cos") ==
           static_cast<long>(offsetof(EnvironmentParams, yaw_cos)));
     CHECK(field_offset(reflection, "environmentParams", "intensity") ==
           static_cast<long>(offsetof(EnvironmentParams, intensity)));
+    // The exposure (ADR-0033 section 5, 0035:T001b) is read where the scene renderer writes it.
+    CHECK(field_offset(reflection, "environmentParams", "ev100_offset") ==
+          static_cast<long>(offsetof(EnvironmentParams, ev100_offset)));
 }

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace aurore::rhi {
 
@@ -120,6 +121,62 @@ inline constexpr std::uint32_t kEnvironmentParamsDescriptorBinding = 9;
 // `shaders/environment_params.slang` and `tests/test_shader_ports.cpp` (0024:T003).
 inline constexpr std::size_t kEnvironmentParamsSize = 176;
 
+// The leading bytes of the EnvironmentParams record that hold the nine diffuse coefficients (nine
+// `vec4`, offset 0): the range Device::bind_environment_diffuse copies from a GPU buffer (ADR-0033
+// section 2 amendment, 0035:T002b).
+inline constexpr std::size_t kEnvironmentDiffuseShSize = 144;
+
+// (set, binding) of the device-global atmosphere lookups (ADR-0033 section 2, 0035:T001). Bindings
+// 10 to 13 of the same set 0 layout, written like the environment images (one engine-wide resource
+// each, not a bindless slot, update-after-bind, visible to compute and fragment shaders), all
+// combined image/samplers with the environment's clamp-to-edge trilinear sampler:
+// - kAtmosphereTransmittanceDescriptorBinding: the transmittance lookup (`Sampler2D`).
+// - kAtmosphereMultiScatteringDescriptorBinding: the multiple-scattering lookup (`Sampler2D`).
+// - kAtmosphereSkyViewDescriptorBinding: the sky-view lookup (`Sampler2D`).
+// - kAtmosphereAerialPerspectiveDescriptorBinding: the camera froxel volume (`Sampler3D`).
+// Until an atmosphere is bound (Device::bind_atmosphere) the device keeps always-valid black
+// placeholders in all four (three 1 x 1 2D images and one 1 x 1 x 2 3D image, the smallest
+// SampledImageDesc 3D shape). Binding 14 (kAtmosphereParamsDescriptorBinding, 0035:T001a) holds
+// the AtmosphereParams record.
+inline constexpr std::uint32_t kAtmosphereTransmittanceDescriptorSet = 0;
+inline constexpr std::uint32_t kAtmosphereTransmittanceDescriptorBinding = 10;
+inline constexpr std::uint32_t kAtmosphereMultiScatteringDescriptorSet = 0;
+inline constexpr std::uint32_t kAtmosphereMultiScatteringDescriptorBinding = 11;
+inline constexpr std::uint32_t kAtmosphereSkyViewDescriptorSet = 0;
+inline constexpr std::uint32_t kAtmosphereSkyViewDescriptorBinding = 12;
+inline constexpr std::uint32_t kAtmosphereAerialPerspectiveDescriptorSet = 0;
+inline constexpr std::uint32_t kAtmosphereAerialPerspectiveDescriptorBinding = 13;
+
+// (set, binding) of the device-global AtmosphereParams record (ADR-0033 section 2, 0035:T001a):
+// binding 14 of the same set 0 layout, a storage buffer of one AtmosphereParams record
+// (kAtmosphereParamsSize bytes) uploaded by Device::update_atmosphere, written like the
+// environment record (binding 9) but visible to compute and fragment shaders like bindings 10 to
+// 13. Until updated the device keeps an all-zero record, whose flags word is 0 (no atmosphere).
+inline constexpr std::uint32_t kAtmosphereParamsDescriptorSet = 0;
+inline constexpr std::uint32_t kAtmosphereParamsDescriptorBinding = 14;
+
+// Byte size of the AtmosphereParams record the RHI stores for the atmosphere shaders (the RHI
+// deals only in raw bytes, ADR-0003): nine 16-byte rows = 144 B,
+//   {bottom_radius, top_radius, rayleigh_exp_scale, mie_exp_scale},
+//   {rayleigh_scattering xyz, mie_phase_g}, {mie_scattering xyz, ozone_center},
+//   {mie_extinction xyz, ozone_half_width}, {ozone_absorption xyz, sun_angular_radius},
+//   {ground_albedo xyz, flags (uint, bit 0 has_atmosphere)}, {sun_direction xyz, pad},
+//   {sun_illuminance xyz, pad}, {camera_position xyz, pad}.
+// The C++ and Slang structs and their agreement test are `lighting::AtmosphereParams`,
+// `shaders/atmosphere_params.slang` and `tests/test_shader_ports.cpp` (0035:T001a).
+inline constexpr std::size_t kAtmosphereParamsSize = 144;
+
+// The images Device::bind_atmosphere makes the device-global atmosphere lookups. Each must come
+// from create_sampled_image with Sampled usage: the first three single-layer, non-cube 2D images,
+// `aerial_perspective` a 3D image (SampledImageDesc::depth > 1). A null handle selects that
+// binding's placeholder.
+struct AtmosphereImages {
+    ImageHandle transmittance{};
+    ImageHandle multi_scattering{};
+    ImageHandle sky_view{};
+    ImageHandle aerial_perspective{};
+};
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's
@@ -189,6 +246,10 @@ inline constexpr std::uint32_t kCubeFaceCount = 6;
 // Bytes per texel of the only sampled-image format today, R16G16B16A16_SFLOAT.
 inline constexpr std::size_t kSampledImageTexelBytes = 8;
 
+// Largest width, height and depth of a 3D sampled image (SampledImageDesc::depth > 1, ADR-0033
+// section 2). 256 is the Vulkan-guaranteed minimum of maxImageDimension3D.
+inline constexpr std::uint32_t kMaxVolumeExtent = 256;
+
 // Describes a GPU image created from caller-supplied or later-written data for sampling (and, with
 // Storage usage, for writing by a compute job, Device::run_compute_job), outside the bindless
 // texture table (ADR-0023 section 4, 0024:T001): an environment cube, its BRDF lookup, or any HDR
@@ -199,6 +260,11 @@ inline constexpr std::size_t kSampledImageTexelBytes = 8;
 //    layers, a square extent). A non-cube image with more than one layer is a 2D array.
 //  - `usage` must contain Sampled and may add Storage, TransferSrc and TransferDst; attachment
 //    usage is not supported. The backend adds TransferDst itself when `data` is supplied.
+//  - `depth` > 1 makes a 3D image (ADR-0033 section 2, 0035:T001): one layer, one mip level, not
+//    a cube, every edge at most kMaxVolumeExtent. It is sampled with trilinear filtering through
+//    a 3D view (`Sampler3D` / `Texture3D`) and, with Storage usage, written as a 3D storage image
+//    (`RWTexture3D<float4>`). Its subresource range is always {mip 0, layer 0}. Depth 1 (the
+//    default) is every 2D image above.
 struct SampledImageDesc {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -207,6 +273,7 @@ struct SampledImageDesc {
     std::uint32_t array_layers = 1;
     bool cube = false;
     ImageUsage usage = ImageUsage::Sampled;
+    std::uint32_t depth = 1;
 };
 
 // Edge of mip level `level` of an image whose base edge is `base`: max(1, base >> level).
@@ -225,13 +292,15 @@ struct SampledImageDesc {
 }
 
 // Bytes of the initial data of a sampled image: every mip level, mip-major, then every layer of a
-// level in layer order, each layer tightly packed rows top-down.
+// level in layer order, each layer tightly packed rows top-down (a 3D image: every depth slice in
+// order, each slice rows top-down).
 [[nodiscard]] constexpr std::size_t
 sampled_image_data_bytes(const SampledImageDesc& desc) noexcept {
     std::size_t total = 0;
     for (std::uint32_t level = 0; level < desc.mip_levels; ++level) {
         total += static_cast<std::size_t>(sampled_image_mip_extent(desc.width, level)) *
-                 sampled_image_mip_extent(desc.height, level) * desc.array_layers *
+                 sampled_image_mip_extent(desc.height, level) *
+                 sampled_image_mip_extent(desc.depth, level) * desc.array_layers *
                  kSampledImageTexelBytes;
     }
     return total;
@@ -259,6 +328,22 @@ sampled_image_data_bytes(const SampledImageDesc& desc) noexcept {
     if (desc.cube && desc.width != desc.height) {
         return "a cube image must be square";
     }
+    if (desc.depth == 0) {
+        return "depth must not be zero";
+    }
+    if (desc.depth > 1) {
+        if (desc.width > kMaxVolumeExtent || desc.height > kMaxVolumeExtent ||
+            desc.depth > kMaxVolumeExtent) {
+            return "a 3D image extent exceeds kMaxVolumeExtent";
+        }
+        // A cube needs six layers, so this also refuses a 3D cube.
+        if (desc.array_layers != 1) {
+            return "a 3D image needs exactly 1 array layer";
+        }
+        if (desc.mip_levels != 1) {
+            return "a 3D image needs exactly 1 mip level";
+        }
+    }
     if (desc.mip_levels == 0 ||
         desc.mip_levels > sampled_image_full_chain(desc.width, desc.height)) {
         return "mip_levels must be in [1, the full chain of the extent]";
@@ -277,13 +362,15 @@ sampled_image_data_bytes(const SampledImageDesc& desc) noexcept {
     return nullptr;
 }
 
-// (set, binding) of the compute-job bindings (ADR-0023 section 4, 0024:T001a). A blocking compute
-// job (Device::run_compute_job) sees its images through a dedicated second descriptor set, not
-// through the update-after-bind set 0 (a storage-image binding there would add the
-// descriptorBindingStorageImageUpdateAfterBind device requirement). Every compute pipeline layout
-// is {set 0, this set}; the set is bound only while a job records, so the light-culling pass,
-// which declares no set-1 binding, is unaffected. All bindings are compute-stage and partially
-// bound: a slot the job does not name is simply unwritten.
+// (set, binding) of the compute-job bindings (ADR-0023 section 4, 0024:T001a; extended by
+// ADR-0033 section 2, 0035:T001). A blocking compute job (Device::run_compute_job) and an in-frame
+// compute dispatch (CommandList::bind_compute_resources) see their resources through a dedicated
+// second descriptor set, not through the update-after-bind set 0 (a storage-image binding there
+// would add the descriptorBindingStorageImageUpdateAfterBind device requirement). Every compute
+// pipeline layout is {set 0, this set}; the set is bound only while a job records or after a
+// frame's bind_compute_resources, so the light-culling pass, which declares no set-1 binding, is
+// unaffected. All bindings are compute-stage and partially bound: a slot the job does not name is
+// simply unwritten.
 // - kComputeJobSampledArrayBinding: a combined image/sampler over a 2D-array view (HLSL
 //   `Texture2DArray`, a single layer is layer 0), sampled with the clamp-to-edge trilinear
 //   sampler of the environment bindings; the image is in ComputeShaderReadOnly.
@@ -291,10 +378,28 @@ sampled_image_data_bytes(const SampledImageDesc& desc) noexcept {
 //   must be a cube.
 // - kComputeJobStorageBinding: a storage image over one mip level, every layer
 //   (`[format("rgba16f")] RWTexture2DArray<float4>`); the image is in ComputeWrite.
+// - kComputeJobSampledVolumeBinding: the same sampler over a 3D view (`Texture3D`); the image
+//   is a 3D image in ComputeShaderReadOnly.
+// - kComputeJobStorageVolumeBinding: a storage image over mip 0 of a 3D image
+//   (`[format("rgba16f")] RWTexture3D<float4>`); the image is in ComputeWrite.
+// - kComputeJobStorageBufferBinding: a storage buffer range (`RWStructuredBuffer<T>` or
+//   `RWByteAddressBuffer`).
 inline constexpr std::uint32_t kComputeJobDescriptorSet = 1;
 inline constexpr std::uint32_t kComputeJobSampledArrayBinding = 0;
 inline constexpr std::uint32_t kComputeJobSampledCubeBinding = 1;
 inline constexpr std::uint32_t kComputeJobStorageBinding = 2;
+inline constexpr std::uint32_t kComputeJobSampledVolumeBinding = 3;
+inline constexpr std::uint32_t kComputeJobStorageVolumeBinding = 4;
+inline constexpr std::uint32_t kComputeJobStorageBufferBinding = 5;
+
+// Required alignment of ComputeJobBufferOutput::offset: 256 bytes, the largest
+// minStorageBufferOffsetAlignment the Vulkan specification allows, so a valid offset is valid on
+// every device and the validation stays pure (no device limit to query).
+inline constexpr std::size_t kComputeJobBufferOffsetAlignment = 256;
+
+// Largest number of CommandList::bind_compute_resources calls one frame may record (each takes one
+// descriptor set from that frame slot's pool, recycled when the slot begins again).
+inline constexpr std::uint32_t kMaxComputeBindsPerFrame = 32;
 
 // A run of mip levels of a sampled image that a compute job samples (every array layer: a cube
 // contributes its six faces). An invalid `image` leaves the slot unused.
@@ -311,88 +416,194 @@ struct ComputeJobStorageOutput {
     std::uint32_t mip = 0;
 };
 
-// What a compute job makes visible to the shader: at most one image per binding above, so a job
+// A byte range of a buffer created with BufferUsage::StorageBuffer that a compute job writes (and
+// may read) at kComputeJobStorageBufferBinding. `offset` is a multiple of
+// kComputeJobBufferOffsetAlignment; `size` 0 means the rest of the buffer from `offset`. An invalid
+// `buffer` leaves the slot unused.
+struct ComputeJobBufferOutput {
+    BufferHandle buffer{};
+    std::size_t offset = 0;
+    std::size_t size = 0;
+};
+
+// What a compute job makes visible to the shader: at most one resource per binding above, so a job
 // that needs different mip levels per dispatch (a downsample chain, a roughness chain) is one job
-// per level. Every job needs a storage output.
+// per level. Every job needs at least one output: `storage`, `storage_volume` or `storage_buffer`.
 struct ComputeJobDesc {
     ComputeJobSampledInput sampled_array{};
     ComputeJobSampledInput sampled_cube{};
     ComputeJobStorageOutput storage{};
+    ComputeJobSampledInput sampled_volume{};
+    ComputeJobStorageOutput storage_volume{};
+    ComputeJobBufferOutput storage_buffer{};
 };
 
 // What a device knows about an image a job names, filled by the backend (and the stricter test
 // fake) for the pure validation below. Only an image made by create_sampled_image is describable.
+// `depth` > 1 is a 3D image.
 struct ComputeJobImageInfo {
     bool cube = false;
     ImageUsage usage = ImageUsage::None;
     std::uint32_t mip_levels = 1;
     std::uint32_t array_layers = 1;
+    std::uint32_t depth = 1;
 };
 
-// Returns nullptr when `desc` is acceptable to Device::run_compute_job, otherwise a static
-// description of the first problem. `info_of(ImageHandle)` returns a
-// std::optional<ComputeJobImageInfo> that is empty for an image that is not live or was not made by
-// create_sampled_image. A sampled range and the storage mip must not share a subresource (one
-// subresource cannot be both in the shader-read-only and the general layout), the one hazard a job
-// cannot express.
-template <typename InfoOf>
-[[nodiscard]] const char* compute_job_desc_error(const ComputeJobDesc& desc, InfoOf&& info_of) {
-    if (!desc.storage.image.valid()) {
-        return "a compute job needs a storage output";
-    }
-    const std::optional<ComputeJobImageInfo> storage = info_of(desc.storage.image);
-    if (!storage) {
-        return "the storage output is not a live sampled image";
-    }
-    if (!has_flag(storage->usage, ImageUsage::Storage)) {
-        return "the storage output image was not created with Storage usage";
-    }
-    if (desc.storage.mip >= storage->mip_levels) {
-        return "the storage output mip lies outside the image";
+// What a device knows about a buffer a job names (its byte size and usage).
+struct ComputeJobBufferInfo {
+    std::size_t size = 0;
+    BufferUsage usage = BufferUsage::None;
+};
+
+// Returns nullptr when `desc` is acceptable to Device::run_compute_job and
+// CommandList::bind_compute_resources, otherwise a static description of the first problem.
+// `image_info_of(ImageHandle)` returns a std::optional<ComputeJobImageInfo> that is empty for an
+// image that is not live or was not made by create_sampled_image; `buffer_info_of(BufferHandle)`
+// returns a std::optional<ComputeJobBufferInfo> that is empty for a buffer that is not live. A
+// sampled range and a storage mip of the same image must not share a subresource (one subresource
+// cannot be both in the shader-read-only and the general layout), the one hazard a job cannot
+// express. The 2D slots (sampled_array, sampled_cube, storage) refuse 3D images and the volume
+// slots (sampled_volume, storage_volume) require them.
+template <typename ImageInfoOf, typename BufferInfoOf>
+[[nodiscard]] const char* compute_job_desc_error(const ComputeJobDesc& desc,
+                                                 ImageInfoOf&& image_info_of,
+                                                 BufferInfoOf&& buffer_info_of) {
+    if (!desc.storage.image.valid() && !desc.storage_volume.image.valid() &&
+        !desc.storage_buffer.buffer.valid()) {
+        return "a compute job needs an output (storage, storage_volume or storage_buffer)";
     }
 
+    struct OutputMessages {
+        const char* missing;
+        const char* shape;
+        const char* usage;
+        const char* mip;
+    };
+    const auto check_output = [&](const ComputeJobStorageOutput& output, bool want_volume,
+                                  const OutputMessages& messages) -> const char* {
+        if (!output.image.valid()) {
+            return nullptr;
+        }
+        const std::optional<ComputeJobImageInfo> info = image_info_of(output.image);
+        if (!info) {
+            return messages.missing;
+        }
+        if ((info->depth > 1) != want_volume) {
+            return messages.shape;
+        }
+        if (!has_flag(info->usage, ImageUsage::Storage)) {
+            return messages.usage;
+        }
+        if (output.mip >= info->mip_levels) {
+            return messages.mip;
+        }
+        return nullptr;
+    };
+    if (const char* error =
+            check_output(desc.storage, false,
+                         {.missing = "the storage output is not a live sampled image",
+                          .shape = "the storage output must not be a 3D image",
+                          .usage = "the storage output image was not created with Storage usage",
+                          .mip = "the storage output mip lies outside the image"})) {
+        return error;
+    }
+    if (const char* error = check_output(
+            desc.storage_volume, true,
+            {.missing = "the storage volume output is not a live sampled image",
+             .shape = "the storage volume output is not a 3D image",
+             .usage = "the storage volume output image was not created with Storage usage",
+             .mip = "the storage volume output mip lies outside the image"})) {
+        return error;
+    }
+
+    enum class Shape { Array, Cube, Volume };
     struct InputMessages {
         const char* missing;
-        const char* not_cube;
+        const char* shape;
         const char* range;
         const char* overlap;
     };
-    const auto check_input = [&](const ComputeJobSampledInput& input, bool want_cube,
+    const auto check_input = [&](const ComputeJobSampledInput& input, Shape shape,
                                  const InputMessages& messages) -> const char* {
         if (!input.image.valid()) {
             return nullptr;
         }
-        const std::optional<ComputeJobImageInfo> info = info_of(input.image);
+        const std::optional<ComputeJobImageInfo> info = image_info_of(input.image);
         if (!info) {
             return messages.missing;
         }
-        if (want_cube && !info->cube) {
-            return messages.not_cube;
+        const bool volume = info->depth > 1;
+        if ((shape == Shape::Volume) != volume || (shape == Shape::Cube && !info->cube)) {
+            return messages.shape;
         }
         if (input.mip_count == 0 || input.base_mip >= info->mip_levels ||
             input.mip_count > info->mip_levels - input.base_mip) {
             return messages.range;
         }
-        if (input.image == desc.storage.image && input.base_mip <= desc.storage.mip &&
-            desc.storage.mip - input.base_mip < input.mip_count) {
+        // A volume input can only collide with the volume output, a 2D input with the 2D one.
+        const ComputeJobStorageOutput& output =
+            shape == Shape::Volume ? desc.storage_volume : desc.storage;
+        if (input.image == output.image && input.base_mip <= output.mip &&
+            output.mip - input.base_mip < input.mip_count) {
             return messages.overlap;
         }
         return nullptr;
     };
     if (const char* error = check_input(
-            desc.sampled_array, false,
+            desc.sampled_array, Shape::Array,
             {.missing = "the sampled array input is not a live sampled image",
-             .not_cube = nullptr,
+             .shape = "the sampled array input must not be a 3D image",
              .range = "the sampled array input's mip range lies outside the image",
              .overlap = "the sampled array input overlaps the storage output's mip level"})) {
         return error;
     }
-    return check_input(
-        desc.sampled_cube, true,
-        {.missing = "the sampled cube input is not a live sampled image",
-         .not_cube = "the sampled cube input is not a cube image",
-         .range = "the sampled cube input's mip range lies outside the image",
-         .overlap = "the sampled cube input overlaps the storage output's mip level"});
+    if (const char* error = check_input(
+            desc.sampled_cube, Shape::Cube,
+            {.missing = "the sampled cube input is not a live sampled image",
+             .shape = "the sampled cube input is not a cube image",
+             .range = "the sampled cube input's mip range lies outside the image",
+             .overlap = "the sampled cube input overlaps the storage output's mip level"})) {
+        return error;
+    }
+    if (const char* error =
+            check_input(desc.sampled_volume, Shape::Volume,
+                        {.missing = "the sampled volume input is not a live sampled image",
+                         .shape = "the sampled volume input is not a 3D image",
+                         .range = "the sampled volume input's mip range lies outside the image",
+                         .overlap = "the sampled volume input is the storage volume output"})) {
+        return error;
+    }
+
+    const ComputeJobBufferOutput& buffer = desc.storage_buffer;
+    if (!buffer.buffer.valid()) {
+        return nullptr;
+    }
+    const std::optional<ComputeJobBufferInfo> info = buffer_info_of(buffer.buffer);
+    if (!info) {
+        return "the storage buffer output is not a live buffer";
+    }
+    if (!has_flag(info->usage, BufferUsage::StorageBuffer)) {
+        return "the storage buffer output was not created with StorageBuffer usage";
+    }
+    if (buffer.offset % kComputeJobBufferOffsetAlignment != 0) {
+        return "the storage buffer output offset is not a multiple of "
+               "kComputeJobBufferOffsetAlignment";
+    }
+    // Written as a difference so a huge size cannot overflow the sum.
+    if (buffer.offset >= info->size || buffer.size > info->size - buffer.offset) {
+        return "the storage buffer output range lies outside the buffer";
+    }
+    return nullptr;
+}
+
+// The image-only form: no buffer is describable, so a job that names a storage buffer is refused
+// ("the storage buffer output is not a live buffer"). Kept for callers that describe images only.
+template <typename ImageInfoOf>
+[[nodiscard]] const char* compute_job_desc_error(const ComputeJobDesc& desc,
+                                                 ImageInfoOf&& image_info_of) {
+    return compute_job_desc_error(desc, std::forward<ImageInfoOf>(image_info_of), [](BufferHandle) {
+        return std::optional<ComputeJobBufferInfo>{};
+    });
 }
 
 } // namespace aurore::rhi

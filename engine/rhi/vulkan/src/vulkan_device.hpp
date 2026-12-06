@@ -66,6 +66,9 @@ public:
                                                    std::span<const std::byte> data) override;
     void bind_environment(ImageHandle cube, ImageHandle brdf_lookup) override;
     void update_environment(const void* data, std::size_t size) override;
+    void bind_environment_diffuse(BufferHandle buffer, std::size_t offset) override;
+    void bind_atmosphere(const AtmosphereImages& images) override;
+    void update_atmosphere(const void* data, std::size_t size) override;
     bool run_compute_job(const ComputeJobDesc& desc,
                          const std::function<void(CommandList&)>& record) override;
 
@@ -104,6 +107,10 @@ private:
     // Rewrites bindings 7 and 8 from the requested images, falling back to the placeholders. Only
     // called with every frame in flight finished (render_frame).
     void apply_environment_binding();
+    // The atmosphere twins (0035:T001): three 1 x 1 2D placeholders and one 1 x 1 x 2 3D
+    // placeholder written to bindings 10 to 13 at init, and the frame-start rewrite.
+    void create_atmosphere_placeholders();
+    void apply_atmosphere_binding();
 
     void initialize_pixel_readback();
     void destroy_pixel_readback() noexcept;
@@ -127,6 +134,15 @@ private:
     ImageHandle environment_placeholder_cube_{};
     ImageHandle environment_placeholder_brdf_{};
     EnvironmentBindingState environment_binding_{};
+    // The buffer bind_environment_diffuse() made the source of the record's diffuse coefficients
+    // (0035:T002b; null = the CPU's), resolved to a VkBuffer at each frame start.
+    // Clears the diffuse source; when one was bound, the whole CPU record is copied again.
+    void unbind_environment_diffuse() noexcept;
+    BufferHandle environment_diffuse_buffer_{};
+    std::size_t environment_diffuse_offset_ = 0;
+    // The placeholders of bindings 10 to 13 in AtmosphereBindingState order, and the request.
+    std::array<ImageHandle, AtmosphereBindingState::kCount> atmosphere_placeholders_{};
+    AtmosphereBindingState atmosphere_binding_{};
     VkBuffer readback_buffer_ = VK_NULL_HANDLE;
     VmaAllocation readback_allocation_ = VK_NULL_HANDLE;
     VmaAllocationInfo readback_allocation_info_{};

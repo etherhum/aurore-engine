@@ -1,5 +1,6 @@
 #include <aurore/lighting/environment.hpp>
 
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -296,4 +297,97 @@ TEST_CASE("destroying an EnvironmentMap restores the bound environment's placeho
     CHECK(device.bound_environment_brdf_lookup() == brdf);
     device.destroy_image(brdf);
     CHECK(device.invalid_destroys() == 0);
+}
+
+namespace {
+
+// One cube level of `face_size` filled from `radiance(direction)`, in the layout of
+// project_cube_diffuse_sh.
+std::vector<float> cube_from(std::uint32_t face_size,
+                             const std::function<glm::vec3(const glm::vec3&)>& radiance) {
+    std::vector<float> rgb(static_cast<std::size_t>(6) * face_size * face_size * 3);
+    std::size_t index = 0;
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        for (std::uint32_t y = 0; y < face_size; ++y) {
+            for (std::uint32_t x = 0; x < face_size; ++x) {
+                const float size = static_cast<float>(face_size);
+                const glm::vec3 value =
+                    radiance(cube_face_direction(face, (static_cast<float>(x) + 0.5F) / size,
+                                                 (static_cast<float>(y) + 0.5F) / size));
+                rgb[index++] = value.x;
+                rgb[index++] = value.y;
+                rgb[index++] = value.z;
+            }
+        }
+    }
+    return rgb;
+}
+
+} // namespace
+
+TEST_CASE("cube faces follow the Vulkan order and texel solid angles cover the sphere",
+          "[lighting][environment]") {
+    // Face centres: +X, -X, +Y, -Y, +Z, -Z.
+    const glm::vec3 centres[6] = {{1, 0, 0},  {-1, 0, 0}, {0, 1, 0},
+                                  {0, -1, 0}, {0, 0, 1},  {0, 0, -1}};
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        const glm::vec3 d = cube_face_direction(face, 0.5F, 0.5F);
+        CHECK(glm::length(d - centres[face]) < 1e-6F);
+    }
+    // t grows downwards: the top row of +Z looks up.
+    CHECK(cube_face_direction(4, 0.5F, 0.0F).y > 0.0F);
+    for (const std::uint32_t size : {1U, 4U, 32U}) {
+        double total = 0.0;
+        for (std::uint32_t y = 0; y < size; ++y) {
+            for (std::uint32_t x = 0; x < size; ++x) {
+                total += cube_texel_solid_angle(x, y, size);
+            }
+        }
+        CHECK(6.0 * total == Approx(4.0 * 3.14159265358979323846).epsilon(1e-9));
+    }
+    // A centre texel subtends more than a corner one.
+    CHECK(cube_texel_solid_angle(15, 15, 32) > cube_texel_solid_angle(0, 0, 32));
+    CHECK(cube_texel_solid_angle(0, 0, 0) == 0.0);
+}
+
+TEST_CASE("the cube projection matches the equirect projection of the same environment",
+          "[lighting][environment]") {
+    // A constant environment evaluates to its radiance everywhere.
+    const DiffuseSh constant = project_cube_diffuse_sh(
+        cube_from(16, [](const glm::vec3&) { return glm::vec3(2.0F, 1.0F, 0.5F); }), 16);
+    for (const glm::vec3 n : {glm::vec3(0, 1, 0), glm::vec3(1, 0, 0), glm::vec3(0, 0, -1)}) {
+        const glm::vec3 e = evaluate_diffuse_sh(constant, n);
+        CHECK(e.x == Approx(2.0F).epsilon(1e-4));
+        CHECK(e.y == Approx(1.0F).epsilon(1e-4));
+        CHECK(e.z == Approx(0.5F).epsilon(1e-4));
+    }
+    // A sky-like, direction-dependent environment: both projections agree.
+    const auto sky = [](const glm::vec3& d) {
+        const float up = std::max(d.y, 0.0F);
+        return glm::vec3(0.2F + up, 0.4F + 2.0F * up * up, 1.0F + d.x * 0.5F);
+    };
+    const DiffuseSh from_cube = project_cube_diffuse_sh(cube_from(32, sky), 32);
+    constexpr std::uint32_t kWidth = 256;
+    constexpr std::uint32_t kHeight = 128;
+    std::vector<float> equirect(static_cast<std::size_t>(kWidth) * kHeight * 3);
+    for (std::uint32_t y = 0; y < kHeight; ++y) {
+        for (std::uint32_t x = 0; x < kWidth; ++x) {
+            const glm::vec3 value = sky(equirect_direction(
+                (static_cast<float>(x) + 0.5F) / kWidth, (static_cast<float>(y) + 0.5F) / kHeight));
+            const std::size_t i = (static_cast<std::size_t>(y) * kWidth + x) * 3;
+            equirect[i] = value.x;
+            equirect[i + 1] = value.y;
+            equirect[i + 2] = value.z;
+        }
+    }
+    const DiffuseSh from_equirect = project_diffuse_sh(equirect, kWidth, kHeight);
+    for (std::size_t i = 0; i < 9; ++i) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            CHECK(from_cube.coefficients[i][c] ==
+                  Approx(from_equirect.coefficients[i][c]).margin(5e-3));
+        }
+    }
+    // A wrong-sized span or a zero face projects to zero.
+    CHECK(project_cube_diffuse_sh(std::vector<float>(5, 1.0F), 16).coefficients[0][0] == 0.0F);
+    CHECK(project_cube_diffuse_sh({}, 0).coefficients[0][0] == 0.0F);
 }

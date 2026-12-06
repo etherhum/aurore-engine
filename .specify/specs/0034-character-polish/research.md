@@ -1,6 +1,6 @@
 # Research: 0034 - Character polish (M31 / Phase 13g-character-polish)
 
-Status: IN_PROGRESS (2026-12-05: opened by 0034:T000 after M30's verified delivery; was DRAFT; T000 added the [research record](#t000-research-record-2026-12-05-main-53ba575); the approved choices are in [ADR-0031](../../../docs/decisions/ADR-0031-character-body-facing.md)) — source facts and unselected options recorded by 0033:T005 so that T000 starts from a verified baseline. Nothing here is a decision or an approval; T000 re-verifies every fact against the then-current source.
+Status: COMPLETE (2026-12-05, PR#203-PR#208; opened by 0034:T000 after M30's verified delivery; was DRAFT; T000 added the [research record](#t000-research-record-2026-12-05-main-53ba575); the approved choices are in [ADR-0031](../../../docs/decisions/ADR-0031-character-body-facing.md)) — source facts and unselected options recorded by 0033:T005 so that T000 starts from a verified baseline. Nothing here is a decision or an approval; T000 re-verifies every fact against the then-current source.
 
 ## Source baseline (main after M30's T004, 2026-12-05)
 

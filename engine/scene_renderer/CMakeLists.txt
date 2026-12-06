@@ -41,6 +41,12 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/environment_cube_downsample.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_prefilter.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_brdf_lookup.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_transmittance.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_multi_scattering.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_sky_view.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_aerial_perspective.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_sky_cube.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/environment_diffuse_projection.comp.slang"
 )
 
 target_compile_definitions(aurore_scene_renderer

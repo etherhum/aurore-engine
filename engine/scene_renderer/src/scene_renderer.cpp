@@ -4,11 +4,13 @@
 #include <aurore/scene_renderer/scene_renderer.hpp>
 #include <aurore/shader_system/reflection.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <glm/gtc/type_ptr.hpp>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -58,6 +60,64 @@ struct CullingPushConstants {
     std::uint32_t _pad[3];
 };
 static_assert(sizeof(CullingPushConstants) == 96);
+
+// Matches atmosphere_transmittance.comp.slang's PushConstants.
+struct TransmittancePushConstants {
+    std::uint32_t width;
+    std::uint32_t height;
+    std::uint32_t steps;
+    std::uint32_t _pad;
+};
+static_assert(sizeof(TransmittancePushConstants) == 16);
+
+// Matches atmosphere_multi_scattering.comp.slang's PushConstants.
+struct MultiScatteringPushConstants {
+    std::uint32_t size;
+    std::uint32_t directions;
+    std::uint32_t steps;
+    std::uint32_t _pad0;
+    float transmittance_width;
+    float transmittance_height;
+    float _pad1[2];
+};
+static_assert(sizeof(MultiScatteringPushConstants) == 32);
+
+// Matches atmosphere_sky_view.comp.slang's PushConstants.
+struct SkyViewPushConstants {
+    std::uint32_t width;
+    std::uint32_t height;
+    std::uint32_t steps;
+    std::uint32_t _pad0;
+    float transmittance_width;
+    float transmittance_height;
+    float multi_scattering_size;
+    float _pad1;
+};
+static_assert(sizeof(SkyViewPushConstants) == 32);
+
+// Matches atmosphere_aerial_perspective.comp.slang's PushConstants: the camera ray basis
+// (background_basis) and the volume's sizes.
+struct AerialPerspectivePushConstants {
+    float forward[3];
+    float transmittance_width;
+    float right_scaled[3];
+    float transmittance_height;
+    float up_scaled[3];
+    float multi_scattering_size;
+    std::uint32_t size;
+    std::uint32_t steps_per_slice;
+    std::uint32_t _pad0;
+    std::uint32_t _pad1;
+};
+static_assert(sizeof(AerialPerspectivePushConstants) == 64);
+
+constexpr std::uint32_t kAtmosphereWorkgroupEdge = 8; // numthreads(8, 8, 1) of every pass
+constexpr rhi::ImageSubresourceRange kSingleSubresource{
+    .base_mip = 0, .mip_count = 1, .base_layer = 0, .layer_count = 1};
+
+[[nodiscard]] std::uint32_t atmosphere_groups(std::uint32_t edge) noexcept {
+    return (edge + kAtmosphereWorkgroupEdge - 1) / kAtmosphereWorkgroupEdge;
+}
 
 // Matches shadow_depth.vert.slang's PushConstants exactly (the cascade's light view-projection).
 struct ShadowPushConstants {
@@ -146,6 +206,7 @@ SceneRenderer::~SceneRenderer() {
 void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     const std::filesystem::path directory =
         desc.shader_directory.empty() ? default_shader_directory() : desc.shader_directory;
+    shader_directory_ = directory;
 
     // The shaders' descriptor bindings must match the RHI's fixed set-0 layout.
     const std::filesystem::path frag_reflection =
@@ -176,6 +237,12 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     validate_descriptor_binding(frag_reflection, "environmentParams",
                                 rhi::kEnvironmentParamsDescriptorSet,
                                 rhi::kEnvironmentParamsDescriptorBinding);
+    // The aerial perspective (0035:T002a): the froxel volume and the atmosphere record.
+    validate_descriptor_binding(frag_reflection, "atmosphereAerialPerspective",
+                                rhi::kAtmosphereAerialPerspectiveDescriptorSet,
+                                rhi::kAtmosphereAerialPerspectiveDescriptorBinding);
+    validate_descriptor_binding(frag_reflection, "atmosphere", rhi::kAtmosphereParamsDescriptorSet,
+                                rhi::kAtmosphereParamsDescriptorBinding);
 
     const auto vert_spv =
         read_binary_file(directory / "textured_mesh.vert.slang.INSTANCED_TRANSFORM=1.spv");
@@ -265,6 +332,16 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         validate_descriptor_binding(directory / (frag_name + ".json"), "environmentParams",
                                     rhi::kEnvironmentParamsDescriptorSet,
                                     rhi::kEnvironmentParamsDescriptorBinding);
+        // The sky (0035:T002): the record, the transmittance and the sky-view lookups.
+        validate_descriptor_binding(directory / (frag_name + ".json"), "atmosphere",
+                                    rhi::kAtmosphereParamsDescriptorSet,
+                                    rhi::kAtmosphereParamsDescriptorBinding);
+        validate_descriptor_binding(directory / (frag_name + ".json"), "atmosphereTransmittance",
+                                    rhi::kAtmosphereTransmittanceDescriptorSet,
+                                    rhi::kAtmosphereTransmittanceDescriptorBinding);
+        validate_descriptor_binding(directory / (frag_name + ".json"), "atmosphereSkyView",
+                                    rhi::kAtmosphereSkyViewDescriptorSet,
+                                    rhi::kAtmosphereSkyViewDescriptorBinding);
         const auto background_vert =
             read_binary_file(directory / "environment_background.vert.slang.spv");
         const auto background_frag = read_binary_file(directory / (frag_name + ".spv"));
@@ -284,6 +361,64 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
             background.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
         }
         background_pipeline_ = device_.create_graphics_pipeline(background);
+    }
+
+    // The atmosphere passes (ADR-0033 sections 1 and 3): the settings-dependent lookups
+    // (0035:T001a), the per-frame sky view (0035:T002) and aerial perspective (0035:T002a), four
+    // compute pipelines reading the device-global record and writing through the compute set.
+    if (desc.atmosphere) {
+        const auto validate_record = [&](const char* file) {
+            validate_descriptor_binding(directory / (std::string(file) + ".json"), "atmosphere",
+                                        rhi::kAtmosphereParamsDescriptorSet,
+                                        rhi::kAtmosphereParamsDescriptorBinding);
+        };
+        validate_record("atmosphere_transmittance.comp.slang");
+        validate_record("atmosphere_multi_scattering.comp.slang");
+        for (const char* file :
+             {"atmosphere_sky_view.comp.slang", "atmosphere_aerial_perspective.comp.slang"}) {
+            validate_record(file);
+            validate_descriptor_binding(directory / (std::string(file) + ".json"),
+                                        "atmosphereTransmittance",
+                                        rhi::kAtmosphereTransmittanceDescriptorSet,
+                                        rhi::kAtmosphereTransmittanceDescriptorBinding);
+            validate_descriptor_binding(directory / (std::string(file) + ".json"),
+                                        "atmosphereMultiScattering",
+                                        rhi::kAtmosphereMultiScatteringDescriptorSet,
+                                        rhi::kAtmosphereMultiScatteringDescriptorBinding);
+        }
+        rhi::ComputePipelineDesc transmittance{};
+        const auto transmittance_spv =
+            read_binary_file(directory / "atmosphere_transmittance.comp.slang.spv");
+        transmittance.compute_shader = {
+            .stage = rhi::ShaderStage::Compute, .spirv = transmittance_spv, .entry_point = "main"};
+        transmittance.push_constant_size = sizeof(TransmittancePushConstants);
+        transmittance_pipeline_ = device_.create_compute_pipeline(transmittance);
+
+        rhi::ComputePipelineDesc multi_scattering{};
+        const auto multi_scattering_spv =
+            read_binary_file(directory / "atmosphere_multi_scattering.comp.slang.spv");
+        multi_scattering.compute_shader = {.stage = rhi::ShaderStage::Compute,
+                                           .spirv = multi_scattering_spv,
+                                           .entry_point = "main"};
+        multi_scattering.push_constant_size = sizeof(MultiScatteringPushConstants);
+        multi_scattering_pipeline_ = device_.create_compute_pipeline(multi_scattering);
+
+        rhi::ComputePipelineDesc sky_view{};
+        const auto sky_view_spv =
+            read_binary_file(directory / "atmosphere_sky_view.comp.slang.spv");
+        sky_view.compute_shader = {
+            .stage = rhi::ShaderStage::Compute, .spirv = sky_view_spv, .entry_point = "main"};
+        sky_view.push_constant_size = sizeof(SkyViewPushConstants);
+        sky_view_pipeline_ = device_.create_compute_pipeline(sky_view);
+
+        rhi::ComputePipelineDesc aerial_perspective{};
+        const auto aerial_perspective_spv =
+            read_binary_file(directory / "atmosphere_aerial_perspective.comp.slang.spv");
+        aerial_perspective.compute_shader = {.stage = rhi::ShaderStage::Compute,
+                                             .spirv = aerial_perspective_spv,
+                                             .entry_point = "main"};
+        aerial_perspective.push_constant_size = sizeof(AerialPerspectivePushConstants);
+        aerial_perspective_pipeline_ = device_.create_compute_pipeline(aerial_perspective);
     }
 
     // Depth-only shadow caster pipeline: position stream 0 + the model matrix columns of stream 2.
@@ -367,6 +502,43 @@ void SceneRenderer::destroy_resources() noexcept {
         device_.destroy_pipeline(background_pipeline_);
         background_pipeline_ = {};
     }
+    for (rhi::PipelineHandle* pipeline : {&transmittance_pipeline_, &multi_scattering_pipeline_,
+                                          &sky_view_pipeline_, &aerial_perspective_pipeline_}) {
+        if (pipeline->valid()) {
+            device_.destroy_pipeline(*pipeline);
+            *pipeline = {};
+        }
+    }
+    // The sky environment: unbind its diffuse source first, then release the map, the builder
+    // (its pipelines and lookup, deferred by the device) and the buffer.
+    if (sky_diffuse_bound_) {
+        device_.bind_environment_diffuse({}, 0);
+        sky_diffuse_bound_ = false;
+    }
+    sky_map_.reset();
+    sky_builder_.reset();
+    if (sky_diffuse_buffer_.valid()) {
+        device_.destroy_buffer(sky_diffuse_buffer_);
+        sky_diffuse_buffer_ = {};
+    }
+    // Destroying a bound lookup restores its placeholder (Device::bind_atmosphere); the record this
+    // renderer made active is zeroed too, so no later frame reads "has atmosphere" without lookups.
+    if (atmosphere_record_active_) {
+        const lighting::AtmosphereParams none{};
+        try {
+            device_.update_atmosphere(&none, sizeof(none));
+        } catch (const std::exception& error) {
+            AURORE_LOG_ERROR("SceneRenderer", "Atmosphere record not cleared: {}", error.what());
+        }
+        atmosphere_record_active_ = false;
+    }
+    for (rhi::ImageHandle* image : {&transmittance_image_, &multi_scattering_image_,
+                                    &sky_view_image_, &aerial_perspective_image_}) {
+        if (image->valid()) {
+            device_.destroy_image(*image);
+            *image = {};
+        }
+    }
     for (auto& buffer : instance_buffers_) {
         if (buffer.valid()) {
             device_.destroy_buffer(buffer);
@@ -388,6 +560,35 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     heatmap_ = input.debug_heatmap;
 
     light_set_ = prepare_lights(input.lights);
+
+    // The sky is device-global like the environment, so a preview frame leaves it alone. With one,
+    // the sun light reaching the scene is attenuated by the atmosphere before it is uploaded
+    // (ADR-0033 section 5), and the record carries the frame's sun and camera.
+    std::optional<lighting::AtmosphereParams> sky;
+    stats_.sun_transmittance = core::Vec3{0.0F};
+    if (input.upload_environment && usable_atmosphere(input.atmosphere)) {
+        sky = lighting::make_atmosphere_params(*input.atmosphere);
+        stats_.sun_transmittance = couple_sun_to_atmosphere(light_set_, *sky, camera_.position);
+    }
+    // With a sky its environment lights the frame (ADR-0033 section 4): rebuilt first, from the
+    // sky view the previous frame wrote, when that frame's sun or settings changed.
+    stats_.sky_environment_rebuilt = false;
+    if (sky.has_value() && !sky_last_frame_ && sky_environment_params_.has_value() &&
+        !same_sky_lighting(*sky_environment_params_, *sky)) {
+        // A sky that returns (or a new scene's) with another sun or medium: the kept environment
+        // and the last sky view belong to the old one, so this frame has the constant ambient term
+        // and the next one builds from this frame's sky view.
+        sky_map_.reset();
+        sky_environment_params_.reset();
+        sky_view_params_.reset();
+    }
+    if (input.upload_environment) {
+        sky_last_frame_ = sky.has_value();
+    }
+    if (sky.has_value()) {
+        sync_sky_environment();
+    }
+
     // A preview frame leaves the device-global light and cascade state to the scene's renderer.
     if (input.upload_lights) {
         device_.update_lights(light_set_.lights.data(),
@@ -407,16 +608,56 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     // and uploading are queued like the lights, and a repeated binding does not drain the GPU.
     stats_.environment_active = false;
     if (input.upload_environment) {
-        const EnvironmentRecord environment = prepare_environment(input.environment);
+        // With a sky the sky's environment replaces the image one, and until it is built the frame
+        // has the constant ambient term; its diffuse coefficients come from the GPU buffer.
+        const bool sky_lit =
+            sky.has_value() && sky_map_.has_value() && sky_map_->valid() && sky_builder_ != nullptr;
+        EnvironmentFrame environment_frame = input.environment;
+        if (sky.has_value()) {
+            environment_frame = {};
+            if (sky_lit) {
+                environment_frame = {.map = &*sky_map_,
+                                     .brdf_lookup = sky_builder_->brdf_lookup(),
+                                     .intensity = 1.0F,
+                                     .yaw_degrees = 0.0F,
+                                     .background = false};
+            }
+        }
+        if (sky_lit != sky_diffuse_bound_) {
+            device_.bind_environment_diffuse(sky_lit ? sky_diffuse_buffer_ : rhi::BufferHandle{},
+                                             0);
+            sky_diffuse_bound_ = sky_lit;
+        }
+        stats_.sky_environment_active = sky_lit;
+        EnvironmentRecord environment = prepare_environment(environment_frame);
+        // The exposure rides on the environment record with or without an environment.
+        environment.params.ev100_offset =
+            std::isfinite(input.ev100)
+                ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100) - core::kDefaultEv100
+                : 0.0F;
         device_.bind_environment(environment.cube, environment.brdf_lookup);
         device_.update_environment(&environment.params, sizeof(environment.params));
         stats_.environment_active = environment.active;
-        background_active_ = environment.active && environment.background &&
-                             background_pipeline_.valid() && !input.debug_heatmap;
+        // With a sky the sky is the background (ADR-0033 section 1), never the environment's.
+        sky_background_ = sky.has_value() && input.sky_background;
+        const bool wanted =
+            sky.has_value() ? sky_background_ : environment.active && environment.background;
+        background_active_ = wanted && background_pipeline_.valid() && !input.debug_heatmap;
+        sky_background_ = sky_background_ && background_active_;
     } else {
         background_active_ = false;
+        sky_background_ = false;
+        stats_.sky_environment_active = false;
     }
     stats_.background_active = background_active_;
+
+    stats_.atmosphere_active = false;
+    stats_.aerial_perspective_active = false;
+    sky_view_recorded_ = false; // set by this frame's record_sky_view
+    if (input.upload_environment) {
+        bind_atmosphere_frame(sky.has_value() ? &*sky : nullptr);
+    }
+    stats_.atmosphere_rebuild = stats_.atmosphere_active && atmosphere_rebuild_;
 
     plan_ = plan_draws(input.draws);
 
@@ -427,6 +668,289 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     stats_.ignored_point = light_set_.ignored_point;
     stats_.shadows_active = shadows_active_;
     instances_uploaded_ = false;
+}
+
+bool SceneRenderer::ensure_atmosphere_images() {
+    if (transmittance_image_.valid() && multi_scattering_image_.valid() &&
+        sky_view_image_.valid() && aerial_perspective_image_.valid()) {
+        return true;
+    }
+    const auto create = [&](std::uint32_t width, std::uint32_t height, std::uint32_t depth = 1) {
+        const rhi::SampledImageDesc desc{.width = width,
+                                         .height = height,
+                                         .usage =
+                                             rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage,
+                                         .depth = depth};
+        return device_.create_sampled_image(desc, {});
+    };
+    if (!transmittance_image_.valid()) {
+        transmittance_image_ = create(lighting::kAtmosphereTransmittanceWidth,
+                                      lighting::kAtmosphereTransmittanceHeight);
+    }
+    if (!multi_scattering_image_.valid()) {
+        multi_scattering_image_ = create(lighting::kAtmosphereMultiScatteringSize,
+                                         lighting::kAtmosphereMultiScatteringSize);
+    }
+    if (!sky_view_image_.valid()) {
+        sky_view_image_ =
+            create(lighting::kAtmosphereSkyViewWidth, lighting::kAtmosphereSkyViewHeight);
+    }
+    if (!aerial_perspective_image_.valid()) {
+        aerial_perspective_image_ = create(lighting::kAtmosphereAerialPerspectiveSize,
+                                           lighting::kAtmosphereAerialPerspectiveSize,
+                                           lighting::kAtmosphereAerialPerspectiveSize);
+    }
+    // New images are undefined until a frame records the passes.
+    lookup_state_ = rhi::ResourceState::Undefined;
+    lookups_built_ = false;
+    sky_view_state_ = rhi::ResourceState::Undefined;
+    aerial_perspective_state_ = rhi::ResourceState::Undefined;
+    return transmittance_image_.valid() && multi_scattering_image_.valid() &&
+           sky_view_image_.valid() && aerial_perspective_image_.valid();
+}
+
+bool SceneRenderer::usable_atmosphere(const lighting::AtmosphereSettings* settings) {
+    return settings != nullptr && transmittance_pipeline_.valid() &&
+           multi_scattering_pipeline_.valid() && sky_view_pipeline_.valid() &&
+           aerial_perspective_pipeline_.valid() &&
+           lighting::atmosphere_settings_error(*settings) == nullptr && ensure_atmosphere_images();
+}
+
+void SceneRenderer::bind_atmosphere_frame(const lighting::AtmosphereParams* sky) {
+    if (sky == nullptr) {
+        // No sky: the placeholders and a zeroed record (flags 0). The lookups are kept, still
+        // holding `lookup_params_`, for a later frame with the same medium.
+        const lighting::AtmosphereParams none{};
+        device_.bind_atmosphere({});
+        device_.update_atmosphere(&none, sizeof(none));
+        atmosphere_record_active_ = false;
+        return;
+    }
+    lighting::AtmosphereParams params = *sky;
+    frame_sky_params_ = params;
+    if (!lookups_built_ || !lighting::same_atmosphere_medium(params, lookup_params_)) {
+        lookup_params_ = params;
+        lookups_built_ = true;
+        atmosphere_rebuild_ = true;
+    }
+    // The volume is bound, and the lit shader told to apply it, only once a frame has written it:
+    // before that its binding keeps the placeholder, so nothing samples an undefined image.
+    const bool aerial_perspective = aerial_perspective_state_ == rhi::ResourceState::ShaderReadOnly;
+    if (aerial_perspective) {
+        params.flags |= lighting::kAtmosphereFlagAerialPerspective;
+    }
+    device_.bind_atmosphere({.transmittance = transmittance_image_,
+                             .multi_scattering = multi_scattering_image_,
+                             .sky_view = sky_view_image_,
+                             .aerial_perspective = aerial_perspective ? aerial_perspective_image_
+                                                                      : rhi::ImageHandle{}});
+    device_.update_atmosphere(&params, sizeof(params));
+    atmosphere_record_active_ = true;
+    stats_.atmosphere_active = true;
+    stats_.aerial_perspective_active = aerial_perspective;
+}
+
+void SceneRenderer::record_atmosphere_lookups(rhi::CommandList& cmd) {
+    if (!stats_.atmosphere_active || !atmosphere_rebuild_) {
+        return;
+    }
+    // Nothing is recorded when a bind is refused (it throws before recording); the error is
+    // logged and the frame goes on with the lookups as they were.
+    atmosphere_rebuild_ = false;
+    try {
+        cmd.bind_pipeline(transmittance_pipeline_);
+        cmd.bind_compute_resources(transmittance_pipeline_,
+                                   {.storage = {.image = transmittance_image_}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Atmosphere transmittance pass not recorded: {}",
+                         error.what());
+        lookups_built_ = false; // retried by the next frame with a sky
+        return;
+    }
+    cmd.transition_image(transmittance_image_, kSingleSubresource, lookup_state_,
+                         rhi::ResourceState::ComputeWrite);
+    const TransmittancePushConstants transmittance_push{
+        .width = lighting::kAtmosphereTransmittanceWidth,
+        .height = lighting::kAtmosphereTransmittanceHeight,
+        .steps = lighting::kAtmosphereTransmittanceSteps,
+        ._pad = 0};
+    cmd.push_constants(transmittance_pipeline_, &transmittance_push, sizeof(transmittance_push));
+    cmd.dispatch(atmosphere_groups(lighting::kAtmosphereTransmittanceWidth),
+                 atmosphere_groups(lighting::kAtmosphereTransmittanceHeight), 1);
+    cmd.transition_image(transmittance_image_, kSingleSubresource, rhi::ResourceState::ComputeWrite,
+                         rhi::ResourceState::ComputeShaderReadOnly);
+
+    bool multi_scattering_bound = true;
+    try {
+        cmd.bind_pipeline(multi_scattering_pipeline_);
+        cmd.bind_compute_resources(multi_scattering_pipeline_,
+                                   {.sampled_array = {.image = transmittance_image_},
+                                    .storage = {.image = multi_scattering_image_}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Atmosphere multiple-scattering pass not recorded: {}",
+                         error.what());
+        multi_scattering_bound = false;
+    }
+    if (multi_scattering_bound) {
+        cmd.transition_image(multi_scattering_image_, kSingleSubresource, lookup_state_,
+                             rhi::ResourceState::ComputeWrite);
+        const MultiScatteringPushConstants multi_push{
+            .size = lighting::kAtmosphereMultiScatteringSize,
+            .directions = lighting::kAtmosphereMultiScatteringDirections,
+            .steps = lighting::kAtmosphereMultiScatteringSteps,
+            ._pad0 = 0,
+            .transmittance_width = static_cast<float>(lighting::kAtmosphereTransmittanceWidth),
+            .transmittance_height = static_cast<float>(lighting::kAtmosphereTransmittanceHeight),
+            ._pad1 = {0.0F, 0.0F}};
+        cmd.push_constants(multi_scattering_pipeline_, &multi_push, sizeof(multi_push));
+        cmd.dispatch(atmosphere_groups(lighting::kAtmosphereMultiScatteringSize),
+                     atmosphere_groups(lighting::kAtmosphereMultiScatteringSize), 1);
+        cmd.transition_image(multi_scattering_image_, kSingleSubresource,
+                             rhi::ResourceState::ComputeWrite, rhi::ResourceState::ShaderReadOnly);
+    } else {
+        // The multiple-scattering lookup no longer matches the record: the next frame with a sky
+        // rebuilds both. An unbuilt image is still moved to the read state, so both lookups stay
+        // in one known state.
+        if (lookup_state_ == rhi::ResourceState::Undefined) {
+            cmd.transition_image(multi_scattering_image_, kSingleSubresource,
+                                 rhi::ResourceState::Undefined, rhi::ResourceState::ShaderReadOnly);
+        }
+        lookups_built_ = false;
+    }
+    cmd.transition_image(transmittance_image_, kSingleSubresource,
+                         rhi::ResourceState::ComputeShaderReadOnly,
+                         rhi::ResourceState::ShaderReadOnly);
+    lookup_state_ = rhi::ResourceState::ShaderReadOnly;
+}
+
+void SceneRenderer::record_sky_view(rhi::CommandList& cmd) {
+    // The sky view samples the settings-dependent lookups, which must have been written and must
+    // hold this frame's medium (a refused lookup pass leaves lookups_built_ false).
+    if (!stats_.atmosphere_active || !lookups_built_ ||
+        lookup_state_ != rhi::ResourceState::ShaderReadOnly) {
+        return;
+    }
+    try {
+        cmd.bind_pipeline(sky_view_pipeline_);
+        cmd.bind_compute_resources(sky_view_pipeline_, {.storage = {.image = sky_view_image_}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Atmosphere sky-view pass not recorded: {}",
+                         error.what());
+        return; // the previous sky view (if any) stays in ShaderReadOnly
+    }
+    // The lookups are read at set 0 by this compute pass, then by fragment shaders again.
+    for (const rhi::ImageHandle lookup : {transmittance_image_, multi_scattering_image_}) {
+        cmd.transition_image(lookup, kSingleSubresource, rhi::ResourceState::ShaderReadOnly,
+                             rhi::ResourceState::ComputeShaderReadOnly);
+    }
+    cmd.transition_image(sky_view_image_, kSingleSubresource, sky_view_state_,
+                         rhi::ResourceState::ComputeWrite);
+    const SkyViewPushConstants push{
+        .width = lighting::kAtmosphereSkyViewWidth,
+        .height = lighting::kAtmosphereSkyViewHeight,
+        .steps = lighting::kAtmosphereSkyViewSteps,
+        ._pad0 = 0,
+        .transmittance_width = static_cast<float>(lighting::kAtmosphereTransmittanceWidth),
+        .transmittance_height = static_cast<float>(lighting::kAtmosphereTransmittanceHeight),
+        .multi_scattering_size = static_cast<float>(lighting::kAtmosphereMultiScatteringSize),
+        ._pad1 = 0.0F};
+    cmd.push_constants(sky_view_pipeline_, &push, sizeof(push));
+    cmd.dispatch(atmosphere_groups(lighting::kAtmosphereSkyViewWidth),
+                 atmosphere_groups(lighting::kAtmosphereSkyViewHeight), 1);
+    cmd.transition_image(sky_view_image_, kSingleSubresource, rhi::ResourceState::ComputeWrite,
+                         rhi::ResourceState::ShaderReadOnly);
+    for (const rhi::ImageHandle lookup : {transmittance_image_, multi_scattering_image_}) {
+        cmd.transition_image(lookup, kSingleSubresource, rhi::ResourceState::ComputeShaderReadOnly,
+                             rhi::ResourceState::ShaderReadOnly);
+    }
+    sky_view_state_ = rhi::ResourceState::ShaderReadOnly;
+    sky_view_recorded_ = true;
+    sky_view_params_ = frame_sky_params_;
+}
+
+void SceneRenderer::sync_sky_environment() {
+    if (!sky_view_params_.has_value() || sky_view_state_ != rhi::ResourceState::ShaderReadOnly ||
+        !sky_view_image_.valid()) {
+        return; // no frame has written the sky view yet
+    }
+    const lighting::AtmosphereParams written = *sky_view_params_;
+    if (sky_environment_params_.has_value() &&
+        same_sky_lighting(*sky_environment_params_, written)) {
+        return;
+    }
+    // Not retried until the sun or the settings change, whatever the outcome.
+    sky_environment_params_ = written;
+    try {
+        if (sky_builder_ == nullptr) {
+            sky_builder_ = std::make_unique<EnvironmentBuilder>(device_, shader_directory_);
+        }
+        if (!sky_diffuse_buffer_.valid()) {
+            sky_diffuse_buffer_ = device_.create_buffer({.size = rhi::kEnvironmentDiffuseShSize,
+                                                         .usage = rhi::BufferUsage::StorageBuffer,
+                                                         .memory = rhi::MemoryUsage::GpuOnly});
+            if (!sky_diffuse_buffer_.valid()) {
+                AURORE_LOG_ERROR("SceneRenderer", "Sky environment diffuse buffer not created");
+                return;
+            }
+        }
+        EnvironmentBuildResult built =
+            sky_builder_->build_sky({.sky_view = sky_view_image_,
+                                     .params = written,
+                                     .diffuse_output = sky_diffuse_buffer_});
+        if (!built.map.has_value()) {
+            return; // the builder logged the cause; the previous environment (if any) stays
+        }
+        sky_map_ = std::move(built.map);
+        stats_.sky_environment_rebuilt = true;
+        AURORE_LOG_INFO("SceneRenderer", "Sky environment built: {} compute jobs, {:.1f} ms",
+                        built.stats.jobs, built.stats.job_milliseconds);
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Sky environment not built: {}", error.what());
+    }
+}
+
+void SceneRenderer::record_aerial_perspective(rhi::CommandList& cmd) {
+    // Like the sky view, the volume samples the settings-dependent lookups, which must hold this
+    // frame's medium.
+    if (!stats_.atmosphere_active || !lookups_built_ ||
+        lookup_state_ != rhi::ResourceState::ShaderReadOnly) {
+        return;
+    }
+    try {
+        cmd.bind_pipeline(aerial_perspective_pipeline_);
+        cmd.bind_compute_resources(aerial_perspective_pipeline_,
+                                   {.storage_volume = {.image = aerial_perspective_image_}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Atmosphere aerial-perspective pass not recorded: {}",
+                         error.what());
+        return; // the volume (if ever written) stays in ShaderReadOnly as it was
+    }
+    for (const rhi::ImageHandle lookup : {transmittance_image_, multi_scattering_image_}) {
+        cmd.transition_image(lookup, kSingleSubresource, rhi::ResourceState::ShaderReadOnly,
+                             rhi::ResourceState::ComputeShaderReadOnly);
+    }
+    cmd.transition_image(aerial_perspective_image_, kSingleSubresource, aerial_perspective_state_,
+                         rhi::ResourceState::ComputeWrite);
+    const BackgroundBasis basis = background_basis(camera_);
+    AerialPerspectivePushConstants push{};
+    std::memcpy(push.forward, glm::value_ptr(basis.forward), sizeof(push.forward));
+    std::memcpy(push.right_scaled, glm::value_ptr(basis.right_scaled), sizeof(push.right_scaled));
+    std::memcpy(push.up_scaled, glm::value_ptr(basis.up_scaled), sizeof(push.up_scaled));
+    push.transmittance_width = static_cast<float>(lighting::kAtmosphereTransmittanceWidth);
+    push.transmittance_height = static_cast<float>(lighting::kAtmosphereTransmittanceHeight);
+    push.multi_scattering_size = static_cast<float>(lighting::kAtmosphereMultiScatteringSize);
+    push.size = lighting::kAtmosphereAerialPerspectiveSize;
+    push.steps_per_slice = lighting::kAtmosphereAerialPerspectiveStepsPerSlice;
+    cmd.push_constants(aerial_perspective_pipeline_, &push, sizeof(push));
+    cmd.dispatch(atmosphere_groups(lighting::kAtmosphereAerialPerspectiveSize),
+                 atmosphere_groups(lighting::kAtmosphereAerialPerspectiveSize), 1);
+    cmd.transition_image(aerial_perspective_image_, kSingleSubresource,
+                         rhi::ResourceState::ComputeWrite, rhi::ResourceState::ShaderReadOnly);
+    for (const rhi::ImageHandle lookup : {transmittance_image_, multi_scattering_image_}) {
+        cmd.transition_image(lookup, kSingleSubresource, rhi::ResourceState::ComputeShaderReadOnly,
+                             rhi::ResourceState::ShaderReadOnly);
+    }
+    aerial_perspective_state_ = rhi::ResourceState::ShaderReadOnly;
 }
 
 void SceneRenderer::ensure_instances_uploaded() {
@@ -515,6 +1039,9 @@ void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
 
 void SceneRenderer::record_prepasses(rhi::CommandList& cmd) {
     ensure_instances_uploaded();
+    record_atmosphere_lookups(cmd);
+    record_sky_view(cmd);
+    record_aerial_perspective(cmd);
     if (shadows_active_) {
         const rhi::ImageHandle shadow_map = device_.shadow_map_image();
         cmd.transition_image(shadow_map, shadow_map_state_,
@@ -533,8 +1060,8 @@ void SceneRenderer::draw(rhi::CommandList& cmd) {
     ensure_instances_uploaded();
     // The environment background first (ADR-0023 section 7): a full-screen triangle with no
     // depth test and no depth write, so every mesh drawn after it simply overwrites it, and its
-    // id is the null entity.
-    if (background_active_) {
+    // id is the null entity. The sky is drawn only once a frame has written its sky view.
+    if (background_active_ && (!sky_background_ || sky_view_recorded_)) {
         const BackgroundBasis basis = background_basis(camera_);
         BackgroundPushConstants background_push{};
         std::memcpy(background_push.forward, glm::value_ptr(basis.forward),

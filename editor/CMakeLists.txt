@@ -46,6 +46,8 @@ add_executable(aurore_editor
     environment_import.cpp
     environment_state.cpp
     environment_panel.cpp
+    sky_authoring.cpp
+    sky_panel.cpp
 )
 
 # The viewport shaders are owned by the scene renderer module (ADR-0020); the editor compiles none.

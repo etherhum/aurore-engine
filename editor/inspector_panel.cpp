@@ -1,10 +1,12 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "inspector_panel.hpp"
 
+#include <aurore/core/light_units.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/rhi/descriptor.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -92,6 +94,8 @@ constexpr int kLightColorWidget = 10;
 constexpr int kLightIntensityWidget = 11;
 constexpr int kLightRangeWidget = 12;
 constexpr int kLightShadowWidget = 13;
+// 1000 times the version 1 maximum (the version 1 to 2 factor, ADR-0033 section 6).
+constexpr float kMaxLightIntensity = 1000.0F * core::kRelativeIntensityScale;
 
 void track_light_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                         int widget, const ecs::Light& before_widget) {
@@ -132,8 +136,13 @@ bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHisto
     }
 
     before = light;
-    const bool intensity_edited = ImGui::DragFloat("Intensity", &light.intensity, 0.05F, 0.0F,
-                                                   1000.0F, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    // Physical units (ADR-0033 section 5): lux for a directional light, candela for a point light.
+    // The values are large, so the drag speed follows the value.
+    const bool intensity_edited = ImGui::DragFloat(
+        light.type == ecs::LightType::Point ? "Intensity (cd)###LightIntensity"
+                                            : "Intensity (lux)###LightIntensity",
+        &light.intensity, std::max(1.0F, light.intensity * 0.005F), 0.0F, kMaxLightIntensity,
+        "%.0f", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat);
     if (intensity_edited) {
         clamp_light_values(light);
     }

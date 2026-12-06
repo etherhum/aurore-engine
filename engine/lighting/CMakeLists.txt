@@ -1,4 +1,5 @@
 add_library(aurore_lighting STATIC
+    src/atmosphere.cpp
     src/environment.cpp
     src/light_data.cpp
 )

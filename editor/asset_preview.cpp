@@ -65,6 +65,7 @@ AssetPreview::AssetPreview(rhi::Device& device, assets::AssetManager& assets,
     desc.color_format = rhi::Format::R8G8B8A8_SRGB;
     desc.entity_id_output = false;
     desc.light_culling = false;
+    desc.atmosphere = false; // the sky is device-global and belongs to the scene's renderer
     // One preview is drawn per frame, a model has at most a few hundred sub-meshes.
     desc.instance_capacity = 64;
     renderer_ = std::make_unique<scene_renderer::SceneRenderer>(device_, desc);

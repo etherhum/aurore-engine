@@ -53,7 +53,9 @@
 // added unconditionally; the cluster's culled point lights (from the
 // cluster range + light index list buffers, populated by the compute
 // pass) are accumulated on top. A minimal constant ambient term (not
-// part of LightData) rounds out the direct lighting. Tone-mapped with
+// part of LightData) rounds out the direct lighting. Scaled by the
+// scene's exposure (ADR-0033 section 5), after the aerial perspective of
+// a scene with a sky (ADR-0033 section 3), and tone-mapped with
 // an approximated ACES curve (Narkowicz) before output; the swapchain
 // image format is VK_FORMAT_B8G8R8A8_SRGB (confirmed T001), so this
 // shader must NOT also apply an explicit gamma-encode - the swapchain
@@ -268,6 +270,18 @@ Sampler2D environmentBrdf;
 [[vk::binding(9, 0)]]
 StructuredBuffer<EnvironmentParams> environmentParams;
 
+// The device-global aerial perspective (ADR-0033 section 3, 0035:T002a): the camera froxel volume
+// (set 0, binding 13) and the atmosphere record (binding 14). Placeholders and a zeroed record
+// without a sky, and the record's aerial-perspective flag is set only once the bound volume has
+// been written, so the volume is read only then.
+#include "atmosphere_common.slang"
+
+[[vk::binding(13, 0)]]
+Sampler3D<float4> atmosphereAerialPerspective;
+
+[[vk::binding(14, 0)]]
+StructuredBuffer<AtmosphereParams> atmosphere;
+
 #include "tone_mapping.slang"
 
 // Cook-Torrance BRDF for one light's already-attenuated radiance
@@ -388,6 +402,29 @@ struct FragmentInput {
     float4 frag_coord : SV_Position;
 };
 
+// The aerial perspective (ADR-0033 section 3, 0035:T002a), before exposure: the radiance leaving
+// the surface is attenuated by the mean transmittance to the camera and the in-scattered sunlight
+// is added, both read from the froxel volume at this pixel and the fragment's distance (in km,
+// along the slice mapping). Nearer than the first slice's centre the volume fades to no effect.
+float3 apply_aerial_perspective(float3 color, float2 pixel, float3 worldPosition) {
+    const AtmosphereParams params = atmosphere[0];
+    if ((params.flags & kAtmosphereFlagAerialPerspective) == 0u) {
+        return color;
+    }
+    const float size = float(kAtmosphereAerialPerspectiveSize);
+    const float2 uv = pixel / float2(max(pc.screen_width, 1.0), max(pc.screen_height, 1.0));
+    const float distance =
+        length(worldPosition - pc.camera_position) * kAtmosphereKilometresPerSceneUnit;
+    const float w = aerial_perspective_slice_coordinate(distance);
+    const float first = 0.5 / size;
+    const float weight = saturate(w / first);
+    const float4 haze =
+        atmosphereAerialPerspective.SampleLevel(float3(uv, clamp(w, first, 1.0 - first)), 0.0);
+    const float transmittance = lerp(1.0, haze.a, weight);
+    const float3 inscattering = haze.rgb * params.sun_illuminance * weight;
+    return color * transmittance + inscattering;
+}
+
 // The slot's neutral value is returned for an invalid index (ADR-0021 section 4); the branch is
 // on a per-draw record, so it is uniform across a draw and the implicit-derivative Sample is
 // well defined.
@@ -427,9 +464,10 @@ float3 shading_normal(MaterialParams material, FragmentInput input, float3 N) {
 // Image-based ambient light (ADR-0023 sections 3 to 5 and 7, 0024:T003a). The environment image
 // is authored in its own frame (environment_direction in environment_params.slang rotates a world
 // direction into it by the authored yaw). The path is
-//   radiance -> environment intensity -> (plus the lights) -> ACES -> sRGB write:
+//   radiance -> environment intensity -> (plus the lights) -> exposure -> ACES -> sRGB write:
 // the cube, the SH and every term stay in float until the tone map, so radiance above 1.0 is
-// not clipped early, and there is no separate exposure control.
+// not clipped early. Since ADR-0033 section 5 (0035:T001b) the intensities are physical (lux,
+// candela, cd/m2) and the scene's manual exposure (environment_exposure) scales the sum.
 
 // Diffuse: the cosine-convolved SH (irradiance / pi) times the albedo. Specular: the prefiltered
 // chain at the mip of the perceptual roughness (level i holds roughness i / (mip_count - 1)) in
@@ -540,11 +578,11 @@ float4 shade(FragmentInput input) {
     const float view_z =
         max(dot(worldPosition - pc.camera_position, pc.camera_forward), pc.near_plane);
 
-    static const float3 kAmbientColor = float3(0.03, 0.03, 0.035);
+    // In cd/m2 (ADR-0033 section 5): the relative 0.03 of before, scaled like the migrated lights,
+    // so at the default exposure it shades exactly as before.
+    static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
     // Ambient light (ADR-0023 sections 3 to 5): the device-global environment when one is bound
-    // (has_environment), the constant term otherwise. The constant branch is exactly the
-    // expression that was here before the skylight, so a scene without an environment shades
-    // as it always did.
+    // (has_environment), the constant term otherwise.
     float3 color;
     const EnvironmentParams environment = environmentParams[0];
     if ((environment.flags & kEnvironmentFlagHasEnvironment) != 0u) {
@@ -605,7 +643,10 @@ float4 shade(FragmentInput input) {
                                point_light.color * point_light.intensity * attenuation);
     }
 
-    color = aces_approx(color);
+    color = apply_aerial_perspective(color, fragCoord.xy, worldPosition);
+
+    // The scene's manual exposure, then the tone map (ADR-0033 section 5).
+    color = aces_approx(color * environment_exposure(environment));
     return float4(color, 1.0);
 #endif
 }

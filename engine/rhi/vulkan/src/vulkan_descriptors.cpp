@@ -127,24 +127,57 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     environment_params_binding.descriptorCount = 1;
     environment_params_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    const std::array<VkDescriptorSetLayoutBinding, 10> bindings{texture_binding,
-                                                                material_binding,
-                                                                light_binding,
-                                                                cluster_range_binding,
-                                                                light_index_list_binding,
-                                                                shadow_cascade_binding,
-                                                                shadow_map_binding,
-                                                                environment_specular_binding,
-                                                                environment_brdf_binding,
-                                                                environment_params_binding};
+    // The device-global atmosphere lookups (ADR-0033 section 2, 0035:T001): bindings 10 to 13,
+    // combined image/samplers with the environment's clamp-to-edge sampler, read by compute (the
+    // atmosphere's own passes) and fragment shaders; always valid through the device's
+    // placeholders, rewritten only at a frame start like the environment images.
+    const auto atmosphere_binding = [](std::uint32_t binding) {
+        VkDescriptorSetLayoutBinding result{};
+        result.binding = binding;
+        result.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        result.descriptorCount = 1;
+        result.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        return result;
+    };
 
-    const std::array<VkDescriptorBindingFlags, 10> binding_flags{
+    // Binding 14 (0035:T001a): the AtmosphereParams storage buffer, written like the
+    // environment record (binding 9) but read by compute and fragment shaders like 10 to 13.
+    VkDescriptorSetLayoutBinding atmosphere_params_binding{};
+    atmosphere_params_binding.binding = kAtmosphereParamsDescriptorBinding;
+    atmosphere_params_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    atmosphere_params_binding.descriptorCount = 1;
+    atmosphere_params_binding.stageFlags =
+        VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    const std::array<VkDescriptorSetLayoutBinding, 15> bindings{
+        texture_binding,
+        material_binding,
+        light_binding,
+        cluster_range_binding,
+        light_index_list_binding,
+        shadow_cascade_binding,
+        shadow_map_binding,
+        environment_specular_binding,
+        environment_brdf_binding,
+        environment_params_binding,
+        atmosphere_binding(kAtmosphereTransmittanceDescriptorBinding),
+        atmosphere_binding(kAtmosphereMultiScatteringDescriptorBinding),
+        atmosphere_binding(kAtmosphereSkyViewDescriptorBinding),
+        atmosphere_binding(kAtmosphereAerialPerspectiveDescriptorBinding),
+        atmosphere_params_binding};
+
+    const std::array<VkDescriptorBindingFlags, 15> binding_flags{
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
@@ -167,13 +200,13 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
 
     const std::array<VkDescriptorPoolSize, 2> pool_sizes{
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                             .descriptorCount = kMaxTextures + 1 + 2}, // +1: shadow map array
-                                                                       // (binding 6), +2: the
-                                                                       // environment cube and
-                                                                       // BRDF lookup (7, 8)
+                             // +1: shadow map array (binding 6), +2: the environment cube and
+                             // BRDF lookup (7, 8), +4: the atmosphere lookups (10 to 13)
+                             .descriptorCount = kMaxTextures + 1 + 2 + 4},
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                             .descriptorCount = 6}, // materials, lights, cluster ranges, light
-                                                    // index list, cascades, environment params
+                             .descriptorCount = 7}, // materials, lights, cluster ranges, light
+                                                    // index list, cascades, environment params,
+                                                    // atmosphere params
     };
 
     VkDescriptorPoolCreateInfo pool_info{};
@@ -413,6 +446,41 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     AURORE_LOG_INFO("RHI", "Environment parameter storage buffer allocated ({} bytes, zeroed).",
                     kEnvironmentParamsSize);
 
+    // The AtmosphereParams record (0035:T001a, binding 14): created, zeroed and updated exactly
+    // like the environment record above, so a renderer that never calls update_atmosphere()
+    // reads flags = 0 (no atmosphere).
+    VkBufferCreateInfo atmosphere_buffer_info{};
+    atmosphere_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    atmosphere_buffer_info.size = kAtmosphereParamsSize;
+    atmosphere_buffer_info.usage =
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    atmosphere_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VmaAllocationInfo atmosphere_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &atmosphere_buffer_info, &environment_alloc_info,
+                             &atmosphere_params_buffer_, &atmosphere_params_allocation_,
+                             &atmosphere_alloc_result));
+    std::memset(atmosphere_alloc_result.pMappedData, 0, kAtmosphereParamsSize);
+    VK_CHECK(vmaFlushAllocation(allocator_, atmosphere_params_allocation_, 0, VK_WHOLE_SIZE));
+
+    VkDescriptorBufferInfo atmosphere_buffer_write_info{};
+    atmosphere_buffer_write_info.buffer = atmosphere_params_buffer_;
+    atmosphere_buffer_write_info.offset = 0;
+    atmosphere_buffer_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet atmosphere_params_write{};
+    atmosphere_params_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    atmosphere_params_write.dstSet = set_;
+    atmosphere_params_write.dstBinding = kAtmosphereParamsDescriptorBinding;
+    atmosphere_params_write.descriptorCount = 1;
+    atmosphere_params_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    atmosphere_params_write.pBufferInfo = &atmosphere_buffer_write_info;
+
+    vkUpdateDescriptorSets(device_, 1, &atmosphere_params_write, 0, nullptr);
+
+    AURORE_LOG_INFO("RHI", "Atmosphere parameter storage buffer allocated ({} bytes, zeroed).",
+                    kAtmosphereParamsSize);
+
     create_upload_staging();
 
     // Cluster range + light index list buffers (spec 0008 T007):
@@ -532,12 +600,13 @@ void VulkanBindlessDescriptors::create_upload_staging() {
     pending_shadow_cascades_.assign(
         static_cast<std::size_t>(kCascadeCount * kShadowCascadeDataStride), std::byte{0});
     pending_environment_.assign(kEnvironmentParamsSize, std::byte{0});
+    pending_atmosphere_.assign(kAtmosphereParamsSize, std::byte{0});
     for (UploadStaging& staging : upload_staging_) {
         VkBufferCreateInfo staging_info{};
         staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        staging_info.size = kMaxLights * kLightDataStride +
-                            kCascadeCount * kShadowCascadeDataStride +
-                            kMaxMaterials * kMaterialParamsStride + kEnvironmentParamsSize;
+        staging_info.size =
+            kMaxLights * kLightDataStride + kCascadeCount * kShadowCascadeDataStride +
+            kMaxMaterials * kMaterialParamsStride + kEnvironmentParamsSize + kAtmosphereParamsSize;
         staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -583,6 +652,11 @@ VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
         vmaDestroyBuffer(allocator_, environment_params_buffer_, environment_params_allocation_);
         environment_params_buffer_ = VK_NULL_HANDLE;
         environment_params_allocation_ = VK_NULL_HANDLE;
+    }
+    if (atmosphere_params_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, atmosphere_params_buffer_, atmosphere_params_allocation_);
+        atmosphere_params_buffer_ = VK_NULL_HANDLE;
+        atmosphere_params_allocation_ = VK_NULL_HANDLE;
     }
     if (shadow_cascade_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, shadow_cascade_buffer_, shadow_cascade_allocation_);
@@ -702,6 +776,17 @@ void VulkanBindlessDescriptors::write_environment_params(const void* data, std::
     environment_dirty_ = true;
 }
 
+void VulkanBindlessDescriptors::write_atmosphere_params(const void* data, std::size_t size) {
+    if (size != kAtmosphereParamsSize) {
+        AURORE_LOG_FATAL("RHI",
+                         "update_atmosphere: size ({}) does not match kAtmosphereParamsSize ({})",
+                         size, kAtmosphereParamsSize);
+        throw std::runtime_error("aurore::rhi: update_atmosphere size mismatch");
+    }
+    std::memcpy(pending_atmosphere_.data(), data, size);
+    atmosphere_dirty_ = true;
+}
+
 void VulkanBindlessDescriptors::write_environment_images(VkImageView cube_view,
                                                          VkImageView brdf_lookup_view,
                                                          VkSampler sampler) const {
@@ -723,9 +808,33 @@ void VulkanBindlessDescriptors::write_environment_images(VkImageView cube_view,
                            nullptr);
 }
 
+void VulkanBindlessDescriptors::write_atmosphere_images(const std::array<VkImageView, 4>& views,
+                                                        VkSampler sampler) const {
+    constexpr std::array<std::uint32_t, 4> kBindings{
+        kAtmosphereTransmittanceDescriptorBinding, kAtmosphereMultiScatteringDescriptorBinding,
+        kAtmosphereSkyViewDescriptorBinding, kAtmosphereAerialPerspectiveDescriptorBinding};
+    std::array<VkDescriptorImageInfo, 4> image_infos{};
+    std::array<VkWriteDescriptorSet, 4> writes{};
+    for (std::size_t i = 0; i < views.size(); ++i) {
+        image_infos[i] = {sampler, views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set_;
+        writes[i].dstBinding = kBindings[i];
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].pImageInfo = &image_infos[i];
+    }
+    vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(writes.size()), writes.data(), 0,
+                           nullptr);
+}
+
 void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
-                                                       std::uint32_t frame_slot) {
-    if (!lights_dirty_ && !cascades_dirty_ && !environment_dirty_ && pending_materials_.empty()) {
+                                                       std::uint32_t frame_slot,
+                                                       VkBuffer diffuse_source,
+                                                       VkDeviceSize diffuse_offset) {
+    const bool copy_diffuse = diffuse_source != VK_NULL_HANDLE;
+    if (!lights_dirty_ && !cascades_dirty_ && !environment_dirty_ && !atmosphere_dirty_ &&
+        pending_materials_.empty() && !copy_diffuse) {
         return;
     }
     const UploadStaging& staging = upload_staging_[frame_slot % kUploadSlotCount];
@@ -734,6 +843,8 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     constexpr VkDeviceSize kMaterialBlockOffset = kLightBlockBytes + kCascadeBlockBytes;
     constexpr VkDeviceSize kEnvironmentBlockOffset =
         kMaterialBlockOffset + kMaxMaterials * kMaterialParamsStride;
+    constexpr VkDeviceSize kAtmosphereBlockOffset =
+        kEnvironmentBlockOffset + kEnvironmentParamsSize;
 
     VkBufferCopy light_region{};
     VkBufferCopy cascade_region{};
@@ -757,9 +868,22 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     if (environment_dirty_) {
         std::memcpy(staging_bytes + kEnvironmentBlockOffset, pending_environment_.data(),
                     kEnvironmentParamsSize);
-        environment_region = {
-            .srcOffset = kEnvironmentBlockOffset, .dstOffset = 0, .size = kEnvironmentParamsSize};
+        // With a bound diffuse source the CPU record supplies only the bytes after the
+        // coefficients: two unordered copies must not write the same bytes (WAW).
+        const VkDeviceSize skipped = copy_diffuse ? kEnvironmentDiffuseShSize : 0;
+        environment_region = {.srcOffset = kEnvironmentBlockOffset + skipped,
+                              .dstOffset = skipped,
+                              .size = kEnvironmentParamsSize - skipped};
         copy_environment = true;
+    }
+    VkBufferCopy atmosphere_region{};
+    bool copy_atmosphere = false;
+    if (atmosphere_dirty_) {
+        std::memcpy(staging_bytes + kAtmosphereBlockOffset, pending_atmosphere_.data(),
+                    kAtmosphereParamsSize);
+        atmosphere_region = {
+            .srcOffset = kAtmosphereBlockOffset, .dstOffset = 0, .size = kAtmosphereParamsSize};
+        copy_atmosphere = true;
     }
     // The queued material records, as one region per run of consecutive slots.
     pending_materials_.drain_into(staging_bytes + kMaterialBlockOffset, material_ranges_);
@@ -775,7 +899,9 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     lights_dirty_ = false;
     cascades_dirty_ = false;
     environment_dirty_ = false;
-    if (!copy_lights && !copy_cascades && !copy_environment && material_copies_.empty()) {
+    atmosphere_dirty_ = false;
+    if (!copy_lights && !copy_cascades && !copy_environment && !copy_atmosphere &&
+        material_copies_.empty() && !copy_diffuse) {
         return;
     }
     // No-op on coherent memory; required before the GPU reads non-coherent host memory.
@@ -784,7 +910,9 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     constexpr VkPipelineStageFlags2 kShaderStages =
         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
 
-    // Every earlier frame's shader reads (and copies) finish before this frame's copy writes.
+    // Every earlier frame's shader reads (and copies) finish before this frame's copy writes. The
+    // diffuse source needs no barrier here: the compute job that wrote it released its write to
+    // later transfer reads (VulkanComputeJobs::run).
     VkMemoryBarrier2 before_copy{};
     before_copy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
     before_copy.srcStageMask = kShaderStages | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
@@ -802,6 +930,14 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     }
     if (copy_environment) {
         vkCmdCopyBuffer(cmd, staging.buffer, environment_params_buffer_, 1, &environment_region);
+    }
+    if (copy_diffuse) {
+        const VkBufferCopy diffuse_region{
+            .srcOffset = diffuse_offset, .dstOffset = 0, .size = kEnvironmentDiffuseShSize};
+        vkCmdCopyBuffer(cmd, diffuse_source, environment_params_buffer_, 1, &diffuse_region);
+    }
+    if (copy_atmosphere) {
+        vkCmdCopyBuffer(cmd, staging.buffer, atmosphere_params_buffer_, 1, &atmosphere_region);
     }
     if (!material_copies_.empty()) {
         vkCmdCopyBuffer(cmd, staging.buffer, material_buffer_,

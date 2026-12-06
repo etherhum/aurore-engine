@@ -1,0 +1,575 @@
+// atmosphere_check - 0035:T001a, T002a and T002b (ADR-0033 sections 1, 3 and 4) real-GPU check of
+// the atmosphere lookups. The scene renderer builds the transmittance and multiple-scattering
+// lookups and the per-frame aerial-perspective volume in-frame for a sky
+// (SceneRenderer::record_prepasses); a full-screen pass copies the bound lookups (set 0 bindings 10
+// and 11) or one slice of the volume (binding 13) into an R32G32_UINT target as raw float bits,
+// which are read back texel by texel (Device::read_image_pixel_uint2_sync) and compared with the
+// CPU reference of engine/lighting (the test oracle): the volume along sampled camera rays, for the
+// frame's camera and sun. Two sky settings are checked in turn, so the second one also proves the
+// rebuild on change. Validation is on. Exits 0 when every compared texel is within the tolerances
+// below, 1 otherwise (each failure is logged). 0035:T002b adds the GPU diffuse projection of a
+// known cube against the CPU projection, read back through the environment record after the copy of
+// Device::bind_environment_diffuse, and the renderer's own sky environment end to end.
+#include <aurore/core/logging.hpp>
+#include <aurore/lighting/atmosphere.hpp>
+#include <aurore/lighting/environment.hpp>
+#include <aurore/platform/application.hpp>
+#include <aurore/rhi/device.hpp>
+#include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <glm/geometric.hpp>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using aurore::platform::Application;
+using aurore::platform::WindowDesc;
+namespace rhi = aurore::rhi;
+namespace lighting = aurore::lighting;
+namespace scene_renderer = aurore::scene_renderer;
+
+namespace {
+
+// Matches atmosphere_check.frag.slang's PushConstants.
+struct CheckPushConstants {
+    std::uint32_t lookup;
+    std::uint32_t channel_pair;
+    std::uint32_t width;
+    std::uint32_t height;
+    std::uint32_t depth = 1;
+    std::uint32_t slice = 0;
+    std::uint32_t _pad0 = 0;
+    std::uint32_t _pad1 = 0;
+};
+static_assert(sizeof(CheckPushConstants) == 32);
+
+// Tolerances (recorded in the 0035:T001a evidence): the transmittance pass runs the same 40-step
+// march as the reference, so only float evaluation and half-float storage separate them; the
+// multiple-scattering pass reads the sun's transmittance from the bilinear lookup where the
+// reference marches it.
+constexpr float kTransmittanceAbsolute = 2e-3F;
+constexpr float kTransmittanceRelative = 2e-3F;
+constexpr float kMultiScatteringAbsolute = 1e-5F;
+constexpr float kMultiScatteringRelative = 3e-2F;
+constexpr std::uint32_t kReferenceTransmittanceSteps = 400;
+// The aerial-perspective volume (0035:T002a, recorded in its evidence): like the sky view, the GPU
+// reads the sun's transmittance and the multiple scattering from the bilinear lookups where the
+// reference marches the first and tabulates the second.
+constexpr float kAerialInscatterAbsolute = 1e-5F;
+constexpr float kAerialInscatterRelative = 3e-2F;
+constexpr float kAerialTransmittanceAbsolute = 2e-3F;
+
+std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    if (!file.is_open()) {
+        throw std::runtime_error("Failed to open file: " + path.string());
+    }
+    const auto size = static_cast<std::size_t>(file.tellg());
+    std::vector<std::uint8_t> buffer(size);
+    file.seekg(0);
+    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(size));
+    return buffer;
+}
+
+std::vector<std::uint8_t> load_shader(const std::string& filename) {
+    return read_binary_file(std::filesystem::path(AURORE_SHADERS_DIR) / filename);
+}
+
+struct Targets {
+    rhi::ImageHandle color{};
+    rhi::ImageHandle depth{};
+    rhi::ImageHandle bits{};
+    bool initialised = false;
+};
+
+struct ErrorStats {
+    float max_absolute = 0.0F;
+    float max_relative = 0.0F; // relative to the reference, where it is above the absolute bound
+    std::uint32_t compared = 0;
+    std::uint32_t failures = 0;
+
+    void add(float gpu, float reference, float absolute_bound, float relative_bound,
+             const char* what, std::uint32_t x, std::uint32_t y, int channel) {
+        const float error = std::abs(gpu - reference);
+        max_absolute = std::max(max_absolute, error);
+        if (std::abs(reference) > absolute_bound) {
+            max_relative = std::max(max_relative, error / std::abs(reference));
+        }
+        ++compared;
+        if (!std::isfinite(gpu) || error > absolute_bound + relative_bound * std::abs(reference)) {
+            ++failures;
+            AURORE_LOG_ERROR("Sample",
+                             "atmosphere_check: {} texel ({}, {}) channel {}: GPU {} vs "
+                             "reference {}",
+                             what, x, y, channel, gpu, reference);
+        }
+    }
+};
+
+} // namespace
+
+int main() {
+    aurore::core::Log::init();
+    AURORE_LOG_INFO("Sample", "Starting Aurore atmosphere_check (0035:T001a, T002a, T002b).");
+
+    WindowDesc win_desc;
+    win_desc.width = 320;
+    win_desc.height = 200;
+    win_desc.title = "Aurore - atmosphere lookup check (0035:T001a, T002a, T002b)";
+    Application app(win_desc);
+
+    rhi::DeviceDesc device_desc{};
+    device_desc.native_window_handle = app.window().native_handle();
+    device_desc.width = app.window().width();
+    device_desc.height = app.window().height();
+    device_desc.enable_validation = true;
+    auto device = rhi::Device::create(device_desc);
+
+    int exit_code = 0;
+    {
+        scene_renderer::SceneRendererDesc renderer_desc;
+        renderer_desc.light_culling = false;
+        renderer_desc.atmosphere = true;
+        scene_renderer::SceneRenderer renderer(*device, renderer_desc);
+
+        const auto vert_spv = load_shader("environment_background.vert.slang.spv");
+        const auto frag_spv = load_shader("atmosphere_check.frag.slang.spv");
+        rhi::GraphicsPipelineDesc check_desc{};
+        check_desc.vertex_shader = {.stage = rhi::ShaderStage::Vertex, .spirv = vert_spv};
+        check_desc.fragment_shader = {.stage = rhi::ShaderStage::Fragment, .spirv = frag_spv};
+        check_desc.topology = rhi::PrimitiveTopology::TriangleList;
+        check_desc.cull_mode = rhi::CullMode::None;
+        check_desc.depth_test_enable = false;
+        check_desc.depth_write_enable = false;
+        check_desc.depth_attachment_format = rhi::Format::D32_SFLOAT;
+        check_desc.color_attachment_format = rhi::Format::R8G8B8A8_UNORM;
+        check_desc.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
+        const rhi::PipelineHandle check_pipeline = device->create_graphics_pipeline(check_desc);
+
+        Targets targets;
+        const auto make_image = [&](rhi::Format format, rhi::ImageUsage usage) {
+            rhi::ImageDesc desc{};
+            desc.width = lighting::kAtmosphereTransmittanceWidth;
+            desc.height = lighting::kAtmosphereTransmittanceHeight;
+            desc.format = format;
+            desc.usage = usage;
+            return device->create_image(desc);
+        };
+        targets.color = make_image(rhi::Format::R8G8B8A8_UNORM, rhi::ImageUsage::ColorAttachment);
+        targets.depth =
+            make_image(rhi::Format::D32_SFLOAT, rhi::ImageUsage::DepthStencilAttachment);
+        targets.bits = make_image(rhi::Format::R32G32_UINT,
+                                  rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::TransferSrc);
+
+        // One frame: the renderer's prepasses (the lookups, rebuilt when the medium changed), then
+        // the copy of one lookup's channel pair into the bits target.
+        // The frame's camera (1.5 m above the ground, looking slightly down) and sun: the
+        // aerial-perspective volume follows them.
+        aurore::core::Camera camera;
+        camera.position = {0.0F, 1.5F, 6.0F};
+        camera.target = {0.5F, 1.0F, 0.0F};
+        camera.aspect = 1.0F;
+        lighting::LightData sun{};
+        sun.type = static_cast<std::uint32_t>(lighting::LightType::Directional);
+        const glm::vec3 travel = glm::normalize(glm::vec3(0.6F, -0.35F, 0.4F));
+        sun.position_or_direction[0] = travel.x;
+        sun.position_or_direction[1] = travel.y;
+        sun.position_or_direction[2] = travel.z;
+        sun.color[0] = sun.color[1] = sun.color[2] = 1.0F;
+        sun.intensity = 100000.0F;
+
+        bool aerial_applied = false;
+        // `settings` null: a frame without the renderer (only the copy pass).
+        const auto render_copy = [&](const lighting::AtmosphereSettings* settings,
+                                     const CheckPushConstants& push) -> bool {
+            bool rebuild = false;
+            if (settings != nullptr) {
+                scene_renderer::FrameInput input;
+                input.camera = camera;
+                input.render_width = 64;
+                input.render_height = 64;
+                input.lights = std::span(&sun, 1);
+                input.atmosphere = settings;
+                renderer.begin_frame(input);
+                rebuild = renderer.frame_stats().atmosphere_rebuild;
+                aerial_applied = renderer.frame_stats().aerial_perspective_active;
+            }
+            for (int attempt = 0; attempt < 10; ++attempt) {
+                app.window().pump_events();
+                const bool rendered = device->render_frame([&](rhi::CommandList& cmd) {
+                    if (settings != nullptr) {
+                        renderer.record_prepasses(cmd);
+                    }
+                    const rhi::ResourceState color_before =
+                        targets.initialised ? rhi::ResourceState::ColorAttachmentWrite
+                                            : rhi::ResourceState::Undefined;
+                    const rhi::ResourceState depth_before =
+                        targets.initialised ? rhi::ResourceState::DepthAttachmentWrite
+                                            : rhi::ResourceState::Undefined;
+                    cmd.transition_image(targets.color, color_before,
+                                         rhi::ResourceState::ColorAttachmentWrite);
+                    cmd.transition_image(targets.depth, depth_before,
+                                         rhi::ResourceState::DepthAttachmentWrite);
+                    cmd.transition_image(targets.bits, color_before,
+                                         rhi::ResourceState::ColorAttachmentWrite);
+                    targets.initialised = true;
+                    cmd.begin_offscreen_rendering({.color_image = targets.color,
+                                                   .depth_image = targets.depth,
+                                                   .auxiliary_color_image = targets.bits});
+                    cmd.bind_pipeline(check_pipeline);
+                    cmd.push_constants(check_pipeline, &push, sizeof(push));
+                    cmd.draw(3);
+                    cmd.end_rendering();
+                    // The swapchain image is cleared so every presented image is defined.
+                    const float clear[4] = {0.0F, 0.0F, 0.0F, 1.0F};
+                    cmd.begin_rendering(clear);
+                    cmd.end_rendering();
+                });
+                if (rendered) {
+                    device->wait_idle();
+                    return rebuild;
+                }
+            }
+            throw std::runtime_error("atmosphere_check: the frame could not be rendered");
+        };
+
+        // The four floats of every texel of a lookup, two passes (rg then ba).
+        const auto read_lookup = [&](const lighting::AtmosphereSettings* settings,
+                                     std::uint32_t lookup, std::uint32_t width,
+                                     std::uint32_t height, const std::vector<std::uint32_t>& xs,
+                                     const std::vector<std::uint32_t>& ys, bool& rebuilt,
+                                     std::uint32_t depth = 1, std::uint32_t slice = 0) {
+            std::vector<std::array<float, 4>> texels(xs.size() * ys.size());
+            for (std::uint32_t pair = 0; pair < 2; ++pair) {
+                rebuilt = render_copy(settings, {.lookup = lookup,
+                                                 .channel_pair = pair,
+                                                 .width = width,
+                                                 .height = height,
+                                                 .depth = depth,
+                                                 .slice = slice}) ||
+                          rebuilt;
+                for (std::size_t j = 0; j < ys.size(); ++j) {
+                    for (std::size_t i = 0; i < xs.size(); ++i) {
+                        const std::optional<std::array<std::uint32_t, 2>> bits =
+                            device->read_image_pixel_uint2_sync(targets.bits, xs[i], ys[j]);
+                        if (!bits) {
+                            throw std::runtime_error("atmosphere_check: readback refused");
+                        }
+                        auto& texel = texels[j * xs.size() + i];
+                        texel[pair * 2] = std::bit_cast<float>((*bits)[0]);
+                        texel[pair * 2 + 1] = std::bit_cast<float>((*bits)[1]);
+                    }
+                }
+            }
+            return texels;
+        };
+
+        // 0035:T002b: the GPU diffuse projection (environment_diffuse_projection.comp.slang, the
+        // job the sky environment runs) of a known cube level against the CPU projection of the
+        // same half-float texels, read back from the environment record after
+        // Device::bind_environment_diffuse copied the job's buffer into it. Runs before any frame
+        // of the renderer, which would bind its own buffer.
+        const std::vector<std::uint32_t> sh_xs = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+        const std::vector<std::uint32_t> sh_ys = {0};
+        {
+            constexpr std::uint32_t kFace = 32;
+            std::vector<float> rgb(static_cast<std::size_t>(6) * kFace * kFace * 3);
+            std::vector<std::byte> packed(static_cast<std::size_t>(6) * kFace * kFace * 8);
+            std::size_t texel = 0;
+            for (std::uint32_t face = 0; face < 6; ++face) {
+                for (std::uint32_t y = 0; y < kFace; ++y) {
+                    for (std::uint32_t x = 0; x < kFace; ++x, ++texel) {
+                        const glm::vec3 d = lighting::cube_face_direction(
+                            face, (static_cast<float>(x) + 0.5F) / kFace,
+                            (static_cast<float>(y) + 0.5F) / kFace);
+                        const float up = std::max(d.y, 0.0F);
+                        const float value[4] = {500.0F + 3000.0F * up, 800.0F + 5000.0F * up * up,
+                                                2500.0F + 1500.0F * d.x + 1000.0F * up, 1.0F};
+                        for (std::size_t c = 0; c < 4; ++c) {
+                            const std::uint16_t half = lighting::float_to_half_bits(value[c]);
+                            if (c < 3) {
+                                rgb[texel * 3 + c] = lighting::half_bits_to_float(half);
+                            }
+                            packed[texel * 8 + c * 2] = static_cast<std::byte>(half & 0xFFU);
+                            packed[texel * 8 + c * 2 + 1] = static_cast<std::byte>(half >> 8U);
+                        }
+                    }
+                }
+            }
+            const rhi::ImageHandle cube = device->create_sampled_image(
+                {.width = kFace, .height = kFace, .array_layers = 6, .cube = true}, packed);
+            const rhi::BufferHandle coefficients = device->create_buffer(
+                {.size = rhi::kEnvironmentDiffuseShSize, .usage = rhi::BufferUsage::StorageBuffer});
+            const auto projection_spv =
+                load_shader("environment_diffuse_projection.comp.slang.spv");
+            rhi::ComputePipelineDesc projection_desc{};
+            projection_desc.compute_shader = {
+                .stage = rhi::ShaderStage::Compute, .spirv = projection_spv, .entry_point = "main"};
+            projection_desc.push_constant_size = 16;
+            const rhi::PipelineHandle projection = device->create_compute_pipeline(projection_desc);
+            const struct {
+                std::uint32_t face_size;
+                float lod;
+                std::uint32_t _pad[2];
+            } push{kFace, 0.0F, {0, 0}};
+            const rhi::ImageSubresourceRange faces{
+                .base_mip = 0, .mip_count = 1, .base_layer = 0, .layer_count = 6};
+            const bool projected = device->run_compute_job(
+                {.sampled_cube = {.image = cube, .base_mip = 0, .mip_count = 1},
+                 .storage_buffer = {.buffer = coefficients}},
+                [&](rhi::CommandList& cmd) {
+                    cmd.transition_image(cube, faces, rhi::ResourceState::ShaderReadOnly,
+                                         rhi::ResourceState::ComputeShaderReadOnly);
+                    cmd.memory_barrier(rhi::ResourceState::TransferSrc,
+                                       rhi::ResourceState::ComputeWrite);
+                    cmd.bind_pipeline(projection);
+                    cmd.push_constants(projection, &push, sizeof(push));
+                    cmd.dispatch(1, 1, 1);
+                    cmd.transition_image(cube, faces, rhi::ResourceState::ComputeShaderReadOnly,
+                                         rhi::ResourceState::ShaderReadOnly);
+                });
+            // Known CPU coefficients, replaced by the GPU ones while the buffer is bound.
+            lighting::EnvironmentParams cpu_record{};
+            for (auto& coefficient : cpu_record.diffuse_sh) {
+                coefficient[0] = coefficient[1] = coefficient[2] = 7.0F;
+            }
+            device->update_environment(&cpu_record, sizeof(cpu_record));
+            device->bind_environment_diffuse(coefficients, 0);
+            bool unused = false;
+            const auto gpu = read_lookup(nullptr, 3, 9, 1, sh_xs, sh_ys, unused);
+            const lighting::DiffuseSh reference = lighting::project_cube_diffuse_sh(rgb, kFace);
+            ErrorStats sh_stats;
+            const float scale = std::max({std::abs(reference.coefficients[0][0]),
+                                          std::abs(reference.coefficients[0][1]),
+                                          std::abs(reference.coefficients[0][2])});
+            for (std::uint32_t i = 0; i < 9; ++i) {
+                for (int c = 0; c < 3; ++c) {
+                    sh_stats.add(gpu[i][c], reference.coefficients[i][static_cast<std::size_t>(c)],
+                                 1e-5F * scale, 1e-4F, "diffuse coefficient", i, 0, c);
+                }
+                sh_stats.add(gpu[i][3], 0.0F, 0.0F, 0.0F, "diffuse coefficient alpha", i, 0, 3);
+            }
+            AURORE_LOG_INFO("Sample",
+                            "atmosphere_check [diffuse projection]: job {}; {} values of a {} px "
+                            "cube against the CPU projection (c0 = {:.6g} {:.6g} {:.6g}), max abs "
+                            "error {:.3g}, max rel error {:.3g}; failures {}",
+                            projected ? "ran" : "REFUSED", sh_stats.compared, kFace,
+                            reference.coefficients[0][0], reference.coefficients[0][1],
+                            reference.coefficients[0][2], sh_stats.max_absolute,
+                            sh_stats.max_relative, sh_stats.failures);
+            if (!projected || sh_stats.failures != 0) {
+                exit_code = 1;
+            }
+            // Unbinding gives the record its CPU coefficients back with no new upload.
+            device->bind_environment_diffuse({}, 0);
+            const auto restored = read_lookup(nullptr, 3, 9, 1, sh_xs, sh_ys, unused);
+            const bool cpu_back = std::all_of(restored.begin(), restored.end(), [](const auto& t) {
+                return t[0] == 7.0F && t[1] == 7.0F && t[2] == 7.0F;
+            });
+            AURORE_LOG_INFO(
+                "Sample",
+                "atmosphere_check [diffuse projection]: CPU coefficients restored after "
+                "unbinding: {}",
+                cpu_back ? "yes" : "no");
+            if (!cpu_back) {
+                exit_code = 1;
+            }
+            device->wait_idle();
+            device->destroy_pipeline(projection);
+            device->destroy_buffer(coefficients);
+            device->destroy_image(cube);
+        }
+
+        const std::vector<std::uint32_t> transmittance_xs = {
+            0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255};
+        const std::vector<std::uint32_t> transmittance_ys = {0, 9, 18, 27, 36, 45, 54, 63};
+        const std::vector<std::uint32_t> multi_xs = {0, 4, 9, 13, 18, 22, 27, 31};
+        const std::vector<std::uint32_t> multi_ys = {0, 4, 9, 13, 18, 22, 27, 31};
+        const std::vector<std::uint32_t> aerial_xs = {0, 10, 21, 31};
+        const std::vector<std::uint32_t> aerial_ys = {0, 15, 31};
+        const std::vector<std::uint32_t> aerial_slices = {0, 3, 8, 15, 23, 31};
+
+        struct Config {
+            const char* name;
+            lighting::AtmosphereSettings settings;
+        };
+        const Config configs[] = {
+            {"earth defaults", {}},
+            {"aerosol 3, albedo 0.3",
+             {.aerosol_density = 3.0F, .ground_albedo = {0.3F, 0.3F, 0.3F}}},
+        };
+        for (const Config& config : configs) {
+            const lighting::AtmosphereParams params =
+                lighting::make_atmosphere_params(config.settings);
+            bool rebuilt = false;
+            const auto transmittance =
+                read_lookup(&config.settings, 0, lighting::kAtmosphereTransmittanceWidth,
+                            lighting::kAtmosphereTransmittanceHeight, transmittance_xs,
+                            transmittance_ys, rebuilt);
+            const auto multi =
+                read_lookup(&config.settings, 1, lighting::kAtmosphereMultiScatteringSize,
+                            lighting::kAtmosphereMultiScatteringSize, multi_xs, multi_ys, rebuilt);
+
+            ErrorStats transmittance_stats;
+            float converged_max = 0.0F;
+            for (std::size_t j = 0; j < transmittance_ys.size(); ++j) {
+                for (std::size_t i = 0; i < transmittance_xs.size(); ++i) {
+                    const std::uint32_t x = transmittance_xs[i];
+                    const std::uint32_t y = transmittance_ys[j];
+                    const glm::vec3 reference =
+                        lighting::reference_transmittance_texel(params, x, y);
+                    const glm::vec3 converged =
+                        lighting::reference_transmittance_texel(params, x, y, 4000);
+                    const auto& gpu = transmittance[j * transmittance_xs.size() + i];
+                    for (int c = 0; c < 3; ++c) {
+                        transmittance_stats.add(gpu[c], reference[c], kTransmittanceAbsolute,
+                                                kTransmittanceRelative, "transmittance", x, y, c);
+                        converged_max = std::max(converged_max, std::abs(gpu[c] - converged[c]));
+                    }
+                    transmittance_stats.add(gpu[3], 1.0F, kTransmittanceAbsolute, 0.0F,
+                                            "transmittance alpha", x, y, 3);
+                }
+            }
+
+            ErrorStats multi_stats;
+            float largest = 0.0F;
+            for (std::size_t j = 0; j < multi_ys.size(); ++j) {
+                for (std::size_t i = 0; i < multi_xs.size(); ++i) {
+                    const std::uint32_t x = multi_xs[i];
+                    const std::uint32_t y = multi_ys[j];
+                    const glm::vec2 mu_alt = lighting::multi_scattering_mu_s_altitude(params, x, y);
+                    const glm::vec3 reference = lighting::reference_multi_scattering(
+                        params, mu_alt.x, mu_alt.y, kReferenceTransmittanceSteps);
+                    const auto& gpu = multi[j * multi_xs.size() + i];
+                    for (int c = 0; c < 3; ++c) {
+                        multi_stats.add(gpu[c], reference[c], kMultiScatteringAbsolute,
+                                        kMultiScatteringRelative, "multiple scattering", x, y, c);
+                        largest = std::max(largest, reference[c]);
+                    }
+                }
+            }
+
+            // The aerial-perspective volume along sampled camera rays: the frame's record (the
+            // coupling the renderer ran) and the ray basis it dispatched with.
+            ErrorStats aerial_stats;
+            bool aerial_bound = true;
+            float largest_inscatter = 0.0F;
+            float smallest_transmittance = 1.0F;
+            {
+                lighting::AtmosphereParams frame_params = params;
+                scene_renderer::LightSet lights =
+                    scene_renderer::prepare_lights(std::span(&sun, 1));
+                static_cast<void>(scene_renderer::couple_sun_to_atmosphere(lights, frame_params,
+                                                                           camera.position));
+                const scene_renderer::BackgroundBasis basis =
+                    scene_renderer::background_basis(camera);
+                const lighting::MultiScatteringTable table =
+                    lighting::build_reference_multi_scattering(
+                        frame_params, lighting::kAtmosphereTransmittanceSteps);
+                std::vector<std::vector<glm::vec4>> columns;
+                for (const std::uint32_t y : aerial_ys) {
+                    for (const std::uint32_t x : aerial_xs) {
+                        columns.push_back(lighting::reference_aerial_perspective_column(
+                            frame_params,
+                            lighting::aerial_perspective_ray(basis.forward, basis.right_scaled,
+                                                             basis.up_scaled, x, y),
+                            kReferenceTransmittanceSteps, &table));
+                    }
+                }
+                for (const std::uint32_t slice : aerial_slices) {
+                    const auto volume = read_lookup(
+                        &config.settings, 2, lighting::kAtmosphereAerialPerspectiveSize,
+                        lighting::kAtmosphereAerialPerspectiveSize, aerial_xs, aerial_ys, rebuilt,
+                        lighting::kAtmosphereAerialPerspectiveSize, slice);
+                    aerial_bound = aerial_bound && aerial_applied;
+                    for (std::size_t j = 0; j < aerial_ys.size(); ++j) {
+                        for (std::size_t i = 0; i < aerial_xs.size(); ++i) {
+                            const glm::vec4& reference = columns[j * aerial_xs.size() + i][slice];
+                            const auto& gpu = volume[j * aerial_xs.size() + i];
+                            for (int c = 0; c < 3; ++c) {
+                                aerial_stats.add(gpu[c], reference[c], kAerialInscatterAbsolute,
+                                                 kAerialInscatterRelative, "aerial perspective",
+                                                 aerial_xs[i], aerial_ys[j] + 100 * slice, c);
+                                largest_inscatter = std::max(largest_inscatter, reference[c]);
+                            }
+                            aerial_stats.add(gpu[3], reference.w, kAerialTransmittanceAbsolute,
+                                             0.0F, "aerial transmittance", aerial_xs[i],
+                                             aerial_ys[j] + 100 * slice, 3);
+                            smallest_transmittance = std::min(smallest_transmittance, reference.w);
+                        }
+                    }
+                }
+            }
+
+            AURORE_LOG_INFO("Sample",
+                            "atmosphere_check [{}]: aerial perspective {} values (largest "
+                            "in-scattering {:.3g}, smallest transmittance {:.3g}), max abs error "
+                            "{:.3g}, max rel error {:.3g}; applied by the lit shader on every "
+                            "read frame: {}; failures {}",
+                            config.name, aerial_stats.compared, largest_inscatter,
+                            smallest_transmittance, aerial_stats.max_absolute,
+                            aerial_stats.max_relative, aerial_bound ? "yes" : "no",
+                            aerial_stats.failures);
+            if (!aerial_bound || aerial_stats.failures != 0) {
+                exit_code = 1;
+            }
+            AURORE_LOG_INFO("Sample",
+                            "atmosphere_check [{}]: lookups rebuilt this configuration: {}; "
+                            "transmittance {} values, max abs error {:.3g}, max rel error {:.3g} "
+                            "(vs a 4000-step march: max abs {:.3g}); multiple scattering {} "
+                            "values (largest {:.3g}), max abs error {:.3g}, max rel error {:.3g}; "
+                            "failures {}",
+                            config.name, rebuilt ? "yes" : "no", transmittance_stats.compared,
+                            transmittance_stats.max_absolute, transmittance_stats.max_relative,
+                            converged_max, multi_stats.compared, largest, multi_stats.max_absolute,
+                            multi_stats.max_relative,
+                            transmittance_stats.failures + multi_stats.failures);
+            if (!rebuilt || transmittance_stats.failures + multi_stats.failures != 0) {
+                exit_code = 1;
+            }
+        }
+
+        // 0035:T002b end to end: the renderer's own sky environment for the Earth defaults, built
+        // from a frame's sky view on the frame after it and lit with the GPU coefficients.
+        {
+            const lighting::AtmosphereSettings earth{};
+            bool unused = false;
+            for (int frame = 0; frame < 3; ++frame) {
+                (void)render_copy(&earth,
+                                  {.lookup = 3, .channel_pair = 0, .width = 9, .height = 1});
+            }
+            const bool sky_lit = renderer.frame_stats().sky_environment_active;
+            const auto sky_sh = read_lookup(&earth, 3, 9, 1, sh_xs, sh_ys, unused);
+            const auto& c0 = sky_sh[0];
+            const bool plausible = std::isfinite(c0[0]) && std::isfinite(c0[1]) &&
+                                   std::isfinite(c0[2]) && c0[0] > 0.0F && c0[2] > c0[0];
+            AURORE_LOG_INFO("Sample",
+                            "atmosphere_check [sky environment]: lit by the sky: {}; ambient c0 = "
+                            "{:.6g} {:.6g} {:.6g} (finite, positive, bluer than red: {})",
+                            sky_lit ? "yes" : "no", c0[0], c0[1], c0[2], plausible ? "yes" : "no");
+            if (!sky_lit || !plausible) {
+                exit_code = 1;
+            }
+        }
+
+        device->wait_idle();
+        device->destroy_image(targets.color);
+        device->destroy_image(targets.depth);
+        device->destroy_image(targets.bits);
+        device->destroy_pipeline(check_pipeline);
+    }
+    device->wait_idle();
+    AURORE_LOG_INFO("Sample", "atmosphere_check: {}, exiting",
+                    exit_code == 0 ? "PASSED" : "FAILED");
+    return exit_code;
+}

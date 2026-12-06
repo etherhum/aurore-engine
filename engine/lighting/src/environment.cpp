@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <glm/geometric.hpp>
 #include <limits>
 #include <numbers>
 #include <utility>
@@ -158,6 +159,86 @@ DiffuseSh project_diffuse_sh(std::span<const float> rgb, std::uint32_t width,
     // The projection integrates radiance * Y_lm = radiance * K * polynomial; the coefficient the
     // shader needs is weight * K * (that integral) multiplied by K once more because the
     // evaluation is the bare polynomial: c = weight * K^2 * integral(radiance * polynomial).
+    for (int i = 0; i < 9; ++i) {
+        for (int channel = 0; channel < 3; ++channel) {
+            result.coefficients[static_cast<std::size_t>(i)][static_cast<std::size_t>(channel)] =
+                static_cast<float>(kLobeWeight[i] * kShConstant[i] * kShConstant[i] *
+                                   accumulated[i][channel]);
+        }
+    }
+    return result;
+}
+
+glm::vec3 cube_face_direction(std::uint32_t face, float s, float t) noexcept {
+    const float sc = 2.0F * s - 1.0F;
+    const float tc = 2.0F * t - 1.0F;
+    glm::vec3 d;
+    switch (face) {
+    case 0:
+        d = {1.0F, -tc, -sc};
+        break;
+    case 1:
+        d = {-1.0F, -tc, sc};
+        break;
+    case 2:
+        d = {sc, 1.0F, tc};
+        break;
+    case 3:
+        d = {sc, -1.0F, -tc};
+        break;
+    case 4:
+        d = {sc, -tc, 1.0F};
+        break;
+    default:
+        d = {-sc, -tc, -1.0F};
+        break;
+    }
+    return glm::normalize(d);
+}
+
+double cube_texel_solid_angle(std::uint32_t x, std::uint32_t y, std::uint32_t face_size) noexcept {
+    if (face_size == 0) {
+        return 0.0;
+    }
+    const auto area = [](double u, double v) {
+        return std::atan2(u * v, std::sqrt(u * u + v * v + 1.0));
+    };
+    const double size = static_cast<double>(face_size);
+    const double half_texel = 1.0 / size;
+    const double sc = 2.0 * (static_cast<double>(x) + 0.5) / size - 1.0;
+    const double tc = 2.0 * (static_cast<double>(y) + 0.5) / size - 1.0;
+    return area(sc - half_texel, tc - half_texel) - area(sc - half_texel, tc + half_texel) -
+           area(sc + half_texel, tc - half_texel) + area(sc + half_texel, tc + half_texel);
+}
+
+DiffuseSh project_cube_diffuse_sh(std::span<const float> rgb, std::uint32_t face_size) {
+    DiffuseSh result{};
+    const std::size_t face_texels = static_cast<std::size_t>(face_size) * face_size;
+    if (face_texels == 0 || rgb.size() != rhi::kCubeFaceCount * face_texels * 3) {
+        return result;
+    }
+    double accumulated[9][3] = {};
+    for (std::uint32_t face = 0; face < rhi::kCubeFaceCount; ++face) {
+        for (std::uint32_t y = 0; y < face_size; ++y) {
+            for (std::uint32_t x = 0; x < face_size; ++x) {
+                const float size = static_cast<float>(face_size);
+                const glm::vec3 d = cube_face_direction(face, (static_cast<float>(x) + 0.5F) / size,
+                                                        (static_cast<float>(y) + 0.5F) / size);
+                const double solid_angle = cube_texel_solid_angle(x, y, face_size);
+                double basis[9];
+                sh_basis(d.x, d.y, d.z, basis);
+                const std::size_t index =
+                    ((static_cast<std::size_t>(face) * face_size + y) * face_size + x) * 3;
+                for (int channel = 0; channel < 3; ++channel) {
+                    const double radiance =
+                        static_cast<double>(sanitize_radiance(rgb[index + channel])) * solid_angle;
+                    for (int i = 0; i < 9; ++i) {
+                        accumulated[i][channel] += radiance * basis[i];
+                    }
+                }
+            }
+        }
+    }
     for (int i = 0; i < 9; ++i) {
         for (int channel = 0; channel < 3; ++channel) {
             result.coefficients[static_cast<std::size_t>(i)][static_cast<std::size_t>(channel)] =

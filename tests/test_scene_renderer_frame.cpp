@@ -58,6 +58,7 @@ public:
     void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
         ++dispatches;
     }
+    void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc&) override {}
     void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {
         ++barriers;
     }
@@ -116,8 +117,13 @@ TEST_CASE(
     test::CountingDevice device;
     SceneRenderer scene(device, renderer_desc(true));
     const std::size_t compute_with_culling = device.compute_pipelines_created();
-    SceneRenderer preview(device, renderer_desc(false));
-    CHECK(compute_with_culling == 1);
+    // A preview as the editor makes it: no light culling and no atmosphere (0035:T001a).
+    SceneRendererDesc preview_desc = renderer_desc(false);
+    preview_desc.atmosphere = false;
+    SceneRenderer preview(device, preview_desc);
+    // Light culling plus the transmittance, multiple-scattering, sky-view and aerial-perspective
+    // pipelines.
+    CHECK(compute_with_culling == 5);
     CHECK(device.compute_pipelines_created() == compute_with_culling);
 
     FrameInput input = frame_with({});
@@ -260,6 +266,49 @@ TEST_CASE("a scene frame binds and uploads the environment, a frame without one 
     device.destroy_image(lookup);
 }
 
+TEST_CASE("a scene frame uploads its exposure on the environment record with or without an "
+          "environment",
+          "[scene_renderer][environment][exposure]") {
+    // ADR-0033 section 5 (0035:T001b): the shaders read EV100 - 15, so the default is a zero.
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(true));
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+
+    scene.begin_frame(frame_with({}));
+    CHECK(uploaded_params(device).ev100_offset == 0.0F);
+
+    FrameInput input = frame_with({});
+    input.ev100 = 12.0F;
+    scene.begin_frame(input);
+    CHECK(uploaded_params(device).ev100_offset == -3.0F);
+    CHECK(uploaded_params(device).flags == 0); // still no environment
+
+    input.environment = {.map = &map, .brdf_lookup = lookup};
+    input.ev100 = 16.5F;
+    scene.begin_frame(input);
+    CHECK(uploaded_params(device).ev100_offset == 1.5F);
+    CHECK((uploaded_params(device).flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
+
+    // A non-finite exposure is the default.
+    input.ev100 = std::numeric_limits<float>::quiet_NaN();
+    scene.begin_frame(input);
+    CHECK(uploaded_params(device).ev100_offset == 0.0F);
+    input.ev100 = std::numeric_limits<float>::infinity();
+    scene.begin_frame(input);
+    CHECK(uploaded_params(device).ev100_offset == 0.0F);
+
+    // A finite EV100 outside the authorable range is clamped.
+    input.ev100 = 1000.0F;
+    scene.begin_frame(input);
+    CHECK(uploaded_params(device).ev100_offset == core::kMaxEv100 - core::kDefaultEv100);
+
+    // The record's exposure is core::exposure_from_ev100 of the frame's EV100.
+    CHECK(core::exposure_from_ev100(core::kDefaultEv100 - 3.0F) ==
+          Approx(core::exposure_from_ev100(12.0F)));
+    device.destroy_image(lookup);
+}
+
 TEST_CASE("a preview frame never binds or uploads the environment", "[scene_renderer][preview]") {
     test::CountingDevice device;
     SceneRenderer scene(device, renderer_desc(true));
@@ -283,7 +332,8 @@ TEST_CASE("a preview frame never binds or uploads the environment", "[scene_rend
     CHECK(device.environment_binds() == 1);
     CHECK(device.environment_uploads() == 1);
     CHECK(device.bound_environment_cube() == map.specular_cube());
-    CHECK(uploaded_params(device).intensity == 1.0F);
+    // Still the scene frame's record (the default intensity, ADR-0033 section 5), not 9.
+    CHECK(uploaded_params(device).intensity == core::kRelativeIntensityScale);
     device.destroy_image(lookup);
 }
 
@@ -432,6 +482,68 @@ TEST_CASE("the background is the first draw of a frame and only when asked for",
     without_pipeline.begin_frame(frame(true, true));
     CHECK_FALSE(without_pipeline.frame_stats().background_active);
     CHECK(record(without_pipeline).order == "mm");
+    device.destroy_image(lookup);
+}
+
+TEST_CASE("with a sky the background is the sky only when the frame recorded its sky view",
+          "[scene_renderer][environment][atmosphere]") {
+    // 0035:T002 (ADR-0033 section 1): the sky replaces the environment as the background.
+    test::CountingDevice device;
+    SceneRenderer scene(device, background_desc(true));
+    const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
+    const rhi::ImageHandle lookup = make_lookup(device);
+    const lighting::AtmosphereSettings settings{};
+    const lighting::LightData lights[] = {sun()};
+    const Draw draws[] = {mesh_draw(), mesh_draw()};
+    const auto frame = [&](bool sky_background, bool environment_background) {
+        FrameInput input = frame_with(lights);
+        input.draws = draws;
+        input.atmosphere = &settings;
+        input.sky_background = sky_background;
+        input.environment = {
+            .map = &map, .brdf_lookup = lookup, .background = environment_background};
+        return input;
+    };
+    const auto record = [](SceneRenderer& renderer) {
+        RecordingCommandList cmd;
+        renderer.draw(cmd);
+        return cmd;
+    };
+
+    // Before any frame recorded the sky view there is nothing to draw it from.
+    scene.begin_frame(frame(true, false));
+    CHECK(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+    RecordingCommandList prepasses;
+    scene.record_prepasses(prepasses);
+    // The two lookups, the sky view, the aerial perspective and the light culling.
+    CHECK(prepasses.dispatches == 5);
+    RecordingCommandList drawn = record(scene);
+    CHECK(drawn.order == "bmm");
+    REQUIRE_FALSE(drawn.push_sizes.empty());
+    CHECK(drawn.push_sizes.front() == 48);
+
+    // A view that does not want the sky (the editor's unlit view) draws no background, not even
+    // the environment's; neither does the heatmap.
+    scene.begin_frame(frame(false, true));
+    CHECK_FALSE(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+    FrameInput heatmap = frame(true, true);
+    heatmap.debug_heatmap = true;
+    scene.begin_frame(heatmap);
+    CHECK_FALSE(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+
+    // A frame that does not record its own sky view (a render-graph caller that never calls
+    // record_sky_view) draws no sky rather than the previous frame's; once it does, the sky is
+    // drawn once before the meshes.
+    scene.begin_frame(frame(true, true));
+    CHECK(scene.frame_stats().background_active);
+    CHECK(record(scene).order == "mm");
+    RecordingCommandList again;
+    scene.record_sky_view(again);
+    CHECK(again.dispatches == 1);
+    CHECK(record(scene).order == "bmm");
     device.destroy_image(lookup);
 }
 

@@ -40,6 +40,7 @@
 
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/camera.hpp>
+#include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/registry.hpp>
@@ -434,7 +435,9 @@ int main() {
     sun.color[0] = 1.0F;
     sun.color[1] = 0.96F;
     sun.color[2] = 0.9F;
-    sun.intensity = 3.0F;
+    sun.intensity =
+        3.0F *
+        aurore::core::kRelativeIntensityScale; // lux at the default EV100 15 (ADR-0033 section 5)
     sun.type = static_cast<std::uint32_t>(aurore::lighting::LightType::Directional);
     device->update_lights(&sun, 1);
 

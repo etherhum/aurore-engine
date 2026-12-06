@@ -128,6 +128,8 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   its Slang mirror, `kMaterialParamsStride` and a reflection-offset test). Per-draw material
   data travels as `material_index` in the existing push constant; the 128-byte shape is unchanged.
 - 0024:T001/T003a added the 176 B `EnvironmentParams` (a sixth hand-maintained layout: the C++ struct, `environment_params.slang`, `kEnvironmentParamsStride`, a reflection-offset test), the device-global set-0 bindings 7-9 and the compute layout's second set (the environment build jobs). The push constants are unchanged.
+- 0035:T001a added the 144 B `AtmosphereParams` (a seventh hand-maintained layout: `lighting::AtmosphereParams`, `atmosphere_params.slang`, `rhi::kAtmosphereParamsSize`, a reflection-offset test in `tests/test_shader_ports.cpp`) at the device-global set-0 binding 14 (ADR-0033 section 2). The push constants are unchanged.
+- 0035:T001b turned `EnvironmentParams`'s first pad into `ev100_offset` (the scene's EV100 minus 15, read by the lit and background shaders as the exposure, ADR-0033 section 5); the record stays 176 B and its reflection tests check the new field.
 - **Revisit:** a new per-draw payload or binding change; update the owning
   layout and shader together. Generation needs its own approved design,
   not an assumption that M5 already provides it.
@@ -172,14 +174,16 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Classification / status / severity:** accepted persistence limitations; ACCEPTED; medium.
 - **Owner:** [ADR-0009](decisions/ADR-0009-scene-serialization-hierarchy.md),
   [save/load source](../engine/scene/src/scene.cpp).
-- Version `1` is checked; no migration strategy exists. Future schema
-  changes cannot assume old scene files migrate automatically.
+- Since 0035:T001b the format is version `2` and version `1` files are migrated in memory by a
+  pure, tested function (ADR-0009's 2026-12-05 amendment, ADR-0033 section 6); any other version
+  is refused. A later schema change appends a version 2 to 3 step; an older binary refuses a
+  version 2 file rather than reading it.
 - Save enumerates entities with `Transform`, not every entity in the
   Registry. Non-Transform/component-less entities are omitted; references
   to an omitted parent become roots. Adding a component serializer alone
   does not broaden this enumeration.
 - Current registered fields include Transform, MeshRenderer, Name, Light and MaterialRef; derived
-  WorldTransform is not serialized and no runtime pointer, slot or index is. An older binary ignores an unknown `MaterialRef` key and drops it on re-save (ADR-0021 section 6); a stored null id is treated as unusable. The scene also holds one optional root-level `environment` entry (ADR-0023 section 6, 0024:T004): an older binary ignores the key and drops it on re-save, a malformed value is cleared with one warning, and an asset that does not resolve is kept as data and re-saved.
+  WorldTransform is not serialized and no runtime pointer, slot or index is. An older binary ignores an unknown `MaterialRef` key and drops it on re-save (ADR-0021 section 6); a stored null id is treated as unusable. The scene also holds one optional root-level `environment` entry (ADR-0023 section 6, 0024:T004): an older binary ignores the key and drops it on re-save, a malformed value is cleared with one warning, and an asset that does not resolve is kept as data and re-saved. Version 2 adds the root `exposure` (always written) and the optional `sky` entries (ADR-0033 section 6), malformed values cleared with one warning.
 - **Revisit:** retained saves need an actual schema change, or an approved
   consumer requires non-Transform entities/hierarchy persistence. Preserve
   existing formats until that design is approved.

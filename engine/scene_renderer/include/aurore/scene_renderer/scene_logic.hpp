@@ -5,7 +5,9 @@
 // (instance layout, winding variant per draw, light-array construction, cascade fitting).
 
 #include <aurore/core/camera.hpp>
+#include <aurore/core/light_units.hpp>
 #include <aurore/core/math.hpp>
+#include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/rhi/handles.hpp>
@@ -139,6 +141,26 @@ struct LightSet {
 // in input order.
 [[nodiscard]] LightSet prepare_lights(std::span<const lighting::LightData> input);
 
+// Couples the sun to the sky (ADR-0033 section 5, 0035:T002). Fills the frame rows of `params`:
+// the camera (lighting::atmosphere_camera_position of `camera_position`, scene metres), the
+// direction toward the sun (minus the sun light's direction) and its top-of-atmosphere illuminance
+// (the light's colour times its intensity, lux per channel). The light that reaches the scene is
+// then that light attenuated by the atmosphere toward the sun from the camera: lights[0]'s colour
+// is multiplied by the returned transmittance (lighting::sun_transmittance_at), so the direct
+// light, the sky and the sun disc change together, and a sun below the horizon casts nothing.
+// Without a sun (or with a zero-length direction) the record's sun points straight up with zero
+// illuminance, the lights are untouched and the result is zero.
+[[nodiscard]] core::Vec3 couple_sun_to_atmosphere(LightSet& lights,
+                                                  lighting::AtmosphereParams& params,
+                                                  const core::Vec3& camera_position) noexcept;
+
+// Whether a sky environment built from a sky view written with the record `built` still lights a
+// frame whose record is `wanted` (ADR-0033 section 4, 0035:T002b): the same medium
+// (lighting::same_atmosphere_medium), sun direction and sun illuminance. The camera and the
+// per-frame flags are ignored: the environment is rebuilt when the sun or the settings change, not
+// when the camera moves.
+[[nodiscard]] bool same_sky_lighting(const lighting::AtmosphereParams& built,
+                                     const lighting::AtmosphereParams& wanted) noexcept;
 // Splits `camera`'s frustum into shadows::kCascadeCount cascades (lambda blend of logarithmic and
 // uniform splits) and fits each cascade's light-space view-projection to the sun direction
 // (pointing from the light toward the scene). The camera's aspect must already match the
@@ -154,7 +176,7 @@ struct EnvironmentFrame {
     // Not retained past SceneRenderer::begin_frame.
     const lighting::EnvironmentMap* map = nullptr;
     rhi::ImageHandle brdf_lookup{};
-    float intensity = 1.0F;
+    float intensity = core::kRelativeIntensityScale; // cd/m2 per unit (ADR-0033 section 5)
     float yaw_degrees = 0.0F;
     // Draw the environment as the background of the view (ADR-0023 section 7, 0024:T005): only
     // when the renderer was created with SceneRendererDesc::environment_background and the frame

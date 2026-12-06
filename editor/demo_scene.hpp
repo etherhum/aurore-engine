@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aurore/assets/asset_id.hpp>
+#include <aurore/core/light_units.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/scene.hpp>
 
@@ -22,9 +23,10 @@ void attach_demo_colors(ecs::Registry& registry);
 // The initial demo scene's sun (ADR-0020 section 5): a real root entity named "Sun" carrying a
 // directional Light and a Transform whose world -Z axis points obliquely downward, so the
 // Renderer tab shows lit meshes on launch. Created like the rest of the demo build (not an
-// undoable edit) and never added to a loaded scene. The intensity is pbr_demo's sun (3.0), brighter
-// than the Light component's fresh-light default because the demo has no point lights.
-inline constexpr float kDemoSunIntensity = 3.0F;
+// undoable edit) and never added to a loaded scene. The intensity is pbr_demo's sun (3.0 K lux at
+// the default exposure), brighter than the Light component's fresh-light default because the demo
+// has no point lights.
+inline constexpr float kDemoSunIntensity = 3.0F * core::kRelativeIntensityScale; // lux
 ecs::Entity create_demo_sun(scene::Scene& current_scene);
 
 } // namespace aurore::editor

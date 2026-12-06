@@ -8,15 +8,20 @@
 
 namespace aurore::rhi {
 
+class VulkanComputeJobs;
+
 class VulkanCommandList final : public CommandList {
 public:
     // `compute_job_set` is the set kComputeJobDescriptorSet that bind_pipeline binds for a
     // compute pipeline; it is null outside Device::run_compute_job (a frame binds set 0 only).
+    // `frame_compute` and `frame_slot` serve bind_compute_resources inside a frame (0035:T001);
+    // without them (a job, or a list that is not a frame's) bind_compute_resources throws.
     VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                       VkImageView swapchain_image_view, VkExtent2D extent,
                       VulkanResourceManager& resources, VulkanPipelineManager& pipelines,
                       VkDescriptorSet bindless_set = VK_NULL_HANDLE,
-                      VkDescriptorSet compute_job_set = VK_NULL_HANDLE);
+                      VkDescriptorSet compute_job_set = VK_NULL_HANDLE,
+                      VulkanComputeJobs* frame_compute = nullptr, std::uint32_t frame_slot = 0);
     ~VulkanCommandList() override = default;
 
     void transition_swapchain_image(SwapchainImageBarrier barrier) override;
@@ -42,6 +47,8 @@ public:
                           ResourceState before, ResourceState after) override;
     void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                   std::uint32_t group_count_z) override;
+    void bind_compute_resources(PipelineHandle compute_pipeline,
+                                const ComputeJobDesc& resources) override;
     void memory_barrier(ResourceState before, ResourceState after) override;
 
     // Narrow accessor backing aurore::rhi::vulkan::command_buffer_handle()
@@ -63,6 +70,8 @@ private:
     VulkanPipelineManager& pipelines_;
     VkDescriptorSet bindless_set_ = VK_NULL_HANDLE;
     VkDescriptorSet compute_job_set_ = VK_NULL_HANDLE;
+    VulkanComputeJobs* frame_compute_ = nullptr;
+    std::uint32_t frame_slot_ = 0;
 };
 
 } // namespace aurore::rhi

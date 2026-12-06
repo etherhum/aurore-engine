@@ -4,6 +4,7 @@
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/environment_settings.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/scene/sky_settings.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -71,7 +72,29 @@ public:
         environment_ = environment;
     }
 
-    // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6).
+    // The scene's manual exposure (ADR-0033 sections 5 and 6): always present, saved as the root
+    // key `exposure`; load replaces it (absent key or a malformed value, with one warning: the
+    // default EV100 of 15).
+    [[nodiscard]] const ExposureSettings& exposure() const noexcept {
+        return exposure_;
+    }
+    void set_exposure(const ExposureSettings& exposure) noexcept {
+        exposure_ = exposure;
+    }
+
+    // The scene's computed sky (ADR-0033 section 6): at most one, not an entity, its presence turns
+    // the sky on. Saved as the optional root key `sky`; load replaces it (absent key: none), a
+    // malformed value logs one warning and leaves none.
+    [[nodiscard]] const std::optional<SkySettings>& sky() const noexcept {
+        return sky_;
+    }
+    void set_sky(const std::optional<SkySettings>& sky) noexcept {
+        sky_ = sky;
+    }
+
+    // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6). Save writes format
+    // version 2 (scene_migration.hpp); load reads versions 1 and 2, migrating version 1 in memory
+    // (ADR-0033 section 6), and refuses any other version.
     // save() is non-const: enumerating entities via ecs::View requires
     // a non-const Registry& (M10's View<Ts...> has no const overload,
     // and this milestone must not add new public API to engine/ecs -
@@ -96,6 +119,8 @@ private:
 
     ecs::Registry registry_;
     std::optional<EnvironmentSettings> environment_;
+    ExposureSettings exposure_;
+    std::optional<SkySettings> sky_;
 };
 
 } // namespace aurore::scene

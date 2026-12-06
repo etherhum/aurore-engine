@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <glm/glm.hpp>
+#include <iterator>
 #include <numbers>
 
 namespace aurore::scene_renderer {
@@ -116,6 +117,47 @@ LightSet prepare_lights(std::span<const lighting::LightData> input) {
         }
     }
     return result;
+}
+
+bool same_sky_lighting(const lighting::AtmosphereParams& built,
+                       const lighting::AtmosphereParams& wanted) noexcept {
+    return lighting::same_atmosphere_medium(built, wanted) &&
+           std::equal(std::begin(built.sun_direction), std::end(built.sun_direction),
+                      std::begin(wanted.sun_direction)) &&
+           std::equal(std::begin(built.sun_illuminance), std::end(built.sun_illuminance),
+                      std::begin(wanted.sun_illuminance));
+}
+core::Vec3 couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams& params,
+                                    const core::Vec3& camera_position) noexcept {
+    const auto store = [](float (&out)[3], const core::Vec3& value) {
+        out[0] = value.x;
+        out[1] = value.y;
+        out[2] = value.z;
+    };
+    const core::Vec3 camera = lighting::atmosphere_camera_position(params, camera_position);
+    store(params.camera_position, camera);
+
+    core::Vec3 to_sun{0.0F, 1.0F, 0.0F};
+    core::Vec3 illuminance{0.0F};
+    core::Vec3 transmittance{0.0F};
+    lighting::LightData* sun =
+        lights.has_sun && !lights.lights.empty() ? &lights.lights[0] : nullptr;
+    if (sun != nullptr) {
+        const core::Vec3 direction{sun->position_or_direction[0], sun->position_or_direction[1],
+                                   sun->position_or_direction[2]};
+        const float length = glm::length(direction);
+        if (std::isfinite(length) && length > 0.0F) {
+            to_sun = -direction / length;
+            illuminance = core::Vec3{sun->color[0], sun->color[1], sun->color[2]} * sun->intensity;
+            transmittance = lighting::sun_transmittance_at(params, camera, to_sun);
+            for (int c = 0; c < 3; ++c) {
+                sun->color[c] *= transmittance[c];
+            }
+        }
+    }
+    store(params.sun_direction, to_sun);
+    store(params.sun_illuminance, illuminance);
+    return transmittance;
 }
 
 std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>

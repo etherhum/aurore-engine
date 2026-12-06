@@ -19,10 +19,21 @@ struct EnvironmentParams {
     float yaw_sin;
     float mip_count;
     uint flags;
-    uint _pad0;
+    // EV100 minus the default 15 (ADR-0033 section 5, 0035:T001b); zero is the default exposure.
+    float ev100_offset;
     uint _pad1;
     uint _pad2;
 };
+
+// The radiance multiplier of the scene's exposure, 1 / (1.2 * 2^EV100) (core::exposure_from_ev100):
+// the lit and background shaders apply it before the tone map. kDefaultExposure is the value at
+// EV100 15 (core::kDefaultEv100); kRelativeIntensityScale = 1 / kDefaultExposure is the factor of
+// the version 1 to 2 migration (core::kRelativeIntensityScale).
+static const float kRelativeIntensityScale = 1.2 * 32768.0;
+static const float kDefaultExposure = 1.0 / kRelativeIntensityScale;
+float environment_exposure(EnvironmentParams params) {
+    return kDefaultExposure * exp2(-params.ev100_offset);
+}
 
 // Irradiance / pi of the environment for the unit direction `n` (the same coordinate frame as the
 // source image: y up, -z forward). A constant environment of radiance L returns L.

@@ -12,7 +12,12 @@
 // (level i = perceptual roughness i / 5) and, on the first build only, the BRDF lookup. The
 // transient images (the half-float equirect and the source cube chain) are released through the
 // deferred queue as soon as the build ends, on every path.
+//
+// build_sky (ADR-0033 section 4, 0035:T002b) makes the computed sky's environment the same way from
+// the per-frame sky-view lookup instead of an image, and projects its diffuse coefficients on the
+// GPU into a caller buffer (Device::bind_environment_diffuse) instead of on the CPU.
 
+#include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/rhi/device.hpp>
 
@@ -36,6 +41,24 @@ struct EnvironmentSource {
     std::span<const float> rgb;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+};
+
+// The sky environment's source cube (ADR-0033 section 4, 0035:T002b): its face size, and the face
+// size of the level the GPU diffuse projection reads (mip 2 of the chain).
+inline constexpr std::uint32_t kSkyEnvironmentSourceFaceSize = 128;
+inline constexpr std::uint32_t kSkyEnvironmentDiffuseMip = 2;
+inline constexpr std::uint32_t kSkyEnvironmentDiffuseFaceSize =
+    kSkyEnvironmentSourceFaceSize >> kSkyEnvironmentDiffuseMip;
+
+// What a sky environment is built from: the sky-view lookup a frame wrote (a single-layer 2D image
+// in ShaderReadOnly, left there), that frame's atmosphere record (its camera, sun and planet rows),
+// and the storage buffer the diffuse coefficients go to (kEnvironmentDiffuseShSize bytes at
+// offset 0, created with BufferUsage::StorageBuffer; the caller binds it with
+// Device::bind_environment_diffuse).
+struct SkyEnvironmentSource {
+    rhi::ImageHandle sky_view{};
+    lighting::AtmosphereParams params{};
+    rhi::BufferHandle diffuse_output{};
 };
 
 // The face size of the transient source cube for an equirect `width`: the largest power of two not
@@ -83,6 +106,17 @@ public:
     // images were released.
     [[nodiscard]] EnvironmentBuildResult build(const EnvironmentSource& source);
 
+    // Builds the environment of the computed sky (ADR-0033 section 4, 0035:T002b) with blocking
+    // jobs: the sky radiance from `source.sky_view` times the sun's top-of-atmosphere illuminance
+    // into mip 0 of a kSkyEnvironmentSourceFaceSize source cube (without the sun disc), the same
+    // downsample and prefilter chain as build(), and the diffuse projection of the source's
+    // kSkyEnvironmentDiffuseMip level into `source.diffuse_output` on the GPU. The map's record
+    // carries zero diffuse coefficients: the caller binds the buffer with
+    // Device::bind_environment_diffuse, which copies the GPU ones over them. Never throws for a
+    // refused job (the cause is in the result); a device exception propagates after the build's
+    // transient images were released.
+    [[nodiscard]] EnvironmentBuildResult build_sky(const SkyEnvironmentSource& source);
+
     // The split-sum BRDF lookup (kEnvironmentBrdfLookupSize square, scale in r, bias in g), in the
     // shader-read state; invalid until the first successful build, owned by the builder.
     [[nodiscard]] rhi::ImageHandle brdf_lookup() const noexcept {
@@ -91,12 +125,20 @@ public:
 
 private:
     [[nodiscard]] bool ensure_brdf_lookup(EnvironmentBuildStats& stats, std::string& error);
+    // Downsamples mip 0 of `source_cube` (in ComputeShaderReadOnly) through its chain and
+    // prefilters every level of `specular` from it; the chain ends in ComputeShaderReadOnly and
+    // `specular` in ShaderReadOnly. Returns false with `error` set when a job is refused.
+    [[nodiscard]] bool filter_source_cube(rhi::ImageHandle source_cube, std::uint32_t source_face,
+                                          std::uint32_t source_mips, rhi::ImageHandle specular,
+                                          EnvironmentBuildStats& stats, std::string& error);
 
     rhi::Device& device_;
     rhi::PipelineHandle equirect_pipeline_{};
     rhi::PipelineHandle downsample_pipeline_{};
     rhi::PipelineHandle prefilter_pipeline_{};
     rhi::PipelineHandle brdf_pipeline_{};
+    rhi::PipelineHandle sky_cube_pipeline_{};
+    rhi::PipelineHandle diffuse_projection_pipeline_{};
     rhi::ImageHandle brdf_lookup_{};
 };
 

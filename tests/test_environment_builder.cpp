@@ -75,7 +75,8 @@ TEST_CASE("a build runs the documented jobs and leaves only the cube and the loo
     test::CountingDevice device;
     {
         EnvironmentBuilder builder(device);
-        CHECK(device.compute_pipelines_created() == 4);
+        // The image path's four pipelines and the sky path's two (0035:T002b).
+        CHECK(device.compute_pipelines_created() == 6);
         CHECK_FALSE(builder.brdf_lookup().valid());
 
         const std::vector<float> rgb = sky();
@@ -286,4 +287,113 @@ TEST_CASE("every job moves what it writes and samples through the documented sta
         CHECK(transitions[1].before == ResourceState::ComputeWrite);
         CHECK(transitions[1].after == ResourceState::ShaderReadOnly);
     }
+}
+
+namespace {
+
+// A sky view as the scene renderer makes it, and the diffuse output buffer of a sky build.
+struct SkyInputs {
+    rhi::ImageHandle sky_view;
+    rhi::BufferHandle diffuse;
+};
+
+SkyInputs make_sky_inputs(test::CountingDevice& device) {
+    return {.sky_view = device.create_sampled_image(
+                {.width = lighting::kAtmosphereSkyViewWidth,
+                 .height = lighting::kAtmosphereSkyViewHeight,
+                 .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage},
+                {}),
+            .diffuse = device.create_buffer({.size = rhi::kEnvironmentDiffuseShSize,
+                                             .usage = rhi::BufferUsage::StorageBuffer})};
+}
+
+} // namespace
+
+TEST_CASE("a sky build renders the cube from the sky view and projects the diffuse on the GPU",
+          "[scene_renderer][environment][atmosphere]") {
+    // 0035:T002b: the BRDF lookup (first build), the sky cube, the downsample chain of the 128 px
+    // source (8 mips), the six prefilter levels and the diffuse projection.
+    constexpr std::size_t kSkySourceMips = 8;
+    constexpr std::size_t kSkyJobs = 1 + 1 + (kSkySourceMips - 1) + 6 + 1;
+    static_assert(kSkyEnvironmentDiffuseFaceSize == 32);
+
+    test::CountingDevice device;
+    const SkyInputs inputs = make_sky_inputs(device);
+    REQUIRE(inputs.sky_view.valid());
+    REQUIRE(inputs.diffuse.valid());
+    {
+        EnvironmentBuilder builder(device);
+        lighting::AtmosphereParams params =
+            lighting::make_atmosphere_params(lighting::AtmosphereSettings{});
+        params.sun_direction[1] = 1.0F;
+        params.sun_illuminance[0] = params.sun_illuminance[1] = params.sun_illuminance[2] = 1.0e5F;
+        EnvironmentBuildResult built = builder.build_sky(
+            {.sky_view = inputs.sky_view, .params = params, .diffuse_output = inputs.diffuse});
+        REQUIRE(built.map.has_value());
+        CHECK(built.error.empty());
+        CHECK(built.stats.jobs == kSkyJobs);
+        CHECK(built.stats.source_face_size == kSkyEnvironmentSourceFaceSize);
+        CHECK(device.compute_jobs_run() == kSkyJobs);
+        CHECK(device.rejected_compute_jobs() == 0);
+
+        // The sky cube job (after the BRDF lookup): the sky view is read in ComputeShaderReadOnly
+        // and handed back in ShaderReadOnly, where the frames sample it.
+        const auto& log = device.job_log();
+        REQUIRE(log.size() == kSkyJobs);
+        const auto& sky_job = log[1].transitions;
+        REQUIRE(sky_job.size() == 4);
+        CHECK(sky_job.front().image == inputs.sky_view);
+        CHECK(sky_job.front().before == rhi::ResourceState::ShaderReadOnly);
+        CHECK(sky_job.front().after == rhi::ResourceState::ComputeShaderReadOnly);
+        CHECK(sky_job[1].range.layer_count == 6);
+        CHECK(sky_job[1].after == rhi::ResourceState::ComputeWrite);
+        CHECK(sky_job.back().image == inputs.sky_view);
+        CHECK(sky_job.back().after == rhi::ResourceState::ShaderReadOnly);
+        CHECK(log[1].dispatches == 1);
+        // The projection is one workgroup and transitions nothing (its input chain rests in
+        // ComputeShaderReadOnly).
+        CHECK(log.back().transitions.empty());
+        CHECK(log.back().dispatches == 1);
+
+        // The CPU record carries no diffuse coefficients: the GPU buffer replaces them.
+        const lighting::EnvironmentParams& record = built.map->params();
+        for (const auto& coefficient : record.diffuse_sh) {
+            for (const float value : coefficient) {
+                CHECK(value == 0.0F);
+            }
+        }
+        CHECK((record.flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
+        CHECK(record.mip_count == 6.0F);
+
+        // Persistent: the sky view, the specular cube and the BRDF lookup; the source chain went.
+        CHECK(device.live_sampled_images() == 3);
+        const rhi::SampledImageDesc* cube = device.sampled_image_desc(built.map->specular_cube());
+        REQUIRE(cube != nullptr);
+        CHECK(cube->cube);
+        CHECK(cube->width == lighting::kEnvironmentSpecularFaceSize);
+
+        // A later build reuses the lookup.
+        EnvironmentBuildResult again = builder.build_sky(
+            {.sky_view = inputs.sky_view, .params = params, .diffuse_output = inputs.diffuse});
+        REQUIRE(again.map.has_value());
+        CHECK(again.stats.jobs == kSkyJobs - 1);
+    }
+    CHECK(device.live_sampled_images() == 1); // the caller's sky view
+    CHECK(device.invalid_destroys() == 0);
+}
+
+TEST_CASE("a sky build without its inputs is refused with a cause",
+          "[scene_renderer][environment][atmosphere]") {
+    test::CountingDevice device;
+    const SkyInputs inputs = make_sky_inputs(device);
+    EnvironmentBuilder builder(device);
+    const EnvironmentBuildResult no_view =
+        builder.build_sky({.sky_view = {}, .params = {}, .diffuse_output = inputs.diffuse});
+    CHECK_FALSE(no_view.map.has_value());
+    CHECK_FALSE(no_view.error.empty());
+    const EnvironmentBuildResult no_output =
+        builder.build_sky({.sky_view = inputs.sky_view, .params = {}, .diffuse_output = {}});
+    CHECK_FALSE(no_output.map.has_value());
+    CHECK(device.compute_jobs_run() == 0);
+    CHECK(device.live_sampled_images() == 1);
 }

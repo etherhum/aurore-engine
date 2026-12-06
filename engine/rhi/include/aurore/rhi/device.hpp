@@ -183,7 +183,7 @@ public:
     // undefined state: the caller writes it (a compute job, run_compute_job) and transitions
     // every level with the subresource-range CommandList::transition_image before sampling it.
     // The backend creates a whole-image view (a cube view for a cube) and one 2D-array view per
-    // mip level.
+    // mip level; for a 3D image (desc.depth > 1) a 3D whole-image view and one 3D storage view.
     // Returns an invalid handle (and logs an error) for an invalid desc or data span (see
     // sampled_image_desc_error) or when the device does not support the format for the requested
     // usage. Release with destroy_image (deferred like every image).
@@ -210,6 +210,47 @@ public:
     // kEnvironmentParamsSize is a programming error and throws std::runtime_error.
     virtual void update_environment(const void* data, std::size_t size) = 0;
 
+    // Makes the environment record's diffuse coefficients come from a GPU buffer (ADR-0033 section
+    // 2 amendment, 0035:T002b): `buffer` (created with BufferUsage::StorageBuffer, typically
+    // written by a compute job's storage_buffer output) holds kEnvironmentDiffuseShSize bytes at
+    // `offset` in the layout of the record's first kEnvironmentDiffuseShSize bytes. While it is
+    // bound, every frame copies that range over the record's coefficients on the GPU, after the
+    // CPU record of update_environment is applied and before any shader of the frame reads the
+    // record, so the coefficients the CPU uploaded are replaced and the rest of the record is the
+    // CPU's. The copy reads the buffer at that frame's start in queue order, so a later job that
+    // rewrites the buffer is picked up by the next frame without another call (the job orders its
+    // write after earlier frames' copies with CommandList::memory_barrier(TransferSrc,
+    // ComputeWrite)). A null handle (not valid()) unbinds: the CPU coefficients apply again. A
+    // non-null buffer that is not live, lacks StorageBuffer usage or is shorter than offset +
+    // kEnvironmentDiffuseShSize makes the call a no-op that logs an error. Queued like
+    // update_environment: it takes effect at the start of the next render_frame(); the latest call
+    // before a frame wins. Destroying the bound buffer with destroy_buffer unbinds it. The caller
+    // owns the buffer.
+    virtual void bind_environment_diffuse(BufferHandle buffer, std::size_t offset) = 0;
+
+    // Binds the device-global atmosphere lookups (ADR-0033 section 2, 0035:T001) at
+    // kAtmosphereTransmittanceDescriptorBinding .. kAtmosphereAerialPerspectiveDescriptorBinding,
+    // mirroring bind_environment exactly: every image comes from create_sampled_image with Sampled
+    // usage (the first three single-layer non-cube 2D images, `aerial_perspective` a 3D image);
+    // a null handle restores that binding's placeholder; a non-null handle that is not usable
+    // (not a live sampled image, a wrong shape) makes the whole call a no-op that logs an error.
+    // Queued and applied at the start of the next render_frame() after every frame still
+    // executing has finished; the latest call before a frame wins; destroying a bound image with
+    // destroy_image restores its placeholder. The images must be in ShaderReadOnly when a fragment
+    // shader samples them and in ComputeShaderReadOnly when a compute shader does (bindings 10 to
+    // 13 are visible to both; the ShaderReadOnly barrier covers only the fragment stage); a frame
+    // that writes them with an in-frame compute dispatch transitions them back before sampling. The
+    // caller still owns and destroys the images.
+    virtual void bind_atmosphere(const AtmosphereImages& images) = 0;
+
+    // Replaces the atmosphere parameter record at kAtmosphereParamsDescriptorBinding
+    // (kAtmosphereParamsSize bytes, the layout fixed in descriptor.hpp; 0035:T001a), mirroring
+    // update_environment exactly: queued and applied at the start of the next render_frame()
+    // like update_lights(), so a frame still executing never reads a record being rewritten; the
+    // latest call before a frame wins. A size other than kAtmosphereParamsSize is a programming
+    // error and throws std::runtime_error.
+    virtual void update_atmosphere(const void* data, std::size_t size) = 0;
+
     // Runs one blocking compute submission (ADR-0023 section 4, 0024:T001a): makes the images of
     // `desc` visible to compute shaders through the dedicated set kComputeJobDescriptorSet (see
     // ComputeJobDesc), calls `record` once with a command list that accepts compute commands
@@ -228,6 +269,11 @@ public:
     // render_frame() or another job (render_frame() likewise returns false inside a job). An
     // exception thrown by `record` propagates after the job's private objects were released;
     // nothing was submitted.
+    // A `desc.storage_buffer` output (0035:T001) is bound at kComputeJobStorageBufferBinding; after
+    // `record` returns the backend itself appends a memory barrier from compute-shader writes to
+    // every later shader read/write, transfer read and host read, so the buffer is ready for any
+    // later frame or job without a caller barrier. Inside `record`, bind_compute_resources throws
+    // std::logic_error (the job's set is the one `desc` describes).
     virtual bool run_compute_job(const ComputeJobDesc& desc,
                                  const std::function<void(CommandList&)>& record) = 0;
 

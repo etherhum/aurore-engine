@@ -341,14 +341,14 @@ void EditHistory::begin_material_edit(const ecs::Registry& registry,
     }
 }
 
-void EditHistory::record_environment(const std::optional<scene::EnvironmentSettings>& before,
-                                     const std::optional<scene::EnvironmentSettings>& after) {
+template <typename Edit, typename Value>
+void EditHistory::record_scene_setting(const Value& before, const Value& after) {
     if (before == after) {
         return;
     }
     if (environment_open_ && environment_entry_live_ && !undo_stack_.empty()) {
         // The open interaction's entry is still the newest: extend it instead of pushing.
-        auto* entry = std::get_if<EnvironmentEdit>(&undo_stack_.back().entry);
+        auto* entry = std::get_if<Edit>(&undo_stack_.back().entry);
         if (entry != nullptr) {
             entry->after = after;
             if (entry->before == entry->after) {
@@ -360,10 +360,24 @@ void EditHistory::record_environment(const std::optional<scene::EnvironmentSetti
             return;
         }
     }
-    push(EnvironmentEdit{.before = before, .after = after});
+    push(Edit{.before = before, .after = after});
     environment_entry_live_ = environment_open_;
 }
 
+void EditHistory::record_environment(const std::optional<scene::EnvironmentSettings>& before,
+                                     const std::optional<scene::EnvironmentSettings>& after) {
+    record_scene_setting<EnvironmentEdit>(before, after);
+}
+
+void EditHistory::record_exposure(const scene::ExposureSettings& before,
+                                  const scene::ExposureSettings& after) {
+    record_scene_setting<ExposureEdit>(before, after);
+}
+
+void EditHistory::record_sky(const std::optional<scene::SkySettings>& before,
+                             const std::optional<scene::SkySettings>& after) {
+    record_scene_setting<SkyEdit>(before, after);
+}
 void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
     end_transform_edit(registry);
     end_light_edit(registry);
@@ -541,6 +555,8 @@ void EditHistory::push(Entry entry) {
             [](const MaterialAssignmentEdit&) -> std::size_t { return 0; },
             [](const MaterialEdit&) -> std::size_t { return 0; },
             [](const EnvironmentEdit&) -> std::size_t { return 0; },
+            [](const ExposureEdit&) -> std::size_t { return 0; },
+            [](const SkyEdit&) -> std::size_t { return 0; },
             [](const PhysicsEdit&) -> std::size_t { return 0; },
             [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
             [](const DeleteEdit& edit) -> std::size_t {
@@ -636,6 +652,14 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
             },
             [&](EnvironmentEdit& edit) {
                 current_scene.set_environment(undoing ? edit.before : edit.after);
+                return true;
+            },
+            [&](ExposureEdit& edit) {
+                current_scene.set_exposure(undoing ? edit.before : edit.after);
+                return true;
+            },
+            [&](SkyEdit& edit) {
+                current_scene.set_sky(undoing ? edit.before : edit.after);
                 return true;
             },
             [&](ReparentEdit& edit) {
@@ -748,6 +772,8 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
                        [&](MaterialAssignmentEdit& edit) { fix(edit.entity); },
                        [](MaterialEdit&) {},
                        [](EnvironmentEdit&) {},
+                       [](ExposureEdit&) {},
+                       [](SkyEdit&) {},
                        [&](ReparentEdit& edit) {
                            fix(edit.entity);
                            fix(edit.before.parent);
