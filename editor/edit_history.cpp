@@ -378,6 +378,12 @@ void EditHistory::record_sky(const std::optional<scene::SkySettings>& before,
                              const std::optional<scene::SkySettings>& after) {
     record_scene_setting<SkyEdit>(before, after);
 }
+
+void EditHistory::record_fog(const std::optional<scene::FogSettings>& before,
+                             const std::optional<scene::FogSettings>& after) {
+    record_scene_setting<FogEdit>(before, after);
+}
+
 void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
     end_transform_edit(registry);
     end_light_edit(registry);
@@ -557,6 +563,7 @@ void EditHistory::push(Entry entry) {
             [](const EnvironmentEdit&) -> std::size_t { return 0; },
             [](const ExposureEdit&) -> std::size_t { return 0; },
             [](const SkyEdit&) -> std::size_t { return 0; },
+            [](const FogEdit&) -> std::size_t { return 0; },
             [](const PhysicsEdit&) -> std::size_t { return 0; },
             [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
             [](const DeleteEdit& edit) -> std::size_t {
@@ -660,6 +667,10 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
             },
             [&](SkyEdit& edit) {
                 current_scene.set_sky(undoing ? edit.before : edit.after);
+                return true;
+            },
+            [&](FogEdit& edit) {
+                current_scene.set_fog(undoing ? edit.before : edit.after);
                 return true;
             },
             [&](ReparentEdit& edit) {
@@ -774,6 +785,7 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
                        [](EnvironmentEdit&) {},
                        [](ExposureEdit&) {},
                        [](SkyEdit&) {},
+                       [](FogEdit&) {},
                        [&](ReparentEdit& edit) {
                            fix(edit.entity);
                            fix(edit.before.parent);

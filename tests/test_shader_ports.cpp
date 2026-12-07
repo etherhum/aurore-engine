@@ -1,5 +1,6 @@
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
+#include <aurore/lighting/fog.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/materials/material_params.hpp>
 #include <aurore/rhi/descriptor.hpp>
@@ -584,6 +585,52 @@ TEST_CASE("atmosphere_params.slang lays AtmosphereParams out like the C++ struct
         CHECK(field_offset(reflection, "atmosphere", name) == static_cast<long>(offset));
     }
     CHECK(sizeof(AtmosphereParams) == aurore::rhi::kAtmosphereParamsSize);
+}
+
+TEST_CASE("fog_params.slang lays FogParams out like the C++ struct",
+          "[shader_system][shader_ports][fog]") {
+    // 0036:T001a (ADR-0034 section 6): the fog record follows the hand-kept layout rule. A probe
+    // reads every field as a storage buffer, as the fog passes will; matching every offset, the
+    // last field included, proves the record is read where it is written.
+    using aurore::lighting::FogParams;
+    const std::filesystem::path probe = scratch_dir("fog_params_probe") / "probe.comp.slang";
+    {
+        std::ofstream file(probe);
+        file << "#include \"" << shader_source("fog_params.slang").generic_string() << "\"\n"
+             << "StructuredBuffer<FogParams> fog;\n"
+             << "RWStructuredBuffer<float4> output;\n"
+             << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
+             << "    const FogParams p = fog[0];\n"
+             << "    output[0] = float4(p.albedo + p.wind, p.density + p.base_height + "
+                "p.height_falloff + p.anisotropy + p.volumetric_distance + p.noise_strength + "
+                "p.noise_scale + p.near_distance + float(p.slice_count) + float(p.flags));\n"
+             << "}\n";
+    }
+    CompileRequest request;
+    request.source_path = probe;
+    request.stage = ShaderStage::Compute;
+    request.intermediate_dir = scratch_dir("fog_params_probe");
+    REQUIRE_FALSE(compile(request).spirv.empty());
+    const nlohmann::json reflection = reflection_json_in("fog_params_probe");
+    const std::pair<const char*, std::size_t> fields[] = {
+        {"albedo", offsetof(FogParams, albedo)},
+        {"density", offsetof(FogParams, density)},
+        {"base_height", offsetof(FogParams, base_height)},
+        {"height_falloff", offsetof(FogParams, height_falloff)},
+        {"anisotropy", offsetof(FogParams, anisotropy)},
+        {"volumetric_distance", offsetof(FogParams, volumetric_distance)},
+        {"wind", offsetof(FogParams, wind)},
+        {"noise_strength", offsetof(FogParams, noise_strength)},
+        {"noise_scale", offsetof(FogParams, noise_scale)},
+        {"near_distance", offsetof(FogParams, near_distance)},
+        {"slice_count", offsetof(FogParams, slice_count)},
+        {"flags", offsetof(FogParams, flags)},
+    };
+    for (const auto& [name, offset] : fields) {
+        CAPTURE(name);
+        CHECK(field_offset(reflection, "fog", name) == static_cast<long>(offset));
+    }
+    CHECK(sizeof(FogParams) == aurore::lighting::kFogParamsSize);
 }
 
 TEST_CASE("the atmosphere lookup passes read the record at set 0 binding 14 and write the compute "

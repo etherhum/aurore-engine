@@ -5,6 +5,7 @@
 
 #include "vulkan_barriers.hpp"
 #include "vulkan_compute_job.hpp"
+#include "vulkan_pass_inputs.hpp"
 #include "vulkan_vertex_input.hpp"
 
 namespace aurore::rhi {
@@ -14,10 +15,12 @@ VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_imag
                                      VulkanResourceManager& resources,
                                      VulkanPipelineManager& pipelines, VkDescriptorSet bindless_set,
                                      VkDescriptorSet compute_job_set,
-                                     VulkanComputeJobs* frame_compute, std::uint32_t frame_slot)
+                                     VulkanComputeJobs* frame_compute, std::uint32_t frame_slot,
+                                     VulkanPassInputs* frame_pass_inputs)
     : cmd_(cmd), swapchain_image_(swapchain_image), swapchain_image_view_(swapchain_image_view),
       extent_(extent), resources_(resources), pipelines_(pipelines), bindless_set_(bindless_set),
-      compute_job_set_(compute_job_set), frame_compute_(frame_compute), frame_slot_(frame_slot) {}
+      compute_job_set_(compute_job_set), frame_compute_(frame_compute), frame_slot_(frame_slot),
+      frame_pass_inputs_(frame_pass_inputs) {}
 
 void VulkanCommandList::reject_in_compute_job(const char* command) const {
     if (compute_job_set_ != VK_NULL_HANDLE) {
@@ -304,16 +307,31 @@ void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data
     }
 }
 
+namespace {
+
+// The aspect of an image barrier: the depth aspect for a depth image in any state (0036:T002: a
+// depth image moved between two read states, such as the shadow map around the fog injection, is
+// still a depth image), or for any image moved into or out of the depth-attachment state (the
+// original rule, kept for an image whose format is not known); the colour aspect otherwise.
+[[nodiscard]] VkImageAspectFlags barrier_aspect(Format format, ResourceState before,
+                                                ResourceState after) noexcept {
+    const bool depth = format == Format::D32_SFLOAT ||
+                       before == ResourceState::DepthAttachmentWrite ||
+                       after == ResourceState::DepthAttachmentWrite;
+    return depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+}
+
+} // namespace
+
 void VulkanCommandList::transition_image(ImageHandle image, ResourceState before,
                                          ResourceState after) {
     VkImage vk_image = resources_.get_image(image);
     if (vk_image == VK_NULL_HANDLE) {
         return;
     }
-    const VkImageAspectFlags aspect_mask = (before == ResourceState::DepthAttachmentWrite ||
-                                            after == ResourceState::DepthAttachmentWrite)
-                                               ? VK_IMAGE_ASPECT_DEPTH_BIT
-                                               : VK_IMAGE_ASPECT_COLOR_BIT;
+    const VulkanImageRecord* record = resources_.find_image(image);
+    const VkImageAspectFlags aspect_mask =
+        barrier_aspect(record != nullptr ? record->format : Format::Undefined, before, after);
     // Spec 0009 T006: barrier the whole array at once for image-array
     // resources (array_layers > 1) — this raw primitive transitions the
     // entire image; precise per-layer transitions (e.g. transitioning
@@ -337,10 +355,7 @@ void VulkanCommandList::transition_image(ImageHandle image, const ImageSubresour
         throw std::invalid_argument(std::string("transition_image: ") + error);
     }
     // The same aspect rule as the whole-image overload above.
-    const VkImageAspectFlags aspect_mask = (before == ResourceState::DepthAttachmentWrite ||
-                                            after == ResourceState::DepthAttachmentWrite)
-                                               ? VK_IMAGE_ASPECT_DEPTH_BIT
-                                               : VK_IMAGE_ASPECT_COLOR_BIT;
+    const VkImageAspectFlags aspect_mask = barrier_aspect(record->format, before, after);
     const VkImageMemoryBarrier2 barrier =
         make_image_barrier(record->image, before, after, aspect_mask, range.base_mip,
                            range.mip_count, range.base_layer, range.layer_count);
@@ -369,6 +384,25 @@ void VulkanCommandList::bind_compute_resources(PipelineHandle compute_pipeline,
         throw std::invalid_argument(std::string("bind_compute_resources: ") + error);
     }
     frame_compute_->bind_in_frame(cmd_, layout, frame_slot_, resources, resources_);
+}
+
+void VulkanCommandList::bind_pass_inputs(PipelineHandle graphics_pipeline,
+                                         const PassInputs& inputs) {
+    reject_in_compute_job("bind_pass_inputs");
+    if (frame_pass_inputs_ == nullptr) {
+        throw std::logic_error("bind_pass_inputs is only available inside render_frame");
+    }
+    const VkPipelineLayout layout = pipelines_.get_pipeline_layout(graphics_pipeline);
+    if (pipelines_.is_compute_pipeline(graphics_pipeline) || layout == VK_NULL_HANDLE) {
+        AURORE_LOG_ERROR("RHI", "bind_pass_inputs: the pipeline is not a live graphics pipeline; "
+                                "nothing was bound.");
+        throw std::invalid_argument("bind_pass_inputs: not a live graphics pipeline");
+    }
+    if (const char* error = validate_pass_inputs(inputs, resources_); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "bind_pass_inputs: {}; nothing was bound.", error);
+        throw std::invalid_argument(std::string("bind_pass_inputs: ") + error);
+    }
+    frame_pass_inputs_->bind_in_frame(cmd_, layout, frame_slot_, inputs, resources_);
 }
 
 void VulkanCommandList::memory_barrier(ResourceState before, ResourceState after) {

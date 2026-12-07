@@ -177,6 +177,27 @@ struct AtmosphereImages {
     ImageHandle aerial_perspective{};
 };
 
+// (set, binding) of the device-global volumetric fog (ADR-0034 section 6, 0036:T002): bindings 15
+// and 16 of the same set 0 layout, written like the atmosphere (update-after-bind, visible to
+// compute and fragment shaders).
+// - kFogVolumeDescriptorBinding: the integrated fog volume (`Sampler3D`, in-scattering rgb and
+//   transmittance a, with the environment's clamp-to-edge trilinear sampler). Until a volume is
+//   bound (Device::bind_fog) the device keeps an always-valid black 1 x 1 x 2 3D placeholder.
+// - kFogParamsDescriptorBinding: a storage buffer of one FogParams record (kFogParamsSize bytes)
+//   uploaded by Device::update_fog. Until updated the device keeps an all-zero record, whose flags
+//   word is 0 (no fog).
+inline constexpr std::uint32_t kFogVolumeDescriptorSet = 0;
+inline constexpr std::uint32_t kFogVolumeDescriptorBinding = 15;
+inline constexpr std::uint32_t kFogParamsDescriptorSet = 0;
+inline constexpr std::uint32_t kFogParamsDescriptorBinding = 16;
+
+// Byte size of the FogParams record the RHI stores for the fog shaders (raw bytes, ADR-0003): four
+// 16-byte rows = 64 B, {albedo xyz, density}, {base_height, height_falloff, anisotropy,
+// volumetric_distance}, {wind xyz, noise_strength}, {noise_scale, near_distance, slice_count
+// (uint), flags (uint, bit 0 has_fog)}. The C++ and Slang structs and their agreement test are
+// `lighting::FogParams`, `shaders/fog_params.slang` and `tests/test_shader_ports.cpp` (0036:T001a).
+inline constexpr std::size_t kFogParamsSize = 64;
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's
@@ -247,8 +268,11 @@ inline constexpr std::uint32_t kCubeFaceCount = 6;
 inline constexpr std::size_t kSampledImageTexelBytes = 8;
 
 // Largest width, height and depth of a 3D sampled image (SampledImageDesc::depth > 1, ADR-0033
-// section 2). 256 is the Vulkan-guaranteed minimum of maxImageDimension3D.
-inline constexpr std::uint32_t kMaxVolumeExtent = 256;
+// section 2). Raised from 256 to 2048 by 0036:T002c (KI-0021, ADR-0033 section 2 amendment) so a
+// view-sized froxel volume of 8-pixel tiles covers any render target (kMaxTextureExtent / 8 =
+// 1024). The Vulkan specification only guarantees 256 for maxImageDimension3D; desktop drivers
+// report 2048 or more, and the backend refuses an extent above the device's own limit.
+inline constexpr std::uint32_t kMaxVolumeExtent = 2048;
 
 // Describes a GPU image created from caller-supplied or later-written data for sampling (and, with
 // Storage usage, for writing by a compute job, Device::run_compute_job), outside the bindless
@@ -261,7 +285,8 @@ inline constexpr std::uint32_t kMaxVolumeExtent = 256;
 //  - `usage` must contain Sampled and may add Storage, TransferSrc and TransferDst; attachment
 //    usage is not supported. The backend adds TransferDst itself when `data` is supplied.
 //  - `depth` > 1 makes a 3D image (ADR-0033 section 2, 0035:T001): one layer, one mip level, not
-//    a cube, every edge at most kMaxVolumeExtent. It is sampled with trilinear filtering through
+//    a cube, every edge at most kMaxVolumeExtent and the device's maxImageDimension3D (checked
+//    by the backend, 0036:T002c). It is sampled with trilinear filtering through
 //    a 3D view (`Sampler3D` / `Texture3D`) and, with Storage usage, written as a 3D storage image
 //    (`RWTexture3D<float4>`). Its subresource range is always {mip 0, layer 0}. Depth 1 (the
 //    default) is every 2D image above.
@@ -592,6 +617,85 @@ template <typename ImageInfoOf, typename BufferInfoOf>
     // Written as a difference so a huge size cannot overflow the sum.
     if (buffer.offset >= info->size || buffer.size > info->size - buffer.offset) {
         return "the storage buffer output range lies outside the buffer";
+    }
+    return nullptr;
+}
+
+// (set, binding) of the pass inputs of a full-screen graphics pass (ADR-0034 sections 2 and 6,
+// 0036:T001): the images an earlier pass of the same frame rendered, read by a later pass's
+// fragment shader. Every graphics pipeline layout is {set 0, this set} (like the compute set of
+// compute pipelines), so binding it never disturbs set 0; a shader that declares nothing in set 1
+// is unaffected. Both bindings are fragment-stage combined image samplers (nearest, clamp-to-edge)
+// over the image's own whole view, partially bound, read with `Load` or sampled:
+// - kPassInputColorBinding: a single-layer colour image made by Device::create_image with Sampled
+//   usage (`Sampler2D<float4>`), in ShaderReadOnly.
+// - kPassInputDepthBinding: a single-layer D32_SFLOAT image made by Device::create_image with
+//   Sampled usage (`Sampler2D<float>`, the depth aspect), in ShaderReadOnly; the same extent as the
+//   colour image.
+// Each call of CommandList::bind_pass_inputs takes a fresh set from the frame slot's pool.
+inline constexpr std::uint32_t kPassInputDescriptorSet = 1;
+inline constexpr std::uint32_t kPassInputColorBinding = 0;
+inline constexpr std::uint32_t kPassInputDepthBinding = 1;
+inline constexpr std::uint32_t kMaxPassInputBindsPerFrame = 16;
+
+// The images a full-screen pass reads (an invalid handle leaves that binding unwritten; the colour
+// image is required).
+struct PassInputs {
+    ImageHandle color{};
+    ImageHandle depth{};
+};
+
+// What a device knows about an image a pass names, filled by the backend (and the test fakes) for
+// the pure validation below. Only an image made by Device::create_image is describable.
+struct PassInputImageInfo {
+    Format format = Format::Undefined;
+    ImageUsage usage = ImageUsage::None;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t array_layers = 1;
+};
+
+// Returns nullptr when `inputs` are acceptable to CommandList::bind_pass_inputs, otherwise a static
+// description of the first problem. `info_of(ImageHandle)` returns a
+// std::optional<PassInputImageInfo> that is empty for an image that is not live or was not made by
+// Device::create_image.
+template <typename InfoOf>
+[[nodiscard]] const char* pass_inputs_error(const PassInputs& inputs, InfoOf&& info_of) {
+    if (!inputs.color.valid()) {
+        return "a pass needs a colour input";
+    }
+    const std::optional<PassInputImageInfo> color = info_of(inputs.color);
+    if (!color) {
+        return "the colour input is not a live image made by create_image";
+    }
+    if (color->format == Format::D32_SFLOAT || color->format == Format::R32G32_UINT ||
+        color->format == Format::Undefined) {
+        return "the colour input must have a float colour format";
+    }
+    if (!has_flag(color->usage, ImageUsage::Sampled)) {
+        return "the colour input was not created with Sampled usage";
+    }
+    if (color->array_layers != 1) {
+        return "the colour input must have one layer";
+    }
+    if (!inputs.depth.valid()) {
+        return nullptr;
+    }
+    const std::optional<PassInputImageInfo> depth = info_of(inputs.depth);
+    if (!depth) {
+        return "the depth input is not a live image made by create_image";
+    }
+    if (depth->format != Format::D32_SFLOAT) {
+        return "the depth input must be D32_SFLOAT";
+    }
+    if (!has_flag(depth->usage, ImageUsage::Sampled)) {
+        return "the depth input was not created with Sampled usage";
+    }
+    if (depth->array_layers != 1) {
+        return "the depth input must have one layer";
+    }
+    if (depth->width != color->width || depth->height != color->height) {
+        return "the depth input's extent differs from the colour input's";
     }
     return nullptr;
 }

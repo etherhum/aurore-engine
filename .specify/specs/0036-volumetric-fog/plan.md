@@ -1,6 +1,6 @@
 # Plan: 0036 - Volumetric fog and light shafts (M33 / Phase 17b-fog)
 
-Status: DRAFT (2026-12-06) — prepared by 0035:T005; boundaries are provisional until T000's human approval.
+Status: IN_PROGRESS (2026-12-06: opened by 0036:T000 after M32's verified delivery; was DRAFT) — prepared by 0035:T005; boundaries approved by 0036:T000 as [ADR-0034](../../../docs/decisions/ADR-0034-volumetric-fog-hdr-post.md) and re-split into T001, T001a, T002, T002a, T002b, T003, T004, T005.
 
 ## Authority and starting boundary
 
@@ -14,19 +14,29 @@ Read PROJECT_STATUS's checkpoint, this bundle's spec, the selected task in [task
 
 T000 researches each area of the spec's architecture approval boundary against the then-current source and primary references (official Vulkan and Slang docs, the Wronski 2014 and Hillaire 2015 talks, the Hillaire 2020 paper), records the facts and options in [research](research.md), presents compared options with a recommendation per area, unmeasured cost hypotheses and revisit criteria, obtains the human's explicit decisions and records the design as a new ADR. It re-scopes T001-T004 to the approved design without losing R1-R7.
 
-## Implementation boundaries (provisional until T000)
+## Implementation boundaries (approved by T000, ADR-0034)
 
-### T001 - Fog core
-The media model, its CPU reference maths, and the GPU passes (density, in-scattering with the sun's shadows and the sky ambient, integration) behind the scene renderer.
-### T002 - Fog in the image
-Applying the integrated fog to lit geometry and the background, the light shafts, and the stability path T000 approves (temporal filtering, HDR target or post pass, or none); live smoke.
-### T003 - Editor authoring and persistence
-The fog controls, undo, save/load and Play behaviour; a generated or updated scene showing the fog if T000 approves one.
+Each task is one `/next` and one PR, in this order; each depends on its predecessor's verified delivery.
+
+### T001 - HDR colour target and post pass
+The scene renderer renders linear HDR radiance into an RGBA16F target with a sampleable depth; a full-screen post pass applies the M32 aerial perspective, EV100 exposure and ACES into the caller's sRGB output (ADR-0034 section 2); the lit and background shaders lose their in-shader exposure, ACES and aerial perspective; every client (editor Renderer and Viewport tabs with the KI-0003 transitions, asset previews and thumbnails, samples) goes through it; the RHI input mechanism recorded (section 6). Acceptance: fog-free scenes look as before (CPU tests of the pass wiring, the real backend check of a fixed scene before and after, a live smoke).
+### T001a - Fog data and maths
+`FogSettings` in the scene module, scene format version 3 with the identity 2-to-3 migration chained after 1-to-2, the optional `fog` root entry with malformed handling, committed scenes regenerated; `FogParams` (C++ and Slang, reflection-offset test); the CPU reference of the height fog density, its analytic integral along a ray, the Henyey-Greenstein phase, the exponential slice mapping and Frostbite's segment integration (ADR-0034 sections 1, 3 and 7).
+### T002 - The froxel volume with the sun, shadows and sky
+The injection pass (media, the sun with one cascaded-shadow comparison per froxel, the sky/environment ambient) and the integration pass at 8 x 8 px by 128 slices; the shadow cascades recorded before it; the integrated volume and `FogParams` at new set 0 bindings; the post pass applying the volume and the analytic fog beyond the volumetric distance; GPU against the CPU reference on the real backend; live smoke.
+### T002a - Temporal reprojection and animated noise
+The jittered samples, the ping-pong history with reprojection and its resets (load, cut, resize, Play start/Stop, settings change), the animated 3D noise modulating the density (ADR-0034 sections 3 and 5); live smoke of stability.
+### T002b - Point lights in the fog
+Point lights scattered per froxel from the light clusters, unshadowed, physical candela, the phase function (ADR-0034 section 4); live smoke.
+### T002c - The fog volume sized to any view (added 2026-12-07, KI-0021)
+The RHI's 3D-image edge limit raised from 256 to 2048 so the 8 px-tile volumes follow any view (Unreal style, human decision recorded in KI-0021 and the T002c ledger entry; an ADR-0033 section 2 amendment); a failed creation logged once, not retried every frame; tests of the limit and the volume size; live smoke of the maximized editor.
+### T003 - Editor authoring and the fog scene
+The Scene panel's fog controls through ImGui-free authoring, undo, save/load and Play/Stop restore; the generated `fog_scene.json` (ADR-0034 section 8); live smoke.
 ### T004 - Real-editor acceptance
-The V-GUI matrix: fog and shafts at several sun angles, authoring and persistence, Play, scenes without fog unchanged, and the editor regression.
+The V-GUI matrix on `fog_scene.json` (fog and shafts at several sun angles, point lights in the fog, stability while moving), authoring and persistence, Play, fog-free scenes and `sky_scene.json` unchanged, a version 1 and a version 2 scene migrated, and the editor regression. No measurement approved.
 ### T005 - Convergence and the M34 handoff
 
-Each is bounded by the spec's non-goals and T000's approved design. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
+Each is bounded by the spec's non-goals and ADR-0034. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
 
 ## Validation protocols
 

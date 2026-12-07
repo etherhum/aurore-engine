@@ -43,6 +43,7 @@ add_executable(aurore_tests
     test_material_instance.cpp
     test_light_data.cpp
     test_atmosphere.cpp
+    test_fog.cpp
     test_environment_lighting.cpp
     test_environment_filtering.cpp
     test_environment_builder.cpp
@@ -52,6 +53,8 @@ add_executable(aurore_tests
     test_scene_renderer.cpp
     test_scene_renderer_frame.cpp
     test_scene_renderer_atmosphere.cpp
+    test_scene_renderer_post.cpp
+    test_scene_renderer_fog.cpp
     test_entity.cpp
     test_sparse_set.cpp
     test_registry.cpp
@@ -154,6 +157,8 @@ add_executable(aurore_tests
     ../editor/environment_state.cpp
     test_editor_sky.cpp
     ../editor/sky_authoring.cpp
+    test_editor_fog.cpp
+    ../editor/fog_authoring.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_asset_import_project.cpp

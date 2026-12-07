@@ -176,6 +176,10 @@ public:
                          const scene::ExposureSettings& after);
     void record_sky(const std::optional<scene::SkySettings>& before,
                     const std::optional<scene::SkySettings>& after);
+    // The scene's volumetric fog (ADR-0034 section 7, 0036:T003), recorded and merged the same
+    // way. A fog of nullopt is "no fog".
+    void record_fog(const std::optional<scene::FogSettings>& before,
+                    const std::optional<scene::FogSettings>& after);
 
     // Structural entries: performed through entity_ops, recorded, and the shared selection
     // follows (created/duplicated entity selected). Return the same results as the entity_ops
@@ -295,6 +299,10 @@ private:
         std::optional<scene::SkySettings> before;
         std::optional<scene::SkySettings> after;
     };
+    struct FogEdit {
+        std::optional<scene::FogSettings> before;
+        std::optional<scene::FogSettings> after;
+    };
     // The RigidBody, Collider and CharacterController of one entity (ADR-0025 section 7).
     struct PhysicsEdit {
         ecs::Entity entity;
@@ -303,7 +311,7 @@ private:
     };
     using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
                                LightEdit, MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit,
-                               ExposureEdit, SkyEdit, PhysicsEdit>;
+                               ExposureEdit, SkyEdit, FogEdit, PhysicsEdit>;
 
     struct Stored {
         Entry entry;
@@ -311,7 +319,7 @@ private:
     };
 
     void push(Entry entry);
-    // Records one scene-level setting change (environment, exposure or sky), merging into the
+    // Records one scene-level setting change (environment, exposure, sky or fog), merging into the
     // open environment interaction's entry while it is the newest.
     template <typename Edit, typename Value>
     void record_scene_setting(const Value& before, const Value& after);

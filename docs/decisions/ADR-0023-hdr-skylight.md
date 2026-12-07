@@ -152,3 +152,7 @@ The dated "As built by" sections below record the exact signatures, bounds chose
 ## Amendment (2026-12-05): the computed sky and physical units (approved, not yet implemented)
 
 Approved in [ADR-0033](ADR-0033-physical-sky-atmosphere.md) sections 4 to 6 (0035:T000); implemented by 0035:T001b and T002b. A scene with a `sky` entry uses the sky, rebuilt into the environment cube and diffuse record on change, instead of its HDR image (ambient and background); scenes with only an HDR image are unchanged. The `environment` intensity becomes a radiance multiplier in cd/m² per unit, and a manual EV100 exposure is applied before the ACES tone map (section 7's "no separate exposure control" ends with T001b).
+
+## Amendment (2026-12-06): exposure and ACES move to a post pass (approved, not yet implemented)
+
+Approved in [ADR-0034](ADR-0034-volumetric-fog-hdr-post.md) section 2 (0036:T000); to be implemented by 0036:T001. Section 7's "tone mapping inside each lit shader" is replaced: the lit and background shaders write linear HDR radiance to an RGBA16F target, and one full-screen post pass applies the fog, the aerial perspective, the EV100 exposure and ACES into the sRGB output. A scene without fog and sky must look as before.

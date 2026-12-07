@@ -72,6 +72,10 @@ void Scene::save(const std::filesystem::path& path) {
     if (sky_.has_value()) {
         root["sky"] = sky_settings_to_json(*sky_);
     }
+    // The fog only when the scene has one (ADR-0034 section 7).
+    if (fog_.has_value()) {
+        root["fog"] = fog_settings_to_json(*fog_);
+    }
 
     std::ofstream file(path);
     if (!file.is_open()) {
@@ -91,7 +95,8 @@ void Scene::load(const std::filesystem::path& path) {
     nlohmann::json root;
     file >> root;
 
-    // Versions 1 and 2 load; version 1 is migrated in memory first (ADR-0033 section 6). The
+    // Versions 1 to 3 load; older versions are migrated in memory first (ADR-0033 section 6,
+    // ADR-0034 section 7). The
     // refusal is thrown after the handler, not from inside it: a new exception thrown from a
     // catch block trips clang-cl's AddressSanitizer string annotations on destruction.
     std::string version_error;
@@ -147,6 +152,17 @@ void Scene::load(const std::filesystem::path& path) {
             sky_ = parsed.settings;
         } else {
             AURORE_LOG_WARN("Scene", "Ignoring the sky entry of {}: {}", path.string(),
+                            parsed.error);
+        }
+    }
+    // The fog (ADR-0034 section 7): absent or malformed (one warning) means no fog.
+    fog_.reset();
+    if (const auto entry = root.find("fog"); entry != root.end()) {
+        FogParse parsed = fog_settings_from_json(*entry);
+        if (parsed.settings.has_value()) {
+            fog_ = parsed.settings;
+        } else {
+            AURORE_LOG_WARN("Scene", "Ignoring the fog entry of {}: {}", path.string(),
                             parsed.error);
         }
     }

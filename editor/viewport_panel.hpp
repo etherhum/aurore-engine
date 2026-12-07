@@ -176,7 +176,6 @@ private:
     ViewMode mode_;
 
     rhi::ImageHandle color_image_{};
-    rhi::ImageHandle depth_image_{};
     rhi::ImageHandle id_image_{};
     VkDescriptorSet texture_id_ = VK_NULL_HANDLE;
     bool images_need_initial_transition_ = true;

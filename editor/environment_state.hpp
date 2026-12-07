@@ -4,6 +4,7 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
+#include <aurore/lighting/fog.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
@@ -82,5 +83,11 @@ private:
 // value as FrameInput::atmosphere.
 [[nodiscard]] std::optional<lighting::AtmosphereSettings>
 atmosphere_settings_for(const scene::Scene& scene) noexcept;
+
+// The renderer's fog settings for the scene's volumetric height fog (ADR-0034 sections 3 and 7,
+// 0036:T002): the scene's `fog` entry member for member, or none when the scene has no fog. Pass a
+// pointer to the value as FrameInput::fog.
+[[nodiscard]] std::optional<lighting::FogSettings>
+fog_settings_for(const scene::Scene& scene) noexcept;
 
 } // namespace aurore::editor

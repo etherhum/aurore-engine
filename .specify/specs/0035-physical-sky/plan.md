@@ -1,6 +1,6 @@
 # Plan: 0035 - Physical sky and sun (M32 / Phase 17a-sky)
 
-Status: IN_PROGRESS (2026-12-05) — prepared by 0034:T005; boundaries approved by 0035:T000 as [ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md) and re-split into T001, T001a, T001b, T002, T002a, T002b, T003, T004, T005.
+Status: COMPLETE (2026-12-06, PR#209-PR#218) — prepared by 0034:T005; boundaries approved by 0035:T000 as [ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md) and re-split into T001, T001a, T001b, T002, T002a, T002b, T003, T004, T005.
 
 ## Authority and starting boundary
 

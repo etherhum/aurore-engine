@@ -44,6 +44,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "asset_browser_panel.hpp"
@@ -383,6 +384,10 @@ int main() {
     // parks the authored scene. Declared after the scene slot so it goes first; it is stopped
     // (the authored scene restored) before the frame loop's owners are torn down.
     editor::PlaySession play_session;
+    // The volumetric fog's temporal history is dropped when the scene changes under the camera (a
+    // load, Play start and Stop; ADR-0034 section 5), and its noise drifts on the editor's clock.
+    bool reset_fog_history = true;
+    const auto fog_clock_start = std::chrono::steady_clock::now();
     // Every authoring path records into the active history: the Play history while playing (edits
     // on the runtime copy, discarded at Stop), the authored one otherwise (ADR-0026 section 3).
     const auto active_history = [&]() -> editor::EditHistory& {
@@ -592,6 +597,7 @@ int main() {
                         editor::prepare_editor_scene(reloaded.registry(), asset_manager));
                 });
             environment_state.scene_replaced();
+            reset_fog_history = true;
             std::memcpy(scene_path_buffer, text.c_str(), text.size() + 1);
             AURORE_LOG_INFO("Editor", "Scene reloaded from {}", text);
         } catch (const std::exception& ex) {
@@ -775,6 +781,7 @@ int main() {
             },
             editor::reference_yaw_from_view(camera.target - camera.position));
         if (started.status == editor::PlayStartStatus::Started) {
+            reset_fog_history = true;
             invalidate_all_picking();
             input_panel_model.clear();
             import_status = "Playing: " + std::to_string(started.bodies) + " physics bodies";
@@ -785,6 +792,7 @@ int main() {
     };
     const auto stop_action = [&] {
         if (play_session.stop(editor_scene, selection)) {
+            reset_fog_history = true;
             invalidate_all_picking();
             import_status = "Stopped: the scene is back as it was before Play";
             import_failed = false;
@@ -1184,6 +1192,7 @@ int main() {
                                          environment_state.status());
         // The scene's exposure and computed sky (ADR-0033 section 6).
         editor::draw_sky_section(*editor_scene, active_history());
+        editor::draw_fog_section(*editor_scene, active_history());
         // The OS dialog of a material texture slot runs here, after the panels, like the menu
         // commands (the Inspector only records the request).
         if (material_context.texture_pick.has_value()) {
@@ -1288,6 +1297,8 @@ int main() {
                 editor::background_for_view(*rendered_view, environment_frame.background);
             const std::optional<aurore::lighting::AtmosphereSettings> atmosphere =
                 editor::atmosphere_settings_for(*editor_scene);
+            const std::optional<aurore::lighting::FogSettings> fog =
+                editor::fog_settings_for(*editor_scene);
             renderer->begin_frame(scene_renderer::FrameInput{
                 .camera = render_camera,
                 .render_width = static_cast<std::uint32_t>(rendered_panel->width()),
@@ -1299,6 +1310,11 @@ int main() {
                 .environment = environment_frame,
                 .ev100 = editor_scene->exposure().ev100,
                 .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
+                .fog = fog.has_value() ? &*fog : nullptr,
+                .reset_fog_history = std::exchange(reset_fog_history, false),
+                .time_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                                              fog_clock_start)
+                                    .count(),
                 .sky_background = editor::background_for_view(*rendered_view, true),
                 .debug_heatmap = false,
             });

@@ -723,17 +723,23 @@ the next real bundle, and every design stays gated in that bundle's first task.
 
 ### M32-M37 / Phases 17a-17e and 16a — The nature and atmosphere block (ADR-0032, 2026-12-05)
 
-- [ ] F3501 — M32 physical sky and sun: an atmosphere-model sky set by the sun
+- [x] F3501 — M32 physical sky and sun: an atmosphere-model sky set by the sun
       direction, a sun disc agreeing with the directional light, aerial perspective,
       sky lighting, authoring and persistence.
 
-Bundle (IN_PROGRESS since 2026-12-05, prepared by 0034:T005 after the human chose the nature and atmosphere block): `.specify/specs/0035-physical-sky/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T001b, T002, T002a, T002b, T003, T004, T005; T000 obtained the decisions, [ADR-0033](docs/decisions/ADR-0033-physical-sky-atmosphere.md): Hillaire 2020 lookup tables on the GPU with RHI additions, physical light units with EV100 and scene format version 2 with a look-preserving migration, a froxel aerial-perspective volume, the environment rebuilt from the sky on change, a `sky` entry, a new generated sky scene; T001-T003 implemented the design, T004 proved it live (PR#210-PR#217); T005 converges M32).
+Bundle (COMPLETE 2026-12-06, PR#209-PR#218; prepared by 0034:T005 after the human chose the nature and atmosphere block): `.specify/specs/0035-physical-sky/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T001b, T002, T002a, T002b, T003, T004, T005; T000 obtained the decisions, [ADR-0033](docs/decisions/ADR-0033-physical-sky-atmosphere.md): Hillaire 2020 lookup tables on the GPU with RHI additions, physical light units with EV100 and scene format version 2 with a look-preserving migration, a froxel aerial-perspective volume, the environment rebuilt from the sky on change, a `sky` entry, a new generated sky scene; T001-T003 implemented the design, T004 proved it live (PR#210-PR#217); T005 converged M32 (PR#218)).
 
 - [ ] F3601 — M33 volumetric fog and light shafts: participating media near the
       camera lit by the sun and the sky, light shafts from the sun's shadows, a
       stable image, authoring and persistence.
 
-Bundle (DRAFT since 2026-12-06, prepared by 0035:T005 from the ADR-0032 reservation): `.specify/specs/0036-volumetric-fog/` (spec R1-R8, plan, research, tasks T000-T005; T000 is the research and human approval gate, including the HDR target ADR-0033 deferred to M33).
+Bundle (IN_PROGRESS since 2026-12-06, opened by 0036:T000; prepared by 0035:T005 from the ADR-0032 reservation): `.specify/specs/0036-volumetric-fog/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T002, T002a, T002b, T002c, T003, T004, T005; T000 obtained the decisions, [ADR-0034](docs/decisions/ADR-0034-volumetric-fog-hdr-post.md): an AAA-style froxel volume with analytic height fog beyond, an HDR target and post pass, height fog with animated noise, sun shafts, sky ambient and point lights, temporal reprojection, scene format version 3, a generated fog scene; T001-T003 implemented the design (PR#220-PR#226), T004 proved it live (PR#227); T005 converges M33).
 
-Reserved after it, in order, each prepared by the previous stage's final task: M34 terrain with layered dirt, grass and rock materials; M35 vegetation (alpha-tested foliage, instancing, wind, scattering); M36 volumetric clouds; M37 GPU particles; then M25 (F2701, F2702) as the nature reference-scene capstone. M23 (F2501) stays deferred until after the block.
+- [ ] F3701 — M34 terrain: a ground surface with relief, dirt, grass and rock
+      materials blended by approved rules, collision the character walks on,
+      authoring and persistence.
+
+Bundle (DRAFT since 2026-12-07, prepared by 0036:T005 from the ADR-0032 reservation): `.specify/specs/0037-terrain/` (spec R1-R8, plan, research, tasks T000-T005; T000 is the research and human approval gate).
+
+Reserved after it, in order, each prepared by the previous stage's final task: M35 vegetation (alpha-tested foliage, instancing, wind, scattering); M36 volumetric clouds; M37 GPU particles; then M25 (F2701, F2702) as the nature reference-scene capstone. M23 (F2501) stays deferred until after the block.
 

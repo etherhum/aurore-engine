@@ -378,47 +378,11 @@ int main() {
         lights[1 + i].color[2] = 0.5F + 0.5F * std::cos(2.0F * 3.14159265F * (hue + 0.67F));
     }
 
-    rhi::ImageHandle depth_image{};
-    int depth_width = 0;
-    int depth_height = 0;
-    rhi::ResourceState depth_state = rhi::ResourceState::Undefined;
-
     // Spec 0009 T010: the device's real shadow map image array (T009)
     // is Undefined until this sample's first frame writes to it. The
     // render graph schedules the shadow passes here (the renderer records them
     // without transitioning the map: the graph owns the transitions on this path).
     rhi::ResourceState shadow_map_state = rhi::ResourceState::Undefined;
-
-    auto recreate_depth_image_if_needed = [&](int width, int height) {
-        // Guard against a zero-sized window (e.g. minimized) - creating
-        // a 0x0 image is invalid and fails with
-        // VK_ERROR_INITIALIZATION_FAILED. Keep the existing depth image
-        // (if any) until a real size is reported again; render_frame()
-        // already skips rendering entirely while the window is
-        // zero-sized (see VulkanDevice::render_frame), so leaving the
-        // old depth image around briefly is harmless.
-        if (width <= 0 || height <= 0) {
-            return;
-        }
-        if (depth_image.valid() && depth_width == width && depth_height == height) {
-            return;
-        }
-        if (depth_image.valid()) {
-            device->destroy_image(depth_image);
-        }
-        rhi::ImageDesc depth_desc{};
-        depth_desc.width = static_cast<std::uint32_t>(width);
-        depth_desc.height = static_cast<std::uint32_t>(height);
-        depth_desc.format = rhi::Format::D32_SFLOAT;
-        depth_desc.usage = rhi::ImageUsage::DepthStencilAttachment;
-        depth_desc.memory = rhi::MemoryUsage::GpuOnly;
-        depth_image = device->create_image(depth_desc);
-        depth_width = width;
-        depth_height = height;
-        depth_state = rhi::ResourceState::Undefined;
-    };
-
-    recreate_depth_image_if_needed(app.window().width(), app.window().height());
 
     core::Camera camera{};
     camera.position = core::Vec3{0.0F, 3.5F, 8.0F};
@@ -463,7 +427,6 @@ int main() {
             last_width = cur_width;
             last_height = cur_height;
             device->resize_swapchain(cur_width, cur_height);
-            recreate_depth_image_if_needed(cur_width, cur_height);
             camera.aspect =
                 static_cast<float>(cur_width) / static_cast<float>(cur_height > 0 ? cur_height : 1);
         }
@@ -496,7 +459,6 @@ int main() {
             rg::RenderGraph graph;
             const rg::GraphImageHandle color =
                 graph.import_swapchain_image(rhi::ResourceState::ColorAttachmentWrite);
-            const rg::GraphImageHandle depth = graph.import_resource(depth_image, depth_state);
             const rg::GraphImageHandle shadow_map =
                 graph.import_resource(device->shadow_map_image(), shadow_map_state);
 
@@ -541,26 +503,39 @@ int main() {
             culling_pass.execute = [&](rhi::CommandList& c) { renderer->record_light_culling(c); };
             graph.add_pass(std::move(culling_pass));
 
-            rg::PassDesc color_depth_pass{};
-            color_depth_pass.name = "color_depth";
-            color_depth_pass.reads = {
-                // Spec 0009 T010: declares the color pass's dependency
+            // The scene pass (0036:T001): the renderer renders into its own HDR colour and depth
+            // targets and owns their transitions (ADR-0034 section 2), so the graph sees only its
+            // shadow-map read. Declared before the post pass, which the graph then schedules after
+            // it (declaration-order tie-breaking, as for the culling pass above).
+            constexpr float kClearColor[4] = {0.02F, 0.02F, 0.03F, 1.0F};
+            rg::PassDesc scene_pass{};
+            scene_pass.name = "scene";
+            scene_pass.reads = {
+                // Spec 0009 T010: declares the scene pass's dependency
                 // on all 4 shadow cascades being written first (the
                 // render graph derives the DepthAttachmentWrite ->
                 // ShaderReadOnly barrier from this + the writes above).
                 {.resource = shadow_map, .usage = rg::Usage::SampledArray, .layer = std::nullopt},
             };
-            color_depth_pass.writes = {
-                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
-                {.resource = depth, .usage = rg::Usage::DepthAttachment, .layer = std::nullopt},
+            scene_pass.execute = [&](rhi::CommandList& c) {
+                renderer->record_scene(
+                    c, sr::ScenePassTargets{
+                           .clear_color = {kClearColor[0], kClearColor[1], kClearColor[2]}});
             };
-            color_depth_pass.execute = [&](rhi::CommandList& c) {
-                const float clear_color[4] = {0.02F, 0.02F, 0.03F, 1.0F};
-                c.begin_rendering(clear_color, depth_image, 1.0F);
-                renderer->draw(c);
+            graph.add_pass(std::move(scene_pass));
+
+            // The post pass: exposure, aerial perspective and ACES into the swapchain image.
+            rg::PassDesc post_pass{};
+            post_pass.name = "post";
+            post_pass.writes = {
+                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
+            };
+            post_pass.execute = [&](rhi::CommandList& c) {
+                c.begin_rendering(kClearColor);
+                renderer->draw_post(c);
                 c.end_rendering();
             };
-            graph.add_pass(std::move(color_depth_pass));
+            graph.add_pass(std::move(post_pass));
 
             rg::PassDesc present_pass{};
             present_pass.name = "present";
@@ -573,10 +548,9 @@ int main() {
             graph.compile();
             graph.execute(cmd);
 
-            depth_state = rhi::ResourceState::DepthAttachmentWrite;
-            // Spec 0009 T010: the color pass's SampledArray read was the
+            // Spec 0009 T010: the scene pass's SampledArray read was the
             // shadow map's last access this frame, so it ends in
-            // ShaderReadOnly (mirrors depth_state's own update above).
+            // ShaderReadOnly.
             shadow_map_state = rhi::ResourceState::ShaderReadOnly;
         });
     });
@@ -584,7 +558,6 @@ int main() {
     device->wait_idle();
     renderer.reset();
     materials.clear();
-    device->destroy_image(depth_image);
     device->destroy_buffer(index_buffer);
     device->destroy_buffer(attribute_buffer);
     device->destroy_buffer(position_buffer);

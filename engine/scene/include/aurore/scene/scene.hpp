@@ -3,6 +3,7 @@
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/environment_settings.hpp>
+#include <aurore/scene/fog_settings.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/sky_settings.hpp>
 
@@ -92,9 +93,19 @@ public:
         sky_ = sky;
     }
 
+    // The scene's volumetric height fog (ADR-0034 sections 3 and 7): at most one, not an entity,
+    // its presence turns the fog on. Saved as the optional root key `fog`; load replaces it (absent
+    // key: none), a malformed value logs one warning and leaves none, as the sky.
+    [[nodiscard]] const std::optional<FogSettings>& fog() const noexcept {
+        return fog_;
+    }
+    void set_fog(const std::optional<FogSettings>& fog) noexcept {
+        fog_ = fog;
+    }
+
     // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6). Save writes format
-    // version 2 (scene_migration.hpp); load reads versions 1 and 2, migrating version 1 in memory
-    // (ADR-0033 section 6), and refuses any other version.
+    // version 3 (scene_migration.hpp); load reads versions 1 to 3, migrating older versions in
+    // memory (ADR-0033 section 6, ADR-0034 section 7), and refuses any other version.
     // save() is non-const: enumerating entities via ecs::View requires
     // a non-const Registry& (M10's View<Ts...> has no const overload,
     // and this milestone must not add new public API to engine/ecs -
@@ -121,6 +132,7 @@ private:
     std::optional<EnvironmentSettings> environment_;
     ExposureSettings exposure_;
     std::optional<SkySettings> sky_;
+    std::optional<FogSettings> fog_;
 };
 
 } // namespace aurore::scene

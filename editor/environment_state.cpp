@@ -113,4 +113,20 @@ atmosphere_settings_for(const scene::Scene& scene) noexcept {
         .ground_albedo = {sky->ground_albedo[0], sky->ground_albedo[1], sky->ground_albedo[2]}};
 }
 
+std::optional<lighting::FogSettings> fog_settings_for(const scene::Scene& scene) noexcept {
+    const std::optional<scene::FogSettings>& fog = scene.fog();
+    if (!fog.has_value()) {
+        return std::nullopt;
+    }
+    return lighting::FogSettings{.density = fog->density,
+                                 .base_height = fog->base_height,
+                                 .height_falloff = fog->height_falloff,
+                                 .albedo = {fog->albedo[0], fog->albedo[1], fog->albedo[2]},
+                                 .anisotropy = fog->anisotropy,
+                                 .noise_strength = fog->noise_strength,
+                                 .noise_scale = fog->noise_scale,
+                                 .wind = {fog->wind[0], fog->wind[1], fog->wind[2]},
+                                 .volumetric_distance = fog->volumetric_distance};
+}
+
 } // namespace aurore::editor

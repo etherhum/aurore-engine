@@ -23,11 +23,13 @@
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene/camera_eligibility.hpp>
 #include <aurore/scene/environment_settings.hpp>
+#include <aurore/scene/fog_settings.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/scene.hpp>
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstdint>
@@ -471,6 +473,55 @@ std::filesystem::path sky_scene_path() {
            "sky_scene.json";
 }
 
+// The fog scene (ADR-0034 section 8, 0036:T003): the sky scene's courtyard in a height fog, the
+// sun low in the south-south-east so its light crosses the arch's opening northward (the pillars,
+// the lintel and the walls cast shafts into the fog), and two point lights glowing in it, at an
+// exposure for the low sun.
+constexpr Vec3 kFogSunDirection{-0.25F, -0.22F, -0.94F}; // where the light travels (about 13 deg)
+constexpr float kFogSceneEv100 = 12.0F;
+constexpr aurore::scene::FogSettings kFogSceneFog{.density = 0.04F,
+                                                  .base_height = 0.0F,
+                                                  .height_falloff = 0.15F,
+                                                  .albedo = {1.0F, 1.0F, 1.0F},
+                                                  .anisotropy = 0.6F,
+                                                  .noise_strength = 0.4F,
+                                                  .noise_scale = 8.0F,
+                                                  .wind = {1.0F, 0.0F, 0.5F},
+                                                  .volumetric_distance = 128.0F};
+struct FogLamp {
+    const char* name;
+    Vec3 position;
+    std::array<float, 3> color;
+};
+constexpr float kFogLampIntensity = 20000.0F; // cd
+constexpr float kFogLampRange = 10.0F;        // m
+constexpr FogLamp kFogLamps[] = {
+    {"Lamp Warm", {-2.0F, 1.5F, 1.0F}, {1.0F, 0.6F, 0.3F}},
+    {"Lamp Cool", {2.5F, 1.5F, -1.5F}, {0.4F, 0.6F, 1.0F}},
+};
+
+void build_fog_scene(Scene& scene, const ImportedFacts& facts) {
+    build_sky_scene(scene, facts);
+    scene.set_fog(kFogSceneFog);
+    scene.set_exposure({.ev100 = kFogSceneEv100});
+    Registry& registry = scene.registry();
+    registry.get<Transform>(named(registry, "Sun")).rotation =
+        glm::quatLookAt(glm::normalize(kFogSunDirection), Vec3{0.0F, 1.0F, 0.0F});
+    for (const FogLamp& lamp : kFogLamps) {
+        const Entity entity = add_named(scene, lamp.name, Transform{.position = lamp.position});
+        Light light = aurore::ecs::default_light(LightType::Point);
+        light.color = lamp.color;
+        light.intensity = kFogLampIntensity;
+        light.range = kFogLampRange;
+        registry.emplace<Light>(entity, light);
+    }
+}
+
+std::filesystem::path fog_scene_path() {
+    return std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) / "Assets" / "Scenes" /
+           "fog_scene.json";
+}
+
 // The file's bytes with every CR removed: Scene::save writes text (CRLF on Windows) and the
 // repository stores the scenes with LF (.gitattributes), so a checkout and a fresh save differ only
 // there.
@@ -550,6 +601,15 @@ TEST_CASE("Write the sky scene", "[.][sky-scene-generate]") {
     SUCCEED("wrote " + sky_scene_path().string());
 }
 
+TEST_CASE("Write the fog scene", "[.][fog-scene-generate]") {
+    const ImportedFacts facts = read_imported_facts();
+    Scene scene;
+    build_fog_scene(scene, facts);
+    std::filesystem::create_directories(fog_scene_path().parent_path());
+    scene.save(fog_scene_path());
+    SUCCEED("wrote " + fog_scene_path().string());
+}
+
 TEST_CASE("The committed sky scene is the starter layout under the computed sky",
           "[starter][sky]") {
     Scene sky;
@@ -596,6 +656,74 @@ TEST_CASE("The sky scene is reproducible byte for byte (line endings aside)", "[
     REQUIRE_FALSE(generated.empty());
     CHECK(generated == file_bytes(sky_scene_path()));
 }
+
+TEST_CASE("The committed fog scene is the sky scene in fog with a low sun and two lamps",
+          "[starter][fog]") {
+    Scene fog;
+    fog.load(fog_scene_path());
+    Scene sky;
+    sky.load(sky_scene_path());
+
+    CHECK(fog.fog() == kFogSceneFog);
+    CHECK(fog.sky() == sky.sky());
+    CHECK_FALSE(fog.environment().has_value());
+    CHECK(fog.exposure().ev100 == kFogSceneEv100);
+    Registry& registry = fog.registry();
+    const Entity sun = named(registry, "Sun");
+    REQUIRE(sun != kNullEntity);
+    const Light& sky_sun = sky.registry().get<Light>(named(sky.registry(), "Sun"));
+    CHECK(registry.get<Light>(sun).intensity == sky_sun.intensity);
+    CHECK(registry.get<Light>(sun).color == sky_sun.color);
+    // The sun is low and its light travels north through the arch's opening (toward -Z).
+    const Vec3 travel = registry.get<Transform>(sun).rotation * Vec3{0.0F, 0.0F, -1.0F};
+    const float elevation = std::asin(-travel.y) / kDegrees;
+    CHECK(elevation > 5.0F);
+    CHECK(elevation < 20.0F);
+    CHECK(travel.z < -0.9F);
+
+    std::size_t lamps = 0;
+    for (auto [entity, light] : aurore::ecs::View<Light>(registry)) {
+        if (light.type == LightType::Point) {
+            CHECK(light.intensity == kFogLampIntensity);
+            CHECK(light.range == kFogLampRange);
+            CHECK_FALSE(light.cast_shadows);
+            ++lamps;
+        }
+        static_cast<void>(entity);
+    }
+    CHECK(lamps == std::size(kFogLamps));
+
+    // Every sky-scene entity is there, in the same place; only the lamps are added.
+    std::size_t sky_entities = 0;
+    for (auto [entity, name] : aurore::ecs::View<Name>(sky.registry())) {
+        const Entity twin = named(registry, name.value);
+        REQUIRE(twin != kNullEntity);
+        CHECK(registry.get<Transform>(twin).position ==
+              sky.registry().get<Transform>(entity).position);
+        ++sky_entities;
+    }
+    std::size_t fog_entities = 0;
+    for (auto [entity, name] : aurore::ecs::View<Name>(registry)) {
+        static_cast<void>(entity);
+        static_cast<void>(name);
+        ++fog_entities;
+    }
+    CHECK(fog_entities == sky_entities + std::size(kFogLamps));
+}
+
+TEST_CASE("The fog scene is reproducible byte for byte (line endings aside)", "[starter][fog]") {
+    const ImportedFacts facts = read_imported_facts();
+    Scene scene;
+    build_fog_scene(scene, facts);
+    const auto path = std::filesystem::temp_directory_path() / "aurore-fog-scene-check.json";
+    scene.save(path);
+    const std::string generated = file_bytes(path);
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    REQUIRE_FALSE(generated.empty());
+    CHECK(generated == file_bytes(fog_scene_path()));
+}
+
 TEST_CASE("The committed starter scene loads with its sky, bodies, character and camera",
           "[character][starter]") {
     Scene scene;

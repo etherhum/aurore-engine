@@ -46,6 +46,7 @@ add_executable(aurore_editor
     environment_import.cpp
     environment_state.cpp
     environment_panel.cpp
+    fog_authoring.cpp
     sky_authoring.cpp
     sky_panel.cpp
 )

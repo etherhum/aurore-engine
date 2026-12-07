@@ -75,7 +75,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - The editor viewport is a third exception: one direct CommandList
   offscreen scene pass transitions color attachment -> sampled image for
   ImGui, with manual depth transitions and an idle wait on resize/teardown.
-  It is not a graph pass. 0012 T003 records the approved offscreen RHI
+  It is not a graph pass. Since 0036:T001 (ADR-0034 section 2) the scene
+  part renders into the scene renderer's own HDR colour and depth targets,
+  whose transitions the renderer records (attachment -> sampled for the
+  post pass), and the panel's direct pass is the post pass into its colour
+  image; the panel no longer owns a depth image. The same applies to the
+  asset previews. 0012 T003 records the approved offscreen RHI
   addition and as-built bypass, but separate historical bypass approval
   remains unestablished. The human explicitly approved current bounded
   retention on 2026-10-09 (“Conserver et documenter”), not a general
@@ -129,6 +134,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   data travels as `material_index` in the existing push constant; the 128-byte shape is unchanged.
 - 0024:T001/T003a added the 176 B `EnvironmentParams` (a sixth hand-maintained layout: the C++ struct, `environment_params.slang`, `kEnvironmentParamsStride`, a reflection-offset test), the device-global set-0 bindings 7-9 and the compute layout's second set (the environment build jobs). The push constants are unchanged.
 - 0035:T001a added the 144 B `AtmosphereParams` (a seventh hand-maintained layout: `lighting::AtmosphereParams`, `atmosphere_params.slang`, `rhi::kAtmosphereParamsSize`, a reflection-offset test in `tests/test_shader_ports.cpp`) at the device-global set-0 binding 14 (ADR-0033 section 2). The push constants are unchanged.
+- 0036:T002 bound the 64 B `FogParams` (an eighth hand-maintained layout: `lighting::FogParams`, its mirror in `shaders/fog_common.slang`, `rhi::kFogParamsSize`; the scene renderer validates the binding slots from reflection and `samples/atmosphere_check` compares the GPU volume with the CPU reference end to end) at the device-global set-0 binding 16, and the integrated fog volume at binding 15 (ADR-0034 section 1). Bindings 5, 6 and 9 (cascades, shadow map, environment record) are now also visible to compute. The post pass's 96 B push constants reuse two pads (`fog_flags`, `far_plane`). 0036:T002a filled the fog injection's push constants to the guaranteed 128 B (both cameras as view rays, the size, jitter, flags and noise drift in the spare components): new per-frame fog data needs a buffer, not a push constant. 0036:T002b used its last two pads for the camera's near and far planes (the cluster lookup of the point lights); the injection's push constants have no spare word left.
 - 0035:T001b turned `EnvironmentParams`'s first pad into `ev100_offset` (the scene's EV100 minus 15, read by the lit and background shaders as the exposure, ADR-0033 section 5); the record stays 176 B and its reflection tests check the new field.
 - **Revisit:** a new per-draw payload or binding change; update the owning
   layout and shader together. Generation needs its own approved design,
@@ -183,7 +189,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   to an omitted parent become roots. Adding a component serializer alone
   does not broaden this enumeration.
 - Current registered fields include Transform, MeshRenderer, Name, Light and MaterialRef; derived
-  WorldTransform is not serialized and no runtime pointer, slot or index is. An older binary ignores an unknown `MaterialRef` key and drops it on re-save (ADR-0021 section 6); a stored null id is treated as unusable. The scene also holds one optional root-level `environment` entry (ADR-0023 section 6, 0024:T004): an older binary ignores the key and drops it on re-save, a malformed value is cleared with one warning, and an asset that does not resolve is kept as data and re-saved. Version 2 adds the root `exposure` (always written) and the optional `sky` entries (ADR-0033 section 6), malformed values cleared with one warning.
+  WorldTransform is not serialized and no runtime pointer, slot or index is. An older binary ignores an unknown `MaterialRef` key and drops it on re-save (ADR-0021 section 6); a stored null id is treated as unusable. The scene also holds one optional root-level `environment` entry (ADR-0023 section 6, 0024:T004): an older binary ignores the key and drops it on re-save, a malformed value is cleared with one warning, and an asset that does not resolve is kept as data and re-saved. Version 2 adds the root `exposure` (always written) and the optional `sky` entries (ADR-0033 section 6), malformed values cleared with one warning. Version 3 adds the optional root `fog` entry (ADR-0034 section 7, 0036:T001a), cleared with one warning when malformed; version 1 and 2 files migrate on load.
 - **Revisit:** retained saves need an actual schema change, or an approved
   consumer requires non-Transform entities/hierarchy persistence. Preserve
   existing formats until that design is approved.
@@ -460,3 +466,13 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Scheduling (2026-12-01, human, asked in 0024:T007):** a standalone small maintenance item, [MAINT-0028](../.specify/specs/0028-environment-import/tasks.md), runs right after M22 and before M23 T000 (own PR); this issue is resolved when it is delivered.
 - **Resolution / exit:** a small editor action (an "Import Environment..." command or a drop of a `.hdr` file onto the Assets window) that calls `import_project_environment`, with its own task, MAINT-0028 (scheduled by the human on 2026-12-01).
 - **Revisit:** none; reopen only on a report that the import command mishandles a file.
+
+## KI-0021 — The fog volume is not created for a view wider or taller than 2048 px
+
+- **Classification / status / severity:** defect of 0036:T002 (the froxel volume's sizing) found by the 0036:T002b live smoke; RESOLVED by 0036:T002c (delivered 2026-12-07, PR#225; was OPEN, high for M33's acceptance (the editor's Renderer tab loses the volumetric fog, its shafts and the point lights in it on a large view), scheduled as 0036:T002c.)
+- **Owner:** [0036](../.specify/specs/0036-volumetric-fog/tasks.md) T002c; [ADR-0034](decisions/ADR-0034-volumetric-fog-hdr-post.md) sections 1 and 6, [ADR-0033](decisions/ADR-0033-physical-sky-atmosphere.md) section 2 (the RHI's 3D images).
+- **Fact (2026-12-07, observed live on the RX 7900 XTX and in source):** the scene renderer sizes the fog volumes at ceil(render size / 8) per axis (`lighting::kFogVolumeTileSize`), but `rhi::kMaxVolumeExtent` caps every edge of a 3D image at 256, so a render wider or taller than 2048 px fails `create_sampled_image` ("a 3D image extent exceeds kMaxVolumeExtent"). The renderer retries the creation every frame (103,452 error lines in 3.5 minutes of a maximized editor) and the post pass falls back to the analytic height fog along the whole ray: no volumetric shadows (shafts) and no point lights in the fog. Below 2048 px everything works (the T002, T002a and T002b smokes ran in a smaller window, which is why it was not seen).
+- **Impact:** on a large monitor the maximized editor shows a flat sun-and-sky fog instead of the M33 volumetric fog, and the log grows by about 500 lines per second.
+- **Decision (2026-12-07, human, AskUserQuestion in 0036:T002b):** "Raise the limit (Recommended)": keep the fixed 8 px tiles and size the volume to the view, as Unreal does, raising the RHI's 3D-image edge limit to 2048 (the Vulkan guaranteed minimum of `maxImageDimension3D`), an ADR-0033 section 2 amendment; and "New task T002c (Recommended)": its own task after T002b and before T003. The fix also stops the per-frame retry (log the failure once).
+- **Resolution / exit:** 0036:T002c delivered, with a live check of the maximized editor. Done (0036:T002c, 2026-12-07): `kMaxVolumeExtent` 2048, the Vulkan backend also checks the device's `maxImageDimension3D` (the specification guarantees only 256, so the decision's "Vulkan guaranteed minimum" was a misstatement: 2048 is what desktop drivers report, 8192 on the RX 7900 XTX), a refused size is logged once and not retried until the render size changes; the maximized editor (2200 px Renderer view, 275 x 136 x 128 volumes) showed the volumetric fog with the lamps in it and a clean log.
+- **Revisit:** if the memory of the view-sized volumes (about 33 MB per RGBA16F volume at 4K, three volumes) becomes a problem.

@@ -124,8 +124,6 @@ private:
     assets::AssetManager& assets_;
     DrawMaterial plain_material_;
     std::unique_ptr<scene_renderer::SceneRenderer> renderer_;
-    rhi::ImageHandle depth_image_{};
-    bool depth_ready_ = false;
 
     // The policy: the cache and the pane state, which preview renders next, the invalidation and
     // the delayed release of retired descriptor sets (device-free, CPU-tested).

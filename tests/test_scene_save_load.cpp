@@ -3,6 +3,7 @@
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene/component_serialization.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/scene/scene_migration.hpp>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -144,9 +145,10 @@ std::string name_of(Scene& scene, Entity entity) {
 }
 } // namespace
 
-TEST_CASE("Scene save/load round-trips names, writes version 2 and leaves unnamed entities "
-          "without a Name key",
-          "[scene][name]") {
+TEST_CASE(
+    "Scene save/load round-trips names, writes the current version and leaves unnamed entities "
+    "without a Name key",
+    "[scene][name]") {
     const auto path = temp_scene_path("names");
 
     Scene original;
@@ -166,7 +168,7 @@ TEST_CASE("Scene save/load round-trips names, writes version 2 and leaves unname
     {
         std::ifstream file(path);
         const nlohmann::json root = nlohmann::json::parse(file);
-        CHECK(root.at("version").get<int>() == 2);
+        CHECK(root.at("version").get<int>() == aurore::scene::kSceneFileVersion);
         std::size_t named = 0;
         for (const auto& entity_json : root.at("entities")) {
             if (entity_json.at("components").contains("Name")) {
@@ -283,9 +285,10 @@ std::size_t count_lights(Scene& scene) {
 }
 } // namespace
 
-TEST_CASE("Scene save/load round-trips lights with identical parameters, writes version 2 and "
-          "saves a Light entity by its Transform",
-          "[scene][light]") {
+TEST_CASE(
+    "Scene save/load round-trips lights with identical parameters, writes the current version and "
+    "saves a Light entity by its Transform",
+    "[scene][light]") {
     using aurore::ecs::Light;
     using aurore::ecs::LightType;
     const auto path = temp_scene_path("lights");
@@ -322,7 +325,7 @@ TEST_CASE("Scene save/load round-trips lights with identical parameters, writes 
     {
         std::ifstream file(path);
         const nlohmann::json root = nlohmann::json::parse(file);
-        CHECK(root.at("version").get<int>() == 2);
+        CHECK(root.at("version").get<int>() == aurore::scene::kSceneFileVersion);
         CHECK(root.at("entities").size() == 2);
     }
 
@@ -411,7 +414,8 @@ std::size_t count_material_refs(Scene& scene) {
 }
 } // namespace
 
-TEST_CASE("Scene save/load round-trips a MaterialRef with the identical id, writes version 2 and "
+TEST_CASE("Scene save/load round-trips a MaterialRef with the identical id, writes the current "
+          "version and "
           "writes only the id",
           "[scene][material]") {
     using aurore::ecs::MaterialRef;
@@ -434,7 +438,7 @@ TEST_CASE("Scene save/load round-trips a MaterialRef with the identical id, writ
     {
         std::ifstream file(path);
         const nlohmann::json root = nlohmann::json::parse(file);
-        CHECK(root.at("version").get<int>() == 2);
+        CHECK(root.at("version").get<int>() == aurore::scene::kSceneFileVersion);
         std::size_t with_reference = 0;
         for (const nlohmann::json& entity : root.at("entities")) {
             const nlohmann::json& components = entity.at("components");
@@ -560,7 +564,8 @@ std::size_t entity_count(Scene& scene) {
 
 } // namespace
 
-TEST_CASE("Scene save/load round-trips the environment with the identical id and writes version 2",
+TEST_CASE("Scene save/load round-trips the environment with the identical id and writes the "
+          "current version",
           "[scene][environment]") {
     const aurore::assets::AssetId sky = aurore::assets::AssetId::generate();
     Scene original;
@@ -571,7 +576,7 @@ TEST_CASE("Scene save/load round-trips the environment with the identical id and
     const auto path = temp_scene_path("environment_round_trip");
     original.save(path);
     const nlohmann::json written = read_json(path);
-    CHECK(written.at("version") == 2);
+    CHECK(written.at("version") == aurore::scene::kSceneFileVersion);
     REQUIRE(written.contains("environment"));
     CHECK(written.at("environment").at("asset") == sky.to_string());
     CHECK(written.at("environment").at("visible") == true);
@@ -737,8 +742,9 @@ Entity find_named(Scene& scene, const std::string& name) {
 }
 } // namespace
 
-TEST_CASE("Scene save/load round-trips rigid bodies and colliders exactly and writes version 2",
-          "[scene][physics]") {
+TEST_CASE(
+    "Scene save/load round-trips rigid bodies and colliders exactly and writes the current version",
+    "[scene][physics]") {
     using aurore::ecs::Collider;
     using aurore::ecs::RigidBody;
     using aurore::physics::BoxShape;
@@ -785,7 +791,7 @@ TEST_CASE("Scene save/load round-trips rigid bodies and colliders exactly and wr
     }
 
     const nlohmann::json file = read_json(path);
-    CHECK(file.at("version").get<int>() == 2);
+    CHECK(file.at("version").get<int>() == aurore::scene::kSceneFileVersion);
     CHECK(file.at("entities").size() == 4);
     // No runtime body id is ever written: the entries hold exactly their documented keys.
     for (const auto& entity : file.at("entities")) {

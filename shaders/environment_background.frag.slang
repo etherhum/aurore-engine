@@ -5,9 +5,11 @@
 // With a sky (the atmosphere record's has-atmosphere flag) it instead reads the per-frame sky-view
 // lookup along the ray, times the sun's illuminance, and adds the sun disc: a uniform disc of the
 // sun's angular radius whose luminance is the illuminance over the disc's solid angle, attenuated
-// by the transmittance lookup along the ray and hidden below the horizon. Either way it applies the
-// lit shader's exposure and ACES tone map, so the background and the lighting share one colour
-// path.
+// by the transmittance lookup along the ray and hidden below the horizon. Either way it writes the
+// lit shader's pre-exposed radiance (times the scene's exposure) with alpha 1 to the scene
+// renderer's HDR target (0036:T001, ADR-0034 section 2), and the post pass applies ACES, so the
+// background and the lighting share one colour path. The background writes no depth, so the post
+// pass applies no aerial perspective to it, as before.
 //
 // ENTITY_ID_OUTPUT = 1 adds the R32G32_UINT id target of the editor's lit pipelines and writes the
 // null entity (ecs::kNullEntity = {0xFFFFFFFF, 0}, the same as the id target's clear value) there,
@@ -15,7 +17,6 @@
 // back as an unknown entity and the pick would be refused.
 #include "atmosphere_common.slang"
 #include "environment_params.slang"
-#include "tone_mapping.slang"
 
 // Matches aurore::scene_renderer::BackgroundPushConstants (48 B): the camera ray basis. A pixel at
 // NDC (x, y) looks along forward + x * right_scaled - y * up_scaled (NDC y is down; the scaled axes
@@ -104,8 +105,8 @@ float4 background_color(FragmentInput input) {
         radiance = environmentSpecular.SampleLevel(environment_direction(environment, ray), 0.0).rgb *
                    environment.intensity;
     }
-    // The lit shader's exposure, then its tone map (ADR-0033 section 5).
-    return float4(aces_approx(radiance * environment_exposure(environment)), 1.0);
+    // The lit shader's exposure (ADR-0033 section 5); the post pass tone-maps.
+    return float4(radiance * environment_exposure(environment), 1.0);
 }
 
 #if ENTITY_ID_OUTPUT

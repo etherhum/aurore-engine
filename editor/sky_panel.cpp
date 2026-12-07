@@ -6,6 +6,7 @@
 #include <imgui.h>
 #include <optional>
 
+#include "fog_authoring.hpp"
 #include "sky_authoring.hpp"
 
 namespace aurore::editor {
@@ -87,6 +88,72 @@ void draw_sky_section(scene::Scene& scene, EditHistory& history) {
         }
     }
     // A safety net for the history bracket: no widget is held, so no drag can still be open.
+    if (history.environment_edit_open() && !ImGui::IsAnyItemActive()) {
+        history.end_environment_edit();
+    }
+    ImGui::End();
+}
+
+void draw_fog_section(scene::Scene& scene, EditHistory& history) {
+    ImGui::Begin("Scene");
+    if (ImGui::CollapsingHeader("Volumetric fog", ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool fog_on = scene.fog().has_value();
+        if (ImGui::Checkbox("Volumetric fog##fog", &fog_on)) {
+            enable_scene_fog(scene, history, fog_on);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("A height fog lit by the sun, its shadows, the sky and the point "
+                              "lights, volumetric near the camera.");
+        }
+
+        if (const std::optional<scene::FogSettings> current = scene.fog(); current.has_value()) {
+            scene::FogSettings edited = *current;
+            // One drag of `value` edits one member of `edited` and writes the whole fog.
+            const auto drag = [&](const char* label, float* value, float speed, float low,
+                                  float high, const char* format, ImGuiSliderFlags flags,
+                                  const char* tooltip) {
+                const bool changed = ImGui::DragFloat(label, value, speed, low, high, format,
+                                                      ImGuiSliderFlags_AlwaysClamp | flags);
+                drag_edit(scene, history, changed, [&] { set_scene_fog(scene, history, edited); });
+                if (tooltip != nullptr && ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s", tooltip);
+                }
+            };
+            drag("Density (1/m)##fog", &edited.density, 0.0005F, 0.0F, kMaxAuthoredFogDensity,
+                 "%.4f", ImGuiSliderFlags_Logarithmic,
+                 "Extinction at and below the base height: 0.01 is light haze, 0.1 thick fog.");
+            drag("Base height (m)##fog", &edited.base_height, 0.05F, -1000.0F, 1000.0F, "%.2f",
+                 ImGuiSliderFlags_None, "The fog is constant below it and thins above it.");
+            drag("Height falloff (1/m)##fog", &edited.height_falloff, 0.005F, 0.0F,
+                 kMaxAuthoredFogHeightFalloff, "%.3f", ImGuiSliderFlags_Logarithmic,
+                 "How fast the fog thins above the base height (0: the same everywhere).");
+
+            const bool albedo_changed =
+                ImGui::ColorEdit3("Albedo##fog", edited.albedo.data(),
+                                  ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker);
+            drag_edit(scene, history, albedo_changed,
+                      [&] { set_scene_fog(scene, history, edited); });
+
+            drag("Anisotropy##fog", &edited.anisotropy, 0.005F, -scene::kFogMaxAnisotropy,
+                 scene::kFogMaxAnisotropy, "%.3f", ImGuiSliderFlags_None,
+                 "Forward scattering toward the light above 0 (bright halos around the sun "
+                 "and the lamps).");
+            drag("Noise strength##fog", &edited.noise_strength, 0.005F, 0.0F, 1.0F, "%.3f",
+                 ImGuiSliderFlags_None, "How much the drifting noise breaks the fog up.");
+            drag("Noise scale (m)##fog", &edited.noise_scale, 0.1F, kMinAuthoredFogNoiseScale,
+                 kMaxAuthoredFogNoiseScale, "%.2f", ImGuiSliderFlags_Logarithmic,
+                 "The size of the noise's features.");
+
+            const bool wind_changed = ImGui::DragFloat3("Wind (m/s)##fog", edited.wind.data(),
+                                                        0.05F, -100.0F, 100.0F, "%.2f");
+            drag_edit(scene, history, wind_changed, [&] { set_scene_fog(scene, history, edited); });
+
+            drag("Volumetric distance (m)##fog", &edited.volumetric_distance, 0.5F,
+                 scene::kFogMinVolumetricDistance, scene::kFogMaxVolumetricDistance, "%.1f",
+                 ImGuiSliderFlags_Logarithmic,
+                 "The fog is volumetric (shafts, lamps) up to this distance and analytic beyond.");
+        }
+    }
     if (history.environment_edit_open() && !ImGui::IsAnyItemActive()) {
         history.end_environment_edit();
     }

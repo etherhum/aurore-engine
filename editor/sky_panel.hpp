@@ -14,4 +14,10 @@ namespace aurore::editor {
 // window.
 void draw_sky_section(scene::Scene& scene, EditHistory& history);
 
+// The "Volumetric fog" section of the same window (ADR-0034 sections 3 and 7, 0036:T003): the fog
+// switch, its density, base height, height falloff, albedo, anisotropy, noise (strength, scale,
+// wind) and volumetric distance, every edit through fog_authoring (one undo step each). Call once
+// per frame after draw_sky_section.
+void draw_fog_section(scene::Scene& scene, EditHistory& history);
+
 } // namespace aurore::editor

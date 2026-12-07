@@ -50,6 +50,7 @@ RuntimeCopy copy_scene_for_play(scene::Scene& authored) {
     // Scene data like the environment (ADR-0033 section 6): the runtime copy renders with them.
     copy.scene->set_exposure(authored.exposure());
     copy.scene->set_sky(authored.sky());
+    copy.scene->set_fog(authored.fog()); // ADR-0034 section 7, the same scene data
     return copy;
 }
 

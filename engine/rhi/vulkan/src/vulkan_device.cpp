@@ -61,8 +61,10 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     // vulkan_pipeline.cpp).
     compute_jobs_ =
         std::make_unique<VulkanComputeJobs>(device_info_.device, device_info_.queue_family_index);
-    pipelines_ = std::make_unique<VulkanPipelineManager>(device_info_.device, bindless_->layout(),
-                                                         compute_jobs_->layout());
+    // The pass-input set of every graphics layout (0036:T001).
+    pass_inputs_ = std::make_unique<VulkanPassInputs>(device_info_.device);
+    pipelines_ = std::make_unique<VulkanPipelineManager>(
+        device_info_.device, bindless_->layout(), compute_jobs_->layout(), pass_inputs_->layout());
 
     // 7.5. Create the engine's single shadow map depth image array
     // (spec 0009 T009) and bind it to kShadowMapArrayDescriptorBinding
@@ -112,6 +114,7 @@ VulkanDevice::~VulkanDevice() {
     destroy_pixel_readback();
 
     pipelines_.reset();
+    pass_inputs_.reset();
     compute_jobs_.reset();
     bindless_.reset();
     if (resources_) {
@@ -263,9 +266,38 @@ void VulkanDevice::create_atmosphere_placeholders() {
         views[i] = resources_->get_image_view(atmosphere_placeholders_[i]);
     }
     bindless_->write_atmosphere_images(views, resources_->environment_sampler());
-    AURORE_LOG_INFO("RHI", "Atmosphere placeholders created and bound (bindings {} to {}).",
+    // The fog volume's placeholder (0036:T002) is the same black 3D image.
+    bindless_->write_fog_volume(views.back(), resources_->environment_sampler());
+    AURORE_LOG_INFO("RHI",
+                    "Atmosphere placeholders created and bound (bindings {} to {}, and {} for the "
+                    "fog volume).",
                     kAtmosphereTransmittanceDescriptorBinding,
-                    kAtmosphereAerialPerspectiveDescriptorBinding);
+                    kAtmosphereAerialPerspectiveDescriptorBinding, kFogVolumeDescriptorBinding);
+}
+
+void VulkanDevice::apply_fog_binding() {
+    const ImageHandle requested = fog_binding_.volume();
+    const VulkanImageRecord* record =
+        requested.valid() ? resources_->find_image(requested) : nullptr;
+    bindless_->write_fog_volume(
+        resources_->get_image_view(record != nullptr ? requested : atmosphere_placeholders_.back()),
+        resources_->environment_sampler());
+    fog_binding_.mark_applied();
+}
+
+void VulkanDevice::bind_fog(ImageHandle volume) {
+    if (volume.valid()) {
+        const VulkanImageRecord* record = resources_->find_image(volume);
+        if (record == nullptr || record->mip_views.empty() ||
+            record->format != Format::R16G16B16A16_SFLOAT ||
+            !has_flag(record->usage, ImageUsage::Sampled) || record->cube ||
+            record->array_layers != 1 || record->depth <= 1) {
+            AURORE_LOG_ERROR("RHI", "bind_fog: the fog volume must be a live sampled 3D image; "
+                                    "nothing was bound.");
+            return;
+        }
+    }
+    fog_binding_.request(volume);
 }
 
 void VulkanDevice::apply_atmosphere_binding() {
@@ -379,6 +411,10 @@ void VulkanDevice::update_atmosphere(const void* data, std::size_t size) {
     bindless_->write_atmosphere_params(data, size);
 }
 
+void VulkanDevice::update_fog(const void* data, std::size_t size) {
+    bindless_->write_fog_params(data, size);
+}
+
 bool VulkanDevice::run_compute_job(const ComputeJobDesc& desc,
                                    const std::function<void(CommandList&)>& record) {
     if (recording_frame_ || in_compute_job_) {
@@ -423,6 +459,7 @@ void VulkanDevice::destroy_image(ImageHandle image) {
     // deferred destruction below can run.
     environment_binding_.on_destroy(image);
     atmosphere_binding_.on_destroy(image);
+    fog_binding_.on_destroy(image);
     deletion_queue_->schedule(
         [resources = resources_.get(), image]() { resources->destroy_image(image); });
 }
@@ -798,8 +835,13 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
         frame_context_->wait_for_all_in_flight_fences();
         apply_atmosphere_binding();
     }
+    if (fog_binding_.dirty()) { // and the fog volume's (0036:T002)
+        frame_context_->wait_for_all_in_flight_fences();
+        apply_fog_binding();
+    }
     // This slot's previous in-frame compute sets and transient views are no longer in use.
     compute_jobs_->begin_frame(frame_context_->current_frame_index());
+    pass_inputs_->begin_frame(frame_context_->current_frame_index());
 
     // Safe point: this frame slot's in-flight fence has just been
     // waited on, so any resource scheduled for deletion far enough in
@@ -847,10 +889,10 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     bindless_->record_pending_uploads(frame.command_buffer, frame_context_->current_frame_index(),
                                       diffuse_source, environment_diffuse_offset_);
 
-    VulkanCommandList cmd_list(frame.command_buffer, swapchain_->image(image_index),
-                               swapchain_->image_view(image_index), swapchain_->extent(),
-                               *resources_, *pipelines_, bindless_->set(), VK_NULL_HANDLE,
-                               compute_jobs_.get(), frame_context_->current_frame_index());
+    VulkanCommandList cmd_list(
+        frame.command_buffer, swapchain_->image(image_index), swapchain_->image_view(image_index),
+        swapchain_->extent(), *resources_, *pipelines_, bindless_->set(), VK_NULL_HANDLE,
+        compute_jobs_.get(), frame_context_->current_frame_index(), pass_inputs_.get());
 
     // Transition swapchain image: Undefined -> ColorAttachmentWrite
     cmd_list.transition_swapchain_image({

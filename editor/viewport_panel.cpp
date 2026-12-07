@@ -29,8 +29,7 @@ ViewportPanel::~ViewportPanel() {
 
 void ViewportPanel::destroy_images() {
     invalidate_picking();
-    if (texture_id_ == VK_NULL_HANDLE && !color_image_.valid() && !depth_image_.valid() &&
-        !id_image_.valid()) {
+    if (texture_id_ == VK_NULL_HANDLE && !color_image_.valid() && !id_image_.valid()) {
         return;
     }
     // The device has up to 2 frames in flight (VulkanFrameContext) - an
@@ -51,10 +50,7 @@ void ViewportPanel::destroy_images() {
         device_.destroy_image(color_image_);
         color_image_ = rhi::ImageHandle{};
     }
-    if (depth_image_.valid()) {
-        device_.destroy_image(depth_image_);
-        depth_image_ = rhi::ImageHandle{};
-    }
+
     if (id_image_.valid()) {
         device_.destroy_image(id_image_);
         id_image_ = rhi::ImageHandle{};
@@ -73,14 +69,6 @@ void ViewportPanel::recreate_images(int width, int height) {
     color_desc.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
     color_desc.memory = rhi::MemoryUsage::GpuOnly;
     color_image_ = device_.create_image(color_desc);
-
-    rhi::ImageDesc depth_desc{};
-    depth_desc.width = static_cast<std::uint32_t>(width);
-    depth_desc.height = static_cast<std::uint32_t>(height);
-    depth_desc.format = rhi::Format::D32_SFLOAT;
-    depth_desc.usage = rhi::ImageUsage::DepthStencilAttachment;
-    depth_desc.memory = rhi::MemoryUsage::GpuOnly;
-    depth_image_ = device_.create_image(depth_desc);
 
     rhi::ImageDesc id_desc{};
     id_desc.width = static_cast<std::uint32_t>(width);
@@ -360,8 +348,7 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene_renderer::SceneRenderer*
     // them, even while this new recording is not yet a submitted frame.
     submitted_frame_.reset();
     candidate_frame_.reset();
-    if (!viewport_image_available(image_region_) || !color_image_.valid() ||
-        !depth_image_.valid() || !id_image_.valid()) {
+    if (!viewport_image_available(image_region_) || !color_image_.valid() || !id_image_.valid()) {
         return;
     }
 
@@ -375,27 +362,35 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene_renderer::SceneRenderer*
     const rhi::ResourceState color_before = images_need_initial_transition_
                                                 ? rhi::ResourceState::Undefined
                                                 : rhi::ResourceState::ShaderReadOnly;
-    cmd.transition_image(color_image_, color_before, rhi::ResourceState::ColorAttachmentWrite);
-    cmd.transition_image(depth_image_,
-                         images_need_initial_transition_ ? rhi::ResourceState::Undefined
-                                                         : rhi::ResourceState::DepthAttachmentWrite,
-                         rhi::ResourceState::DepthAttachmentWrite);
     cmd.transition_image(id_image_,
                          images_need_initial_transition_ ? rhi::ResourceState::Undefined
                                                          : rhi::ResourceState::ColorAttachmentWrite,
                          rhi::ResourceState::ColorAttachmentWrite);
     images_need_initial_transition_ = false;
 
-    const rhi::OffscreenRenderingDesc rendering{
-        .color_image = color_image_,
-        .depth_image = depth_image_,
-        .clear_color = {0.02F, 0.02F, 0.03F, 1.0F},
-        .auxiliary_color_image = id_image_,
-        .auxiliary_clear_color = {ecs::kNullEntity.index, ecs::kNullEntity.generation, 0, 0},
-    };
+    constexpr std::array<float, 4> kClearColor = {0.02F, 0.02F, 0.03F, 1.0F};
+    const std::array<std::uint32_t, 4> id_clear = {ecs::kNullEntity.index,
+                                                   ecs::kNullEntity.generation, 0, 0};
+    // The scene pass renders into the renderer's own HDR and depth targets and this panel's id
+    // target (0036:T001); the post pass then resolves it into the colour image. Without a renderer
+    // the colour and id images are only cleared.
+    if (renderer != nullptr) {
+        renderer->record_scene(cmd,
+                               scene_renderer::ScenePassTargets{
+                                   .entity_id = id_image_,
+                                   .entity_id_clear = id_clear,
+                                   .clear_color = {kClearColor[0], kClearColor[1], kClearColor[2]},
+                               });
+    }
+    cmd.transition_image(color_image_, color_before, rhi::ResourceState::ColorAttachmentWrite);
+    rhi::OffscreenRenderingDesc rendering{.color_image = color_image_, .clear_color = kClearColor};
+    if (renderer == nullptr) {
+        rendering.auxiliary_color_image = id_image_;
+        rendering.auxiliary_clear_color = id_clear;
+    }
     cmd.begin_offscreen_rendering(rendering);
     if (renderer != nullptr) {
-        renderer->draw(cmd);
+        renderer->draw_post(cmd);
     }
     cmd.end_rendering();
     cmd.transition_image(color_image_, rhi::ResourceState::ColorAttachmentWrite,

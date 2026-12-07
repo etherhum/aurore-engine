@@ -28,10 +28,13 @@ public:
     // exact byte layout). One shared layout is sufficient: M3 has a single
     // global bindless descriptor set (T003). `compute_job_set_layout` (may be
     // VK_NULL_HANDLE; 0024:T001a) is added at set kComputeJobDescriptorSet to
-    // every COMPUTE pipeline's layout, behind a non-null set-0 layout.
+    // every COMPUTE pipeline's layout, behind a non-null set-0 layout, and
+    // `pass_input_set_layout` (may be VK_NULL_HANDLE; 0036:T001) at set
+    // kPassInputDescriptorSet to every GRAPHICS pipeline's layout the same way.
     explicit VulkanPipelineManager(VkDevice device,
                                    VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE,
-                                   VkDescriptorSetLayout compute_job_set_layout = VK_NULL_HANDLE);
+                                   VkDescriptorSetLayout compute_job_set_layout = VK_NULL_HANDLE,
+                                   VkDescriptorSetLayout pass_input_set_layout = VK_NULL_HANDLE);
     ~VulkanPipelineManager();
 
     VulkanPipelineManager(const VulkanPipelineManager&) = delete;
@@ -53,6 +56,7 @@ private:
     VkDevice device_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout bindless_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout compute_job_set_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout pass_input_set_layout_ = VK_NULL_HANDLE;
     std::uint64_t next_pipeline_id_ = 1;
     std::unordered_map<std::uint64_t, VulkanPipelineRecord> pipelines_;
 };

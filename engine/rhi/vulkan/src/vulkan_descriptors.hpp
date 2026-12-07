@@ -249,6 +249,44 @@ private:
     bool dirty_ = false;
 };
 
+// The fog twin of AtmosphereBindingState (ADR-0034 section 6, 0036:T002): the one image the caller
+// asked to be the integrated fog volume (binding 15), with the same rules. Vulkan-free and
+// unit-testable (test_rhi_volumes.cpp).
+class FogBindingState {
+public:
+    void request(ImageHandle volume) noexcept {
+        if (volume == volume_) {
+            return;
+        }
+        volume_ = volume;
+        dirty_ = true;
+    }
+
+    bool on_destroy(ImageHandle image) noexcept {
+        const bool hit = image.valid() && image == volume_;
+        if (hit) {
+            volume_ = ImageHandle{};
+        }
+        dirty_ = dirty_ || hit;
+        return hit;
+    }
+
+    [[nodiscard]] bool dirty() const noexcept {
+        return dirty_;
+    }
+    // The requested volume (null = the placeholder).
+    [[nodiscard]] ImageHandle volume() const noexcept {
+        return volume_;
+    }
+    void mark_applied() noexcept {
+        dirty_ = false;
+    }
+
+private:
+    ImageHandle volume_{};
+    bool dirty_ = false;
+};
+
 // Global bindless descriptor set (spec 0003 Q2: classic Descriptor
 // Indexing, not VK_EXT_descriptor_heap). A single VkDescriptorSetLayout
 // with one binding (VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -418,6 +456,10 @@ public:
     // equal kAtmosphereParamsSize. Shaped and timed exactly like write_environment_params().
     void write_atmosphere_params(const void* data, std::size_t size);
 
+    // Queues the fog parameter record (Device::update_fog, 0036:T002): `size` must equal
+    // kFogParamsSize. Shaped and timed exactly like write_atmosphere_params().
+    void write_fog_params(const void* data, std::size_t size);
+
     // Writes the combined image/sampler descriptors of the environment cube and BRDF lookup
     // (bindings 7 and 8) with `sampler` (the device's clamp-to-edge environment sampler); the
     // views must be a cube view and a 2D view of sampled images in the shader-read layout. Not
@@ -431,6 +473,11 @@ public:
     // AtmosphereBindingState order, of sampled images in the shader-read layout. Not frame-safe by
     // itself, exactly like write_environment_images.
     void write_atmosphere_images(const std::array<VkImageView, 4>& views, VkSampler sampler) const;
+
+    // Writes the fog volume's combined image/sampler descriptor (binding 15, 0036:T002): a 3D view
+    // of a sampled image in the shader-read layout. Not frame-safe by itself, exactly like
+    // write_environment_images.
+    void write_fog_volume(VkImageView view, VkSampler sampler) const;
 
     // Records the pending light/cascade uploads (if any) into `cmd`, which
     // must be in the recording state with `frame_slot`'s in-flight fence
@@ -504,6 +551,10 @@ private:
     VkBuffer atmosphere_params_buffer_ = VK_NULL_HANDLE;
     VmaAllocation atmosphere_params_allocation_ = VK_NULL_HANDLE;
 
+    // The FogParams record (0036:T002, binding kFogParamsDescriptorBinding), like the atmosphere's.
+    VkBuffer fog_params_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation fog_params_allocation_ = VK_NULL_HANDLE;
+
     // Frame-in-flight safe uploads (0021:T001a). The two storage buffers
     // above are read by up to kUploadSlotCount frames still executing on
     // the GPU, so the CPU never writes them: write_lights() /
@@ -523,6 +574,8 @@ private:
     bool environment_dirty_ = false;
     std::vector<std::byte> pending_atmosphere_;
     bool atmosphere_dirty_ = false;
+    std::vector<std::byte> pending_fog_;
+    bool fog_dirty_ = false;
     std::size_t pending_light_bytes_ = 0;
     std::size_t pending_cascade_bytes_ = 0;
     bool lights_dirty_ = false;
@@ -533,8 +586,8 @@ private:
         void* mapped = nullptr;
     };
     // One buffer per frame slot: [lights block | shadow cascade block | material records block |
-    // environment record | atmosphere record]; the material block is indexed like the material
-    // buffer (slot * kMaterialParamsStride).
+    // environment record | atmosphere record | fog record]; the material block is indexed like the
+    // material buffer (slot * kMaterialParamsStride).
     std::array<UploadStaging, kUploadSlotCount> upload_staging_{};
 
     // GPU-internal only (spec 0008 T007) - written by the light-culling

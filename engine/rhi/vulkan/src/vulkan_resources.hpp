@@ -161,6 +161,7 @@ private:
     VkFormatFeatureFlags rgba16f_optimal_features_ = 0;
     std::uint32_t max_color_attachments_ = 0;
     std::uint32_t max_image_dimension_2d_ = 0;
+    std::uint32_t max_image_dimension_3d_ = 0;
     float max_sampler_anisotropy_ = 0.0F;
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;

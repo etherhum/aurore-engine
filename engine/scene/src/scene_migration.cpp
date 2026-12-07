@@ -65,6 +65,16 @@ nlohmann::json migrate_scene_v1_to_v2(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v2_to_v3(nlohmann::json document) {
+    if (document_version(document) != 2) {
+        throw std::invalid_argument("scene migration: version 2 to 3 needs a version 2 document");
+    }
+    // A version 2 reader ignored any `fog` key, so a stray one must not turn the fog on now.
+    document.erase("fog");
+    document["version"] = 3;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -74,6 +84,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     // Each step brings the document one version forward; a later version appends its step.
     if (version == 1) {
         document = migrate_scene_v1_to_v2(std::move(document));
+    }
+    if (document_version(document) == 2) {
+        document = migrate_scene_v2_to_v3(std::move(document));
     }
     return document;
 }

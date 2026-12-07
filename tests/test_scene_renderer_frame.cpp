@@ -59,6 +59,10 @@ public:
         ++dispatches;
     }
     void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc&) override {}
+    void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {
+        ++pass_input_binds;
+    }
+    std::uint32_t pass_input_binds = 0;
     void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {
         ++barriers;
     }
@@ -122,8 +126,8 @@ TEST_CASE(
     preview_desc.atmosphere = false;
     SceneRenderer preview(device, preview_desc);
     // Light culling plus the transmittance, multiple-scattering, sky-view and aerial-perspective
-    // pipelines.
-    CHECK(compute_with_culling == 5);
+    // pipelines, and the fog injection and integration pipelines (0036:T002).
+    CHECK(compute_with_culling == 7);
     CHECK(device.compute_pipelines_created() == compute_with_culling);
 
     FrameInput input = frame_with({});
@@ -350,7 +354,8 @@ TEST_CASE("an environment changes no draw: the same frame submits the same draws
     const FrameStats without = scene.frame_stats();
     RecordingCommandList plain_cmd;
     scene.record_prepasses(plain_cmd);
-    scene.draw(plain_cmd);
+    scene.record_scene(plain_cmd, {});
+    scene.draw_post(plain_cmd);
 
     FrameInput lit = frame_with(lights);
     lit.environment = {.map = &map, .brdf_lookup = lookup};
@@ -358,7 +363,8 @@ TEST_CASE("an environment changes no draw: the same frame submits the same draws
     const FrameStats with = scene.frame_stats();
     RecordingCommandList lit_cmd;
     scene.record_prepasses(lit_cmd);
-    scene.draw(lit_cmd);
+    scene.record_scene(lit_cmd, {});
+    scene.draw_post(lit_cmd);
 
     CHECK(with.environment_active);
     CHECK(with.draws_submitted == without.draws_submitted);
@@ -442,7 +448,7 @@ TEST_CASE("the background is the first draw of a frame and only when asked for",
     };
     const auto record = [](SceneRenderer& renderer) {
         RecordingCommandList cmd;
-        renderer.draw(cmd);
+        renderer.record_scene(cmd, ScenePassTargets{.entity_id = {.id = 99}});
         return cmd;
     };
 
@@ -506,7 +512,7 @@ TEST_CASE("with a sky the background is the sky only when the frame recorded its
     };
     const auto record = [](SceneRenderer& renderer) {
         RecordingCommandList cmd;
-        renderer.draw(cmd);
+        renderer.record_scene(cmd, ScenePassTargets{.entity_id = {.id = 99}});
         return cmd;
     };
 

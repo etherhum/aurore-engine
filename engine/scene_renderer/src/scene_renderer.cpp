@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <glm/gtc/matrix_access.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <optional>
 #include <sstream>
@@ -48,6 +49,65 @@ struct BackgroundPushConstants {
     float _pad2;
 };
 static_assert(sizeof(BackgroundPushConstants) == 48);
+
+// Matches post_process.frag.slang's PushConstants exactly (0036:T001; the fog flags and the far
+// plane since 0036:T002).
+struct PostPushConstants {
+    float inverse_view_projection[16];
+    float camera_position[3];
+    std::uint32_t fog_flags;
+    float screen_size[2];
+    float far_plane;
+    float _pad1;
+};
+static_assert(sizeof(PostPushConstants) == 96);
+constexpr std::uint32_t kPostFogVolume = 1; // post_process.frag.slang's kPostFogVolume
+
+// Matches fog_inject.comp.slang's PushConstants exactly (0036:T002, T002a): the current camera's
+// view rays and the previous camera, with the volume size, jitter, flags and noise drift in the
+// spare fourth components (128 B, the guaranteed push-constant range).
+struct FogInjectPushConstants {
+    float camera_position[3];
+    std::uint32_t size; // width | height << 16
+    float ray_centre[3];
+    float jitter;
+    float ray_right[3];
+    std::uint32_t flags;
+    float ray_up[3];
+    float noise_offset_x;
+    float previous_position[3];
+    float noise_offset_y;
+    float to_previous_row0[3];
+    float noise_offset_z;
+    float to_previous_row1[3];
+    float near_plane; // the cluster lookup's depth range (0036:T002b)
+    float to_previous_row2[3];
+    float far_plane;
+};
+static_assert(sizeof(FogInjectPushConstants) == 128);
+constexpr std::uint32_t kFogInjectShadows = 1;     // fog_inject.comp.slang's kFogInjectShadows
+constexpr std::uint32_t kFogInjectHistory = 2;     // fog_inject.comp.slang's kFogInjectHistory
+constexpr std::uint32_t kFogInjectPointLights = 4; // fog_inject.comp.slang's kFogInjectPointLights
+
+void put_vec3(float (&destination)[3], const glm::vec3& value) noexcept {
+    destination[0] = value.x;
+    destination[1] = value.y;
+    destination[2] = value.z;
+}
+
+// Matches fog_integrate.comp.slang's PushConstants exactly (0036:T002).
+struct FogIntegratePushConstants {
+    std::uint32_t width;
+    std::uint32_t height;
+    std::uint32_t _pad[2];
+};
+static_assert(sizeof(FogIntegratePushConstants) == 16);
+constexpr std::uint32_t kFogInjectGroupEdge = 4;    // numthreads(4, 4, 4) of fog_inject
+constexpr std::uint32_t kFogIntegrateGroupEdge = 8; // numthreads(8, 8, 1) of fog_integrate
+
+[[nodiscard]] std::uint32_t groups_of(std::uint32_t count, std::uint32_t edge) noexcept {
+    return (count + edge - 1) / edge;
+}
 
 // Matches light_culling.comp.slang's CullingPushConstants exactly (spec 0008 T008/T009).
 struct CullingPushConstants {
@@ -237,12 +297,22 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     validate_descriptor_binding(frag_reflection, "environmentParams",
                                 rhi::kEnvironmentParamsDescriptorSet,
                                 rhi::kEnvironmentParamsDescriptorBinding);
-    // The aerial perspective (0035:T002a): the froxel volume and the atmosphere record.
-    validate_descriptor_binding(frag_reflection, "atmosphereAerialPerspective",
+    // The post pass (0036:T001): the exposure, the aerial perspective (0035:T002a, moved here from
+    // the lit shader: the froxel volume and the atmosphere record) and the pass inputs.
+    const std::filesystem::path post_reflection = directory / "post_process.frag.slang.json";
+    validate_descriptor_binding(post_reflection, "environmentParams",
+                                rhi::kEnvironmentParamsDescriptorSet,
+                                rhi::kEnvironmentParamsDescriptorBinding);
+    validate_descriptor_binding(post_reflection, "atmosphereAerialPerspective",
                                 rhi::kAtmosphereAerialPerspectiveDescriptorSet,
                                 rhi::kAtmosphereAerialPerspectiveDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "atmosphere", rhi::kAtmosphereParamsDescriptorSet,
+    validate_descriptor_binding(post_reflection, "atmosphere", rhi::kAtmosphereParamsDescriptorSet,
                                 rhi::kAtmosphereParamsDescriptorBinding);
+    validate_descriptor_binding(post_reflection, "sceneColor", rhi::kPassInputDescriptorSet,
+                                rhi::kPassInputColorBinding);
+    validate_descriptor_binding(post_reflection, "sceneDepth", rhi::kPassInputDescriptorSet,
+                                rhi::kPassInputDepthBinding);
+    entity_id_output_ = desc.entity_id_output;
 
     const auto vert_spv =
         read_binary_file(directory / "textured_mesh.vert.slang.INSTANCED_TRANSFORM=1.spv");
@@ -280,8 +350,8 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     base.cull_mode = rhi::CullMode::Back;
     base.depth_test_enable = true;
     base.depth_write_enable = true;
-    base.depth_attachment_format = desc.depth_format;
-    base.color_attachment_format = desc.color_format;
+    base.depth_attachment_format = kDepthFormat;
+    base.color_attachment_format = kHdrColorFormat;
     if (desc.entity_id_output) {
         base.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
     }
@@ -355,8 +425,8 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         background.cull_mode = rhi::CullMode::None;
         background.depth_test_enable = false;
         background.depth_write_enable = false;
-        background.depth_attachment_format = desc.depth_format;
-        background.color_attachment_format = desc.color_format;
+        background.depth_attachment_format = kDepthFormat;
+        background.color_attachment_format = kHdrColorFormat;
         if (desc.entity_id_output) {
             background.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
         }
@@ -419,6 +489,55 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
                                              .entry_point = "main"};
         aerial_perspective.push_constant_size = sizeof(AerialPerspectivePushConstants);
         aerial_perspective_pipeline_ = device_.create_compute_pipeline(aerial_perspective);
+
+        // The volumetric fog (ADR-0034 section 1, 0036:T002): the injection and integration
+        // passes read the device-global fog record and write through the compute set.
+        for (const char* file : {"fog_inject.comp.slang", "fog_integrate.comp.slang"}) {
+            validate_descriptor_binding(directory / (std::string(file) + ".json"), "fog",
+                                        rhi::kFogParamsDescriptorSet,
+                                        rhi::kFogParamsDescriptorBinding);
+        }
+        const auto inject_json = directory / "fog_inject.comp.slang.json";
+        validate_descriptor_binding(inject_json, "lights", 0, rhi::kLightBufferDescriptorBinding);
+        validate_descriptor_binding(inject_json, "shadowCascades", 0,
+                                    rhi::kShadowCascadeBufferDescriptorBinding);
+        validate_descriptor_binding(inject_json, "shadowMap", 0,
+                                    rhi::kShadowMapArrayDescriptorBinding);
+        validate_descriptor_binding(inject_json, "environmentParams", 0,
+                                    rhi::kEnvironmentParamsDescriptorBinding);
+        rhi::ComputePipelineDesc fog_inject{};
+        const auto fog_inject_spv = read_binary_file(directory / "fog_inject.comp.slang.spv");
+        fog_inject.compute_shader = {
+            .stage = rhi::ShaderStage::Compute, .spirv = fog_inject_spv, .entry_point = "main"};
+        fog_inject.push_constant_size = sizeof(FogInjectPushConstants);
+        fog_inject_pipeline_ = device_.create_compute_pipeline(fog_inject);
+
+        rhi::ComputePipelineDesc fog_integrate{};
+        const auto fog_integrate_spv = read_binary_file(directory / "fog_integrate.comp.slang.spv");
+        fog_integrate.compute_shader = {
+            .stage = rhi::ShaderStage::Compute, .spirv = fog_integrate_spv, .entry_point = "main"};
+        fog_integrate.push_constant_size = sizeof(FogIntegratePushConstants);
+        fog_integrate_pipeline_ = device_.create_compute_pipeline(fog_integrate);
+    }
+
+    // The post pass (ADR-0034 section 2): a full-screen triangle over the caller's output, with no
+    // vertex input, no depth attachment and no auxiliary attachment.
+    {
+        const auto post_vert =
+            read_binary_file(directory / "environment_background.vert.slang.spv");
+        const auto post_frag = read_binary_file(directory / "post_process.frag.slang.spv");
+        rhi::GraphicsPipelineDesc post{};
+        post.vertex_shader = {
+            .stage = rhi::ShaderStage::Vertex, .spirv = post_vert, .entry_point = "main"};
+        post.fragment_shader = {
+            .stage = rhi::ShaderStage::Fragment, .spirv = post_frag, .entry_point = "main"};
+        post.topology = rhi::PrimitiveTopology::TriangleList;
+        post.polygon_mode = rhi::PolygonMode::Fill;
+        post.cull_mode = rhi::CullMode::None;
+        post.depth_test_enable = false;
+        post.depth_write_enable = false;
+        post.color_attachment_format = desc.color_format;
+        post_pipeline_ = device_.create_graphics_pipeline(post);
     }
 
     // Depth-only shadow caster pipeline: position stream 0 + the model matrix columns of stream 2.
@@ -498,12 +617,24 @@ void SceneRenderer::destroy_resources() noexcept {
         device_.destroy_pipeline(culling_pipeline_);
         culling_pipeline_ = {};
     }
-    if (background_pipeline_.valid()) {
-        device_.destroy_pipeline(background_pipeline_);
-        background_pipeline_ = {};
+    for (rhi::PipelineHandle* pipeline : {&background_pipeline_, &post_pipeline_}) {
+        if (pipeline->valid()) {
+            device_.destroy_pipeline(*pipeline);
+            *pipeline = {};
+        }
     }
-    for (rhi::PipelineHandle* pipeline : {&transmittance_pipeline_, &multi_scattering_pipeline_,
-                                          &sky_view_pipeline_, &aerial_perspective_pipeline_}) {
+    for (SceneTargets& targets : targets_) {
+        for (const rhi::ImageHandle image : {targets.hdr, targets.depth}) {
+            if (image.valid()) {
+                device_.destroy_image(image);
+            }
+        }
+    }
+    targets_.clear();
+    frame_targets_.reset();
+    for (rhi::PipelineHandle* pipeline :
+         {&transmittance_pipeline_, &multi_scattering_pipeline_, &sky_view_pipeline_,
+          &aerial_perspective_pipeline_, &fog_inject_pipeline_, &fog_integrate_pipeline_}) {
         if (pipeline->valid()) {
             device_.destroy_pipeline(*pipeline);
             *pipeline = {};
@@ -532,8 +663,20 @@ void SceneRenderer::destroy_resources() noexcept {
         }
         atmosphere_record_active_ = false;
     }
-    for (rhi::ImageHandle* image : {&transmittance_image_, &multi_scattering_image_,
-                                    &sky_view_image_, &aerial_perspective_image_}) {
+    // The fog likewise (0036:T002): its record is zeroed so no later frame reads "has fog".
+    if (fog_record_active_) {
+        const lighting::FogParams none{};
+        try {
+            device_.update_fog(&none, sizeof(none));
+        } catch (const std::exception& error) {
+            AURORE_LOG_ERROR("SceneRenderer", "Fog record not cleared: {}", error.what());
+        }
+        fog_record_active_ = false;
+    }
+    for (rhi::ImageHandle* image :
+         {&transmittance_image_, &multi_scattering_image_, &sky_view_image_,
+          &aerial_perspective_image_, &fog_injected_images_[0], &fog_injected_images_[1],
+          &fog_integrated_image_}) {
         if (image->valid()) {
             device_.destroy_image(*image);
             *image = {};
@@ -558,6 +701,8 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     render_width_ = input.render_width;
     render_height_ = input.render_height;
     heatmap_ = input.debug_heatmap;
+    scene_recorded_ = false;
+    select_targets(render_width_, render_height_);
 
     light_set_ = prepare_lights(input.lights);
 
@@ -659,6 +804,15 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     }
     stats_.atmosphere_rebuild = stats_.atmosphere_active && atmosphere_rebuild_;
 
+    stats_.fog_active = false;
+    stats_.fog_volume_bound = false;
+    stats_.fog_volume_recorded = false;
+    stats_.fog_history_used = false;
+    stats_.fog_jitter = 0.0F;
+    if (input.upload_environment) {
+        bind_fog_frame(input);
+    }
+
     plan_ = plan_draws(input.draws);
 
     stats_.draws_submitted = static_cast<std::uint32_t>(plan_.draws.size());
@@ -668,6 +822,110 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     stats_.ignored_point = light_set_.ignored_point;
     stats_.shadows_active = shadows_active_;
     instances_uploaded_ = false;
+}
+
+bool SceneRenderer::ensure_fog_volumes(std::uint32_t width, std::uint32_t height) {
+    const bool same_size = fog_volume_width_ == width && fog_volume_height_ == height;
+    if (same_size && fog_volume_failed_) {
+        // 0036:T002c (KI-0021): a size whose creation failed is not retried every frame; the post
+        // pass keeps the analytic fog until the render size changes.
+        return false;
+    }
+    if (same_size && fog_injected_images_[0].valid() && fog_injected_images_[1].valid() &&
+        fog_integrated_image_.valid()) {
+        return true;
+    }
+    // A new size: retire the old volumes (deferred past in-flight frames).
+    const auto retire = [this] {
+        for (rhi::ImageHandle* image :
+             {&fog_injected_images_[0], &fog_injected_images_[1], &fog_integrated_image_}) {
+            if (image->valid()) {
+                device_.destroy_image(*image);
+                *image = {};
+            }
+        }
+    };
+    retire();
+    fog_volume_width_ = width;
+    fog_volume_height_ = height;
+    fog_history_key_.reset(); // the history belonged to the old volumes
+    const rhi::SampledImageDesc desc{.width = width,
+                                     .height = height,
+                                     .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage,
+                                     .depth = lighting::kFogVolumeSliceCount};
+    // Created one by one, stopping at the first failure, so a refused size costs one device error.
+    bool created = true;
+    for (std::size_t i = 0; created && i < fog_injected_images_.size(); ++i) {
+        fog_injected_images_[i] = device_.create_sampled_image(desc, {});
+        fog_injected_states_[i] = rhi::ResourceState::Undefined;
+        created = fog_injected_images_[i].valid();
+    }
+    if (created) {
+        fog_integrated_image_ = device_.create_sampled_image(desc, {});
+        created = fog_integrated_image_.valid();
+    }
+    fog_integrated_state_ = rhi::ResourceState::Undefined;
+    fog_volume_failed_ = !created;
+    if (!created) {
+        retire();
+        AURORE_LOG_WARN("SceneRenderer",
+                        "The fog volumes ({}x{}x{}) could not be created; the analytic fog applies "
+                        "until the render size changes.",
+                        width, height, lighting::kFogVolumeSliceCount);
+    }
+    return created;
+}
+
+void SceneRenderer::bind_fog_frame(const FrameInput& input) {
+    const lighting::FogSettings* settings = input.fog;
+    const bool usable = settings != nullptr && fog_inject_pipeline_.valid() &&
+                        fog_integrate_pipeline_.valid() &&
+                        lighting::fog_settings_error(*settings) == nullptr;
+    if (!usable) {
+        // No fog: the placeholder and a zeroed record (flags 0). The volumes are kept for a later
+        // frame of the same size.
+        const lighting::FogParams none{};
+        device_.bind_fog({});
+        device_.update_fog(&none, sizeof(none));
+        fog_record_active_ = false;
+        fog_history_key_.reset(); // a frame without fog breaks the history
+        return;
+    }
+    // The record is uploaded even without a volume (a zero render size or a failed creation): the
+    // post pass then applies the analytic fog along the whole ray.
+    const lighting::FogParams params = lighting::make_fog_params(*settings);
+    const std::uint32_t width = groups_of(render_width_, lighting::kFogVolumeTileSize);
+    const std::uint32_t height = groups_of(render_height_, lighting::kFogVolumeTileSize);
+    const bool volumes = width > 0 && height > 0 && ensure_fog_volumes(width, height);
+    // The integrated volume is bound only once a frame has written it: a new one keeps the
+    // placeholder this frame, which record_fog writes and the next frame samples.
+    const bool bound = volumes && fog_integrated_state_ == rhi::ResourceState::ShaderReadOnly;
+    device_.bind_fog(bound ? fog_integrated_image_ : rhi::ImageHandle{});
+    device_.update_fog(&params, sizeof(params));
+    fog_record_active_ = true;
+    stats_.fog_active = true;
+    stats_.fog_volume_bound = bound;
+
+    // The temporal part (ADR-0034 section 5): this frame's jitter and noise drift, and whether the
+    // previous fog frame's injected volume may be blended in (lighting::fog_history_usable; the
+    // volume the last fog frame wrote must also be resting in its read state).
+    stats_.fog_jitter = lighting::fog_frame_jitter(fog_frame_index_);
+    fog_noise_offset_ = lighting::fog_noise_offset(
+        params, std::isfinite(input.time_seconds) ? input.time_seconds : 0.0);
+    fog_frame_key_ = lighting::FogHistoryKey{
+        .settings = *settings,
+        .ev100 = std::isfinite(input.ev100)
+                     ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100)
+                     : core::kDefaultEv100,
+        .width = width,
+        .height = height,
+        .camera_position = camera_.position,
+        .camera_forward = glm::normalize(camera_.target - camera_.position),
+    };
+    stats_.fog_history_used =
+        volumes &&
+        fog_injected_states_[fog_history_index_] == rhi::ResourceState::ComputeShaderReadOnly &&
+        lighting::fog_history_usable(fog_history_key_, fog_frame_key_, input.reset_fog_history);
 }
 
 bool SceneRenderer::ensure_atmosphere_images() {
@@ -1037,6 +1295,107 @@ void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
     cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::ShaderReadOnly);
 }
 
+void SceneRenderer::record_fog(rhi::CommandList& cmd) {
+    if (!stats_.fog_active || !fog_injected_images_[0].valid() ||
+        !fog_injected_images_[1].valid() || !fog_integrated_image_.valid() ||
+        fog_volume_width_ == 0 || fog_volume_height_ == 0) {
+        return;
+    }
+    // The injected volumes are used in turn: this frame writes the one the last fog frame did not,
+    // and reads the other as its history when it is usable.
+    const std::uint32_t history_index = fog_history_index_;
+    const std::uint32_t target_index = history_index ^ 1U;
+    const rhi::ImageHandle target = fog_injected_images_[target_index];
+    const bool use_history = stats_.fog_history_used;
+    rhi::ComputeJobDesc inject_resources{.storage_volume = {.image = target}};
+    if (use_history) {
+        inject_resources.sampled_volume = {.image = fog_injected_images_[history_index]};
+    }
+    try {
+        cmd.bind_pipeline(fog_inject_pipeline_);
+        cmd.bind_compute_resources(fog_inject_pipeline_, inject_resources);
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Fog injection pass not recorded: {}", error.what());
+        return;
+    }
+    // The shadow map is sampled by the injection (one comparison per froxel). Without active
+    // shadows it is still moved, from whatever this renderer last left it in (its content is not
+    // read: the push constants say so), so the descriptor's layout always matches.
+    const rhi::ImageHandle shadow_map = device_.shadow_map_image();
+    cmd.transition_image(shadow_map, shadow_map_state_, rhi::ResourceState::ComputeShaderReadOnly);
+    cmd.transition_image(target, kSingleSubresource, fog_injected_states_[target_index],
+                         rhi::ResourceState::ComputeWrite);
+
+    const lighting::FogViewRays rays =
+        lighting::fog_view_rays(glm::inverse(camera_.view_projection()), camera_.position);
+    FogInjectPushConstants inject{};
+    put_vec3(inject.camera_position, rays.position);
+    put_vec3(inject.ray_centre, rays.centre);
+    put_vec3(inject.ray_right, rays.right);
+    put_vec3(inject.ray_up, rays.up);
+    inject.size = fog_volume_width_ | (fog_volume_height_ << 16U);
+    inject.jitter = stats_.fog_jitter;
+    // The point lights (ADR-0034 section 4, 0036:T002b) come from the clusters the culling pass
+    // wrote just before; without that pass the cluster buffers are not this frame's.
+    const bool point_lights = light_culling_;
+    if (point_lights) {
+        // record_light_culling ordered its writes before the fragment reads only.
+        cmd.memory_barrier(rhi::ResourceState::ComputeWrite,
+                           rhi::ResourceState::ComputeShaderReadOnly);
+    }
+    inject.flags = (shadows_active_ ? kFogInjectShadows : 0U) |
+                   (use_history ? kFogInjectHistory : 0U) |
+                   (point_lights ? kFogInjectPointLights : 0U);
+    inject.near_plane = camera_.near_plane;
+    inject.far_plane = camera_.far_plane;
+    inject.noise_offset_x = fog_noise_offset_.x;
+    inject.noise_offset_y = fog_noise_offset_.y;
+    inject.noise_offset_z = fog_noise_offset_.z;
+    if (use_history) {
+        const glm::mat3 to_previous = lighting::fog_reprojection_matrix(fog_history_rays_);
+        put_vec3(inject.previous_position, fog_history_rays_.position);
+        put_vec3(inject.to_previous_row0, glm::row(to_previous, 0));
+        put_vec3(inject.to_previous_row1, glm::row(to_previous, 1));
+        put_vec3(inject.to_previous_row2, glm::row(to_previous, 2));
+    }
+    cmd.push_constants(fog_inject_pipeline_, &inject, sizeof(inject));
+    cmd.dispatch(groups_of(fog_volume_width_, kFogInjectGroupEdge),
+                 groups_of(fog_volume_height_, kFogInjectGroupEdge),
+                 groups_of(lighting::kFogVolumeSliceCount, kFogInjectGroupEdge));
+    cmd.transition_image(target, kSingleSubresource, rhi::ResourceState::ComputeWrite,
+                         rhi::ResourceState::ComputeShaderReadOnly);
+    fog_injected_states_[target_index] = rhi::ResourceState::ComputeShaderReadOnly;
+    cmd.transition_image(shadow_map, rhi::ResourceState::ComputeShaderReadOnly,
+                         rhi::ResourceState::ShaderReadOnly);
+    shadow_map_state_ = rhi::ResourceState::ShaderReadOnly;
+    // This frame is the next one's history.
+    fog_history_index_ = target_index;
+    fog_history_key_ = fog_frame_key_;
+    fog_history_rays_ = rays;
+    ++fog_frame_index_;
+
+    try {
+        cmd.bind_pipeline(fog_integrate_pipeline_);
+        cmd.bind_compute_resources(fog_integrate_pipeline_,
+                                   {.sampled_volume = {.image = target},
+                                    .storage_volume = {.image = fog_integrated_image_}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Fog integration pass not recorded: {}", error.what());
+        return;
+    }
+    cmd.transition_image(fog_integrated_image_, kSingleSubresource, fog_integrated_state_,
+                         rhi::ResourceState::ComputeWrite);
+    const FogIntegratePushConstants integrate{
+        .width = fog_volume_width_, .height = fog_volume_height_, ._pad = {}};
+    cmd.push_constants(fog_integrate_pipeline_, &integrate, sizeof(integrate));
+    cmd.dispatch(groups_of(fog_volume_width_, kFogIntegrateGroupEdge),
+                 groups_of(fog_volume_height_, kFogIntegrateGroupEdge), 1);
+    cmd.transition_image(fog_integrated_image_, kSingleSubresource,
+                         rhi::ResourceState::ComputeWrite, rhi::ResourceState::ShaderReadOnly);
+    fog_integrated_state_ = rhi::ResourceState::ShaderReadOnly;
+    stats_.fog_volume_recorded = true;
+}
+
 void SceneRenderer::record_prepasses(rhi::CommandList& cmd) {
     ensure_instances_uploaded();
     record_atmosphere_lookups(cmd);
@@ -1054,9 +1413,122 @@ void SceneRenderer::record_prepasses(rhi::CommandList& cmd) {
         shadow_map_state_ = rhi::ResourceState::ShaderReadOnly;
     }
     record_light_culling(cmd);
+    // After the cascades (ADR-0034 section 4): the injection samples the shadow map.
+    record_fog(cmd);
 }
 
-void SceneRenderer::draw(rhi::CommandList& cmd) {
+void SceneRenderer::select_targets(std::uint32_t width, std::uint32_t height) {
+    frame_targets_.reset();
+    if (width == 0 || height == 0) {
+        return;
+    }
+    ++target_frames_;
+    for (std::size_t i = 0; i < targets_.size(); ++i) {
+        if (targets_[i].width == width && targets_[i].height == height) {
+            targets_[i].last_used = target_frames_;
+            frame_targets_ = i;
+            return;
+        }
+    }
+    SceneTargets created{.width = width, .height = height, .last_used = target_frames_};
+    try {
+        rhi::ImageDesc hdr{};
+        hdr.width = width;
+        hdr.height = height;
+        hdr.format = kHdrColorFormat;
+        hdr.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
+        hdr.memory = rhi::MemoryUsage::GpuOnly;
+        created.hdr = device_.create_image(hdr);
+        rhi::ImageDesc depth = hdr;
+        depth.format = kDepthFormat;
+        depth.usage = rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::Sampled;
+        created.depth = device_.create_image(depth);
+    } catch (...) {
+        if (created.hdr.valid()) {
+            device_.destroy_image(created.hdr);
+        }
+        throw;
+    }
+    if (targets_.size() < kTargetCacheCapacity) {
+        targets_.push_back(created);
+        frame_targets_ = targets_.size() - 1;
+        return;
+    }
+    // Retire the least recently used size (the device defers the destruction past in-flight
+    // frames).
+    const auto oldest = std::ranges::min_element(
+        targets_, {}, [](const SceneTargets& targets) { return targets.last_used; });
+    device_.destroy_image(oldest->hdr);
+    device_.destroy_image(oldest->depth);
+    *oldest = created;
+    frame_targets_ = static_cast<std::size_t>(oldest - targets_.begin());
+}
+
+rhi::ImageHandle SceneRenderer::hdr_target() const noexcept {
+    return frame_targets_ ? targets_[*frame_targets_].hdr : rhi::ImageHandle{};
+}
+
+rhi::ImageHandle SceneRenderer::depth_target() const noexcept {
+    return frame_targets_ ? targets_[*frame_targets_].depth : rhi::ImageHandle{};
+}
+
+void SceneRenderer::record_scene(rhi::CommandList& cmd, const ScenePassTargets& targets) {
+    if (entity_id_output_ && !targets.entity_id.valid()) {
+        throw std::invalid_argument("SceneRenderer::record_scene: the renderer writes entity ids, "
+                                    "but no id target is given");
+    }
+    if (!frame_targets_) {
+        return;
+    }
+    SceneTargets& frame = targets_[*frame_targets_];
+    cmd.transition_image(frame.hdr, frame.hdr_state, rhi::ResourceState::ColorAttachmentWrite);
+    cmd.transition_image(frame.depth, frame.depth_state, rhi::ResourceState::DepthAttachmentWrite);
+    rhi::OffscreenRenderingDesc rendering{
+        .color_image = frame.hdr,
+        .depth_image = frame.depth,
+        .clear_color = {targets.clear_color[0], targets.clear_color[1], targets.clear_color[2],
+                        0.0F},
+    };
+    if (entity_id_output_) {
+        rendering.auxiliary_color_image = targets.entity_id;
+        rendering.auxiliary_clear_color = targets.entity_id_clear;
+    }
+    cmd.begin_offscreen_rendering(rendering);
+    draw_scene(cmd);
+    cmd.end_rendering();
+    cmd.transition_image(frame.hdr, rhi::ResourceState::ColorAttachmentWrite,
+                         rhi::ResourceState::ShaderReadOnly);
+    cmd.transition_image(frame.depth, rhi::ResourceState::DepthAttachmentWrite,
+                         rhi::ResourceState::ShaderReadOnly);
+    frame.hdr_state = rhi::ResourceState::ShaderReadOnly;
+    frame.depth_state = rhi::ResourceState::ShaderReadOnly;
+    scene_recorded_ = true;
+}
+
+void SceneRenderer::draw_post(rhi::CommandList& cmd) {
+    if (!scene_recorded_ || !frame_targets_) {
+        return;
+    }
+    const SceneTargets& frame = targets_[*frame_targets_];
+    PostPushConstants push{};
+    const core::Mat4 inverse_view_projection = glm::inverse(camera_.view_projection());
+    std::memcpy(push.inverse_view_projection, glm::value_ptr(inverse_view_projection),
+                sizeof(push.inverse_view_projection));
+    push.camera_position[0] = camera_.position.x;
+    push.camera_position[1] = camera_.position.y;
+    push.camera_position[2] = camera_.position.z;
+    push.screen_size[0] = static_cast<float>(frame.width);
+    push.screen_size[1] = static_cast<float>(frame.height);
+    // The volume is sampled only when it was bound at begin_frame and this frame rewrote it.
+    push.fog_flags = stats_.fog_volume_bound && stats_.fog_volume_recorded ? kPostFogVolume : 0U;
+    push.far_plane = camera_.far_plane;
+    cmd.bind_pipeline(post_pipeline_);
+    cmd.bind_pass_inputs(post_pipeline_, rhi::PassInputs{.color = frame.hdr, .depth = frame.depth});
+    cmd.push_constants(post_pipeline_, &push, sizeof(push));
+    cmd.draw(3);
+}
+
+void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
     ensure_instances_uploaded();
     // The environment background first (ADR-0023 section 7): a full-screen triangle with no
     // depth test and no depth write, so every mesh drawn after it simply overwrites it, and its

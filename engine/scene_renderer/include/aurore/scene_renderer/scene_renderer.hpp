@@ -1,19 +1,22 @@
 #pragma once
 
 // Reusable scene renderer (ADR-0020, 0021:T001a): lit mesh pipelines, clustered light culling and
-// 4-cascade directional shadows extracted from samples/lighting_demo. Pass-granular recording
-// with caller-owned targets: the caller owns colour/depth/id images and their transitions and
-// decides how the passes are scheduled; the renderer owns the instance buffers, the pipelines
-// and (on the direct path) the shadow-map and cluster-buffer synchronization.
+// 4-cascade directional shadows extracted from samples/lighting_demo. Pass-granular recording:
+// the caller owns its output colour and entity-id images and their transitions and decides how
+// the passes are scheduled; the renderer owns the instance buffers, the pipelines, its HDR colour
+// and depth targets (ADR-0034 section 2, 0036:T001) with their transitions, and (on the direct
+// path) the shadow-map and cluster-buffer synchronization.
 //
 // Per frame: begin_frame() (CPU only, before Device::render_frame), then inside the render_frame
 // callback either the individual record_* calls (the render-graph path samples use; the graph
 // owns the shadow-map transitions) or record_prepasses() (the direct path the editor uses; the
-// renderer owns them), then draw() inside a rendering scope the caller began.
+// renderer owns them), then record_scene() (the scene into the renderer's HDR target, outside any
+// rendering scope), then draw_post() inside a rendering scope the caller began on its output.
 
 #include <aurore/core/camera.hpp>
 #include <aurore/core/light_units.hpp>
 #include <aurore/lighting/atmosphere.hpp>
+#include <aurore/lighting/fog.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
@@ -36,9 +39,9 @@ struct SceneRendererDesc {
     // Directory holding the compiled SPIR-V and reflection JSON; empty =
     // default_shader_directory().
     std::filesystem::path shader_directory;
-    // Colour attachment format of the lit pipelines; Undefined = the swapchain format.
+    // Format of the caller's output, which draw_post writes; Undefined = the swapchain format. The
+    // scene itself renders into the renderer's kHdrColorFormat and kDepthFormat targets.
     rhi::Format color_format = rhi::Format::Undefined;
-    rhi::Format depth_format = rhi::Format::D32_SFLOAT;
     // Adds the R32G32_UINT entity-id auxiliary attachment (ADR-0017) to the lit pipelines.
     bool entity_id_output = false;
     // Initial instance-buffer capacity in draws; grows by recreation (deferred destruction).
@@ -51,8 +54,9 @@ struct SceneRendererDesc {
     // preview renderer, ADR-0022 section 2) creates none: the preview never draws the environment.
     bool environment_background = false;
     // Creates the atmosphere pipelines: the lookups, the sky view and the aerial perspective
-    // (ADR-0033 sections 1 and 3, 0035:T001a, T002 and T002a). False (a preview
-    // renderer, ADR-0022 section 2) creates none: the preview never touches the device-global sky.
+    // (ADR-0033 sections 1 and 3, 0035:T001a, T002 and T002a), and the fog injection and
+    // integration pipelines (ADR-0034 section 1, 0036:T002). False (a preview renderer, ADR-0022
+    // section 2) creates none: the preview never touches the device-global sky or fog.
     bool atmosphere = true;
 };
 
@@ -88,6 +92,21 @@ struct FrameInput {
     // false neither binds nor uploads it. Invalid settings (lighting::atmosphere_settings_error)
     // count as no sky.
     const lighting::AtmosphereSettings* atmosphere = nullptr;
+    // The scene's volumetric height fog (ADR-0034 sections 1 to 4, 0036:T002): null = no fog,
+    // which binds the fog placeholder, uploads a zeroed record and records no fog pass. Not
+    // retained past begin_frame. Device-global like the sky: a frame with `upload_environment`
+    // false neither binds nor uploads it, and a renderer created without
+    // SceneRendererDesc::atmosphere has no fog. Invalid settings (lighting::fog_settings_error)
+    // count as no fog.
+    const lighting::FogSettings* fog = nullptr;
+    // Drop the fog's temporal history this frame (ADR-0034 section 5, 0036:T002a): the caller sets
+    // it when the scene changed under the camera (a scene load, Play start and Stop). The renderer
+    // resets on its own for a settings, exposure or size change and a camera cut
+    // (lighting::fog_history_usable).
+    bool reset_fog_history = false;
+    // The clock of the fog's animated noise (seconds, any origin; 0036:T002a): its drift is
+    // wind * time_seconds (lighting::fog_noise_offset). Non-finite counts as 0.
+    double time_seconds = 0.0;
     // With a sky (0035:T002): draw it, with the sun disc, as the background of the view in place of
     // the environment's (ADR-0033 section 1). Only when the renderer was created with
     // SceneRendererDesc::environment_background; the sky still lights the frame when false.
@@ -106,9 +125,10 @@ struct FrameStats {
     // True when this frame bound a usable environment (false when none was supplied or the frame
     // does not upload the environment).
     bool environment_active = false;
-    // True when draw() will first draw a background: the environment's, or with a sky the sky's
-    // (drawn only when this frame recorded the sky view, record_sky_view: a frame that did not,
-    // such as a render-graph caller that never calls it, draws no sky rather than a stale one).
+    // True when record_scene() will first draw a background: the environment's, or with a sky the
+    // sky's (drawn only when this frame recorded the sky view, record_sky_view: a frame that did
+    // not, such as a render-graph caller that never calls it, draws no sky rather than a stale
+    // one).
     bool background_active = false;
     // True when this frame bound the atmosphere lookups and a non-zero record.
     bool atmosphere_active = false;
@@ -121,7 +141,7 @@ struct FrameStats {
     // True when this frame's lit draws apply the aerial-perspective volume (ADR-0033 section 3):
     // a frame with a sky whose volume an earlier frame has written (record_aerial_perspective), so
     // the very first frame with a sky draws no haze. A frame that records the volume rewrites it
-    // before draw(); one that does not applies the volume as last written.
+    // before record_scene(); one that does not applies the volume as last written.
     bool aerial_perspective_active = false;
     // True when this frame is lit by the sky's environment (ADR-0033 section 4, 0035:T002b): a
     // frame with a sky once an earlier frame's sky view was built into it. A frame with a sky but
@@ -131,11 +151,44 @@ struct FrameStats {
     // True when begin_frame rebuilt the sky environment (blocking jobs) from the sky view the
     // previous frame wrote, because the sun or the settings changed: at most once per frame.
     bool sky_environment_rebuilt = false;
+    // True when this frame uploaded a fog record (FrameInput::fog usable): the post pass applies
+    // the fog, from the integrated volume once it is bound and this frame's record_fog wrote it,
+    // analytically along the whole ray before that.
+    bool fog_active = false;
+    // True when the integrated fog volume of this frame's size was bound at begin_frame (a frame
+    // has written it before); this frame's draw_post samples it if record_fog writes it again.
+    bool fog_volume_bound = false;
+    // Set by record_fog: this frame recorded the fog injection and integration passes.
+    bool fog_volume_recorded = false;
+    // True when this frame's injection blends the previous fog frame's history (0036:T002a,
+    // lighting::fog_history_usable), false on a reset.
+    bool fog_history_used = false;
+    // This frame's slice jitter (lighting::fog_frame_jitter) when the fog is active.
+    float fog_jitter = 0.0F;
     std::uint32_t instance_capacity = 0;
+};
+
+// The caller's part of record_scene's rendering scope.
+struct ScenePassTargets {
+    // The R32G32_UINT entity-id target (required when SceneRendererDesc::entity_id_output, ignored
+    // otherwise), already in ColorAttachmentWrite and left there; cleared to ntity_id_clear.
+    rhi::ImageHandle entity_id{};
+    std::array<std::uint32_t, 4> entity_id_clear{};
+    // The linear clear colour of the HDR target. It is display-referred (alpha 0), so the post
+    // pass writes it to the output unchanged, exactly as a clear of the output would.
+    std::array<float, 3> clear_color{};
 };
 
 class SceneRenderer {
 public:
+    // The renderer-owned targets of the scene pass (ADR-0034 section 2): linear pre-exposed
+    // radiance with the pixel kind in alpha, and a depth the post pass samples.
+    static constexpr rhi::Format kHdrColorFormat = rhi::Format::R16G16B16A16_SFLOAT;
+    static constexpr rhi::Format kDepthFormat = rhi::Format::D32_SFLOAT;
+    // Output sizes whose targets are kept (the editor's two view tabs, a preview's pane and
+    // thumbnail sizes); a new size replaces the least recently used one (deferred destruction).
+    static constexpr std::size_t kTargetCacheCapacity = 2;
+
     // Creates the pipelines and instance buffers; on failure everything already created is
     // destroyed and the exception propagates.
     SceneRenderer(rhi::Device& device, const SceneRendererDesc& desc);
@@ -149,7 +202,9 @@ public:
 
     // CPU stage of a frame; call before Device::render_frame. Copies what it needs from `input`
     // (nothing is retained by reference), builds the light array, fits the cascades and queues the
-    // light/cascade uploads (applied at the start of the next recorded frame). With a sky it may
+    // light/cascade uploads (applied at the start of the next recorded frame). It also selects (or
+    // creates) the HDR and depth targets of the render size; a zero size selects none, and
+    // record_scene and draw_post then record nothing. With a sky it may
     // first rebuild the sky environment by blocking compute jobs (EnvironmentBuilder::build_sky)
     // from the sky view the previous frame wrote, so it must not be called inside render_frame.
     void begin_frame(const FrameInput& input);
@@ -177,7 +232,7 @@ public:
     // in ShaderReadOnly for the background. Records nothing without a sky or while the lookups do
     // not hold this frame's medium; a refused bind is logged and that frame draws no sky. Run it
     // after
-    // record_atmosphere_lookups and before draw().
+    // record_atmosphere_lookups and before record_scene().
     void record_sky_view(rhi::CommandList& cmd);
 
     // Records the per-frame aerial-perspective volume (ADR-0033 section 3, 0035:T002a): one
@@ -185,20 +240,44 @@ public:
     // settings-dependent lookups at set 0 (moved to ComputeShaderReadOnly around it and back to
     // ShaderReadOnly) and leaves the volume in ShaderReadOnly for the lit draws. Records nothing
     // without a sky or while the lookups do not hold this frame's medium; a refused bind is logged
-    // and the volume stays as it was. Run it after record_atmosphere_lookups and before draw().
+    // and the volume stays as it was. Run it after record_atmosphere_lookups and before
+    // record_scene().
     void record_aerial_perspective(rhi::CommandList& cmd);
 
+    // Records the volumetric fog (ADR-0034 sections 1 and 4, 0036:T002): the injection pass (the
+    // height fog's medium, the sun shadowed by one comparison sample of the cascaded shadow map,
+    // the sky's ambient) into the injected volume, then the front-to-back integration into the
+    // integrated volume the post pass samples, both in-frame compute dispatches at
+    // lighting::kFogVolumeTileSize-pixel tiles by lighting::kFogVolumeSliceCount slices. Moves the
+    // shadow map from its tracked direct-path state to ComputeShaderReadOnly around the injection
+    // and leaves it in ShaderReadOnly, so it belongs to the direct path (record_prepasses calls it
+    // after the cascades). Records nothing without fog; a refused bind is logged and the frame
+    // applies the analytic fog only.
+    void record_fog(rhi::CommandList& cmd);
+
     // Direct path: atmosphere lookups + sky view + aerial perspective + shadow-map transitions +
-    // all cascades + light
-    // culling. Do
-    // not mix with the render-graph path on one renderer (the shadow-map state would be tracked
-    // twice).
+    // all cascades + light culling + the fog (after the cascades it samples). Do not mix with the
+    // render-graph path on one renderer (the shadow-map state would be tracked twice).
     void record_prepasses(rhi::CommandList& cmd);
 
-    // Issues every draw of the frame; call inside a rendering scope begun by the caller with
-    // colour (and the id attachment when desc.entity_id_output) and depth targets matching the
-    // renderer's formats.
-    void draw(rhi::CommandList& cmd);
+    // The scene pass: moves the frame's HDR and depth targets to their attachment states, begins
+    // rendering into them (and `targets.entity_id` when desc.entity_id_output), clearing the HDR
+    // target to (clear_color, 0) and the depth to 1, issues the background and every draw, ends the
+    // rendering and leaves both targets in ShaderReadOnly for draw_post. Call outside any rendering
+    // scope, after the prepasses. Throws std::invalid_argument when desc.entity_id_output and
+    // `targets.entity_id` is invalid (nothing is recorded then).
+    void record_scene(rhi::CommandList& cmd, const ScenePassTargets& targets);
+
+    // The post pass (ADR-0034 section 2): a full-screen triangle reading the HDR and depth targets
+    // record_scene left, resolving the fog, the aerial perspective and ACES for scene radiance and
+    // passing display-referred pixels through. Call inside a rendering scope the caller began on
+    // its desc.color_format output, of the frame's render size, with no depth or auxiliary
+    // attachment. Records nothing unless this frame's record_scene ran.
+    void draw_post(rhi::CommandList& cmd);
+
+    // The frame's HDR colour and depth targets (invalid when the frame selected none).
+    [[nodiscard]] rhi::ImageHandle hdr_target() const noexcept;
+    [[nodiscard]] rhi::ImageHandle depth_target() const noexcept;
 
     [[nodiscard]] const FrameStats& frame_stats() const noexcept {
         return stats_;
@@ -212,6 +291,28 @@ private:
     // render_frame callback (the slot's previous user has finished by then), lazily, once.
     void ensure_instances_uploaded();
     [[nodiscard]] rhi::PipelineHandle lit_pipeline(WindingVariant variant) const noexcept;
+    // Issues the background and every draw (inside record_scene's rendering scope).
+    void draw_scene(rhi::CommandList& cmd);
+
+    // One output size's targets; their states are tracked across frames.
+    struct SceneTargets {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        rhi::ImageHandle hdr{};
+        rhi::ImageHandle depth{};
+        rhi::ResourceState hdr_state = rhi::ResourceState::Undefined;
+        rhi::ResourceState depth_state = rhi::ResourceState::Undefined;
+        std::uint64_t last_used = 0;
+    };
+    // Selects the targets of `width` x `height` for the frame, creating them (and retiring the
+    // least recently used size) when needed; a zero size selects none.
+    void select_targets(std::uint32_t width, std::uint32_t height);
+    std::vector<SceneTargets> targets_;
+    std::optional<std::size_t> frame_targets_;
+    std::uint64_t target_frames_ = 0;
+    bool entity_id_output_ = false;
+    bool scene_recorded_ = false; // this frame's record_scene ran (draw_post may read the targets)
+    rhi::PipelineHandle post_pipeline_{};
 
     rhi::Device& device_;
     std::array<std::array<rhi::PipelineHandle, 3>, 2> lit_pipelines_{}; // [winding][mode]
@@ -234,7 +335,7 @@ private:
     rhi::ImageHandle multi_scattering_image_{};
     rhi::ImageHandle sky_view_image_{};
     rhi::ResourceState sky_view_state_ = rhi::ResourceState::Undefined;
-    bool sky_view_recorded_ = false; // this frame wrote the sky view (draw() may sample it)
+    bool sky_view_recorded_ = false; // this frame wrote the sky view (record_scene() may sample it)
     // The camera froxel volume (ADR-0033 section 3); ShaderReadOnly once a frame has written it.
     rhi::ImageHandle aerial_perspective_image_{};
     rhi::ResourceState aerial_perspective_state_ = rhi::ResourceState::Undefined;
@@ -245,6 +346,34 @@ private:
     bool atmosphere_record_active_ = false; // the device's record is this renderer's sky
     rhi::ResourceState lookup_state_ = rhi::ResourceState::Undefined;
     lighting::AtmosphereParams frame_sky_params_{}; // this frame's record (with a sky)
+
+    // The volumetric fog (ADR-0034 sections 1 and 5, 0036:T002, T002a): two injected
+    // (scattering, extinction) volumes used in turn, this frame's and the previous frame's as its
+    // history, and the integrated (in-scattering, transmittance) volume, all of the last fog
+    // frame's size, created at the first fog frame and recreated when the size changes (deferred
+    // destruction). A size whose creation failed is logged once and not retried until the size
+    // changes (0036:T002c, KI-0021); the post pass then applies the analytic fog.
+    [[nodiscard]] bool ensure_fog_volumes(std::uint32_t width, std::uint32_t height);
+    void bind_fog_frame(const FrameInput& input);
+    rhi::PipelineHandle fog_inject_pipeline_{};
+    rhi::PipelineHandle fog_integrate_pipeline_{};
+    std::array<rhi::ImageHandle, 2> fog_injected_images_{};
+    std::array<rhi::ResourceState, 2> fog_injected_states_{rhi::ResourceState::Undefined,
+                                                           rhi::ResourceState::Undefined};
+    std::uint32_t fog_history_index_ = 0; // the injected volume the last fog frame wrote
+    rhi::ImageHandle fog_integrated_image_{};
+    rhi::ResourceState fog_integrated_state_ = rhi::ResourceState::Undefined;
+    // The temporal history (0036:T002a): what the last recorded fog frame depended on and its
+    // camera's view rays; this frame's key, offset and whether it blends are set by begin_frame.
+    std::optional<lighting::FogHistoryKey> fog_history_key_;
+    lighting::FogViewRays fog_history_rays_{};
+    lighting::FogHistoryKey fog_frame_key_{};
+    glm::vec3 fog_noise_offset_{0.0F};
+    std::uint64_t fog_frame_index_ = 0;
+    std::uint32_t fog_volume_width_ = 0;
+    std::uint32_t fog_volume_height_ = 0;
+    bool fog_volume_failed_ = false; // the volumes of fog_volume_width_/height_ were refused
+    bool fog_record_active_ = false; // the device's fog record is this renderer's fog
 
     // The sky's environment (ADR-0033 section 4, 0035:T002b): built by blocking jobs in
     // begin_frame from the sky view the previous frame wrote, when that frame's sun or settings

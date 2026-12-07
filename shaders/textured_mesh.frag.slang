@@ -115,6 +115,19 @@
 #define ENTITY_ID_OUTPUT 0
 #endif
 
+// 0036:T001 (ADR-0034 section 2 and its 2026-12-06 amendment): the scene renderer's permutation
+// (INSTANCED_TRANSFORM = 1) writes the RGBA16F HDR target, which the post pass resolves. Lit pixels
+// carry pre-exposed radiance (radiance times the scene's exposure) with alpha 1; display-referred
+// pixels (unlit draws, the preview rig, the heatmap) alpha 0, which the post pass passes through.
+// The aerial perspective and ACES move to the post pass. The world-space permutation of pbr_demo
+// and textured_mesh_demo (INSTANCED_TRANSFORM = 0) still writes the sRGB target directly, so it
+// keeps its in-shader aerial perspective, exposure and tone map, and alpha 1.
+#if INSTANCED_TRANSFORM
+static const float kDisplayReferredAlpha = 0.0;
+#else
+static const float kDisplayReferredAlpha = 1.0;
+#endif
+
 static const uint kInvalidBindlessIndex = 0xFFFFFFFFu;
 static const float kPi = 3.14159265358979323846;
 
@@ -534,7 +547,8 @@ float4 shade(FragmentInput input) {
     const float alpha = sampled.a * material.albedo.a;
 #endif
     // ADR-0021 section 2: base-colour alpha is ignored. It only feeds the optional alpha test; the
-    // written alpha is always 1, because the viewport target is composited by ImGui with alpha.
+    // written alpha is the pixel kind (kDisplayReferredAlpha), and the alpha that reaches the
+    // viewport target, composited by ImGui with alpha, is always 1.
 #if USE_ALPHA_TEST
     if (alpha < 0.5) {
         discard;
@@ -543,7 +557,7 @@ float4 shade(FragmentInput input) {
 #if INSTANCED_TRANSFORM
     // Unlit instance flag (bit 0): output the albedo directly, no lighting.
     if ((input.instance_flags & 1u) != 0u) {
-        return float4(albedo, 1.0);
+        return float4(albedo, kDisplayReferredAlpha);
     }
 #endif
 
@@ -568,7 +582,8 @@ float4 shade(FragmentInput input) {
 #if INSTANCED_TRANSFORM
     // Preview-rig instance flag (bit 1): fixed lights, no sun/cluster/shadow read below.
     if ((input.instance_flags & 2u) != 0u) {
-        return float4(preview_rig_color(N, V, albedo, roughness, metallic, occlusion), 1.0);
+        return float4(preview_rig_color(N, V, albedo, roughness, metallic, occlusion),
+                      kDisplayReferredAlpha);
     }
 #endif
 
@@ -625,7 +640,7 @@ float4 shade(FragmentInput input) {
     const ClusterLightRange range = clusterRanges[cluster_index];
 
 #if DEBUG_HEATMAP
-    return float4(heatmap_color(range.count), 1.0);
+    return float4(heatmap_color(range.count), kDisplayReferredAlpha);
 #else
     for (uint i = 0; i < range.count; ++i) {
         const uint light_index = lightIndexList[range.offset + i];
@@ -643,11 +658,16 @@ float4 shade(FragmentInput input) {
                                point_light.color * point_light.intensity * attenuation);
     }
 
+#if INSTANCED_TRANSFORM
+    // Pre-exposed radiance for the post pass, which applies the aerial perspective and ACES.
+    return float4(color * environment_exposure(environment), 1.0);
+#else
     color = apply_aerial_perspective(color, fragCoord.xy, worldPosition);
 
     // The scene's manual exposure, then the tone map (ADR-0033 section 5).
     color = aces_approx(color * environment_exposure(environment));
     return float4(color, 1.0);
+#endif
 #endif
 }
 

@@ -135,6 +135,8 @@ Fixture make_fixture() {
     scene.set_exposure({.ev100 = 13.5F});
     scene.set_sky(
         aurore::scene::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
+    // The fog too (ADR-0034 section 7, 0036:T003).
+    scene.set_fog(aurore::scene::FogSettings{.density = 0.07F, .base_height = 1.5F});
     return f;
 }
 
@@ -285,6 +287,7 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
     CHECK(copy.scene->environment() == f.scene->environment());
     CHECK(copy.scene->exposure() == f.scene->exposure());
     CHECK(copy.scene->sky() == f.scene->sky());
+    CHECK(copy.scene->fog() == f.scene->fog());
     CHECK(count_physics_bodies(runtime) == 2);
 }
 

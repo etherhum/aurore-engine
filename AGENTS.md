@@ -431,7 +431,7 @@ write into the project.
 - Known contract traps: push constants are full at 128 B (KI-0004); the RHI
   has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the scene
   renderer binds three streams, 0021:T001); the scene schema
-  is version 2, with version 1 migrated on load (`scene_migration.hpp`, ADR-0009, ADR-0033, KI-0008); the editor viewport pass
+  is version 3, with versions 1 and 2 migrated on load (`scene_migration.hpp`, ADR-0009, ADR-0033, ADR-0034, KI-0008); the editor viewport pass
   is a direct command pass with manual transitions (KI-0003); device-global
   light/shadow/cluster state lives in `rhi::Device`; `MaterialParams` (64 B) is a fifth
   hand-kept layout (C++, Slang, stride constant, reflection test); textures (1024) and

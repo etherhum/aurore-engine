@@ -9,10 +9,17 @@
 // rebuild on change. Validation is on. Exits 0 when every compared texel is within the tolerances
 // below, 1 otherwise (each failure is logged). 0035:T002b adds the GPU diffuse projection of a
 // known cube against the CPU projection, read back through the environment record after the copy of
-// Device::bind_environment_diffuse, and the renderer's own sky environment end to end.
+// Device::bind_environment_diffuse, and the renderer's own sky environment end to end. 0036:T002
+// adds the integrated fog volume (set 0 binding 15) along sampled camera rays against the CPU
+// reference of engine/lighting/fog (each froxel's medium lit by the frame's sun and the sky's
+// ambient, integrated front to back), for a height fog under the Earth sky. 0036:T002b adds a point
+// lamp to that check: the injection reads it from the clusters of the light-culling pass, so the
+// comparison also proves the froxel-to-cluster lookup.
+#include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
+#include <aurore/lighting/fog.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
@@ -25,7 +32,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/matrix.hpp>
+#include <glm/vec4.hpp>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -68,6 +79,12 @@ constexpr std::uint32_t kReferenceTransmittanceSteps = 400;
 constexpr float kAerialInscatterAbsolute = 1e-5F;
 constexpr float kAerialInscatterRelative = 3e-2F;
 constexpr float kAerialTransmittanceAbsolute = 2e-3F;
+// The integrated fog volume (0036:T002, recorded in its evidence): the injected medium is stored in
+// RGBA16F (about 5e-4 relative) before the integration, which the reference does in float from the
+// exact medium; the integrated in-scattering is stored in RGBA16F again.
+constexpr float kFogInscatterAbsolute = 1e-6F;
+constexpr float kFogInscatterRelative = 5e-3F;
+constexpr float kFogTransmittanceAbsolute = 2e-3F;
 
 std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
@@ -138,7 +155,8 @@ int main() {
     int exit_code = 0;
     {
         scene_renderer::SceneRendererDesc renderer_desc;
-        renderer_desc.light_culling = false;
+        // The fog's point lights are read from the culling pass's clusters (0036:T002b).
+        renderer_desc.light_culling = true;
         renderer_desc.atmosphere = true;
         scene_renderer::SceneRenderer renderer(*device, renderer_desc);
 
@@ -187,9 +205,19 @@ int main() {
         sun.position_or_direction[2] = travel.z;
         sun.color[0] = sun.color[1] = sun.color[2] = 1.0F;
         sun.intensity = 100000.0F;
+        // The frame's lights: the sun, and the fog check's lamp while it runs (0036:T002b).
+        std::vector<lighting::LightData> frame_lights = {sun};
 
         bool aerial_applied = false;
-        // `settings` null: a frame without the renderer (only the copy pass).
+        // `settings` null: a frame without the renderer (only the copy pass). `fog` (0036:T002):
+        // the frame's fog, unshadowed (no caster, and the comparison beyond a cascade's depth
+        // range is not the reference's concern), so every froxel sees the sun.
+        const lighting::FogSettings* fog = nullptr;
+        // 0036:T002a: every fog frame resets the temporal history, so the volume a frame copies is
+        // that frame's injection alone, sampled at that frame's slice jitter (logged here) with the
+        // noise drifted to a fixed time.
+        std::vector<float> fog_jitters;
+        constexpr double kFogCheckTime = 37.25; // s
         const auto render_copy = [&](const lighting::AtmosphereSettings* settings,
                                      const CheckPushConstants& push) -> bool {
             bool rebuild = false;
@@ -198,9 +226,16 @@ int main() {
                 input.camera = camera;
                 input.render_width = 64;
                 input.render_height = 64;
-                input.lights = std::span(&sun, 1);
+                input.lights = frame_lights;
                 input.atmosphere = settings;
+                input.fog = fog;
+                input.shadows_enabled = fog == nullptr;
+                input.reset_fog_history = true;
+                input.time_seconds = kFogCheckTime;
                 renderer.begin_frame(input);
+                if (fog != nullptr) {
+                    fog_jitters.push_back(renderer.frame_stats().fog_jitter);
+                }
                 rebuild = renderer.frame_stats().atmosphere_rebuild;
                 aerial_applied = renderer.frame_stats().aerial_perspective_active;
             }
@@ -560,6 +595,163 @@ int main() {
             if (!sky_lit || !plausible) {
                 exit_code = 1;
             }
+
+            // 0036:T002: the integrated fog volume under the same sky and sun. The first fog frame
+            // writes the volume, the next ones bind it and rewrite it before the copy samples it.
+            const lighting::FogSettings fog_settings{.density = 0.03F,
+                                                     .base_height = 0.0F,
+                                                     .height_falloff = 0.2F,
+                                                     .albedo = {0.9F, 0.85F, 0.8F},
+                                                     .anisotropy = 0.5F,
+                                                     .volumetric_distance = 100.0F};
+            fog = &fog_settings;
+            // A bright lamp on the central ray, 3 m from the camera, whose range covers only part
+            // of the volume: a wrong cluster lookup would drop it from sampled froxels.
+            lighting::LightData lamp{};
+            lamp.type = static_cast<std::uint32_t>(lighting::LightType::Point);
+            const glm::vec3 lamp_position =
+                camera.position + (3.0F * glm::normalize(camera.target - camera.position));
+            lamp.position_or_direction[0] = lamp_position.x;
+            lamp.position_or_direction[1] = lamp_position.y;
+            lamp.position_or_direction[2] = lamp_position.z;
+            lamp.range = 8.0F;
+            lamp.color[0] = 1.0F;
+            lamp.color[1] = 0.6F;
+            lamp.color[2] = 0.3F;
+            lamp.intensity = 200000.0F; // cd
+            frame_lights.push_back(lamp);
+            (void)render_copy(&earth, {.lookup = 3, .channel_pair = 0, .width = 9, .height = 1});
+            const auto fog_sh = read_lookup(&earth, 3, 9, 1, sh_xs, sh_ys, unused);
+            const bool fog_bound = renderer.frame_stats().fog_volume_bound &&
+                                   renderer.frame_stats().fog_volume_recorded;
+            const std::uint32_t volume_edge = 64 / lighting::kFogVolumeTileSize;
+            const lighting::FogParams fog_params = lighting::make_fog_params(fog_settings);
+            const std::vector<std::uint32_t> fog_xs = {0, 3, 7};
+            const std::vector<std::uint32_t> fog_ys = {0, 4, 7};
+            const std::vector<std::uint32_t> fog_slices = {0, 1, 10, 40, 80, 127};
+
+            // The reference: the frame's sun after the sky's attenuation, the sky's mean radiance
+            // (the coefficients' constant term read back above, intensity 1 for the sky's
+            // environment), the default exposure, the columns through the volume's texel centres.
+            lighting::AtmosphereParams sky_params = lighting::make_atmosphere_params(earth);
+            scene_renderer::LightSet lights = scene_renderer::prepare_lights(std::span(&sun, 1));
+            static_cast<void>(
+                scene_renderer::couple_sun_to_atmosphere(lights, sky_params, camera.position));
+            const lighting::LightData& frame_sun = lights.lights[0];
+            const glm::vec3 sun_illuminance =
+                glm::vec3(frame_sun.color[0], frame_sun.color[1], frame_sun.color[2]) *
+                frame_sun.intensity;
+            const glm::vec3 sun_travel = glm::normalize(
+                glm::vec3(frame_sun.position_or_direction[0], frame_sun.position_or_direction[1],
+                          frame_sun.position_or_direction[2]));
+            const glm::vec3 ambient =
+                glm::max(glm::vec3(fog_sh[0][0], fog_sh[0][1], fog_sh[0][2]), glm::vec3(0.0F));
+            const float exposure = aurore::core::exposure_from_ev100(aurore::core::kDefaultEv100);
+            const glm::mat4 inverse_view_projection = glm::inverse(camera.view_projection());
+            const glm::vec3 noise_offset = lighting::fog_noise_offset(fog_params, kFogCheckTime);
+            // The columns of one frame's volume at slice jitter `jitter`, the noise included, with
+            // or without the lamp.
+            const auto fog_reference = [&](float jitter, bool with_lamp) {
+                std::vector<std::vector<glm::vec4>> columns;
+                for (const std::uint32_t y : fog_ys) {
+                    for (const std::uint32_t x : fog_xs) {
+                        const glm::vec2 ndc =
+                            ((glm::vec2(static_cast<float>(x), static_cast<float>(y)) + 0.5F) /
+                             static_cast<float>(volume_edge)) *
+                                2.0F -
+                            1.0F;
+                        const glm::vec4 point =
+                            inverse_view_projection * glm::vec4(ndc, 0.5F, 1.0F);
+                        const glm::vec3 direction =
+                            glm::normalize((glm::vec3(point) / point.w) - camera.position);
+                        std::vector<lighting::FogSliceMedium> media;
+                        for (std::uint32_t z = 0; z < fog_params.slice_count; ++z) {
+                            const glm::vec3 position =
+                                camera.position +
+                                (direction * lighting::fog_froxel_distance(fog_params, z, jitter));
+                            lighting::FogSliceMedium medium = lighting::fog_point_medium(
+                                fog_params, position, direction, sun_travel, sun_illuminance, 1.0F,
+                                ambient,
+                                lighting::fog_density_modulation(fog_params, position,
+                                                                 noise_offset),
+                                with_lamp ? lighting::fog_point_light_radiance(fog_params, lamp,
+                                                                               position, direction)
+                                          : glm::vec3(0.0F));
+                            medium.scattered_radiance *= exposure;
+                            media.push_back(medium);
+                        }
+                        columns.push_back(lighting::integrate_fog_column(fog_params, media));
+                    }
+                }
+                return columns;
+            };
+            ErrorStats fog_stats;
+            float largest_fog = 0.0F;
+            float smallest_fog_transmittance = 1.0F;
+            float largest_lamp_share = 0.0F;
+            std::vector<float> checked_jitters;
+            for (const std::uint32_t slice : fog_slices) {
+                fog_jitters.clear();
+                const auto volume = read_lookup(&earth, 4, volume_edge, volume_edge, fog_xs, fog_ys,
+                                                unused, lighting::kFogVolumeSliceCount, slice);
+                if (fog_jitters.size() != 2) {
+                    throw std::runtime_error("atmosphere_check: expected two fog frames per read");
+                }
+                // The rg pair came from the first frame, the ba pair from the second.
+                const auto first = fog_reference(fog_jitters[0], true);
+                const auto second = fog_reference(fog_jitters[1], true);
+                const auto first_unlit = fog_reference(fog_jitters[0], false);
+                checked_jitters.insert(checked_jitters.end(), fog_jitters.begin(),
+                                       fog_jitters.end());
+                for (std::size_t j = 0; j < fog_ys.size(); ++j) {
+                    for (std::size_t i = 0; i < fog_xs.size(); ++i) {
+                        const glm::vec4 rg = first[j * fog_xs.size() + i][slice];
+                        const glm::vec4 ba = second[j * fog_xs.size() + i][slice];
+                        const glm::vec4 reference{rg.x, rg.y, ba.z, ba.w};
+                        // The lamp's share of the red in-scattering (the first frame's).
+                        const float unlit = first_unlit[j * fog_xs.size() + i][slice].x;
+                        if (rg.x > 0.0F) {
+                            largest_lamp_share =
+                                std::max(largest_lamp_share, (rg.x - unlit) / rg.x);
+                        }
+                        const auto& gpu = volume[j * fog_xs.size() + i];
+                        for (int c = 0; c < 3; ++c) {
+                            fog_stats.add(gpu[c], reference[c], kFogInscatterAbsolute,
+                                          kFogInscatterRelative, "fog in-scattering", fog_xs[i],
+                                          fog_ys[j] + 1000 * slice, c);
+                            largest_fog = std::max(largest_fog, reference[c]);
+                        }
+                        fog_stats.add(gpu[3], reference.w, kFogTransmittanceAbsolute, 0.0F,
+                                      "fog transmittance", fog_xs[i], fog_ys[j] + 1000 * slice, 3);
+                        smallest_fog_transmittance =
+                            std::min(smallest_fog_transmittance, reference.w);
+                    }
+                }
+            }
+            std::ranges::sort(checked_jitters);
+            const auto distinct_jitters = static_cast<std::size_t>(std::distance(
+                checked_jitters.begin(), std::ranges::unique(checked_jitters).begin()));
+            const bool fog_sampled = renderer.frame_stats().fog_volume_bound &&
+                                     renderer.frame_stats().fog_volume_recorded;
+            AURORE_LOG_INFO("Sample",
+                            "atmosphere_check [fog volume]: bound and rewritten on the read "
+                            "frames: {}; {} values of a {} x {} x {} volume (largest pre-exposed "
+                            "in-scattering {:.4g}, smallest transmittance {:.4g}, ambient {:.5g} "
+                            "{:.5g} {:.5g}), max abs error {:.3g}, max rel error {:.3g}; "
+                            "failures {}; {} distinct slice jitters, noise strength {} drifted "
+                            "to t = {} s; the lamp's largest share of a value {:.3g}",
+                            fog_bound && fog_sampled ? "yes" : "no", fog_stats.compared,
+                            volume_edge, volume_edge, lighting::kFogVolumeSliceCount, largest_fog,
+                            smallest_fog_transmittance, ambient.x, ambient.y, ambient.z,
+                            fog_stats.max_absolute, fog_stats.max_relative, fog_stats.failures,
+                            distinct_jitters, fog_params.noise_strength, kFogCheckTime,
+                            largest_lamp_share);
+            if (!fog_bound || !fog_sampled || fog_stats.failures != 0 || largest_fog <= 0.0F ||
+                distinct_jitters < 2 || largest_lamp_share < 0.1F) {
+                exit_code = 1;
+            }
+            fog = nullptr;
+            frame_lights.pop_back();
         }
 
         device->wait_idle();

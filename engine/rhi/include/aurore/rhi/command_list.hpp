@@ -156,6 +156,19 @@ public:
     virtual void bind_compute_resources(PipelineHandle compute_pipeline,
                                         const ComputeJobDesc& resources) = 0;
 
+    // Pass inputs of a full-screen graphics pass (ADR-0034 sections 2 and 6, 0036:T001): makes
+    // `inputs` (see pass_inputs_error) visible to the fragment shader of `graphics_pipeline` at
+    // set kPassInputDescriptorSet, for the draws recorded after it until the next call. Only inside
+    // Device::render_frame's callback; each call takes a fresh descriptor set from the frame slot's
+    // pool (recycled when that slot begins again). The RHI tracks no image state: the caller moves
+    // both images to ShaderReadOnly before the draw and back to their attachment states before
+    // rendering into them again. Throws std::invalid_argument (after logging one error) for invalid
+    // inputs or a pipeline that is not a live graphics pipeline, std::runtime_error when the frame
+    // already recorded kMaxPassInputBindsPerFrame binds, and std::logic_error inside a compute job.
+    // Nothing is recorded when it throws (the render_frame caveat of bind_compute_resources
+    // applies).
+    virtual void bind_pass_inputs(PipelineHandle graphics_pipeline, const PassInputs& inputs) = 0;
+
     // Global (non-resource-specific) Synchronization2 memory barrier
     // (spec 0008, R3) between two ResourceStates - reuses the exact
     // same stage/access translation as transition_image()

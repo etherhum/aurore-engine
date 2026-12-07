@@ -14,6 +14,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace aurore::test {
@@ -95,13 +96,30 @@ public:
         }
     }
 
-    rhi::ImageHandle create_image(const rhi::ImageDesc&) override {
-        return {};
+    // Every image made by create_image gets a distinct valid handle and is tracked with its desc
+    // (0036:T001: the scene renderer's HDR and depth targets), like the sampled images below.
+    rhi::ImageHandle create_image(const rhi::ImageDesc& desc) override {
+        ++images_created_;
+        const rhi::ImageHandle handle{.id = next_id_++};
+        images_[handle.id] = desc;
+        return handle;
+    }
+    [[nodiscard]] std::size_t images_created() const {
+        return images_created_;
+    }
+    [[nodiscard]] std::size_t live_images() const {
+        return images_.size();
+    }
+    // The desc a live create_image image was made with (nullptr for an unknown/destroyed one).
+    [[nodiscard]] const rhi::ImageDesc* image_desc(rhi::ImageHandle image) const {
+        const auto it = images_.find(image.id);
+        return it != images_.end() ? &it->second : nullptr;
     }
     void destroy_image(rhi::ImageHandle image) override {
-        // Images made by create_image are not tracked (it returns invalid handles), so only a
-        // sampled image can be live here.
         if (!image.valid()) {
+            return;
+        }
+        if (images_.erase(image.id) != 0) {
             return;
         }
         if (sampled_images_.erase(image.id) == 0) {
@@ -121,6 +139,9 @@ public:
             if (*bound == image) {
                 *bound = {};
             }
+        }
+        if (bound_fog_ == image) {
+            bound_fog_ = {};
         }
     }
 
@@ -353,6 +374,11 @@ public:
     [[nodiscard]] std::size_t sampled_images_created() const {
         return sampled_images_created_;
     }
+    // Every create_sampled_image call, refused or not (0036:T002c: a refused fog size is not
+    // retried every frame).
+    [[nodiscard]] std::size_t sampled_image_attempts() const {
+        return sampled_image_attempts_;
+    }
     [[nodiscard]] std::size_t sampled_images_destroyed() const {
         return sampled_images_destroyed_;
     }
@@ -467,6 +493,56 @@ public:
     }
     [[nodiscard]] const std::vector<std::uint8_t>& atmosphere_bytes() const {
         return atmosphere_bytes_;
+    }
+
+    // The description a live sampled image was created with (empty once destroyed, 0036:T002).
+    [[nodiscard]] std::optional<rhi::SampledImageDesc>
+    sampled_image_info(rhi::ImageHandle image) const {
+        const auto it = sampled_images_.find(image.id);
+        if (it == sampled_images_.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+
+    // Mirrors Device::bind_fog (ADR-0034 section 6, 0036:T002) like bind_atmosphere: a non-null
+    // handle must be a live sampled 3D image, otherwise the call is refused and changes nothing.
+    void bind_fog(rhi::ImageHandle volume) override {
+        if (volume.valid()) {
+            const auto it = sampled_images_.find(volume.id);
+            if (it == sampled_images_.end() || it->second.cube || it->second.array_layers != 1 ||
+                it->second.depth <= 1) {
+                ++rejected_fog_binds_;
+                return;
+            }
+        }
+        ++fog_binds_;
+        bound_fog_ = volume;
+    }
+    [[nodiscard]] std::size_t fog_binds() const {
+        return fog_binds_;
+    }
+    [[nodiscard]] std::size_t rejected_fog_binds() const {
+        return rejected_fog_binds_;
+    }
+    // The bound fog volume (a null handle = the placeholder).
+    [[nodiscard]] rhi::ImageHandle bound_fog() const {
+        return bound_fog_;
+    }
+    // Mirrors Device::update_fog (0036:T002) like update_atmosphere.
+    void update_fog(const void* data, std::size_t size) override {
+        if (size != rhi::kFogParamsSize) {
+            throw std::runtime_error("CountingDevice: update_fog size mismatch");
+        }
+        ++fog_uploads_;
+        fog_bytes_.resize(size);
+        std::memcpy(fog_bytes_.data(), data, size);
+    }
+    [[nodiscard]] std::size_t fog_uploads() const {
+        return fog_uploads_;
+    }
+    [[nodiscard]] const std::vector<std::uint8_t>& fog_bytes() const {
+        return fog_bytes_;
     }
 
     // compute_job_desc_error against this fake's live sampled images and buffers, as the backend.
@@ -685,6 +761,9 @@ public:
         void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc&) override {
             throw std::logic_error("bind_compute_resources is only available inside render_frame");
         }
+        void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {
+            reject("bind_pass_inputs");
+        }
         void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
 
     private:
@@ -694,6 +773,46 @@ public:
 
         const std::unordered_map<std::uint64_t, rhi::SampledImageDesc>& images_;
         const std::unordered_set<std::uint64_t>& compute_pipelines_;
+    };
+
+    // pass_inputs_error against this fake's live create_image images, as the backend.
+    [[nodiscard]] const char* pass_inputs_error(const rhi::PassInputs& inputs) const {
+        const auto info_of =
+            [this](rhi::ImageHandle handle) -> std::optional<rhi::PassInputImageInfo> {
+            const auto it = images_.find(handle.id);
+            if (it == images_.end()) {
+                return std::nullopt;
+            }
+            return rhi::PassInputImageInfo{.format = it->second.format,
+                                           .usage = it->second.usage,
+                                           .width = it->second.width,
+                                           .height = it->second.height,
+                                           .array_layers = it->second.array_layers};
+        };
+        return rhi::pass_inputs_error(inputs, info_of);
+    }
+
+    // One accepted CommandList::bind_pass_inputs call of a frame.
+    struct PassInputBind {
+        rhi::PipelineHandle pipeline;
+        rhi::PassInputs inputs;
+    };
+    // One whole-image transition of a frame (the overload without a subresource range).
+    struct ImageTransition {
+        rhi::ImageHandle image;
+        rhi::ResourceState before = rhi::ResourceState::Undefined;
+        rhi::ResourceState after = rhi::ResourceState::Undefined;
+    };
+    // The frame's commands in order, for wiring tests: what was begun, bound and drawn.
+    enum class FrameEvent {
+        BeginOffscreen,
+        EndRendering,
+        BindPipeline,
+        BindPassInputs,
+        Draw,
+        DrawIndexed,
+        Transition,
+        Dispatch,
     };
 
     // The command list of an enabled frame: bind_compute_resources is validated like the backend
@@ -707,28 +826,73 @@ public:
         std::vector<ComputeBind> compute_binds;
         std::vector<RecordedTransition> transitions;
         std::uint32_t dispatches = 0;
+        std::vector<PassInputBind> pass_input_binds;
+        std::vector<ImageTransition> image_transitions;
+        std::vector<rhi::OffscreenRenderingDesc> offscreen_renderings;
+        std::vector<rhi::PipelineHandle> bound_pipelines;
+        std::vector<FrameEvent> events;
+        std::uint32_t draws = 0;
+        // Every push_constants call's pipeline and bytes, in order (0036:T002).
+        std::vector<std::pair<rhi::PipelineHandle, std::vector<std::uint8_t>>> push_constant_log;
+        // Every memory_barrier call, with the number of dispatches recorded before it (0036:T002b).
+        struct MemoryBarrier {
+            rhi::ResourceState before;
+            rhi::ResourceState after;
+            std::uint32_t dispatches_before;
+        };
+        std::vector<MemoryBarrier> memory_barriers;
 
         void reset() {
             compute_binds.clear();
             transitions.clear();
             dispatches = 0;
+            pass_input_binds.clear();
+            image_transitions.clear();
+            offscreen_renderings.clear();
+            bound_pipelines.clear();
+            events.clear();
+            draws = 0;
+            push_constant_log.clear();
+            memory_barriers.clear();
         }
 
         void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
         void begin_rendering(const float*, rhi::ImageHandle, float) override {}
-        void end_rendering() override {}
+        void end_rendering() override {
+            events.push_back(FrameEvent::EndRendering);
+        }
         void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t,
                                     float) override {}
-        void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {}
-        void bind_pipeline(rhi::PipelineHandle) override {}
+        void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc& desc) override {
+            offscreen_renderings.push_back(desc);
+            events.push_back(FrameEvent::BeginOffscreen);
+        }
+        void bind_pipeline(rhi::PipelineHandle pipeline) override {
+            bound_pipelines.push_back(pipeline);
+            events.push_back(FrameEvent::BindPipeline);
+        }
         void bind_vertex_buffer(rhi::BufferHandle) override {}
         void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle>,
                                  std::span<const std::uint64_t>) override {}
         void bind_index_buffer(rhi::BufferHandle) override {}
-        void draw(std::uint32_t) override {}
-        void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {}
-        void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
-        void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
+        void draw(std::uint32_t) override {
+            ++draws;
+            events.push_back(FrameEvent::Draw);
+        }
+        void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
+            events.push_back(FrameEvent::DrawIndexed);
+        }
+        void push_constants(rhi::PipelineHandle pipeline, const void* data,
+                            std::uint32_t size) override {
+            const auto* bytes = static_cast<const std::uint8_t*>(data);
+            push_constant_log.emplace_back(pipeline,
+                                           std::vector<std::uint8_t>(bytes, bytes + size));
+        }
+        void transition_image(rhi::ImageHandle image, rhi::ResourceState before,
+                              rhi::ResourceState after) override {
+            image_transitions.push_back({.image = image, .before = before, .after = after});
+            events.push_back(FrameEvent::Transition);
+        }
         void transition_image(rhi::ImageHandle image, const rhi::ImageSubresourceRange& range,
                               rhi::ResourceState before, rhi::ResourceState after) override {
             const auto it = device_.sampled_images_.find(image.id);
@@ -747,6 +911,22 @@ public:
         }
         void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
             ++dispatches;
+            events.push_back(FrameEvent::Dispatch);
+        }
+        void bind_pass_inputs(rhi::PipelineHandle pipeline,
+                              const rhi::PassInputs& inputs) override {
+            if (device_.compute_pipeline_ids_.contains(pipeline.id) || !pipeline.valid()) {
+                throw std::invalid_argument("bind_pass_inputs: not a live graphics pipeline");
+            }
+            if (const char* error = device_.pass_inputs_error(inputs); error != nullptr) {
+                throw std::invalid_argument(std::string("bind_pass_inputs: ") + error);
+            }
+            if (pass_input_binds.size() >= rhi::kMaxPassInputBindsPerFrame) {
+                throw std::runtime_error(
+                    "bind_pass_inputs: kMaxPassInputBindsPerFrame binds already recorded");
+            }
+            pass_input_binds.push_back({.pipeline = pipeline, .inputs = inputs});
+            events.push_back(FrameEvent::BindPassInputs);
         }
         void bind_compute_resources(rhi::PipelineHandle pipeline,
                                     const rhi::ComputeJobDesc& resources) override {
@@ -762,7 +942,10 @@ public:
             }
             compute_binds.push_back({.pipeline = pipeline, .resources = resources});
         }
-        void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
+        void memory_barrier(rhi::ResourceState before, rhi::ResourceState after) override {
+            memory_barriers.push_back(
+                {.before = before, .after = after, .dispatches_before = dispatches});
+        }
 
     private:
         const CountingDevice& device_;
@@ -814,6 +997,8 @@ private:
     std::size_t cascade_uploads_ = 0;
     std::size_t material_updates_ = 0;
     std::unordered_map<std::uint64_t, rhi::SampledImageDesc> sampled_images_;
+    std::unordered_map<std::uint64_t, rhi::ImageDesc> images_;
+    std::size_t images_created_ = 0;
     std::size_t sampled_images_created_ = 0;
     std::size_t sampled_images_destroyed_ = 0;
     std::size_t environment_binds_ = 0;
@@ -843,6 +1028,11 @@ private:
     rhi::AtmosphereImages bound_atmosphere_{};
     std::size_t atmosphere_uploads_ = 0;
     std::vector<std::uint8_t> atmosphere_bytes_;
+    std::size_t fog_binds_ = 0;
+    std::size_t rejected_fog_binds_ = 0;
+    rhi::ImageHandle bound_fog_{};
+    std::size_t fog_uploads_ = 0;
+    std::vector<std::uint8_t> fog_bytes_;
     bool frames_enabled_ = false;
     std::size_t frames_rendered_ = 0;
     FrameCommandList frame_commands_{*this};

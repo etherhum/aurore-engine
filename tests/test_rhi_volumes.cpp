@@ -105,6 +105,21 @@ TEST_CASE("A 3D sampled image is one layer, one level and at most kMaxVolumeExte
     CHECK(image_error(mipped) == "a 3D image needs exactly 1 mip level");
 }
 
+TEST_CASE("kMaxVolumeExtent admits a view-sized froxel volume of any render target",
+          "[rhi][volume]") {
+    // 0036:T002c (KI-0021): 8-pixel tiles of the largest 2D target fit, with 128 slices.
+    STATIC_REQUIRE(kMaxVolumeExtent == 2048);
+    STATIC_REQUIRE(kMaxTextureExtent / 8 <= kMaxVolumeExtent);
+    SampledImageDesc uhd = volume_desc(480, 128); // a 3840 x 2160 view
+    uhd.height = 270;
+    CHECK(image_error(uhd).empty());
+    SampledImageDesc wide = volume_desc(321, 128); // a 2568 px view, refused at the old 256
+    wide.height = 180;
+    CHECK(image_error(wide).empty());
+    SampledImageDesc largest = volume_desc(kMaxTextureExtent / 8, 128);
+    CHECK(image_error(largest).empty());
+}
+
 TEST_CASE("3D image data counts every depth slice", "[rhi][volume]") {
     SampledImageDesc desc = volume_desc(4, 8);
     desc.height = 2;

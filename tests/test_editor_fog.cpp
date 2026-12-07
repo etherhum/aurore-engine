@@ -1,0 +1,202 @@
+// 0036:T003 (ADR-0034 sections 3 and 7): the editor's authoring of the scene's volumetric fog,
+// window-free: one undo step per edit, drags merged into one step, values kept in the range the
+// scene loader accepts, and what is authored saves and loads unchanged.
+
+#include <aurore/scene/fog_settings.hpp>
+#include <aurore/scene/scene.hpp>
+
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <limits>
+#include <optional>
+
+#include "../editor/edit_history.hpp"
+#include "../editor/fog_authoring.hpp"
+#include "../editor/selection_state.hpp"
+#include "../editor/sky_authoring.hpp"
+#include "project_test_support.hpp"
+
+using namespace aurore;
+using aurore::scene::FogSettings;
+using aurore::test::TempDir;
+
+namespace {
+
+FogSettings fog_with(float density, float anisotropy = 0.2F) {
+    return {.density = density, .anisotropy = anisotropy};
+}
+
+constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+constexpr float kInf = std::numeric_limits<float>::infinity();
+
+} // namespace
+
+TEST_CASE("turning the fog on and off is one undo step each and keeps an existing fog",
+          "[editor][fog]") {
+    scene::Scene scene;
+    editor::EditHistory history;
+    editor::SelectionState selection;
+    REQUIRE_FALSE(scene.fog().has_value());
+
+    editor::enable_scene_fog(scene, history, true);
+    REQUIRE(scene.fog().has_value());
+    CHECK(*scene.fog() == FogSettings{}); // the defaults
+    CHECK(history.undo_count() == 1);
+
+    editor::set_scene_fog(scene, history, fog_with(0.08F));
+    editor::enable_scene_fog(scene, history, true); // already on: kept, nothing recorded
+    CHECK(scene.fog() == fog_with(0.08F));
+    CHECK(history.undo_count() == 2);
+    editor::set_scene_fog(scene, history, fog_with(0.08F)); // unchanged
+    CHECK(history.undo_count() == 2);
+
+    editor::enable_scene_fog(scene, history, false);
+    CHECK_FALSE(scene.fog().has_value());
+    editor::enable_scene_fog(scene, history, false); // already off
+    CHECK(history.undo_count() == 3);
+
+    REQUIRE(history.undo(scene, selection));
+    CHECK(scene.fog() == fog_with(0.08F));
+    REQUIRE(history.undo(scene, selection));
+    CHECK(scene.fog() == FogSettings{});
+    REQUIRE(history.undo(scene, selection));
+    CHECK_FALSE(scene.fog().has_value());
+    CHECK_FALSE(history.can_undo());
+    REQUIRE(history.redo(scene, selection));
+    REQUIRE(history.redo(scene, selection));
+    CHECK(scene.fog() == fog_with(0.08F));
+    REQUIRE(history.redo(scene, selection));
+    CHECK_FALSE(scene.fog().has_value());
+}
+
+TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
+    scene::Scene scene;
+    editor::EditHistory history;
+    editor::set_scene_fog(scene, history,
+                          FogSettings{.density = -1.0F,
+                                      .base_height = -12.5F,
+                                      .height_falloff = 1000.0F,
+                                      .albedo = {-1.0F, 0.5F, 3.0F},
+                                      .anisotropy = 2.0F,
+                                      .noise_strength = 1.5F,
+                                      .noise_scale = 0.0F,
+                                      .wind = {-3.0F, 0.0F, 250.0F},
+                                      .volumetric_distance = 0.0F});
+    REQUIRE(scene.fog().has_value());
+    const FogSettings low = *scene.fog();
+    CHECK(low.density == 0.0F);
+    CHECK(low.base_height == -12.5F); // kept
+    CHECK(low.height_falloff == editor::kMaxAuthoredFogHeightFalloff);
+    CHECK(low.albedo == std::array<float, 3>{0.0F, 0.5F, 1.0F});
+    CHECK(low.anisotropy == scene::kFogMaxAnisotropy);
+    CHECK(low.noise_strength == 1.0F);
+    CHECK(low.noise_scale == editor::kMinAuthoredFogNoiseScale);
+    CHECK(low.wind == std::array<float, 3>{-3.0F, 0.0F, 250.0F}); // kept
+    CHECK(low.volumetric_distance == scene::kFogMinVolumetricDistance);
+
+    editor::set_scene_fog(scene, history,
+                          FogSettings{.density = 50.0F,
+                                      .height_falloff = -1.0F,
+                                      .anisotropy = -5.0F,
+                                      .noise_strength = -1.0F,
+                                      .noise_scale = 1.0e9F,
+                                      .volumetric_distance = 1.0e9F});
+    const FogSettings high = *scene.fog();
+    CHECK(high.density == editor::kMaxAuthoredFogDensity);
+    CHECK(high.height_falloff == 0.0F);
+    CHECK(high.anisotropy == -scene::kFogMaxAnisotropy);
+    CHECK(high.noise_strength == 0.0F);
+    CHECK(high.noise_scale == editor::kMaxAuthoredFogNoiseScale);
+    CHECK(high.volumetric_distance == scene::kFogMaxVolumetricDistance);
+    CHECK(history.undo_count() == 2);
+}
+
+TEST_CASE("a fog value that is not finite changes nothing", "[editor][fog]") {
+    scene::Scene scene;
+    editor::EditHistory history;
+    editor::set_scene_fog(scene, history, fog_with(0.05F));
+    const std::optional<FogSettings> kept = scene.fog();
+    REQUIRE(history.undo_count() == 1);
+
+    FogSettings bad = fog_with(0.05F);
+    for (const auto& poison : {
+             +[](FogSettings& f) { f.density = kNaN; },
+             +[](FogSettings& f) { f.base_height = kInf; },
+             +[](FogSettings& f) { f.height_falloff = kNaN; },
+             +[](FogSettings& f) { f.albedo[1] = kNaN; },
+             +[](FogSettings& f) { f.anisotropy = kNaN; },
+             +[](FogSettings& f) { f.noise_strength = kInf; },
+             +[](FogSettings& f) { f.noise_scale = kNaN; },
+             +[](FogSettings& f) { f.wind[2] = -kInf; },
+             +[](FogSettings& f) { f.volumetric_distance = kNaN; },
+         }) {
+        bad = fog_with(0.5F);
+        poison(bad);
+        editor::set_scene_fog(scene, history, bad);
+        CHECK(scene.fog() == kept);
+    }
+    CHECK(history.undo_count() == 1);
+}
+
+TEST_CASE("a drag of a fog value is one undo step and does not merge with a sky change",
+          "[editor][fog]") {
+    scene::Scene scene;
+    editor::EditHistory history;
+    editor::SelectionState selection;
+    editor::enable_scene_fog(scene, history, true);
+    REQUIRE(history.undo_count() == 1);
+
+    history.begin_environment_edit(scene.registry());
+    for (const float density : {0.02F, 0.05F, 0.1F, 0.3F}) {
+        editor::set_scene_fog(scene, history, fog_with(density));
+    }
+    history.end_environment_edit();
+    CHECK(history.undo_count() == 2);
+    REQUIRE(history.undo(scene, selection));
+    CHECK(scene.fog() == FogSettings{});
+    REQUIRE(history.redo(scene, selection));
+    CHECK(scene.fog()->density == 0.3F);
+
+    // A drag that ends where it began records nothing.
+    history.begin_environment_edit(scene.registry());
+    editor::set_scene_fog(scene, history, fog_with(0.9F));
+    editor::set_scene_fog(scene, history, fog_with(0.3F));
+    history.end_environment_edit();
+    CHECK(history.undo_count() == 2);
+
+    // A sky change inside the same bracket is its own entry.
+    history.begin_environment_edit(scene.registry());
+    editor::set_scene_fog(scene, history, fog_with(0.4F));
+    editor::enable_scene_sky(scene, history, true);
+    history.end_environment_edit();
+    CHECK(history.undo_count() == 4);
+    REQUIRE(history.undo(scene, selection));
+    CHECK_FALSE(scene.sky().has_value());
+    CHECK(scene.fog()->density == 0.4F);
+}
+
+TEST_CASE("authored fog saves and loads unchanged", "[editor][fog]") {
+    const TempDir dir("aurore-editor-fog");
+    const FogSettings edge{.density = editor::kMaxAuthoredFogDensity,
+                           .base_height = -3.25F,
+                           .height_falloff = editor::kMaxAuthoredFogHeightFalloff,
+                           .albedo = {0.0F, 0.37F, 1.0F},
+                           .anisotropy = -scene::kFogMaxAnisotropy,
+                           .noise_strength = 0.0F,
+                           .noise_scale = editor::kMinAuthoredFogNoiseScale,
+                           .wind = {-0.3F, 0.1F, 7.0F},
+                           .volumetric_distance = scene::kFogMaxVolumetricDistance};
+    for (const std::optional<FogSettings>& fog :
+         {std::optional<FogSettings>{}, std::optional<FogSettings>{FogSettings{}},
+          std::optional<FogSettings>{fog_with(0.0F, scene::kFogMaxAnisotropy)},
+          std::optional<FogSettings>{edge}}) {
+        scene::Scene scene;
+        editor::EditHistory history;
+        editor::set_scene_fog(scene, history, fog);
+        const auto path = dir.root / "fog.json";
+        scene.save(path);
+        scene::Scene loaded;
+        loaded.load(path);
+        CHECK(loaded.fog() == scene.fog());
+    }
+}

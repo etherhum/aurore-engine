@@ -13,6 +13,7 @@
 #include "vulkan_device_selection.hpp"
 #include "vulkan_frame_context.hpp"
 #include "vulkan_instance.hpp"
+#include "vulkan_pass_inputs.hpp"
 #include "vulkan_pipeline.hpp"
 #include "vulkan_resources.hpp"
 #include "vulkan_swapchain.hpp"
@@ -69,6 +70,8 @@ public:
     void bind_environment_diffuse(BufferHandle buffer, std::size_t offset) override;
     void bind_atmosphere(const AtmosphereImages& images) override;
     void update_atmosphere(const void* data, std::size_t size) override;
+    void bind_fog(ImageHandle volume) override;
+    void update_fog(const void* data, std::size_t size) override;
     bool run_compute_job(const ComputeJobDesc& desc,
                          const std::function<void(CommandList&)>& record) override;
 
@@ -111,6 +114,8 @@ private:
     // placeholder written to bindings 10 to 13 at init, and the frame-start rewrite.
     void create_atmosphere_placeholders();
     void apply_atmosphere_binding();
+    // The fog volume's frame-start rewrite (0036:T002); its placeholder is the atmosphere's 3D one.
+    void apply_fog_binding();
 
     void initialize_pixel_readback();
     void destroy_pixel_readback() noexcept;
@@ -124,6 +129,7 @@ private:
     // The compute-job set layout and private submission objects (0024:T001a). Declared before
     // pipelines_ (whose compute layouts carry the set layout) and destroyed after it.
     std::unique_ptr<VulkanComputeJobs> compute_jobs_;
+    std::unique_ptr<VulkanPassInputs> pass_inputs_; // 0036:T001
     std::unique_ptr<VulkanPipelineManager> pipelines_;
     // The engine's single, permanently-allocated shadow map depth image
     // array (spec 0009 T009) - created at device-init time, destroyed
@@ -143,6 +149,7 @@ private:
     // The placeholders of bindings 10 to 13 in AtmosphereBindingState order, and the request.
     std::array<ImageHandle, AtmosphereBindingState::kCount> atmosphere_placeholders_{};
     AtmosphereBindingState atmosphere_binding_{};
+    FogBindingState fog_binding_{};
     VkBuffer readback_buffer_ = VK_NULL_HANDLE;
     VmaAllocation readback_allocation_ = VK_NULL_HANDLE;
     VmaAllocationInfo readback_allocation_info_{};

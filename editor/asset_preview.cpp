@@ -69,14 +69,6 @@ AssetPreview::AssetPreview(rhi::Device& device, assets::AssetManager& assets,
     // One preview is drawn per frame, a model has at most a few hundred sub-meshes.
     desc.instance_capacity = 64;
     renderer_ = std::make_unique<scene_renderer::SceneRenderer>(device_, desc);
-
-    rhi::ImageDesc depth_desc{};
-    depth_desc.width = kPaneSize;
-    depth_desc.height = kPaneSize;
-    depth_desc.format = rhi::Format::D32_SFLOAT;
-    depth_desc.usage = rhi::ImageUsage::DepthStencilAttachment;
-    depth_desc.memory = rhi::MemoryUsage::GpuOnly;
-    depth_image_ = device_.create_image(depth_desc);
 }
 
 AssetPreview::~AssetPreview() {
@@ -86,9 +78,6 @@ AssetPreview::~AssetPreview() {
     device_.wait_idle();
     clear();
     release_retired(true);
-    if (depth_image_.valid()) {
-        device_.destroy_image(depth_image_);
-    }
 }
 
 bool AssetPreview::ensure_target(Target& target, std::uint32_t extent) {
@@ -360,22 +349,22 @@ void AssetPreview::record(rhi::CommandList& cmd) {
         return;
     }
     Target& target = *job_->target;
+    // The scene pass into the renderer's own HDR and depth targets of this extent (0036:T001), then
+    // the post pass into the target; the rig's pixels and the clear colour pass through unchanged.
+    renderer_->record_scene(cmd, scene_renderer::ScenePassTargets{
+                                     .clear_color = {kPreviewClearColor[0], kPreviewClearColor[1],
+                                                     kPreviewClearColor[2]},
+                                 });
     cmd.transition_image(target.image,
                          target.rendered ? rhi::ResourceState::ShaderReadOnly
                                          : rhi::ResourceState::Undefined,
                          rhi::ResourceState::ColorAttachmentWrite);
-    cmd.transition_image(depth_image_,
-                         depth_ready_ ? rhi::ResourceState::DepthAttachmentWrite
-                                      : rhi::ResourceState::Undefined,
-                         rhi::ResourceState::DepthAttachmentWrite);
-    depth_ready_ = true;
 
     rhi::OffscreenRenderingDesc rendering{};
     rendering.color_image = target.image;
-    rendering.depth_image = depth_image_;
     rendering.clear_color = kPreviewClearColor;
     cmd.begin_offscreen_rendering(rendering);
-    renderer_->draw(cmd);
+    renderer_->draw_post(cmd);
     cmd.end_rendering();
     cmd.transition_image(target.image, rhi::ResourceState::ColorAttachmentWrite,
                          rhi::ResourceState::ShaderReadOnly);

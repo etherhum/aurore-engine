@@ -89,9 +89,11 @@ VkFrontFace to_vk_front_face(FrontFace face) noexcept {
 
 VulkanPipelineManager::VulkanPipelineManager(VkDevice device,
                                              VkDescriptorSetLayout bindless_set_layout,
-                                             VkDescriptorSetLayout compute_job_set_layout)
+                                             VkDescriptorSetLayout compute_job_set_layout,
+                                             VkDescriptorSetLayout pass_input_set_layout)
     : device_(device), bindless_set_layout_(bindless_set_layout),
-      compute_job_set_layout_(compute_job_set_layout) {}
+      compute_job_set_layout_(compute_job_set_layout),
+      pass_input_set_layout_(pass_input_set_layout) {}
 
 VulkanPipelineManager::~VulkanPipelineManager() {
     for (auto& [id, record] : pipelines_) {
@@ -108,6 +110,7 @@ VulkanPipelineManager::~VulkanPipelineManager() {
 VulkanPipelineManager::VulkanPipelineManager(VulkanPipelineManager&& other) noexcept
     : device_(other.device_), bindless_set_layout_(other.bindless_set_layout_),
       compute_job_set_layout_(other.compute_job_set_layout_),
+      pass_input_set_layout_(other.pass_input_set_layout_),
       next_pipeline_id_(other.next_pipeline_id_), pipelines_(std::move(other.pipelines_)) {
     other.device_ = VK_NULL_HANDLE;
 }
@@ -118,6 +121,7 @@ VulkanPipelineManager& VulkanPipelineManager::operator=(VulkanPipelineManager&& 
         device_ = other.device_;
         bindless_set_layout_ = other.bindless_set_layout_;
         compute_job_set_layout_ = other.compute_job_set_layout_;
+        pass_input_set_layout_ = other.pass_input_set_layout_;
         next_pipeline_id_ = other.next_pipeline_id_;
         pipelines_ = std::move(other.pipelines_);
         other.device_ = VK_NULL_HANDLE;
@@ -326,11 +330,16 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     push_constant_range.offset = 0;
     push_constant_range.size = sizeof(PushConstants);
 
+    // Set kPassInputDescriptorSet (0036:T001) is the pass-input set that only
+    // CommandList::bind_pass_inputs binds; a shader that declares nothing in set 1 is unaffected,
+    // and every graphics layout sharing set 0 and the push-constant range keeps set 0 bound.
+    const std::array<VkDescriptorSetLayout, 2> set_layouts{bindless_set_layout_,
+                                                           pass_input_set_layout_};
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     if (bindless_set_layout_ != VK_NULL_HANDLE) {
-        layout_info.setLayoutCount = 1;
-        layout_info.pSetLayouts = &bindless_set_layout_;
+        layout_info.setLayoutCount = pass_input_set_layout_ != VK_NULL_HANDLE ? 2U : 1U;
+        layout_info.pSetLayouts = set_layouts.data();
     }
     layout_info.pushConstantRangeCount = 1;
     layout_info.pPushConstantRanges = &push_constant_range;

@@ -1,16 +1,17 @@
 #pragma once
 
 // Scene format versions and their migrations (ADR-0009 as amended by ADR-0033 section 6,
-// 0035:T001b). Scene::load migrates an older document in memory with these pure functions before
-// reading it; Scene::save always writes kSceneFileVersion. A later version adds one more
-// version N to N + 1 function and chains it here; an existing function is never edited.
+// 0035:T001b, and ADR-0034 section 7, 0036:T001a). Scene::load migrates an older document in memory
+// with these pure functions before reading it; Scene::save always writes kSceneFileVersion. A later
+// version adds one more version N to N + 1 function and chains it here; an existing function is
+// never edited.
 
 #include <nlohmann/json.hpp>
 
 namespace aurore::scene {
 
 // The version Scene::save writes and the newest Scene::load reads.
-inline constexpr int kSceneFileVersion = 2;
+inline constexpr int kSceneFileVersion = 3;
 // The oldest version Scene::load still reads (through the migrations).
 inline constexpr int kOldestSceneFileVersion = 1;
 
@@ -23,6 +24,12 @@ inline constexpr int kOldestSceneFileVersion = 1;
 // version 1 reader ignored, is dropped, and any `exposure` key is replaced. Nothing else changes.
 // `document` must be a version 1 scene object; anything else throws std::invalid_argument.
 [[nodiscard]] nlohmann::json migrate_scene_v1_to_v2(nlohmann::json document);
+
+// Version 2 to version 3 (the optional `fog` root entry, ADR-0034 section 7): the identity on the
+// scene (a version 2 scene has no fog), so only the version becomes 3. A root `fog` key, which a
+// version 2 reader ignored, is dropped so it does not turn the fog on now. Nothing else changes.
+// `document` must be a version 2 scene object; anything else throws std::invalid_argument.
+[[nodiscard]] nlohmann::json migrate_scene_v2_to_v3(nlohmann::json document);
 
 // Brings a document of any readable version (kOldestSceneFileVersion to kSceneFileVersion) to
 // kSceneFileVersion through the chained migrations; a current document is returned unchanged. A

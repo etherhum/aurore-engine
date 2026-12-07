@@ -37,6 +37,7 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/shadow_depth.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_background.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_background.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/post_process.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_equirect_to_cube.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_cube_downsample.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_prefilter.comp.slang"
@@ -47,6 +48,8 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/atmosphere_aerial_perspective.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/atmosphere_sky_cube.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_diffuse_projection.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/fog_inject.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/fog_integrate.comp.slang"
 )
 
 target_compile_definitions(aurore_scene_renderer

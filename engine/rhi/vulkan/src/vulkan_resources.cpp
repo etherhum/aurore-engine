@@ -169,6 +169,7 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     vkGetPhysicalDeviceProperties(physical_device_, &properties);
     max_color_attachments_ = properties.limits.maxColorAttachments;
     max_image_dimension_2d_ = properties.limits.maxImageDimension2D;
+    max_image_dimension_3d_ = properties.limits.maxImageDimension3D;
     max_sampler_anisotropy_ =
         std::min(max_sampler_anisotropy, properties.limits.maxSamplerAnisotropy);
     VmaVulkanFunctions vulkan_functions{};
@@ -731,6 +732,15 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     if (width > max_image_dimension_2d_ || height > max_image_dimension_2d_) {
         AURORE_LOG_ERROR("RHI", "create_sampled_image: extent {}x{} exceeds the device limit {}.",
                          width, height, max_image_dimension_2d_);
+        return ImageHandle{};
+    }
+    // 0036:T002c: kMaxVolumeExtent (2048) exceeds the specification's guaranteed
+    // maxImageDimension3D (256), so a 3D image is also checked against the device's limit.
+    if (volume && (width > max_image_dimension_3d_ || height > max_image_dimension_3d_ ||
+                   depth > max_image_dimension_3d_)) {
+        AURORE_LOG_ERROR("RHI",
+                         "create_sampled_image: 3D extent {}x{}x{} exceeds the device limit {}.",
+                         width, height, depth, max_image_dimension_3d_);
         return ImageHandle{};
     }
 

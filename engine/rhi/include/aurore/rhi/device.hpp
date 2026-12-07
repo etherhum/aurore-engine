@@ -251,6 +251,22 @@ public:
     // error and throws std::runtime_error.
     virtual void update_atmosphere(const void* data, std::size_t size) = 0;
 
+    // Binds the device-global integrated fog volume (ADR-0034 section 6, 0036:T002) at
+    // kFogVolumeDescriptorBinding, mirroring bind_atmosphere exactly: `volume` comes from
+    // create_sampled_image with Sampled usage and is a 3D image; a null handle restores the
+    // placeholder; a non-null handle that is not usable makes the call a no-op that logs an
+    // error. Queued and applied at the start of the next render_frame() after every frame still
+    // executing has finished; the latest call before a frame wins; destroying the bound image with
+    // destroy_image restores the placeholder. The volume must be in ShaderReadOnly when a fragment
+    // shader samples it and in ComputeShaderReadOnly when a compute shader does. The caller still
+    // owns and destroys the image.
+    virtual void bind_fog(ImageHandle volume) = 0;
+
+    // Replaces the fog parameter record at kFogParamsDescriptorBinding (kFogParamsSize bytes,
+    // 0036:T002), mirroring update_atmosphere exactly. A size other than kFogParamsSize is a
+    // programming error and throws std::runtime_error.
+    virtual void update_fog(const void* data, std::size_t size) = 0;
+
     // Runs one blocking compute submission (ADR-0023 section 4, 0024:T001a): makes the images of
     // `desc` visible to compute shaders through the dedicated set kComputeJobDescriptorSet (see
     // ComputeJobDesc), calls `record` once with a command list that accepts compute commands
