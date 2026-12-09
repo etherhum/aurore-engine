@@ -4,7 +4,9 @@
 #include <aurore/ecs/components.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <unordered_map>
@@ -103,6 +105,14 @@ void write_optional(ecs::Registry& registry, ecs::Entity entity,
     return bytes;
 }
 
+// The heights and weights a terrain entry holds (its settings are a fixed-size part of the entry).
+[[nodiscard]] std::size_t terrain_bytes(const std::optional<ecs::Terrain>& terrain) noexcept {
+    if (!terrain.has_value()) {
+        return 0;
+    }
+    return (terrain->heights.size() * sizeof(std::uint16_t)) + terrain->weights.size();
+}
+
 void rewrite_snapshot(EntitySnapshot& snapshot,
                       const std::unordered_map<std::uint64_t, ecs::Entity>& map) {
     if (const auto found = map.find(entity_key(snapshot.origin)); found != map.end()) {
@@ -150,6 +160,21 @@ bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept {
            a.character_controller == b.character_controller && a.camera == b.camera;
 }
 
+ecs::Terrain terrain_settings(const ecs::Terrain& terrain) {
+    ecs::Terrain settings;
+    apply_terrain_settings(settings, terrain);
+    settings.sample_count = terrain.sample_count;
+    return settings;
+}
+
+void apply_terrain_settings(ecs::Terrain& target, const ecs::Terrain& settings) {
+    target.spacing = settings.spacing;
+    target.height_scale = settings.height_scale;
+    target.layers = settings.layers;
+    target.rules = settings.rules;
+    target.generator = settings.generator;
+}
+
 EditHistory::EditHistory(EditHistoryLimits limits) : limits_(limits) {}
 
 void EditHistory::record_transform(ecs::Entity entity, const ecs::Transform& before,
@@ -189,6 +214,7 @@ void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entit
     end_transform_edit(registry);
     end_light_edit(registry);
     end_physics_edit(registry);
+    end_terrain_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
@@ -236,6 +262,7 @@ void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity en
     end_transform_edit(registry);
     end_light_edit(registry);
     end_physics_edit(registry);
+    end_terrain_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
@@ -283,6 +310,7 @@ void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity 
     end_transform_edit(registry);
     end_light_edit(registry);
     end_physics_edit(registry);
+    end_terrain_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity)) {
@@ -307,6 +335,87 @@ void EditHistory::cancel_physics_edit() noexcept {
 
 bool EditHistory::physics_edit_open() const noexcept {
     return open_physics_edit_.has_value();
+}
+
+void EditHistory::record_terrain(ecs::Entity entity, std::optional<ecs::Terrain> before,
+                                 std::optional<ecs::Terrain> after) {
+    if (before == after) {
+        return;
+    }
+    push(TerrainEdit{.entity = entity, .before = std::move(before), .after = std::move(after)});
+}
+
+void EditHistory::record_terrain_heights(ecs::Entity entity, std::uint32_t sample_count,
+                                         TerrainSampleRect rect, std::vector<std::uint16_t> before,
+                                         std::vector<std::uint16_t> after) {
+    if (rect.empty() || before.size() != rect.samples() || after.size() != rect.samples() ||
+        before == after) {
+        return;
+    }
+    push(TerrainHeightsEdit{.entity = entity,
+                            .sample_count = sample_count,
+                            .rect = rect,
+                            .before = std::move(before),
+                            .after = std::move(after)});
+}
+
+void EditHistory::record_terrain_weights(ecs::Entity entity, std::uint32_t sample_count,
+                                         TerrainSampleRect rect, std::vector<std::uint8_t> before,
+                                         std::vector<std::uint8_t> after) {
+    const std::size_t bytes = rect.samples() * ecs::kTerrainLayerCount;
+    if (rect.empty() || before.size() != bytes || after.size() != bytes || before == after) {
+        return;
+    }
+    push(TerrainWeightsEdit{.entity = entity,
+                            .sample_count = sample_count,
+                            .rect = rect,
+                            .before = std::move(before),
+                            .after = std::move(after)});
+}
+
+void EditHistory::record_terrain_settings(ecs::Entity entity, const ecs::Terrain& before,
+                                          const ecs::Terrain& after) {
+    ecs::Terrain settings_before = terrain_settings(before);
+    ecs::Terrain settings_after = terrain_settings(after);
+    if (settings_before == settings_after) {
+        return;
+    }
+    push(TerrainEdit{.entity = entity,
+                     .before = std::move(settings_before),
+                     .after = std::move(settings_after),
+                     .settings_only = true});
+}
+
+void EditHistory::begin_terrain_edit(const ecs::Registry& registry, ecs::Entity entity,
+                                     const ecs::Terrain& before) {
+    end_transform_edit(registry);
+    end_light_edit(registry);
+    end_physics_edit(registry);
+    end_terrain_edit(registry);
+    end_material_edit();
+    end_environment_edit();
+    if (registry.valid(entity) && registry.has<ecs::Terrain>(entity)) {
+        open_terrain_edit_ = OpenTerrainEdit{.entity = entity, .before = terrain_settings(before)};
+    }
+}
+
+void EditHistory::end_terrain_edit(const ecs::Registry& registry) {
+    if (!open_terrain_edit_.has_value()) {
+        return;
+    }
+    const OpenTerrainEdit open = std::move(*open_terrain_edit_);
+    open_terrain_edit_.reset();
+    if (registry.valid(open.entity) && registry.has<ecs::Terrain>(open.entity)) {
+        record_terrain_settings(open.entity, open.before, registry.get<ecs::Terrain>(open.entity));
+    }
+}
+
+void EditHistory::cancel_terrain_edit() noexcept {
+    open_terrain_edit_.reset();
+}
+
+bool EditHistory::terrain_edit_open() const noexcept {
+    return open_terrain_edit_.has_value();
 }
 
 void EditHistory::set_material_applier(MaterialApplier* applier) noexcept {
@@ -388,6 +497,7 @@ void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
     end_transform_edit(registry);
     end_light_edit(registry);
     end_physics_edit(registry);
+    end_terrain_edit(registry);
     end_material_edit();
     environment_open_ = true;
     environment_entry_live_ = false;
@@ -408,6 +518,7 @@ void EditHistory::begin_material_edit(const ecs::Registry& registry,
     end_transform_edit(registry);
     end_light_edit(registry);
     end_physics_edit(registry);
+    end_terrain_edit(registry);
     end_material_edit();
     end_environment_edit();
     open_material_edit_ = OpenMaterialEdit{.material = material, .before = before};
@@ -541,6 +652,7 @@ void EditHistory::clear() noexcept {
     open_edit_.reset();
     open_light_edit_.reset();
     open_physics_edit_.reset();
+    open_terrain_edit_.reset();
     open_material_edit_.reset();
     environment_open_ = false;
     environment_entry_live_ = false;
@@ -565,6 +677,15 @@ void EditHistory::push(Entry entry) {
             [](const SkyEdit&) -> std::size_t { return 0; },
             [](const FogEdit&) -> std::size_t { return 0; },
             [](const PhysicsEdit&) -> std::size_t { return 0; },
+            [](const TerrainEdit& edit) -> std::size_t {
+                return terrain_bytes(edit.before) + terrain_bytes(edit.after);
+            },
+            [](const TerrainHeightsEdit& edit) -> std::size_t {
+                return (edit.before.size() + edit.after.size()) * sizeof(std::uint16_t);
+            },
+            [](const TerrainWeightsEdit& edit) -> std::size_t {
+                return edit.before.size() + edit.after.size();
+            },
             [](const InsertEdit& edit) -> std::size_t { return snapshot_bytes(edit.snapshot); },
             [](const DeleteEdit& edit) -> std::size_t {
                 return snapshot_bytes(edit.snapshot) + edit.children.size() * sizeof(ecs::Entity);
@@ -588,6 +709,7 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
     end_transform_edit(registry);
     end_light_edit(registry);
     end_physics_edit(registry);
+    end_terrain_edit(registry);
     end_material_edit();
     end_environment_edit();
 
@@ -631,6 +753,72 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                     return false;
                 }
                 apply_physics(registry, edit.entity, undoing ? edit.before : edit.after);
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](TerrainEdit& edit) {
+                if (!registry.valid(edit.entity)) {
+                    return false;
+                }
+                const std::optional<ecs::Terrain>& target = undoing ? edit.before : edit.after;
+                if (edit.settings_only) {
+                    if (!target.has_value() || !registry.has<ecs::Terrain>(edit.entity)) {
+                        return false;
+                    }
+                    apply_terrain_settings(registry.get<ecs::Terrain>(edit.entity), *target);
+                } else {
+                    write_optional(registry, edit.entity, target);
+                }
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](TerrainHeightsEdit& edit) {
+                if (!registry.valid(edit.entity) || !registry.has<ecs::Terrain>(edit.entity)) {
+                    return false;
+                }
+                ecs::Terrain& terrain = registry.get<ecs::Terrain>(edit.entity);
+                const std::size_t n = terrain.sample_count;
+                if (terrain.sample_count != edit.sample_count || terrain.heights.size() != n * n ||
+                    std::size_t{edit.rect.x} + edit.rect.width > n ||
+                    std::size_t{edit.rect.z} + edit.rect.depth > n) {
+                    return false;
+                }
+                const std::vector<std::uint16_t>& source = undoing ? edit.before : edit.after;
+                for (std::uint32_t row = 0; row < edit.rect.depth; ++row) {
+                    const auto from = source.begin() + static_cast<std::ptrdiff_t>(
+                                                           std::size_t{row} * edit.rect.width);
+                    std::copy(from, from + edit.rect.width,
+                              terrain.heights.begin() +
+                                  static_cast<std::ptrdiff_t>(
+                                      ((std::size_t{edit.rect.z} + row) * n) + edit.rect.x));
+                }
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](TerrainWeightsEdit& edit) {
+                if (!registry.valid(edit.entity) || !registry.has<ecs::Terrain>(edit.entity)) {
+                    return false;
+                }
+                ecs::Terrain& terrain = registry.get<ecs::Terrain>(edit.entity);
+                constexpr std::size_t kLayers = ecs::kTerrainLayerCount;
+                const std::size_t n = terrain.sample_count;
+                if (terrain.sample_count != edit.sample_count ||
+                    terrain.weights.size() != n * n * kLayers ||
+                    std::size_t{edit.rect.x} + edit.rect.width > n ||
+                    std::size_t{edit.rect.z} + edit.rect.depth > n) {
+                    return false;
+                }
+                const std::vector<std::uint8_t>& source = undoing ? edit.before : edit.after;
+                const std::size_t row_bytes = std::size_t{edit.rect.width} * kLayers;
+                for (std::uint32_t row = 0; row < edit.rect.depth; ++row) {
+                    const auto from =
+                        source.begin() + static_cast<std::ptrdiff_t>(std::size_t{row} * row_bytes);
+                    std::copy(
+                        from, from + static_cast<std::ptrdiff_t>(row_bytes),
+                        terrain.weights.begin() +
+                            static_cast<std::ptrdiff_t>(
+                                (((std::size_t{edit.rect.z} + row) * n) + edit.rect.x) * kLayers));
+                }
                 selection.select(registry, edit.entity);
                 return true;
             },
@@ -780,6 +968,9 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
                        [&](NameEdit& edit) { fix(edit.entity); },
                        [&](LightEdit& edit) { fix(edit.entity); },
                        [&](PhysicsEdit& edit) { fix(edit.entity); },
+                       [&](TerrainEdit& edit) { fix(edit.entity); },
+                       [&](TerrainHeightsEdit& edit) { fix(edit.entity); },
+                       [&](TerrainWeightsEdit& edit) { fix(edit.entity); },
                        [&](MaterialAssignmentEdit& edit) { fix(edit.entity); },
                        [](MaterialEdit&) {},
                        [](EnvironmentEdit&) {},

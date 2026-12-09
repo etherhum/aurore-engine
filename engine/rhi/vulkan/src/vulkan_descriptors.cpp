@@ -157,7 +157,11 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     VkDescriptorSetLayoutBinding fog_params_binding = atmosphere_params_binding;
     fog_params_binding.binding = kFogParamsDescriptorBinding;
 
-    const std::array<VkDescriptorSetLayoutBinding, 17> bindings{
+    // Binding 17 (ADR-0035 section 6, 0037:T002a): the TerrainParams storage buffer, like 16.
+    VkDescriptorSetLayoutBinding terrain_params_binding = atmosphere_params_binding;
+    terrain_params_binding.binding = kTerrainParamsDescriptorBinding;
+
+    const std::array<VkDescriptorSetLayoutBinding, 18> bindings{
         texture_binding,
         material_binding,
         light_binding,
@@ -174,9 +178,10 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
         atmosphere_binding(kAtmosphereAerialPerspectiveDescriptorBinding),
         atmosphere_params_binding,
         atmosphere_binding(kFogVolumeDescriptorBinding),
-        fog_params_binding};
+        fog_params_binding,
+        terrain_params_binding};
 
-    const std::array<VkDescriptorBindingFlags, 17> binding_flags{
+    const std::array<VkDescriptorBindingFlags, 18> binding_flags{
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
@@ -193,6 +198,7 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     };
 
@@ -217,9 +223,10 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
                              // the fog volume (15)
                              .descriptorCount = kMaxTextures + 1 + 2 + 4 + 1},
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                             .descriptorCount = 8}, // materials, lights, cluster ranges, light
+                             .descriptorCount = 9}, // materials, lights, cluster ranges, light
                                                     // index list, cascades, environment params,
-                                                    // atmosphere params, fog params
+                                                    // atmosphere params, fog params, terrain
+                                                    // params
     };
 
     VkDescriptorPoolCreateInfo pool_info{};
@@ -517,6 +524,30 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     AURORE_LOG_INFO("RHI", "Fog parameter storage buffer allocated ({} bytes, zeroed).",
                     kFogParamsSize);
 
+    // The TerrainParams record (0037:T002a, binding 17): created, zeroed and updated exactly like
+    // the fog record above, so a renderer that never calls update_terrain() reads flags = 0.
+    VkBufferCreateInfo terrain_buffer_info = atmosphere_buffer_info;
+    terrain_buffer_info.size = kTerrainParamsSize;
+    VmaAllocationInfo terrain_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &terrain_buffer_info, &environment_alloc_info,
+                             &terrain_params_buffer_, &terrain_params_allocation_,
+                             &terrain_alloc_result));
+    std::memset(terrain_alloc_result.pMappedData, 0, kTerrainParamsSize);
+    VK_CHECK(vmaFlushAllocation(allocator_, terrain_params_allocation_, 0, VK_WHOLE_SIZE));
+
+    VkDescriptorBufferInfo terrain_buffer_write_info{};
+    terrain_buffer_write_info.buffer = terrain_params_buffer_;
+    terrain_buffer_write_info.offset = 0;
+    terrain_buffer_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet terrain_params_write = atmosphere_params_write;
+    terrain_params_write.dstBinding = kTerrainParamsDescriptorBinding;
+    terrain_params_write.pBufferInfo = &terrain_buffer_write_info;
+    vkUpdateDescriptorSets(device_, 1, &terrain_params_write, 0, nullptr);
+
+    AURORE_LOG_INFO("RHI", "Terrain parameter storage buffer allocated ({} bytes, zeroed).",
+                    kTerrainParamsSize);
+
     create_upload_staging();
 
     // Cluster range + light index list buffers (spec 0008 T007):
@@ -638,13 +669,14 @@ void VulkanBindlessDescriptors::create_upload_staging() {
     pending_environment_.assign(kEnvironmentParamsSize, std::byte{0});
     pending_atmosphere_.assign(kAtmosphereParamsSize, std::byte{0});
     pending_fog_.assign(kFogParamsSize, std::byte{0});
+    pending_terrain_.assign(kTerrainParamsSize, std::byte{0});
     for (UploadStaging& staging : upload_staging_) {
         VkBufferCreateInfo staging_info{};
         staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         staging_info.size = kMaxLights * kLightDataStride +
                             kCascadeCount * kShadowCascadeDataStride +
                             kMaxMaterials * kMaterialParamsStride + kEnvironmentParamsSize +
-                            kAtmosphereParamsSize + kFogParamsSize;
+                            kAtmosphereParamsSize + kFogParamsSize + kTerrainParamsSize;
         staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -700,6 +732,11 @@ VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
         vmaDestroyBuffer(allocator_, fog_params_buffer_, fog_params_allocation_);
         fog_params_buffer_ = VK_NULL_HANDLE;
         fog_params_allocation_ = VK_NULL_HANDLE;
+    }
+    if (terrain_params_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, terrain_params_buffer_, terrain_params_allocation_);
+        terrain_params_buffer_ = VK_NULL_HANDLE;
+        terrain_params_allocation_ = VK_NULL_HANDLE;
     }
     if (shadow_cascade_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, shadow_cascade_buffer_, shadow_cascade_allocation_);
@@ -840,6 +877,16 @@ void VulkanBindlessDescriptors::write_fog_params(const void* data, std::size_t s
     fog_dirty_ = true;
 }
 
+void VulkanBindlessDescriptors::write_terrain_params(const void* data, std::size_t size) {
+    if (size != kTerrainParamsSize) {
+        AURORE_LOG_FATAL("RHI", "update_terrain: size ({}) does not match kTerrainParamsSize ({})",
+                         size, kTerrainParamsSize);
+        throw std::runtime_error("aurore::rhi: update_terrain size mismatch");
+    }
+    std::memcpy(pending_terrain_.data(), data, size);
+    terrain_dirty_ = true;
+}
+
 void VulkanBindlessDescriptors::write_fog_volume(VkImageView view, VkSampler sampler) const {
     const VkDescriptorImageInfo image_info{sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet write{};
@@ -899,7 +946,7 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
                                                        VkDeviceSize diffuse_offset) {
     const bool copy_diffuse = diffuse_source != VK_NULL_HANDLE;
     if (!lights_dirty_ && !cascades_dirty_ && !environment_dirty_ && !atmosphere_dirty_ &&
-        !fog_dirty_ && pending_materials_.empty() && !copy_diffuse) {
+        !fog_dirty_ && !terrain_dirty_ && pending_materials_.empty() && !copy_diffuse) {
         return;
     }
     const UploadStaging& staging = upload_staging_[frame_slot % kUploadSlotCount];
@@ -911,6 +958,7 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     constexpr VkDeviceSize kAtmosphereBlockOffset =
         kEnvironmentBlockOffset + kEnvironmentParamsSize;
     constexpr VkDeviceSize kFogBlockOffset = kAtmosphereBlockOffset + kAtmosphereParamsSize;
+    constexpr VkDeviceSize kTerrainBlockOffset = kFogBlockOffset + kFogParamsSize;
 
     VkBufferCopy light_region{};
     VkBufferCopy cascade_region{};
@@ -958,6 +1006,15 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
         fog_region = {.srcOffset = kFogBlockOffset, .dstOffset = 0, .size = kFogParamsSize};
         copy_fog = true;
     }
+    VkBufferCopy terrain_region{};
+    bool copy_terrain = false;
+    if (terrain_dirty_) {
+        std::memcpy(staging_bytes + kTerrainBlockOffset, pending_terrain_.data(),
+                    kTerrainParamsSize);
+        terrain_region = {
+            .srcOffset = kTerrainBlockOffset, .dstOffset = 0, .size = kTerrainParamsSize};
+        copy_terrain = true;
+    }
     // The queued material records, as one region per run of consecutive slots.
     pending_materials_.drain_into(staging_bytes + kMaterialBlockOffset, material_ranges_);
     material_copies_.clear();
@@ -974,8 +1031,9 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     environment_dirty_ = false;
     atmosphere_dirty_ = false;
     fog_dirty_ = false;
+    terrain_dirty_ = false;
     if (!copy_lights && !copy_cascades && !copy_environment && !copy_atmosphere && !copy_fog &&
-        material_copies_.empty() && !copy_diffuse) {
+        !copy_terrain && material_copies_.empty() && !copy_diffuse) {
         return;
     }
     // No-op on coherent memory; required before the GPU reads non-coherent host memory.
@@ -1015,6 +1073,9 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     }
     if (copy_fog) {
         vkCmdCopyBuffer(cmd, staging.buffer, fog_params_buffer_, 1, &fog_region);
+    }
+    if (copy_terrain) {
+        vkCmdCopyBuffer(cmd, staging.buffer, terrain_params_buffer_, 1, &terrain_region);
     }
     if (!material_copies_.empty()) {
         vkCmdCopyBuffer(cmd, staging.buffer, material_buffer_,

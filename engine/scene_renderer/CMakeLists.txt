@@ -35,6 +35,8 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/light_culling.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/shadow_depth.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/terrain.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/terrain.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_background.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_background.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/post_process.frag.slang"

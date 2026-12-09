@@ -46,6 +46,15 @@ enum class FrontFace {
     Clockwise,
 };
 
+// The depth test's comparison (ADR-0036 section 2): Less is the standard-depth default every
+// pipeline had before; reverse-Z pipelines (depth 1 at the near plane, cleared to 0) use Greater.
+enum class CompareOp {
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+};
+
 struct VertexAttribute {
     std::uint32_t location = 0;
     std::uint32_t binding = 0;
@@ -91,6 +100,9 @@ struct GraphicsPipelineDesc {
     bool depth_test_enable = false;
     bool depth_write_enable = false;
     Format depth_attachment_format = Format::Undefined;
+    // The depth test's comparison when depth_test_enable (ADR-0036 section 2, 0037:T003d). The
+    // default keeps the standard-depth Less of every pipeline that does not opt into reverse-Z.
+    CompareOp depth_compare = CompareOp::Less;
 
     // Depth-only pipeline (spec 0009 T006 — shadow-map cascade
     // rendering). When true, the Vulkan backend builds a

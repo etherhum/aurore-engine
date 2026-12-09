@@ -16,6 +16,7 @@
 #include <aurore/rhi/device.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/scene/terrain.hpp>
 #include <aurore/scene/world_transform.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
@@ -81,6 +82,9 @@
 #include "scene_io_panel.hpp"
 #include "selection_state.hpp"
 #include "sky_panel.hpp"
+#include "terrain_authoring.hpp"
+#include "terrain_feed.hpp"
+#include "terrain_sculpt.hpp"
 #include "viewport_panel.hpp"
 #include "viewport_pick.hpp"
 
@@ -378,6 +382,11 @@ int main() {
     editor::AssetMaterialApplier material_applier(asset_manager);
     edit_history.set_material_applier(&material_applier);
     editor::MaterialInspectorContext material_context(asset_manager);
+    // The terrain tool mode (0037:T003a): its switch and brush, edited in the Inspector, and the
+    // stroke in progress. A stroke is finished before anything replaces its scene or history.
+    editor::TerrainToolState terrain_tool;
+    material_context.terrain_tool = &terrain_tool;
+    std::vector<core::Vec3> terrain_brush_ring;
     // Ties the scene's environment to the GPU build and the renderer (0024:T004).
     editor::EnvironmentState environment_state(*device, asset_manager);
     // Play mode (ADR-0026): while playing, `editor_scene` holds the runtime copy and the session
@@ -485,9 +494,26 @@ int main() {
     // skipped light text that was logged (a change is logged once, not every frame).
     editor::LightFeed light_feed;
     std::string last_light_warning;
+    // The scene's terrain meshes (ADR-0035, 0037:T002), rebuilt only when its geometry changes,
+    // and its material (0037:T002a): the weight map and the layers' texture assets, made resident
+    // through the asset manager when they change.
+    editor::TerrainFeed terrain_feed(*device);
+    const editor::TerrainTextureResolver terrain_textures =
+        [&asset_manager](assets::AssetId id, assets::TextureRole role) {
+            const assets::ResolveResult resolved = asset_manager.resolve_texture(id, role);
+            if (!resolved.ok()) {
+                AURORE_LOG_WARN("Editor", "A terrain layer texture does not resolve: {}",
+                                resolved.detail);
+            }
+            const rhi::Texture* texture = asset_manager.find_texture(id, role);
+            return texture != nullptr ? texture->bindless_index : scene_renderer::kNoTexture;
+        };
 
     core::Camera camera{};
     camera.aspect = 16.0F / 9.0F; // recomputed from the viewport panel's own size each frame below.
+    // The long view range (ADR-0036 section 5): the scene renderer draws it with reverse-Z.
+    camera.near_plane = editor::kEditorNearPlane;
+    camera.far_plane = editor::kEditorFarPlane;
 
     // Orbit-camera state (spec 0013-editor-inspector-gizmos T004b - a gap
     // found during T004 manual verification: M13's spec never addressed
@@ -506,8 +532,8 @@ int main() {
     OrbitCameraState orbit_state{};
     // Zoom limits, shared by the scroll-wheel zoom and by Frame Selected so a framing result
     // never leaves the range the existing controls allow.
-    constexpr float kMinOrbitDistance = 0.5F;
-    constexpr float kMaxOrbitDistance = 50.0F;
+    constexpr float kMinOrbitDistance = editor::kOrbitMinDistance;
+    constexpr float kMaxOrbitDistance = editor::kOrbitMaxDistance; // ADR-0036 section 5
 
     // Scene path field (T005, spec.md's "Open questions"): the project's default scene file
     // (<project>/Assets/Scenes/editor_scene.json, ADR-0019 section 1) that the File menu's
@@ -570,10 +596,46 @@ int main() {
             AURORE_LOG_ERROR("Editor", "Scene save failed: {}", ex.what());
         }
     };
+    // Ends the open sculpt or paint stroke (one undo entry) and logs it; while playing, the
+    // terrain's collision follows the samples after a sculpt stroke (ADR-0035 section 3).
+    const auto log_stroke_end = [&](const editor::TerrainStrokeEnd& end) {
+        if (!end.ended) {
+            return;
+        }
+        const bool paint = end.settings.brush == editor::SculptBrush::Paint;
+        AURORE_LOG_INFO(
+            "Editor", "Terrain stroke ({}{}) on entity {}:{}: {} x {} samples from ({}, {}), {}",
+            editor::kSculptBrushNames[static_cast<std::size_t>(end.settings.brush)],
+            paint ? " layer " + std::to_string(end.settings.layer) : std::string{},
+            end.entity.index, end.entity.generation, end.rect.width, end.rect.depth, end.rect.x,
+            end.rect.z, end.recorded ? "one undo entry" : "nothing recorded");
+    };
+    const auto rebuild_play_terrain = [&] {
+        if (!play_session.playing()) {
+            return;
+        }
+        const editor::PlayFrameResult rebuilt =
+            play_session.rebuild_terrain(editor_scene, selection);
+        if (!rebuilt.error.empty()) {
+            invalidate_all_picking();
+            import_status = rebuilt.error;
+            import_failed = true;
+        } else {
+            AURORE_LOG_INFO("Editor", "Play terrain collision rebuilt from its samples");
+        }
+    };
+    const auto finish_stroke = [&] {
+        const editor::TerrainStrokeEnd end = editor::finish_terrain_stroke(terrain_tool);
+        log_stroke_end(end);
+        if (end.heights_changed()) {
+            rebuild_play_terrain();
+        }
+    };
     const auto load_scene_from = [&](const std::filesystem::path& path) {
         if (refused_in_play(editor::PlayGuardedAction::LoadScene)) {
             return;
         }
+        finish_stroke();
         const std::string text = editor::scene_path_to_text(path);
         if (text.size() >= sizeof(scene_path_buffer)) {
             AURORE_LOG_ERROR("Editor", "Scene load failed: path longer than {} bytes: {}",
@@ -604,14 +666,22 @@ int main() {
             AURORE_LOG_ERROR("Editor", "Scene load failed: {}", ex.what());
         }
     };
+    // While playing, an undone or redone stroke reaches the collision too (it may be any entry, so
+    // the rebuild is unconditional; nothing is built without a terrain).
     const auto undo_action = [&] {
+        finish_stroke();
         if (!active_history().undo(*editor_scene, selection)) {
             AURORE_LOG_INFO("Editor", "Undo: nothing to undo");
+        } else {
+            rebuild_play_terrain();
         }
     };
     const auto redo_action = [&] {
+        finish_stroke();
         if (!active_history().redo(*editor_scene, selection)) {
             AURORE_LOG_INFO("Editor", "Redo: nothing to redo");
+        } else {
+            rebuild_play_terrain();
         }
     };
     const auto duplicate_action = [&] {
@@ -633,6 +703,24 @@ int main() {
     const auto create_light_action = [&](ecs::LightType type) {
         static_cast<void>(active_history().create_light(
             *editor_scene, selection, selection.selected(editor_scene->registry()), type));
+    };
+    // Create > Terrain (0037:T003): a root entity with a generated terrain, one undoable entry;
+    // refused in Play (ADR-0035 section 5) and while the scene has a terrain (one per scene).
+    const auto create_terrain_action = [&] {
+        if (refused_in_play(editor::PlayGuardedAction::EditTerrainData)) {
+            return;
+        }
+        const ecs::Entity created =
+            editor::create_terrain_entity(*editor_scene, active_history(), selection);
+        if (created == ecs::kNullEntity) {
+            AURORE_LOG_WARN("Editor", "Create Terrain refused: the scene already has a terrain "
+                                      "(one terrain per scene)");
+        } else {
+            AURORE_LOG_INFO("Editor", "Created terrain entity {}:{} ({} x {} samples)",
+                            created.index, created.generation,
+                            editor_scene->registry().get<ecs::Terrain>(created).sample_count,
+                            editor_scene->registry().get<ecs::Terrain>(created).sample_count);
+        }
     };
     // The orbit state changes here; the matrices of an already-built frame are unchanged, so
     // the result shows on the next frame.
@@ -682,6 +770,11 @@ int main() {
     // The texture slots of the Inspector's Material entry (ADR-0021 section 9): PNG and JPEG.
     const std::array<platform::FileFilter, 2> texture_file_filters = {
         platform::FileFilter{.name = "PNG and JPEG images", .pattern = "*.png;*.jpg;*.jpeg"},
+        platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+    // The Terrain entry's Import Height Map (0037:T003, ADR-0035 section 4): a 16-bit greyscale PNG
+    // or a raw little-endian .r16.
+    const std::array<platform::FileFilter, 2> height_map_file_filters = {
+        platform::FileFilter{.name = "Height maps (16-bit PNG, R16)", .pattern = "*.png;*.r16"},
         platform::FileFilter{.name = "All files", .pattern = "*.*"}};
     // File > Import Environment... (0028:T000): a Radiance .hdr, registered as an environment
     // asset; the Scene window's combo and the Assets window list it on the next frame.
@@ -767,6 +860,7 @@ int main() {
         import_failed = true;
     };
     const auto play_action = [&] {
+        finish_stroke();
         if (play_session.paused()) {
             play_session.resume();
             return;
@@ -791,6 +885,7 @@ int main() {
         }
     };
     const auto stop_action = [&] {
+        finish_stroke();
         if (play_session.stop(editor_scene, selection)) {
             reset_fog_history = true;
             invalidate_all_picking();
@@ -868,6 +963,7 @@ int main() {
         .create_empty_entity = create_empty_action,
         .create_directional_light = [&] { create_light_action(ecs::LightType::Directional); },
         .create_point_light = [&] { create_light_action(ecs::LightType::Point); },
+        .create_terrain = create_terrain_action,
         .toggle_assets_panel = [&] { assets_panel_open = !assets_panel_open; },
         .toggle_show_all_colliders = [&] { show_all_colliders = !show_all_colliders; },
         .play = play_action,
@@ -982,6 +1078,7 @@ int main() {
         // The scene's lights for this frame: the panel's count lines and the renderer both use
         // them (the renderer's ignored counts are those of the last rendered frame).
         editor::collect_light_feed(editor_scene->registry(), light_feed);
+        terrain_feed.update(editor_scene->registry(), terrain_textures);
         const auto make_light_summary = [&] {
             const scene_renderer::FrameStats& stats = renderer->frame_stats();
             return editor::LightSummary{.directional = light_feed.directional,
@@ -1012,7 +1109,6 @@ int main() {
             })) {
             constexpr float kOrbitSpeed = 0.005F;
             constexpr float kPanSpeed = 0.0015F;
-            constexpr float kZoomSpeed = 0.5F;
             constexpr float kMinPitch = -1.5F;
             constexpr float kMaxPitch = 1.5F;
 
@@ -1034,8 +1130,7 @@ int main() {
                     (-right * mouse_dx + cam_up * mouse_dy) * kPanSpeed * orbit_state.distance;
             }
             orbit_state.distance =
-                std::clamp(orbit_state.distance - input.mouse_scroll_delta() * kZoomSpeed,
-                           kMinOrbitDistance, kMaxOrbitDistance);
+                editor::orbit_zoom(orbit_state.distance, input.mouse_scroll_delta());
         }
 
         camera.target = orbit_state.target;
@@ -1088,6 +1183,18 @@ int main() {
         if (apply_initial_layout && editor::apply_fresh_dock_layout(dockspace_id)) {
             apply_initial_layout = false;
         }
+        // The terrain tool (0037:T003a) is on while its switch is, the selection is the drawn
+        // terrain and Play is not running (a click then captures the mouse, ADR-0027 section 3).
+        const std::optional<ecs::Entity> drawn_terrain =
+            scene::colliding_terrain(editor_scene->registry());
+        const bool terrain_tool_on =
+            terrain_tool.active && drawn_terrain.has_value() &&
+            selection.selected(editor_scene->registry()) == *drawn_terrain &&
+            !(play_session.playing() && !play_session.paused()) && !play_capture.captured();
+        if (!terrain_tool_on) {
+            terrain_brush_ring.clear();
+        }
+        std::optional<editor::TerrainToolPointer> terrain_pointer;
         // Both views draw their window (a hidden tab draws nothing); the gizmo and the pick
         // admission follow the visible one(s).
         for (const auto& panel : view_panels) {
@@ -1101,7 +1208,12 @@ int main() {
                 *editor_scene, selection.selected(editor_scene->registry()), camera_view,
                 core::perspective(panel_camera.fov_radians, panel_camera.aspect,
                                   panel_camera.near_plane, panel_camera.far_plane),
-                active_history(), show_all_colliders, editor::editor_mode(current_menu_state()));
+                active_history(), show_all_colliders, editor::editor_mode(current_menu_state()),
+                editor::TerrainToolView{.active = terrain_tool_on,
+                                        .brush_ring = terrain_brush_ring});
+            if (auto pointer = panel->take_terrain_pointer(); pointer && !terrain_pointer) {
+                terrain_pointer = pointer;
+            }
             // Applied before Hierarchy/Inspector and this frame's render so both show
             // the pick immediately; the gizmo target converges by the next UI frame.
             const std::optional<editor::ViewportTexel> texel = panel->take_pick_request();
@@ -1144,6 +1256,29 @@ int main() {
                                 selected_text);
             }
         }
+        // One frame of the tool: a stroke dabs while the button is held and ends on release (one
+        // undo entry, and while Play is paused the collision is rebuilt); the brush outline follows
+        // the cursor's hit.
+        {
+            const editor::TerrainToolFrame tool_frame = editor::update_terrain_tool(
+                terrain_tool, *editor_scene, active_history(),
+                terrain_pointer ? terrain_pointer->ray : std::nullopt,
+                terrain_tool_on && terrain_pointer && terrain_pointer->pressed,
+                terrain_tool_on && terrain_pointer && terrain_pointer->down, delta_seconds);
+            log_stroke_end(tool_frame.end);
+            if (tool_frame.end.heights_changed()) {
+                rebuild_play_terrain();
+            }
+            terrain_brush_ring.clear();
+            if (terrain_tool_on && tool_frame.hover && drawn_terrain &&
+                editor_scene->registry().valid(*drawn_terrain) &&
+                editor_scene->registry().has<ecs::Terrain>(*drawn_terrain)) {
+                terrain_brush_ring = editor::terrain_brush_ring(
+                    editor_scene->registry().get<ecs::Terrain>(*drawn_terrain),
+                    editor_scene->registry().get<ecs::Transform>(*drawn_terrain).position,
+                    tool_frame.hover->local, terrain_tool.settings.radius);
+            }
+        }
         // At most one view renders per frame (the renderer's frame state is single).
         std::array<editor::ViewState, editor::kViewCount> view_states{};
         for (std::size_t i = 0; i < editor::kViewCount; ++i) {
@@ -1155,6 +1290,8 @@ int main() {
             editor::draw_hierarchy_panel(*editor_scene, selection, active_history());
         material_context.edit_refusal =
             editor::play_refusal(play_session, editor::PlayGuardedAction::EditMaterialAsset);
+        material_context.terrain_refusal =
+            editor::play_refusal(play_session, editor::PlayGuardedAction::EditTerrainData);
         editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
                                      selection.scene_epoch(), active_history(), material_context);
         asset_preview->begin_frame(asset_manager.catalog());
@@ -1207,6 +1344,44 @@ int main() {
                 const editor::AuthoringResult result = editor::set_material_texture_from_file(
                     asset_manager, active_history(), request.material, request.slot, *chosen);
                 material_context.report(result.ok, result.message);
+            }
+        }
+        // The Terrain entry's file requests (0037:T003) run here too: a height map to import or a
+        // layer map's texture (imported into the project like a material slot's).
+        if (material_context.terrain_pick.has_value()) {
+            const editor::TerrainPickRequest request = *material_context.terrain_pick;
+            material_context.terrain_pick.reset();
+            std::optional<editor::TerrainAuthoringResult> result;
+            if (std::optional<std::string> refusal = editor::refuse_while_playing(
+                    play_session, editor::PlayGuardedAction::EditTerrainData)) {
+                result =
+                    editor::TerrainAuthoringResult{.ok = false, .message = std::move(*refusal)};
+            } else if (request.height_map) {
+                if (const std::optional<std::filesystem::path> chosen =
+                        platform::open_file_dialog(app.window(), "Import Height Map",
+                                                   height_map_file_filters, project.assets_dir())) {
+                    result = editor::import_terrain_file(editor_scene->registry(), active_history(),
+                                                         request.entity, *chosen);
+                }
+            } else if (const std::optional<std::filesystem::path> chosen =
+                           platform::open_file_dialog(app.window(), "Choose Terrain Texture",
+                                                      texture_file_filters, project.assets_dir())) {
+                const editor::TextureImport imported =
+                    editor::import_texture_file(asset_manager, *chosen);
+                result =
+                    imported.error.empty()
+                        ? editor::set_terrain_layer_texture(editor_scene->registry(),
+                                                            active_history(), request.entity,
+                                                            request.layer, request.map, imported.id)
+                        : editor::TerrainAuthoringResult{.ok = false, .message = imported.error};
+            }
+            if (result.has_value()) {
+                if (result->ok) {
+                    AURORE_LOG_INFO("Editor", "Terrain: {}", result->message);
+                } else {
+                    AURORE_LOG_WARN("Editor", "Terrain: {}", result->message);
+                }
+                material_context.report_terrain(result->ok, result->message);
             }
         }
         if (io_action.save_clicked) {
@@ -1305,8 +1480,13 @@ int main() {
                 .render_height = static_cast<std::uint32_t>(rendered_panel->height()),
                 .lights = light_feed.lights,
                 .draws = draw_list,
+                .terrain = terrain_feed.input(*rendered_view),
                 .shadows_enabled =
                     editor::shadows_for_view(*rendered_view, light_feed.sun_casts_shadows),
+                // The orbit view keeps the 100 m background fog of its former far plane; Play's
+                // follow camera fogs it to its authored far plane, as before (ADR-0036 section 4).
+                .background_fog_distance =
+                    follow_camera.has_value() ? 0.0F : editor::kEditorBackgroundFogDistance,
                 .environment = environment_frame,
                 .ev100 = editor_scene->exposure().ev100,
                 .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,

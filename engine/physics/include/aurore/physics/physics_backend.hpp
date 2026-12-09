@@ -4,9 +4,11 @@
 #include <aurore/physics/body_handle.hpp>
 #include <aurore/physics/character.hpp>
 
+#include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <variant>
 
 namespace aurore::physics {
@@ -54,6 +56,30 @@ struct BodyDesc {
     core::Vec3 shape_offset{0.0F, 0.0F, 0.0F};
 };
 
+// A static height field (ADR-0035 section 3): a terrain's collision, private to the terrain like
+// the character's capsule and not a `Shape` alternative. Sample (x, z) is the world point
+// origin + (x * spacing, heights[z * sample_count + x] / 65535 * height_scale, z * spacing); each
+// square of four samples is split into two triangles along its (x, z)-(x + 1, z + 1) diagonal. It
+// is never rotated and never simulated.
+struct HeightFieldDesc {
+    // Sample (0, 0) at height 0 (finite).
+    core::Vec3 origin{0.0F, 0.0F, 0.0F};
+    // Samples per side, at least kMinHeightFieldSampleCount and at most
+    // kMaxHeightFieldSampleCount.
+    std::uint32_t sample_count = 0;
+    // Meters between neighbouring samples (finite and positive).
+    float spacing = 1.0F;
+    // Meters for the full 16-bit range (finite and positive).
+    float height_scale = 1.0F;
+    // sample_count * sample_count samples, row-major by z. Read during the call only.
+    std::span<const std::uint16_t> heights;
+    float friction = 0.5F;
+    float restitution = 0.0F;
+};
+
+inline constexpr std::uint32_t kMinHeightFieldSampleCount = 3;
+inline constexpr std::uint32_t kMaxHeightFieldSampleCount = 2049;
+
 // A sphere swept along a straight line (ADR-0029 section 3), in world meters.
 struct SphereCast {
     // The sphere's centre at the start (finite).
@@ -84,6 +110,16 @@ public:
     // Invalid descriptors throw std::invalid_argument before body creation.
     // Finite, nonzero quaternions are normalized; static/kinematic mass is unused.
     virtual BodyHandle create_body(const BodyDesc& desc) = 0;
+    // A static body that is the described height field (ADR-0035 section 3). It is a body like
+    // the others for destroy_body, get_transform (the origin, no rotation), the characters and the
+    // sphere cast; set_driven_transform moves its origin. Invalid descriptors throw
+    // std::invalid_argument before creation.
+    virtual BodyHandle create_height_field(const HeightFieldDesc& desc) = 0;
+    // Replaces a height field body's samples, size, spacing, height scale, origin and material with
+    // `desc` (after a sculpting stroke, for example), keeping its handle and waking the bodies that
+    // touched its old or new surface. A handle that is not a height field, or an invalid
+    // descriptor, throws std::invalid_argument without mutation.
+    virtual void rebuild_height_field(BodyHandle body, const HeightFieldDesc& desc) = 0;
     virtual void destroy_body(BodyHandle body) = 0;
 
     // Static poses apply immediately; kinematic targets move on the next tick.

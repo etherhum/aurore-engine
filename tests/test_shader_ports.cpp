@@ -4,6 +4,7 @@
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/materials/material_params.hpp>
 #include <aurore/rhi/descriptor.hpp>
+#include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/shader_system/shader_compiler.hpp>
 #include <aurore/shadows/cascade_data.hpp>
 
@@ -633,6 +634,95 @@ TEST_CASE("fog_params.slang lays FogParams out like the C++ struct",
     CHECK(sizeof(FogParams) == aurore::lighting::kFogParamsSize);
 }
 
+TEST_CASE("terrain_params.slang lays TerrainParams out like the C++ struct",
+          "[shader_system][shader_ports][terrain]") {
+    // 0037:T002a (ADR-0035 sections 2 and 6): the terrain layer record follows the hand-kept
+    // layout rule. A probe reads every field as a storage buffer, as the terrain fragment stage
+    // does; matching every offset, the last field included, proves the record is read where it is
+    // written.
+    using aurore::scene_renderer::TerrainParams;
+    const std::filesystem::path probe = scratch_dir("terrain_params_probe") / "probe.comp.slang";
+    {
+        std::ofstream file(probe);
+        file << "#include \"" << shader_source("terrain_params.slang").generic_string() << "\"\n"
+             << "StructuredBuffer<TerrainParams> terrain;\n"
+             << "RWStructuredBuffer<float4> output;\n"
+             << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
+             << "    const TerrainParams p = terrain[0];\n"
+             << "    output[0] = float4(p.base_color_textures + p.normal_textures + "
+                "p.roughness_textures + p.height_textures + p.triplanar) + p.tiling + "
+                "p.blend_contrast + p.fallback_colors[0] + p.fallback_colors[3] + "
+                "float4(float(p.weight_texture + p.sample_count + p.flags), p.macro_scale + "
+                "p.macro_strength + p.far_tiling_scale, p.far_blend_start + p.far_blend_end + "
+                "p.triplanar_begin, p.triplanar_full + p.height_blend_depth + p._pad0);\n"
+             << "}\n";
+    }
+    CompileRequest request;
+    request.source_path = probe;
+    request.stage = ShaderStage::Compute;
+    request.intermediate_dir = scratch_dir("terrain_params_probe");
+    REQUIRE_FALSE(compile(request).spirv.empty());
+    const nlohmann::json reflection = reflection_json_in("terrain_params_probe");
+    const std::pair<const char*, std::size_t> fields[] = {
+        {"base_color_textures", offsetof(TerrainParams, base_color_textures)},
+        {"normal_textures", offsetof(TerrainParams, normal_textures)},
+        {"roughness_textures", offsetof(TerrainParams, roughness_textures)},
+        {"height_textures", offsetof(TerrainParams, height_textures)},
+        {"tiling", offsetof(TerrainParams, tiling)},
+        {"blend_contrast", offsetof(TerrainParams, blend_contrast)},
+        {"triplanar", offsetof(TerrainParams, triplanar)},
+        {"fallback_colors", offsetof(TerrainParams, fallback_colors)},
+        {"weight_texture", offsetof(TerrainParams, weight_texture)},
+        {"sample_count", offsetof(TerrainParams, sample_count)},
+        {"flags", offsetof(TerrainParams, flags)},
+        {"macro_scale", offsetof(TerrainParams, macro_scale)},
+        {"macro_strength", offsetof(TerrainParams, macro_strength)},
+        {"far_tiling_scale", offsetof(TerrainParams, far_tiling_scale)},
+        {"far_blend_start", offsetof(TerrainParams, far_blend_start)},
+        {"far_blend_end", offsetof(TerrainParams, far_blend_end)},
+        {"triplanar_begin", offsetof(TerrainParams, triplanar_begin)},
+        {"triplanar_full", offsetof(TerrainParams, triplanar_full)},
+        {"height_blend_depth", offsetof(TerrainParams, height_blend_depth)},
+        {"_pad0", offsetof(TerrainParams, _pad0)},
+    };
+    for (const auto& [name, offset] : fields) {
+        CAPTURE(name);
+        CHECK(field_offset(reflection, "terrain", name) == static_cast<long>(offset));
+    }
+    CHECK(sizeof(TerrainParams) == aurore::rhi::kTerrainParamsSize);
+}
+
+TEST_CASE("the terrain fragment stage reads its record at set 0 binding 17 and shares the lit "
+          "bindings",
+          "[shader_system][shader_ports][terrain]") {
+    // 0037:T002a: the layered terrain stage includes lit_common.slang, so it reads the lights,
+    // shadows and environment where the mesh stage does, and the layer record where the RHI
+    // writes it.
+    const auto frag = compile_with("terrain.frag.slang", ShaderStage::Fragment, "terrain_frag",
+                                   {{"ENTITY_ID_OUTPUT", "1"}});
+    REQUIRE_FALSE(frag.spirv.empty());
+    const ShaderParameter* pc = find_by_name(frag.reflection, "pc");
+    REQUIRE(pc != nullptr);
+    CHECK(pc->push_constant_size == 128);
+    const std::pair<const char*, std::uint32_t> bindings[] = {
+        {"textures", aurore::rhi::kBindlessDescriptorBinding},
+        {"lights", aurore::rhi::kLightBufferDescriptorBinding},
+        {"clusterRanges", aurore::rhi::kClusterRangeBufferDescriptorBinding},
+        {"lightIndexList", aurore::rhi::kLightIndexListBufferDescriptorBinding},
+        {"shadowCascades", aurore::rhi::kShadowCascadeBufferDescriptorBinding},
+        {"shadowMap", aurore::rhi::kShadowMapArrayDescriptorBinding},
+        {"environmentParams", aurore::rhi::kEnvironmentParamsDescriptorBinding},
+        {"terrain", aurore::rhi::kTerrainParamsDescriptorBinding},
+    };
+    for (const auto& [name, binding] : bindings) {
+        CAPTURE(name);
+        const ShaderParameter* parameter = find_by_name(frag.reflection, name);
+        REQUIRE(parameter != nullptr);
+        CHECK(parameter->set == 0);
+        CHECK(parameter->binding == binding);
+    }
+}
+
 TEST_CASE("the atmosphere lookup passes read the record at set 0 binding 14 and write the compute "
           "set",
           "[shader_system][shader_ports][atmosphere]") {
@@ -753,6 +843,7 @@ TEST_CASE("the sky environment jobs read and write only the compute set",
           aurore::rhi::kComputeJobSampledCubeBinding, "coefficients",
           aurore::rhi::kComputeJobStorageBufferBinding, 16);
 }
+
 TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 slots and reads the "
           "record laid out like the C++ struct",
           "[shader_system][shader_ports][environment]") {

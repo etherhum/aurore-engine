@@ -256,7 +256,7 @@ fog_point_medium(const FogParams& params, const glm::vec3& position,
 // The cluster cell (cluster_config.hpp's grid, index x + y * kClusterGridX + slice * kClusterGridX
 // * kClusterGridY) of the screen position `uv` in [0, 1]^2 (y down, like the fragment coordinate)
 // at view depth `view_z` (m along the camera's forward axis), with the camera's near and far
-// planes: textured_mesh.frag.slang's mapping, a screen tile by a logarithmic depth slice, clamped
+// planes: lit_common.slang's mapping, a screen tile by a logarithmic depth slice, clamped
 // into the grid (a depth before the near plane is slice 0, beyond the far plane the last slice).
 [[nodiscard]] std::uint32_t fog_cluster_index(const glm::vec2& uv, float view_z, float near_plane,
                                               float far_plane) noexcept;

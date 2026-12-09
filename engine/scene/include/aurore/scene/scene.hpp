@@ -104,8 +104,9 @@ public:
     }
 
     // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6). Save writes format
-    // version 3 (scene_migration.hpp); load reads versions 1 to 3, migrating older versions in
-    // memory (ADR-0033 section 6, ADR-0034 section 7), and refuses any other version.
+    // version 4 (scene_migration.hpp) and each terrain's sidecar data files beside it (ADR-0035
+    // section 5); load reads versions 1 to 4, migrating older versions in memory (ADR-0033
+    // section 6, ADR-0034 section 7, ADR-0035 section 5), and refuses any other version.
     // save() is non-const: enumerating entities via ecs::View requires
     // a non-const Registry& (M10's View<Ts...> has no const overload,
     // and this milestone must not add new public API to engine/ecs -

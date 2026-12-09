@@ -75,7 +75,9 @@ struct RuntimeCopy {
 // `authored` is not modified (non-const only because ecs::View needs it).
 [[nodiscard]] RuntimeCopy copy_scene_for_play(scene::Scene& authored);
 
-// The entities of `registry` that become physics bodies (scene::classify_physics_body).
+// The backend bodies Play creates for `registry`: the entities that become physics bodies
+// (scene::classify_physics_body) plus the colliding terrain's height field
+// (scene::colliding_terrain).
 [[nodiscard]] std::size_t count_physics_bodies(ecs::Registry& registry);
 
 enum class PlayStartStatus : std::uint8_t {
@@ -189,6 +191,12 @@ public:
         return history_ != nullptr ? *history_ : authored;
     }
 
+    // Rebuilds the Play terrain's height field from its current samples (the end of a sculpt
+    // stroke, or the undo or redo of one; ADR-0035 section 3). Does nothing outside Play. A backend
+    // failure stops Play like a failed tick (the result's error).
+    PlayFrameResult rebuild_terrain(std::unique_ptr<scene::Scene>& current_scene,
+                                    SelectionState& selection);
+
     // The current session's measurements while playing, the last session's after Stop.
     [[nodiscard]] const PlaySessionStats& stats() const noexcept {
         return stats_;
@@ -275,11 +283,15 @@ enum class PlayGuardedAction : std::uint8_t {
     ImportMesh,
     ImportEnvironment,
     EditMaterialAsset, // material parameters, texture slots and New Material (asset files)
+    // Terrain data (0037:T003, ADR-0035 section 5: Play never changes terrain data): create, add,
+    // remove, regenerate, resize, import and apply rules. Its settings stay editable in Play.
+    EditTerrainData,
 };
 
 // The approved reasons.
 inline constexpr std::string_view kStopPlayFirst = "Stop Play first";
 inline constexpr std::string_view kStopPlayToEditMaterials = "Stop Play to edit materials";
+inline constexpr std::string_view kStopPlayToEditTerrain = "Stop Play to edit terrain data";
 
 // The one-line refusal of `action` while `session` is playing ("Save refused: Stop Play first"),
 // nullopt when it is allowed.

@@ -1,6 +1,6 @@
 # Spec: 0037 - Terrain with layered dirt, grass and rock materials (M34 / Phase 17c-terrain)
 
-Status: DRAFT (2026-12-07) — prepared by 0036:T005 from the approved M34 reservation of [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md) (the nature and atmosphere block, order "Sky first, clouds 5th (Recommended)"). Product scope and order are approved there; no design is. T000 is the research and human approval gate.
+Status: IN_PROGRESS (2026-12-07: opened by 0037:T000 after M33's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md) (ACCEPTED), and re-split T001-T003 into T001, T001a, T002, T002a, T003, T003a, T003b) — prepared by 0036:T005 from the approved M34 reservation of [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md) (the nature and atmosphere block, order "Sky first, clouds 5th (Recommended)"). Product scope and order are approved there; no design is. T000 is the research and human approval gate.
 
 ## Purpose and ownership
 

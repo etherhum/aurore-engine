@@ -2,9 +2,11 @@
 #include "inspector_panel.hpp"
 
 #include <aurore/core/light_units.hpp>
+#include <aurore/core/logging.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/rhi/descriptor.hpp>
+#include <aurore/scene/terrain.hpp>
 
 #include <algorithm>
 #include <array>
@@ -24,6 +26,7 @@
 #include "light_feed.hpp"
 #include "material_authoring.hpp"
 #include "physics_authoring.hpp"
+#include "terrain_authoring.hpp"
 
 namespace aurore::editor {
 
@@ -393,6 +396,10 @@ bool has_camera(const ecs::Registry& registry, ecs::Entity entity) {
     return registry.has<ecs::Camera>(entity);
 }
 
+bool has_terrain_component(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::Terrain>(entity);
+}
+
 // The physics widgets' ids in g_open_widget (transform 0-2, light 10-13, material 20-24). One
 // interaction (a drag or a typed value) is one PhysicsEdit holding the RigidBody, Collider and
 // CharacterController as they were before the widget could change them this frame (ADR-0025
@@ -649,9 +656,302 @@ bool draw_camera_inspector(ecs::Registry& registry, ecs::Entity entity, EditHist
     return changed;
 }
 
-// The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4, ADR-0029 section 1): Rigid
-// Body, Collider > Box/Sphere, Character Controller and Camera, each offered only while the entity
-// does not have it.
+// The terrain's widgets (ADR-0035 section 4, 0037:T003) use ids 60-99. One value interaction is
+// one settings entry; each action (size, Regenerate, Import, Apply Rules, a layer map, Remove) is
+// one entry of its own.
+constexpr int kTerrainSpacingWidget = 60;
+constexpr int kTerrainHeightScaleWidget = 61;
+constexpr int kTerrainSeedWidget = 62;
+constexpr int kTerrainOctavesWidget = 63;
+constexpr int kTerrainWavelengthWidget = 64;
+constexpr int kTerrainPersistenceWidget = 65;
+constexpr int kTerrainLacunarityWidget = 66;
+constexpr int kTerrainRockSlopeMinWidget = 67;
+constexpr int kTerrainRockSlopeMaxWidget = 68;
+constexpr int kTerrainGrassSlopeMinWidget = 69;
+constexpr int kTerrainGrassSlopeMaxWidget = 70;
+constexpr int kTerrainGrassHeightMinWidget = 71;
+constexpr int kTerrainGrassHeightMaxWidget = 72;
+constexpr int kTerrainLayerWidgetBase = 80; // + 2 * layer: tiling, + 1: contrast
+constexpr std::array<const char*, ecs::kTerrainLayerCount> kTerrainLayerNames = {"Dirt", "Grass",
+                                                                                 "Rock", "Spare"};
+constexpr std::array<TerrainLayerMap, 4> kTerrainMaps = {
+    TerrainLayerMap::BaseColor, TerrainLayerMap::Normal, TerrainLayerMap::Roughness,
+    TerrainLayerMap::Height};
+constexpr std::array<const char*, 4> kTerrainMapNames = {"Base Color", "Normal", "Roughness",
+                                                         "Height"};
+
+void log_terrain_result(const TerrainAuthoringResult& result) {
+    if (result.ok) {
+        AURORE_LOG_INFO("Editor", "Terrain: {}", result.message);
+    } else {
+        AURORE_LOG_WARN("Editor", "Terrain: {}", result.message);
+    }
+}
+
+void track_terrain_widget(const ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                          int widget, const ecs::Terrain& before_widget) {
+    if (ImGui::IsItemActivated()) {
+        history.begin_terrain_edit(registry, entity, before_widget);
+        g_open_widget = widget;
+    }
+    if (ImGui::IsItemDeactivated() && g_open_widget == widget) {
+        history.end_terrain_edit(registry);
+        g_open_widget = kNoWidget;
+    }
+}
+
+// The terrain's action chosen this frame, run after its widgets so no widget holds a reference to
+// a replaced component.
+struct TerrainActionRequest {
+    enum class Kind : std::uint8_t { None, Resize, Regenerate, ApplyRules, ClearMap, Remove };
+    Kind kind = Kind::None;
+    std::uint32_t sample_count = 0;
+    std::uint32_t layer = 0;
+    TerrainLayerMap map = TerrainLayerMap::BaseColor;
+};
+
+// The terrain (ADR-0035 sections 4 and 5): why it is not drawn, its size and spacing, the
+// generator with Regenerate and Import Height Map, the slope and height rules with Apply Rules, the
+// four layers (maps, tiling, contrast, triplanar) and its removal. The data actions are disabled
+// with the Play refusal while playing (Play never changes terrain data).
+bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                            MaterialInspectorContext& context) {
+    if (const std::optional<std::string> message = terrain_status_message(registry, entity)) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+        ImGui::TextWrapped("%s", message->c_str());
+        ImGui::PopStyleColor();
+    }
+    const bool data_locked = context.terrain_refusal.has_value();
+    bool changed = false;
+    TerrainActionRequest action;
+    ecs::Terrain& terrain = registry.get<ecs::Terrain>(entity);
+
+    const auto float_widget = [&](const char* label, float* value, float speed, float low,
+                                  float high, const char* format, int widget) {
+        const ecs::Terrain before = terrain_settings(terrain);
+        const bool edited =
+            ImGui::DragFloat(label, value, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp);
+        if (edited) {
+            clamp_terrain_settings(terrain);
+        }
+        track_terrain_widget(registry, entity, history, widget, before);
+        changed |= edited;
+    };
+
+    ImGui::Text("%u x %u samples, %.1f m wide", terrain.sample_count, terrain.sample_count,
+                static_cast<double>(scene::terrain_extent(terrain)));
+    ImGui::BeginDisabled(data_locked);
+    const std::string current_count = std::to_string(terrain.sample_count);
+    if (ImGui::BeginCombo("Samples", current_count.c_str())) {
+        for (const std::uint32_t count : kAuthoredTerrainSampleCounts) {
+            const std::string label = std::to_string(count);
+            if (ImGui::Selectable(label.c_str(), count == terrain.sample_count)) {
+                action = {.kind = TerrainActionRequest::Kind::Resize, .sample_count = count};
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    float_widget("Spacing (m)", &terrain.spacing, 0.01F, scene::kMinTerrainSpacing,
+                 scene::kMaxTerrainSpacing, "%.2f", kTerrainSpacingWidget);
+    float_widget("Height Scale (m)", &terrain.height_scale, 0.1F, kMinAuthoredTerrainHeightScale,
+                 scene::kMaxTerrainHeightScale, "%.1f", kTerrainHeightScaleWidget);
+
+    // The tool mode and its brush (0037:T003a, Paint 0037:T003b): editor state, not scene data, so
+    // not undoable.
+    if (context.terrain_tool != nullptr &&
+        ImGui::TreeNodeEx("Sculpt and Paint", ImGuiTreeNodeFlags_DefaultOpen)) {
+        TerrainToolState& tool = *context.terrain_tool;
+        ImGui::Checkbox("Brush Tool", &tool.active);
+        int brush = static_cast<int>(tool.settings.brush);
+        for (std::size_t i = 0; i < kSculptBrushNames.size(); ++i) {
+            if (i > 0) {
+                ImGui::SameLine();
+            }
+            ImGui::RadioButton(kSculptBrushNames[i], &brush, static_cast<int>(i));
+        }
+        tool.settings.brush = static_cast<SculptBrush>(brush);
+        if (tool.settings.brush == SculptBrush::Paint) {
+            int layer = static_cast<int>(tool.settings.layer);
+            for (std::size_t i = 0; i < kTerrainLayerNames.size(); ++i) {
+                if (i > 0) {
+                    ImGui::SameLine();
+                }
+                const std::string label = std::string(kTerrainLayerNames[i]) + "##paint_layer";
+                ImGui::RadioButton(label.c_str(), &layer, static_cast<int>(i));
+            }
+            tool.settings.layer = static_cast<std::uint32_t>(layer);
+        }
+        ImGui::DragFloat("Brush Radius (m)", &tool.settings.radius, 0.1F, kMinSculptRadius,
+                         kMaxSculptRadius, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Brush Strength", &tool.settings.strength, kMinSculptStrength,
+                           kMaxSculptStrength, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Brush Falloff", &tool.settings.falloff, 0.0F, 1.0F, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        tool.settings = clamp_sculpt_settings(tool.settings);
+        ImGui::TextDisabled("With the tool on, left-drag in a view sculpts or paints the chosen "
+                            "layer (one undo step per stroke) instead of selecting.");
+        ImGui::TreePop();
+    }
+    if (ImGui::TreeNodeEx("Generator", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ecs::TerrainGenerator& generator = terrain.generator;
+        {
+            const ecs::Terrain before = terrain_settings(terrain);
+            changed |= ImGui::InputScalar("Seed", ImGuiDataType_U32, &generator.seed);
+            track_terrain_widget(registry, entity, history, kTerrainSeedWidget, before);
+        }
+        {
+            const ecs::Terrain before = terrain_settings(terrain);
+            const std::uint32_t min_octaves = 1;
+            const std::uint32_t max_octaves = scene::kMaxTerrainOctaves;
+            const bool edited =
+                ImGui::SliderScalar("Octaves", ImGuiDataType_U32, &generator.octaves, &min_octaves,
+                                    &max_octaves, "%u", ImGuiSliderFlags_AlwaysClamp);
+            if (edited) {
+                clamp_terrain_settings(terrain);
+            }
+            track_terrain_widget(registry, entity, history, kTerrainOctavesWidget, before);
+            changed |= edited;
+        }
+        float_widget("Wavelength (m)", &generator.wavelength_meters, 1.0F,
+                     kMinAuthoredTerrainWavelength, kMaxAuthoredTerrainWavelength, "%.0f",
+                     kTerrainWavelengthWidget);
+        float_widget("Persistence", &generator.persistence, 0.005F, kMinAuthoredTerrainPersistence,
+                     kMaxAuthoredTerrainPersistence, "%.3f", kTerrainPersistenceWidget);
+        float_widget("Lacunarity", &generator.lacunarity, 0.01F, kMinAuthoredTerrainLacunarity,
+                     kMaxAuthoredTerrainLacunarity, "%.2f", kTerrainLacunarityWidget);
+        ImGui::BeginDisabled(data_locked);
+        if (ImGui::Button("Regenerate")) {
+            action = {.kind = TerrainActionRequest::Kind::Regenerate};
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Import Height Map...")) {
+            context.terrain_pick = TerrainPickRequest{.entity = entity, .height_map = true};
+        }
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("Regenerate and Import replace the heights and the weights.");
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNodeEx("Layer Rules", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ecs::TerrainRules& rules = terrain.rules;
+        float_widget("Rock Slope Min (deg)", &rules.rock_slope_min_degrees, 0.1F, 0.0F,
+                     90.0F - kMinTerrainSlopeGapDegrees, "%.1f", kTerrainRockSlopeMinWidget);
+        float_widget("Rock Slope Max (deg)", &rules.rock_slope_max_degrees, 0.1F,
+                     rules.rock_slope_min_degrees + kMinTerrainSlopeGapDegrees, 90.0F, "%.1f",
+                     kTerrainRockSlopeMaxWidget);
+        float_widget("Grass Slope Min (deg)", &rules.grass_slope_min_degrees, 0.1F, 0.0F,
+                     90.0F - kMinTerrainSlopeGapDegrees, "%.1f", kTerrainGrassSlopeMinWidget);
+        float_widget("Grass Slope Max (deg)", &rules.grass_slope_max_degrees, 0.1F,
+                     rules.grass_slope_min_degrees + kMinTerrainSlopeGapDegrees, 90.0F, "%.1f",
+                     kTerrainGrassSlopeMaxWidget);
+        float_widget("Grass Height Min", &rules.grass_height_min, 0.002F, 0.0F,
+                     1.0F - kMinTerrainHeightGap, "%.3f", kTerrainGrassHeightMinWidget);
+        float_widget("Grass Height Max", &rules.grass_height_max, 0.002F,
+                     rules.grass_height_min + kMinTerrainHeightGap, 1.0F, "%.3f",
+                     kTerrainGrassHeightMaxWidget);
+        ImGui::BeginDisabled(data_locked);
+        if (ImGui::Button("Apply Rules")) {
+            action = {.kind = TerrainActionRequest::Kind::ApplyRules};
+        }
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("Apply Rules refills the layer weights from these rules.");
+        ImGui::TreePop();
+    }
+
+    for (std::uint32_t layer_index = 0; layer_index < ecs::kTerrainLayerCount; ++layer_index) {
+        ImGui::PushID(static_cast<int>(layer_index));
+        if (ImGui::TreeNode(kTerrainLayerNames.at(layer_index))) {
+            ecs::TerrainLayer& layer = terrain.layers.at(layer_index);
+            for (std::size_t map_index = 0; map_index < kTerrainMaps.size(); ++map_index) {
+                const TerrainLayerMap map = kTerrainMaps.at(map_index);
+                const assets::AssetId& texture = terrain_layer_map(layer, map);
+                ImGui::PushID(static_cast<int>(map_index));
+                const std::string label =
+                    texture.is_null() ? std::string("None") : asset_label(context.assets, texture);
+                ImGui::Text("%s: %s", kTerrainMapNames.at(map_index), label.c_str());
+                ImGui::BeginDisabled(data_locked);
+                if (ImGui::SmallButton("Choose...")) {
+                    context.terrain_pick = TerrainPickRequest{
+                        .entity = entity, .height_map = false, .layer = layer_index, .map = map};
+                }
+                ImGui::EndDisabled();
+                if (!texture.is_null()) {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Clear")) {
+                        action = {.kind = TerrainActionRequest::Kind::ClearMap,
+                                  .layer = layer_index,
+                                  .map = map};
+                    }
+                }
+                ImGui::PopID();
+            }
+            const int widget_base = kTerrainLayerWidgetBase + (2 * static_cast<int>(layer_index));
+            float_widget("Tiling (m)", &layer.tiling_meters, 0.05F, kMinAuthoredTerrainTiling,
+                         kMaxAuthoredTerrainTiling, "%.2f", widget_base);
+            float_widget("Blend Contrast", &layer.blend_contrast, 0.005F, 0.0F, 1.0F, "%.3f",
+                         widget_base + 1);
+            const ecs::Terrain before = terrain_settings(terrain);
+            if (ImGui::Checkbox("Triplanar", &layer.triplanar)) {
+                history.record_terrain_settings(entity, before, terrain);
+                changed = true;
+            }
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+
+    ImGui::BeginDisabled(data_locked);
+    if (ImGui::Button("Remove Terrain")) {
+        action = {.kind = TerrainActionRequest::Kind::Remove};
+    }
+    ImGui::EndDisabled();
+    if (data_locked) {
+        ImGui::TextDisabled("%s", context.terrain_refusal->c_str());
+    }
+
+    // `terrain` is not used below: an action may replace or remove the component.
+    std::optional<TerrainAuthoringResult> result;
+    switch (action.kind) {
+    case TerrainActionRequest::Kind::Resize:
+        result = set_terrain_sample_count(registry, history, entity, action.sample_count);
+        break;
+    case TerrainActionRequest::Kind::Regenerate:
+        result = regenerate_terrain(registry, history, entity);
+        break;
+    case TerrainActionRequest::Kind::ApplyRules:
+        result = apply_terrain_rules_action(registry, history, entity);
+        break;
+    case TerrainActionRequest::Kind::ClearMap:
+        result = set_terrain_layer_texture(registry, history, entity, action.layer, action.map,
+                                           assets::AssetId::null());
+        break;
+    case TerrainActionRequest::Kind::Remove:
+        result = remove_terrain(registry, history, entity);
+        break;
+    case TerrainActionRequest::Kind::None:
+        break;
+    }
+    if (result.has_value()) {
+        log_terrain_result(*result);
+        context.report_terrain(result->ok, result->message);
+        changed |= result->ok;
+    }
+    if (!context.terrain_status.empty() && registry.has<ecs::Terrain>(entity)) {
+        ImGui::PushStyleColor(ImGuiCol_Text, context.terrain_status_ok
+                                                 ? ImGui::GetStyleColorVec4(ImGuiCol_Text)
+                                                 : kWarningColor);
+        ImGui::TextWrapped("%s", context.terrain_status.c_str());
+        ImGui::PopStyleColor();
+    }
+    return changed;
+}
+
+// The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4, ADR-0029 section 1, ADR-0035
+// section 4): Rigid Body, Collider > Box/Sphere, Character Controller, Camera and Terrain, each
+// offered only while the entity does not have it (Terrain also only while the scene has none and
+// outside Play).
 void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                              MaterialInspectorContext& context) {
     if (ImGui::Button("Add Component")) {
@@ -680,6 +980,13 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
     }
     if (ImGui::MenuItem("Camera", nullptr, false, !registry.has<ecs::Camera>(entity))) {
         static_cast<void>(add_camera(registry, history, entity));
+    }
+    if (ImGui::MenuItem("Terrain", nullptr, false,
+                        !scene::choose_terrain(registry).found &&
+                            !context.terrain_refusal.has_value())) {
+        const TerrainAuthoringResult result = add_terrain(registry, history, entity);
+        log_terrain_result(result);
+        context.report_terrain(result.ok, result.message);
     }
     ImGui::EndPopup();
 }
@@ -747,6 +1054,11 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .has = has_camera,
             .draw = draw_camera_inspector,
         },
+        ComponentInspectorEntry{
+            .name = "Terrain",
+            .has = has_terrain_component,
+            .draw = draw_terrain_inspector,
+        },
     };
     return registry;
 }
@@ -760,6 +1072,7 @@ void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
         history.end_transform_edit(current_scene.registry());
         history.end_light_edit(current_scene.registry());
         history.end_physics_edit(current_scene.registry());
+        history.end_terrain_edit(current_scene.registry());
         history.end_material_edit();
         g_open_widget = kNoWidget;
     }

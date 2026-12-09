@@ -54,4 +54,18 @@ using Mat4 = glm::mat4;
     return result;
 }
 
+// perspective() with reverse-Z depth (ADR-0036 section 1, 0037:T003d): the near plane maps to
+// depth 1 and the far plane to 0, so a float depth buffer cleared to 0 and tested with "greater"
+// keeps almost even precision over distance. Only the depth row differs from perspective(): x, y
+// and w are identical, so screen positions are the same. The two depth terms are computed
+// directly (n / (f - n) and f n / (f - n)) rather than as 1 - z to keep their precision.
+[[nodiscard]] inline Mat4 perspective_reverse_z(float fov_radians, float aspect, float near_plane,
+                                                float far_plane) noexcept {
+    Mat4 result = perspective(fov_radians, aspect, near_plane, far_plane);
+    const float range = far_plane - near_plane;
+    result[2][2] = near_plane / range;
+    result[3][2] = far_plane * near_plane / range;
+    return result;
+}
+
 } // namespace aurore::core

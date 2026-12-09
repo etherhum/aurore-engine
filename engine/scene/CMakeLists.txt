@@ -10,6 +10,8 @@ add_library(aurore_scene STATIC
     src/component_serialization.cpp
     src/physics_eligibility.cpp
     src/camera_eligibility.cpp
+    src/terrain.cpp
+    src/terrain_serialization.cpp
     src/scene.cpp
 )
 

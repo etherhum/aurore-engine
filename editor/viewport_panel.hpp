@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <imgui.h>
 #include <optional>
+#include <span>
 #include <vulkan/vulkan.h>
 
 #include "asset_payload.hpp"
@@ -44,6 +45,21 @@ struct AssetDropRequest {
     ViewportPoint cursor{};
 };
 
+// The terrain tool's pointer over a view this frame (0037:T003a): while the tool is on, a left
+// press on the image that a pick would have taken (no UI, camera gesture or drag owns it) is the
+// tool's, and the gizmo is not drawn.
+struct TerrainToolPointer {
+    std::optional<CursorRay> ray; // the cursor ray, nullopt off the image
+    bool pressed = false;         // a fresh left press on the image
+    bool down = false;            // the button held since such a press
+};
+
+// What the tool shows on a view: whether it is on, and the brush outline (a closed loop of world
+// points; fewer than two draw nothing).
+struct TerrainToolView {
+    bool active = false;
+    std::span<const core::Vec3> brush_ring;
+};
 // The color image format of both views. An sRGB target stores the encoded value (8-bit
 // precision where the eye needs it); ImGui's sampling decodes it and the sRGB swapchain
 // encodes the final pixel once, so the shaders keep writing linear radiance (the output
@@ -81,7 +97,7 @@ public:
     // indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
     void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                     const core::Mat4& projection, EditHistory& history, bool show_all_colliders,
-                    EditorMode mode);
+                    EditorMode mode, const TerrainToolView& terrain_tool);
 
     // Hands this frame's admitted click to Main exactly once. Call right after
     // draw_panel(), before Hierarchy/Inspector and the frame's render; an
@@ -90,6 +106,14 @@ public:
         const std::optional<ViewportTexel> request = pick_request_;
         pick_request_.reset();
         return request;
+    }
+
+    // The terrain tool's pointer this frame, while the tool is on and the cursor is over the image
+    // or a stroke's button is held; taken once like the pick.
+    [[nodiscard]] std::optional<TerrainToolPointer> take_terrain_pointer() noexcept {
+        std::optional<TerrainToolPointer> pointer = terrain_pointer_;
+        terrain_pointer_.reset();
+        return pointer;
     }
 
     // Hands this frame's asset drop to Main exactly once (the same deferred-action pattern as
@@ -189,6 +213,8 @@ private:
     std::optional<ViewportFrame> submitted_frame_;
     std::optional<ViewportTexel> pick_request_;
     std::optional<AssetDropRequest> drop_request_;
+    std::optional<TerrainToolPointer> terrain_pointer_;
+    bool terrain_drag_ = false; // a tool press is held
 };
 
 } // namespace aurore::editor

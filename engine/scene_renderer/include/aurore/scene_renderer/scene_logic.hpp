@@ -10,6 +10,7 @@
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
+#include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/shadows/cascade_data.hpp>
 
@@ -161,13 +162,49 @@ struct LightSet {
 // when the camera moves.
 [[nodiscard]] bool same_sky_lighting(const lighting::AtmosphereParams& built,
                                      const lighting::AtmosphereParams& wanted) noexcept;
-// Splits `camera`'s frustum into shadows::kCascadeCount cascades (lambda blend of logarithmic and
-// uniform splits) and fits each cascade's light-space view-projection to the sun direction
-// (pointing from the light toward the scene). The camera's aspect must already match the
-// extent actually rendered.
-inline constexpr float kCascadeSplitLambda = 0.5F;
+// The sun's shadow distance (ADR-0036 section 3, 0037:T003d): the cascades cover [near, this]
+// rather than the whole view, so a long far plane does not coarsen the near shadows. 200 m is
+// Unreal's default dynamic shadow distance. Beyond it surfaces receive no sun shadow; the lit and
+// fog shaders fade the shadow out over the last kShadowFadeFraction of it.
+inline constexpr float kDefaultShadowDistance = 200.0F;
+inline constexpr float kShadowFadeFraction = 0.1F; // lit_common.slang's kShadowFadeFraction
+// The end of the shadowed range: min(camera far plane, shadow_distance), at least just past the
+// near plane; a non-finite or non-positive shadow_distance counts as kDefaultShadowDistance.
+[[nodiscard]] float shadow_range_end(const core::Camera& camera, float shadow_distance) noexcept;
+
+// Splits [near, shadow_range_end] into shadows::kCascadeCount cascades (lambda blend of
+// logarithmic and uniform splits) and fits each cascade's light-space view-projection to the sun
+// direction (pointing from the light toward the scene). The camera's aspect must already match the
+// extent actually rendered. Lambda 0.75 (0.5 before 0037:T003d) keeps the first cascade over
+// [0.1, 200] m about as deep (13 m) as it was over the editor's former [0.1, 100] m view (12.8 m).
+inline constexpr float kCascadeSplitLambda = 0.75F;
 [[nodiscard]] std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
-fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction);
+fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
+                    float shadow_distance = kDefaultShadowDistance);
+
+// The main views' projection (ADR-0036 section 1): camera.view() under core::perspective_reverse_z.
+// The scene renderer's lit and terrain draws and its post pass use it; CPU culling, the cascade
+// fit and the fog's view rays keep camera.view_projection(), which has the same x, y and w.
+[[nodiscard]] core::Mat4 reverse_z_view_projection(const core::Camera& camera) noexcept;
+
+// The depth the scene renderer clears its depth target to: the far plane under reverse-Z.
+inline constexpr float kSceneDepthClear = 0.0F;
+
+// The clustered lights' depth range (ADR-0036 section 4): the far end of the logarithmic slices
+// the culling pass, the lit shader and the fog injection share, kept off a long far plane so the
+// slices do not coarsen. It is the farthest reach of `lights`' point lights from the camera
+// (distance plus range), at least kMinClusterRange (the far plane before ADR-0036), and at most
+// the camera's far plane. No point light reaches a surface beyond it, so the lit result is
+// unchanged; the lit shader and the fog skip the point lights there.
+inline constexpr float kMinClusterRange = 100.0F;
+[[nodiscard]] float cluster_range(const core::Camera& camera,
+                                  std::span<const lighting::LightData> lights) noexcept;
+
+// The distance the post pass fogs the background (no surface) to (ADR-0036 section 4): the
+// caller's `requested` distance when it is finite and positive (the editor's orbit view passes the
+// 100 m it had as its far plane before), else the camera's far plane (Play's authored camera and
+// the samples, as before).
+[[nodiscard]] float background_fog_distance(const core::Camera& camera, float requested) noexcept;
 
 // The environment a frame is lit with (ADR-0023 sections 4 and 7, 0024:T003a), flat data: the
 // built map, the shared BRDF lookup, and the authored intensity and yaw. A null or empty map, or an
@@ -210,5 +247,208 @@ struct BackgroundBasis {
     core::Vec3 up_scaled{0.0F, 1.0F, 0.0F};
 };
 [[nodiscard]] BackgroundBasis background_basis(const core::Camera& camera) noexcept;
+
+// ---- Terrain (ADR-0035 sections 1 and 6, 0037:T002) ----
+//
+// The terrain is drawn by its own pipelines from caller-owned chunk meshes
+// (scene::build_terrain_chunk uploaded by the caller): per chunk and LOD level one vertex stream of
+// 16 B (terrain-local position xyz and the height the vertex takes on the next coarser level) and
+// the 36 B attribute stream, with one shared index buffer per level. Each frame the renderer picks
+// every chunk's level from the camera distance to its bounds, morphs the vertices continuously
+// toward the coarser level over the last part of the level's range (CDLOD, Strugar 2009), and culls
+// the chunks per view and per shadow cascade. Chosen ranges keep neighbouring levels crack-free:
+// level L covers camera distances below base * 2^L with base kTerrainLodBaseFactor times the
+// largest chunk diagonal, a chunk's vertices finish their morph at kTerrainMorphEnd of its range
+// and begin it at kTerrainMorphStart (see terrain_lod_base_distance).
+
+// LOD levels per chunk (scene::kTerrainLodCount; pinned by a test).
+inline constexpr std::uint32_t kTerrainLodLevels = 4;
+// Bytes per vertex of a terrain chunk's stream 0: position xyz then the morph height.
+inline constexpr std::uint32_t kTerrainVertexStride = 16;
+// The part of a level's distance range over which its vertices morph to the next coarser level.
+inline constexpr float kTerrainMorphStart = 0.75F;
+inline constexpr float kTerrainMorphEnd = 0.98F;
+// The level-0 range in chunk-bounds diagonals (terrain_lod_base_distance): 2 is the crack-free
+// bound with these morph values, 2.25 leaves a margin for rounding.
+inline constexpr float kTerrainLodBaseFactor = 2.25F;
+
+struct TerrainLodMesh {
+    rhi::BufferHandle vertex_buffer{};    // kTerrainVertexStride B per vertex, stream 0
+    rhi::BufferHandle attribute_buffer{}; // kAttributeStride B per vertex, stream 1
+};
+
+// One chunk: its meshes per level and its bounds in terrain-local space, which cover every level.
+struct TerrainChunk {
+    std::array<TerrainLodMesh, kTerrainLodLevels> lods{};
+    core::Vec3 bounds_min{0.0F};
+    core::Vec3 bounds_max{0.0F};
+};
+
+// ---- Terrain layered materials (ADR-0035 section 2, 0037:T002a) ----
+//
+// The terrain fragment stage (shaders/terrain.frag.slang) blends up to four layers by the RGBA8
+// weight map, the layers' height maps and contrasts, projects layers flagged triplanar along three
+// axes on steep slopes and breaks up tiling with a far tiling and a macro variation; it reads the
+// device-global TerrainParams record (Device::update_terrain).
+
+// Layers of a terrain (ecs::kTerrainLayerCount; pinned by a test).
+inline constexpr std::uint32_t kTerrainMaterialLayers = 4;
+
+// One layer: the bindless indices of its maps (kNoTexture: the map's neutral value, the fallback
+// colour for the colour map), its tiling in metres per texture repeat, its height-blend contrast
+// ([0, 1]: 0 a linear blend) and whether steep slopes use triplanar projection.
+struct TerrainLayerInput {
+    std::uint32_t base_color_texture = kNoTexture; // sRGB
+    std::uint32_t normal_texture = kNoTexture;     // linear, OpenGL tangent space
+    std::uint32_t roughness_texture = kNoTexture;  // linear, perceptual roughness in G
+    std::uint32_t height_texture = kNoTexture;     // linear, height in R
+    float tiling_meters = 4.0F;
+    float blend_contrast = 0.5F;
+    bool triplanar = false;
+};
+
+// The terrain's material for one frame: its layers and its weight map (an RGBA8 linear bindless
+// texture of `sample_count` x `sample_count` texels, one per height sample; kNoTexture shades
+// layer 0 alone).
+struct TerrainMaterial {
+    std::array<TerrainLayerInput, kTerrainMaterialLayers> layers{};
+    std::uint32_t weight_texture = kNoTexture;
+    std::uint32_t sample_count = 0;
+};
+
+// The shading constants of every terrain (working values, ADR-0035 section 2; not measured):
+// the colour and perceptual roughness of a layer without maps (dirt, grass, rock, spare; linear),
+// the macro variation's feature size and strength, the far tiling's scale and the camera
+// distances over which it takes over, the geometric normal's y range over which a triplanar layer
+// turns from the top-down projection to triplanar (about 35 to 50 degrees of slope) and the weight
+// range of the height-blend transitions.
+inline constexpr std::array<std::array<float, 4>, kTerrainMaterialLayers> kTerrainFallbackColors{{
+    {0.28F, 0.20F, 0.13F, 0.9F},
+    {0.16F, 0.27F, 0.07F, 0.85F},
+    {0.36F, 0.35F, 0.33F, 0.8F},
+    {0.5F, 0.5F, 0.5F, 0.9F},
+}};
+inline constexpr float kTerrainMacroScale = 48.0F;
+inline constexpr float kTerrainMacroStrength = 0.35F;
+inline constexpr float kTerrainFarTilingScale = 4.0F;
+inline constexpr float kTerrainFarBlendStart = 25.0F;
+inline constexpr float kTerrainFarBlendEnd = 90.0F;
+inline constexpr float kTerrainTriplanarBegin = 0.82F;
+inline constexpr float kTerrainTriplanarFull = 0.64F;
+inline constexpr float kTerrainHeightBlendDepth = 0.2F;
+// Bounds the record clamps a layer to: a tiling of at least kTerrainMinTiling metres, a contrast
+// in [0, 1].
+inline constexpr float kTerrainMinTiling = 0.05F;
+
+// Bit of TerrainParams::flags: the record describes a drawn terrain.
+inline constexpr std::uint32_t kTerrainFlagHasTerrain = 1;
+
+// The terrain layer record (rhi::kTerrainParamsSize bytes, fourteen 16-byte rows; per-layer values
+// are 4-vectors indexed by the layer). Must match TerrainParams of shaders/terrain_params.slang
+// (tests/test_shader_ports.cpp).
+struct TerrainParams {
+    std::array<std::uint32_t, 4> base_color_textures{};
+    std::array<std::uint32_t, 4> normal_textures{};
+    std::array<std::uint32_t, 4> roughness_textures{};
+    std::array<std::uint32_t, 4> height_textures{};
+    std::array<float, 4> tiling{};
+    std::array<float, 4> blend_contrast{};
+    std::array<std::uint32_t, 4> triplanar{};
+    std::array<std::array<float, 4>, 4> fallback_colors{}; // rgb albedo, a perceptual roughness
+    std::uint32_t weight_texture = kNoTexture;
+    std::uint32_t sample_count = 0;
+    std::uint32_t flags = 0;
+    float macro_scale = 0.0F;
+    float macro_strength = 0.0F;
+    float far_tiling_scale = 0.0F;
+    float far_blend_start = 0.0F;
+    float far_blend_end = 0.0F;
+    float triplanar_begin = 0.0F;
+    float triplanar_full = 0.0F;
+    float height_blend_depth = 0.0F;
+    float _pad0 = 0.0F;
+};
+static_assert(sizeof(TerrainParams) == rhi::kTerrainParamsSize);
+static_assert(offsetof(TerrainParams, fallback_colors) == 112);
+static_assert(offsetof(TerrainParams, weight_texture) == 176);
+static_assert(offsetof(TerrainParams, triplanar_begin) == 208);
+
+// The record for `material`: its texture indices, tilings clamped to at least kTerrainMinTiling
+// (a non-finite tiling takes the default 4 m), contrasts clamped to [0, 1] (non-finite: 0), the
+// triplanar flags, the fallback colours and the constants above, with kTerrainFlagHasTerrain.
+[[nodiscard]] TerrainParams make_terrain_params(const TerrainMaterial& material) noexcept;
+
+// The scene's terrain for one frame. Buffer handles are non-owning and the span is not retained
+// past SceneRenderer::begin_frame. The terrain sits at `translation` (no rotation or scale,
+// ADR-0035 section 1). The colour, entity and flags are the instance's, as in Draw; `material` is
+// the layered material its fragment stage reads.
+struct TerrainInput {
+    std::span<const TerrainChunk> chunks;
+    std::array<rhi::BufferHandle, kTerrainLodLevels> index_buffers{}; // uint32, shared per level
+    std::array<std::uint32_t, kTerrainLodLevels> index_counts{};
+    core::Vec3 translation{0.0F};
+    std::array<float, 4> color{1.0F, 1.0F, 1.0F, 1.0F};
+    std::uint32_t entity_index = kNoEntity;
+    std::uint32_t entity_generation = kNoEntity;
+    std::uint32_t flags = 0;
+    bool casts_shadow = true;
+    TerrainMaterial material{};
+};
+
+// Every chunk, level and index buffer is present and every index count is nonzero.
+[[nodiscard]] bool is_drawable(const TerrainInput& terrain) noexcept;
+
+// The distance below which chunks draw at level 0: kTerrainLodBaseFactor times the largest chunk
+// bounds diagonal (at least 1 m). With level L drawn below base * 2^L, a chunk's neighbour is at
+// most one level apart, a finer chunk's shared edge has finished its morph and the coarser chunk's
+// has not begun it.
+[[nodiscard]] float terrain_lod_base_distance(std::span<const TerrainChunk> chunks) noexcept;
+
+// Distance from `point` to the box [bounds_min, bounds_max] (0 inside).
+[[nodiscard]] float distance_to_box(const core::Vec3& point, const core::Vec3& bounds_min,
+                                    const core::Vec3& bounds_max) noexcept;
+
+// The level of a chunk `distance` metres from the camera: the smallest L with distance < base *
+// 2^L, else the coarsest.
+[[nodiscard]] std::uint32_t select_terrain_lod(float distance, float base_distance) noexcept;
+
+// Camera distances over which level `lod`'s vertices morph to the next level.
+struct TerrainMorphRange {
+    float start = 0.0F;
+    float end = 0.0F;
+};
+[[nodiscard]] TerrainMorphRange terrain_morph_range(std::uint32_t lod,
+                                                    float base_distance) noexcept;
+
+// The morph range as the terrain vertex stage reads it from InstanceData::reserved: two IEEE half
+// floats, start in the low 16 bits (GLSL/Slang packHalf2x16 order).
+[[nodiscard]] std::uint32_t pack_terrain_morph_range(TerrainMorphRange range) noexcept;
+
+// True when the box lies wholly outside one clip plane of `view_projection` (Vulkan clip space:
+// -w <= x, y <= w and, when `depth_planes`, 0 <= z <= w). A shadow cascade culls without its depth
+// planes: a caster in front of the cascade's near plane still shadows it.
+[[nodiscard]] bool box_outside_view(const core::Mat4& view_projection, const core::Vec3& bounds_min,
+                                    const core::Vec3& bounds_max, bool depth_planes) noexcept;
+
+// One chunk drawn at one level, with its instance index in the frame's instance stream.
+struct TerrainChunkDraw {
+    std::uint32_t chunk = 0;
+    std::uint32_t lod = 0;
+    std::uint32_t instance = 0;
+};
+
+// What the renderer submits for the terrain: one instance per chunk (model = the translation, the
+// morph range of its level packed in `reserved`), the chunks the camera sees and those each shadow
+// cascade sees, in chunk order. `first_instance` is where the terrain instances start in the
+// frame's instance stream.
+struct TerrainPlan {
+    std::vector<InstanceData> instances;
+    std::vector<TerrainChunkDraw> view;
+    std::array<std::vector<TerrainChunkDraw>, shadows::kCascadeCount> cascades;
+    std::uint32_t culled = 0; // chunks outside the camera's view
+};
+[[nodiscard]] TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
+                                       std::span<const shadows::ShadowCascadeData> cascades,
+                                       std::uint32_t first_instance);
 
 } // namespace aurore::scene_renderer

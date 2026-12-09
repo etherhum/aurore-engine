@@ -6,6 +6,7 @@
 
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <cstdint>
@@ -23,6 +24,8 @@ public:
     ~JoltPhysicsBackend() override;
 
     BodyHandle create_body(const BodyDesc& desc) override;
+    BodyHandle create_height_field(const HeightFieldDesc& desc) override;
+    void rebuild_height_field(BodyHandle body, const HeightFieldDesc& desc) override;
     void destroy_body(BodyHandle body) override;
     void set_driven_transform(BodyHandle body, const BodyTransform& target) override;
     void step(float frame_delta_seconds) override;
@@ -43,6 +46,7 @@ private:
         MotionType motion_type;
         JPH::RVec3 target_position;
         JPH::Quat target_rotation;
+        bool height_field = false;
     };
 
     struct CharacterRecord {
@@ -52,6 +56,9 @@ private:
         JPH::Vec3 last_velocity = JPH::Vec3::sZero();
     };
 
+    // Creates and adds the body, records it and returns its new handle; nothing remains on failure.
+    BodyHandle add_body(const JPH::BodyCreationSettings& settings, MotionType motion_type,
+                        bool height_field);
     BodyRecord& body_record(BodyHandle body);
     const BodyRecord& body_record(BodyHandle body) const;
     JPH::AABox body_bounds(const JPH::BodyID& id) const;

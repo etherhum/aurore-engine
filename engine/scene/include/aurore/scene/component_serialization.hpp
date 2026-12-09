@@ -104,6 +104,24 @@ void to_json(nlohmann::json& j, const Camera& camera);
 // throws.
 [[nodiscard]] std::expected<Camera, std::string> camera_from_json(const nlohmann::json& j);
 
+// Terrain serialization (0037:T001, ADR-0035 section 5, the optional additive "Terrain" entry of
+// scene format version 4): {"sample_count", "spacing", "height_scale", "layers": [4 x
+// {"base_color", "normal", "roughness", "height" (asset UUIDs, absent for none), "tiling_meters",
+// "blend_contrast", "triplanar"}], "rules": {...}, "generator": {...}, "heights", "weights"}. This
+// is the in-memory form the component registry, Play's copy and the undo snapshots carry: the
+// data are JSON binary values (never written to text). Scene::save replaces them with the
+// "heights_file" and "weights_file" names of the sidecar files it writes, and Scene::load reads
+// those files back into this form before the registry loads it.
+void to_json(nlohmann::json& j, const Terrain& terrain);
+
+// Tolerant parse: a missing setting takes the Terrain default and an unknown key is ignored; the
+// first unusable value returns its description instead of a Terrain. Unusable: not an object, a
+// value of the wrong type, a "layers" that is not an array of kTerrainLayerCount objects, an asset
+// id that is not a canonical UUID, settings that scene::validate_terrain_settings refuses, missing
+// or non-binary "heights"/"weights", or data of the wrong size (scene::validate_terrain). Never
+// throws.
+[[nodiscard]] std::expected<Terrain, std::string> terrain_from_json(const nlohmann::json& j);
+
 } // namespace aurore::ecs
 
 namespace aurore::scene {
@@ -133,7 +151,7 @@ struct ComponentTypeEntry {
 // layout"), and WorldTransform is derived/recomputed, never serialized.
 // MeshRenderer is registered as of spec 0014-asset-pipeline-foundation
 // T008. The optional Name, Light, MaterialRef, RigidBody, Collider, CharacterController and Camera
-// entries follow it in this order (the registry has nine entries).
+// entries follow it in this order, then Terrain (0037:T001; the registry has ten entries).
 [[nodiscard]] const std::vector<ComponentTypeEntry>& component_registry();
 
 } // namespace aurore::scene

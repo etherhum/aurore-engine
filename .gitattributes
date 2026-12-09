@@ -7,3 +7,5 @@
 *.jpg binary
 *.jpeg binary
 *.hdr binary
+*.r16 binary
+*.splat binary

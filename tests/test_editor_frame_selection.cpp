@@ -467,3 +467,28 @@ TEST_CASE("frame_entity equals fit_sphere of the entity's box", "[editor][frame]
     CHECK(framed->target.z == Approx(fitted->target.z));
     CHECK(framed->distance == Approx(fitted->distance));
 }
+
+// 0037:T003d (ADR-0036 section 5): the orbit camera reaches about 1 km; the scroll zoom keeps its
+// 0.5 m notches up close and moves 10 % of the distance per notch beyond 5 m.
+TEST_CASE("the orbit zoom is linear up close and proportional far away", "[editor][view_range]") {
+    using aurore::editor::orbit_zoom;
+    CHECK(orbit_zoom(3.0F, 1.0F) == Approx(2.5F));
+    CHECK(orbit_zoom(3.0F, -2.0F) == Approx(4.0F));
+    CHECK(orbit_zoom(5.0F, 1.0F) == Approx(4.5F));
+    CHECK(orbit_zoom(100.0F, 1.0F) == Approx(90.0F));
+    CHECK(orbit_zoom(100.0F, -1.0F) == Approx(110.0F));
+    CHECK(orbit_zoom(990.0F, -1.0F) == aurore::editor::kOrbitMaxDistance);
+    CHECK(orbit_zoom(0.6F, 1.0F) == aurore::editor::kOrbitMinDistance);
+    CHECK(orbit_zoom(42.0F, std::numeric_limits<float>::quiet_NaN()) == 42.0F);
+    CHECK(orbit_zoom(std::numeric_limits<float>::infinity(), 0.0F) ==
+          aurore::editor::kOrbitMinDistance);
+    // From the old 50 m cap to 1 km takes a few dozen notches.
+    float distance = 50.0F;
+    int notches = 0;
+    while (distance < aurore::editor::kOrbitMaxDistance && notches < 100) {
+        distance = orbit_zoom(distance, -1.0F);
+        ++notches;
+    }
+    CHECK(notches < 40);
+    CHECK(aurore::editor::kEditorFarPlane > aurore::editor::kOrbitMaxDistance * 2.0F);
+}

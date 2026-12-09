@@ -415,6 +415,10 @@ void VulkanDevice::update_fog(const void* data, std::size_t size) {
     bindless_->write_fog_params(data, size);
 }
 
+void VulkanDevice::update_terrain(const void* data, std::size_t size) {
+    bindless_->write_terrain_params(data, size);
+}
+
 bool VulkanDevice::run_compute_job(const ComputeJobDesc& desc,
                                    const std::function<void(CommandList&)>& record) {
     if (recording_frame_ || in_compute_job_) {

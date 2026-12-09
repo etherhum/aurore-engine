@@ -114,6 +114,9 @@ void draw_drop_marker(ViewportPoint cursor, const std::optional<DropPoint>& drop
 }
 
 constexpr ImU32 kColliderEligible = IM_COL32(80, 220, 120, 255);
+// The terrain brush outline (0037:T003a).
+constexpr ImU32 kTerrainBrushColor = IM_COL32(255, 255, 255, 220);
+constexpr float kTerrainBrushThickness = 2.0F;
 constexpr ImU32 kColliderIneligible = IM_COL32(255, 176, 40, 255);
 constexpr float kColliderLineThickness = 1.5F;
 
@@ -203,9 +206,14 @@ void ViewportPanel::handle_asset_drop() {
 
 void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
                                const core::Mat4& view, const core::Mat4& projection,
-                               EditHistory& history, bool show_all_colliders, EditorMode mode) {
+                               EditHistory& history, bool show_all_colliders, EditorMode mode,
+                               const TerrainToolView& terrain_tool) {
     pick_request_.reset();
     drop_request_.reset();
+    terrain_pointer_.reset();
+    if (!terrain_tool.active) {
+        terrain_drag_ = false;
+    }
     // Pre-existing gap (found during T004 manual verification, unrelated
     // to the gizmo itself): with no saved imgui.ini layout, this window
     // has no explicit size hint, so on its very first appearance ImGui
@@ -217,6 +225,7 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
     ImGui::SetNextWindowSize(ImVec2(1024.0F, 768.0F), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(title())) {
         is_hovered_ = false;
+        terrain_drag_ = false;
         invalidate_picking();
         ImGui::End();
         return;
@@ -233,6 +242,7 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
         static_cast<double>(avail.x) > static_cast<double>(std::numeric_limits<int>::max()) ||
         static_cast<double>(avail.y) > static_cast<double>(std::numeric_limits<int>::max())) {
         is_hovered_ = false;
+        terrain_drag_ = false;
         invalidate_picking();
         ImGui::End();
         return;
@@ -294,6 +304,18 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
                 draw_collider_outline(draw_list, registry, selected, view, projection, rect);
                 draw_character_outline(draw_list, registry, selected, view, projection, rect);
             }
+            // The terrain brush outline (0037:T003a): draw-list only, like the outlines.
+            if (terrain_tool.active) {
+                for (std::size_t i = 0; i + 1 < terrain_tool.brush_ring.size(); ++i) {
+                    const WorldSegment segment{.a = terrain_tool.brush_ring[i],
+                                               .b = terrain_tool.brush_ring[i + 1]};
+                    if (const auto line =
+                            project_outline_segment(segment, view, projection, rect)) {
+                        draw_list.AddLine(ImVec2(line->ax, line->ay), ImVec2(line->bx, line->by),
+                                          kTerrainBrushColor, kTerrainBrushThickness);
+                    }
+                }
+            }
             // The Play indication: draw-list only, like the outlines.
             if (const char* label = editor_mode_label(mode)) {
                 const ImU32 color = ImGui::ColorConvertFloat4ToU32(play_mode_color(mode));
@@ -314,7 +336,7 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
         // to the image's own screen rect (ImGui::GetItemRect*()), not
         // the whole panel (which would include the title bar).
         bool gizmo_owns_pointer = false;
-        if (image.visible) {
+        if (image.visible && !terrain_tool.active) {
             const ImVec2 image_size = ImGui::GetItemRectSize();
             gizmo_owns_pointer =
                 draw_viewport_gizmo(current_scene, selected, view, projection, image.min.x,
@@ -334,7 +356,23 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
                        .wheel_active = io.MouseWheel != 0.0F || io.MouseWheelH != 0.0F,
                        .gizmo_owns_pointer = gizmo_owns_pointer,
                    });
+        // The terrain tool takes the admitted press instead of a pick (0037:T003a).
+        if (terrain_tool.active) {
+            const bool pressed = pick_request_.has_value();
+            pick_request_.reset();
+            terrain_drag_ = pressed || (terrain_drag_ && ImGui::IsMouseDown(ImGuiMouseButton_Left));
+            std::optional<CursorRay> ray;
+            if (image.visible && (image_item_hovered || terrain_drag_)) {
+                ray = cursor_ray(image, ViewportPoint{.x = io.MousePos.x, .y = io.MousePos.y}, view,
+                                 projection);
+            }
+            if (ray.has_value() || terrain_drag_) {
+                terrain_pointer_ =
+                    TerrainToolPointer{.ray = ray, .pressed = pressed, .down = terrain_drag_};
+            }
+        }
     } else {
+        terrain_drag_ = false;
         invalidate_picking();
     }
 

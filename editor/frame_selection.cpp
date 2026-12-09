@@ -150,4 +150,15 @@ std::optional<FrameFit> fit_sphere(const core::Vec3& center, float radius,
                     .distance = std::clamp(distance, camera.min_distance, camera.max_distance)};
 }
 
+float orbit_zoom(float distance, float scroll_notches) noexcept {
+    const float current = std::isfinite(distance)
+                              ? std::clamp(distance, kOrbitMinDistance, kOrbitMaxDistance)
+                              : kOrbitMinDistance;
+    if (!std::isfinite(scroll_notches)) {
+        return current;
+    }
+    const float step = kOrbitZoomStep * std::max(1.0F, current / kOrbitZoomReference);
+    return std::clamp(current - (scroll_notches * step), kOrbitMinDistance, kOrbitMaxDistance);
+}
+
 } // namespace aurore::editor

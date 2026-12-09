@@ -15,6 +15,23 @@ namespace aurore::editor {
 inline constexpr float kFrameMargin = 1.15F;
 inline constexpr float kFrameFallbackRadius = 1.0F;
 
+// The editor's orbit camera and its view range (ADR-0036 section 5, 0037:T003d): the far plane is
+// kilometers (the scene renderer draws it with reverse-Z) so a terrain of several hundred meters is
+// seen whole, and the orbit distance reaches about 1 km (it was 50 m with a 100 m far plane). The
+// background keeps the 100 m fog distance the old far plane gave it (ADR-0036 section 4).
+inline constexpr float kOrbitMinDistance = 0.5F;
+inline constexpr float kOrbitMaxDistance = 1000.0F;
+inline constexpr float kEditorNearPlane = 0.1F;
+inline constexpr float kEditorFarPlane = 5000.0F;
+inline constexpr float kEditorBackgroundFogDistance = 100.0F;
+// The scroll zoom: kOrbitZoomStep meters per wheel notch up to kOrbitZoomReference meters (as
+// before), proportional to the distance beyond it (10 % per notch), so close work is unchanged and
+// a kilometer is a few dozen notches away. The result stays in [kOrbitMinDistance,
+// kOrbitMaxDistance]; a non-finite input keeps the distance (clamped).
+inline constexpr float kOrbitZoomStep = 0.5F;
+inline constexpr float kOrbitZoomReference = 5.0F;
+[[nodiscard]] float orbit_zoom(float distance, float scroll_notches) noexcept;
+
 // The projection facts and orbit limits a framing result must respect. The editor
 // owns the limits (they bound the existing orbit/zoom controls); this module only
 // clamps to them.

@@ -8,6 +8,7 @@
 #include <aurore/scene/scene.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <optional>
 #include <string>
@@ -56,6 +57,31 @@ void apply_physics(ecs::Registry& registry, ecs::Entity entity, const PhysicsSta
 
 // Exact equality (the widgets write exact values; no float noise to forgive).
 [[nodiscard]] bool same_physics(const PhysicsState& a, const PhysicsState& b) noexcept;
+
+// A terrain's settings as the history sees them (ADR-0035 section 4, 0037:T003): the component with
+// empty heights and weights, so a settings edit costs no data.
+[[nodiscard]] ecs::Terrain terrain_settings(const ecs::Terrain& terrain);
+
+// Writes every setting of `settings` onto `target` except the sample count, which is bound to the
+// size of the data `target` keeps (heights and weights are untouched).
+void apply_terrain_settings(ecs::Terrain& target, const ecs::Terrain& settings);
+
+// A rectangle of terrain samples (ADR-0035 section 4, 0037:T003a): `width` x `depth` samples from
+// sample (x, z); empty when either side is 0.
+struct TerrainSampleRect {
+    std::uint32_t x = 0;
+    std::uint32_t z = 0;
+    std::uint32_t width = 0;
+    std::uint32_t depth = 0;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return width == 0 || depth == 0;
+    }
+    [[nodiscard]] std::size_t samples() const noexcept {
+        return static_cast<std::size_t>(width) * depth;
+    }
+    bool operator==(const TerrainSampleRect&) const = default;
+};
 
 // The two bounds of the undo stack (ADR-0018 section 3): unmeasured initial constants, oldest
 // entries are evicted first and the newest entry is always kept, even if it alone exceeds
@@ -129,6 +155,37 @@ public:
     void end_physics_edit(const ecs::Registry& registry);
     void cancel_physics_edit() noexcept;
     [[nodiscard]] bool physics_edit_open() const noexcept;
+
+    // Terrain edits (ADR-0035 section 4, 0037:T003). A data edit holds the whole Terrain before and
+    // after an edit that was already applied (nullopt: the component is absent): adding or removing
+    // it, regenerating, importing, a new sample count and "apply rules"; its heights and weights
+    // count against the byte bound. A settings edit holds only terrain_settings() and replays them
+    // onto the entity's existing terrain (apply_terrain_settings), keeping its data. The same
+    // interaction coalescing as the Light component: begin captures the settings, end records one
+    // settings edit if they changed; at most one interaction of any kind is open.
+    void record_terrain(ecs::Entity entity, std::optional<ecs::Terrain> before,
+                        std::optional<ecs::Terrain> after);
+    void record_terrain_settings(ecs::Entity entity, const ecs::Terrain& before,
+                                 const ecs::Terrain& after);
+    void begin_terrain_edit(const ecs::Registry& registry, ecs::Entity entity,
+                            const ecs::Terrain& before);
+    void end_terrain_edit(const ecs::Registry& registry);
+    void cancel_terrain_edit() noexcept;
+    [[nodiscard]] bool terrain_edit_open() const noexcept;
+    // One sculpt stroke (ADR-0035 section 4, 0037:T003a): the heights of its dirty rectangle before
+    // and after (row-major by z, rect.samples() each) on a terrain of `sample_count` samples per
+    // side, so its cost scales with the stroke, not the terrain. Replaying writes the rectangle
+    // back; it fails (like any precondition failure) when the entity has no Terrain of that sample
+    // count. Nothing is recorded for an empty rectangle, mismatched sizes or equal samples.
+    void record_terrain_heights(ecs::Entity entity, std::uint32_t sample_count,
+                                TerrainSampleRect rect, std::vector<std::uint16_t> before,
+                                std::vector<std::uint16_t> after);
+    // One paint stroke (0037:T003b): the same for the layer weights, four bytes per sample
+    // (rect.samples() x ecs::kTerrainLayerCount each), replayed onto a terrain of that sample
+    // count.
+    void record_terrain_weights(ecs::Entity entity, std::uint32_t sample_count,
+                                TerrainSampleRect rect, std::vector<std::uint8_t> before,
+                                std::vector<std::uint8_t> after);
 
     // Material edits (ADR-0021 section 9). Replaying a MaterialEdit needs the resident material
     // store, which the history does not know: `main` sets a MaterialApplier (not owned; it must
@@ -309,9 +366,34 @@ private:
         PhysicsState before;
         PhysicsState after;
     };
-    using Entry = std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
-                               LightEdit, MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit,
-                               ExposureEdit, SkyEdit, FogEdit, PhysicsEdit>;
+    // The Terrain of one entity (ADR-0035 section 4): the whole component, or only its settings
+    // (`settings_only`, data empty) replayed onto the existing terrain.
+    struct TerrainEdit {
+        ecs::Entity entity;
+        std::optional<ecs::Terrain> before;
+        std::optional<ecs::Terrain> after;
+        bool settings_only = false;
+    };
+    // The heights of one stroke's dirty rectangle (record_terrain_heights).
+    struct TerrainHeightsEdit {
+        ecs::Entity entity;
+        std::uint32_t sample_count = 0;
+        TerrainSampleRect rect;
+        std::vector<std::uint16_t> before;
+        std::vector<std::uint16_t> after;
+    };
+    // The layer weights of one paint stroke's dirty rectangle (record_terrain_weights).
+    struct TerrainWeightsEdit {
+        ecs::Entity entity;
+        std::uint32_t sample_count = 0;
+        TerrainSampleRect rect;
+        std::vector<std::uint8_t> before;
+        std::vector<std::uint8_t> after;
+    };
+    using Entry =
+        std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit, LightEdit,
+                     MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit, ExposureEdit, SkyEdit,
+                     FogEdit, PhysicsEdit, TerrainEdit, TerrainHeightsEdit, TerrainWeightsEdit>;
 
     struct Stored {
         Entry entry;
@@ -346,6 +428,11 @@ private:
         PhysicsState before;
     };
     std::optional<OpenPhysicsEdit> open_physics_edit_;
+    struct OpenTerrainEdit {
+        ecs::Entity entity;
+        ecs::Terrain before; // settings only
+    };
+    std::optional<OpenTerrainEdit> open_terrain_edit_;
     struct OpenMaterialEdit {
         assets::AssetId material;
         assets::MaterialAsset before;

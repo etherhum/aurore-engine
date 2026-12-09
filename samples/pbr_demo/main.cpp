@@ -1,5 +1,5 @@
 // samples/pbr_demo — M7 (spec 0007-pbr) R7/T009: proves the
-// Cook-Torrance BRDF (implemented in textured_mesh.frag.slang, T006)
+// Cook-Torrance BRDF (implemented in lit_common.slang, T006)
 // responds correctly to roughness/metallic by rendering a grid of
 // spheres spanning 3 roughness values x 2 metallic values, lit by one
 // hardcoded directional light + constant ambient (T004/T005), sharing

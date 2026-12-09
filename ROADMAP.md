@@ -277,9 +277,9 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 | Order / engine milestone / phase | Feature | Scope |
 | --- | --- | --- |
 | 1 / M32 / 17a-sky | 0035-physical-sky (COMPLETE 2026-12-06; design ADR-0033) | A physically based sky and sun from an atmosphere model, a sun disc agreeing with the directional light, aerial perspective, sky lighting, authoring and persistence. |
-| 2 / M33 / 17b-fog | 0036-volumetric-fog (IN_PROGRESS; T000-T004 delivered, T005 converges; design ADR-0034) | Volumetric fog and light shafts (with the temporal filtering and HDR target they need; ADR-0033 deferred the HDR target here). |
-| 3 / M34 / 17c-terrain | 0037-terrain (DRAFT; T000 approval gate) | Terrain with layered dirt, grass and rock materials and its collision. |
-| 4 / M35 / 17d-vegetation | reserved | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
+| 2 / M33 / 17b-fog | 0036-volumetric-fog (COMPLETE 2026-12-07; design ADR-0034) | Volumetric fog and light shafts (with the temporal filtering and HDR target they need; ADR-0033 deferred the HDR target here). |
+| 3 / M34 / 17c-terrain | 0037-terrain (IN_PROGRESS; T000-T004 delivered, T005 converges; design ADR-0035, view range ADR-0036) | Terrain with layered dirt, grass and rock materials and its collision. |
+| 4 / M35 / 17d-vegetation | 0038-vegetation (DRAFT; T000 approval gate) | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
 | 5 / M36 / 17e-clouds | reserved | Volumetric clouds lit by the sky and sun. |
 | 6 / M37 / 16a-particles | reserved | GPU particles for the outdoor scene (dust, pollen, leaves). |
 | 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |

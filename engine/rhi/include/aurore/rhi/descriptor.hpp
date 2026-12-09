@@ -198,6 +198,21 @@ inline constexpr std::uint32_t kFogParamsDescriptorBinding = 16;
 // `lighting::FogParams`, `shaders/fog_params.slang` and `tests/test_shader_ports.cpp` (0036:T001a).
 inline constexpr std::size_t kFogParamsSize = 64;
 
+// (set, binding) of the device-global terrain layer record (ADR-0035 sections 2 and 6, 0037:T002a):
+// binding 17 of the same set 0 layout, a storage buffer of one TerrainParams record
+// (kTerrainParamsSize bytes) uploaded by Device::update_terrain, written like the fog record
+// (binding 16) and visible to compute and fragment shaders like it. Until updated the device keeps
+// an all-zero record, whose flags word is 0 (no terrain).
+inline constexpr std::uint32_t kTerrainParamsDescriptorSet = 0;
+inline constexpr std::uint32_t kTerrainParamsDescriptorBinding = 17;
+
+// Byte size of the TerrainParams record the RHI stores for the terrain shader (raw bytes,
+// ADR-0003): fourteen 16-byte rows = 224 B (per-layer texture indices, tiling, contrast, triplanar
+// flags and fallback colours, then the weight map and the tiling-breakup constants). The C++ and
+// Slang structs and their agreement test are `scene_renderer::TerrainParams`,
+// `shaders/terrain_params.slang` and `tests/test_shader_ports.cpp` (0037:T002a).
+inline constexpr std::size_t kTerrainParamsSize = 224;
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's

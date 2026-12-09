@@ -5,6 +5,7 @@
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
@@ -17,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace aurore::physics {
 namespace {
@@ -32,6 +34,8 @@ constexpr JPH::uint max_bodies = 1024;
 constexpr JPH::uint max_body_pairs = 65536;
 constexpr JPH::uint max_contact_constraints = 10240;
 constexpr std::size_t temp_allocator_bytes = 10 * 1024 * 1024;
+// Jolt's finest height-field sample precision (its maximum), as fine as the terrain's own samples.
+constexpr JPH::uint32 height_field_bits_per_sample = 16;
 
 bool is_finite(const core::Vec3& value) noexcept {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
@@ -133,6 +137,57 @@ JPH::ShapeRefC create_shape(const BodyDesc& desc) {
     // origin-relative); the wrapper places the primitive at the offset inside that frame.
     JPH::RotatedTranslatedShapeSettings settings(JPH::Vec3(offset.x, offset.y, offset.z),
                                                  JPH::Quat::sIdentity(), primitive.GetPtr());
+    settings.SetEmbedded();
+    const auto result = settings.Create();
+    if (result.HasError()) {
+        throw std::invalid_argument(result.GetError().c_str());
+    }
+    return result.Get();
+}
+
+void validate_height_field_desc(const HeightFieldDesc& desc) {
+    if (!is_finite(desc.origin)) {
+        throw std::invalid_argument("Height field origin must be finite");
+    }
+    if (desc.sample_count < kMinHeightFieldSampleCount ||
+        desc.sample_count > kMaxHeightFieldSampleCount) {
+        throw std::invalid_argument("Height field sample count must be in [" +
+                                    std::to_string(kMinHeightFieldSampleCount) + ", " +
+                                    std::to_string(kMaxHeightFieldSampleCount) + "]");
+    }
+    if (desc.heights.size() != static_cast<std::size_t>(desc.sample_count) * desc.sample_count) {
+        throw std::invalid_argument("Height field must have sample count squared heights");
+    }
+    if (!std::isfinite(desc.spacing) || desc.spacing <= 0.0F) {
+        throw std::invalid_argument("Height field spacing must be finite and positive");
+    }
+    if (!std::isfinite(desc.height_scale) || desc.height_scale <= 0.0F) {
+        throw std::invalid_argument("Height field height scale must be finite and positive");
+    }
+    if (!std::isfinite(desc.friction) || desc.friction < 0.0F) {
+        throw std::invalid_argument("Body friction must be finite and nonnegative");
+    }
+    if (!std::isfinite(desc.restitution) || desc.restitution < 0.0F || desc.restitution > 1.0F) {
+        throw std::invalid_argument("Body restitution must be finite and in [0, 1]");
+    }
+}
+
+// Jolt's height field (v5.6): samples in meters with a unit vertical scale, so its own 16-bit
+// quantization of the range [min, max] errs by at most (max - min) / 65534 m, no more than one
+// step of the terrain's own 16-bit heights. Jolt rounds an odd sample count up to its block size
+// and pads the extra row and column with "no collision", so the 2^k + 1 terrain sizes need no
+// padding of their own. Jolt's triangles split each square along (x, y)-(x + 1, y + 1), the
+// documented diagonal of HeightFieldDesc.
+JPH::ShapeRefC create_height_field_shape(const HeightFieldDesc& desc) {
+    const float meters_per_step = desc.height_scale / 65535.0F;
+    std::vector<float> samples(desc.heights.size());
+    std::ranges::transform(desc.heights, samples.begin(), [meters_per_step](std::uint16_t height) {
+        return static_cast<float>(height) * meters_per_step;
+    });
+    JPH::HeightFieldShapeSettings settings(samples.data(), JPH::Vec3::sZero(),
+                                           JPH::Vec3(desc.spacing, 1.0F, desc.spacing),
+                                           desc.sample_count);
+    settings.mBitsPerSample = height_field_bits_per_sample;
     settings.SetEmbedded();
     const auto result = settings.Create();
     if (result.HasError()) {
@@ -271,7 +326,50 @@ BodyHandle JoltPhysicsBackend::create_body(const BodyDesc& desc) {
         settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         settings.mMassPropertiesOverride.mMass = desc.mass;
     }
+    return add_body(settings, desc.motion_type, false);
+}
 
+BodyHandle JoltPhysicsBackend::create_height_field(const HeightFieldDesc& desc) {
+    validate_height_field_desc(desc);
+    const auto shape = create_height_field_shape(desc);
+    JPH::BodyCreationSettings settings(shape.GetPtr(), jolt_position(desc.origin),
+                                       JPH::Quat::sIdentity(), JPH::EMotionType::Static,
+                                       jolt_layers::non_moving);
+    settings.mFriction = desc.friction;
+    settings.mRestitution = desc.restitution;
+    return add_body(settings, MotionType::Static, true);
+}
+
+void JoltPhysicsBackend::rebuild_height_field(BodyHandle body, const HeightFieldDesc& desc) {
+    auto& record = body_record(body);
+    if (!record.height_field) {
+        throw std::invalid_argument("Physics body is not a height field");
+    }
+    validate_height_field_desc(desc);
+    const auto shape = create_height_field_shape(desc);
+    const auto position = jolt_position(desc.origin);
+    // Jolt does not wake sleepers when a static body changes: wake those on the old surface and
+    // those on the new one.
+    wake_bodies_near(body_bounds(record.id));
+    {
+        const JPH::BodyLockWrite lock(physics_system_.GetBodyLockInterface(), record.id);
+        if (!lock.Succeeded()) {
+            throw std::logic_error("Jolt body resource is missing");
+        }
+        lock.GetBody().SetFriction(desc.friction);
+        lock.GetBody().SetRestitution(desc.restitution);
+    }
+    auto& body_interface = physics_system_.GetBodyInterface();
+    body_interface.SetShape(record.id, shape.GetPtr(), false, JPH::EActivation::DontActivate);
+    body_interface.SetPositionAndRotation(record.id, position, JPH::Quat::sIdentity(),
+                                          JPH::EActivation::DontActivate);
+    record.target_position = position;
+    record.target_rotation = JPH::Quat::sIdentity();
+    wake_bodies_near(body_bounds(record.id));
+}
+
+BodyHandle JoltPhysicsBackend::add_body(const JPH::BodyCreationSettings& settings,
+                                        MotionType motion_type, bool height_field) {
     const auto handle = next_body_handle();
     auto& body_interface = physics_system_.GetBodyInterface();
     const auto* body = body_interface.CreateBody(settings);
@@ -280,8 +378,12 @@ BodyHandle JoltPhysicsBackend::create_body(const BodyDesc& desc) {
     }
     const auto id = body->GetID();
     try {
-        bodies_.emplace(handle.value, BodyRecord{id, desc.motion_type, position, rotation});
-        body_interface.AddBody(id, desc.motion_type == MotionType::Static
+        bodies_.emplace(handle.value, BodyRecord{.id = id,
+                                                 .motion_type = motion_type,
+                                                 .target_position = settings.mPosition,
+                                                 .target_rotation = settings.mRotation,
+                                                 .height_field = height_field});
+        body_interface.AddBody(id, motion_type == MotionType::Static
                                        ? JPH::EActivation::DontActivate
                                        : JPH::EActivation::Activate);
     } catch (...) {

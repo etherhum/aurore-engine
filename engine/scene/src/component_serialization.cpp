@@ -704,6 +704,33 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                     registry.emplace<ecs::Camera>(entity, *camera);
                 },
         },
+        // Optional, additive entry of scene format version 4 (ADR-0035 section 5, 0037:T001). The
+        // registry carries the in-memory form with binary data; Scene::save/load convert it to and
+        // from the sidecar files. An unusable value logs one warning and the entity loads without
+        // the terrain.
+        ComponentTypeEntry{
+            .name = "Terrain",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::Terrain>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::Terrain>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    std::expected<ecs::Terrain, std::string> terrain = ecs::terrain_from_json(j);
+                    if (!terrain) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable Terrain on entity {}: {}; the entity "
+                                        "loads without a terrain",
+                                        entity.index, terrain.error());
+                        return;
+                    }
+                    registry.emplace<ecs::Terrain>(entity, std::move(*terrain));
+                },
+        },
     };
     return registry;
 }

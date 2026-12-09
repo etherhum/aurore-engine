@@ -10,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "aurore/ecs/entity.hpp"
+#include "aurore/ecs/terrain.hpp"
 
 namespace aurore::ecs {
 

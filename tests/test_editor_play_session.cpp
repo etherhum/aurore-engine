@@ -7,9 +7,11 @@
 #include <aurore/scene/environment_settings.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/scene/terrain.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>
@@ -128,6 +130,15 @@ Fixture make_fixture() {
     registry.emplace<CharacterController>(f.player, CharacterController{.walk_speed = 3.0F});
     // The Play camera's settings (ADR-0029 section 1), on the character's own entity.
     registry.emplace<aurore::ecs::Camera>(f.player, aurore::ecs::Camera{.distance = 5.0F});
+    // A small generated terrain (ADR-0035, 0037:T001), its data carried by the copy too.
+    const aurore::ecs::Entity ground =
+        add(scene, Transform{.position = {0.0F, -40.0F, 0.0F}}, "Ground");
+    aurore::ecs::Terrain terrain_settings{};
+    terrain_settings.sample_count = 65;
+    // It collides in Play (0037:T001a): low enough to stay under the floor and the character.
+    terrain_settings.height_scale = 10.0F;
+    registry.emplace<aurore::ecs::Terrain>(ground,
+                                           aurore::scene::make_generated_terrain(terrain_settings));
 
     scene.set_environment(EnvironmentSettings{
         .asset = AssetId::generate(), .intensity = 1.25F, .yaw_degrees = 30.0F, .visible = true});
@@ -195,6 +206,34 @@ std::string file_text(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+// The terrain sidecar files a save of `path` wrote beside it (ADR-0035 section 5), sorted.
+std::vector<std::filesystem::path> sidecar_files(const std::filesystem::path& path) {
+    std::vector<std::filesystem::path> files;
+    const std::string prefix = path.stem().string() + ".terrain";
+    for (const auto& entry : std::filesystem::directory_iterator(path.parent_path())) {
+        if (entry.path().filename().string().starts_with(prefix)) {
+            files.push_back(entry.path());
+        }
+    }
+    std::ranges::sort(files);
+    return files;
+}
+
+// A save's text with its own file name masked (the sidecar names derive from it), followed by
+// the sidecar files' bytes, so two saves under different names compare equal when their content
+// is.
+std::string saved_scene_text(const std::filesystem::path& path) {
+    std::string text = file_text(path);
+    const std::string stem = path.stem().string();
+    for (std::size_t at = text.find(stem); at != std::string::npos; at = text.find(stem, at)) {
+        text.replace(at, stem.size(), "<scene>");
+    }
+    for (const std::filesystem::path& sidecar : sidecar_files(path)) {
+        text += "|" + sidecar.extension().string() + "|" + file_text(sidecar);
+    }
+    return text;
+}
+
 struct ScopedFile {
     std::filesystem::path path =
         std::filesystem::temp_directory_path() /
@@ -204,6 +243,9 @@ struct ScopedFile {
     ScopedFile& operator=(const ScopedFile&) = delete;
     ~ScopedFile() {
         std::error_code ignored;
+        for (const std::filesystem::path& sidecar : sidecar_files(path)) {
+            std::filesystem::remove(sidecar, ignored);
+        }
         std::filesystem::remove(path, ignored);
     }
 };
@@ -288,7 +330,8 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
     CHECK(copy.scene->exposure() == f.scene->exposure());
     CHECK(copy.scene->sky() == f.scene->sky());
     CHECK(copy.scene->fog() == f.scene->fog());
-    CHECK(count_physics_bodies(runtime) == 2);
+    // The two authored bodies and the terrain's height field (0037:T001a).
+    CHECK(count_physics_bodies(runtime) == 3);
 }
 
 TEST_CASE("Stop puts back the identical authored scene after simulated frames", "[editor][play]") {
@@ -302,7 +345,9 @@ TEST_CASE("Stop puts back the identical authored scene after simulated frames", 
 
     const auto started = session.play(f.scene, selection, no_prepare);
     REQUIRE(started.status == PlayStartStatus::Started);
-    CHECK(started.bodies == 2);
+    // The two authored bodies and the terrain's height field (0037:T001a), which Stop's exact
+    // restore below proves Play leaves untouched.
+    CHECK(started.bodies == 3);
     REQUIRE(session.playing());
     CHECK(f.scene.get() != authored_object);
     const Entity runtime_box = named(f.scene->registry(), "Box");
@@ -320,10 +365,10 @@ TEST_CASE("Stop puts back the identical authored scene after simulated frames", 
     // No simulated pose or runtime id reaches a save.
     ScopedFile saved_after;
     f.scene->save(saved_after.path);
-    CHECK(file_text(saved_after.path) == file_text(saved_before.path));
+    CHECK(saved_scene_text(saved_after.path) == saved_scene_text(saved_before.path));
     CHECK(session.stats().frames == 8);
     CHECK(session.stats().ticks == 120);
-    CHECK(session.stats().bodies == 2);
+    CHECK(session.stats().bodies == 3);
 }
 
 TEST_CASE("The selection follows Play and Stop through the copy's handles", "[editor][play]") {
@@ -628,7 +673,7 @@ TEST_CASE("Play moves the character per tick from the snapshot; Pause, Step and 
     check_same_records(before, record_scene(*f.scene));
     ScopedFile saved_after;
     f.scene->save(saved_after.path);
-    CHECK(file_text(saved_after.path) == file_text(saved_before.path));
+    CHECK(saved_scene_text(saved_after.path) == saved_scene_text(saved_before.path));
     CHECK(file_text(saved_after.path).find("\"CharacterController\"") != std::string::npos);
 
     // A second Play spawns it again from the authored place.

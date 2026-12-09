@@ -1,6 +1,6 @@
 # Research: 0037 - Terrain with layered dirt, grass and rock materials
 
-Status: DRAFT (2026-12-07) — baseline prepared by 0036:T005 at main `77c7a34` (after M33's T004 delivery); T000 re-verifies every fact against the then-current source and completes the option comparison. Nothing here is approved design.
+Status: T000 record added (2026-12-07) — the approved design is [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md), not this file; baseline prepared by 0036:T005 at main `77c7a34` (after M33's T004 delivery); T000 re-verifies every fact against the then-current source and completes the option comparison. Nothing here is approved design.
 
 ## Source facts at preparation (main `77c7a34`, to re-verify in T000)
 
@@ -30,3 +30,12 @@ Status: DRAFT (2026-12-07) — baseline prepared by 0036:T005 at main `77c7a34` 
 4. Collision: Jolt `HeightFieldShape` through a new `physics::Shape` alternative (a public API and scene-format change), or a `MeshShape` from the rendered triangles.
 5. Authoring: import plus parameters only, a procedural generator with parameters, or sculpt and paint brushes with undo of large data; whether the terrain is pickable.
 6. Content: CC0 dirt, grass and rock sets with recorded licences, their resolution, and a generated terrain scene beside the fog scene.
+
+## T000 record (2026-12-07, main `ba9b343`)
+
+Source facts re-verified at `ba9b343` (after M33's delivery): no terrain, height-field or splat code; `Draw` = 12 B position stream, 36 B attribute stream (normal, uv, tangent), `uint32` indices, per-instance model/colour/entity/flags; `MaterialParams` 64 B with no free field; push constants full (KI-0004); bindless 1024 textures and 256 materials (KI-0010); RHI formats unchanged from the baseline above; sampled image arrays (up to 64 layers, `kMaxSampledImageLayers`) only for RGBA16F; stb_image linked for decoding (`stbi_load`, `stbi_loadf_from_memory` in use; `stbi_load_16` in the same header), no image writer in `engine` or `editor`; `physics::Shape` = `std::variant<BoxShape, SphereShape>` in `ecs::Collider`; Jolt (vcpkg `joltphysics`) behind `engine/physics/jolt`; only `CorrugatedSteel009`, `Rock051` and `WoodFloor043` texture sets committed.
+
+References: the primary references listed above were used from the agent's existing knowledge of them and were not re-fetched in this session (CDLOD morphing, Unreal Landscape layer and height blending, Frostbite procedural shader splatting, Golus whiteout triplanar normals, Jolt `HeightFieldShape`); the implementing tasks verify the version-specific details they depend on (Jolt's sample-count/block-size rule, Slang module sharing) against the official documentation of the versions in use. No CC0 set was chosen yet: T003 chooses ambientCG or Poly Haven dirt and grass sets and records their licences.
+
+Decision form (AskUserQuestion, 2026-12-07, recommendation first): representation (chunked height field with CDLOD; GPU geometry clipmaps; imported glTF only; single mesh without LOD), materials (splat with height blend, triplanar and tiling breakup; rules only; plain splat), collision (private Jolt height field; public `physics::Shape` alternative; `MeshShape`), authoring (generate/import plus paint; full sculpt and paint; generate/import only). Answers: "Chunked heightfield (Recommended)", "Splat + height blend (Recommended)", "Jolt HeightFieldShape (Recommended)" and "I would chose a full sculpt and paint, with the generate / importe / paint option to generate quickly a procedural terrain but the possiblity to create / edit one". The resulting design and its rejected alternatives are in ADR-0035.
+

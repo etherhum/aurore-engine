@@ -65,6 +65,9 @@ add_executable(aurore_tests
     test_component_serialization.cpp
     test_scene_save_load.cpp
     test_scene_migration.cpp
+    test_terrain.cpp
+    test_terrain_collision.cpp
+    test_terrain_drawing.cpp
     test_asset_id.cpp
     test_asset_metadata.cpp
     test_project.cpp
@@ -86,6 +89,7 @@ add_executable(aurore_tests
     test_camera_system.cpp
     test_character_course.cpp
     test_starter_scene.cpp
+    test_terrain_scene.cpp
     test_display_poses.cpp
     test_physics_sync.cpp
     test_physics_eligibility.cpp
@@ -129,6 +133,8 @@ add_executable(aurore_tests
     ../editor/builtin_cube.cpp
     test_editor_light_feed.cpp
     ../editor/light_feed.cpp
+    test_editor_terrain_feed.cpp
+    ../editor/terrain_feed.cpp
     test_editor_light_marker.cpp
     ../editor/light_marker.cpp
     test_editor_material_authoring.cpp
@@ -159,6 +165,11 @@ add_executable(aurore_tests
     ../editor/sky_authoring.cpp
     test_editor_fog.cpp
     ../editor/fog_authoring.cpp
+    test_editor_terrain_authoring.cpp
+    ../editor/terrain_authoring.cpp
+    test_editor_terrain_paint.cpp
+    test_editor_terrain_sculpt.cpp
+    ../editor/terrain_sculpt.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_asset_import_project.cpp

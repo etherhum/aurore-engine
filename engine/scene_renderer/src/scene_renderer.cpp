@@ -185,7 +185,39 @@ struct ShadowPushConstants {
 };
 static_assert(sizeof(ShadowPushConstants) == 64);
 
+// Matches terrain.vert.slang's SHADOW_DEPTH=1 PushConstants: the cascade's view-projection, then
+// the camera position the morph uses.
+struct TerrainShadowPushConstants {
+    float view_projection[16];
+    float camera_position[3];
+    float pad;
+};
+static_assert(sizeof(TerrainShadowPushConstants) == 80);
+
 constexpr std::uint32_t kPositionStride = 12;
+
+// The lit pipelines' push constants for a frame's camera (the per-draw indices left at 0): the
+// reverse-Z view-projection (ADR-0036 section 1), and as the depth range the clustered lights'
+// [near, cluster_far] (cluster_range), which the shader's far_plane field carries.
+LitPushConstants lit_push_constants(const core::Camera& camera, float cluster_far,
+                                    std::uint32_t width, std::uint32_t height) {
+    LitPushConstants push{};
+    const core::Mat4 view_projection = reverse_z_view_projection(camera);
+    std::memcpy(push.view_projection, glm::value_ptr(view_projection),
+                sizeof(push.view_projection));
+    const core::Vec3 forward = core::normalize(camera.target - camera.position);
+    push.camera_position[0] = camera.position.x;
+    push.camera_position[1] = camera.position.y;
+    push.camera_position[2] = camera.position.z;
+    push.camera_forward[0] = forward.x;
+    push.camera_forward[1] = forward.y;
+    push.camera_forward[2] = forward.z;
+    push.screen_width = static_cast<float>(width);
+    push.screen_height = static_cast<float>(height);
+    push.near_plane = camera.near_plane;
+    push.far_plane = cluster_far;
+    return push;
+}
 
 // Lit pipeline modes (second index of the pipeline table).
 constexpr std::size_t kModeShadows = 0;
@@ -236,6 +268,13 @@ std::string frag_permutation(bool heatmap, bool shadows, bool entity_id) {
            ",ENABLE_SHADOWS=" + (shadows ? "1" : "0") +
            ",ENTITY_ID_OUTPUT=" + (entity_id ? "1" : "0") +
            ",INSTANCED_TRANSFORM=1,USE_ALPHA_TEST=0";
+}
+
+// The terrain fragment stage's permutation (0037:T002a); INSTANCED_TRANSFORM is always 1 there.
+std::string terrain_frag_permutation(bool heatmap, bool shadows, bool entity_id) {
+    return std::string("terrain.frag.slang.DEBUG_HEATMAP=") + (heatmap ? "1" : "0") +
+           ",ENABLE_SHADOWS=" + (shadows ? "1" : "0") +
+           ",ENTITY_ID_OUTPUT=" + (entity_id ? "1" : "0");
 }
 
 rhi::VertexAttribute attribute(std::uint32_t location, std::uint32_t binding, rhi::Format format,
@@ -350,6 +389,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     base.cull_mode = rhi::CullMode::Back;
     base.depth_test_enable = true;
     base.depth_write_enable = true;
+    base.depth_compare = rhi::CompareOp::Greater; // reverse-Z (ADR-0036 section 1)
     base.depth_attachment_format = kDepthFormat;
     base.color_attachment_format = kHdrColorFormat;
     if (desc.entity_id_output) {
@@ -567,6 +607,53 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     shadow.depth_only = true;
     shadow_pipeline_ = device_.create_graphics_pipeline(shadow);
 
+    // The terrain pipelines (0037:T002): stream 0 is the 16 B position + morph height stream, the
+    // attribute and instance streams are the meshes'. The lit ones shade with the layered terrain
+    // fragment stage (0037:T002a), which reads the terrain record at set 0 binding 17.
+    const std::filesystem::path terrain_reflection =
+        directory / (terrain_frag_permutation(false, true, desc.entity_id_output) + ".json");
+    validate_descriptor_binding(terrain_reflection, "terrain", rhi::kTerrainParamsDescriptorSet,
+                                rhi::kTerrainParamsDescriptorBinding);
+    validate_descriptor_binding(terrain_reflection, "textures", rhi::kBindlessDescriptorSet,
+                                rhi::kBindlessDescriptorBinding);
+    validate_descriptor_binding(terrain_reflection, "lights", rhi::kLightBufferDescriptorSet,
+                                rhi::kLightBufferDescriptorBinding);
+    validate_descriptor_binding(terrain_reflection, "shadowMap", rhi::kShadowMapArrayDescriptorSet,
+                                rhi::kShadowMapArrayDescriptorBinding);
+    validate_descriptor_binding(terrain_reflection, "environmentParams",
+                                rhi::kEnvironmentParamsDescriptorSet,
+                                rhi::kEnvironmentParamsDescriptorBinding);
+    const auto terrain_vert_spv =
+        read_binary_file(directory / "terrain.vert.slang.SHADOW_DEPTH=0.spv");
+    const auto terrain_shadow_spv =
+        read_binary_file(directory / "terrain.vert.slang.SHADOW_DEPTH=1.spv");
+    rhi::GraphicsPipelineDesc terrain = base;
+    terrain.vertex_shader = {
+        .stage = rhi::ShaderStage::Vertex, .spirv = terrain_vert_spv, .entry_point = "main"};
+    terrain.vertex_input.bindings[0].stride = kTerrainVertexStride;
+    terrain.vertex_input.attributes[0] = attribute(0, 0, rhi::Format::R32G32B32A32_SFLOAT, 0);
+    // The terrain fragment stage builds its own frames: no tangent (location 10, the last one).
+    terrain.vertex_input.attributes.pop_back();
+    terrain.front_face = rhi::FrontFace::CounterClockwise;
+    for (const ModeSpec& mode : kModes) {
+        const auto frag_spv = read_binary_file(
+            directory /
+            (terrain_frag_permutation(mode.heatmap, mode.shadows, desc.entity_id_output) + ".spv"));
+        rhi::GraphicsPipelineDesc pipeline = terrain;
+        pipeline.fragment_shader = {
+            .stage = rhi::ShaderStage::Fragment, .spirv = frag_spv, .entry_point = "main"};
+        terrain_lit_pipelines_[mode.mode] = device_.create_graphics_pipeline(pipeline);
+    }
+    rhi::GraphicsPipelineDesc terrain_shadow = shadow;
+    terrain_shadow.vertex_shader = {
+        .stage = rhi::ShaderStage::Vertex, .spirv = terrain_shadow_spv, .entry_point = "main"};
+    terrain_shadow.vertex_input.bindings[0].stride = kTerrainVertexStride;
+    terrain_shadow.vertex_input.attributes[0] =
+        attribute(0, 0, rhi::Format::R32G32B32A32_SFLOAT, 0);
+    terrain_shadow.vertex_input.attributes.push_back(
+        attribute(9, 2, rhi::Format::R32G32_UINT, offsetof(InstanceData, flags)));
+    terrain_shadow_pipeline_ = device_.create_graphics_pipeline(terrain_shadow);
+
     create_instance_buffers(desc.instance_capacity == 0 ? 1U : desc.instance_capacity);
 }
 
@@ -609,9 +696,13 @@ void SceneRenderer::destroy_resources() noexcept {
             }
         }
     }
-    if (shadow_pipeline_.valid()) {
-        device_.destroy_pipeline(shadow_pipeline_);
-        shadow_pipeline_ = {};
+    for (rhi::PipelineHandle* pipeline :
+         {&shadow_pipeline_, &terrain_shadow_pipeline_, &terrain_lit_pipelines_[0],
+          &terrain_lit_pipelines_[1], &terrain_lit_pipelines_[2]}) {
+        if (pipeline->valid()) {
+            device_.destroy_pipeline(*pipeline);
+            *pipeline = {};
+        }
     }
     if (culling_pipeline_.valid()) {
         device_.destroy_pipeline(culling_pipeline_);
@@ -705,6 +796,8 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     select_targets(render_width_, render_height_);
 
     light_set_ = prepare_lights(input.lights);
+    cluster_range_ = cluster_range(camera_, light_set_.lights);
+    background_fog_distance_ = background_fog_distance(camera_, input.background_fog_distance);
 
     // The sky is device-global like the environment, so a preview frame leaves it alone. With one,
     // the sun light reaching the scene is attenuated by the atmosphere before it is uploaded
@@ -745,7 +838,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         const lighting::LightData& sun = light_set_.lights[0];
         const core::Vec3 direction{sun.position_or_direction[0], sun.position_or_direction[1],
                                    sun.position_or_direction[2]};
-        cascades_ = fit_shadow_cascades(camera_, direction);
+        cascades_ = fit_shadow_cascades(camera_, direction, input.shadow_distance);
         device_.update_shadow_cascades(cascades_.data(), shadows::kCascadeCount);
     }
 
@@ -814,6 +907,33 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     }
 
     plan_ = plan_draws(input.draws);
+
+    // The terrain's chunks follow the draws in the instance stream (0037:T002).
+    terrain_chunks_.clear();
+    terrain_plan_ = {};
+    if (input.terrain != nullptr && is_drawable(*input.terrain)) {
+        const TerrainInput& terrain = *input.terrain;
+        terrain_chunks_.assign(terrain.chunks.begin(), terrain.chunks.end());
+        terrain_index_buffers_ = terrain.index_buffers;
+        terrain_index_counts_ = terrain.index_counts;
+        // The terrain's layered material (0037:T002a): its record, read by the terrain fragment
+        // stage at set 0 binding 17, is uploaded every frame the terrain is drawn.
+        const TerrainParams params = make_terrain_params(terrain.material);
+        device_.update_terrain(&params, sizeof(params));
+        TerrainInput copied = terrain;
+        copied.chunks = terrain_chunks_;
+        copied.casts_shadow = terrain.casts_shadow && shadows_active_;
+        terrain_plan_ = plan_terrain(copied, camera_, cascades_,
+                                     static_cast<std::uint32_t>(plan_.instances.size()));
+        plan_.instances.insert(plan_.instances.end(), terrain_plan_.instances.begin(),
+                               terrain_plan_.instances.end());
+    }
+    stats_.terrain_chunks_drawn = static_cast<std::uint32_t>(terrain_plan_.view.size());
+    stats_.terrain_chunks_culled = terrain_plan_.culled;
+    stats_.terrain_shadow_chunks = 0;
+    for (const auto& cascade : terrain_plan_.cascades) {
+        stats_.terrain_shadow_chunks += static_cast<std::uint32_t>(cascade.size());
+    }
 
     stats_.draws_submitted = static_cast<std::uint32_t>(plan_.draws.size());
     stats_.draws_skipped = plan_.skipped;
@@ -1266,7 +1386,31 @@ void SceneRenderer::record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t c
         }
         cmd.draw_indexed(record.index_count, record.first_index, 1, static_cast<std::uint32_t>(i));
     }
+    draw_terrain_shadow(cmd, cascade_index);
     cmd.end_rendering();
+}
+
+void SceneRenderer::draw_terrain_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index) {
+    const auto& chunks = terrain_plan_.cascades[cascade_index];
+    if (chunks.empty()) {
+        return;
+    }
+    cmd.bind_pipeline(terrain_shadow_pipeline_);
+    TerrainShadowPushConstants push{};
+    std::memcpy(push.view_projection, cascades_[cascade_index].view_projection,
+                sizeof(push.view_projection));
+    push.camera_position[0] = camera_.position.x;
+    push.camera_position[1] = camera_.position.y;
+    push.camera_position[2] = camera_.position.z;
+    cmd.push_constants(terrain_shadow_pipeline_, &push, sizeof(push));
+    const rhi::BufferHandle instance_buffer[1] = {current_instance_buffer_};
+    const std::uint64_t zero_offset[1] = {0};
+    cmd.bind_vertex_buffers(2, instance_buffer, zero_offset);
+    for (const TerrainChunkDraw& chunk : chunks) {
+        cmd.bind_vertex_buffer(terrain_chunks_[chunk.chunk].lods[chunk.lod].vertex_buffer);
+        cmd.bind_index_buffer(terrain_index_buffers_[chunk.lod]);
+        cmd.draw_indexed(terrain_index_counts_[chunk.lod], 0, 1, chunk.instance);
+    }
 }
 
 void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
@@ -1282,7 +1426,7 @@ void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
     const core::Mat4 view = camera_.view();
     std::memcpy(push.view, glm::value_ptr(view), sizeof(push.view));
     push.near_plane = camera_.near_plane;
-    push.far_plane = camera_.far_plane;
+    push.far_plane = cluster_range_; // the clusters' depth range (ADR-0036 section 4)
     push.tan_half_fov_y = std::tan(camera_.fov_radians * 0.5F);
     push.aspect = camera_.aspect;
     push.light_count = static_cast<std::uint32_t>(light_set_.lights.size());
@@ -1347,7 +1491,7 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
                    (use_history ? kFogInjectHistory : 0U) |
                    (point_lights ? kFogInjectPointLights : 0U);
     inject.near_plane = camera_.near_plane;
-    inject.far_plane = camera_.far_plane;
+    inject.far_plane = cluster_range_; // the lit shader's cluster range (ADR-0036 section 4)
     inject.noise_offset_x = fog_noise_offset_.x;
     inject.noise_offset_y = fog_noise_offset_.y;
     inject.noise_offset_z = fog_noise_offset_.z;
@@ -1488,6 +1632,7 @@ void SceneRenderer::record_scene(rhi::CommandList& cmd, const ScenePassTargets& 
         .depth_image = frame.depth,
         .clear_color = {targets.clear_color[0], targets.clear_color[1], targets.clear_color[2],
                         0.0F},
+        .clear_depth = kSceneDepthClear, // the far plane under reverse-Z (ADR-0036 section 1)
     };
     if (entity_id_output_) {
         rendering.auxiliary_color_image = targets.entity_id;
@@ -1511,7 +1656,8 @@ void SceneRenderer::draw_post(rhi::CommandList& cmd) {
     }
     const SceneTargets& frame = targets_[*frame_targets_];
     PostPushConstants push{};
-    const core::Mat4 inverse_view_projection = glm::inverse(camera_.view_projection());
+    // The depth target holds reverse-Z depth (ADR-0036 section 1).
+    const core::Mat4 inverse_view_projection = glm::inverse(reverse_z_view_projection(camera_));
     std::memcpy(push.inverse_view_projection, glm::value_ptr(inverse_view_projection),
                 sizeof(push.inverse_view_projection));
     push.camera_position[0] = camera_.position.x;
@@ -1521,11 +1667,35 @@ void SceneRenderer::draw_post(rhi::CommandList& cmd) {
     push.screen_size[1] = static_cast<float>(frame.height);
     // The volume is sampled only when it was bound at begin_frame and this frame rewrote it.
     push.fog_flags = stats_.fog_volume_bound && stats_.fog_volume_recorded ? kPostFogVolume : 0U;
-    push.far_plane = camera_.far_plane;
+    push.far_plane = background_fog_distance_; // the background's fog distance (ADR-0036)
     cmd.bind_pipeline(post_pipeline_);
     cmd.bind_pass_inputs(post_pipeline_, rhi::PassInputs{.color = frame.hdr, .depth = frame.depth});
     cmd.push_constants(post_pipeline_, &push, sizeof(push));
     cmd.draw(3);
+}
+
+void SceneRenderer::draw_terrain(rhi::CommandList& cmd) {
+    if (terrain_plan_.view.empty()) {
+        return;
+    }
+    const std::size_t mode =
+        heatmap_ ? kModeHeatmap : (shadows_active_ ? kModeShadows : kModeNoShadows);
+    const rhi::PipelineHandle pipeline = terrain_lit_pipelines_[mode];
+    cmd.bind_pipeline(pipeline);
+    // The terrain fragment stage reads its material from the terrain record, not from the push
+    // constants' material and texture indices.
+    const LitPushConstants push =
+        lit_push_constants(camera_, cluster_range_, render_width_, render_height_);
+    cmd.push_constants(pipeline, &push, sizeof(push));
+    const std::uint64_t zero_offsets[3] = {0, 0, 0};
+    for (const TerrainChunkDraw& chunk : terrain_plan_.view) {
+        const TerrainLodMesh& mesh = terrain_chunks_[chunk.chunk].lods[chunk.lod];
+        const rhi::BufferHandle buffers[3] = {mesh.vertex_buffer, mesh.attribute_buffer,
+                                              current_instance_buffer_};
+        cmd.bind_vertex_buffers(0, buffers, zero_offsets);
+        cmd.bind_index_buffer(terrain_index_buffers_[chunk.lod]);
+        cmd.draw_indexed(terrain_index_counts_[chunk.lod], 0, 1, chunk.instance);
+    }
 }
 
 void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
@@ -1546,25 +1716,14 @@ void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
         cmd.push_constants(background_pipeline_, &background_push, sizeof(background_push));
         cmd.draw(3);
     }
+    // The terrain first: a large occluder in front of most meshes.
+    draw_terrain(cmd);
     if (plan_.draws.empty()) {
         return;
     }
 
-    LitPushConstants push{};
-    const core::Mat4 view_projection = camera_.view_projection();
-    std::memcpy(push.view_projection, glm::value_ptr(view_projection),
-                sizeof(push.view_projection));
-    const core::Vec3 forward = core::normalize(camera_.target - camera_.position);
-    push.camera_position[0] = camera_.position.x;
-    push.camera_position[1] = camera_.position.y;
-    push.camera_position[2] = camera_.position.z;
-    push.camera_forward[0] = forward.x;
-    push.camera_forward[1] = forward.y;
-    push.camera_forward[2] = forward.z;
-    push.screen_width = static_cast<float>(render_width_);
-    push.screen_height = static_cast<float>(render_height_);
-    push.near_plane = camera_.near_plane;
-    push.far_plane = camera_.far_plane;
+    LitPushConstants push =
+        lit_push_constants(camera_, cluster_range_, render_width_, render_height_);
 
     const std::uint64_t zero_offsets[3] = {0, 0, 0};
     rhi::BufferHandle bound_position{};

@@ -1,6 +1,6 @@
 # Plan: 0037 - Terrain with layered dirt, grass and rock materials (M34 / Phase 17c-terrain)
 
-Status: DRAFT (2026-12-07) — prepared by 0036:T005; boundaries are provisional until T000's human approval.
+Status: IN_PROGRESS (2026-12-07: opened by 0037:T000) — prepared by 0036:T005; boundaries approved by 0037:T000 as [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md) and re-split into T001, T001a, T002, T002a, T003, T003a, T003b, T004, T005 (T002b split from T003 on 2026-12-08; T003c and T003d added on 2026-12-09 for the human's KI-0022 disposition, [ADR-0036](../../../docs/decisions/ADR-0036-reverse-z-view-range.md)).
 
 ## Authority and starting boundary
 
@@ -14,19 +14,33 @@ Read PROJECT_STATUS's checkpoint, this bundle's spec, the selected task in [task
 
 T000 researches each area of the spec's architecture approval boundary against the then-current source and primary references (official Vulkan, Slang and Jolt documentation; the terrain talks and papers listed in [research](research.md)), records the facts and options there, presents compared options with a recommendation per area, unmeasured cost hypotheses and revisit criteria, obtains the human's explicit decisions and records the design as a new ADR. It re-scopes T001-T004 to the approved design without losing R1-R7, and records the licence of every texture it proposes.
 
-## Implementation boundaries (provisional until T000)
+## Implementation boundaries (approved by ADR-0035)
 
-### T001 - Terrain data and collision
-The terrain representation, its height data and normals with CPU tests, and the approved collision shape the character walks on.
-### T002 - Terrain rendering and layered materials
-Drawing the terrain in the scene renderer with the sun's shadows, the sky, the fog and the post pass, and the approved material blend of dirt, grass and rock; live smoke.
-### T003 - Editor authoring, persistence and the terrain scene
-The approved creation or import path and settings, undo, save/load and Play behaviour; the committed textures with their licences and a generated scene showing the terrain if T000 approves one.
+### T001 - Terrain data and persistence
+`ecs::Terrain`, CPU heights and weights, normals, the fBm generator, PNG16/`.r16` import, the slope/height rules, chunk and LOD meshes with morph heights, scene format version 4 with `.r16`/`.splat` sidecars; window-free.
+### T001a - Collision
+The private Jolt height-field body created in Play and its rebuild call; the character and the camera query on it.
+### T002 - Terrain drawing
+Terrain pipelines (lit, cascade depth, entity id), the CDLOD morph, chunk selection and culling, lighting shared with the mesh shader; one uniform layer.
+### T002a - Layered materials
+The layer record and its set 0 binding, the RGBA8 splat map, height blending, triplanar rock, tiling breakup.
+### T002b - Content and the terrain scene (split from T003, 2026-12-08)
+CC0 dirt and grass with licences; the generated `terrain_scene.json` and its sidecar files, reproducible byte for byte.
+### T003 - Editor creation, import and settings
+Create (generator), import, inspector settings and rules with undo, save/load and Play/Stop.
+### T003a - Sculpt brushes
+Raise, lower, smooth, flatten in a terrain tool mode, stroke undo by dirty rectangle, collision rebuilt at stroke end.
+### T003b - Paint brush
+Layer painting with renormalisation and stroke undo.
+### T003c - The view-range decision (added 2026-12-09)
+Documentation only: the human's KI-0022 disposition recorded as ADR-0036 (reverse-Z, a long view range, a separate shadow distance).
+### T003d - Reverse-Z and the view range (added 2026-12-09)
+ADR-0036 sections 1-5: the additive depth comparison in the RHI pipeline description, reverse-Z for the main views, cascades over the shadow distance, the cluster and background-fog ranges kept off the far plane, the editor camera's far plane and orbit range, with a full visual regression.
 ### T004 - Real-editor acceptance
-The V-GUI matrix: the terrain and its materials under several sun angles and fog settings, the character walking and jumping on it in Play, authoring and persistence, scenes without terrain unchanged, and the editor regression.
+The V-GUI matrix below, with sculpt, paint, generate and import and their undo added.
 ### T005 - Convergence and the M35 handoff
 
-Each is bounded by the spec's non-goals and T000's approved design. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
+Each is bounded by the spec's non-goals and ADR-0035. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
 
 ## Validation protocols
 

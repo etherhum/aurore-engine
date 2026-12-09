@@ -5,6 +5,7 @@
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
+#include <aurore/scene/terrain.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +62,10 @@ std::size_t count_physics_bodies(ecs::Registry& registry) {
         if (scene::classify_physics_body(registry, entity).has_value()) {
             ++bodies;
         }
+    }
+    // The terrain's height field is a backend body too (ADR-0035 section 3).
+    if (scene::colliding_terrain(registry)) {
+        ++bodies;
     }
     return bodies;
 }
@@ -266,6 +271,14 @@ PlayFrameResult PlaySession::advance(std::unique_ptr<scene::Scene>& current_scen
     return result;
 }
 
+PlayFrameResult PlaySession::rebuild_terrain(std::unique_ptr<scene::Scene>& current_scene,
+                                             SelectionState& selection) {
+    if (sync_ == nullptr) {
+        return {};
+    }
+    return run_simulation(current_scene, selection, [&] { sync_->rebuild_terrain(); });
+}
+
 void PlaySession::pause() noexcept {
     if (playing()) {
         paused_ = true;
@@ -304,6 +317,8 @@ std::optional<std::string> play_refusal(const PlaySession& session, PlayGuardedA
         return "Import Environment refused: " + std::string(kStopPlayFirst);
     case PlayGuardedAction::EditMaterialAsset:
         return "Material editing refused: " + std::string(kStopPlayToEditMaterials);
+    case PlayGuardedAction::EditTerrainData:
+        return "Terrain editing refused: " + std::string(kStopPlayToEditTerrain);
     }
     return std::nullopt;
 }

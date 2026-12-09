@@ -35,7 +35,7 @@ struct PushConstants {
     float _pad1;
 };
 
-// Must match aurore::lighting::LightData (textured_mesh.frag.slang's copy, std430).
+// Must match aurore::lighting::LightData (lit_common.slang's copy, std430).
 struct LightData {
     float3 position_or_direction;
     float range;
@@ -47,7 +47,7 @@ struct LightData {
     float _pad2;
 };
 
-// The lit shader's ambient term without an environment (textured_mesh.frag.slang's kAmbientColor).
+// The lit shader's ambient term without an environment (lit_common.slang's kAmbientColor).
 static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
 
 [[vk::push_constant]]
@@ -172,7 +172,9 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
     const float exposure = environment_exposure(environmentParams[0]);
     float3 color = scene.rgb;
     const float depth = sceneDepth.SampleLevel(uv, 0.0);
-    if (depth < 1.0) {
+    // Reverse-Z (ADR-0036 section 1, 0037:T003d): the scene renderer clears its depth to 0 (the far
+    // plane) and surfaces write greater depths, so 0 is "no surface".
+    if (depth > 0.0) {
         const float4 world = mul(float4(uv * 2.0 - 1.0, depth, 1.0), pc.inverse_view_projection);
         const float3 position = world.xyz / world.w;
         const float3 offset = position - pc.camera_position;
@@ -180,7 +182,8 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
         color = apply_fog(color, uv, offset / max(distance, 1e-6), distance, exposure);
         color = apply_aerial_perspective(color, uv, position, exposure);
     } else {
-        // The background (no depth): fogged to the camera's far plane along the pixel's ray.
+        // The background (no surface): fogged to the background fog distance along the pixel's ray
+        // (far_plane carries SceneRenderer's background_fog_distance, ADR-0036 section 4).
         const float4 far_point =
             mul(float4(uv * 2.0 - 1.0, 0.5, 1.0), pc.inverse_view_projection);
         const float3 direction = normalize(far_point.xyz / far_point.w - pc.camera_position);

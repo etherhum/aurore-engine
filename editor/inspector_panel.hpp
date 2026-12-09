@@ -14,6 +14,9 @@
 #include <utility>
 #include <vector>
 
+#include "terrain_authoring.hpp"
+#include "terrain_sculpt.hpp"
+
 namespace aurore::editor {
 
 class EditHistory;
@@ -41,8 +44,8 @@ struct ComponentInspectorEntry {
 
 // The explicit component-type registry draw_inspector_panel() iterates over: Transform, Light,
 // Material (an entity with a MeshRenderer, 0022:T005), Rigid Body and Collider (ADR-0025
-// section 7) and Character Controller (ADR-0028 section 4); the panel also draws an "Add
-// Component" menu for the last three. `MeshRenderer`
+// section 7), Character Controller (ADR-0028 section 4), Camera (ADR-0029) and Terrain (ADR-0035
+// section 4); the panel also draws an "Add Component" menu for the last five. `MeshRenderer`
 // itself is not registered: its mesh reference has no editor surface (the asset browser is M21).
 [[nodiscard]] const std::vector<ComponentInspectorEntry>& component_inspector_registry();
 
@@ -56,6 +59,14 @@ struct TexturePickRequest {
     assets::AssetId material;
     assets::TextureSlot slot = assets::TextureSlot::BaseColor;
 };
+// A file the Terrain entry asks `main` to choose (0037:T003): a height map to import, or the
+// texture of one layer map. `main` runs the OS dialog after the panels and applies the choice.
+struct TerrainPickRequest {
+    ecs::Entity entity = ecs::kNullEntity;
+    bool height_map = false; // true: Import Height Map; false: the layer map below
+    std::uint32_t layer = 0;
+    TerrainLayerMap map = TerrainLayerMap::BaseColor;
+};
 struct MaterialInspectorContext {
     explicit MaterialInspectorContext(assets::AssetManager& manager) : assets(manager) {}
 
@@ -67,10 +78,23 @@ struct MaterialInspectorContext {
     std::optional<std::string> edit_refusal;
     std::string status;
     bool status_ok = true;
+    // The Terrain entry's file request, its Play refusal (set by `main` each frame while playing:
+    // the data actions are shown disabled with it, ADR-0035 section 5) and its last outcome.
+    std::optional<TerrainPickRequest> terrain_pick;
+    std::optional<std::string> terrain_refusal;
+    std::string terrain_status;
+    bool terrain_status_ok = true;
+    // The terrain tool mode's state (0037:T003a), owned by `main`: the Terrain entry edits its
+    // switch and brush settings; null hides them.
+    TerrainToolState* terrain_tool = nullptr;
 
     void report(bool ok, std::string message) {
         status_ok = ok;
         status = std::move(message);
+    }
+    void report_terrain(bool ok, std::string message) {
+        terrain_status_ok = ok;
+        terrain_status = std::move(message);
     }
 };
 

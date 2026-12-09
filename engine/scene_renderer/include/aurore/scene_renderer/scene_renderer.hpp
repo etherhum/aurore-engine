@@ -66,7 +66,19 @@ struct FrameInput {
     std::uint32_t render_height = 0;
     std::span<const lighting::LightData> lights;
     std::span<const Draw> draws;
+    // The scene's terrain (ADR-0035, 0037:T002), drawn by the terrain pipelines with its LOD chosen
+    // per chunk from this camera; null = none. Not retained past begin_frame. A terrain that is not
+    // drawable (is_drawable(TerrainInput)) draws nothing.
+    const TerrainInput* terrain = nullptr;
     bool shadows_enabled = true;
+    // The sun's shadow distance in meters (ADR-0036 section 3, 0037:T003d): the cascades cover
+    // [near, min(far, shadow_distance)] and fade out over its last kShadowFadeFraction. A
+    // non-finite or non-positive value is kDefaultShadowDistance.
+    float shadow_distance = kDefaultShadowDistance;
+    // The distance the post pass fogs the background (no surface) to (ADR-0036 section 4): 0 (the
+    // default) is the camera's far plane, as before ADR-0036; the editor's orbit view, whose far
+    // plane is now kilometers, passes the 100 m it had (background_fog_distance).
+    float background_fog_distance = 0.0F;
     // False (a preview renderer, ADR-0022 section 2): begin_frame uploads neither the light
     // array nor the shadow cascades, which are device-global and belong to the scene's renderer,
     // and the frame is never shadowed. Draws then rely on kInstanceFlagPreviewRig lighting.
@@ -166,6 +178,11 @@ struct FrameStats {
     // This frame's slice jitter (lighting::fog_frame_jitter) when the fog is active.
     float fog_jitter = 0.0F;
     std::uint32_t instance_capacity = 0;
+    // The terrain's chunks (0037:T002): drawn by the camera's view (each at one level), left out of
+    // it by frustum culling, and drawn into the shadow cascades (summed over the cascades).
+    std::uint32_t terrain_chunks_drawn = 0;
+    std::uint32_t terrain_chunks_culled = 0;
+    std::uint32_t terrain_shadow_chunks = 0;
 };
 
 // The caller's part of record_scene's rendering scope.
@@ -262,10 +279,11 @@ public:
 
     // The scene pass: moves the frame's HDR and depth targets to their attachment states, begins
     // rendering into them (and `targets.entity_id` when desc.entity_id_output), clearing the HDR
-    // target to (clear_color, 0) and the depth to 1, issues the background and every draw, ends the
-    // rendering and leaves both targets in ShaderReadOnly for draw_post. Call outside any rendering
-    // scope, after the prepasses. Throws std::invalid_argument when desc.entity_id_output and
-    // `targets.entity_id` is invalid (nothing is recorded then).
+    // target to (clear_color, 0) and the depth to kSceneDepthClear (reverse-Z, ADR-0036), issues
+    // the background and every draw, ends the rendering and leaves both targets in ShaderReadOnly
+    // for draw_post. Call outside any rendering scope, after the prepasses. Throws
+    // std::invalid_argument when desc.entity_id_output and `targets.entity_id` is invalid (nothing
+    // is recorded then).
     void record_scene(rhi::CommandList& cmd, const ScenePassTargets& targets);
 
     // The post pass (ADR-0034 section 2): a full-screen triangle reading the HDR and depth targets
@@ -293,6 +311,10 @@ private:
     [[nodiscard]] rhi::PipelineHandle lit_pipeline(WindingVariant variant) const noexcept;
     // Issues the background and every draw (inside record_scene's rendering scope).
     void draw_scene(rhi::CommandList& cmd);
+    // Issues the terrain's visible chunks with the terrain lit pipeline (inside the scene scope).
+    void draw_terrain(rhi::CommandList& cmd);
+    // Issues the terrain chunks cascade `cascade_index` sees (inside its shadow rendering).
+    void draw_terrain_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index);
 
     // One output size's targets; their states are tracked across frames.
     struct SceneTargets {
@@ -317,6 +339,10 @@ private:
     rhi::Device& device_;
     std::array<std::array<rhi::PipelineHandle, 3>, 2> lit_pipelines_{}; // [winding][mode]
     rhi::PipelineHandle shadow_pipeline_{};
+    // The terrain pipelines (0037:T002): lit per mode (counter-clockwise only: a terrain is never
+    // mirrored) and cascade depth.
+    std::array<rhi::PipelineHandle, 3> terrain_lit_pipelines_{};
+    rhi::PipelineHandle terrain_shadow_pipeline_{};
     rhi::PipelineHandle culling_pipeline_{};
     rhi::PipelineHandle background_pipeline_{};
     rhi::PipelineHandle transmittance_pipeline_{};
@@ -399,11 +425,19 @@ private:
 
     // Frame state (copied in begin_frame).
     core::Camera camera_{};
+    float cluster_range_ = kMinClusterRange; // cluster_range(camera_, light_set_.lights)
+    float background_fog_distance_ = 0.0F;   // background_fog_distance(camera_, input)
     std::uint32_t render_width_ = 0;
     std::uint32_t render_height_ = 0;
     LightSet light_set_;
     std::array<shadows::ShadowCascadeData, shadows::kCascadeCount> cascades_{};
-    DrawPlan plan_; // drawable draws in winding-grouped order + their instances
+    DrawPlan plan_; // drawable draws in winding-grouped order + their instances (terrain's after)
+    // This frame's terrain: its chunks (copied), index buffers and plan.
+    std::vector<TerrainChunk> terrain_chunks_;
+    std::array<rhi::BufferHandle, kTerrainLodLevels> terrain_index_buffers_{};
+    std::array<std::uint32_t, kTerrainLodLevels> terrain_index_counts_{};
+
+    TerrainPlan terrain_plan_;
     bool shadows_active_ = false;
     bool heatmap_ = false;
     bool instances_uploaded_ = true;

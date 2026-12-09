@@ -2,6 +2,7 @@
 
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
+#include <aurore/scene/terrain.hpp>
 
 #include <bit>
 #include <cmath>
@@ -98,6 +99,7 @@ void PhysicsSync::tick() {
 }
 
 void PhysicsSync::reconcile() {
+    reconcile_terrain();
     for (auto it = bodies_.begin(); it != bodies_.end();) {
         const auto components = eligible_components(it->first);
         if (!components) {
@@ -151,7 +153,89 @@ void PhysicsSync::write_back() {
     }
 }
 
+namespace {
+
+physics::HeightFieldDesc height_field_desc(const ecs::Terrain& terrain, core::Vec3 origin) {
+    return physics::HeightFieldDesc{
+        .origin = origin,
+        .sample_count = terrain.sample_count,
+        .spacing = terrain.spacing,
+        .height_scale = terrain.height_scale,
+        .heights = terrain.heights,
+    };
+}
+
+} // namespace
+
+std::optional<PhysicsSync::TerrainCollision> PhysicsSync::terrain_collision() {
+    const auto entity = scene::colliding_terrain(registry_);
+    if (!entity) {
+        return std::nullopt;
+    }
+    const auto& terrain = registry_.get<ecs::Terrain>(*entity);
+    return TerrainCollision{
+        .entity = *entity,
+        .terrain = &terrain,
+        .origin = scene::terrain_origin(terrain, registry_.get<ecs::Transform>(*entity).position)};
+}
+
+void PhysicsSync::reconcile_terrain() {
+    const auto wanted = terrain_collision();
+    if (!wanted) {
+        destroy_terrain();
+        return;
+    }
+    const ecs::Terrain& terrain = *wanted->terrain;
+    if (!terrain_ || terrain_->entity != wanted->entity) {
+        destroy_terrain();
+        const auto body = backend_.create_height_field(height_field_desc(terrain, wanted->origin));
+        terrain_ = TerrainRecord{.entity = wanted->entity, .body = body};
+    } else if (terrain_->sample_count != terrain.sample_count ||
+               terrain_->spacing != terrain.spacing ||
+               terrain_->height_scale != terrain.height_scale) {
+        backend_.rebuild_height_field(terrain_->body, height_field_desc(terrain, wanted->origin));
+    } else if (terrain_->origin != wanted->origin) {
+        backend_.set_driven_transform(terrain_->body,
+                                      {wanted->origin, glm::quat{1.0F, 0.0F, 0.0F, 0.0F}});
+    }
+    record_terrain(*wanted);
+}
+
+void PhysicsSync::rebuild_terrain() {
+    const auto wanted = terrain_collision();
+    if (!terrain_ || !wanted || terrain_->entity != wanted->entity) {
+        reconcile_terrain();
+        return;
+    }
+    backend_.rebuild_height_field(terrain_->body,
+                                  height_field_desc(*wanted->terrain, wanted->origin));
+    record_terrain(*wanted);
+}
+
+void PhysicsSync::record_terrain(const TerrainCollision& collision) noexcept {
+    terrain_->origin = collision.origin;
+    terrain_->sample_count = collision.terrain->sample_count;
+    terrain_->spacing = collision.terrain->spacing;
+    terrain_->height_scale = collision.terrain->height_scale;
+}
+
+std::optional<physics::BodyHandle> PhysicsSync::terrain_body() const noexcept {
+    if (!terrain_) {
+        return std::nullopt;
+    }
+    return terrain_->body;
+}
+
+void PhysicsSync::destroy_terrain() {
+    if (terrain_) {
+        const auto body = terrain_->body;
+        terrain_.reset();
+        backend_.destroy_body(body);
+    }
+}
+
 void PhysicsSync::reset() {
+    destroy_terrain();
     while (!bodies_.empty()) {
         const auto it = bodies_.begin();
         backend_.destroy_body(it->second.body);

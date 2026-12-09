@@ -127,9 +127,10 @@ TEST_CASE("The Camera component's defaults are ADR-0029's and valid", "[scene][c
     CHECK(aurore::scene::valid_camera(camera));
 }
 
-TEST_CASE("component_registry's Camera entry is last and round-trips every value bit for bit",
+TEST_CASE("component_registry's Camera entry follows the character's and round-trips every value "
+          "bit for bit",
           "[scene][camera]") {
-    REQUIRE(component_registry().size() == 9);
+    REQUIRE(component_registry().size() == 10);
     CHECK(component_registry()[8].name == "Camera");
 
     const std::vector<Camera> originals = {

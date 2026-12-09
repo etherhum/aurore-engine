@@ -75,6 +75,20 @@ VkCullModeFlags to_vk_cull_mode(CullMode mode) noexcept {
     return VK_CULL_MODE_NONE;
 }
 
+VkCompareOp to_vk_compare_op(CompareOp op) noexcept {
+    switch (op) {
+    case CompareOp::Less:
+        return VK_COMPARE_OP_LESS;
+    case CompareOp::LessOrEqual:
+        return VK_COMPARE_OP_LESS_OR_EQUAL;
+    case CompareOp::Greater:
+        return VK_COMPARE_OP_GREATER;
+    case CompareOp::GreaterOrEqual:
+        return VK_COMPARE_OP_GREATER_OR_EQUAL;
+    }
+    return VK_COMPARE_OP_LESS;
+}
+
 VkFrontFace to_vk_front_face(FrontFace face) noexcept {
     switch (face) {
     case FrontFace::CounterClockwise:
@@ -268,7 +282,7 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     depth_stencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth_stencil.depthTestEnable = desc.depth_test_enable ? VK_TRUE : VK_FALSE;
     depth_stencil.depthWriteEnable = desc.depth_write_enable ? VK_TRUE : VK_FALSE;
-    depth_stencil.depthCompareOp = VK_COMPARE_OP_LESS;
+    depth_stencil.depthCompareOp = to_vk_compare_op(desc.depth_compare);
     depth_stencil.depthBoundsTestEnable = VK_FALSE;
     depth_stencil.stencilTestEnable = VK_FALSE;
 

@@ -460,6 +460,10 @@ public:
     // kFogParamsSize. Shaped and timed exactly like write_atmosphere_params().
     void write_fog_params(const void* data, std::size_t size);
 
+    // Queues the terrain layer record (Device::update_terrain, 0037:T002a): `size` must equal
+    // kTerrainParamsSize. Shaped and timed exactly like write_fog_params().
+    void write_terrain_params(const void* data, std::size_t size);
+
     // Writes the combined image/sampler descriptors of the environment cube and BRDF lookup
     // (bindings 7 and 8) with `sampler` (the device's clamp-to-edge environment sampler); the
     // views must be a cube view and a 2D view of sampled images in the shader-read layout. Not
@@ -555,6 +559,11 @@ private:
     VkBuffer fog_params_buffer_ = VK_NULL_HANDLE;
     VmaAllocation fog_params_allocation_ = VK_NULL_HANDLE;
 
+    // The TerrainParams record (0037:T002a, binding kTerrainParamsDescriptorBinding), like the
+    // fog's.
+    VkBuffer terrain_params_buffer_ = VK_NULL_HANDLE;
+    VmaAllocation terrain_params_allocation_ = VK_NULL_HANDLE;
+
     // Frame-in-flight safe uploads (0021:T001a). The two storage buffers
     // above are read by up to kUploadSlotCount frames still executing on
     // the GPU, so the CPU never writes them: write_lights() /
@@ -576,6 +585,8 @@ private:
     bool atmosphere_dirty_ = false;
     std::vector<std::byte> pending_fog_;
     bool fog_dirty_ = false;
+    std::vector<std::byte> pending_terrain_;
+    bool terrain_dirty_ = false;
     std::size_t pending_light_bytes_ = 0;
     std::size_t pending_cascade_bytes_ = 0;
     bool lights_dirty_ = false;

@@ -3,8 +3,11 @@
 #include <aurore/scene/component_serialization.hpp>
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene/scene_migration.hpp>
+#include <aurore/scene/terrain.hpp>
 
+#include <expected>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
@@ -12,12 +15,55 @@
 
 namespace aurore::scene {
 
+namespace {
+
+// The sidecar file names of the terrain of file-local entity `id` (ADR-0035 section 5), beside the
+// scene: "<scene stem>.terrain<id>.r16" and ".splat".
+std::pair<std::string, std::string> terrain_file_names(const std::filesystem::path& scene_path,
+                                                       std::size_t id) {
+    const std::string base = scene_path.stem().string() + ".terrain" + std::to_string(id);
+    return {base + ".r16", base + ".splat"};
+}
+
+// A sidecar name a scene may reference: a plain file name, so a scene never reads outside its own
+// directory.
+bool plain_file_name(const std::string& name) {
+    const std::filesystem::path path(name);
+    return !name.empty() && path == path.filename() && name != "." && name != "..";
+}
+
+// Reads the sidecar named by `terrain[key]` beside the scene into `terrain[data_key]` as binary
+// data and removes the name. Returns the cause of a failure.
+std::expected<void, std::string> read_sidecar(nlohmann::json& terrain, const char* key,
+                                              const char* data_key,
+                                              const std::filesystem::path& directory) {
+    const auto field = terrain.find(key);
+    if (field == terrain.end() || !field->is_string()) {
+        return std::unexpected(std::string("\"") + key + "\" is missing or not a string");
+    }
+    const std::string name = field->get<std::string>();
+    if (!plain_file_name(name)) {
+        return std::unexpected(std::string("\"") + key + "\" is not a plain file name");
+    }
+    std::ifstream file(directory / name, std::ios::binary);
+    if (!file.is_open()) {
+        return std::unexpected("cannot open " + (directory / name).string());
+    }
+    nlohmann::json::binary_t::container_type bytes{std::istreambuf_iterator<char>(file),
+                                                   std::istreambuf_iterator<char>()};
+    terrain[data_key] = nlohmann::json::binary(std::move(bytes));
+    terrain.erase(key);
+    return {};
+}
+
+} // namespace
+
 // Persists every entity that has at least one registered serializable
-// component (the registered ones: Transform, MeshRenderer, Name, Light, MaterialRef, RigidBody
-// and Collider; no runtime pointer, slot, index or body id is serialized). Entities with
-// no serializable component (e.g. a bare, component-less entity) are
-// not part of the saved file - there would be nothing meaningful to
-// reconstruct for them on load anyway.
+// component (the registered ones: Transform, MeshRenderer, Name, Light, MaterialRef, RigidBody,
+// Collider, CharacterController, Camera and Terrain, whose data go to sidecar files; no runtime
+// pointer, slot, index or body id is serialized). Entities with no serializable component (e.g. a
+// bare, component-less entity) are not part of the saved file - there would be nothing meaningful
+// to reconstruct for them on load anyway.
 void Scene::save(const std::filesystem::path& path) {
     // File-local sequential IDs (research.md Question 5) - assigned in
     // whatever order the Transform pool happens to iterate; order is
@@ -57,6 +103,26 @@ void Scene::save(const std::filesystem::path& path) {
                 components_json[entry.name] = entry.save(registry_, entity);
             }
         }
+        // The terrain's data go to its sidecar files, the entry keeps their names (ADR-0035
+        // section 5).
+        if (const auto terrain_json = components_json.find("Terrain");
+            terrain_json != components_json.end()) {
+            const auto [heights_name, weights_name] = terrain_file_names(path, i);
+            const std::filesystem::path directory = path.parent_path();
+            const auto written =
+                write_terrain_data(registry_.get<ecs::Terrain>(entity), directory / heights_name,
+                                   directory / weights_name);
+            if (!written) {
+                AURORE_LOG_FATAL("Scene", "Failed to write the terrain data of {}: {}",
+                                 path.string(), written.error());
+                throw std::runtime_error("Scene::save: failed to write the terrain data: " +
+                                         written.error());
+            }
+            terrain_json->erase("heights");
+            terrain_json->erase("weights");
+            (*terrain_json)["heights_file"] = heights_name;
+            (*terrain_json)["weights_file"] = weights_name;
+        }
         entity_json["components"] = std::move(components_json);
 
         json_entities.push_back(std::move(entity_json));
@@ -95,8 +161,8 @@ void Scene::load(const std::filesystem::path& path) {
     nlohmann::json root;
     file >> root;
 
-    // Versions 1 to 3 load; older versions are migrated in memory first (ADR-0033 section 6,
-    // ADR-0034 section 7). The
+    // Versions 1 to 4 load; older versions are migrated in memory first (ADR-0033 section 6,
+    // ADR-0034 section 7, ADR-0035 section 5). The
     // refusal is thrown after the handler, not from inside it: a new exception thrown from a
     // catch block trips clang-cl's AddressSanitizer string annotations on destruction.
     std::string version_error;
@@ -191,7 +257,29 @@ void Scene::load(const std::filesystem::path& path) {
         const ecs::Entity entity = entities[i];
 
         if (entity_json.contains("components")) {
-            const auto& components_json = entity_json.at("components");
+            // A terrain's sidecar files are read into its in-memory form first (ADR-0035 section
+            // 5); a missing or unreadable file drops the terrain with one warning.
+            const nlohmann::json* components = &entity_json.at("components");
+            nlohmann::json resolved;
+            if (components->is_object() && components->contains("Terrain") &&
+                components->at("Terrain").is_object()) {
+                resolved = *components;
+                nlohmann::json& terrain = resolved.at("Terrain");
+                const std::filesystem::path directory = path.parent_path();
+                auto read = read_sidecar(terrain, "heights_file", "heights", directory);
+                if (read) {
+                    read = read_sidecar(terrain, "weights_file", "weights", directory);
+                }
+                if (!read) {
+                    AURORE_LOG_WARN("Scene",
+                                    "Ignoring the Terrain of entity {} in {}: {}; the entity "
+                                    "loads without a terrain",
+                                    i, path.string(), read.error());
+                    resolved.erase("Terrain");
+                }
+                components = &resolved;
+            }
+            const auto& components_json = *components;
             for (const auto& entry : component_registry()) {
                 if (components_json.contains(entry.name)) {
                     entry.load(registry_, entity, components_json.at(entry.name));

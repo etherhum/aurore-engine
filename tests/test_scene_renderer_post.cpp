@@ -6,8 +6,11 @@
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
 #include <algorithm>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <cstring>
+#include <glm/gtc/type_ptr.hpp>
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
@@ -267,5 +270,78 @@ TEST_CASE("the test device validates pass inputs like the backend", "[rhi][pass_
         CHECK_THROWS_AS(cmd.bind_pass_inputs(graphics, {}), std::invalid_argument);
     }));
     CHECK(device.last_frame().pass_input_binds.empty());
+    device.destroy_image(output);
+}
+
+// 0037:T003d (ADR-0036 sections 1 and 4): the scene pass is reverse-Z (its lit pipelines test
+// "greater" against a depth cleared to 0, the shadow pipelines keep "less") and the post pass
+// reconstructs positions with the reverse-Z matrix and fogs the background to its own distance.
+TEST_CASE("the scene renderer draws its views with reverse-Z depth", "[scene_renderer][post]") {
+    test::CountingDevice device;
+    device.enable_frames(true);
+    SceneRenderer renderer(device, post_desc());
+
+    // Every depth-tested colour pipeline is reverse-Z; every depth-only (shadow) one is standard.
+    std::size_t reverse = 0;
+    std::size_t shadow = 0;
+    for (const auto& pipeline : device.graphics_pipeline_depths()) {
+        if (!pipeline.depth_test) {
+            continue;
+        }
+        if (pipeline.depth_only) {
+            CHECK(pipeline.depth_compare == rhi::CompareOp::Less);
+            ++shadow;
+        } else {
+            CHECK(pipeline.depth_compare == rhi::CompareOp::Greater);
+            ++reverse;
+        }
+    }
+    CHECK(reverse > 0);
+    CHECK(shadow > 0);
+
+    const rhi::ImageHandle output = make_output(device, 64, 32);
+    FrameInput input = sized_frame(64, 32);
+    input.camera.position = core::Vec3{0.0F, 2.0F, 6.0F};
+    input.camera.near_plane = 0.1F;
+    input.camera.far_plane = 5000.0F;
+
+    const auto post_word = [](const test::CountingDevice::FrameCommandList& frame,
+                              std::size_t word) {
+        REQUIRE_FALSE(frame.push_constant_log.empty());
+        const std::vector<std::uint8_t>& bytes = frame.push_constant_log.back().second;
+        REQUIRE(bytes.size() == 96);
+        float value = 0.0F;
+        std::memcpy(&value, bytes.data() + (word * 4), sizeof(value));
+        return value;
+    };
+
+    SECTION("an explicit background fog distance") {
+        input.background_fog_distance = 100.0F;
+        renderer.begin_frame(input);
+        record_frame(device, renderer, output);
+        const auto& frame = device.last_frame();
+        REQUIRE(frame.offscreen_renderings.size() == 2);
+        CHECK(frame.offscreen_renderings[0].clear_depth == kSceneDepthClear);
+        CHECK(kSceneDepthClear == 0.0F);
+        // The post pass's inverse matrix is the reverse-Z one: it maps depth 1 to the near plane.
+        CHECK(frame.push_constant_log.back().first == frame.bound_pipelines.back());
+        core::Mat4 inverse{};
+        std::memcpy(glm::value_ptr(inverse), frame.push_constant_log.back().second.data(),
+                    sizeof(float) * 16);
+        const glm::vec4 near_point = inverse * glm::vec4(0.0F, 0.0F, 1.0F, 1.0F);
+        const glm::vec4 far_point = inverse * glm::vec4(0.0F, 0.0F, 0.0F, 1.0F);
+        const core::Vec3 forward = core::normalize(input.camera.target - input.camera.position);
+        CHECK(glm::dot(core::Vec3(near_point) / near_point.w - input.camera.position, forward) ==
+              Catch::Approx(0.1F).epsilon(1e-3));
+        CHECK(glm::dot(core::Vec3(far_point) / far_point.w - input.camera.position, forward) ==
+              Catch::Approx(5000.0F).epsilon(1e-3));
+        CHECK(post_word(frame, 22) == 100.0F);
+    }
+    SECTION("the default fogs the background to the far plane, as before") {
+        input.camera.far_plane = 200.0F;
+        renderer.begin_frame(input);
+        record_frame(device, renderer, output);
+        CHECK(post_word(device.last_frame(), 22) == 200.0F);
+    }
     device.destroy_image(output);
 }

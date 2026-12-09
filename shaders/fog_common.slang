@@ -128,7 +128,7 @@ bool fog_reproject(FogParams params, float3 row0, float3 row1, float3 row2,
     return true;
 }
 
-// The cluster grid (lighting/cluster_config.hpp, textured_mesh.frag.slang's copy).
+// The cluster grid (lighting/cluster_config.hpp, lit_common.slang's copy).
 static const uint kFogClusterGridX = 16;
 static const uint kFogClusterGridY = 9;
 static const uint kFogClusterGridZ = 24;

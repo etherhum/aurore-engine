@@ -29,6 +29,7 @@ add_executable(aurore_editor
     builtin_cube.cpp
     scene_draws.cpp
     light_feed.cpp
+    terrain_feed.cpp
     light_marker.cpp
     asset_browser.cpp
     asset_browser_panel.cpp
@@ -47,6 +48,8 @@ add_executable(aurore_editor
     environment_state.cpp
     environment_panel.cpp
     fog_authoring.cpp
+    terrain_authoring.cpp
+    terrain_sculpt.cpp
     sky_authoring.cpp
     sky_panel.cpp
 )

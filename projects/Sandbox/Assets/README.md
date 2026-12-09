@@ -70,6 +70,29 @@ for each asset on the site." Credit is not required; courtesy credit: "Created u
 Rock051 / WoodFloor043 / CorrugatedSteel009 from ambientCG.com, licensed under the Creative
 Commons CC0 1.0 Universal License."
 
+### `Textures/Ground048` and `Textures/Grass004` (0037:T002b, the terrain's dirt and grass layers)
+
+Source: [ambientCG](https://ambientcg.com/) assets [`Ground048`](https://ambientcg.com/a/Ground048)
+(brown dirt, 1.4 m) and [`Grass004`](https://ambientcg.com/a/Grass004) (dense grass, 1.4 m), 1K JPG
+downloads (`https://ambientcg.com/get?file=<AssetId>_1K-JPG.zip`, fetched 2026-12-08 with the
+human's approval). Only the maps a terrain layer uses are committed, byte-identical to the
+download and keeping their file names: `_Color` (base colour, sRGB), `_NormalGL` (**OpenGL, +Y
+up**), `_Displacement` (linear data; it drives the terrain's height blend, ADR-0035 section 2) and,
+for `Ground048` only, `_Roughness`. `Grass004`'s roughness map (mean 0.26) made distant grass
+glitter in the live check, so the grass layer uses the shader's matte fallback and that map is not
+committed. The `_NormalDX` and `_AmbientOcclusion` maps, the
+`.blend`/`.usdc`/`.mtlx`/`.tres` files and the preview PNG are not committed. All maps are
+1024x1024. They are referenced by the terrain layers of `Scenes/terrain_scene.json`; no material
+file uses them.
+
+Licence: all ambientCG assets are provided under the Creative Commons CC0 1.0 Universal licence
+([docs.ambientcg.com/license](https://docs.ambientcg.com/license/), re-read 2026-12-08): "All
+ambientCG assets are provided under the **Creative Commons CC0 1.0 Universal License**. This
+applies to the downloadable asset files and the material preview renders shown for each asset on
+the site." Credit is not required; courtesy credit: "Created using
+Ground048 / Grass004 from ambientCG.com, licensed under the Creative Commons CC0 1.0 Universal
+License."
+
 ### `Models/NormalTangentTest`
 
 Source: Khronos Group [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets),

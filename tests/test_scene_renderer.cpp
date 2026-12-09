@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
+#include <limits>
 #include <vector>
 
 using namespace aurore;
@@ -346,4 +347,106 @@ TEST_CASE("the renderer's attribute stream layout is the imported mesh attribute
     CHECK(kAttributeUvOffset == offsetof(assets::MeshAttributeVertex, uv));
     CHECK(kAttributeTangentOffset == offsetof(assets::MeshAttributeVertex, tangent));
     CHECK(kAttributeTangentOffset + (4 * sizeof(float)) == kAttributeStride);
+}
+
+// 0037:T003d (ADR-0036): the reverse-Z projection, the cascades over the shadow distance, and the
+// cluster and background-fog ranges kept off the long far plane.
+TEST_CASE("perspective_reverse_z maps the near plane to depth 1 and the far plane to 0",
+          "[scene_renderer][view_range]") {
+    constexpr float kFov = 1.0471976F; // 60 degrees
+    constexpr float kNear = 0.1F;
+    constexpr float kFar = 5000.0F;
+    const core::Mat4 reverse = core::perspective_reverse_z(kFov, 1.5F, kNear, kFar);
+    const core::Mat4 standard = core::perspective(kFov, 1.5F, kNear, kFar);
+    const auto depth = [](const core::Mat4& projection, float distance) {
+        const glm::vec4 clip = projection * glm::vec4(0.3F, -0.2F, -distance, 1.0F);
+        return clip.z / clip.w;
+    };
+    CHECK(depth(reverse, kNear) == Approx(1.0F).margin(1e-6));
+    CHECK(depth(reverse, kFar) == Approx(0.0F).margin(1e-6));
+    // Decreasing with distance; the same screen position (x, y, w) as the standard projection.
+    CHECK(depth(reverse, 10.0F) > depth(reverse, 11.0F));
+    const glm::vec4 point{1.5F, -0.7F, -42.0F, 1.0F};
+    const glm::vec4 reverse_clip = reverse * point;
+    const glm::vec4 standard_clip = standard * point;
+    CHECK(reverse_clip.x == standard_clip.x);
+    CHECK(reverse_clip.y == standard_clip.y);
+    CHECK(reverse_clip.w == standard_clip.w);
+    // A float depth separates surfaces 1 cm apart at 1 km and at 4 km.
+    CHECK(depth(reverse, 1000.0F) > depth(reverse, 1000.01F));
+    CHECK(depth(reverse, 4000.0F) > depth(reverse, 4000.01F));
+
+    core::Camera camera;
+    camera.position = core::Vec3{3.0F, 4.0F, 5.0F};
+    camera.far_plane = kFar;
+    const core::Mat4 expected =
+        core::perspective_reverse_z(camera.fov_radians, camera.aspect, camera.near_plane, kFar) *
+        camera.view();
+    const core::Mat4 actual = reverse_z_view_projection(camera);
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            CHECK(actual[column][row] == expected[column][row]);
+        }
+    }
+}
+
+TEST_CASE("the cascades cover the shadow distance, not the whole view",
+          "[scene_renderer][view_range]") {
+    core::Camera camera;
+    camera.position = core::Vec3{0.0F, 20.0F, 60.0F};
+    camera.near_plane = 0.1F;
+    camera.far_plane = 5000.0F;
+    camera.aspect = 16.0F / 9.0F;
+    const core::Vec3 sun{-0.3F, -0.8F, -0.4F};
+
+    CHECK(shadow_range_end(camera, kDefaultShadowDistance) == 200.0F);
+    CHECK(shadow_range_end(camera, 350.0F) == 350.0F);
+    CHECK(shadow_range_end(camera, std::numeric_limits<float>::quiet_NaN()) == 200.0F);
+    CHECK(shadow_range_end(camera, 0.0F) == 200.0F);
+    core::Camera short_view = camera;
+    short_view.far_plane = 40.0F;
+    CHECK(shadow_range_end(short_view, kDefaultShadowDistance) == 40.0F);
+
+    const auto cascades = fit_shadow_cascades(camera, sun);
+    CHECK(cascades.back().far_split_depth == Approx(200.0F));
+    // The first cascade stays about as deep as the editor's was over its former 100 m view
+    // (12.8 m with lambda 0.5), so the near shadows keep their resolution.
+    CHECK(cascades[0].far_split_depth > 12.0F);
+    CHECK(cascades[0].far_split_depth < 14.0F);
+    const auto former = shadows::compute_cascade_splits<shadows::kCascadeCount>(0.1F, 100.0F, 0.5F);
+    CHECK(former[0] == Approx(12.8F).margin(0.1F));
+
+    const auto longer = fit_shadow_cascades(camera, sun, 400.0F);
+    CHECK(longer.back().far_split_depth == Approx(400.0F));
+}
+
+TEST_CASE("the clusters' range follows the point lights, not the far plane",
+          "[scene_renderer][view_range]") {
+    core::Camera camera;
+    camera.position = core::Vec3{0.0F, 0.0F, 0.0F};
+    camera.far_plane = 5000.0F;
+
+    CHECK(cluster_range(camera, {}) == kMinClusterRange);
+    std::vector<lighting::LightData> lights{directional(1.0F), point(10.0F)};
+    lights[1].range = 5.0F;
+    CHECK(cluster_range(camera, lights) == kMinClusterRange);
+    // A point light 300 m away with a 20 m range reaches 320 m.
+    lights.push_back(point(300.0F));
+    lights.back().range = 20.0F;
+    CHECK(cluster_range(camera, lights) == Approx(320.0F));
+    // Never past the far plane.
+    camera.far_plane = 250.0F;
+    CHECK(cluster_range(camera, lights) == 250.0F);
+    camera.far_plane = 40.0F;
+    CHECK(cluster_range(camera, {}) == 40.0F);
+}
+
+TEST_CASE("the background fog distance is the caller's or the far plane",
+          "[scene_renderer][view_range]") {
+    core::Camera camera;
+    camera.far_plane = 200.0F;
+    CHECK(background_fog_distance(camera, 0.0F) == 200.0F);
+    CHECK(background_fog_distance(camera, -3.0F) == 200.0F);
+    CHECK(background_fog_distance(camera, std::numeric_limits<float>::infinity()) == 200.0F);
+    CHECK(background_fog_distance(camera, 100.0F) == 100.0F);
 }

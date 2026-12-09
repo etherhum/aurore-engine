@@ -267,6 +267,11 @@ public:
     // programming error and throws std::runtime_error.
     virtual void update_fog(const void* data, std::size_t size) = 0;
 
+    // Replaces the terrain layer record at kTerrainParamsDescriptorBinding (kTerrainParamsSize
+    // bytes, 0037:T002a), mirroring update_fog exactly. A size other than kTerrainParamsSize is a
+    // programming error and throws std::runtime_error.
+    virtual void update_terrain(const void* data, std::size_t size) = 0;
+
     // Runs one blocking compute submission (ADR-0023 section 4, 0024:T001a): makes the images of
     // `desc` visible to compute shaders through the dedicated set kComputeJobDescriptorSet (see
     // ComputeJobDesc), calls `record` once with a command list that accepts compute commands

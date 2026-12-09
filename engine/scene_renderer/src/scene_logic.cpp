@@ -6,6 +6,9 @@
 #include <cmath>
 #include <cstring>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/packing.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <iterator>
 #include <numbers>
 
@@ -160,10 +163,20 @@ core::Vec3 couple_sun_to_atmosphere(LightSet& lights, lighting::AtmosphereParams
     return transmittance;
 }
 
+float shadow_range_end(const core::Camera& camera, float shadow_distance) noexcept {
+    const float distance = std::isfinite(shadow_distance) && shadow_distance > 0.0F
+                               ? shadow_distance
+                               : kDefaultShadowDistance;
+    const float end = std::min(camera.far_plane, distance);
+    // Keep a non-empty range: the split math needs end > near.
+    return std::max(end, camera.near_plane * 2.0F);
+}
+
 std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
-fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction) {
+fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
+                    float shadow_distance) {
     const auto splits = shadows::compute_cascade_splits<shadows::kCascadeCount>(
-        camera.near_plane, camera.far_plane, kCascadeSplitLambda);
+        camera.near_plane, shadow_range_end(camera, shadow_distance), kCascadeSplitLambda);
     std::array<shadows::ShadowCascadeData, shadows::kCascadeCount> cascades{};
     for (std::uint32_t i = 0; i < shadows::kCascadeCount; ++i) {
         const float cascade_near = (i == 0) ? camera.near_plane : splits[i - 1];
@@ -171,6 +184,33 @@ fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction)
             camera, cascade_near, splits[i], sun_direction, shadows::kShadowMapResolution);
     }
     return cascades;
+}
+
+core::Mat4 reverse_z_view_projection(const core::Camera& camera) noexcept {
+    return core::perspective_reverse_z(camera.fov_radians, camera.aspect, camera.near_plane,
+                                       camera.far_plane) *
+           camera.view();
+}
+
+float cluster_range(const core::Camera& camera,
+                    std::span<const lighting::LightData> lights) noexcept {
+    float reach = kMinClusterRange;
+    for (const lighting::LightData& light : lights) {
+        if (light.type != static_cast<std::uint32_t>(lighting::LightType::Point)) {
+            continue;
+        }
+        const core::Vec3 position{light.position_or_direction[0], light.position_or_direction[1],
+                                  light.position_or_direction[2]};
+        const float light_reach = glm::length(position - camera.position) + light.range;
+        if (std::isfinite(light_reach)) {
+            reach = std::max(reach, light_reach);
+        }
+    }
+    return std::min(reach, camera.far_plane);
+}
+
+float background_fog_distance(const core::Camera& camera, float requested) noexcept {
+    return std::isfinite(requested) && requested > 0.0F ? requested : camera.far_plane;
 }
 
 EnvironmentRecord prepare_environment(const EnvironmentFrame& frame) noexcept {
@@ -203,4 +243,169 @@ BackgroundBasis background_basis(const core::Camera& camera) noexcept {
             .up_scaled = up * tan_half};
 }
 
+bool is_drawable(const TerrainInput& terrain) noexcept {
+    if (terrain.chunks.empty()) {
+        return false;
+    }
+    for (std::uint32_t lod = 0; lod < kTerrainLodLevels; ++lod) {
+        if (!terrain.index_buffers[lod].valid() || terrain.index_counts[lod] == 0) {
+            return false;
+        }
+    }
+    return std::ranges::all_of(terrain.chunks, [](const TerrainChunk& chunk) {
+        return std::ranges::all_of(chunk.lods, [](const TerrainLodMesh& mesh) {
+            return mesh.vertex_buffer.valid() && mesh.attribute_buffer.valid();
+        });
+    });
+}
+
+float terrain_lod_base_distance(std::span<const TerrainChunk> chunks) noexcept {
+    float diagonal = 0.0F;
+    for (const TerrainChunk& chunk : chunks) {
+        diagonal = std::max(diagonal, glm::length(chunk.bounds_max - chunk.bounds_min));
+    }
+    // Level L+1 begins its morph at kTerrainMorphStart * base * 2^(L+1), which must lie beyond
+    // the farthest point of a level-L chunk (closer than base * 2^L plus one diagonal):
+    // 2 * kTerrainMorphStart * base * 2^L >= base * 2^L + diagonal holds for base >= 2 * diagonal.
+    // kTerrainLodBaseFactor keeps a margin over that bound for the half-float morph range and the
+    // GPU's distance rounding.
+    return std::max(1.0F, kTerrainLodBaseFactor * diagonal);
+}
+
+float distance_to_box(const core::Vec3& point, const core::Vec3& bounds_min,
+                      const core::Vec3& bounds_max) noexcept {
+    const core::Vec3 nearest = glm::clamp(point, bounds_min, bounds_max);
+    return glm::length(point - nearest);
+}
+
+std::uint32_t select_terrain_lod(float distance, float base_distance) noexcept {
+    float range = base_distance;
+    for (std::uint32_t lod = 0; lod + 1 < kTerrainLodLevels; ++lod) {
+        if (distance < range) {
+            return lod;
+        }
+        range *= 2.0F;
+    }
+    return kTerrainLodLevels - 1;
+}
+
+TerrainMorphRange terrain_morph_range(std::uint32_t lod, float base_distance) noexcept {
+    const float range = std::ldexp(base_distance, static_cast<int>(lod));
+    return {.start = kTerrainMorphStart * range, .end = kTerrainMorphEnd * range};
+}
+
+namespace {
+constexpr float kMaxHalf = 65504.0F;
+} // namespace
+
+std::uint32_t pack_terrain_morph_range(TerrainMorphRange range) noexcept {
+    // Past the largest finite half the range would become infinity; clamped, the coarsest level of
+    // a terrain with multi-kilometre chunks simply keeps its own surface.
+    return glm::packHalf2x16(glm::min(glm::vec2(range.start, range.end), glm::vec2(kMaxHalf)));
+}
+
+bool box_outside_view(const core::Mat4& view_projection, const core::Vec3& bounds_min,
+                      const core::Vec3& bounds_max, bool depth_planes) noexcept {
+    std::array<glm::vec4, 8> corners{};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const core::Vec3 corner{(i & 1U) != 0 ? bounds_max.x : bounds_min.x,
+                                (i & 2U) != 0 ? bounds_max.y : bounds_min.y,
+                                (i & 4U) != 0 ? bounds_max.z : bounds_min.z};
+        corners[i] = view_projection * glm::vec4(corner, 1.0F);
+    }
+    const auto all = [&](auto outside) { return std::ranges::all_of(corners, outside); };
+    if (all([](const glm::vec4& c) { return c.x < -c.w; }) ||
+        all([](const glm::vec4& c) { return c.x > c.w; }) ||
+        all([](const glm::vec4& c) { return c.y < -c.w; }) ||
+        all([](const glm::vec4& c) { return c.y > c.w; })) {
+        return true;
+    }
+    return depth_planes && (all([](const glm::vec4& c) { return c.z < 0.0F; }) ||
+                            all([](const glm::vec4& c) { return c.z > c.w; }));
+}
+
+TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
+                         std::span<const shadows::ShadowCascadeData> cascades,
+                         std::uint32_t first_instance) {
+    TerrainPlan plan;
+    if (!is_drawable(terrain)) {
+        return plan;
+    }
+    const float base = terrain_lod_base_distance(terrain.chunks);
+    const core::Mat4 model = glm::translate(core::Mat4{1.0F}, terrain.translation);
+    const core::Mat4 view_projection = camera.view_projection();
+    std::vector<core::Mat4> cascade_matrices;
+    cascade_matrices.reserve(cascades.size());
+    for (const shadows::ShadowCascadeData& cascade : cascades) {
+        cascade_matrices.push_back(glm::make_mat4(cascade.view_projection));
+    }
+    plan.instances.reserve(terrain.chunks.size());
+    for (std::uint32_t index = 0; index < terrain.chunks.size(); ++index) {
+        const TerrainChunk& chunk = terrain.chunks[index];
+        const core::Vec3 world_min = chunk.bounds_min + terrain.translation;
+        const core::Vec3 world_max = chunk.bounds_max + terrain.translation;
+        const std::uint32_t lod =
+            select_terrain_lod(distance_to_box(camera.position, world_min, world_max), base);
+
+        Draw draw{};
+        draw.model = model;
+        draw.color = terrain.color;
+        draw.entity_index = terrain.entity_index;
+        draw.entity_generation = terrain.entity_generation;
+        draw.flags = terrain.flags;
+        InstanceData instance = make_instance(draw);
+        instance.reserved = pack_terrain_morph_range(terrain_morph_range(lod, base));
+        plan.instances.push_back(instance);
+
+        const TerrainChunkDraw chunk_draw{
+            .chunk = index, .lod = lod, .instance = first_instance + index};
+        if (box_outside_view(view_projection, world_min, world_max, true)) {
+            ++plan.culled;
+        } else {
+            plan.view.push_back(chunk_draw);
+        }
+        if (!terrain.casts_shadow) {
+            continue;
+        }
+        for (std::size_t cascade = 0;
+             cascade < cascade_matrices.size() && cascade < plan.cascades.size(); ++cascade) {
+            if (!box_outside_view(cascade_matrices[cascade], world_min, world_max, false)) {
+                plan.cascades[cascade].push_back(chunk_draw);
+            }
+        }
+    }
+    return plan;
+}
+
+TerrainParams make_terrain_params(const TerrainMaterial& material) noexcept {
+    constexpr float kDefaultTiling = TerrainLayerInput{}.tiling_meters;
+    TerrainParams params{};
+    for (std::size_t i = 0; i < kTerrainMaterialLayers; ++i) {
+        const TerrainLayerInput& layer = material.layers[i];
+        params.base_color_textures[i] = layer.base_color_texture;
+        params.normal_textures[i] = layer.normal_texture;
+        params.roughness_textures[i] = layer.roughness_texture;
+        params.height_textures[i] = layer.height_texture;
+        params.tiling[i] = std::isfinite(layer.tiling_meters)
+                               ? std::max(layer.tiling_meters, kTerrainMinTiling)
+                               : kDefaultTiling;
+        params.blend_contrast[i] = std::isfinite(layer.blend_contrast)
+                                       ? std::clamp(layer.blend_contrast, 0.0F, 1.0F)
+                                       : 0.0F;
+        params.triplanar[i] = layer.triplanar ? 1U : 0U;
+    }
+    params.fallback_colors = kTerrainFallbackColors;
+    params.weight_texture = material.weight_texture;
+    params.sample_count = material.sample_count;
+    params.flags = kTerrainFlagHasTerrain;
+    params.macro_scale = kTerrainMacroScale;
+    params.macro_strength = kTerrainMacroStrength;
+    params.far_tiling_scale = kTerrainFarTilingScale;
+    params.far_blend_start = kTerrainFarBlendStart;
+    params.far_blend_end = kTerrainFarBlendEnd;
+    params.triplanar_begin = kTerrainTriplanarBegin;
+    params.triplanar_full = kTerrainTriplanarFull;
+    params.height_blend_depth = kTerrainHeightBlendDepth;
+    return params;
+}
 } // namespace aurore::scene_renderer

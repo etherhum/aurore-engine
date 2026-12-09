@@ -729,17 +729,23 @@ the next real bundle, and every design stays gated in that bundle's first task.
 
 Bundle (COMPLETE 2026-12-06, PR#209-PR#218; prepared by 0034:T005 after the human chose the nature and atmosphere block): `.specify/specs/0035-physical-sky/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T001b, T002, T002a, T002b, T003, T004, T005; T000 obtained the decisions, [ADR-0033](docs/decisions/ADR-0033-physical-sky-atmosphere.md): Hillaire 2020 lookup tables on the GPU with RHI additions, physical light units with EV100 and scene format version 2 with a look-preserving migration, a froxel aerial-perspective volume, the environment rebuilt from the sky on change, a `sky` entry, a new generated sky scene; T001-T003 implemented the design, T004 proved it live (PR#210-PR#217); T005 converged M32 (PR#218)).
 
-- [ ] F3601 — M33 volumetric fog and light shafts: participating media near the
+- [x] F3601 — M33 volumetric fog and light shafts: participating media near the
       camera lit by the sun and the sky, light shafts from the sun's shadows, a
       stable image, authoring and persistence.
 
-Bundle (IN_PROGRESS since 2026-12-06, opened by 0036:T000; prepared by 0035:T005 from the ADR-0032 reservation): `.specify/specs/0036-volumetric-fog/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T002, T002a, T002b, T002c, T003, T004, T005; T000 obtained the decisions, [ADR-0034](docs/decisions/ADR-0034-volumetric-fog-hdr-post.md): an AAA-style froxel volume with analytic height fog beyond, an HDR target and post pass, height fog with animated noise, sun shafts, sky ambient and point lights, temporal reprojection, scene format version 3, a generated fog scene; T001-T003 implemented the design (PR#220-PR#226), T004 proved it live (PR#227); T005 converges M33).
+Bundle (COMPLETE 2026-12-07, PR#219-PR#228; opened 2026-12-06 by 0036:T000; prepared by 0035:T005 from the ADR-0032 reservation): `.specify/specs/0036-volumetric-fog/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T002, T002a, T002b, T002c, T003, T004, T005; T000 obtained the decisions, [ADR-0034](docs/decisions/ADR-0034-volumetric-fog-hdr-post.md): an AAA-style froxel volume with analytic height fog beyond, an HDR target and post pass, height fog with animated noise, sun shafts, sky ambient and point lights, temporal reprojection, scene format version 3, a generated fog scene; T001-T003 implemented the design (PR#220-PR#226), T004 proved it live (PR#227); T005 converged M33 (PR#228)).
 
 - [ ] F3701 — M34 terrain: a ground surface with relief, dirt, grass and rock
       materials blended by approved rules, collision the character walks on,
       authoring and persistence.
 
-Bundle (DRAFT since 2026-12-07, prepared by 0036:T005 from the ADR-0032 reservation): `.specify/specs/0037-terrain/` (spec R1-R8, plan, research, tasks T000-T005; T000 is the research and human approval gate).
+Bundle (IN_PROGRESS since 2026-12-07, opened by 0037:T000; prepared by 0036:T005 from the ADR-0032 reservation): `.specify/specs/0037-terrain/` (spec R1-R8, plan, research, tasks T000, T001, T001a, T002, T002a, T002b (split from T003 on 2026-12-08), T003, T003a, T003b, T003c, T003d (added 2026-12-09 for KI-0022, [ADR-0036](docs/decisions/ADR-0036-reverse-z-view-range.md)), T004, T005; T000 obtained the decisions, [ADR-0035](docs/decisions/ADR-0035-terrain-layered-materials.md): a chunked height field with CDLOD morphing, a height-blended splat map with triplanar rock, a private Jolt height field, generate/import plus sculpt and paint brushes, scene format version 4; T001-T003d implemented the design (PR#230-PR#239), T004 proved it live (PR#240); T005 converges M34).
 
-Reserved after it, in order, each prepared by the previous stage's final task: M35 vegetation (alpha-tested foliage, instancing, wind, scattering); M36 volumetric clouds; M37 GPU particles; then M25 (F2701, F2702) as the nature reference-scene capstone. M23 (F2501) stays deferred until after the block.
+- [ ] F3801 — M35 vegetation: grass and plants scattered over the terrain by
+      approved rules, alpha-tested leaves with shadows, instancing, wind,
+      authoring and persistence.
+
+Bundle (DRAFT since 2026-12-09, prepared by 0037:T005 from the ADR-0032 reservation): `.specify/specs/0038-vegetation/` (spec R1-R9, plan, research, tasks T000-T006; T000 is the research and human approval gate).
+
+Reserved after it, in order, each prepared by the previous stage's final task: M36 volumetric clouds; M37 GPU particles; then M25 (F2701, F2702) as the nature reference-scene capstone. M23 (F2501) stays deferred until after the block.
 

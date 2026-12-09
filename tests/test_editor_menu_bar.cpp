@@ -38,7 +38,7 @@ using aurore::scene::Scene;
 
 namespace {
 
-constexpr std::array<MenuCommand, 19> kAllCommands = {
+constexpr std::array<MenuCommand, 20> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::LoadScene,
@@ -52,6 +52,7 @@ constexpr std::array<MenuCommand, 19> kAllCommands = {
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
+    MenuCommand::CreateTerrain,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleShowAllColliders,
     MenuCommand::Play,
@@ -111,6 +112,7 @@ struct Recorder {
             .create_empty_entity = [this] { calls.emplace_back("create_empty"); },
             .create_directional_light = [this] { calls.emplace_back("create_directional"); },
             .create_point_light = [this] { calls.emplace_back("create_point"); },
+            .create_terrain = [this] { calls.emplace_back("create_terrain"); },
             .toggle_assets_panel = [this] { calls.emplace_back("toggle_assets"); },
             .toggle_show_all_colliders = [this] { calls.emplace_back("toggle_colliders"); },
             .play = [this] { calls.emplace_back("play"); },
@@ -163,7 +165,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 10> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 11> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::Undo, "undo"},
             {MenuCommand::Redo, "redo"},
@@ -172,6 +174,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreateEmptyEntity, "create_empty"},
             {MenuCommand::CreateDirectionalLight, "create_directional"},
             {MenuCommand::CreatePointLight, "create_point"},
+            {MenuCommand::CreateTerrain, "create_terrain"},
             {MenuCommand::ToggleAssetsPanel, "toggle_assets"},
             {MenuCommand::ToggleShowAllColliders, "toggle_colliders"},
         }};

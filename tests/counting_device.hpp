@@ -50,6 +50,10 @@ public:
     void fail_creation_at(std::size_t ordinal) {
         fail_creation_at_ = ordinal;
     }
+    // While set, every create_texture call with a valid description throws std::runtime_error.
+    void throw_texture_creation(bool enabled) {
+        throw_texture_creation_ = enabled;
+    }
     void fail_upload_at(std::size_t ordinal) {
         fail_upload_at_ = ordinal;
     }
@@ -150,9 +154,15 @@ public:
         return std::nullopt;
     }
 
-    rhi::PipelineHandle create_graphics_pipeline(const rhi::GraphicsPipelineDesc&) override {
+    rhi::PipelineHandle create_graphics_pipeline(const rhi::GraphicsPipelineDesc& desc) override {
         ++graphics_pipelines_created_;
-        return rhi::PipelineHandle{.id = next_id_++};
+        const rhi::PipelineHandle handle{.id = next_id_++};
+        graphics_pipeline_depths_.push_back({.pipeline = handle,
+                                             .depth_test = desc.depth_test_enable,
+                                             .depth_write = desc.depth_write_enable,
+                                             .depth_compare = desc.depth_compare,
+                                             .depth_only = desc.depth_only});
+        return handle;
     }
     rhi::PipelineHandle create_compute_pipeline(const rhi::ComputePipelineDesc&) override {
         ++compute_pipelines_created_;
@@ -161,6 +171,18 @@ public:
         return handle;
     }
     void destroy_pipeline(rhi::PipelineHandle) override {}
+
+    // The depth state of every graphics pipeline created, in creation order (0037:T003d).
+    struct GraphicsPipelineDepth {
+        rhi::PipelineHandle pipeline{};
+        bool depth_test = false;
+        bool depth_write = false;
+        rhi::CompareOp depth_compare = rhi::CompareOp::Less;
+        bool depth_only = false;
+    };
+    [[nodiscard]] const std::vector<GraphicsPipelineDepth>& graphics_pipeline_depths() const {
+        return graphics_pipeline_depths_;
+    }
 
     [[nodiscard]] std::size_t graphics_pipelines_created() const {
         return graphics_pipelines_created_;
@@ -199,6 +221,9 @@ public:
                                               std::span<const std::byte> pixels) override {
         if (rhi::texture_desc_error(desc, pixels.size()) != nullptr) {
             return {};
+        }
+        if (throw_texture_creation_) {
+            throw std::runtime_error("CountingDevice: injected create_texture failure");
         }
         std::uint32_t slot = rhi::kInvalidBindlessIndex;
         if (!free_texture_slots_.empty()) {
@@ -543,6 +568,21 @@ public:
     }
     [[nodiscard]] const std::vector<std::uint8_t>& fog_bytes() const {
         return fog_bytes_;
+    }
+    // Mirrors Device::update_terrain (0037:T002a) like update_fog.
+    void update_terrain(const void* data, std::size_t size) override {
+        if (size != rhi::kTerrainParamsSize) {
+            throw std::runtime_error("CountingDevice: update_terrain size mismatch");
+        }
+        ++terrain_uploads_;
+        terrain_bytes_.resize(size);
+        std::memcpy(terrain_bytes_.data(), data, size);
+    }
+    [[nodiscard]] std::size_t terrain_uploads() const {
+        return terrain_uploads_;
+    }
+    [[nodiscard]] const std::vector<std::uint8_t>& terrain_bytes() const {
+        return terrain_bytes_;
     }
 
     // compute_job_desc_error against this fake's live sampled images and buffers, as the backend.
@@ -980,6 +1020,7 @@ private:
     std::size_t upload_attempts_ = 0;
     std::size_t fail_creation_at_ = 0;
     std::size_t fail_upload_at_ = 0;
+    bool throw_texture_creation_ = false;
     std::size_t buffers_created_ = 0;
     std::size_t buffers_destroyed_ = 0;
     std::size_t uploads_ = 0;
@@ -992,6 +1033,7 @@ private:
     std::size_t materials_destroyed_ = 0;
     std::size_t invalid_destroys_ = 0;
     std::size_t graphics_pipelines_created_ = 0;
+    std::vector<GraphicsPipelineDepth> graphics_pipeline_depths_;
     std::size_t compute_pipelines_created_ = 0;
     std::size_t light_uploads_ = 0;
     std::size_t cascade_uploads_ = 0;
@@ -1033,6 +1075,8 @@ private:
     rhi::ImageHandle bound_fog_{};
     std::size_t fog_uploads_ = 0;
     std::vector<std::uint8_t> fog_bytes_;
+    std::size_t terrain_uploads_ = 0;
+    std::vector<std::uint8_t> terrain_bytes_;
     bool frames_enabled_ = false;
     std::size_t frames_rendered_ = 0;
     FrameCommandList frame_commands_{*this};

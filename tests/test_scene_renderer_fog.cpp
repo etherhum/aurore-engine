@@ -481,7 +481,7 @@ TEST_CASE(
     };
 
     SECTION("with the culling pass: the clusters are ordered before the injection, which gets the "
-            "camera's depth range") {
+            "clusters' depth range") {
         test::CountingDevice device;
         device.enable_frames(true);
         SceneRendererDesc desc = fog_desc();
@@ -495,7 +495,9 @@ TEST_CASE(
         CHECK(frame.dispatches == 3);
         CHECK((inject_flags(frame) & kInjectPointLights) != 0);
         CHECK(inject_float(frame, 27) == 0.2F);
-        CHECK(inject_float(frame, 31) == 350.0F);
+        // The clusters' range (ADR-0036 section 4), not the 350 m far plane: no point light
+        // reaches beyond kMinClusterRange here.
+        CHECK(inject_float(frame, 31) == kMinClusterRange);
         // After the culling dispatch and before the injection's.
         CHECK(barriers_into_compute_reads(frame) == std::vector<std::uint32_t>{1});
     }

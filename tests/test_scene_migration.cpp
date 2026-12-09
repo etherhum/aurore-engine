@@ -3,6 +3,8 @@
 // K), the optional `exposure` and `sky` root entries and the repository scenes at version 2.
 // 0036:T001a (ADR-0034 section 7): version 3, the version 2 to 3 migration chained after it and
 // the optional `fog` root entry; the repository scenes are now saved at version 3.
+// 0037:T001 (ADR-0035 section 5): version 4 with the identity version 3 to 4 step (its own cases
+// are in test_terrain.cpp); the repository scenes are now saved at version 4.
 #include <aurore/core/light_units.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
@@ -137,19 +139,21 @@ TEST_CASE("the version 1 to 2 migration scales the intensities and adds the defa
     CHECK(v1 == version_1_document());
 }
 
-TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 3",
+TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 4",
           "[scene][migration]") {
     nlohmann::json v2 = scene::migrate_scene_v1_to_v2(version_1_document());
     CHECK_THROWS_AS(scene::migrate_scene_v1_to_v2(v2), std::invalid_argument);
     const nlohmann::json v3 = scene::migrate_scene_v2_to_v3(v2);
-    CHECK(scene::migrate_scene_document(v3) == v3); // the current version is unchanged
-    CHECK(scene::migrate_scene_document(v2) == v3);
-    CHECK(scene::migrate_scene_document(version_1_document()) == v3);
-    CHECK(scene::kSceneFileVersion == 3);
+    const nlohmann::json v4 = scene::migrate_scene_v3_to_v4(v3);
+    CHECK(scene::migrate_scene_document(v4) == v4); // the current version is unchanged
+    CHECK(scene::migrate_scene_document(v3) == v4);
+    CHECK(scene::migrate_scene_document(v2) == v4);
+    CHECK(scene::migrate_scene_document(version_1_document()) == v4);
+    CHECK(scene::kSceneFileVersion == 4);
 
     for (const nlohmann::json& bad :
          {nlohmann::json{{"version", 0}, {"entities", nlohmann::json::array()}},
-          nlohmann::json{{"version", 4}, {"entities", nlohmann::json::array()}},
+          nlohmann::json{{"version", 5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", "1"}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", 1.5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"entities", nlohmann::json::array()}}, nlohmann::json::array()}) {
@@ -226,7 +230,7 @@ TEST_CASE("Scene::load migrates a version 1 file and a re-save is version 3 with
 }
 
 TEST_CASE("Scene::load refuses a version it cannot read", "[scene][migration]") {
-    for (const int version : {0, 4}) {
+    for (const int version : {0, 5}) {
         CAPTURE(version);
         const auto path = temp_scene_path("bad_version");
         write_json(path, {{"version", version}, {"entities", nlohmann::json::array()}});
@@ -403,7 +407,7 @@ TEST_CASE("the version 2 to 3 migration only bumps the version and drops a stray
     loaded.save(path);
     const nlohmann::json resaved = read_json(path);
     std::filesystem::remove(path);
-    CHECK(resaved.at("version") == 3);
+    CHECK(resaved.at("version") == scene::kSceneFileVersion);
     CHECK_FALSE(resaved.contains("fog"));
 }
 
@@ -424,7 +428,7 @@ TEST_CASE("the fog round-trips through the scene file bit for bit", "[scene][fog
     const auto path = temp_scene_path("fog_round_trip");
     original.save(path);
     const nlohmann::json written = read_json(path);
-    CHECK(written.at("version") == 3);
+    CHECK(written.at("version") == scene::kSceneFileVersion);
     REQUIRE(written.contains("fog"));
     CHECK(written.at("fog") == scene::fog_settings_to_json(fog));
     CHECK(written.at("fog").at("volumetric_distance") == 96.0);

@@ -75,6 +75,27 @@ nlohmann::json migrate_scene_v2_to_v3(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v3_to_v4(nlohmann::json document) {
+    if (document_version(document) != 3) {
+        throw std::invalid_argument("scene migration: version 3 to 4 needs a version 3 document");
+    }
+    // A version 3 reader ignored any `Terrain` component, so a stray one must not create one now.
+    if (const auto entities = document.find("entities");
+        entities != document.end() && entities->is_array()) {
+        for (auto& entity : *entities) {
+            if (!entity.is_object()) {
+                continue;
+            }
+            const auto components = entity.find("components");
+            if (components != entity.end() && components->is_object()) {
+                components->erase("Terrain");
+            }
+        }
+    }
+    document["version"] = 4;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -87,6 +108,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 2) {
         document = migrate_scene_v2_to_v3(std::move(document));
+    }
+    if (document_version(document) == 3) {
+        document = migrate_scene_v3_to_v4(std::move(document));
     }
     return document;
 }

@@ -431,10 +431,13 @@ write into the project.
 - Known contract traps: push constants are full at 128 B (KI-0004); the RHI
   has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the scene
   renderer binds three streams, 0021:T001); the scene schema
-  is version 3, with versions 1 and 2 migrated on load (`scene_migration.hpp`, ADR-0009, ADR-0033, ADR-0034, KI-0008); the editor viewport pass
+  is version 4, with versions 1-3 migrated on load and terrain data in `.r16`/`.splat` sidecar files (`scene_migration.hpp`, ADR-0009, ADR-0033, ADR-0034, ADR-0035, KI-0008); the scene renderer's views
+  are reverse-Z (depth cleared to 0, `Greater`; shadow maps keep standard depth; CPU math keeps
+  `core::perspective`, ADR-0036); the editor viewport pass
   is a direct command pass with manual transitions (KI-0003); device-global
   light/shadow/cluster state lives in `rhi::Device`; `MaterialParams` (64 B) is a fifth
-  hand-kept layout (C++, Slang, stride constant, reflection test); textures (1024) and
+  hand-kept layout (C++, Slang, stride constant, reflection test), `TerrainParams` (224 B, set 0
+  binding 17, `scene_logic.hpp`/`terrain_params.slang`) a sixth; textures (1024) and
   materials (256) are capped with no unload (KI-0010, ADR-0021).
 
 ### 14.6 Work slices (one task still touches one slice, plus its callers)
