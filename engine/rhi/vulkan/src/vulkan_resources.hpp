@@ -88,6 +88,15 @@ public:
     [[nodiscard]] const VulkanBufferRecord* find_buffer(BufferHandle handle) const noexcept;
     void require_uint2_attachment_support() const;
 
+    // Whether the logical device enabled multiDrawIndirect (ADR-0037 section 8); the command lists
+    // read it for draw_indexed_indirect. Set once by the device after creation.
+    void set_multi_draw_indirect(bool enabled) noexcept {
+        multi_draw_indirect_ = enabled;
+    }
+    [[nodiscard]] bool multi_draw_indirect() const noexcept {
+        return multi_draw_indirect_;
+    }
+
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                             std::size_t size, VkQueue queue, uint32_t queue_family_index);
 
@@ -163,6 +172,7 @@ private:
     std::uint32_t max_image_dimension_2d_ = 0;
     std::uint32_t max_image_dimension_3d_ = 0;
     float max_sampler_anisotropy_ = 0.0F;
+    bool multi_draw_indirect_ = false;
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;

@@ -1,6 +1,7 @@
 #include <aurore/assets/asset_id.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
+#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/scene/component_serialization.hpp>
@@ -139,6 +140,14 @@ Fixture make_fixture() {
     terrain_settings.height_scale = 10.0F;
     registry.emplace<aurore::ecs::Terrain>(ground,
                                            aurore::scene::make_generated_terrain(terrain_settings));
+    // The vegetation, on the terrain's entity (ADR-0037 section 7, 0038:T002).
+    aurore::ecs::Vegetation vegetation;
+    aurore::ecs::PlantType fern;
+    fern.name = "fern";
+    vegetation.plant_types.push_back(fern);
+    vegetation.instances.push_back(aurore::ecs::PlantInstance{
+        .plant_type = 0, .position = {1.0F, 2.0F, 3.0F}, .yaw = 0.5F, .scale = 1.2F});
+    registry.emplace<aurore::ecs::Vegetation>(ground, std::move(vegetation));
 
     scene.set_environment(EnvironmentSettings{
         .asset = AssetId::generate(), .intensity = 1.25F, .yaw_degrees = 30.0F, .visible = true});
@@ -148,6 +157,8 @@ Fixture make_fixture() {
         aurore::scene::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
     // The fog too (ADR-0034 section 7, 0036:T003).
     scene.set_fog(aurore::scene::FogSettings{.density = 0.07F, .base_height = 1.5F});
+    // And the wind (ADR-0037 section 5, 0038:T002).
+    scene.set_wind(aurore::scene::WindSettings{.velocity = {0.5F, 0.0F, -2.0F}, .gustiness = 0.7F});
     return f;
 }
 
@@ -330,6 +341,7 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
     CHECK(copy.scene->exposure() == f.scene->exposure());
     CHECK(copy.scene->sky() == f.scene->sky());
     CHECK(copy.scene->fog() == f.scene->fog());
+    CHECK(copy.scene->wind() == f.scene->wind());
     // The two authored bodies and the terrain's height field (0037:T001a).
     CHECK(count_physics_bodies(runtime) == 3);
 }
@@ -491,6 +503,52 @@ TEST_CASE("A backend failure during Play stops it and restores the authored scen
     CHECK(throwing.message.find("prepare failed") != std::string::npos);
     CHECK_FALSE(session.playing());
     CHECK(scene.get() == authored_object);
+}
+
+// 0038:T004a (ADR-0037 section 6): each stored tree is a Play body, made at Play start from the
+// copy's vegetation and gone at Stop; the authored vegetation is untouched.
+TEST_CASE("Play counts and creates the tree trunks and Stop restores the vegetation",
+          "[editor][play][tree_collision]") {
+    auto scene = std::make_unique<Scene>();
+    aurore::ecs::Vegetation vegetation;
+    aurore::ecs::PlantType fern;
+    fern.name = "fern";
+    aurore::ecs::PlantType tree;
+    tree.name = "tree";
+    tree.tree = true;
+    tree.trunk = Collider{.center = {0.0F, 1.0F, 0.0F},
+                          .shape = BoxShape{.half_extents = {0.25F, 1.0F, 0.25F}}};
+    vegetation.plant_types = {fern, tree};
+    for (int i = 0; i < 3; ++i) {
+        const float x = static_cast<float>(i) * 3.0F;
+        vegetation.instances.push_back(aurore::ecs::PlantInstance{
+            .plant_type = 1, .position = {x, 100.0F, 0.0F}, .yaw = 0.3F, .scale = 1.1F});
+        vegetation.instances.push_back(aurore::ecs::PlantInstance{
+            .plant_type = 0, .position = {x, 100.0F, 1.0F}, .yaw = 0.0F, .scale = 1.0F});
+    }
+    const Entity holder = add(*scene, Transform{}, "Vegetation");
+    scene->registry().emplace<aurore::ecs::Vegetation>(holder, vegetation);
+    add_static_boxes(*scene, 2);
+    CHECK(count_physics_bodies(scene->registry()) == 2 + 3);
+
+    SelectionState selection;
+    PlaySession session;
+    const Scene* authored_object = scene.get();
+    const auto started = session.play(scene, selection, no_prepare);
+    REQUIRE(started.status == PlayStartStatus::Started);
+    CHECK(started.bodies == 2 + 3);
+    CHECK(session.stats().bodies == 2 + 3);
+    CHECK(session.advance(scene, selection, 0.25F).stepped);
+    REQUIRE(session.stop(scene, selection));
+    CHECK(scene.get() == authored_object);
+    CHECK(scene->registry().get<aurore::ecs::Vegetation>(holder) == vegetation);
+
+    // The trunks count against the backend capacity: one tree too many refuses Play.
+    add_static_boxes(*scene, kMaxPlayBodies - (2 + 3) + 1);
+    const auto refused = session.play(scene, selection, no_prepare);
+    CHECK(refused.status == PlayStartStatus::TooManyBodies);
+    CHECK(refused.bodies == kMaxPlayBodies + 1);
+    CHECK_FALSE(session.playing());
 }
 
 TEST_CASE("Play runs the prepare step on the copy only, and twice-Play is refused",

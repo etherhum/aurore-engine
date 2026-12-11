@@ -4,6 +4,7 @@
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene/scene_migration.hpp>
 #include <aurore/scene/terrain.hpp>
+#include <aurore/scene/vegetation.hpp>
 
 #include <expected>
 #include <fstream>
@@ -23,6 +24,12 @@ std::pair<std::string, std::string> terrain_file_names(const std::filesystem::pa
                                                        std::size_t id) {
     const std::string base = scene_path.stem().string() + ".terrain" + std::to_string(id);
     return {base + ".r16", base + ".splat"};
+}
+
+// The `.veg` sidecar file name of the vegetation of file-local entity `id` (ADR-0037 section 7),
+// beside the scene: "<scene stem>.vegetation<id>.veg".
+std::string vegetation_file_name(const std::filesystem::path& scene_path, std::size_t id) {
+    return scene_path.stem().string() + ".vegetation" + std::to_string(id) + ".veg";
 }
 
 // A sidecar name a scene may reference: a plain file name, so a scene never reads outside its own
@@ -60,10 +67,10 @@ std::expected<void, std::string> read_sidecar(nlohmann::json& terrain, const cha
 
 // Persists every entity that has at least one registered serializable
 // component (the registered ones: Transform, MeshRenderer, Name, Light, MaterialRef, RigidBody,
-// Collider, CharacterController, Camera and Terrain, whose data go to sidecar files; no runtime
-// pointer, slot, index or body id is serialized). Entities with no serializable component (e.g. a
-// bare, component-less entity) are not part of the saved file - there would be nothing meaningful
-// to reconstruct for them on load anyway.
+// Collider, CharacterController, Camera, Terrain and Vegetation, whose data go to sidecar files;
+// no runtime pointer, slot, index or body id is serialized). Entities with no serializable
+// component (e.g. a bare, component-less entity) are not part of the saved file - there would be
+// nothing meaningful to reconstruct for them on load anyway.
 void Scene::save(const std::filesystem::path& path) {
     // File-local sequential IDs (research.md Question 5) - assigned in
     // whatever order the Transform pool happens to iterate; order is
@@ -123,6 +130,22 @@ void Scene::save(const std::filesystem::path& path) {
             (*terrain_json)["heights_file"] = heights_name;
             (*terrain_json)["weights_file"] = weights_name;
         }
+        // The vegetation's instances go to its `.veg` file, the entry keeps its name (ADR-0037
+        // section 7).
+        if (const auto vegetation_json = components_json.find("Vegetation");
+            vegetation_json != components_json.end()) {
+            const std::string instances_name = vegetation_file_name(path, i);
+            const auto written = write_vegetation_data(registry_.get<ecs::Vegetation>(entity),
+                                                       path.parent_path() / instances_name);
+            if (!written) {
+                AURORE_LOG_FATAL("Scene", "Failed to write the vegetation data of {}: {}",
+                                 path.string(), written.error());
+                throw std::runtime_error("Scene::save: failed to write the vegetation data: " +
+                                         written.error());
+            }
+            vegetation_json->erase("instances");
+            (*vegetation_json)["instances_file"] = instances_name;
+        }
         entity_json["components"] = std::move(components_json);
 
         json_entities.push_back(std::move(entity_json));
@@ -142,6 +165,8 @@ void Scene::save(const std::filesystem::path& path) {
     if (fog_.has_value()) {
         root["fog"] = fog_settings_to_json(*fog_);
     }
+    // The wind is always written (ADR-0037 section 5).
+    root["wind"] = wind_settings_to_json(wind_);
 
     std::ofstream file(path);
     if (!file.is_open()) {
@@ -161,8 +186,8 @@ void Scene::load(const std::filesystem::path& path) {
     nlohmann::json root;
     file >> root;
 
-    // Versions 1 to 4 load; older versions are migrated in memory first (ADR-0033 section 6,
-    // ADR-0034 section 7, ADR-0035 section 5). The
+    // Versions 1 to 5 load; older versions are migrated in memory first (ADR-0033 section 6,
+    // ADR-0034 section 7, ADR-0035 section 5, ADR-0037 section 7). The
     // refusal is thrown after the handler, not from inside it: a new exception thrown from a
     // catch block trips clang-cl's AddressSanitizer string annotations on destruction.
     std::string version_error;
@@ -233,6 +258,18 @@ void Scene::load(const std::filesystem::path& path) {
         }
     }
 
+    // The wind (ADR-0037 section 5): absent or malformed (one warning) means the default.
+    wind_ = WindSettings{};
+    if (const auto entry = root.find("wind"); entry != root.end()) {
+        WindParse parsed = wind_settings_from_json(*entry);
+        if (parsed.settings.has_value()) {
+            wind_ = *parsed.settings;
+        } else {
+            AURORE_LOG_WARN("Scene", "Ignoring the wind entry of {}: {}", path.string(),
+                            parsed.error);
+        }
+    }
+
     // First pass: create one fresh Entity per array entry (via the live
     // Registry - whatever indices/generations it happens to assign),
     // validating file-local ids are the expected contiguous 0..N-1
@@ -248,6 +285,9 @@ void Scene::load(const std::filesystem::path& path) {
         }
         entities[i] = registry_.create();
     }
+
+    // Whether this file already gave an entity its vegetation (one per scene, ADR-0037 section 7).
+    bool loaded_vegetation = false;
 
     // Second pass: apply components, then hierarchy (parent_ref may
     // point to an entity later in the array - the schema does not
@@ -279,12 +319,35 @@ void Scene::load(const std::filesystem::path& path) {
                 }
                 components = &resolved;
             }
+            // The vegetation's `.veg` file is read the same way (ADR-0037 section 7); a scene has
+            // one vegetation, so a second is dropped with one warning.
+            if (components->is_object() && components->contains("Vegetation")) {
+                if (components != &resolved) {
+                    resolved = *components;
+                    components = &resolved;
+                }
+                const bool second = loaded_vegetation;
+                std::expected<void, std::string> read =
+                    second ? std::unexpected(std::string("the scene already has a vegetation"))
+                    : resolved.at("Vegetation").is_object()
+                        ? read_sidecar(resolved.at("Vegetation"), "instances_file", "instances",
+                                       path.parent_path())
+                        : std::unexpected(std::string("the entry is not an object"));
+                if (!read) {
+                    AURORE_LOG_WARN("Scene",
+                                    "Ignoring the Vegetation of entity {} in {}: {}; the entity "
+                                    "loads without vegetation",
+                                    i, path.string(), read.error());
+                    resolved.erase("Vegetation");
+                }
+            }
             const auto& components_json = *components;
             for (const auto& entry : component_registry()) {
                 if (components_json.contains(entry.name)) {
                     entry.load(registry_, entity, components_json.at(entry.name));
                 }
             }
+            loaded_vegetation = loaded_vegetation || registry_.has<ecs::Vegetation>(entity);
         }
 
         const auto& parent_ref = entity_json.at("parent_ref");

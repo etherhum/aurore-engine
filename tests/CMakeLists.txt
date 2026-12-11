@@ -44,6 +44,9 @@ add_executable(aurore_tests
     test_light_data.cpp
     test_atmosphere.cpp
     test_fog.cpp
+    test_vegetation_data.cpp
+    test_vegetation_scatter.cpp
+    test_vegetation_collision.cpp
     test_environment_lighting.cpp
     test_environment_filtering.cpp
     test_environment_builder.cpp
@@ -68,6 +71,8 @@ add_executable(aurore_tests
     test_terrain.cpp
     test_terrain_collision.cpp
     test_terrain_drawing.cpp
+    test_vegetation_drawing.cpp
+    test_grass.cpp
     test_asset_id.cpp
     test_asset_metadata.cpp
     test_project.cpp
@@ -90,6 +95,7 @@ add_executable(aurore_tests
     test_character_course.cpp
     test_starter_scene.cpp
     test_terrain_scene.cpp
+    test_vegetation_scene.cpp
     test_display_poses.cpp
     test_physics_sync.cpp
     test_physics_eligibility.cpp
@@ -134,7 +140,9 @@ add_executable(aurore_tests
     test_editor_light_feed.cpp
     ../editor/light_feed.cpp
     test_editor_terrain_feed.cpp
+    test_editor_vegetation_feed.cpp
     ../editor/terrain_feed.cpp
+    ../editor/vegetation_feed.cpp
     test_editor_light_marker.cpp
     ../editor/light_marker.cpp
     test_editor_material_authoring.cpp
@@ -170,6 +178,8 @@ add_executable(aurore_tests
     test_editor_terrain_paint.cpp
     test_editor_terrain_sculpt.cpp
     ../editor/terrain_sculpt.cpp
+    test_editor_vegetation_authoring.cpp
+    ../editor/vegetation_authoring.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_asset_import_project.cpp
@@ -183,6 +193,11 @@ target_compile_definitions(aurore_tests
         AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"
         AURORE_IMAGE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/images"
 )
+
+# stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of
+# test_vegetation_scene.cpp (0038:T004b); its implementation lives in that test file only.
+find_package(Stb REQUIRED)
+target_include_directories(aurore_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 
 target_link_libraries(aurore_tests
     PRIVATE

@@ -486,8 +486,11 @@ constexpr aurore::scene::FogSettings kFogSceneFog{.density = 0.04F,
                                                   .anisotropy = 0.6F,
                                                   .noise_strength = 0.4F,
                                                   .noise_scale = 8.0F,
-                                                  .wind = {1.0F, 0.0F, 0.5F},
                                                   .volumetric_distance = 128.0F};
+// The fog's drift, the scene wind since scene format version 5 (ADR-0037 section 5): steady, as the
+// version 4 to 5 migration gives the version 4 file.
+constexpr aurore::scene::WindSettings kFogSceneWind{.velocity = {1.0F, 0.0F, 0.5F},
+                                                    .gustiness = 0.0F};
 struct FogLamp {
     const char* name;
     Vec3 position;
@@ -503,6 +506,7 @@ constexpr FogLamp kFogLamps[] = {
 void build_fog_scene(Scene& scene, const ImportedFacts& facts) {
     build_sky_scene(scene, facts);
     scene.set_fog(kFogSceneFog);
+    scene.set_wind(kFogSceneWind);
     scene.set_exposure({.ev100 = kFogSceneEv100});
     Registry& registry = scene.registry();
     registry.get<Transform>(named(registry, "Sun")).rotation =
@@ -665,6 +669,7 @@ TEST_CASE("The committed fog scene is the sky scene in fog with a low sun and tw
     sky.load(sky_scene_path());
 
     CHECK(fog.fog() == kFogSceneFog);
+    CHECK(fog.wind() == kFogSceneWind);
     CHECK(fog.sky() == sky.sky());
     CHECK_FALSE(fog.environment().has_value());
     CHECK(fog.exposure().ev100 == kFogSceneEv100);

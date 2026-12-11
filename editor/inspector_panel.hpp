@@ -16,6 +16,7 @@
 
 #include "terrain_authoring.hpp"
 #include "terrain_sculpt.hpp"
+#include "vegetation_authoring.hpp"
 
 namespace aurore::editor {
 
@@ -44,8 +45,9 @@ struct ComponentInspectorEntry {
 
 // The explicit component-type registry draw_inspector_panel() iterates over: Transform, Light,
 // Material (an entity with a MeshRenderer, 0022:T005), Rigid Body and Collider (ADR-0025
-// section 7), Character Controller (ADR-0028 section 4), Camera (ADR-0029) and Terrain (ADR-0035
-// section 4); the panel also draws an "Add Component" menu for the last five. `MeshRenderer`
+// section 7), Character Controller (ADR-0028 section 4), Camera (ADR-0029), Terrain (ADR-0035
+// section 4) and Vegetation (ADR-0037 section 7); the panel also draws an "Add Component" menu for
+// the last six. `MeshRenderer`
 // itself is not registered: its mesh reference has no editor surface (the asset browser is M21).
 [[nodiscard]] const std::vector<ComponentInspectorEntry>& component_inspector_registry();
 
@@ -87,10 +89,22 @@ struct MaterialInspectorContext {
     // The terrain tool mode's state (0037:T003a), owned by `main`: the Terrain entry edits its
     // switch and brush settings; null hides them.
     TerrainToolState* terrain_tool = nullptr;
-
+    // The Vegetation entry's Play refusal (data actions disabled with it, like the terrain's), its
+    // last outcome and the plant tool's state (0038:T004), owned by `main`; null hides the brush.
+    std::optional<std::string> vegetation_refusal;
+    std::string vegetation_status;
+    bool vegetation_status_ok = true;
+    PlantToolState* plant_tool = nullptr;
+    // The scene the panel draws this frame (set by draw_inspector_panel): the Vegetation entry
+    // edits the scene's wind (ADR-0037 section 5).
+    scene::Scene* scene = nullptr;
     void report(bool ok, std::string message) {
         status_ok = ok;
         status = std::move(message);
+    }
+    void report_vegetation(bool ok, std::string message) {
+        vegetation_status_ok = ok;
+        vegetation_status = std::move(message);
     }
     void report_terrain(bool ok, std::string message) {
         terrain_status_ok = ok;

@@ -4,6 +4,8 @@
 add_library(aurore_scene_renderer STATIC
     src/environment_builder.cpp
     src/scene_logic.cpp
+    src/vegetation_logic.cpp
+    src/grass_logic.cpp
     src/scene_renderer.cpp
 )
 
@@ -35,6 +37,8 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/textured_mesh.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/light_culling.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/shadow_depth.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/shadow_alpha.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/shadow_alpha.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/terrain.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/terrain.frag.slang"
         "${CMAKE_SOURCE_DIR}/shaders/environment_background.vert.slang"
@@ -52,6 +56,13 @@ aurore_compile_shaders(aurore_scene_renderer
         "${CMAKE_SOURCE_DIR}/shaders/environment_diffuse_projection.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_inject.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/fog_integrate.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/vegetation_cull.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/foliage_mesh.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/foliage_shadow.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/foliage_shadow_alpha.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/grass_generate.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/grass.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/grass_shadow.vert.slang"
 )
 
 target_compile_definitions(aurore_scene_renderer

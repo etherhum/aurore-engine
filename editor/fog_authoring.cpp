@@ -30,9 +30,6 @@ bool clamp_fog(scene::FogSettings& fog) {
     for (float& channel : fog.albedo) {
         finite = finite && clamp_finite(channel, 0.0F, 1.0F);
     }
-    for (const float axis : fog.wind) {
-        finite = finite && std::isfinite(axis);
-    }
     return finite;
 }
 
@@ -50,6 +47,24 @@ void set_scene_fog(scene::Scene& scene, EditHistory& history,
     }
     scene.set_fog(clamped);
     history.record_fog(before, clamped);
+}
+
+void set_scene_wind(scene::Scene& scene, EditHistory& history, const scene::WindSettings& after) {
+    scene::WindSettings clamped = after;
+    if (!clamp_finite(clamped.gustiness, 0.0F, 1.0F)) {
+        return;
+    }
+    for (const float axis : clamped.velocity) {
+        if (!std::isfinite(axis)) {
+            return;
+        }
+    }
+    const scene::WindSettings before = scene.wind();
+    if (before == clamped) {
+        return;
+    }
+    scene.set_wind(clamped);
+    history.record_wind(before, clamped);
 }
 
 void enable_scene_fog(scene::Scene& scene, EditHistory& history, bool enabled) {

@@ -7,6 +7,7 @@
 #include <aurore/ecs/name.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene/terrain.hpp>
+#include <aurore/scene/vegetation.hpp>
 
 #include <algorithm>
 #include <array>
@@ -23,10 +24,12 @@
 #include "camera_authoring.hpp"
 #include "edit_history.hpp"
 #include "entity_name.hpp"
+#include "fog_authoring.hpp"
 #include "light_feed.hpp"
 #include "material_authoring.hpp"
 #include "physics_authoring.hpp"
 #include "terrain_authoring.hpp"
+#include "vegetation_authoring.hpp"
 
 namespace aurore::editor {
 
@@ -182,6 +185,11 @@ constexpr int kMaterialRoughnessWidget = 21;
 constexpr int kMaterialMetallicWidget = 22;
 constexpr int kMaterialNormalScaleWidget = 23;
 constexpr int kMaterialOcclusionWidget = 24;
+// The foliage values (0038:T001, ADR-0037 section 2).
+constexpr int kMaterialAlphaMaskWidget = 25;
+constexpr int kMaterialAlphaCutoffWidget = 26;
+constexpr int kMaterialDoubleSidedWidget = 27;
+constexpr int kMaterialTranslucencyWidget = 28;
 constexpr float kMaxNormalScale = 4.0F;
 constexpr float kNormalScaleSpeed = 0.01F;
 constexpr ImVec4 kWarningColor{1.0F, 0.75F, 0.2F, 1.0F};
@@ -365,6 +373,33 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
                                edited, false, before, values);
         changed |= edited;
 
+        // Foliage (ADR-0037 section 2): a cut-out alpha mask, both faces drawn, sun transmission.
+        bool masked = values.alpha_mode == assets::AlphaMode::Mask;
+        edited = ImGui::Checkbox("Alpha Mask", &masked);
+        values.alpha_mode = masked ? assets::AlphaMode::Mask : assets::AlphaMode::Opaque;
+        finish_material_widget(context, history, registry, assigned, kMaterialAlphaMaskWidget,
+                               edited, false, before, values);
+        changed |= edited;
+
+        ImGui::BeginDisabled(values.alpha_mode != assets::AlphaMode::Mask);
+        edited = ImGui::SliderFloat("Alpha Cutoff", &values.alpha_cutoff, 0.0F, 1.0F, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        finish_material_widget(context, history, registry, assigned, kMaterialAlphaCutoffWidget,
+                               edited, false, before, values);
+        changed |= edited;
+        ImGui::EndDisabled();
+
+        edited = ImGui::Checkbox("Double Sided", &values.double_sided);
+        finish_material_widget(context, history, registry, assigned, kMaterialDoubleSidedWidget,
+                               edited, false, before, values);
+        changed |= edited;
+
+        edited = ImGui::SliderFloat("Translucency", &values.translucency, 0.0F, 1.0F, "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        finish_material_widget(context, history, registry, assigned, kMaterialTranslucencyWidget,
+                               edited, false, before, values);
+        changed |= edited;
+
         ImGui::Separator();
         draw_texture_slots(context, history, assigned, *resident);
     }
@@ -398,6 +433,10 @@ bool has_camera(const ecs::Registry& registry, ecs::Entity entity) {
 
 bool has_terrain_component(const ecs::Registry& registry, ecs::Entity entity) {
     return registry.has<ecs::Terrain>(entity);
+}
+
+bool has_vegetation_component(const ecs::Registry& registry, ecs::Entity entity) {
+    return registry.has<ecs::Vegetation>(entity);
 }
 
 // The physics widgets' ids in g_open_widget (transform 0-2, light 10-13, material 20-24). One
@@ -689,14 +728,18 @@ void log_terrain_result(const TerrainAuthoringResult& result) {
     }
 }
 
-void track_terrain_widget(const ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+// A height scale or spacing change moves the surface: the plants follow it on the same entry
+// (0038:T004).
+void track_terrain_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                           int widget, const ecs::Terrain& before_widget) {
     if (ImGui::IsItemActivated()) {
         history.begin_terrain_edit(registry, entity, before_widget);
         g_open_widget = widget;
     }
     if (ImGui::IsItemDeactivated() && g_open_widget == widget) {
+        const std::uint64_t pushes = history.pushes();
         history.end_terrain_edit(registry);
+        static_cast<void>(resnap_plants(registry, history, pushes));
         g_open_widget = kNoWidget;
     }
 }
@@ -913,6 +956,7 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
 
     // `terrain` is not used below: an action may replace or remove the component.
     std::optional<TerrainAuthoringResult> result;
+    const std::uint64_t pushes = history.pushes();
     switch (action.kind) {
     case TerrainActionRequest::Kind::Resize:
         result = set_terrain_sample_count(registry, history, entity, action.sample_count);
@@ -937,6 +981,10 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
         log_terrain_result(*result);
         context.report_terrain(result->ok, result->message);
         changed |= result->ok;
+        // Regenerate and a new size move the surface; the plants follow on the same entry.
+        if (result->ok) {
+            static_cast<void>(resnap_plants(registry, history, pushes));
+        }
     }
     if (!context.terrain_status.empty() && registry.has<ecs::Terrain>(entity)) {
         ImGui::PushStyleColor(ImGuiCol_Text, context.terrain_status_ok
@@ -948,10 +996,366 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
     return changed;
 }
 
+// The vegetation's widgets (ADR-0037 sections 4, 5 and 7, 0038:T004) use ids 100-119 for the grass
+// and 200 + 32 x type + field for the plant types. One value interaction is one settings entry;
+// each action (add or remove a type, scatter, remove) is one entry of its own.
+constexpr int kGrassDensityWidgetBase = 100; // + layer
+constexpr int kGrassHeightMinWidget = 104;
+constexpr int kGrassHeightMaxWidget = 105;
+constexpr int kGrassWidthMinWidget = 106;
+constexpr int kGrassWidthMaxWidget = 107;
+constexpr int kGrassColorVariationWidget = 108;
+constexpr int kGrassDrawDistanceWidget = 109;
+constexpr int kPlantTypeWidgetBase = 200;
+constexpr int kPlantTypeWidgetStride = 32;
+enum PlantTypeWidget : std::uint8_t {
+    kPlantDrawDistance,
+    kPlantStiffness,
+    kPlantTrunkSize,
+    kPlantTrunkCenter,
+    kPlantDensityBase, // + layer (4)
+    kPlantSlopeMin = kPlantDensityBase + ecs::kTerrainLayerCount,
+    kPlantSlopeMax,
+    kPlantHeightMin,
+    kPlantHeightMax,
+    kPlantScaleMin,
+    kPlantScaleMax,
+    kPlantSpacing,
+    kPlantSeed,
+};
+
+void log_vegetation_result(const VegetationAuthoringResult& result) {
+    if (result.ok) {
+        AURORE_LOG_INFO("Editor", "Vegetation: {}", result.message);
+    } else {
+        AURORE_LOG_WARN("Editor", "Vegetation: {}", result.message);
+    }
+}
+
+void track_vegetation_widget(const ecs::Registry& registry, ecs::Entity entity,
+                             EditHistory& history, int widget, const ecs::Vegetation& before) {
+    if (ImGui::IsItemActivated()) {
+        history.begin_vegetation_edit(registry, entity, before);
+        g_open_widget = widget;
+    }
+    if (ImGui::IsItemDeactivated() && g_open_widget == widget) {
+        history.end_vegetation_edit(registry);
+        g_open_widget = kNoWidget;
+    }
+}
+
+// The vegetation's action chosen this frame, run after its widgets so no widget holds a reference
+// to a replaced plant type list.
+struct VegetationActionRequest {
+    enum class Kind : std::uint8_t { None, AddType, RemoveType, Scatter, Remove };
+    Kind kind = Kind::None;
+    std::optional<std::uint32_t> plant_type = std::nullopt; // Scatter: nullopt is every type
+    ecs::Entity model = ecs::kNullEntity;
+};
+
+// The scene's wind (ADR-0037 section 5), shared with the fog: one drag is one entry.
+void draw_wind_widgets(scene::Scene& scene, EditHistory& history) {
+    scene::WindSettings wind = scene.wind();
+    const auto coalesce = [&](bool changed) {
+        if (ImGui::IsItemActivated()) {
+            history.begin_environment_edit(scene.registry());
+        }
+        if (changed) {
+            set_scene_wind(scene, history, wind);
+        }
+        if (ImGui::IsItemDeactivated()) {
+            history.end_environment_edit();
+        }
+    };
+    coalesce(ImGui::DragFloat3("Wind (m/s)", wind.velocity.data(), 0.05F, -100.0F, 100.0F, "%.2f"));
+    coalesce(ImGui::SliderFloat("Gustiness", &wind.gustiness, 0.0F, 1.0F, "%.2f",
+                                ImGuiSliderFlags_AlwaysClamp));
+    ImGui::TextDisabled("The plants and the grass bend in this wind; the fog drifts with it.");
+}
+
+// The vegetation (ADR-0037 sections 4-7): why it is not drawn, its counts, the scene wind, the
+// grass, the plant brush, the plant types with their rules, the scatter actions and its removal.
+// The data actions are disabled with the Play refusal while playing.
+bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                               MaterialInspectorContext& context) {
+    if (const scene::VegetationChoice choice = scene::choose_vegetation(registry);
+        choice.entity != entity) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+        ImGui::TextWrapped("Entity %u has the scene's vegetation (one per scene): this one is not "
+                           "drawn.",
+                           choice.entity.index);
+        ImGui::PopStyleColor();
+    }
+    const bool data_locked = context.vegetation_refusal.has_value();
+    bool changed = false;
+    VegetationActionRequest action;
+    ecs::Vegetation& vegetation = registry.get<ecs::Vegetation>(entity);
+
+    const auto float_widget = [&](const char* label, float* value, float speed, float low,
+                                  float high, const char* format, int widget) {
+        const ecs::Vegetation before = vegetation_settings(vegetation);
+        const bool edited =
+            ImGui::DragFloat(label, value, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp);
+        if (edited) {
+            clamp_vegetation_settings(vegetation);
+        }
+        track_vegetation_widget(registry, entity, history, widget, before);
+        changed |= edited;
+    };
+    const auto checkbox = [&](const char* label, bool* value) {
+        const ecs::Vegetation before = vegetation_settings(vegetation);
+        if (ImGui::Checkbox(label, value)) {
+            history.record_vegetation_settings(entity, before, vegetation);
+            changed = true;
+        }
+    };
+
+    ImGui::Text("%zu plants, %zu plant types", vegetation.instances.size(),
+                vegetation.plant_types.size());
+
+    if (context.scene != nullptr && ImGui::TreeNodeEx("Wind", ImGuiTreeNodeFlags_DefaultOpen)) {
+        draw_wind_widgets(*context.scene, history);
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNodeEx("Grass", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ecs::GrassSettings& grass = vegetation.grass;
+        checkbox("Enabled##grass", &grass.enabled);
+        for (std::uint32_t layer = 0; layer < ecs::kTerrainLayerCount; ++layer) {
+            const std::string label =
+                std::string(kTerrainLayerNames.at(layer)) + " (blades/m²)##grass";
+            float_widget(label.c_str(), &grass.layer_density.at(layer), 0.5F, 0.0F,
+                         scene::kMaxGrassDensity, "%.1f",
+                         kGrassDensityWidgetBase + static_cast<int>(layer));
+        }
+        float_widget("Height Min (m)##grass", &grass.height_min, 0.005F, kMinAuthoredGrassBladeSize,
+                     scene::kMaxGrassBladeSize, "%.3f", kGrassHeightMinWidget);
+        float_widget("Height Max (m)##grass", &grass.height_max, 0.005F, grass.height_min,
+                     scene::kMaxGrassBladeSize, "%.3f", kGrassHeightMaxWidget);
+        float_widget("Width Min (m)##grass", &grass.width_min, 0.001F, kMinAuthoredGrassBladeSize,
+                     scene::kMaxGrassBladeSize, "%.3f", kGrassWidthMinWidget);
+        float_widget("Width Max (m)##grass", &grass.width_max, 0.001F, grass.width_min,
+                     scene::kMaxGrassBladeSize, "%.3f", kGrassWidthMaxWidget);
+        float_widget("Colour Variation##grass", &grass.color_variation, 0.005F, 0.0F, 1.0F, "%.2f",
+                     kGrassColorVariationWidget);
+        float_widget("Draw Distance (m)##grass", &grass.draw_distance, 0.5F,
+                     kMinAuthoredGrassDrawDistance, scene::kMaxGrassDrawDistance, "%.1f",
+                     kGrassDrawDistanceWidget);
+        ImGui::TextDisabled("The grass grows from the terrain's layers; paint them to move it.");
+        ImGui::TreePop();
+    }
+
+    // The plant brush: editor state, not scene data, so not undoable; its strokes are.
+    if (context.plant_tool != nullptr &&
+        ImGui::TreeNodeEx("Plant Brush", ImGuiTreeNodeFlags_DefaultOpen)) {
+        PlantToolState& tool = *context.plant_tool;
+        ImGui::BeginDisabled(data_locked);
+        ImGui::Checkbox("Brush Tool##plants", &tool.active);
+        ImGui::EndDisabled();
+        if (data_locked) {
+            tool.active = false;
+        }
+        int mode = static_cast<int>(tool.settings.mode);
+        ImGui::RadioButton("Add##plants", &mode, static_cast<int>(PlantBrushMode::Add));
+        ImGui::SameLine();
+        ImGui::RadioButton("Erase##plants", &mode, static_cast<int>(PlantBrushMode::Erase));
+        tool.settings.mode = static_cast<PlantBrushMode>(mode);
+        const bool all_types =
+            tool.settings.mode == PlantBrushMode::Erase && tool.settings.erase_all_types;
+        const std::string current_type = all_types ? std::string("All types")
+                                         : tool.settings.plant_type < vegetation.plant_types.size()
+                                             ? vegetation.plant_types[tool.settings.plant_type].name
+                                             : std::string("None");
+        if (ImGui::BeginCombo("Plant Type##plants", current_type.c_str())) {
+            if (tool.settings.mode == PlantBrushMode::Erase &&
+                ImGui::Selectable("All types", all_types)) {
+                tool.settings.erase_all_types = true;
+            }
+            for (std::uint32_t i = 0; i < vegetation.plant_types.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::Selectable(vegetation.plant_types[i].name.c_str(),
+                                      !all_types && tool.settings.plant_type == i)) {
+                    tool.settings.plant_type = i;
+                    tool.settings.erase_all_types = false;
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::DragFloat("Brush Radius (m)##plants", &tool.settings.radius, 0.1F,
+                         kMinPlantBrushRadius, kMaxPlantBrushRadius, "%.1f",
+                         ImGuiSliderFlags_AlwaysClamp);
+        if (tool.settings.mode == PlantBrushMode::Add) {
+            ImGui::DragFloat("Density (per 100 m²)##plants", &tool.settings.density, 0.1F, 0.01F,
+                             scene::kMaxPlantDensity, "%.2f",
+                             ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+        }
+        tool.settings = clamp_plant_brush(tool.settings);
+        ImGui::TextDisabled("With the tool on, left-drag on the terrain in a view adds or erases "
+                            "plants (one undo step per stroke) instead of selecting.");
+        ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNodeEx("Plant Types", ImGuiTreeNodeFlags_DefaultOpen)) {
+        for (std::uint32_t i = 0; i < vegetation.plant_types.size(); ++i) {
+            ecs::PlantType& type = vegetation.plant_types[i];
+            const int base = kPlantTypeWidgetBase + (kPlantTypeWidgetStride * static_cast<int>(i));
+            ImGui::PushID(static_cast<int>(i));
+            const std::size_t count = static_cast<std::size_t>(std::ranges::count_if(
+                vegetation.instances,
+                [i](const ecs::PlantInstance& instance) { return instance.plant_type == i; }));
+            const std::string node = type.name + " (" + std::to_string(count) + " plants)###type";
+            if (ImGui::TreeNode(node.c_str())) {
+                ImGui::TextDisabled("%zu parts", type.parts.size());
+                float_widget("Draw Distance (m)", &type.draw_distance, 0.5F,
+                             kMinAuthoredPlantDrawDistance, scene::kMaxPlantDrawDistance, "%.1f",
+                             base + kPlantDrawDistance);
+                checkbox("Cast Shadows", &type.cast_shadows);
+                float_widget("Stiffness", &type.stiffness, 0.005F, 0.0F, 1.0F, "%.2f",
+                             base + kPlantStiffness);
+                checkbox("Tree (trunk collides in Play)", &type.tree);
+                if (type.tree) {
+                    if (auto* box = std::get_if<physics::BoxShape>(&type.trunk.shape)) {
+                        const ecs::Vegetation before = vegetation_settings(vegetation);
+                        const bool edited =
+                            ImGui::DragFloat3("Trunk Half Extents (m)", &box->half_extents.x, 0.01F,
+                                              kMinAuthoredTrunkSize, kMaxAuthoredTrunkSize, "%.2f",
+                                              ImGuiSliderFlags_AlwaysClamp);
+                        if (edited) {
+                            clamp_vegetation_settings(vegetation);
+                        }
+                        track_vegetation_widget(registry, entity, history, base + kPlantTrunkSize,
+                                                before);
+                        changed |= edited;
+                    } else if (auto* sphere =
+                                   std::get_if<physics::SphereShape>(&type.trunk.shape)) {
+                        float_widget("Trunk Radius (m)", &sphere->radius, 0.01F,
+                                     kMinAuthoredTrunkSize, kMaxAuthoredTrunkSize, "%.2f",
+                                     base + kPlantTrunkSize);
+                    }
+                    const ecs::Vegetation before = vegetation_settings(vegetation);
+                    const bool edited = ImGui::DragFloat3(
+                        "Trunk Centre (m)", &type.trunk.center.x, 0.01F, -kMaxAuthoredTrunkSize,
+                        kMaxAuthoredTrunkSize, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                    if (edited) {
+                        clamp_vegetation_settings(vegetation);
+                    }
+                    track_vegetation_widget(registry, entity, history, base + kPlantTrunkCenter,
+                                            before);
+                    changed |= edited;
+                }
+                if (ImGui::TreeNodeEx("Scatter Rules", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    ecs::PlantScatterRules& rules = type.scatter;
+                    for (std::uint32_t layer = 0; layer < ecs::kTerrainLayerCount; ++layer) {
+                        const std::string label =
+                            std::string(kTerrainLayerNames.at(layer)) + " (per 100 m²)";
+                        float_widget(label.c_str(), &rules.layer_density.at(layer), 0.1F, 0.0F,
+                                     scene::kMaxPlantDensity, "%.2f",
+                                     base + kPlantDensityBase + static_cast<int>(layer));
+                    }
+                    float_widget("Slope Min (deg)", &rules.slope_min_degrees, 0.1F, 0.0F, 90.0F,
+                                 "%.1f", base + kPlantSlopeMin);
+                    float_widget("Slope Max (deg)", &rules.slope_max_degrees, 0.1F,
+                                 rules.slope_min_degrees, 90.0F, "%.1f", base + kPlantSlopeMax);
+                    float_widget("Height Min", &rules.height_min, 0.002F, 0.0F, 1.0F, "%.3f",
+                                 base + kPlantHeightMin);
+                    float_widget("Height Max", &rules.height_max, 0.002F, rules.height_min, 1.0F,
+                                 "%.3f", base + kPlantHeightMax);
+                    float_widget("Scale Min", &rules.scale_min, 0.005F, scene::kMinPlantScale,
+                                 scene::kMaxPlantScale, "%.2f", base + kPlantScaleMin);
+                    float_widget("Scale Max", &rules.scale_max, 0.005F, rules.scale_min,
+                                 scene::kMaxPlantScale, "%.2f", base + kPlantScaleMax);
+                    float_widget("Min Spacing (m)", &rules.min_spacing, 0.05F, 0.0F,
+                                 scene::kMaxPlantSpacing, "%.2f", base + kPlantSpacing);
+                    {
+                        const ecs::Vegetation before = vegetation_settings(vegetation);
+                        changed |= ImGui::InputScalar("Seed", ImGuiDataType_U32, &rules.seed);
+                        track_vegetation_widget(registry, entity, history, base + kPlantSeed,
+                                                before);
+                    }
+                    ImGui::TreePop();
+                }
+                ImGui::BeginDisabled(data_locked);
+                if (ImGui::Button("Scatter This Type")) {
+                    action = {.kind = VegetationActionRequest::Kind::Scatter, .plant_type = i};
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Remove Type")) {
+                    action = {.kind = VegetationActionRequest::Kind::RemoveType, .plant_type = i};
+                }
+                ImGui::EndDisabled();
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+
+        ImGui::BeginDisabled(data_locked);
+        if (ImGui::BeginCombo("Add Plant Type", "From a model in the scene...")) {
+            for (const PlantModelCandidate& candidate : plant_model_candidates(registry)) {
+                ImGui::PushID(static_cast<int>(candidate.entity.index));
+                if (ImGui::Selectable(candidate.label.c_str())) {
+                    action = {.kind = VegetationActionRequest::Kind::AddType,
+                              .model = candidate.entity};
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::Button("Scatter All by Rules")) {
+            action = {.kind = VegetationActionRequest::Kind::Scatter};
+        }
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("A plant type draws like the model it was taken from (its meshes and "
+                            "materials); Scatter replaces that type's plants over the terrain.");
+        ImGui::TreePop();
+    }
+
+    ImGui::BeginDisabled(data_locked);
+    if (ImGui::Button("Remove Vegetation")) {
+        action = {.kind = VegetationActionRequest::Kind::Remove};
+    }
+    ImGui::EndDisabled();
+    if (data_locked) {
+        ImGui::TextDisabled("%s", context.vegetation_refusal->c_str());
+    }
+
+    // `vegetation` is not used below: an action may replace or remove the component.
+    std::optional<VegetationAuthoringResult> result;
+    switch (action.kind) {
+    case VegetationActionRequest::Kind::AddType:
+        result = add_plant_type(registry, history, entity, action.model);
+        break;
+    case VegetationActionRequest::Kind::RemoveType:
+        result = remove_plant_type(registry, history, entity, action.plant_type.value_or(0));
+        break;
+    case VegetationActionRequest::Kind::Scatter:
+        result = scatter_by_rules(registry, history, entity, action.plant_type);
+        break;
+    case VegetationActionRequest::Kind::Remove:
+        result = remove_vegetation(registry, history, entity);
+        break;
+    case VegetationActionRequest::Kind::None:
+        break;
+    }
+    if (result.has_value()) {
+        log_vegetation_result(*result);
+        context.report_vegetation(result->ok, result->message);
+        changed |= result->ok;
+    }
+    if (!context.vegetation_status.empty() && registry.has<ecs::Vegetation>(entity)) {
+        ImGui::PushStyleColor(ImGuiCol_Text, context.vegetation_status_ok
+                                                 ? ImGui::GetStyleColorVec4(ImGuiCol_Text)
+                                                 : kWarningColor);
+        ImGui::TextWrapped("%s", context.vegetation_status.c_str());
+        ImGui::PopStyleColor();
+    }
+    return changed;
+}
+
 // The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4, ADR-0029 section 1, ADR-0035
-// section 4): Rigid Body, Collider > Box/Sphere, Character Controller, Camera and Terrain, each
-// offered only while the entity does not have it (Terrain also only while the scene has none and
-// outside Play).
+// section 4, ADR-0037 section 7): Rigid Body, Collider > Box/Sphere, Character Controller, Camera,
+// Terrain and Vegetation, each offered only while the entity does not have it (Terrain and
+// Vegetation also only while the scene has none and outside Play).
 void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                              MaterialInspectorContext& context) {
     if (ImGui::Button("Add Component")) {
@@ -984,9 +1388,20 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
     if (ImGui::MenuItem("Terrain", nullptr, false,
                         !scene::choose_terrain(registry).found &&
                             !context.terrain_refusal.has_value())) {
+        const std::uint64_t pushes = history.pushes();
         const TerrainAuthoringResult result = add_terrain(registry, history, entity);
         log_terrain_result(result);
         context.report_terrain(result.ok, result.message);
+        if (result.ok) {
+            static_cast<void>(resnap_plants(registry, history, pushes));
+        }
+    }
+    if (ImGui::MenuItem("Vegetation", nullptr, false,
+                        !scene::choose_vegetation(registry).found &&
+                            !context.vegetation_refusal.has_value())) {
+        const VegetationAuthoringResult result = add_vegetation(registry, history, entity);
+        log_vegetation_result(result);
+        context.report_vegetation(result.ok, result.message);
     }
     ImGui::EndPopup();
 }
@@ -1059,6 +1474,11 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
             .has = has_terrain_component,
             .draw = draw_terrain_inspector,
         },
+        ComponentInspectorEntry{
+            .name = "Vegetation",
+            .has = has_vegetation_component,
+            .draw = draw_vegetation_inspector,
+        },
     };
     return registry;
 }
@@ -1072,10 +1492,14 @@ void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
         history.end_transform_edit(current_scene.registry());
         history.end_light_edit(current_scene.registry());
         history.end_physics_edit(current_scene.registry());
+        const std::uint64_t pushes = history.pushes();
         history.end_terrain_edit(current_scene.registry());
+        static_cast<void>(resnap_plants(current_scene.registry(), history, pushes));
+        history.end_vegetation_edit(current_scene.registry());
         history.end_material_edit();
         g_open_widget = kNoWidget;
     }
+    materials.scene = &current_scene;
     g_name_edit.reconcile(current_scene.registry(), history, selected, scene_epoch);
 
     ImGui::Begin("Inspector");

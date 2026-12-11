@@ -1,0 +1,23 @@
+{
+  "alpha_mode": "mask",
+  "base_color_factor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "double_sided": true,
+  "format_version": 1,
+  "metallic_factor": 0.0,
+  "normal_scale": 1.0,
+  "occlusion_strength": 1.0,
+  "roughness_factor": 1.0,
+  "textures": {
+    "base_color": "45746255-ec81-48ae-a50d-2fd3ee85fb9b",
+    "metallic": "a243ed27-ba06-4af0-8ef6-b07b6671c821",
+    "normal": "76ce8075-afa3-468b-9e2e-5b10dec1cbf3",
+    "occlusion": "a243ed27-ba06-4af0-8ef6-b07b6671c821",
+    "roughness": "a243ed27-ba06-4af0-8ef6-b07b6671c821"
+  },
+  "translucency": 0.4
+}

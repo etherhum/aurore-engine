@@ -158,6 +158,9 @@ void verify_required_device_features(VkPhysicalDevice physical_device) {
     // Vulkan 1.3 features (dynamic rendering + Synchronization2, M2 baseline).
     require(features13.dynamicRendering, "dynamicRendering");
     require(features13.synchronization2, "synchronization2");
+    // Slang lowers `discard` to OpDemoteToHelperInvocation under SPIR-V 1.6 (the alpha-tested
+    // foliage pass, 0038:T001); Vulkan 1.3 makes the feature mandatory.
+    require(features13.shaderDemoteToHelperInvocation, "shaderDemoteToHelperInvocation");
 
     if (!all_supported) {
         throw std::runtime_error(
@@ -208,6 +211,9 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     const bool anisotropy_supported = supported_features.samplerAnisotropy == VK_TRUE;
     info.max_sampler_anisotropy =
         anisotropy_supported ? std::min(16.0F, info.properties.limits.maxSamplerAnisotropy) : 0.0F;
+    // The indirect draw features are optional too (ADR-0037 section 8, 0038:T003).
+    info.multi_draw_indirect = supported_features.multiDrawIndirect == VK_TRUE;
+    info.draw_indirect_first_instance = supported_features.drawIndirectFirstInstance == VK_TRUE;
 
     const QueueFamilyIndices indices = find_queue_families(selected_device, surface);
     info.queue_family_index = indices.universal_family.value();
@@ -227,11 +233,12 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     queue_create_info.queueCount = 1;
     queue_create_info.pQueuePriorities = &queue_priority;
 
-    // Vulkan 1.3 features: dynamicRendering & synchronization2 (verified above).
+    // Vulkan 1.3 features: dynamicRendering, synchronization2, demote-to-helper (verified above).
     VkPhysicalDeviceVulkan13Features features13{};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     features13.dynamicRendering = VK_TRUE;
     features13.synchronization2 = VK_TRUE;
+    features13.shaderDemoteToHelperInvocation = VK_TRUE;
 
     // Vulkan 1.2 features: Descriptor Indexing (R4) & bufferDeviceAddress (R7),
     // all verified supported above before enabling them here.
@@ -252,6 +259,9 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     features2.pNext = &features12;
     features2.features.samplerAnisotropy = anisotropy_supported ? VK_TRUE : VK_FALSE;
+    features2.features.multiDrawIndirect = info.multi_draw_indirect ? VK_TRUE : VK_FALSE;
+    features2.features.drawIndirectFirstInstance =
+        info.draw_indirect_first_instance ? VK_TRUE : VK_FALSE;
 
     VkDeviceCreateInfo create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

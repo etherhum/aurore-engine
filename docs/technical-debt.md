@@ -143,6 +143,9 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   `save_material`; found by the clang-asan job as `0xc0000409` on the first CI run of
   PR#128, fixed in `f1f377f`) as well as in `project.cpp`. New code that must report a
   failure captures the message inside the handler and throws or returns after it.
+- **Spread (2026-12-11, 0038:T004a, PR#250):** `simulation::PhysicsSync::create_tree_trunks`
+  first undid its partial creation in a catch-and-rethrow; the clang-asan job failed it as
+  `0xc0000409` on the first Ready run, and it now uses a scope guard like `EnvironmentBuilder`.
 
 ### TD-0006 — Retained static-analysis advice needs scoped triage
 

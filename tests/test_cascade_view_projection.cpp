@@ -80,6 +80,19 @@ TEST_CASE("compute_cascade_view_projection frames the camera frustum slice withi
     }
 
     CHECK(cascade.far_split_depth == cascade_far);
+    // 0038:T005b: the texel's world size is the framing sphere's diameter over the resolution,
+    // which the orthographic projection maps to [-1, 1] (view_projection[0][0] = 1 / radius).
+    const float radius = compute_bounding_sphere(corners).radius;
+    CHECK_THAT(cascade.texel_world_size, WithinAbs(2.0F * radius / 2048.0F, 1.0e-6F));
+    // The light-space x row has length 1 / radius: 2048 texels span NDC [-1, 1].
+    const float x_row_length = std::sqrt((view_projection[0][0] * view_projection[0][0]) +
+                                         (view_projection[1][0] * view_projection[1][0]) +
+                                         (view_projection[2][0] * view_projection[2][0]));
+    CHECK_THAT(cascade.texel_world_size * 2048.0F * x_row_length, WithinAbs(2.0F, 0.001F));
+    // A larger slice has coarser texels.
+    const ShadowCascadeData far_cascade =
+        compute_cascade_view_projection(camera, 20.0F, 80.0F, light_direction, 2048);
+    CHECK(far_cascade.texel_world_size > cascade.texel_world_size);
 }
 
 TEST_CASE("snap_to_texel_grid snaps a point's right/up projection to an exact texel multiple",

@@ -1,7 +1,9 @@
 #include <aurore/core/light_units.hpp>
 #include <aurore/scene/scene_migration.hpp>
 #include <aurore/scene/sky_settings.hpp>
+#include <aurore/scene/wind_settings.hpp>
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -32,6 +34,41 @@ void scale_intensity(nlohmann::json& object, const char* key) {
         return;
     }
     *value = value->get<double>() * static_cast<double>(core::kRelativeIntensityScale);
+}
+
+// Whether `value` is what a version 4 reader accepted as the fog's wind: three finite numbers that
+// fit a float.
+bool valid_version4_wind(const nlohmann::json& value) {
+    if (!value.is_array() || value.size() != 3) {
+        return false;
+    }
+    for (const auto& axis : value) {
+        if (!axis.is_number()) {
+            return false;
+        }
+        const double number = axis.get<double>();
+        if (!std::isfinite(number) || std::abs(number) > 3.0e38) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Removes the component `name` from every entity of `document`.
+void erase_component(nlohmann::json& document, const char* name) {
+    const auto entities = document.find("entities");
+    if (entities == document.end() || !entities->is_array()) {
+        return;
+    }
+    for (auto& entity : *entities) {
+        if (!entity.is_object()) {
+            continue;
+        }
+        const auto components = entity.find("components");
+        if (components != entity.end() && components->is_object()) {
+            components->erase(name);
+        }
+    }
 }
 
 } // namespace
@@ -96,6 +133,32 @@ nlohmann::json migrate_scene_v3_to_v4(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v4_to_v5(nlohmann::json document) {
+    if (document_version(document) != 4) {
+        throw std::invalid_argument("scene migration: version 4 to 5 needs a version 4 document");
+    }
+    // The fog's drift becomes the scene wind's velocity, steady (gustiness 0). A version 4 fog
+    // without a wind drifted at the version 4 default, which is WindSettings' default velocity.
+    nlohmann::json wind = wind_settings_to_json(WindSettings{});
+    wind["gustiness"] = 0.0F;
+    if (const auto fog = document.find("fog"); fog != document.end() && fog->is_object()) {
+        if (const auto drift = fog->find("wind"); drift != fog->end()) {
+            if (valid_version4_wind(*drift)) {
+                wind["velocity"] = *drift;
+                fog->erase("wind");
+            } else {
+                // A version 4 reader refused this whole fog, so the scene keeps having none.
+                document.erase("fog");
+            }
+        }
+    }
+    document["wind"] = std::move(wind);
+    // A version 4 reader ignored any `Vegetation` component, so a stray one must not create one.
+    erase_component(document, "Vegetation");
+    document["version"] = 5;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -111,6 +174,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 3) {
         document = migrate_scene_v3_to_v4(std::move(document));
+    }
+    if (document_version(document) == 4) {
+        document = migrate_scene_v4_to_v5(std::move(document));
     }
     return document;
 }

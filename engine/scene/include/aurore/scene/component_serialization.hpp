@@ -3,6 +3,7 @@
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/ecs/vegetation.hpp>
 
 #include <expected>
 #include <functional>
@@ -121,6 +122,24 @@ void to_json(nlohmann::json& j, const Terrain& terrain);
 // or non-binary "heights"/"weights", or data of the wrong size (scene::validate_terrain). Never
 // throws.
 [[nodiscard]] std::expected<Terrain, std::string> terrain_from_json(const nlohmann::json& j);
+
+// Vegetation serialization (0038:T002, ADR-0037 section 7, the optional additive "Vegetation" entry
+// of scene format version 5): {"plant_types": [{"name", "mesh" (asset UUID, absent for none),
+// "parts": [{"first_index", "material" (absent for none), "position", "rotation" [w, x, y, z],
+// "scale"}], "draw_distance", "cast_shadows", "stiffness", "tree", "trunk" (a Collider entry),
+// "scatter": {"layer_density": [4], "slope_min_degrees", "slope_max_degrees", "height_min",
+// "height_max", "scale_min", "scale_max", "min_spacing", "seed"}}], "grass": {"enabled",
+// "layer_density": [4], "height_min", "height_max", "width_min", "width_max", "color_variation",
+// "draw_distance"}, "instances"}. As the terrain's, this is the in-memory form: "instances" is a
+// JSON binary value holding the `.veg` file's bytes (scene::encode_vegetation_instances), which
+// Scene::save writes to the sidecar file named by "instances_file" and Scene::load reads back.
+void to_json(nlohmann::json& j, const Vegetation& vegetation);
+// Tolerant parse: a missing setting takes its default and an unknown key is ignored; the first
+// unusable value returns its description instead of a Vegetation. Unusable: not an object, a value
+// of the wrong type, an asset id that is not a canonical UUID, a trunk that collider_from_json
+// refuses, missing or non-binary "instances", bytes scene::decode_vegetation_instances refuses, or
+// data scene::validate_vegetation refuses. Never throws.
+[[nodiscard]] std::expected<Vegetation, std::string> vegetation_from_json(const nlohmann::json& j);
 
 } // namespace aurore::ecs
 

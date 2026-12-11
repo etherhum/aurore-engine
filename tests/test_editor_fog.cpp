@@ -80,7 +80,6 @@ TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
                                       .anisotropy = 2.0F,
                                       .noise_strength = 1.5F,
                                       .noise_scale = 0.0F,
-                                      .wind = {-3.0F, 0.0F, 250.0F},
                                       .volumetric_distance = 0.0F});
     REQUIRE(scene.fog().has_value());
     const FogSettings low = *scene.fog();
@@ -91,7 +90,6 @@ TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
     CHECK(low.anisotropy == scene::kFogMaxAnisotropy);
     CHECK(low.noise_strength == 1.0F);
     CHECK(low.noise_scale == editor::kMinAuthoredFogNoiseScale);
-    CHECK(low.wind == std::array<float, 3>{-3.0F, 0.0F, 250.0F}); // kept
     CHECK(low.volumetric_distance == scene::kFogMinVolumetricDistance);
 
     editor::set_scene_fog(scene, history,
@@ -127,7 +125,6 @@ TEST_CASE("a fog value that is not finite changes nothing", "[editor][fog]") {
              +[](FogSettings& f) { f.anisotropy = kNaN; },
              +[](FogSettings& f) { f.noise_strength = kInf; },
              +[](FogSettings& f) { f.noise_scale = kNaN; },
-             +[](FogSettings& f) { f.wind[2] = -kInf; },
              +[](FogSettings& f) { f.volumetric_distance = kNaN; },
          }) {
         bad = fog_with(0.5F);
@@ -184,7 +181,6 @@ TEST_CASE("authored fog saves and loads unchanged", "[editor][fog]") {
                            .anisotropy = -scene::kFogMaxAnisotropy,
                            .noise_strength = 0.0F,
                            .noise_scale = editor::kMinAuthoredFogNoiseScale,
-                           .wind = {-0.3F, 0.1F, 7.0F},
                            .volumetric_distance = scene::kFogMaxVolumetricDistance};
     for (const std::optional<FogSettings>& fog :
          {std::optional<FogSettings>{}, std::optional<FogSettings>{FogSettings{}},
@@ -199,4 +195,44 @@ TEST_CASE("authored fog saves and loads unchanged", "[editor][fog]") {
         loaded.load(path);
         CHECK(loaded.fog() == scene.fog());
     }
+}
+
+// 0038:T002 (ADR-0037 section 5): the fog drifts with the scene's wind, authored on its own.
+TEST_CASE("the scene wind is one undo step, clamped, and refuses values that are not finite",
+          "[editor][fog][wind]") {
+    scene::Scene scene;
+    editor::EditHistory history;
+    editor::SelectionState selection;
+    const scene::WindSettings original = scene.wind();
+
+    editor::set_scene_wind(scene, history,
+                           scene::WindSettings{.velocity = {2.0F, 0.0F, -3.0F}, .gustiness = 4.0F});
+    CHECK(scene.wind().velocity == std::array<float, 3>{2.0F, 0.0F, -3.0F}); // kept
+    CHECK(scene.wind().gustiness == 1.0F);                                   // clamped
+    const scene::WindSettings authored = scene.wind();
+
+    // Equal values and non-finite values record nothing.
+    editor::set_scene_wind(scene, history, authored);
+    editor::set_scene_wind(scene, history,
+                           scene::WindSettings{.velocity = {kNaN, 0.0F, 0.0F}, .gustiness = 0.5F});
+    editor::set_scene_wind(scene, history,
+                           scene::WindSettings{.velocity = {1.0F, 0.0F, 0.0F}, .gustiness = kInf});
+    CHECK(scene.wind() == authored);
+
+    REQUIRE(history.undo(scene, selection));
+    CHECK(scene.wind() == original);
+    CHECK_FALSE(history.can_undo());
+    REQUIRE(history.redo(scene, selection));
+    CHECK(scene.wind() == authored);
+
+    // A drag merges into one step.
+    history.begin_environment_edit(scene.registry());
+    for (const float x : {3.0F, 4.0F, 5.0F}) {
+        editor::set_scene_wind(scene, history,
+                               scene::WindSettings{.velocity = {x, 0.0F, 0.0F}, .gustiness = 0.5F});
+    }
+    history.end_environment_edit();
+    CHECK(scene.wind().velocity[0] == 5.0F);
+    REQUIRE(history.undo(scene, selection));
+    CHECK(scene.wind() == authored);
 }

@@ -213,6 +213,25 @@ inline constexpr std::uint32_t kTerrainParamsDescriptorBinding = 17;
 // `shaders/terrain_params.slang` and `tests/test_shader_ports.cpp` (0037:T002a).
 inline constexpr std::size_t kTerrainParamsSize = 224;
 
+// (set, binding) of the device-global vegetation record (ADR-0037 sections 3 and 8, 0038:T003):
+// binding 18 of the same set 0 layout, a storage buffer of one VegetationParams record
+// (kVegetationParamsSize bytes) uploaded by Device::update_vegetation, written like the terrain
+// record (binding 17) and visible to compute and fragment shaders like it, and to vertex shaders
+// (the plants' wind, 0038:T003a, and the grass blades, 0038:T003b). Until updated the device keeps
+// an all-zero record (no views, so the culling pass places nothing).
+inline constexpr std::uint32_t kVegetationParamsDescriptorSet = 0;
+inline constexpr std::uint32_t kVegetationParamsDescriptorBinding = 18;
+
+// Byte size of the VegetationParams record (raw bytes, ADR-0003): 41 16-byte rows = 656 B (the
+// culling view-projections of the main view and up to four sun cascades, the camera position and
+// fade fraction, the counts, the vegetation's entity, the byte offsets of the vegetation buffer's
+// tables, the wind clock and wind of 0038:T003a, and the procedural grass block of 0038:T003b:
+// densities, blade ranges, terrain placement, grid, grass-buffer offsets and the character's
+// pushers). The C++ and Slang structs and their agreement
+// test are `scene_renderer::VegetationParams`, `shaders/vegetation_params.slang` and
+// `tests/test_shader_ports.cpp` (0038:T003).
+inline constexpr std::size_t kVegetationParamsSize = 656;
+
 // A 2D texture registered into the engine's single global bindless
 // descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
 // VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's

@@ -1,6 +1,6 @@
 # Plan: 0038 - Vegetation: alpha-tested foliage, instancing, wind and scattering (M35 / Phase 17d-vegetation)
 
-Status: DRAFT (2026-12-09) — prepared by 0037:T005; boundaries are provisional until T000's human approval.
+Status: IN_PROGRESS (2026-12-09: opened by 0038:T000) — prepared by 0037:T005; boundaries approved by 0038:T000 as [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md) and re-split into T001, T002, T002a, T003, T003a, T003b, T004, T004a, T004b, T005, T006, with T005a and T005b added 2026-12-11 (the human's grass-shadow disposition).
 
 ## Authority and starting boundary
 
@@ -14,21 +14,36 @@ Read PROJECT_STATUS's checkpoint, this bundle's spec, the selected task in [task
 
 T000 researches each area of the spec's architecture approval boundary against the then-current source and primary references (official Vulkan and Slang documentation; the vegetation talks and papers listed in [research](research.md)), records the facts and options there, presents compared options with a recommendation per area, unmeasured cost hypotheses and revisit criteria, obtains the human's explicit decisions and records the design as a new ADR. It re-scopes T001-T005 to the approved design without losing R1-R8, and records the licence of every plant model and texture it proposes.
 
-## Implementation boundaries (provisional until T000)
+## Implementation boundaries (approved by T000, [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md))
 
 ### T001 - Alpha-tested foliage materials
-The approved alpha mode in materials and import, the alpha-tested lit, shadow and entity-id paths and two-sided leaves, with CPU tests and a live smoke on a single imported plant.
-### T002 - Instancing, culling and wind
-The approved instancing and culling path for many plants and the wind animation shared by every pass, with CPU tests of the instance data, culling and wind maths and a live smoke.
-### T003 - Scattering over the terrain
-The approved placement rules over the terrain and their update on sculpt, paint and regenerate, with CPU tests of the scattering.
-### T004 - Editor authoring, persistence, content and the vegetation scene
-The approved settings, undo, save/load and Play behaviour; the committed plant content with licences and a generated scene if T000 approves one.
+glTF alpha mode, cutoff and double-sidedness in `MaterialParams`' reserved fields (64 B kept), coverage-preserving alpha mips, alpha-tested lit, entity-id and shadow pipelines, two-sided leaves and translucency (ADR-0037 section 2); live smoke on one approved plant in a temporary project copy.
+### T002 - Vegetation data, scene wind and scene format version 5
+`ecs::Vegetation`, stored instances in a `.veg` sidecar, the scene `wind` replacing `FogSettings::wind` with a look-preserving v4 → v5 migration (sections 4, 5, 7).
+### T002a - Rules fill, brushes and re-snap (CPU)
+The deterministic rules fill, add/erase operations and the height re-snap after terrain edits (section 4).
+### T003 - GPU-driven instancing and culling
+Additive RHI indirect draws and buffer usages, compute culling per view and cascade into compacted `InstanceData` and indirect arguments, distance fade, set 0 binding 18 `VegetationParams` (sections 3, 8).
+### T003a - Wind
+The shared hierarchical bending in the lit, shadow and entity-id passes on the renderer clock (section 5).
+### T003b - Procedural grass
+Compute-generated blades from the splat layers, wind, and bending around the character in Play (sections 1, 5, 6).
+### T004 - Editor authoring
+Inspector Vegetation section, scene wind, Scatter by rules, Add/Erase brushes, undo, re-snap on terrain edits, save/load, Play/Stop (sections 4, 5, 7).
+### T004a - Tree collision
+Static trunk bodies from stored tree instances at Play start (section 6).
+### T004b - Content and the vegetation scene
+The approved CC0 Poly Haven set with licences and a generated `vegetation_scene.json` (section 9).
 ### T005 - Real-editor acceptance
-The V-GUI matrix: the vegetation on the terrain under several sun angles, wind strengths and fog settings, the character walking among the plants in Play, authoring and persistence, scenes without vegetation unchanged, and the editor regression.
-### T006 - Convergence and the M36 handoff
+The V-GUI matrix below plus the approved informational measurement: the GPU frame time of `vegetation_scene.json` with and without its vegetation at the editor's size.
+### T005a - The human's convergence dispositions
+The grass-shadow gap and the unmeasured GPU frame time found by T006's review, recorded with the human's answers (documentation only).
+### T005b - Grass shadows
+The procedural grass casts the sun's cascaded shadows with the shared wind and the character's push (sections 1, 3, 5).
+### T006 - Convergence (M36 deferred)
+Code vs Spec vs Plan vs Tasks review, DoD, rollups and a self-demo; the human deferred the M36 bundle on 2026-12-11 and will choose the next milestone.
 
-Each is bounded by the spec's non-goals and T000's approved design. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
+Each is bounded by the spec's non-goals and ADR-0037. Any gap found on the way goes to the human as an explicit decision; it is not fixed silently.
 
 ## Validation protocols
 

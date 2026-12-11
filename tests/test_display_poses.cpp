@@ -15,6 +15,7 @@
 #include <aurore/simulation/physics_sync.hpp>
 #include <aurore/simulation/tick_clock.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <filesystem>
@@ -303,4 +304,38 @@ TEST_CASE("The Play session feeds the display poses for the character and the fo
     CHECK(session.display_poses().size() == 0);
     CHECK(session.display_alpha() == 1.0F);
     CHECK_FALSE(session.display_follow_camera(1.0F).has_value());
+}
+
+TEST_CASE("The Play session's simulation time follows the displayed ticks, held by Pause and "
+          "advanced one tick by Step",
+          "[editor][play][display][wind]") {
+    // 0038:T003a (ADR-0037 section 5): the editor animates the plants' wind on this clock in Play.
+    constexpr double kTickSeconds = 1.0 / 60.0;
+    auto scene = std::make_unique<Scene>();
+    scene->load(course_path());
+    SelectionState selection;
+    PlaySession session;
+    CHECK(session.simulation_seconds() == 0.0); // not playing
+    REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(session.simulation_seconds() == 0.0);
+    for (int i = 0; i < 10; ++i) {
+        REQUIRE(session.advance(scene, selection, kTick).stepped);
+    }
+    // Running: between the last two ticks, at the display blend.
+    REQUIRE(session.advance(scene, selection, kTick * 1.5F).stepped);
+    const double running = session.simulation_seconds();
+    CHECK(running == Catch::Approx((10.0 + session.display_alpha()) * kTickSeconds));
+
+    session.pause();
+    const double paused = session.simulation_seconds();
+    CHECK(paused == Catch::Approx(11.0 * kTickSeconds));
+    // A paused frame does not advance it.
+    static_cast<void>(session.advance(scene, selection, kTick * 3.0F));
+    CHECK(session.simulation_seconds() == paused);
+    // A Step advances exactly one tick.
+    REQUIRE(session.step_once(scene, selection).stepped);
+    CHECK(session.simulation_seconds() == Catch::Approx(paused + kTickSeconds));
+
+    REQUIRE(session.stop(scene, selection));
+    CHECK(session.simulation_seconds() == 0.0);
 }

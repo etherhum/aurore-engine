@@ -295,6 +295,31 @@ void VulkanCommandList::draw_indexed(std::uint32_t index_count, std::uint32_t fi
     vkCmdDrawIndexed(cmd_, index_count, instance_count, first_index, 0, first_instance);
 }
 
+void VulkanCommandList::draw_indexed_indirect(BufferHandle buffer, std::uint64_t offset,
+                                              std::uint32_t draw_count, std::uint32_t stride) {
+    reject_in_compute_job("draw_indexed_indirect");
+    if (offset % 4 != 0) {
+        throw std::invalid_argument("draw_indexed_indirect: the offset must be a multiple of 4");
+    }
+    if (draw_count > 1 && (stride % 4 != 0 || stride < kDrawIndexedIndirectCommandSize)) {
+        throw std::invalid_argument(
+            "draw_indexed_indirect: the stride must be a multiple of 4 and hold one record");
+    }
+    if (draw_count == 0) {
+        return;
+    }
+    VkBuffer vk_buffer = resources_.get_buffer(buffer);
+    if (draw_count == 1 || resources_.multi_draw_indirect()) {
+        vkCmdDrawIndexedIndirect(cmd_, vk_buffer, offset, draw_count,
+                                 draw_count == 1 ? kDrawIndexedIndirectCommandSize : stride);
+        return;
+    }
+    for (std::uint32_t draw = 0; draw < draw_count; ++draw) {
+        vkCmdDrawIndexedIndirect(cmd_, vk_buffer, offset + (std::uint64_t{draw} * stride), 1,
+                                 kDrawIndexedIndirectCommandSize);
+    }
+}
+
 void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data,
                                        std::uint32_t size) {
     VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);

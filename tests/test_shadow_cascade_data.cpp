@@ -12,7 +12,8 @@ TEST_CASE("ShadowCascadeData has the documented 80-byte std430-friendly layout",
     CHECK(sizeof(ShadowCascadeData) == 80);
     CHECK(offsetof(ShadowCascadeData, view_projection) == 0);
     CHECK(offsetof(ShadowCascadeData, far_split_depth) == 64);
-    CHECK(offsetof(ShadowCascadeData, _pad) == 68);
+    CHECK(offsetof(ShadowCascadeData, texel_world_size) == 68);
+    CHECK(offsetof(ShadowCascadeData, _pad) == 72);
 }
 
 TEST_CASE("ShadowCascadeData default-constructs to an identity view-projection", "[shadows]") {
@@ -23,6 +24,7 @@ TEST_CASE("ShadowCascadeData default-constructs to an identity view-projection",
     CHECK(cascade.view_projection[15] == 1.0F);
     CHECK(cascade.view_projection[1] == 0.0F);
     CHECK(cascade.far_split_depth == 0.0F);
+    CHECK(cascade.texel_world_size == 0.0F);
 }
 
 TEST_CASE("Cascade constants are internally consistent", "[shadows]") {

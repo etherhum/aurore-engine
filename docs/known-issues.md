@@ -142,15 +142,26 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0005 — Shadow bias is not cascade-scale aware
 
-- **Classification / status / severity:** accepted visual-quality limitation; ACCEPTED; low.
+- **Classification / status / severity:** visual-quality limitation; RESOLVED by 0038:T005b (2026-12-11, PR#254 delivered; was ACCEPTED, low).
 - **Owner:** [0009 shadows](../.specify/specs/0009-shadows/spec.md),
-  [shader source](../shaders/textured_mesh.frag.slang).
-- Directional cascades use flat bias/normal-offset constants, not values
+  [shader source](../shaders/lit_common.slang).
+- Directional cascades used flat bias/normal-offset constants, not values
   scaled to each cascade's world-space texel size. Adequate at the
-  delivered scene scale; no new artifact is claimed or reproduced here.
-- **Revisit:** a larger scene / cascade scale exposes measurable acne or
-  peter-panning. Point/spot shadows are deferred product scope, not this
-  limitation's debt resolution.
+  delivered scene scale until M35.
+- **Observed (2026-12-11, 0038:T005b):** the fixed 1.0 m normal offset moved every receiver above
+  casters shorter than about 1 m, so the procedural grass (and the ferns) could not shadow the
+  ground even once drawn into the cascades (a shadows-on/off pixel difference showed the tree and
+  player shadows and no grass shadow).
+- **Fix (2026-12-11, 0038:T005b, the human's disposition "Per-cascade texel offset"):
+  `ShadowCascadeData::texel_world_size` (the framing sphere's diameter over the resolution,
+  in a former padding word, 80 B kept) and a normal offset of
+  `kShadowNormalOffsetTexels` = 2 texels of the receiver's cascade in `lit_common.slang`; the
+  depth bias was already per cascade (each cascade's NDC depth spans its own range). Observed live
+  on the RX 7900 XTX with validation on: grass blade shadows on the ground, no acne on the default,
+  terrain, sky, fog and vegetation scenes.
+- **Revisit:** reopen if a scene shows acne or
+  peter-panning at a cascade scale (then tune the texel multiple or add a per-cascade depth
+  bias). Point/spot shadows are deferred product scope.
 
 ## KI-0006 — Finite ECS generation counters
 
@@ -180,10 +191,11 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Classification / status / severity:** accepted persistence limitations; ACCEPTED; medium.
 - **Owner:** [ADR-0009](decisions/ADR-0009-scene-serialization-hierarchy.md),
   [save/load source](../engine/scene/src/scene.cpp).
-- Since 0035:T001b the format is version `2` and version `1` files are migrated in memory by a
-  pure, tested function (ADR-0009's 2026-12-05 amendment, ADR-0033 section 6); any other version
-  is refused. A later schema change appends a version 2 to 3 step; an older binary refuses a
-  version 2 file rather than reading it.
+- Since 0038:T002 the format is version `5` and versions `1` to `4` are migrated in memory by
+  chained pure, tested functions (ADR-0009's amendments; ADR-0033 section 6, ADR-0034 section 7,
+  ADR-0035 section 5, ADR-0037 section 7); any other version is refused. A later schema change
+  appends one more step; an older binary refuses a newer file rather than reading it. Terrain data
+  (`.r16`/`.splat`) and vegetation instances (`.veg`) live in sidecar files beside the scene.
 - Save enumerates entities with `Transform`, not every entity in the
   Registry. Non-Transform/component-less entities are omitted; references
   to an omitted parent become roots. Adding a component serializer alone

@@ -4,7 +4,9 @@
 // 0036:T001a (ADR-0034 section 7): version 3, the version 2 to 3 migration chained after it and
 // the optional `fog` root entry; the repository scenes are now saved at version 3.
 // 0037:T001 (ADR-0035 section 5): version 4 with the identity version 3 to 4 step (its own cases
-// are in test_terrain.cpp); the repository scenes are now saved at version 4.
+// are in test_terrain.cpp); the repository scenes were then saved at version 4.
+// 0038:T002 (ADR-0037 sections 5 and 7): version 5 moves the fog's wind into the root `wind`
+// (test_vegetation_data.cpp); the repository scenes are now saved at version 5.
 #include <aurore/core/light_units.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
@@ -139,21 +141,23 @@ TEST_CASE("the version 1 to 2 migration scales the intensities and adds the defa
     CHECK(v1 == version_1_document());
 }
 
-TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 4",
+TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 5",
           "[scene][migration]") {
     nlohmann::json v2 = scene::migrate_scene_v1_to_v2(version_1_document());
     CHECK_THROWS_AS(scene::migrate_scene_v1_to_v2(v2), std::invalid_argument);
     const nlohmann::json v3 = scene::migrate_scene_v2_to_v3(v2);
     const nlohmann::json v4 = scene::migrate_scene_v3_to_v4(v3);
-    CHECK(scene::migrate_scene_document(v4) == v4); // the current version is unchanged
-    CHECK(scene::migrate_scene_document(v3) == v4);
-    CHECK(scene::migrate_scene_document(v2) == v4);
-    CHECK(scene::migrate_scene_document(version_1_document()) == v4);
-    CHECK(scene::kSceneFileVersion == 4);
+    const nlohmann::json v5 = scene::migrate_scene_v4_to_v5(v4);
+    CHECK(scene::migrate_scene_document(v5) == v5); // the current version is unchanged
+    CHECK(scene::migrate_scene_document(v4) == v5);
+    CHECK(scene::migrate_scene_document(v3) == v5);
+    CHECK(scene::migrate_scene_document(v2) == v5);
+    CHECK(scene::migrate_scene_document(version_1_document()) == v5);
+    CHECK(scene::kSceneFileVersion == 5);
 
     for (const nlohmann::json& bad :
          {nlohmann::json{{"version", 0}, {"entities", nlohmann::json::array()}},
-          nlohmann::json{{"version", 5}, {"entities", nlohmann::json::array()}},
+          nlohmann::json{{"version", 6}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", "1"}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", 1.5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"entities", nlohmann::json::array()}}, nlohmann::json::array()}) {
@@ -230,7 +234,7 @@ TEST_CASE("Scene::load migrates a version 1 file and a re-save is version 3 with
 }
 
 TEST_CASE("Scene::load refuses a version it cannot read", "[scene][migration]") {
-    for (const int version : {0, 5}) {
+    for (const int version : {0, 6}) {
         CAPTURE(version);
         const auto path = temp_scene_path("bad_version");
         write_json(path, {{"version", version}, {"entities", nlohmann::json::array()}});
@@ -421,7 +425,6 @@ TEST_CASE("the fog round-trips through the scene file bit for bit", "[scene][fog
                           .anisotropy = 0.6F,
                           .noise_strength = 0.75F,
                           .noise_scale = 12.5F,
-                          .wind = {1.5F, -0.25F, 3.0F},
                           .volumetric_distance = 96.0F};
     original.set_fog(fog);
 
@@ -489,8 +492,6 @@ TEST_CASE("a malformed fog entry is cleared with the scene still loading", "[sce
         {{"noise_strength", -0.1}},
         {{"noise_scale", 0.0}},
         {{"noise_scale", -2.0}},
-        {{"wind", {1.0, 2.0}}},
-        {{"wind", {1.0, "east", 0.0}}},
         {{"volumetric_distance", 0.5}},
         {{"volumetric_distance", 1000.5}},
         {{"volumetric_distance", nullptr}},

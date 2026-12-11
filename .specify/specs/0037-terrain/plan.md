@@ -1,6 +1,6 @@
 # Plan: 0037 - Terrain with layered dirt, grass and rock materials (M34 / Phase 17c-terrain)
 
-Status: IN_PROGRESS (2026-12-07: opened by 0037:T000) — prepared by 0036:T005; boundaries approved by 0037:T000 as [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md) and re-split into T001, T001a, T002, T002a, T003, T003a, T003b, T004, T005 (T002b split from T003 on 2026-12-08; T003c and T003d added on 2026-12-09 for the human's KI-0022 disposition, [ADR-0036](../../../docs/decisions/ADR-0036-reverse-z-view-range.md)).
+Status: COMPLETE (2026-12-09, PR#229-PR#241: T000-T005 delivered, T005 converged M34 and prepared the 0038 M35 bundle; 2026-12-07: opened by 0037:T000) — prepared by 0036:T005; boundaries approved by 0037:T000 as [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md) and re-split into T001, T001a, T002, T002a, T003, T003a, T003b, T004, T005 (T002b split from T003 on 2026-12-08; T003c and T003d added on 2026-12-09 for the human's KI-0022 disposition, [ADR-0036](../../../docs/decisions/ADR-0036-reverse-z-view-range.md)).
 
 ## Authority and starting boundary
 

@@ -151,6 +151,7 @@ compute_cascade_view_projection(const core::Camera& camera, float cascade_near, 
         }
     }
     data.far_split_depth = cascade_far;
+    data.texel_world_size = texel_size;
     return data;
 }
 

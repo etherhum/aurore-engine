@@ -23,6 +23,7 @@ bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
     case MenuCommand::CreateTerrain:
+    case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
         return true;
@@ -75,6 +76,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Point Light";
     case MenuCommand::CreateTerrain:
         return "Terrain";
+    case MenuCommand::CreateVegetation:
+        return "Vegetation";
     case MenuCommand::ToggleAssetsPanel:
         return "Assets";
     case MenuCommand::ToggleShowAllColliders:
@@ -118,6 +121,7 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
     case MenuCommand::CreateTerrain:
+    case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
         return "";
@@ -191,6 +195,9 @@ bool execute_menu_command(MenuCommand command, const MenuState& state, const Men
         return true;
     case MenuCommand::CreateTerrain:
         ops.create_terrain();
+        return true;
+    case MenuCommand::CreateVegetation:
+        ops.create_vegetation();
         return true;
     case MenuCommand::ToggleAssetsPanel:
         ops.toggle_assets_panel();

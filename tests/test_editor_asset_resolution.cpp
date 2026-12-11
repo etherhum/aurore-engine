@@ -1,5 +1,6 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/ecs/components.hpp>
+#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene/scene.hpp>
 
@@ -452,4 +453,37 @@ TEST_CASE("The initial demo scene still gives every Transform entity a cube and 
     CHECK(scene.registry().get<MeshRenderer>(with_mesh).mesh == kSphereId);
     CHECK(scene.registry().get<MeshRenderer>(with_mesh).first_index == 5);
     CHECK(scene.registry().has<DemoColor>(with_mesh));
+}
+
+TEST_CASE("A vegetation's plant meshes and part materials resolve with the scene's references",
+          "[editor][resolution][vegetation]") {
+    // 0038:T003: a stored plant draws its type's mesh with its parts' materials, so a scene load
+    // makes them resident like an entity's mesh and material.
+    const SphereProject project;
+    const AssetId leaf = add_material(project, "leaf");
+    Session session(project.dir.root);
+    Scene scene;
+    add_renderer(scene, kSphereId); // shared with a plant type: still one resolve
+    aurore::ecs::Vegetation vegetation;
+    aurore::ecs::PlantType type;
+    type.mesh = kSphereId;
+    aurore::ecs::PlantPart part;
+    part.material = leaf;
+    type.parts = {part, part};
+    aurore::ecs::PlantType missing;
+    missing.mesh = AssetId::generate();
+    vegetation.plant_types = {type, missing};
+    const Entity holder = scene.registry().create();
+    scene.registry().emplace<aurore::ecs::Vegetation>(holder, vegetation);
+
+    const auto meshes = resolve_mesh_references(scene.registry(), session.manager);
+    CHECK(meshes.distinct_ids == 2);
+    REQUIRE(meshes.unresolved.size() == 1);
+    CHECK(meshes.unresolved[0].id == missing.mesh);
+    CHECK(session.manager.find(kSphereId) != nullptr);
+
+    const auto materials = resolve_material_references(scene.registry(), session.manager);
+    CHECK(materials.distinct_ids == 1);
+    CHECK(materials.unresolved.empty());
+    CHECK(session.manager.find_material(leaf) != nullptr);
 }

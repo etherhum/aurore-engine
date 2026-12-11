@@ -68,6 +68,10 @@ nlohmann::json float_to_json(float value) {
 
 } // namespace
 
+std::string_view alpha_mode_key(AlphaMode mode) noexcept {
+    return mode == AlphaMode::Mask ? "mask" : "opaque";
+}
+
 std::string_view slot_key(TextureSlot slot) noexcept {
     return kSlotKeys[static_cast<std::size_t>(slot)];
 }
@@ -81,6 +85,8 @@ void validate_material(const MaterialAsset& material) {
     check_range(material.metallic_factor, 0.0F, 1.0F, "metallic_factor");
     check_range(material.normal_scale, 0.0F, std::numeric_limits<float>::max(), "normal_scale");
     check_range(material.occlusion_strength, 0.0F, 1.0F, "occlusion_strength");
+    check_range(material.alpha_cutoff, 0.0F, 1.0F, "alpha_cutoff");
+    check_range(material.translucency, 0.0F, 1.0F, "translucency");
 }
 
 namespace {
@@ -141,6 +147,30 @@ MaterialAsset parse_material(const nlohmann::json& document) {
     material.normal_scale = optional_number(document, "normal_scale", 1.0F);
     material.occlusion_strength = optional_number(document, "occlusion_strength", 1.0F);
 
+    const auto alpha_mode = document.find("alpha_mode");
+    if (alpha_mode != document.end()) {
+        if (!alpha_mode->is_string()) {
+            fail("'alpha_mode' must be \"opaque\" or \"mask\"");
+        }
+        const std::string mode = alpha_mode->get<std::string>();
+        if (mode == "opaque") {
+            material.alpha_mode = AlphaMode::Opaque;
+        } else if (mode == "mask") {
+            material.alpha_mode = AlphaMode::Mask;
+        } else {
+            fail("'alpha_mode' is \"" + mode + "\", expected \"opaque\" or \"mask\"");
+        }
+    }
+    material.alpha_cutoff = optional_number(document, "alpha_cutoff", 0.5F);
+    const auto double_sided = document.find("double_sided");
+    if (double_sided != document.end()) {
+        if (!double_sided->is_boolean()) {
+            fail("'double_sided' must be true or false");
+        }
+        material.double_sided = double_sided->get<bool>();
+    }
+    material.translucency = optional_number(document, "translucency", 0.0F);
+
     const auto textures = document.find("textures");
     if (textures != document.end()) {
         if (!textures->is_object()) {
@@ -194,6 +224,19 @@ std::string serialize_material(const MaterialAsset& material) {
     document["metallic_factor"] = float_to_json(material.metallic_factor);
     document["normal_scale"] = float_to_json(material.normal_scale);
     document["occlusion_strength"] = float_to_json(material.occlusion_strength);
+    const MaterialAsset defaults;
+    if (material.alpha_mode != defaults.alpha_mode) {
+        document["alpha_mode"] = std::string(alpha_mode_key(material.alpha_mode));
+    }
+    if (material.alpha_cutoff != defaults.alpha_cutoff) {
+        document["alpha_cutoff"] = float_to_json(material.alpha_cutoff);
+    }
+    if (material.double_sided != defaults.double_sided) {
+        document["double_sided"] = material.double_sided;
+    }
+    if (material.translucency != defaults.translucency) {
+        document["translucency"] = float_to_json(material.translucency);
+    }
     nlohmann::json textures = nlohmann::json::object();
     for (std::size_t slot = 0; slot < kTextureSlotCount; ++slot) {
         if (!material.textures[slot].is_null()) {

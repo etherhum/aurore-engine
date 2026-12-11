@@ -5,6 +5,7 @@
 #include <aurore/materials/material_params.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/scene_renderer/vegetation_logic.hpp>
 #include <aurore/shader_system/shader_compiler.hpp>
 #include <aurore/shadows/cascade_data.hpp>
 
@@ -319,8 +320,10 @@ TEST_CASE("the shadow-enabled fragment shader lays ShadowCascadeData out like th
           static_cast<long>(offsetof(ShadowCascadeData, view_projection)));
     CHECK(field_offset(reflection, "shadowCascades", "far_split_depth") ==
           static_cast<long>(offsetof(ShadowCascadeData, far_split_depth)));
+    CHECK(field_offset(reflection, "shadowCascades", "texel_world_size") ==
+          static_cast<long>(offsetof(ShadowCascadeData, texel_world_size)));
     CHECK(field_offset(reflection, "shadowCascades", "_pad2") ==
-          static_cast<long>(offsetof(ShadowCascadeData, _pad) + 2 * sizeof(float)));
+          static_cast<long>(offsetof(ShadowCascadeData, _pad) + sizeof(float)));
 }
 
 TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struct",
@@ -347,23 +350,37 @@ TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struc
         {"metallic_texture", offsetof(MaterialParams, metallic_texture)},
         {"occlusion_texture", offsetof(MaterialParams, occlusion_texture)},
         {"flags", offsetof(MaterialParams, flags)},
-        {"_pad0", offsetof(MaterialParams, _padding)},
-        {"_pad1", offsetof(MaterialParams, _padding) + sizeof(std::uint32_t)},
+        {"alpha_cutoff", offsetof(MaterialParams, alpha_cutoff)},
+        {"translucency", offsetof(MaterialParams, translucency)},
     };
-    for (const char* instanced : {"0", "1"}) {
-        const std::string scratch = std::string("mp_frag_") + instanced;
-        const auto frag = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
-                                       scratch.c_str(), {{"INSTANCED_TRANSFORM", instanced}});
+    // The lit stage with and without the instance stream and the alpha test, and the alpha-tested
+    // shadow caster (0038:T001), all read the same record.
+    struct Variant {
+        const char* source;
+        const char* scratch;
+        std::vector<std::pair<std::string, std::string>> defines;
+    };
+    const std::vector<Variant> variants = {
+        {"textured_mesh.frag.slang", "mp_frag_0", {{"INSTANCED_TRANSFORM", "0"}}},
+        {"textured_mesh.frag.slang", "mp_frag_1", {{"INSTANCED_TRANSFORM", "1"}}},
+        {"textured_mesh.frag.slang",
+         "mp_frag_alpha",
+         {{"INSTANCED_TRANSFORM", "1"}, {"USE_ALPHA_TEST", "1"}}},
+        {"shadow_alpha.frag.slang", "mp_shadow_alpha", {}},
+    };
+    for (const Variant& variant : variants) {
+        const auto frag =
+            compile_with(variant.source, ShaderStage::Fragment, variant.scratch, variant.defines);
         REQUIRE_FALSE(frag.spirv.empty());
-        const nlohmann::json reflection = reflection_json_in(scratch.c_str());
+        const nlohmann::json reflection = reflection_json_in(variant.scratch);
         for (const Field& field : fields) {
-            CAPTURE(instanced, field.name);
+            CAPTURE(variant.scratch, field.name);
             CHECK(field_offset(reflection, "materials", field.name) ==
                   static_cast<long>(field.offset));
         }
-        // The last pad ends the record, so the array stride is the struct size.
-        const long record_end = field_offset(reflection, "materials", "_pad1") +
-                                static_cast<long>(sizeof(std::uint32_t));
+        // The last field ends the record, so the array stride is the struct size.
+        const long record_end = field_offset(reflection, "materials", "translucency") +
+                                static_cast<long>(sizeof(float));
         CHECK(record_end == static_cast<long>(sizeof(MaterialParams)));
     }
 }
@@ -443,6 +460,22 @@ TEST_CASE("the world-space vertex permutation has no tangent",
     const std::vector<std::uint32_t> outputs = interface_locations(vert.spirv, 3);
     CHECK(outputs.size() == 3);
     CHECK(outputs == interface_locations(frag.spirv, 1));
+}
+
+TEST_CASE("the alpha-tested shadow caster reads the UV stream and passes it to its fragment stage",
+          "[shader_system][shader_ports][scene_renderer][foliage]") {
+    // 0038:T001: stream 0 position (location 0), stream 1's UV (location 1) and the model columns
+    // of the instance stream (3-6), as SceneRenderer's shadow_alpha pipeline declares them; one
+    // varying (the UV) that the fragment stage reads at the same location.
+    const auto vert = compile_with("shadow_alpha.vert.slang", ShaderStage::Vertex, "sa_vert", {});
+    const auto frag = compile_with("shadow_alpha.frag.slang", ShaderStage::Fragment, "sa_frag", {});
+    REQUIRE_FALSE(vert.spirv.empty());
+    REQUIRE_FALSE(frag.spirv.empty());
+    CHECK(interface_locations(vert.spirv, 1) == std::vector<std::uint32_t>{0, 1, 3, 4, 5, 6});
+    CHECK(interface_locations(vert.spirv, 3) == std::vector<std::uint32_t>{0});
+    CHECK(interface_locations(frag.spirv, 1) == std::vector<std::uint32_t>{0});
+    // A depth-only caster writes no colour.
+    CHECK(interface_locations(frag.spirv, 3).empty());
 }
 
 TEST_CASE("every environment build shader compiles and binds the compute job set",
@@ -720,6 +753,176 @@ TEST_CASE("the terrain fragment stage reads its record at set 0 binding 17 and s
         REQUIRE(parameter != nullptr);
         CHECK(parameter->set == 0);
         CHECK(parameter->binding == binding);
+    }
+}
+
+TEST_CASE("vegetation_params.slang lays VegetationParams out like the C++ struct",
+          "[shader_system][shader_ports][vegetation]") {
+    // 0038:T003 (ADR-0037 sections 3 and 8): the vegetation record follows the hand-kept layout
+    // rule; a probe reads every field as the culling pass does.
+    using aurore::scene_renderer::VegetationParams;
+    const std::filesystem::path probe = scratch_dir("vegetation_params_probe") / "probe.comp.slang";
+    {
+        std::ofstream file(probe);
+        file << "#include \"" << shader_source("vegetation_params.slang").generic_string() << "\"\n"
+             << "StructuredBuffer<VegetationParams> vegetation;\n"
+             << "RWStructuredBuffer<float4> output;\n"
+             << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
+             << "    const VegetationParams p = vegetation[0];\n"
+             << "    output[0] = p.view_projection[0].columns[0] + p.view_projection[4].columns[3] "
+                "+ p.camera_position + float4(float(p.view_count + p.instance_count), "
+                "float(p.draw_count + p.type_count + p.entity_index + p.entity_generation), "
+                "float(p.slots_per_view + p.flags + p.types_offset + p.draws_offset), "
+                "float(p.instances_offset + p.args_offset + p.output_offset + p.instance_flags) + "
+                "p.wind_time + p.grass_shadow_margin) + p.wind + p.grass_density + p.grass_blade + "
+                "p.grass_terrain + p.grass_view + float4(p.grass_grid) + "
+                "float4(float(p.grass_sample_count + p.grass_heights_offset), "
+                "float(p.grass_weights_offset + p.grass_output_offset), "
+                "float(p.grass_args_offset + p.grass_capacity + p.grass_pusher_count), "
+                "p.grass_max_density) + p.grass_pushers[7];\n"
+             << "}\n";
+    }
+    CompileRequest request;
+    request.source_path = probe;
+    request.stage = ShaderStage::Compute;
+    request.intermediate_dir = scratch_dir("vegetation_params_probe");
+    REQUIRE_FALSE(compile(request).spirv.empty());
+    const nlohmann::json reflection = reflection_json_in("vegetation_params_probe");
+    const std::pair<const char*, std::size_t> fields[] = {
+        {"view_projection", offsetof(VegetationParams, view_projection)},
+        {"camera_position", offsetof(VegetationParams, camera_position)},
+        {"view_count", offsetof(VegetationParams, view_count)},
+        {"instance_count", offsetof(VegetationParams, instance_count)},
+        {"draw_count", offsetof(VegetationParams, draw_count)},
+        {"type_count", offsetof(VegetationParams, type_count)},
+        {"entity_index", offsetof(VegetationParams, entity_index)},
+        {"entity_generation", offsetof(VegetationParams, entity_generation)},
+        {"slots_per_view", offsetof(VegetationParams, slots_per_view)},
+        {"flags", offsetof(VegetationParams, flags)},
+        {"types_offset", offsetof(VegetationParams, types_offset)},
+        {"draws_offset", offsetof(VegetationParams, draws_offset)},
+        {"instances_offset", offsetof(VegetationParams, instances_offset)},
+        {"args_offset", offsetof(VegetationParams, args_offset)},
+        {"output_offset", offsetof(VegetationParams, output_offset)},
+        {"instance_flags", offsetof(VegetationParams, instance_flags)},
+        {"wind_time", offsetof(VegetationParams, wind_time)},
+        {"grass_shadow_margin", offsetof(VegetationParams, grass_shadow_margin)},
+        {"wind", offsetof(VegetationParams, wind)},
+        {"grass_density", offsetof(VegetationParams, grass_density)},
+        {"grass_blade", offsetof(VegetationParams, grass_blade)},
+        {"grass_terrain", offsetof(VegetationParams, grass_terrain)},
+        {"grass_view", offsetof(VegetationParams, grass_view)},
+        {"grass_grid", offsetof(VegetationParams, grass_grid)},
+        {"grass_sample_count", offsetof(VegetationParams, grass_sample_count)},
+        {"grass_heights_offset", offsetof(VegetationParams, grass_heights_offset)},
+        {"grass_weights_offset", offsetof(VegetationParams, grass_weights_offset)},
+        {"grass_output_offset", offsetof(VegetationParams, grass_output_offset)},
+        {"grass_args_offset", offsetof(VegetationParams, grass_args_offset)},
+        {"grass_capacity", offsetof(VegetationParams, grass_capacity)},
+        {"grass_pusher_count", offsetof(VegetationParams, grass_pusher_count)},
+        {"grass_max_density", offsetof(VegetationParams, grass_max_density)},
+        {"grass_pushers", offsetof(VegetationParams, grass_pushers)},
+    };
+    for (const auto& [name, offset] : fields) {
+        CAPTURE(name);
+        CHECK(field_offset(reflection, "vegetation", name) == static_cast<long>(offset));
+    }
+    CHECK(sizeof(VegetationParams) == aurore::rhi::kVegetationParamsSize);
+}
+
+TEST_CASE("the vegetation culling pass reads its record at set 0 binding 18 and its buffer at the "
+          "compute job's storage-buffer binding",
+          "[shader_system][shader_ports][vegetation]") {
+    const auto compiled =
+        compile_with("vegetation_cull.comp.slang", ShaderStage::Compute, "vegetation_cull", {});
+    REQUIRE_FALSE(compiled.spirv.empty());
+    const ShaderParameter* record = find_by_name(compiled.reflection, "vegetation_params");
+    REQUIRE(record != nullptr);
+    CHECK(record->set == aurore::rhi::kVegetationParamsDescriptorSet);
+    CHECK(record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
+    const ShaderParameter* buffer = find_by_name(compiled.reflection, "vegetation");
+    REQUIRE(buffer != nullptr);
+    CHECK(buffer->set == aurore::rhi::kComputeJobDescriptorSet);
+    CHECK(buffer->binding == aurore::rhi::kComputeJobStorageBufferBinding);
+    const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
+    REQUIRE(pc != nullptr);
+    CHECK(pc->push_constant_size == 16);
+}
+
+TEST_CASE("the grass passes read the vegetation record at set 0 binding 18, the generation its "
+          "buffer at the compute job's storage-buffer binding",
+          "[shader_system][shader_ports][vegetation][grass]") {
+    // 0038:T003b (ADR-0037 sections 1 and 8).
+    const auto generate =
+        compile_with("grass_generate.comp.slang", ShaderStage::Compute, "grass_generate", {});
+    REQUIRE_FALSE(generate.spirv.empty());
+    const ShaderParameter* record = find_by_name(generate.reflection, "vegetation_params");
+    REQUIRE(record != nullptr);
+    CHECK(record->set == aurore::rhi::kVegetationParamsDescriptorSet);
+    CHECK(record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
+    const ShaderParameter* buffer = find_by_name(generate.reflection, "grass");
+    REQUIRE(buffer != nullptr);
+    CHECK(buffer->set == aurore::rhi::kComputeJobDescriptorSet);
+    CHECK(buffer->binding == aurore::rhi::kComputeJobStorageBufferBinding);
+    const ShaderParameter* pc = find_by_name(generate.reflection, "pc");
+    REQUIRE(pc != nullptr);
+    CHECK(pc->push_constant_size == 16);
+
+    // The blades' vertex stage: the strip (0) and the blade record (1-3), as SceneRenderer's grass
+    // pipelines declare them; its outputs are the lit vertex stage's, which the fragment stage
+    // reads.
+    const auto blades = compile_with("grass.vert.slang", ShaderStage::Vertex, "grass_vert", {});
+    REQUIRE_FALSE(blades.spirv.empty());
+    const ShaderParameter* blade_record = find_by_name(blades.reflection, "vegetation_params");
+    REQUIRE(blade_record != nullptr);
+    CHECK(blade_record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
+    CHECK(interface_locations(blades.spirv, 1) == std::vector<std::uint32_t>{0, 1, 2, 3});
+    const auto lit = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "grass_lit_vert",
+                                  {{"INSTANCED_TRANSFORM", "1"}});
+    REQUIRE_FALSE(lit.spirv.empty());
+    CHECK(interface_locations(blades.spirv, 3) == interface_locations(lit.spirv, 3));
+
+    // The blades' caster (0038:T005b): the same inputs and record, the casters' 64 B push
+    // constants (the cascade's view-projection) and no other output than the position.
+    const auto caster =
+        compile_with("grass_shadow.vert.slang", ShaderStage::Vertex, "grass_shadow_vert", {});
+    REQUIRE_FALSE(caster.spirv.empty());
+    const ShaderParameter* caster_record = find_by_name(caster.reflection, "vegetation_params");
+    REQUIRE(caster_record != nullptr);
+    CHECK(caster_record->set == aurore::rhi::kVegetationParamsDescriptorSet);
+    CHECK(caster_record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
+    CHECK(interface_locations(caster.spirv, 1) == std::vector<std::uint32_t>{0, 1, 2, 3});
+    CHECK(interface_locations(caster.spirv, 3).empty());
+    const ShaderParameter* caster_pc = find_by_name(caster.reflection, "pc");
+    REQUIRE(caster_pc != nullptr);
+    CHECK(caster_pc->push_constant_size == 64);
+}
+
+TEST_CASE("the foliage vertex stages read the wind record at set 0 binding 18 and the foliage word",
+          "[shader_system][shader_ports][vegetation]") {
+    // 0038:T003a (ADR-0037 section 5): each reads the record and, besides its non-foliage stage's
+    // inputs, the instance stream's location 9 (flags and the foliage word), as SceneRenderer's
+    // FOLIAGE pipelines declare them.
+    struct Expected {
+        const char* file;
+        const char* scratch;
+        std::vector<std::uint32_t> inputs;
+    };
+    const Expected stages[] = {
+        {"foliage_mesh.vert.slang", "foliage_mesh", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}},
+        {"foliage_shadow.vert.slang", "foliage_shadow", {0, 3, 4, 5, 6, 9}},
+        {"foliage_shadow_alpha.vert.slang", "foliage_shadow_alpha", {0, 1, 3, 4, 5, 6, 9}},
+    };
+    for (const Expected& stage : stages) {
+        CAPTURE(stage.file);
+        const auto compiled = compile_with(stage.file, ShaderStage::Vertex, stage.scratch, {});
+        REQUIRE_FALSE(compiled.spirv.empty());
+        const ShaderParameter* record = find_by_name(compiled.reflection, "vegetation_params");
+        REQUIRE(record != nullptr);
+        CHECK(record->set == aurore::rhi::kVegetationParamsDescriptorSet);
+        CHECK(record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
+        CHECK(find_by_name(compiled.reflection, "pc") != nullptr);
+        CHECK(interface_locations(compiled.spirv, 1) == stage.inputs);
     }
 }
 

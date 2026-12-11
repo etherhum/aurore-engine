@@ -38,7 +38,7 @@ using aurore::scene::Scene;
 
 namespace {
 
-constexpr std::array<MenuCommand, 20> kAllCommands = {
+constexpr std::array<MenuCommand, 21> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::LoadScene,
@@ -53,6 +53,7 @@ constexpr std::array<MenuCommand, 20> kAllCommands = {
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
     MenuCommand::CreateTerrain,
+    MenuCommand::CreateVegetation,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleShowAllColliders,
     MenuCommand::Play,
@@ -113,6 +114,7 @@ struct Recorder {
             .create_directional_light = [this] { calls.emplace_back("create_directional"); },
             .create_point_light = [this] { calls.emplace_back("create_point"); },
             .create_terrain = [this] { calls.emplace_back("create_terrain"); },
+            .create_vegetation = [this] { calls.emplace_back("create_vegetation"); },
             .toggle_assets_panel = [this] { calls.emplace_back("toggle_assets"); },
             .toggle_show_all_colliders = [this] { calls.emplace_back("toggle_colliders"); },
             .play = [this] { calls.emplace_back("play"); },
@@ -165,7 +167,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 11> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 12> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::Undo, "undo"},
             {MenuCommand::Redo, "redo"},
@@ -175,6 +177,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreateDirectionalLight, "create_directional"},
             {MenuCommand::CreatePointLight, "create_point"},
             {MenuCommand::CreateTerrain, "create_terrain"},
+            {MenuCommand::CreateVegetation, "create_vegetation"},
             {MenuCommand::ToggleAssetsPanel, "toggle_assets"},
             {MenuCommand::ToggleShowAllColliders, "toggle_colliders"},
         }};

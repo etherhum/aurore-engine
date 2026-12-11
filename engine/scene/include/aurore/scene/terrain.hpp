@@ -82,6 +82,23 @@ make_imported_terrain(ecs::Terrain settings, const assets::HeightImage& image);
 [[nodiscard]] core::Vec3 terrain_sample_normal(const ecs::Terrain& terrain, std::uint32_t x,
                                                std::uint32_t z) noexcept;
 
+// The surface at a terrain-local (x, z): its height in meters on the two triangles of the cell,
+// split along its (x0, z0)-(x1, z1) diagonal like the drawn chunks and the collision; the slope of
+// that triangle in degrees; and the layer weights interpolated bilinearly from the cell's four
+// samples as fractions in [0, 1] (all 0 without weight data). nullopt outside the terrain, for a
+// non-finite position or for unusable heights.
+struct TerrainSurfacePoint {
+    float height = 0.0F;
+    float slope_degrees = 0.0F;
+    std::array<float, ecs::kTerrainLayerCount> weights{};
+};
+[[nodiscard]] std::optional<TerrainSurfacePoint>
+terrain_surface_at(const ecs::Terrain& terrain, float local_x, float local_z) noexcept;
+
+// terrain_surface_at's height (used by the editor's brushes and the vegetation re-snap).
+[[nodiscard]] std::optional<float> terrain_height_at(const ecs::Terrain& terrain, float local_x,
+                                                     float local_z) noexcept;
+
 // The rule weights of one sample (layers 0-3, summing to 255) for its slope in degrees and its
 // height as a fraction [0, 1] of the 16-bit range. Precondition: valid rules.
 [[nodiscard]] std::array<std::uint8_t, ecs::kTerrainLayerCount>

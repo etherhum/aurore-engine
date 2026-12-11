@@ -12,6 +12,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -162,6 +163,9 @@ public:
                                              .depth_write = desc.depth_write_enable,
                                              .depth_compare = desc.depth_compare,
                                              .depth_only = desc.depth_only});
+        vertex_shader_hashes_[handle.id] = std::hash<std::string_view>{}(
+            std::string_view(reinterpret_cast<const char*>(desc.vertex_shader.spirv.data()),
+                             desc.vertex_shader.spirv.size()));
         return handle;
     }
     rhi::PipelineHandle create_compute_pipeline(const rhi::ComputePipelineDesc&) override {
@@ -182,6 +186,12 @@ public:
     };
     [[nodiscard]] const std::vector<GraphicsPipelineDepth>& graphics_pipeline_depths() const {
         return graphics_pipeline_depths_;
+    }
+
+    // A hash of the vertex stage's SPIR-V a graphics pipeline was created with (0038:T003a), or 0.
+    [[nodiscard]] std::size_t vertex_shader_hash(rhi::PipelineHandle pipeline) const {
+        const auto found = vertex_shader_hashes_.find(pipeline.id);
+        return found != vertex_shader_hashes_.end() ? found->second : 0;
     }
 
     [[nodiscard]] std::size_t graphics_pipelines_created() const {
@@ -578,6 +588,21 @@ public:
         terrain_bytes_.resize(size);
         std::memcpy(terrain_bytes_.data(), data, size);
     }
+    // Mirrors Device::update_vegetation (0038:T003) like update_terrain.
+    void update_vegetation(const void* data, std::size_t size) override {
+        if (size != rhi::kVegetationParamsSize) {
+            throw std::runtime_error("CountingDevice: update_vegetation size mismatch");
+        }
+        ++vegetation_uploads_;
+        vegetation_bytes_.resize(size);
+        std::memcpy(vegetation_bytes_.data(), data, size);
+    }
+    [[nodiscard]] std::size_t vegetation_uploads() const {
+        return vegetation_uploads_;
+    }
+    [[nodiscard]] const std::vector<std::uint8_t>& vegetation_bytes() const {
+        return vegetation_bytes_;
+    }
     [[nodiscard]] std::size_t terrain_uploads() const {
         return terrain_uploads_;
     }
@@ -776,6 +801,10 @@ public:
         void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
             reject("draw_indexed");
         }
+        void draw_indexed_indirect(rhi::BufferHandle, std::uint64_t, std::uint32_t,
+                                   std::uint32_t) override {
+            reject("draw_indexed_indirect");
+        }
         void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
         void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
         void transition_image(rhi::ImageHandle image, const rhi::ImageSubresourceRange& range,
@@ -851,6 +880,7 @@ public:
         BindPassInputs,
         Draw,
         DrawIndexed,
+        DrawIndexedIndirect,
         Transition,
         Dispatch,
     };
@@ -865,6 +895,14 @@ public:
 
         std::vector<ComputeBind> compute_binds;
         std::vector<RecordedTransition> transitions;
+        // The draw_indexed_indirect calls, in order (0038:T003).
+        struct IndirectDraw {
+            rhi::BufferHandle buffer;
+            std::uint64_t offset = 0;
+            std::uint32_t draw_count = 0;
+            std::uint32_t stride = 0;
+        };
+        std::vector<IndirectDraw> indirect_draws;
         std::uint32_t dispatches = 0;
         std::vector<PassInputBind> pass_input_binds;
         std::vector<ImageTransition> image_transitions;
@@ -921,6 +959,11 @@ public:
         }
         void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
             events.push_back(FrameEvent::DrawIndexed);
+        }
+        void draw_indexed_indirect(rhi::BufferHandle buffer, std::uint64_t offset,
+                                   std::uint32_t draw_count, std::uint32_t stride) override {
+            indirect_draws.push_back({buffer, offset, draw_count, stride});
+            events.push_back(FrameEvent::DrawIndexedIndirect);
         }
         void push_constants(rhi::PipelineHandle pipeline, const void* data,
                             std::uint32_t size) override {
@@ -1033,6 +1076,7 @@ private:
     std::size_t materials_destroyed_ = 0;
     std::size_t invalid_destroys_ = 0;
     std::size_t graphics_pipelines_created_ = 0;
+    std::unordered_map<std::uint64_t, std::size_t> vertex_shader_hashes_;
     std::vector<GraphicsPipelineDepth> graphics_pipeline_depths_;
     std::size_t compute_pipelines_created_ = 0;
     std::size_t light_uploads_ = 0;
@@ -1077,6 +1121,8 @@ private:
     std::vector<std::uint8_t> fog_bytes_;
     std::size_t terrain_uploads_ = 0;
     std::vector<std::uint8_t> terrain_bytes_;
+    std::size_t vegetation_uploads_ = 0;
+    std::vector<std::uint8_t> vegetation_bytes_;
     bool frames_enabled_ = false;
     std::size_t frames_rendered_ = 0;
     FrameCommandList frame_commands_{*this};

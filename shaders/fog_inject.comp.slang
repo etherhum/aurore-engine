@@ -35,7 +35,7 @@ struct LightData {
 struct ShadowCascadeData {
     float4x4 view_projection;
     float far_split_depth;
-    float _pad0;
+    float texel_world_size; // m: one shadow-map texel of this cascade (0038:T005b)
     float _pad1;
     float _pad2;
 };

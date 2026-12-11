@@ -10,6 +10,9 @@
 
 namespace aurore::rhi {
 
+// The size of one draw_indexed_indirect record (VkDrawIndexedIndirectCommand): five 32-bit words.
+inline constexpr std::uint32_t kDrawIndexedIndirectCommandSize = 20;
+
 struct OffscreenRenderingDesc {
     ImageHandle color_image{};
     ImageHandle depth_image{};
@@ -96,6 +99,18 @@ public:
     virtual void draw_indexed(std::uint32_t index_count, std::uint32_t first_index = 0,
                               std::uint32_t instance_count = 1,
                               std::uint32_t first_instance = 0) = 0;
+
+    // `draw_count` indexed draws whose arguments the GPU reads from `buffer` (BufferUsage::
+    // IndirectBuffer) at `offset`, `stride` bytes apart (ADR-0037 section 3, 0038:T003). Each
+    // record is kDrawIndexedIndirectCommandSize bytes: index count, instance count, first index,
+    // vertex offset (int32) and first instance, all 32-bit. One multi-draw where the device
+    // supports multiDrawIndirect, else one call per draw; a non-zero first instance needs
+    // drawIndirectFirstInstance, so portable callers bind the instance stream at an offset and
+    // write 0. Throws std::invalid_argument for an offset that is not a multiple of 4 or, with
+    // draw_count > 1, a stride that is not a multiple of 4 or is smaller than a record; draw_count
+    // == 0 draws nothing. The buffer must stay alive until the frame completes.
+    virtual void draw_indexed_indirect(BufferHandle buffer, std::uint64_t offset,
+                                       std::uint32_t draw_count, std::uint32_t stride) = 0;
 
     // Uploads `size` bytes of push-constant data at offset 0 (M3's shared
     // pipeline layout push constant range — see vulkan_pipeline.cpp),

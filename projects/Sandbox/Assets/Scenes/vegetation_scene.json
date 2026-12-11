@@ -1,0 +1,1285 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": "Terrain",
+        "Terrain": {
+          "generator": {
+            "lacunarity": 2.0,
+            "octaves": 6,
+            "persistence": 0.5,
+            "seed": 7,
+            "wavelength_meters": 96.0
+          },
+          "height_scale": 30.0,
+          "heights_file": "vegetation_scene.terrain0.r16",
+          "layers": [
+            {
+              "base_color": "d43569f1-df0b-492c-80f3-424b47d71a1d",
+              "blend_contrast": 0.6000000238418579,
+              "height": "916722af-17ad-4c25-9163-76123724762d",
+              "normal": "85a3b27e-bdee-4089-a9c3-e5d91a3eb4c6",
+              "roughness": "aab72e3a-f3e3-43d6-bd80-4d90c9f463e3",
+              "tiling_meters": 2.5,
+              "triplanar": false
+            },
+            {
+              "base_color": "5d55c04c-bd04-4b00-bfd2-894910360f91",
+              "blend_contrast": 0.4000000059604645,
+              "height": "228afcb6-13d8-4a59-b9df-03228d0cfa72",
+              "normal": "aaea15d6-5615-46d3-b3e3-521245baba0f",
+              "tiling_meters": 2.0,
+              "triplanar": false
+            },
+            {
+              "base_color": "2fe7f393-e86a-4f0c-b556-7ba8ca2aeb2e",
+              "blend_contrast": 0.800000011920929,
+              "height": "295fca68-9b90-456e-a657-53c0dd895bc3",
+              "normal": "b4dec445-457f-43c1-a287-d6d4088ee30f",
+              "roughness": "c7946fa2-343b-4f6f-8171-112bb5973581",
+              "tiling_meters": 6.0,
+              "triplanar": true
+            },
+            {
+              "blend_contrast": 0.5,
+              "tiling_meters": 4.0,
+              "triplanar": false
+            }
+          ],
+          "rules": {
+            "grass_height_max": 0.800000011920929,
+            "grass_height_min": 0.6000000238418579,
+            "grass_slope_max_degrees": 26.0,
+            "grass_slope_min_degrees": 12.0,
+            "rock_slope_max_degrees": 40.0,
+            "rock_slope_min_degrees": 28.0
+          },
+          "sample_count": 257,
+          "spacing": 0.5,
+          "weights_file": "vegetation_scene.terrain0.splat"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            -16.811626434326172,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 0,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Light": {
+          "cast_shadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "intensity": 100000.0,
+          "range": 0.0,
+          "type": "directional"
+        },
+        "Name": "Sun",
+        "Transform": {
+          "position": [
+            0.0,
+            20.0,
+            0.0
+          ],
+          "rotation": [
+            -0.2698698937892914,
+            0.08112340420484543,
+            0.9188565015792847,
+            0.2762099802494049
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 1,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "CharacterController": {
+          "height": 1.7999999523162842,
+          "jump_height": 1.0,
+          "max_slope_degrees": 45.0,
+          "radius": 0.30000001192092896,
+          "step_height": 0.30000001192092896,
+          "walk_speed": 5.0
+        },
+        "Name": "Player",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 2,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Torso",
+        "Transform": {
+          "position": [
+            0.0,
+            0.699999988079071,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.4000000059604645,
+            1.399999976158142,
+            0.23999999463558197
+          ]
+        }
+      },
+      "id": 3,
+      "parent_ref": 2
+    },
+    {
+      "components": {
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Head",
+        "Transform": {
+          "position": [
+            0.0,
+            1.600000023841858,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.30000001192092896,
+            0.30000001192092896,
+            0.30000001192092896
+          ]
+        }
+      },
+      "id": 4,
+      "parent_ref": 2
+    },
+    {
+      "components": {
+        "MaterialRef": {
+          "material": "3f87ed29-5970-4e9e-a866-3a89722eed49"
+        },
+        "MeshRenderer": {
+          "first_index": 0,
+          "mesh": "555c2936-7c82-4d9a-87d6-af13f7122587"
+        },
+        "Name": "Visor",
+        "Transform": {
+          "position": [
+            0.0,
+            1.6200000047683716,
+            -0.16500000655651093
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.20000000298023224,
+            0.07999999821186066,
+            0.05000000074505806
+          ]
+        }
+      },
+      "id": 5,
+      "parent_ref": 2
+    },
+    {
+      "components": {
+        "Camera": {
+          "collision_radius": 0.20000000298023224,
+          "distance": 4.0,
+          "far": 200.0,
+          "follow_damping": 0.10000000149011612,
+          "fov_degrees": 60.0,
+          "max_pitch_degrees": 70.0,
+          "min_pitch_degrees": -60.0,
+          "near": 0.10000000149011612,
+          "pivot_height": 1.600000023841858,
+          "sensitivity": 0.0024999999441206455
+        },
+        "Name": "Follow Camera",
+        "Transform": {
+          "position": [
+            0.0,
+            3.0,
+            5.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 6,
+      "parent_ref": null
+    },
+    {
+      "components": {
+        "Name": "Vegetation",
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Vegetation": {
+          "grass": {
+            "color_variation": 0.20000000298023224,
+            "draw_distance": 60.0,
+            "enabled": true,
+            "height_max": 0.6000000238418579,
+            "height_min": 0.25,
+            "layer_density": [
+              0.0,
+              40.0,
+              0.0,
+              0.0
+            ],
+            "width_max": 0.05000000074505806,
+            "width_min": 0.019999999552965164
+          },
+          "instances_file": "vegetation_scene.vegetation7.veg",
+          "plant_types": [
+            {
+              "cast_shadows": false,
+              "draw_distance": 50.0,
+              "mesh": "7e8f659d-27a2-4364-bff8-7a9ba781c76b",
+              "name": "Fern A",
+              "parts": [
+                {
+                  "first_index": 13896,
+                  "material": "b21ec16b-c615-4386-ba34-457bbe40f34c",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  1.0,
+                  3.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.800000011920929,
+                "scale_max": 1.2999999523162842,
+                "scale_min": 0.800000011920929,
+                "seed": 11,
+                "slope_max_degrees": 35.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.30000001192092896,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 50.0,
+              "mesh": "7e8f659d-27a2-4364-bff8-7a9ba781c76b",
+              "name": "Fern B",
+              "parts": [
+                {
+                  "first_index": 0,
+                  "material": "b21ec16b-c615-4386-ba34-457bbe40f34c",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  1.0,
+                  3.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.800000011920929,
+                "scale_max": 1.2999999523162842,
+                "scale_min": 0.800000011920929,
+                "seed": 12,
+                "slope_max_degrees": 35.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.30000001192092896,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 50.0,
+              "mesh": "7e8f659d-27a2-4364-bff8-7a9ba781c76b",
+              "name": "Fern C",
+              "parts": [
+                {
+                  "first_index": 7152,
+                  "material": "b21ec16b-c615-4386-ba34-457bbe40f34c",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  1.0,
+                  3.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.800000011920929,
+                "scale_max": 1.2999999523162842,
+                "scale_min": 0.800000011920929,
+                "seed": 13,
+                "slope_max_degrees": 35.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.30000001192092896,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 50.0,
+              "mesh": "7e8f659d-27a2-4364-bff8-7a9ba781c76b",
+              "name": "Fern D",
+              "parts": [
+                {
+                  "first_index": 16248,
+                  "material": "b21ec16b-c615-4386-ba34-457bbe40f34c",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  1.0,
+                  3.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.800000011920929,
+                "scale_max": 1.2999999523162842,
+                "scale_min": 0.800000011920929,
+                "seed": 14,
+                "slope_max_degrees": 35.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.30000001192092896,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 30.0,
+              "mesh": "5f692c82-6d91-4658-bf5a-0403dfdf10dc",
+              "name": "Dandelion A",
+              "parts": [
+                {
+                  "first_index": 0,
+                  "material": "d4654a54-6fce-40d2-84cb-2d339cc76fb0",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.0,
+                  4.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.4000000059604645,
+                "scale_max": 1.2000000476837158,
+                "scale_min": 0.800000011920929,
+                "seed": 21,
+                "slope_max_degrees": 25.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.20000000298023224,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 30.0,
+              "mesh": "5f692c82-6d91-4658-bf5a-0403dfdf10dc",
+              "name": "Dandelion B",
+              "parts": [
+                {
+                  "first_index": 70626,
+                  "material": "d4654a54-6fce-40d2-84cb-2d339cc76fb0",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.0,
+                  4.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.4000000059604645,
+                "scale_max": 1.2000000476837158,
+                "scale_min": 0.800000011920929,
+                "seed": 22,
+                "slope_max_degrees": 25.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.20000000298023224,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 30.0,
+              "mesh": "5f692c82-6d91-4658-bf5a-0403dfdf10dc",
+              "name": "Dandelion C",
+              "parts": [
+                {
+                  "first_index": 140700,
+                  "material": "d4654a54-6fce-40d2-84cb-2d339cc76fb0",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.0,
+                  4.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.4000000059604645,
+                "scale_max": 1.2000000476837158,
+                "scale_min": 0.800000011920929,
+                "seed": 23,
+                "slope_max_degrees": 25.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.20000000298023224,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 30.0,
+              "mesh": "5f692c82-6d91-4658-bf5a-0403dfdf10dc",
+              "name": "Dandelion D",
+              "parts": [
+                {
+                  "first_index": 150240,
+                  "material": "d4654a54-6fce-40d2-84cb-2d339cc76fb0",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.0,
+                  4.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.4000000059604645,
+                "scale_max": 1.2000000476837158,
+                "scale_min": 0.800000011920929,
+                "seed": 24,
+                "slope_max_degrees": 25.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.20000000298023224,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": false,
+              "draw_distance": 30.0,
+              "mesh": "5f692c82-6d91-4658-bf5a-0403dfdf10dc",
+              "name": "Dandelion E",
+              "parts": [
+                {
+                  "first_index": 158052,
+                  "material": "d4654a54-6fce-40d2-84cb-2d339cc76fb0",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.0,
+                  4.0,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 0.4000000059604645,
+                "scale_max": 1.2000000476837158,
+                "scale_min": 0.800000011920929,
+                "seed": 25,
+                "slope_max_degrees": 25.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.20000000298023224,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": true,
+              "draw_distance": 60.0,
+              "mesh": "89d1f5d2-ba05-4ab7-83e2-6d9a820bd14f",
+              "name": "Shrub",
+              "parts": [
+                {
+                  "first_index": 0,
+                  "material": "ffb8f719-9b17-41ba-a9b0-7985520ac8d5",
+                  "position": [
+                    1.159999966621399,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.5,
+                  0.5,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 3.0,
+                "scale_max": 1.2999999523162842,
+                "scale_min": 0.8999999761581421,
+                "seed": 31,
+                "slope_max_degrees": 30.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.5,
+              "tree": false,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "half_extents": [
+                  0.5,
+                  0.5,
+                  0.5
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": true,
+              "draw_distance": 90.0,
+              "mesh": "bde4251e-6506-46c0-abdf-0b10821c0196",
+              "name": "Fir Sapling A",
+              "parts": [
+                {
+                  "first_index": 0,
+                  "material": "ebb1082a-eb63-4a33-8c56-14d1906f76b6",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                },
+                {
+                  "first_index": 1638,
+                  "material": "d59bb7b4-2ccc-4479-ac1a-252bff204ebb",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.10000000149011612,
+                  0.15000000596046448,
+                  0.10000000149011612,
+                  0.0
+                ],
+                "min_spacing": 2.0,
+                "scale_max": 1.600000023841858,
+                "scale_min": 1.0,
+                "seed": 41,
+                "slope_max_degrees": 35.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.699999988079071,
+              "tree": true,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.4000000059604645,
+                  0.0
+                ],
+                "half_extents": [
+                  0.05999999865889549,
+                  0.4000000059604645,
+                  0.05999999865889549
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": true,
+              "draw_distance": 90.0,
+              "mesh": "bde4251e-6506-46c0-abdf-0b10821c0196",
+              "name": "Fir Sapling B",
+              "parts": [
+                {
+                  "first_index": 472206,
+                  "material": "ebb1082a-eb63-4a33-8c56-14d1906f76b6",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                },
+                {
+                  "first_index": 473736,
+                  "material": "d59bb7b4-2ccc-4479-ac1a-252bff204ebb",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.10000000149011612,
+                  0.15000000596046448,
+                  0.10000000149011612,
+                  0.0
+                ],
+                "min_spacing": 2.0,
+                "scale_max": 1.600000023841858,
+                "scale_min": 1.0,
+                "seed": 42,
+                "slope_max_degrees": 35.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.699999988079071,
+              "tree": true,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.4000000059604645,
+                  0.0
+                ],
+                "half_extents": [
+                  0.05999999865889549,
+                  0.4000000059604645,
+                  0.05999999865889549
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": true,
+              "draw_distance": 90.0,
+              "mesh": "bde4251e-6506-46c0-abdf-0b10821c0196",
+              "name": "Fir Sapling C",
+              "parts": [
+                {
+                  "first_index": 924834,
+                  "material": "ebb1082a-eb63-4a33-8c56-14d1906f76b6",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                },
+                {
+                  "first_index": 925986,
+                  "material": "d59bb7b4-2ccc-4479-ac1a-252bff204ebb",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.10000000149011612,
+                  0.15000000596046448,
+                  0.10000000149011612,
+                  0.0
+                ],
+                "min_spacing": 2.0,
+                "scale_max": 1.600000023841858,
+                "scale_min": 1.0,
+                "seed": 43,
+                "slope_max_degrees": 35.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.699999988079071,
+              "tree": true,
+              "trunk": {
+                "center": [
+                  0.0,
+                  0.4000000059604645,
+                  0.0
+                ],
+                "half_extents": [
+                  0.05999999865889549,
+                  0.4000000059604645,
+                  0.05999999865889549
+                ],
+                "shape": "box"
+              }
+            },
+            {
+              "cast_shadows": true,
+              "draw_distance": 150.0,
+              "mesh": "327c50bb-027d-4e51-878c-9299a2e8a50b",
+              "name": "Small Tree",
+              "parts": [
+                {
+                  "first_index": 0,
+                  "material": "9abebda0-17bb-4331-8016-8b974f40c434",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                },
+                {
+                  "first_index": 284442,
+                  "material": "d4362b79-95b6-4308-8cf0-eeafb72af45b",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                },
+                {
+                  "first_index": 6102582,
+                  "material": "9abebda0-17bb-4331-8016-8b974f40c434",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "scatter": {
+                "height_max": 1.0,
+                "height_min": 0.0,
+                "layer_density": [
+                  0.10000000149011612,
+                  0.15000000596046448,
+                  0.0,
+                  0.0
+                ],
+                "min_spacing": 8.0,
+                "scale_max": 1.2000000476837158,
+                "scale_min": 0.8999999761581421,
+                "seed": 51,
+                "slope_max_degrees": 25.0,
+                "slope_min_degrees": 0.0
+              },
+              "stiffness": 0.8500000238418579,
+              "tree": true,
+              "trunk": {
+                "center": [
+                  0.18000000715255737,
+                  0.8999999761581421,
+                  0.1599999964237213
+                ],
+                "half_extents": [
+                  0.27000001072883606,
+                  0.8999999761581421,
+                  0.27000001072883606
+                ],
+                "shape": "box"
+              }
+            }
+          ]
+        }
+      },
+      "id": 7,
+      "parent_ref": null
+    }
+  ],
+  "exposure": {
+    "ev100": 15.0
+  },
+  "fog": {
+    "albedo": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "anisotropy": 0.6000000238418579,
+    "base_height": -6.0,
+    "density": 0.014999999664723873,
+    "height_falloff": 0.11999999731779099,
+    "noise_scale": 16.0,
+    "noise_strength": 0.30000001192092896,
+    "volumetric_distance": 96.0
+  },
+  "sky": {
+    "aerosol_density": 1.0,
+    "ground_albedo": [
+      0.30000001192092896,
+      0.30000001192092896,
+      0.30000001192092896
+    ]
+  },
+  "version": 5,
+  "wind": {
+    "gustiness": 0.0,
+    "velocity": [
+      1.0,
+      0.0,
+      0.5
+    ]
+  }
+}

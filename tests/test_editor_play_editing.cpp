@@ -317,7 +317,8 @@ TEST_CASE("Undo and redo in Play act on the Play history only", "[editor][play]"
     REQUIRE(session.stop(scene, selection));
 }
 
-TEST_CASE("Save, Load, Import, material asset and terrain data editing are refused while playing",
+TEST_CASE("Save, Load, Import, material asset, terrain and vegetation data editing are refused "
+          "while playing",
           "[editor][play]") {
     auto scene = make_scene();
     SelectionState selection;
@@ -326,7 +327,7 @@ TEST_CASE("Save, Load, Import, material asset and terrain data editing are refus
     for (const PlayGuardedAction action :
          {PlayGuardedAction::SaveScene, PlayGuardedAction::LoadScene, PlayGuardedAction::ImportMesh,
           PlayGuardedAction::ImportEnvironment, PlayGuardedAction::EditMaterialAsset,
-          PlayGuardedAction::EditTerrainData}) {
+          PlayGuardedAction::EditTerrainData, PlayGuardedAction::EditVegetationData}) {
         CHECK_FALSE(play_refusal(session, action).has_value());
         CHECK_FALSE(refuse_while_playing(session, action).has_value());
     }
@@ -342,6 +343,8 @@ TEST_CASE("Save, Load, Import, material asset and terrain data editing are refus
           "Material editing refused: Stop Play to edit materials");
     CHECK(play_refusal(session, PlayGuardedAction::EditTerrainData) ==
           "Terrain editing refused: Stop Play to edit terrain data");
+    CHECK(play_refusal(session, PlayGuardedAction::EditVegetationData) ==
+          "Vegetation editing refused: Stop Play to edit vegetation data");
     CHECK(refuse_while_playing(session, PlayGuardedAction::SaveScene) ==
           play_refusal(session, PlayGuardedAction::SaveScene));
 
@@ -362,7 +365,7 @@ TEST_CASE("Save, Load, Import, material asset and terrain data editing are refus
     for (const PlayGuardedAction action :
          {PlayGuardedAction::SaveScene, PlayGuardedAction::LoadScene, PlayGuardedAction::ImportMesh,
           PlayGuardedAction::ImportEnvironment, PlayGuardedAction::EditMaterialAsset,
-          PlayGuardedAction::EditTerrainData}) {
+          PlayGuardedAction::EditTerrainData, PlayGuardedAction::EditVegetationData}) {
         CHECK_FALSE(play_refusal(session, action).has_value());
     }
     CHECK(guarded_save());

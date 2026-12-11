@@ -272,6 +272,11 @@ public:
     // programming error and throws std::runtime_error.
     virtual void update_terrain(const void* data, std::size_t size) = 0;
 
+    // Replaces the vegetation record at kVegetationParamsDescriptorBinding (kVegetationParamsSize
+    // bytes, 0038:T003), mirroring update_terrain exactly. A size other than kVegetationParamsSize
+    // is a programming error and throws std::runtime_error.
+    virtual void update_vegetation(const void* data, std::size_t size) = 0;
+
     // Runs one blocking compute submission (ADR-0023 section 4, 0024:T001a): makes the images of
     // `desc` visible to compute shaders through the dedicated set kComputeJobDescriptorSet (see
     // ComputeJobDesc), calls `record` once with a command list that accepts compute commands

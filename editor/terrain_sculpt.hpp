@@ -10,6 +10,7 @@
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/terrain.hpp>
 #include <aurore/scene/scene.hpp>
+#include <aurore/scene/terrain.hpp>
 
 #include <array>
 #include <cstdint>
@@ -85,11 +86,9 @@ void paint_layer_shares(TerrainLayerShares& shares, std::uint32_t layer, double 
 // smoothstep down to 0 at the radius, 0 beyond.
 [[nodiscard]] float sculpt_falloff_weight(float distance, float radius, float falloff) noexcept;
 
-// The surface height in meters at a terrain-local (x, z): the two triangles of the cell, split
-// along its (x0, z0)-(x1, z1) diagonal like the drawn chunks and the collision. nullopt outside
-// the terrain or for invalid data.
-[[nodiscard]] std::optional<float> terrain_height_at(const ecs::Terrain& terrain, float local_x,
-                                                     float local_z) noexcept;
+// The surface height in meters at a terrain-local (x, z), shared with the vegetation re-snap: it
+// lives in the scene module since 0038:T002a.
+using scene::terrain_height_at;
 
 struct TerrainHit {
     core::Vec3 world{0.0F};

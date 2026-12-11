@@ -113,6 +113,48 @@ void write_optional(ecs::Registry& registry, ecs::Entity entity,
     return (terrain->heights.size() * sizeof(std::uint16_t)) + terrain->weights.size();
 }
 
+// The instances and parts a vegetation entry holds (an estimate of its variable part).
+[[nodiscard]] std::size_t
+vegetation_bytes(const std::optional<ecs::Vegetation>& vegetation) noexcept {
+    if (!vegetation.has_value()) {
+        return 0;
+    }
+    std::size_t bytes = vegetation->instances.size() * sizeof(ecs::PlantInstance);
+    for (const ecs::PlantType& type : vegetation->plant_types) {
+        bytes += sizeof(ecs::PlantType) + type.name.size() +
+                 (type.parts.size() * sizeof(ecs::PlantPart));
+    }
+    return bytes;
+}
+
+// Whether every change of `plants` can be written: no change, or a live vegetation holding each
+// index.
+[[nodiscard]] bool plant_heights_ready(const ecs::Registry& registry,
+                                       const std::vector<PlantHeightChange>& changes,
+                                       ecs::Entity vegetation) {
+    if (changes.empty()) {
+        return true;
+    }
+    if (!registry.valid(vegetation) || !registry.has<ecs::Vegetation>(vegetation)) {
+        return false;
+    }
+    const std::size_t count = registry.get<ecs::Vegetation>(vegetation).instances.size();
+    return std::ranges::all_of(changes,
+                               [count](const PlantHeightChange& c) { return c.index < count; });
+}
+
+void write_plant_heights(ecs::Registry& registry, const std::vector<PlantHeightChange>& changes,
+                         ecs::Entity vegetation, bool undoing) {
+    if (changes.empty()) {
+        return;
+    }
+    std::vector<ecs::PlantInstance>& instances =
+        registry.get<ecs::Vegetation>(vegetation).instances;
+    for (const PlantHeightChange& change : changes) {
+        instances[change.index].position[1] = undoing ? change.before : change.after;
+    }
+}
+
 void rewrite_snapshot(EntitySnapshot& snapshot,
                       const std::unordered_map<std::uint64_t, ecs::Entity>& map) {
     if (const auto found = map.find(entity_key(snapshot.origin)); found != map.end()) {
@@ -215,6 +257,7 @@ void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entit
     end_light_edit(registry);
     end_physics_edit(registry);
     end_terrain_edit(registry);
+    end_vegetation_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
@@ -263,6 +306,7 @@ void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity en
     end_light_edit(registry);
     end_physics_edit(registry);
     end_terrain_edit(registry);
+    end_vegetation_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
@@ -311,6 +355,7 @@ void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity 
     end_light_edit(registry);
     end_physics_edit(registry);
     end_terrain_edit(registry);
+    end_vegetation_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity)) {
@@ -342,7 +387,11 @@ void EditHistory::record_terrain(ecs::Entity entity, std::optional<ecs::Terrain>
     if (before == after) {
         return;
     }
-    push(TerrainEdit{.entity = entity, .before = std::move(before), .after = std::move(after)});
+    push(TerrainEdit{.entity = entity,
+                     .before = std::move(before),
+                     .after = std::move(after),
+                     .settings_only = false,
+                     .plants = {}});
 }
 
 void EditHistory::record_terrain_heights(ecs::Entity entity, std::uint32_t sample_count,
@@ -356,7 +405,8 @@ void EditHistory::record_terrain_heights(ecs::Entity entity, std::uint32_t sampl
                             .sample_count = sample_count,
                             .rect = rect,
                             .before = std::move(before),
-                            .after = std::move(after)});
+                            .after = std::move(after),
+                            .plants = {}});
 }
 
 void EditHistory::record_terrain_weights(ecs::Entity entity, std::uint32_t sample_count,
@@ -383,7 +433,8 @@ void EditHistory::record_terrain_settings(ecs::Entity entity, const ecs::Terrain
     push(TerrainEdit{.entity = entity,
                      .before = std::move(settings_before),
                      .after = std::move(settings_after),
-                     .settings_only = true});
+                     .settings_only = true,
+                     .plants = {}});
 }
 
 void EditHistory::begin_terrain_edit(const ecs::Registry& registry, ecs::Entity entity,
@@ -392,6 +443,7 @@ void EditHistory::begin_terrain_edit(const ecs::Registry& registry, ecs::Entity 
     end_light_edit(registry);
     end_physics_edit(registry);
     end_terrain_edit(registry);
+    end_vegetation_edit(registry);
     end_material_edit();
     end_environment_edit();
     if (registry.valid(entity) && registry.has<ecs::Terrain>(entity)) {
@@ -416,6 +468,124 @@ void EditHistory::cancel_terrain_edit() noexcept {
 
 bool EditHistory::terrain_edit_open() const noexcept {
     return open_terrain_edit_.has_value();
+}
+
+void EditHistory::attach_plant_heights(ecs::Entity vegetation,
+                                       std::vector<PlantHeightChange> changes) {
+    if (changes.empty() || undo_stack_.empty() || !redo_stack_.empty()) {
+        return;
+    }
+    Stored& newest = undo_stack_.back();
+    PlantHeights* plants =
+        std::visit(Overloaded{
+                       [](TerrainEdit& edit) -> PlantHeights* { return &edit.plants; },
+
+                       [](TerrainHeightsEdit& edit) -> PlantHeights* { return &edit.plants; },
+                       [](auto&) -> PlantHeights* { return nullptr; },
+                   },
+                   newest.entry);
+    if (plants == nullptr || !plants->changes.empty()) {
+        return;
+    }
+    const std::size_t bytes = changes.size() * sizeof(PlantHeightChange);
+    plants->vegetation = vegetation;
+    plants->changes = std::move(changes);
+    newest.bytes += bytes;
+    undo_bytes_ += bytes;
+}
+
+ecs::Vegetation vegetation_settings(const ecs::Vegetation& vegetation) {
+    ecs::Vegetation settings;
+    apply_vegetation_settings(settings, vegetation);
+    return settings;
+}
+
+void apply_vegetation_settings(ecs::Vegetation& target, const ecs::Vegetation& settings) {
+    target.plant_types = settings.plant_types;
+    target.grass = settings.grass;
+}
+
+void EditHistory::record_vegetation(ecs::Entity entity, std::optional<ecs::Vegetation> before,
+                                    std::optional<ecs::Vegetation> after) {
+    if (before == after) {
+        return;
+    }
+    push(VegetationEdit{.entity = entity, .before = std::move(before), .after = std::move(after)});
+}
+
+void EditHistory::record_vegetation_settings(ecs::Entity entity, const ecs::Vegetation& before,
+                                             const ecs::Vegetation& after) {
+    ecs::Vegetation settings_before = vegetation_settings(before);
+    ecs::Vegetation settings_after = vegetation_settings(after);
+    if (settings_before == settings_after) {
+        return;
+    }
+    push(VegetationEdit{.entity = entity,
+                        .before = std::move(settings_before),
+                        .after = std::move(settings_after),
+                        .settings_only = true});
+}
+
+void EditHistory::begin_vegetation_edit(const ecs::Registry& registry, ecs::Entity entity,
+                                        const ecs::Vegetation& before) {
+    end_transform_edit(registry);
+    end_light_edit(registry);
+    end_physics_edit(registry);
+    end_terrain_edit(registry);
+    end_vegetation_edit(registry);
+    end_material_edit();
+    end_environment_edit();
+    if (registry.valid(entity) && registry.has<ecs::Vegetation>(entity)) {
+        open_vegetation_edit_ =
+            OpenVegetationEdit{.entity = entity, .before = vegetation_settings(before)};
+    }
+}
+
+void EditHistory::end_vegetation_edit(const ecs::Registry& registry) {
+    if (!open_vegetation_edit_.has_value()) {
+        return;
+    }
+    const OpenVegetationEdit open = std::move(*open_vegetation_edit_);
+    open_vegetation_edit_.reset();
+    if (registry.valid(open.entity) && registry.has<ecs::Vegetation>(open.entity)) {
+        record_vegetation_settings(open.entity, open.before,
+                                   registry.get<ecs::Vegetation>(open.entity));
+    }
+}
+
+void EditHistory::cancel_vegetation_edit() noexcept {
+    open_vegetation_edit_.reset();
+}
+
+bool EditHistory::vegetation_edit_open() const noexcept {
+    return open_vegetation_edit_.has_value();
+}
+
+void EditHistory::record_vegetation_instances(ecs::Entity entity,
+                                              const std::vector<ecs::PlantInstance>& before,
+                                              const std::vector<ecs::PlantInstance>& after) {
+    if (before == after) {
+        return;
+    }
+    // The instances of `before` that `after` keeps are matched in order; the rest were removed,
+    // and what follows the last kept one in `after` was appended. Rebuilding is exact whatever the
+    // match picks among equal instances.
+    VegetationInstancesEdit edit{.entity = entity,
+                                 .before_count = before.size(),
+                                 .removed_indices = {},
+                                 .removed = {},
+                                 .added = {}};
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        if (kept < after.size() && before[i] == after[kept]) {
+            ++kept;
+        } else {
+            edit.removed_indices.push_back(static_cast<std::uint32_t>(i));
+            edit.removed.push_back(before[i]);
+        }
+    }
+    edit.added.assign(after.begin() + static_cast<std::ptrdiff_t>(kept), after.end());
+    push(std::move(edit));
 }
 
 void EditHistory::set_material_applier(MaterialApplier* applier) noexcept {
@@ -493,11 +663,16 @@ void EditHistory::record_fog(const std::optional<scene::FogSettings>& before,
     record_scene_setting<FogEdit>(before, after);
 }
 
+void EditHistory::record_wind(const scene::WindSettings& before, const scene::WindSettings& after) {
+    record_scene_setting<WindEdit>(before, after);
+}
+
 void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
     end_transform_edit(registry);
     end_light_edit(registry);
     end_physics_edit(registry);
     end_terrain_edit(registry);
+    end_vegetation_edit(registry);
     end_material_edit();
     environment_open_ = true;
     environment_entry_live_ = false;
@@ -519,6 +694,7 @@ void EditHistory::begin_material_edit(const ecs::Registry& registry,
     end_light_edit(registry);
     end_physics_edit(registry);
     end_terrain_edit(registry);
+    end_vegetation_edit(registry);
     end_material_edit();
     end_environment_edit();
     open_material_edit_ = OpenMaterialEdit{.material = material, .before = before};
@@ -653,12 +829,14 @@ void EditHistory::clear() noexcept {
     open_light_edit_.reset();
     open_physics_edit_.reset();
     open_terrain_edit_.reset();
+    open_vegetation_edit_.reset();
     open_material_edit_.reset();
     environment_open_ = false;
     environment_entry_live_ = false;
 }
 
 void EditHistory::push(Entry entry) {
+    ++pushes_;
     redo_stack_.clear();             // a new edit after an undo starts a new branch
     environment_entry_live_ = false; // the newest entry is not the open interaction's any more
     Stored stored{.entry = std::move(entry), .bytes = sizeof(Stored)};
@@ -676,12 +854,22 @@ void EditHistory::push(Entry entry) {
             [](const ExposureEdit&) -> std::size_t { return 0; },
             [](const SkyEdit&) -> std::size_t { return 0; },
             [](const FogEdit&) -> std::size_t { return 0; },
+            [](const WindEdit&) -> std::size_t { return 0; },
             [](const PhysicsEdit&) -> std::size_t { return 0; },
             [](const TerrainEdit& edit) -> std::size_t {
-                return terrain_bytes(edit.before) + terrain_bytes(edit.after);
+                return terrain_bytes(edit.before) + terrain_bytes(edit.after) +
+                       (edit.plants.changes.size() * sizeof(PlantHeightChange));
             },
             [](const TerrainHeightsEdit& edit) -> std::size_t {
-                return (edit.before.size() + edit.after.size()) * sizeof(std::uint16_t);
+                return ((edit.before.size() + edit.after.size()) * sizeof(std::uint16_t)) +
+                       (edit.plants.changes.size() * sizeof(PlantHeightChange));
+            },
+            [](const VegetationEdit& edit) -> std::size_t {
+                return vegetation_bytes(edit.before) + vegetation_bytes(edit.after);
+            },
+            [](const VegetationInstancesEdit& edit) -> std::size_t {
+                return (edit.removed.size() + edit.added.size()) * sizeof(ecs::PlantInstance) +
+                       (edit.removed_indices.size() * sizeof(std::uint32_t));
             },
             [](const TerrainWeightsEdit& edit) -> std::size_t {
                 return edit.before.size() + edit.after.size();
@@ -710,6 +898,7 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
     end_light_edit(registry);
     end_physics_edit(registry);
     end_terrain_edit(registry);
+    end_vegetation_edit(registry);
     end_material_edit();
     end_environment_edit();
 
@@ -757,7 +946,8 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                 return true;
             },
             [&](TerrainEdit& edit) {
-                if (!registry.valid(edit.entity)) {
+                if (!registry.valid(edit.entity) ||
+                    !plant_heights_ready(registry, edit.plants.changes, edit.plants.vegetation)) {
                     return false;
                 }
                 const std::optional<ecs::Terrain>& target = undoing ? edit.before : edit.after;
@@ -769,11 +959,13 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                 } else {
                     write_optional(registry, edit.entity, target);
                 }
+                write_plant_heights(registry, edit.plants.changes, edit.plants.vegetation, undoing);
                 selection.select(registry, edit.entity);
                 return true;
             },
             [&](TerrainHeightsEdit& edit) {
-                if (!registry.valid(edit.entity) || !registry.has<ecs::Terrain>(edit.entity)) {
+                if (!registry.valid(edit.entity) || !registry.has<ecs::Terrain>(edit.entity) ||
+                    !plant_heights_ready(registry, edit.plants.changes, edit.plants.vegetation)) {
                     return false;
                 }
                 ecs::Terrain& terrain = registry.get<ecs::Terrain>(edit.entity);
@@ -791,6 +983,69 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                               terrain.heights.begin() +
                                   static_cast<std::ptrdiff_t>(
                                       ((std::size_t{edit.rect.z} + row) * n) + edit.rect.x));
+                }
+                write_plant_heights(registry, edit.plants.changes, edit.plants.vegetation, undoing);
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](VegetationEdit& edit) {
+                if (!registry.valid(edit.entity)) {
+                    return false;
+                }
+                const std::optional<ecs::Vegetation>& target = undoing ? edit.before : edit.after;
+                if (edit.settings_only) {
+                    if (!target.has_value() || !registry.has<ecs::Vegetation>(edit.entity)) {
+                        return false;
+                    }
+                    apply_vegetation_settings(registry.get<ecs::Vegetation>(edit.entity), *target);
+                } else {
+                    write_optional(registry, edit.entity, target);
+                }
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](VegetationInstancesEdit& edit) {
+                if (!registry.valid(edit.entity) || !registry.has<ecs::Vegetation>(edit.entity)) {
+                    return false;
+                }
+                std::vector<ecs::PlantInstance>& instances =
+                    registry.get<ecs::Vegetation>(edit.entity).instances;
+                const std::size_t kept = edit.before_count - edit.removed.size();
+                if (undoing) {
+                    if (instances.size() != kept + edit.added.size()) {
+                        return false;
+                    }
+                    // The kept ones in order, the removed ones back at their indices.
+                    std::vector<ecs::PlantInstance> rebuilt;
+                    rebuilt.reserve(edit.before_count);
+                    std::size_t next_kept = 0;
+                    std::size_t next_removed = 0;
+                    for (std::size_t i = 0; i < edit.before_count; ++i) {
+                        if (next_removed < edit.removed_indices.size() &&
+                            edit.removed_indices[next_removed] == i) {
+                            rebuilt.push_back(edit.removed[next_removed++]);
+                        } else {
+                            rebuilt.push_back(instances[next_kept++]);
+                        }
+                    }
+                    instances = std::move(rebuilt);
+                } else {
+                    if (instances.size() != edit.before_count) {
+                        return false;
+                    }
+                    std::vector<ecs::PlantInstance> rebuilt;
+                    rebuilt.reserve(kept + edit.added.size());
+                    std::size_t next_removed = 0;
+                    for (std::size_t i = 0; i < instances.size(); ++i) {
+                        if (next_removed < edit.removed_indices.size() &&
+                            edit.removed_indices[next_removed] == i) {
+                            ++next_removed;
+                        } else {
+                            rebuilt.push_back(instances[i]);
+                        }
+                    }
+                    rebuilt.insert(rebuilt.end(), edit.added.begin(), edit.added.end());
+                    instances = std::move(rebuilt);
                 }
                 selection.select(registry, edit.entity);
                 return true;
@@ -859,6 +1114,10 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
             },
             [&](FogEdit& edit) {
                 current_scene.set_fog(undoing ? edit.before : edit.after);
+                return true;
+            },
+            [&](WindEdit& edit) {
+                current_scene.set_wind(undoing ? edit.before : edit.after);
                 return true;
             },
             [&](ReparentEdit& edit) {
@@ -968,15 +1227,24 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
                        [&](NameEdit& edit) { fix(edit.entity); },
                        [&](LightEdit& edit) { fix(edit.entity); },
                        [&](PhysicsEdit& edit) { fix(edit.entity); },
-                       [&](TerrainEdit& edit) { fix(edit.entity); },
-                       [&](TerrainHeightsEdit& edit) { fix(edit.entity); },
+                       [&](TerrainEdit& edit) {
+                           fix(edit.entity);
+                           fix(edit.plants.vegetation);
+                       },
+                       [&](TerrainHeightsEdit& edit) {
+                           fix(edit.entity);
+                           fix(edit.plants.vegetation);
+                       },
                        [&](TerrainWeightsEdit& edit) { fix(edit.entity); },
+                       [&](VegetationEdit& edit) { fix(edit.entity); },
+                       [&](VegetationInstancesEdit& edit) { fix(edit.entity); },
                        [&](MaterialAssignmentEdit& edit) { fix(edit.entity); },
                        [](MaterialEdit&) {},
                        [](EnvironmentEdit&) {},
                        [](ExposureEdit&) {},
                        [](SkyEdit&) {},
                        [](FogEdit&) {},
+                       [](WindEdit&) {},
                        [&](ReparentEdit& edit) {
                            fix(edit.entity);
                            fix(edit.before.parent);

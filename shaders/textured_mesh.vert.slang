@@ -40,6 +40,23 @@
 #define INSTANCED_TRANSFORM 0
 #endif
 
+// FOLIAGE (0038:T003a, ADR-0037 section 5): 1 (with INSTANCED_TRANSFORM = 1 only; compiled as
+// foliage_mesh.vert.slang) bends every vertex of a culled plant in the scene's wind through
+// wind.slang, reading the wind from the VegetationParams record (set 0 binding 18) and the plant's
+// flexibility from its foliage word (InstanceData::reserved). The plant's origin is its model's
+// translation. Normals are not bent (Sousa 2007). The shadow stages share the same function.
+#ifndef FOLIAGE
+#define FOLIAGE 0
+#endif
+
+#if INSTANCED_TRANSFORM && FOLIAGE
+#include "vegetation_params.slang"
+#include "wind.slang"
+
+[[vk::binding(18, 0)]]
+StructuredBuffer<VegetationParams> vegetation_params;
+#endif
+
 struct PushConstants {
     float4x4 view_projection;
     uint bindless_texture_index;
@@ -64,7 +81,8 @@ struct VertexOutput {
 #if INSTANCED_TRANSFORM
     float4 instance_color : COLOR0;
     nointerpolation uint2 instance_entity : TEXCOORD2;
-    nointerpolation uint instance_flags : TEXCOORD3;
+    // x: InstanceData::flags, y: InstanceData::reserved (a plant's foliage word, 0038:T003a).
+    nointerpolation uint2 instance_flags : TEXCOORD3;
     // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); 0 without a basis.
     float4 world_tangent : TANGENT0;
 #endif
@@ -82,9 +100,13 @@ struct VertexOutput {
     [[vk::location(9)]] uint2 inFlags : INSTANCEFLAGS,
     [[vk::location(10)]] float4 inTangent : TANGENT0) {
     VertexOutput output;
-    const float3 world_position = inModelColumn0.xyz * inPosition.x +
-                                  inModelColumn1.xyz * inPosition.y +
-                                  inModelColumn2.xyz * inPosition.z + inModelColumn3.xyz;
+    float3 world_position = inModelColumn0.xyz * inPosition.x + inModelColumn1.xyz * inPosition.y +
+                            inModelColumn2.xyz * inPosition.z + inModelColumn3.xyz;
+#if FOLIAGE
+    const VegetationParams vegetation = vegetation_params[0];
+    world_position = wind_bend(world_position, inModelColumn3.xyz, foliage_flexibility(inFlags.y),
+                               vegetation.wind, vegetation.wind_time);
+#endif
 
     const float3 c0 = cross(inModelColumn1.xyz, inModelColumn2.xyz);
     const float3 c1 = cross(inModelColumn2.xyz, inModelColumn0.xyz);
@@ -104,7 +126,7 @@ struct VertexOutput {
     output.world_normal = world_normal;
     output.instance_color = inColor;
     output.instance_entity = inEntity;
-    output.instance_flags = inFlags.x;
+    output.instance_flags = inFlags;
     output.world_tangent = float4(world_tangent, inTangent.w * determinant_sign);
     return output;
 }

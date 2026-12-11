@@ -339,6 +339,59 @@ TEST_CASE("plan_draws handles empty, all-skipped and single-variant input", "[sc
     CHECK(only_cw.clockwise_begin == 0);
 }
 
+TEST_CASE("lit_variant encodes winding, double-sidedness and the alpha mask",
+          "[scene_renderer][foliage]") {
+    // 0038:T001 (ADR-0037 section 2): opaque single-sided draws keep variants 0 (counter-clockwise)
+    // and 4 (clockwise); the counter-clockwise variants precede the clockwise ones.
+    const core::Mat4 identity{1.0F};
+    const core::Mat4 mirror = glm::scale(identity, core::Vec3{1.0F, -1.0F, 1.0F});
+    for (std::size_t expected = 0; expected < kLitVariantCount; ++expected) {
+        Draw draw = drawable(0, (expected & 4U) != 0U ? mirror : identity);
+        draw.double_sided = (expected & 2U) != 0U;
+        draw.alpha_masked = (expected & 1U) != 0U;
+        CAPTURE(expected);
+        CHECK(lit_variant(draw) == expected);
+        CHECK(lit_variant_winding(expected) == winding_variant(draw.model));
+        CHECK(lit_variant_double_sided(expected) == draw.double_sided);
+        CHECK(lit_variant_alpha_masked(expected) == draw.alpha_masked);
+    }
+}
+
+TEST_CASE("plan_draws groups draws by lit variant in a stable order", "[scene_renderer][foliage]") {
+    const core::Mat4 identity{1.0F};
+    const core::Mat4 mirror = glm::scale(identity, core::Vec3{1.0F, -1.0F, 1.0F});
+    std::vector<Draw> input = {
+        drawable(0, identity), drawable(1, identity), drawable(2, mirror),
+        drawable(3, identity), drawable(4, identity), drawable(5, mirror),
+    };
+    input[0].alpha_masked = true; // variant 1
+    input[1].alpha_masked = true; // variant 1
+    input[2].alpha_masked = true; // variant 5 (mirrored)
+    input[3].double_sided = true; // variant 2
+    input[4].alpha_masked = true; // variant 3
+    input[4].double_sided = true;
+    // entity 5: mirrored, opaque, single-sided: variant 4
+    const DrawPlan plan = plan_draws(input);
+
+    REQUIRE(plan.draws.size() == input.size());
+    // Variant order 1 (entities 0, 1), 2 (3), 3 (4), 4 (5), 5 (2); input order inside a variant.
+    const std::vector<std::uint32_t> expected_entities = {0, 1, 3, 4, 5, 2};
+    for (std::size_t i = 0; i < plan.draws.size(); ++i) {
+        CAPTURE(i);
+        CHECK(plan.draws[i].entity_index == expected_entities[i]);
+        CHECK(plan.instances[i].entity_index == expected_entities[i]);
+    }
+    const std::array<std::size_t, kLitVariantCount + 1> expected_begin = {0, 0, 2, 3, 4,
+                                                                          5, 6, 6, 6};
+    CHECK(plan.variant_begin == expected_begin);
+    // The clockwise group still starts where variant 4 does.
+    CHECK(plan.clockwise_begin == plan.variant_begin[4]);
+    // The render state travels with the draw.
+    CHECK(plan.draws[0].alpha_masked);
+    CHECK(plan.draws[3].double_sided);
+    CHECK(plan.draws[3].alpha_masked);
+}
+
 TEST_CASE("the renderer's attribute stream layout is the imported mesh attribute vertex",
           "[scene_renderer][layout]") {
     // scene_renderer does not depend on assets, so its constants are pinned here against the

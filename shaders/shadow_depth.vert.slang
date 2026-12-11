@@ -27,6 +27,22 @@
 #define INSTANCED_TRANSFORM 0
 #endif
 
+// FOLIAGE (0038:T003a): 1 (with INSTANCED_TRANSFORM = 1 only; compiled as
+// foliage_shadow.vert.slang) bends a culled plant's vertices exactly as textured_mesh.vert.slang's
+// FOLIAGE permutation (wind.slang), reading the foliage word of the instance stream (location 9
+// y), so the plant's shadow follows it.
+#ifndef FOLIAGE
+#define FOLIAGE 0
+#endif
+
+#if INSTANCED_TRANSFORM && FOLIAGE
+#include "vegetation_params.slang"
+#include "wind.slang"
+
+[[vk::binding(18, 0)]]
+StructuredBuffer<VegetationParams> vegetation_params;
+#endif
+
 struct PushConstants {
     float4x4 view_projection;
 };
@@ -40,10 +56,18 @@ PushConstants pc;
     [[vk::location(3)]] float4 inModelColumn0 : INSTANCE0,
     [[vk::location(4)]] float4 inModelColumn1 : INSTANCE1,
     [[vk::location(5)]] float4 inModelColumn2 : INSTANCE2,
-    [[vk::location(6)]] float4 inModelColumn3 : INSTANCE3) : SV_Position {
-    const float3 world_position = inModelColumn0.xyz * inPosition.x +
-                                  inModelColumn1.xyz * inPosition.y +
-                                  inModelColumn2.xyz * inPosition.z + inModelColumn3.xyz;
+    [[vk::location(6)]] float4 inModelColumn3 : INSTANCE3
+#if FOLIAGE
+    , [[vk::location(9)]] uint2 inFlags : INSTANCEFLAGS
+#endif
+    ) : SV_Position {
+    float3 world_position = inModelColumn0.xyz * inPosition.x + inModelColumn1.xyz * inPosition.y +
+                            inModelColumn2.xyz * inPosition.z + inModelColumn3.xyz;
+#if FOLIAGE
+    const VegetationParams vegetation = vegetation_params[0];
+    world_position = wind_bend(world_position, inModelColumn3.xyz, foliage_flexibility(inFlags.y),
+                               vegetation.wind, vegetation.wind_time);
+#endif
     return mul(float4(world_position, 1.0), pc.view_projection);
 }
 #else

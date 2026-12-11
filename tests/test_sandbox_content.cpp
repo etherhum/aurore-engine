@@ -65,10 +65,11 @@ TEST_CASE("the committed Sandbox content catalogs cleanly by kind", "[assets][co
     // sphere.glb, NormalTangentTest.gltf and the four Poly Haven props (0033:T001); 15 ambientCG
     // maps, the model's 3 PNGs and 3 maps per prop; 3 ambientCG materials, one per prop and the
     // NormalTangentTest plaque's (0033:T001a); the terrain's 7 ambientCG dirt and grass maps
-    // (0037:T002b).
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Mesh).size() == 6);
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Texture).size() == 37);
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Material).size() == 8);
+    // (0037:T002b); the five Poly Haven vegetation models, their 21 maps and 7 materials
+    // (0038:T004b).
+    CHECK(manager.catalog().entries_of_kind(AssetKind::Mesh).size() == 11);
+    CHECK(manager.catalog().entries_of_kind(AssetKind::Texture).size() == 58);
+    CHECK(manager.catalog().entries_of_kind(AssetKind::Material).size() == 15);
     // The licensed Poly Haven sky (0024:T002).
     CHECK(manager.catalog().entries_of_kind(AssetKind::Environment).size() == 1);
 }
@@ -95,7 +96,7 @@ TEST_CASE("every committed sidecar matches its file and every id is unique", "[a
             CHECK(ids.insert(entry.id).second);
         }
     }
-    CHECK(ids.size() == 52);
+    CHECK(ids.size() == 85);
 }
 
 TEST_CASE("the three material sets resolve with five distinct textures each",

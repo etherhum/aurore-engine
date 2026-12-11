@@ -9,3 +9,4 @@
 *.hdr binary
 *.r16 binary
 *.splat binary
+*.veg binary

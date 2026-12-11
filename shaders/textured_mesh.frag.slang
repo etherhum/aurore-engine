@@ -7,13 +7,11 @@
 // `nonuniformEXT` - Slang/HLSL's equivalent is
 // NonUniformResourceIndex()).
 //
-// USE_ALPHA_TEST permutation (T014): a synthetic permutation key
-// declared purely to prove the end-to-end permutation mechanism
-// (T005/T009) against a real, if trivial, multi-variant shader - not
-// because this sample needs alpha testing. See the sibling
-// textured_mesh.frag.slang.json metadata file. Defaults to 0
-// (disabled - matches the sample's actual behavior) if compiled
-// without a -D flag at all (e.g. ad hoc manual slangc invocations).
+// USE_ALPHA_TEST permutation (T014, given its real use by 0038:T001, ADR-0037 section 2): 1 adds
+// the alpha test of masked materials (material flag bit 0, the material's cutoff, mip-sharpened
+// alpha); the scene renderer draws masked materials with the USE_ALPHA_TEST = 1 pipelines and
+// every other material with the 0 ones, so opaque draws keep their early depth test. Defaults to 0
+// if compiled without a -D flag at all (e.g. ad hoc manual slangc invocations).
 //
 // DEBUG_HEATMAP permutation (spec 0008 T012): when enabled, replaces
 // this fragment's lit color with a per-cluster light-count heatmap
@@ -77,28 +75,15 @@
 
 #include "lit_common.slang"
 
-// Must match aurore::materials::MaterialParams (64 B). The pad is two scalars after `flags`, so
-// the std430 stride (the last field end rounded up to the largest alignment, 16) is 64.
-// Each *_texture member is a bindless texture index, kInvalidBindlessIndex selecting the
-// slot's neutral value (the base colour falls back to the draw's push-constant texture).
-struct MaterialParams {
-    float4 albedo;
-    float roughness;
-    float metallic;
-    float normal_scale;
-    float occlusion_strength;
-    uint base_color_texture;
-    uint normal_texture;
-    uint roughness_texture;
-    uint metallic_texture;
-    uint occlusion_texture;
-    uint flags;
-    uint _pad0;
-    uint _pad1;
-};
+// MaterialParams, the `materials` buffer and the alpha test (0038:T001) are shared with the
+// alpha-tested shadow caster.
+#include "material_params.slang"
 
-[[vk::binding(1, 0)]]
-StructuredBuffer<MaterialParams> materials;
+// The 4x4 ordered-dither threshold of a pixel, in (0, 1): (Bayer index + 0.5) / 16 (0038:T003).
+float bayer_threshold(uint2 pixel) {
+    static const uint kBayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    return (float(kBayer[(pixel.y & 3u) * 4u + (pixel.x & 3u)]) + 0.5) / 16.0;
+}
 
 // Fragment inputs, in the same order as textured_mesh.vert.slang's VertexOutput (varying
 // locations follow declaration order).
@@ -109,13 +94,17 @@ struct FragmentInput {
 #if INSTANCED_TRANSFORM
     float4 instance_color : COLOR0;
     nointerpolation uint2 instance_entity : TEXCOORD2;
-    nointerpolation uint instance_flags : TEXCOORD3;
+    // x: InstanceData::flags, y: InstanceData::reserved (a plant's distance fade, 0038:T003).
+    nointerpolation uint2 instance_flags : TEXCOORD3;
     // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); zero without a basis.
     // Only the instanced permutation has a tangent (0022:T003): the world-space permutation of
     // pbr_demo/textured_mesh_demo ignores the normal map.
     float4 world_tangent : TANGENT0;
 #endif
     float4 frag_coord : SV_Position;
+    // A double-sided material (flag bit 1, drawn without culling) lights its back faces with the
+    // flipped normal (0038:T001, ADR-0037 section 2).
+    bool is_front_face : SV_IsFrontFace;
 };
 
 // The slot's neutral value is returned for an invalid index (ADR-0021 section 4); the branch is
@@ -173,25 +162,42 @@ float4 shade(FragmentInput input) {
     const float3 albedo = sampled.rgb * material.albedo.rgb;
     const float alpha = sampled.a * material.albedo.a;
 #endif
-    // ADR-0021 section 2: base-colour alpha is ignored. It only feeds the optional alpha test; the
-    // written alpha is the pixel kind (kDisplayReferredAlpha), and the alpha that reaches the
-    // viewport target, composited by ImGui with alpha, is always 1.
+    // ADR-0021 section 2: base-colour alpha is ignored by opaque materials. It only feeds the alpha
+    // test of masked ones (ADR-0037 section 2); the written alpha is the pixel kind
+    // (kDisplayReferredAlpha), and the alpha that reaches the viewport target, composited by ImGui
+    // with alpha, is always 1.
 #if USE_ALPHA_TEST
-    if (alpha < 0.5) {
+    if (!passes_alpha_test(material, alpha, texture_index, fragUV)) {
+        discard;
+    }
+#if INSTANCED_TRANSFORM
+    // A culled plant (InstanceData flag bit 2, ADR-0037 section 3) fades out over the last part of
+    // its draw distance: its fade (the low unorm16 of the foliage word in reserved,
+    // scene_renderer::foliage_fade, 0038:T003a) is dithered against a 4x4 Bayer threshold. Only
+    // the masked permutation, which discards already, so opaque pipelines keep early depth.
+    if ((input.instance_flags.x & 4u) != 0u &&
+        float(input.instance_flags.y & 0xFFFFu) / 65535.0 <=
+            bayer_threshold(uint2(fragCoord.xy))) {
         discard;
     }
 #endif
+#endif
 #if INSTANCED_TRANSFORM
     // Unlit instance flag (bit 0): output the albedo directly, no lighting.
-    if ((input.instance_flags & 1u) != 0u) {
+    if ((input.instance_flags.x & 1u) != 0u) {
         return float4(albedo, kDisplayReferredAlpha);
     }
 #endif
 
     // The geometric normal drives the shadow offset and bias (a bumpy normal would make them
     // noisy); the normal-mapped shading normal drives the lighting.
-    const float3 geometric_normal = normalize(worldNormal);
-    const float3 N = shading_normal(material, input, geometric_normal);
+    float3 geometric_normal = normalize(worldNormal);
+    float3 N = shading_normal(material, input, geometric_normal);
+    // The back face of a double-sided material is lit as a surface facing the viewer.
+    if ((material.flags & kMaterialFlagDoubleSided) != 0u && !input.is_front_face) {
+        geometric_normal = -geometric_normal;
+        N = -N;
+    }
     static const float4 kOne = float4(1.0, 1.0, 1.0, 1.0);
     // glTF packing (ADR-0021 section 2): roughness from G, metallic from B, occlusion from R of
     // linear data textures; an absent map samples 1 so the factor alone applies. The perceptual
@@ -206,7 +212,7 @@ float4 shade(FragmentInput input) {
 
 #if INSTANCED_TRANSFORM
     // Preview-rig instance flag (bit 1): fixed lights, no sun/cluster/shadow read below.
-    if ((input.instance_flags & 2u) != 0u) {
+    if ((input.instance_flags.x & 2u) != 0u) {
         const float3 V = normalize(pc.camera_position - worldPosition);
         return float4(preview_rig_color(N, V, albedo, perceptual_roughness * perceptual_roughness,
                                         metallic, occlusion),
@@ -222,6 +228,8 @@ float4 shade(FragmentInput input) {
     surface.perceptual_roughness = perceptual_roughness;
     surface.metallic = metallic;
     surface.occlusion = occlusion;
+    surface.translucency =
+        (material.flags & kMaterialFlagTranslucency) != 0u ? saturate(material.translucency) : 0.0;
     return shade_surface(surface, fragCoord);
 }
 

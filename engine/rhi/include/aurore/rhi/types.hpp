@@ -30,6 +30,8 @@ enum class BufferUsage : std::uint32_t {
     StorageBuffer = 1 << 3,
     TransferSrc = 1 << 4,
     TransferDst = 1 << 5,
+    // The source of CommandList::draw_indexed_indirect's arguments (ADR-0037 section 3, 0038:T003).
+    IndirectBuffer = 1 << 6,
 };
 
 [[nodiscard]] constexpr BufferUsage operator|(BufferUsage lhs, BufferUsage rhs) noexcept {

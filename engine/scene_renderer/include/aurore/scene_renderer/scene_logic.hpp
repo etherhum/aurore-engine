@@ -86,6 +86,11 @@ struct Draw {
     // 1x1 white one for untextured meshes) unless its material carries its own.
     std::uint32_t material_index = 0;
     std::uint32_t bindless_texture_index = kNoTexture;
+    // The material's render state (ADR-0037 section 2, 0038:T001), mirroring its MaterialParams
+    // flags: an alpha-masked material is drawn by the alpha-tested lit and shadow pipelines, a
+    // double-sided one by pipelines without back-face culling. Both false is the opaque default.
+    bool alpha_masked = false;
+    bool double_sided = false;
 };
 
 // Winding variant a draw needs. A mirrored model (negative determinant of its 3x3 part)
@@ -98,6 +103,22 @@ enum class WindingVariant : std::uint8_t {
 [[nodiscard]] bool mirrors_winding(const core::Mat4& model) noexcept;
 [[nodiscard]] WindingVariant winding_variant(const core::Mat4& model) noexcept;
 
+// The lit pipeline a draw needs (0038:T001): its winding (front face), whether it is drawn without
+// back-face culling (double-sided) and whether it is alpha-tested. The index is
+// winding * 4 + double_sided * 2 + alpha_masked, so the counter-clockwise variants 0-3 precede the
+// clockwise ones 4-7 and opaque single-sided draws keep variants 0 and 4.
+inline constexpr std::size_t kLitVariantCount = 8;
+[[nodiscard]] std::size_t lit_variant(const Draw& draw) noexcept;
+[[nodiscard]] constexpr WindingVariant lit_variant_winding(std::size_t variant) noexcept {
+    return (variant & 4U) != 0U ? WindingVariant::Clockwise : WindingVariant::CounterClockwise;
+}
+[[nodiscard]] constexpr bool lit_variant_double_sided(std::size_t variant) noexcept {
+    return (variant & 2U) != 0U;
+}
+[[nodiscard]] constexpr bool lit_variant_alpha_masked(std::size_t variant) noexcept {
+    return (variant & 1U) != 0U;
+}
+
 // The instance-stream element for `draw` (model, color, entity id, flags).
 [[nodiscard]] InstanceData make_instance(const Draw& draw) noexcept;
 
@@ -109,9 +130,10 @@ struct DrawOrder {
 };
 [[nodiscard]] DrawOrder group_draws_by_winding(std::span<const Draw> draws);
 
-// What the renderer submits for a frame: the drawable draws grouped by winding variant (stable
-// inside each group) and the instance-stream element of each, so instances[i] belongs to draws[i]
-// and is selected with first_instance = i. A draw is drawable when it has position, attribute and
+// What the renderer submits for a frame: the drawable draws grouped by lit variant (stable inside
+// each group, so by winding first) and the instance-stream element of each, so instances[i]
+// belongs to draws[i] and is selected with first_instance = i. Variant v's draws are
+// [variant_begin[v], variant_begin[v + 1]). A draw is drawable when it has position, attribute and
 // index buffers and at least one index (meshes without an attribute stream are not drawn,
 // ADR-0020 section 3); the others are counted in `skipped`.
 struct DrawPlan {
@@ -119,6 +141,7 @@ struct DrawPlan {
     std::vector<InstanceData> instances;
     std::size_t clockwise_begin =
         0; // first position of the clockwise group (== draws.size() if none)
+    std::array<std::size_t, kLitVariantCount + 1> variant_begin{};
     std::uint32_t skipped = 0;
 };
 [[nodiscard]] bool is_drawable(const Draw& draw) noexcept;

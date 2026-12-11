@@ -61,26 +61,37 @@ bool is_drawable(const Draw& draw) noexcept {
            draw.index_buffer.valid() && draw.index_count > 0;
 }
 
+std::size_t lit_variant(const Draw& draw) noexcept {
+    const std::size_t winding = winding_variant(draw.model) == WindingVariant::Clockwise ? 4U : 0U;
+    return winding + (draw.double_sided ? 2U : 0U) + (draw.alpha_masked ? 1U : 0U);
+}
+
 DrawPlan plan_draws(std::span<const Draw> input) {
-    const DrawOrder grouped = group_draws_by_winding(input);
     DrawPlan plan;
-    plan.draws.reserve(grouped.order.size());
-    plan.instances.reserve(grouped.order.size());
-    for (std::size_t position = 0; position < grouped.order.size(); ++position) {
-        if (position == grouped.clockwise_begin) {
-            plan.clockwise_begin = plan.draws.size();
-        }
-        const Draw& draw = input[grouped.order[position]];
-        if (!is_drawable(draw)) {
-            ++plan.skipped;
-            continue;
-        }
-        plan.draws.push_back(draw);
-        plan.instances.push_back(make_instance(draw));
+    plan.draws.reserve(input.size());
+    plan.instances.reserve(input.size());
+    // A stable counting pass per variant: each group keeps the input order.
+    std::vector<std::size_t> variants(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        variants[i] = lit_variant(input[i]);
     }
-    if (grouped.clockwise_begin >= grouped.order.size()) {
-        plan.clockwise_begin = plan.draws.size(); // no clockwise draws
+    for (std::size_t variant = 0; variant < kLitVariantCount; ++variant) {
+        plan.variant_begin[variant] = plan.draws.size();
+        for (std::size_t i = 0; i < input.size(); ++i) {
+            if (variants[i] != variant) {
+                continue;
+            }
+            const Draw& draw = input[i];
+            if (!is_drawable(draw)) {
+                ++plan.skipped;
+                continue;
+            }
+            plan.draws.push_back(draw);
+            plan.instances.push_back(make_instance(draw));
+        }
     }
+    plan.variant_begin[kLitVariantCount] = plan.draws.size();
+    plan.clockwise_begin = plan.variant_begin[4];
     return plan;
 }
 

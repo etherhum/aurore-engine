@@ -1,6 +1,6 @@
 # Research: 0038 - Vegetation: alpha-tested foliage, instancing, wind and scattering
 
-Status: DRAFT (2026-12-09) — baseline prepared by 0037:T005 at main `3c74542` (after M34's T004 delivery); T000 re-verifies every fact against the then-current source and completes the option comparison. Nothing here is approved design.
+Status: T000 record added (2026-12-09) — the approved design is [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md), not this file; baseline prepared by 0037:T005 at main `3c74542` (after M34's T004 delivery); T000 re-verifies every fact against the then-current source and completes the option comparison. Nothing here is approved design.
 
 ## Source facts at preparation (main `3c74542`, to re-verify in T000)
 
@@ -36,3 +36,7 @@ Status: DRAFT (2026-12-09) — baseline prepared by 0037:T005 at main `3c74542` 
 6. Interaction and collision: none for grass; colliders or none for larger plants; optional bending near the character.
 7. Authoring and persistence: a vegetation component or terrain settings with plant types, rules and densities, undo, scene format version 5 or an additive entry.
 8. Content: CC0 grass and plant models with licences and a generated vegetation scene beside the terrain scene.
+
+## T000 record (2026-12-09, main `f569237`)
+
+Re-verified against the source: every baseline fact above still holds at `f569237` (`frag_permutation` compiles `USE_ALPHA_TEST=0`; the importer reads no `alphaMode`, `alphaCutoff` or `doubleSided`; `MaterialParams` keeps `flags` reserved at 0 and two padding words; the shadow pipeline is depth-only with `CullMode::None` and the lit pipelines cull back faces; `CommandList` has `draw`, `draw_indexed` and `dispatch` and no indirect draw; `InstanceData` is 96 B; the only wind is `FogSettings::wind`; `SceneRenderer` takes `time_seconds`). Content: Poly Haven's licence page states that all its assets, models included, are CC0; its nature models include grass clumps (`grass_medium_01`, `grass_medium_02`, `grass_bermuda_01`), small plants (`fern_02`, `dandelion_01`, several flowers), shrubs (`shrub_01`-`shrub_04`) and trees and saplings (`tree_small_02`, `fir_sapling`, `pine_sapling_medium`, `pine_tree_01`, `fir_tree_01`, the last very high in polygons), read from the Poly Haven public API listing on 2026-12-09 (per-asset polygon counts are checked when each is downloaded). The human's decisions, the compared options and the rejected alternatives are in [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md).

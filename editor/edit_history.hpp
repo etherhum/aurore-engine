@@ -5,6 +5,7 @@
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/ecs/vegetation.hpp>
 #include <aurore/scene/scene.hpp>
 
 #include <cstddef>
@@ -81,6 +82,23 @@ struct TerrainSampleRect {
         return static_cast<std::size_t>(width) * depth;
     }
     bool operator==(const TerrainSampleRect&) const = default;
+};
+
+// The vegetation's settings as the history sees them (ADR-0037 section 7, 0038:T004): the component
+// without its instances, so a settings edit costs no instance data.
+[[nodiscard]] ecs::Vegetation vegetation_settings(const ecs::Vegetation& vegetation);
+
+// Writes the plant types and the grass settings of `settings` onto `target`; its instances are
+// untouched.
+void apply_vegetation_settings(ecs::Vegetation& target, const ecs::Vegetation& settings);
+
+// The height of one stored plant before and after a terrain height edit re-snapped it (ADR-0037
+// section 4): only the height moves, so only it is held.
+struct PlantHeightChange {
+    std::uint32_t index = 0;
+    float before = 0.0F;
+    float after = 0.0F;
+    bool operator==(const PlantHeightChange&) const = default;
 };
 
 // The two bounds of the undo stack (ADR-0018 section 3): unmeasured initial constants, oldest
@@ -186,6 +204,36 @@ public:
     void record_terrain_weights(ecs::Entity entity, std::uint32_t sample_count,
                                 TerrainSampleRect rect, std::vector<std::uint8_t> before,
                                 std::vector<std::uint8_t> after);
+    // The plants a terrain height edit re-snapped (ADR-0037 section 4, 0038:T004): attached to the
+    // newest entry when it is a terrain entry (data, settings or heights: the edit that moved the
+    // surface) without plants yet and nothing waits to be redone, so one undo restores the surface
+    // and the plants' heights together; otherwise nothing is recorded. Replaying writes each
+    // plant's height after the terrain; it fails when the vegetation entity or an index is gone.
+    // Nothing is attached for no change.
+    void attach_plant_heights(ecs::Entity vegetation, std::vector<PlantHeightChange> changes);
+
+    // Vegetation edits (ADR-0037 sections 4 and 7, 0038:T004), shaped like the terrain's. A
+    // component edit holds the whole Vegetation before and after (nullopt: absent): adding or
+    // removing it, removing a plant type (which removes its plants and renumbers the later types').
+    // A settings edit holds only vegetation_settings() and replays them onto the existing
+    // component, keeping its instances; the same interaction coalescing as the Terrain (begin
+    // captures, end records one entry if they changed; at most one interaction of any kind open).
+    void record_vegetation(ecs::Entity entity, std::optional<ecs::Vegetation> before,
+                           std::optional<ecs::Vegetation> after);
+    void record_vegetation_settings(ecs::Entity entity, const ecs::Vegetation& before,
+                                    const ecs::Vegetation& after);
+    void begin_vegetation_edit(const ecs::Registry& registry, ecs::Entity entity,
+                               const ecs::Vegetation& before);
+    void end_vegetation_edit(const ecs::Registry& registry);
+    void cancel_vegetation_edit() noexcept;
+    [[nodiscard]] bool vegetation_edit_open() const noexcept;
+    // One fill or brush stroke (ADR-0037 section 4): the instances before and after it, held as the
+    // removed ones (with their indices) and the appended ones, so its cost scales with what
+    // changed. `after` is read as the instances of `before` that it keeps, in their order, then new
+    // ones; undo and redo rebuild each list exactly. Nothing is recorded for equal lists.
+    void record_vegetation_instances(ecs::Entity entity,
+                                     const std::vector<ecs::PlantInstance>& before,
+                                     const std::vector<ecs::PlantInstance>& after);
 
     // Material edits (ADR-0021 section 9). Replaying a MaterialEdit needs the resident material
     // store, which the history does not know: `main` sets a MaterialApplier (not owned; it must
@@ -237,6 +285,8 @@ public:
     // way. A fog of nullopt is "no fog".
     void record_fog(const std::optional<scene::FogSettings>& before,
                     const std::optional<scene::FogSettings>& after);
+    // The scene's wind (ADR-0037 section 5, 0038:T002), recorded and merged the same way.
+    void record_wind(const scene::WindSettings& before, const scene::WindSettings& after);
 
     // Structural entries: performed through entity_ops, recorded, and the shared selection
     // follows (created/duplicated entity selected). Return the same results as the entity_ops
@@ -285,6 +335,11 @@ public:
     }
     [[nodiscard]] std::size_t redo_count() const noexcept {
         return redo_stack_.size();
+    }
+    // How many entries were ever recorded (never decreases): a caller compares it before and after
+    // an action to know whether the action recorded one.
+    [[nodiscard]] std::uint64_t pushes() const noexcept {
+        return pushes_;
     }
     // The estimated bytes held by the undo stack (what the byte bound limits).
     [[nodiscard]] std::size_t undo_bytes() const noexcept {
@@ -360,11 +415,20 @@ private:
         std::optional<scene::FogSettings> before;
         std::optional<scene::FogSettings> after;
     };
+    struct WindEdit {
+        scene::WindSettings before;
+        scene::WindSettings after;
+    };
     // The RigidBody, Collider and CharacterController of one entity (ADR-0025 section 7).
     struct PhysicsEdit {
         ecs::Entity entity;
         PhysicsState before;
         PhysicsState after;
+    };
+    // The plants re-snapped by a terrain height edit (attach_plant_heights).
+    struct PlantHeights {
+        ecs::Entity vegetation = ecs::kNullEntity;
+        std::vector<PlantHeightChange> changes;
     };
     // The Terrain of one entity (ADR-0035 section 4): the whole component, or only its settings
     // (`settings_only`, data empty) replayed onto the existing terrain.
@@ -373,6 +437,7 @@ private:
         std::optional<ecs::Terrain> before;
         std::optional<ecs::Terrain> after;
         bool settings_only = false;
+        PlantHeights plants;
     };
     // The heights of one stroke's dirty rectangle (record_terrain_heights).
     struct TerrainHeightsEdit {
@@ -381,6 +446,25 @@ private:
         TerrainSampleRect rect;
         std::vector<std::uint16_t> before;
         std::vector<std::uint16_t> after;
+        PlantHeights plants;
+    };
+    // The Vegetation of one entity: the whole component, or only its settings (`settings_only`,
+    // instances empty) replayed onto the existing one.
+    struct VegetationEdit {
+        ecs::Entity entity;
+        std::optional<ecs::Vegetation> before;
+        std::optional<ecs::Vegetation> after;
+        bool settings_only = false;
+    };
+    // One fill or stroke (record_vegetation_instances): `before_count` instances before it; the
+    // removed ones in ascending index order with those indices, and the ones appended after the
+    // kept ones.
+    struct VegetationInstancesEdit {
+        ecs::Entity entity;
+        std::size_t before_count = 0;
+        std::vector<std::uint32_t> removed_indices;
+        std::vector<ecs::PlantInstance> removed;
+        std::vector<ecs::PlantInstance> added;
     };
     // The layer weights of one paint stroke's dirty rectangle (record_terrain_weights).
     struct TerrainWeightsEdit {
@@ -393,7 +477,8 @@ private:
     using Entry =
         std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit, LightEdit,
                      MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit, ExposureEdit, SkyEdit,
-                     FogEdit, PhysicsEdit, TerrainEdit, TerrainHeightsEdit, TerrainWeightsEdit>;
+                     FogEdit, WindEdit, PhysicsEdit, TerrainEdit, TerrainHeightsEdit,
+                     TerrainWeightsEdit, VegetationEdit, VegetationInstancesEdit>;
 
     struct Stored {
         Entry entry;
@@ -412,6 +497,7 @@ private:
     std::deque<Stored> undo_stack_;  // oldest first
     std::vector<Stored> redo_stack_; // newest (next redo) last
     std::size_t undo_bytes_ = 0;
+    std::uint64_t pushes_ = 0;
 
     struct OpenTransformEdit {
         ecs::Entity entity;
@@ -433,6 +519,11 @@ private:
         ecs::Terrain before; // settings only
     };
     std::optional<OpenTerrainEdit> open_terrain_edit_;
+    struct OpenVegetationEdit {
+        ecs::Entity entity;
+        ecs::Vegetation before; // settings only
+    };
+    std::optional<OpenVegetationEdit> open_vegetation_edit_;
     struct OpenMaterialEdit {
         assets::AssetId material;
         assets::MaterialAsset before;

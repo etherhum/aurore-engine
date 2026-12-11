@@ -65,6 +65,12 @@ StateTranslation translate_state(ResourceState state) noexcept {
             .access = VK_ACCESS_2_SHADER_READ_BIT,
             .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };
+    case ResourceState::IndirectArgumentRead:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+            .access = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
+            .layout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
     }
     return {
         .stage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,

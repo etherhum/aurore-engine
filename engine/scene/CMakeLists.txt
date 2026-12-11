@@ -5,6 +5,7 @@ add_library(aurore_scene STATIC
     src/environment_settings.cpp
     src/sky_settings.cpp
     src/fog_settings.cpp
+    src/wind_settings.cpp
     src/scene_migration.cpp
     src/world_transform.cpp
     src/component_serialization.cpp
@@ -12,6 +13,9 @@ add_library(aurore_scene STATIC
     src/camera_eligibility.cpp
     src/terrain.cpp
     src/terrain_serialization.cpp
+    src/vegetation.cpp
+    src/vegetation_serialization.cpp
+    src/vegetation_scatter.cpp
     src/scene.cpp
 )
 

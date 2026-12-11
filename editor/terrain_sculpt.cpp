@@ -142,37 +142,6 @@ float sculpt_falloff_weight(float distance, float radius, float falloff) noexcep
     return 1.0F - (t * t * (3.0F - (2.0F * t)));
 }
 
-std::optional<float> terrain_height_at(const ecs::Terrain& terrain, float local_x,
-                                       float local_z) noexcept {
-    if (!usable(terrain) || !std::isfinite(local_x) || !std::isfinite(local_z)) {
-        return std::nullopt;
-    }
-    const float half = half_extent(terrain);
-    const float last = static_cast<float>(terrain.sample_count - 1);
-    const float sx = (local_x + half) / terrain.spacing;
-    const float sz = (local_z + half) / terrain.spacing;
-    if (sx < 0.0F || sz < 0.0F || sx > last || sz > last) {
-        return std::nullopt;
-    }
-    const std::uint32_t cells = terrain.sample_count - 1;
-    const std::uint32_t i = std::min(static_cast<std::uint32_t>(sx), cells - 1);
-    const std::uint32_t j = std::min(static_cast<std::uint32_t>(sz), cells - 1);
-    const float fx = sx - static_cast<float>(i);
-    const float fz = sz - static_cast<float>(j);
-    const std::size_t n = terrain.sample_count;
-    const auto at = [&](std::uint32_t x, std::uint32_t z) {
-        return static_cast<float>(terrain.heights[(std::size_t{z} * n) + x]);
-    };
-    const float h00 = at(i, j);
-    const float h10 = at(i + 1, j);
-    const float h01 = at(i, j + 1);
-    const float h11 = at(i + 1, j + 1);
-    // The (x0, z0)-(x1, z1) diagonal splits the cell.
-    const float h = fx >= fz ? h00 + (fx * (h10 - h00)) + (fz * (h11 - h10))
-                             : h00 + (fz * (h01 - h00)) + (fx * (h11 - h01));
-    return h / kMaxSample * terrain.height_scale;
-}
-
 std::optional<TerrainHit> raycast_terrain(const ecs::Terrain& terrain, core::Vec3 translation,
                                           core::Vec3 origin, core::Vec3 direction,
                                           float max_distance) noexcept {

@@ -339,6 +339,7 @@ float4 shade(FragmentInput input) {
     surface.perceptual_roughness = saturate(roughness);
     surface.metallic = 0.0;
     surface.occlusion = 1.0;
+    surface.translucency = 0.0;
     return shade_surface(surface, input.frag_coord);
 }
 

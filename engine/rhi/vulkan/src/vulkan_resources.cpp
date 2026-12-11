@@ -61,6 +61,9 @@ VkBufferUsageFlags to_vk_buffer_usage(BufferUsage usage) noexcept {
     if (has_flag(usage, BufferUsage::TransferDst)) {
         flags |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     }
+    if (has_flag(usage, BufferUsage::IndirectBuffer)) {
+        flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    }
     return flags;
 }
 
@@ -261,7 +264,8 @@ VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noex
       rgba16f_optimal_features_(other.rgba16f_optimal_features_),
       max_color_attachments_(other.max_color_attachments_),
       max_image_dimension_2d_(other.max_image_dimension_2d_),
-      max_sampler_anisotropy_(other.max_sampler_anisotropy_), device_(other.device_),
+      max_sampler_anisotropy_(other.max_sampler_anisotropy_),
+      multi_draw_indirect_(other.multi_draw_indirect_), device_(other.device_),
       allocator_(other.allocator_), sampler_(other.sampler_),
       environment_sampler_(other.environment_sampler_), next_buffer_id_(other.next_buffer_id_),
       next_image_id_(other.next_image_id_), buffers_(std::move(other.buffers_)),
@@ -280,6 +284,7 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         max_color_attachments_ = other.max_color_attachments_;
         max_image_dimension_2d_ = other.max_image_dimension_2d_;
         max_sampler_anisotropy_ = other.max_sampler_anisotropy_;
+        multi_draw_indirect_ = other.multi_draw_indirect_;
         device_ = other.device_;
         allocator_ = other.allocator_;
         sampler_ = other.sampler_;

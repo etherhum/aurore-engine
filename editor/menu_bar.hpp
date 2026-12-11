@@ -35,6 +35,8 @@ enum class MenuCommand : std::uint8_t {
     CreatePointLight,
     // Create > Terrain (0037:T003, ADR-0035 section 4): a root entity with a generated terrain.
     CreateTerrain,
+    // Create > Vegetation (0038:T004, ADR-0037 section 7): a root entity with an empty vegetation.
+    CreateVegetation,
     // View > Assets: shows or hides the dockable Assets window (0023:T001).
     ToggleAssetsPanel,
     // View > Show All Colliders: session-only toggle of the collider outlines of every entity
@@ -116,6 +118,9 @@ struct MenuOperations {
     // Create > Terrain: a new root terrain entity (editor::create_terrain_entity, one undoable
     // entry); the operation itself refuses a second terrain and terrain creation in Play.
     std::function<void()> create_terrain;
+    // Create > Vegetation: a new root vegetation entity (editor::create_vegetation_entity, one
+    // undoable entry); the operation itself refuses a second vegetation and its creation in Play.
+    std::function<void()> create_vegetation;
     // View > Assets: the same toggle the window's own close button flips.
     std::function<void()> toggle_assets_panel;
     // View > Show All Colliders: flips the session-only flag (never persisted).

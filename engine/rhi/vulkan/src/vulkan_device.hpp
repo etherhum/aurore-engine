@@ -73,6 +73,7 @@ public:
     void bind_fog(ImageHandle volume) override;
     void update_fog(const void* data, std::size_t size) override;
     void update_terrain(const void* data, std::size_t size) override;
+    void update_vegetation(const void* data, std::size_t size) override;
     bool run_compute_job(const ComputeJobDesc& desc,
                          const std::function<void(CommandList&)>& record) override;
 

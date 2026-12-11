@@ -28,10 +28,15 @@ inline constexpr float kMaxAuthoredFogNoiseScale = 1000.0F;
 // clamped to [0, their authored maximum], each albedo channel and the noise strength to [0, 1],
 // the anisotropy to [-scene::kFogMaxAnisotropy, scene::kFogMaxAnisotropy], the noise scale to
 // [kMinAuthoredFogNoiseScale, kMaxAuthoredFogNoiseScale] and the volumetric distance to
-// [scene::kFogMinVolumetricDistance, scene::kFogMaxVolumetricDistance]; the base height and the
-// wind are kept. Nothing is recorded when it equals the current value or a value is not finite.
+// [scene::kFogMinVolumetricDistance, scene::kFogMaxVolumetricDistance]; the base height is kept.
+// Nothing is recorded when it equals the current value or a value is not finite.
 void set_scene_fog(scene::Scene& scene, EditHistory& history,
                    const std::optional<scene::FogSettings>& after);
+
+// Writes `after` as the scene's wind (ADR-0037 section 5), which the fog's noise drifts with: the
+// velocity is kept, the gustiness clamped to [0, 1]. Nothing is recorded when it equals the
+// current value or a value is not finite.
+void set_scene_wind(scene::Scene& scene, EditHistory& history, const scene::WindSettings& after);
 
 // Turns the fog on (with the defaults, scene::FogSettings{}, when there is none; an existing fog
 // is kept) or off.

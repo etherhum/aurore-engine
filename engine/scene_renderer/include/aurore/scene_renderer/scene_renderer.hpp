@@ -20,7 +20,9 @@
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
+#include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/scene_renderer/vegetation_logic.hpp>
 
 #include <array>
 #include <cstdint>
@@ -70,6 +72,11 @@ struct FrameInput {
     // per chunk from this camera; null = none. Not retained past begin_frame. A terrain that is not
     // drawable (is_drawable(TerrainInput)) draws nothing.
     const TerrainInput* terrain = nullptr;
+    // The scene's stored plants (ADR-0037 section 3, 0038:T003), culled on the GPU per view and
+    // cascade and drawn indirectly; null = none. Not retained past begin_frame: the renderer keeps
+    // its own buffer and rebuilds it only when VegetationInput::revision changes. An input that is
+    // not drawable (vegetation_input_error) draws nothing, with one warning per revision.
+    const VegetationInput* vegetation = nullptr;
     bool shadows_enabled = true;
     // The sun's shadow distance in meters (ADR-0036 section 3, 0037:T003d): the cascades cover
     // [near, min(far, shadow_distance)] and fade out over its last kShadowFadeFraction. A
@@ -128,6 +135,16 @@ struct FrameInput {
 
 struct FrameStats {
     std::uint32_t draws_submitted = 0;
+    // The stored plants this frame culls on the GPU (0 without vegetation), and whether
+    // begin_frame rebuilt and uploaded the vegetation buffer (0038:T003).
+    std::uint32_t vegetation_instances = 0;
+    bool vegetation_uploaded = false;
+    // The grass cells this frame generates (0 without grass) and whether begin_frame rebuilt and
+    // uploaded the grass buffer (0038:T003b).
+    std::uint32_t grass_cells = 0;
+    bool grass_uploaded = false;
+    // Cascades the grass cast its shadows into this frame (0038:T005b).
+    std::uint32_t grass_shadow_cascades = 0;
     // Draws left out: no attribute stream / invalid buffers / zero indices (ADR-0020 section 3).
     std::uint32_t draws_skipped = 0;
     bool has_sun = false;
@@ -230,6 +247,19 @@ public:
     // No-op when this frame has no active shadows. Does not transition the shadow map.
     void record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t cascade_index);
 
+    // Records the vegetation culling (0038:T003): the barriers after the previous frame's reads,
+    // the argument reset, one culling dispatch per view (the main view, then each active
+    // cascade), then the barriers before this frame's indirect and instance reads. No-op without
+    // vegetation. record_prepasses calls it before the cascades; a frame that does not record it
+    // draws no vegetation.
+    void record_vegetation(rhi::CommandList& cmd);
+
+    // Records the grass generation (0038:T003b): the barriers after the previous frame's reads,
+    // the argument reset, one dispatch over the frame's grid, the count clamp, then the barriers
+    // before this frame's indirect and instance reads. No-op without grass; record_prepasses calls
+    // it, and a frame that does not record it draws no grass.
+    void record_grass(rhi::CommandList& cmd);
+
     // Records the clustered light-culling dispatch with its barriers (the previous frame's cluster
     // reads before the writes, the compute-write to fragment-read dependency after).
     void record_light_culling(rhi::CommandList& cmd);
@@ -308,13 +338,34 @@ private:
     // Writes this frame's instances into the current slot's buffer. Runs inside the
     // render_frame callback (the slot's previous user has finished by then), lazily, once.
     void ensure_instances_uploaded();
-    [[nodiscard]] rhi::PipelineHandle lit_pipeline(WindingVariant variant) const noexcept;
+    // The lit pipeline of lit variant `variant` (scene_logic.hpp's lit_variant) for this frame's
+    // mode.
+    [[nodiscard]] rhi::PipelineHandle lit_pipeline(std::size_t variant) const noexcept;
+    // The same for the culled plants' FOLIAGE pipelines (0038:T003a).
+    [[nodiscard]] rhi::PipelineHandle foliage_lit_pipeline(std::size_t variant) const noexcept;
+    // Issues the shadow casters of masked materials with the alpha-tested caster (0038:T001).
+    void draw_masked_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index);
     // Issues the background and every draw (inside record_scene's rendering scope).
     void draw_scene(rhi::CommandList& cmd);
     // Issues the terrain's visible chunks with the terrain lit pipeline (inside the scene scope).
     void draw_terrain(rhi::CommandList& cmd);
     // Issues the terrain chunks cascade `cascade_index` sees (inside its shadow rendering).
     void draw_terrain_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index);
+    // Copies the frame's vegetation, rebuilding its buffer when the revision changed, and uploads
+    // its record with the wind at `time_seconds` and the grass block (begin_frame).
+    void prepare_vegetation(const VegetationInput* input, double time_seconds);
+    // Issues the culled plants of the main view (inside the scene scope) or of view `view` > 0, a
+    // cascade's casters (inside its shadow rendering), indirectly.
+    void draw_vegetation(rhi::CommandList& cmd, std::uint32_t view);
+    // Rebuilds the grass buffer when the terrain's revision changed; true when the frame has grass
+    // to generate (0038:T003b).
+    bool prepare_grass(const GrassInput* input);
+    // Builds and uploads the stored plants' buffer of a drawable input with plants (a failure logs
+    // and leaves no buffer).
+    void create_vegetation_buffer(const VegetationInput& input);
+    // Issues the generated blades of the main view indirectly (inside the scene scope).
+    void draw_grass(rhi::CommandList& cmd);
+    void draw_grass_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index);
 
     // One output size's targets; their states are tracked across frames.
     struct SceneTargets {
@@ -337,13 +388,32 @@ private:
     rhi::PipelineHandle post_pipeline_{};
 
     rhi::Device& device_;
-    std::array<std::array<rhi::PipelineHandle, 3>, 2> lit_pipelines_{}; // [winding][mode]
+    // [lit variant][mode]: winding x double-sided x alpha-masked (0038:T001).
+    std::array<std::array<rhi::PipelineHandle, 3>, kLitVariantCount> lit_pipelines_{};
     rhi::PipelineHandle shadow_pipeline_{};
+    // The alpha-tested shadow caster for masked materials (0038:T001, ADR-0037 section 2).
+    rhi::PipelineHandle shadow_alpha_pipeline_{};
+    // The culled plants' pipelines (0038:T003a, ADR-0037 section 5): the lit, opaque caster and
+    // alpha-tested caster pipelines above with the FOLIAGE vertex stages that bend them in the
+    // wind. Created only with the vegetation culling pass (the scene's renderer).
+    std::array<std::array<rhi::PipelineHandle, 3>, kLitVariantCount> foliage_lit_pipelines_{};
+    rhi::PipelineHandle foliage_shadow_pipeline_{};
+    rhi::PipelineHandle foliage_shadow_alpha_pipeline_{};
+    // The grass blades' caster (0038:T005b), with the grass pipelines.
+    rhi::PipelineHandle grass_shadow_pipeline_{};
     // The terrain pipelines (0037:T002): lit per mode (counter-clockwise only: a terrain is never
     // mirrored) and cascade depth.
     std::array<rhi::PipelineHandle, 3> terrain_lit_pipelines_{};
     rhi::PipelineHandle terrain_shadow_pipeline_{};
     rhi::PipelineHandle culling_pipeline_{};
+    rhi::PipelineHandle vegetation_pipeline_{};
+    // The grass (0038:T003b): its generation pass, its lit pipelines per mode (the grass vertex
+    // stage with the opaque lit fragment stage, no culling) and the blade strip's buffers. Created
+    // only with the vegetation culling pass.
+    rhi::PipelineHandle grass_generate_pipeline_{};
+    std::array<rhi::PipelineHandle, 3> grass_pipelines_{};
+    rhi::BufferHandle grass_strip_vertices_{};
+    rhi::BufferHandle grass_strip_indices_{};
     rhi::PipelineHandle background_pipeline_{};
     rhi::PipelineHandle transmittance_pipeline_{};
     rhi::PipelineHandle multi_scattering_pipeline_{};
@@ -438,6 +508,38 @@ private:
     std::array<std::uint32_t, kTerrainLodLevels> terrain_index_counts_{};
 
     TerrainPlan terrain_plan_;
+
+    // The vegetation (0038:T003): the buffer of the current revision (recreated, never rewritten
+    // from the CPU, so no in-flight frame reads a changed buffer), its layout, a copy of the
+    // frame's draws, their slot bases and the frame's record; whether this frame culls and whether
+    // it recorded the culling.
+    rhi::BufferHandle vegetation_buffer_{};
+    std::uint64_t vegetation_revision_ = 0;
+    bool vegetation_has_revision_ = false;
+    VegetationBufferLayout vegetation_layout_;
+    std::vector<VegetationDrawInput> vegetation_draws_;
+    std::vector<std::uint32_t> vegetation_slot_bases_;
+    std::vector<std::uint8_t> vegetation_draw_casts_;
+    VegetationParams vegetation_params_{};
+    bool vegetation_active_ = false;
+    bool vegetation_recorded_ = false;
+    std::uint32_t vegetation_instance_count_ = 0;
+    std::uint32_t vegetation_type_count_ = 0;
+
+    // The grass (0038:T003b): the buffer of the current terrain revision (recreated like the
+    // vegetation buffer), its layout, the blades' material and whether this frame generates and
+    // recorded the grass; the last warning, logged once per change.
+    rhi::BufferHandle grass_buffer_{};
+    std::uint64_t grass_revision_ = 0;
+    std::uint32_t grass_sample_count_ = 0;
+    bool grass_has_revision_ = false;
+    GrassBufferLayout grass_layout_;
+    std::uint32_t grass_material_index_ = 0;
+    std::uint32_t grass_texture_index_ = kNoTexture;
+    bool grass_active_ = false;
+    bool grass_recorded_ = false;
+    std::string grass_warning_;
+
     bool shadows_active_ = false;
     bool heatmap_ = false;
     bool instances_uploaded_ = true;

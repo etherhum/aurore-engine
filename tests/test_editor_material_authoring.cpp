@@ -621,3 +621,45 @@ TEST_CASE("A refused copy leaves an existing Assets/Textures folder and its file
     CHECK(std::filesystem::is_regular_file(session.assets() / "Textures" / "kept.png"));
     CHECK(session.manager.catalog().find(kept) != nullptr);
 }
+
+TEST_CASE("The foliage values reach the device record and undo as one step",
+          "[editor][material][authoring][foliage]") {
+    // 0038:T001 (ADR-0037 section 2): the material's alpha mask, cutoff, double-sidedness and
+    // translucency become the MaterialParams flags and its last two words.
+    Session session;
+    const AssetId material = session.add_material("Materials/leaf.material.json", MaterialAsset{});
+    REQUIRE(assign_material(session.manager, session.registry(), session.history, session.entity,
+                            material)
+                .ok);
+    CHECK(session.record_of(material).flags == 0U);
+    const std::size_t undo_before = session.history.undo_count();
+
+    session.history.begin_material_edit(session.registry(), material);
+    MaterialAsset values = session.manager.find_material(material)->asset;
+    values.alpha_mode = aurore::assets::AlphaMode::Mask;
+    values.alpha_cutoff = 0.3F;
+    values.double_sided = true;
+    values.translucency = 0.5F;
+    REQUIRE(aurore::editor::apply_material_values(session.manager, material, values).ok);
+    session.history.end_material_edit();
+
+    CHECK(session.history.undo_count() == undo_before + 1);
+    const aurore::materials::MaterialParams record = session.record_of(material);
+    CHECK(record.flags ==
+          (aurore::materials::kMaterialFlagAlphaMask | aurore::materials::kMaterialFlagDoubleSided |
+           aurore::materials::kMaterialFlagTranslucency));
+    CHECK(record.alpha_cutoff == 0.3F);
+    CHECK(record.translucency == 0.5F);
+
+    REQUIRE(session.history.undo(session.scene, session.selection));
+    CHECK(session.record_of(material).flags == 0U);
+    CHECK(session.manager.find_material(material)->asset == MaterialAsset{});
+    REQUIRE(session.history.redo(session.scene, session.selection));
+    CHECK(session.record_of(material).flags == record.flags);
+
+    // A refused value changes nothing.
+    MaterialAsset invalid = values;
+    invalid.alpha_cutoff = 2.0F;
+    CHECK_FALSE(aurore::editor::apply_material_values(session.manager, material, invalid).ok);
+    CHECK(session.record_of(material).alpha_cutoff == 0.3F);
+}

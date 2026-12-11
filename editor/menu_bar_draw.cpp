@@ -35,9 +35,9 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         MenuCommand::SaveScene,  MenuCommand::SaveSceneAs,       MenuCommand::Quit};
     constexpr std::array<MenuCommand, 4> kEditCommands = {
         MenuCommand::Undo, MenuCommand::Redo, MenuCommand::Duplicate, MenuCommand::FrameSelected};
-    constexpr std::array<MenuCommand, 4> kCreateCommands = {
+    constexpr std::array<MenuCommand, 5> kCreateCommands = {
         MenuCommand::CreateEmptyEntity, MenuCommand::CreateDirectionalLight,
-        MenuCommand::CreatePointLight, MenuCommand::CreateTerrain};
+        MenuCommand::CreatePointLight, MenuCommand::CreateTerrain, MenuCommand::CreateVegetation};
 
     if (ImGui::BeginMenu("File")) {
         for (const MenuCommand command : kFileCommands) {

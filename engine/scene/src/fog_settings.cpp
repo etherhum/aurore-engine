@@ -77,7 +77,6 @@ nlohmann::json fog_settings_to_json(const FogSettings& settings) {
     json["anisotropy"] = settings.anisotropy;
     json["noise_strength"] = settings.noise_strength;
     json["noise_scale"] = settings.noise_scale;
-    json["wind"] = {settings.wind[0], settings.wind[1], settings.wind[2]};
     json["volumetric_distance"] = settings.volumetric_distance;
     return json;
 }
@@ -108,9 +107,6 @@ FogParse fog_settings_from_json(const nlohmann::json& value) {
     }
     if (!read_number(value, "noise_scale", 0.0F, kUnbounded, true, settings.noise_scale)) {
         return malformed("the fog noise_scale is not a finite number > 0");
-    }
-    if (!read_triple(value, "wind", -kUnbounded, kUnbounded, settings.wind)) {
-        return malformed("the fog wind is not three finite numbers");
     }
     if (!read_number(value, "volumetric_distance", kFogMinVolumetricDistance,
                      kFogMaxVolumetricDistance, false, settings.volumetric_distance)) {

@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <unordered_map>
+#include <vector>
 
 namespace aurore::ecs {
 class Registry;
@@ -25,6 +27,8 @@ namespace aurore::simulation {
 // are not applied, ADR-0035 section 1) and matches the terrain's samples. Reconciliation follows a
 // changed entity, sample count, spacing or height scale (rebuilt) and a moved translation (moved);
 // it does not compare the samples themselves: after editing heights call rebuild_terrain().
+//
+// And the tree trunks (ADR-0037 section 6): static bodies created once by create_tree_trunks().
 class PhysicsSync final {
 public:
     PhysicsSync(ecs::Registry& registry, physics::PhysicsBackend& backend);
@@ -54,6 +58,18 @@ public:
 
     // The terrain's height-field body, if the terrain collides.
     [[nodiscard]] std::optional<physics::BodyHandle> terrain_body() const noexcept;
+
+    // Creates the static tree trunk bodies (ADR-0037 section 6, 0038:T004a) from the registry's
+    // vegetation as it is now (scene::tree_trunk_bodies), replacing any created before, and returns
+    // how many. Call it once at Play start: unlike the entities' bodies and the terrain, the trunks
+    // are not reconciled afterwards, so later vegetation edits do not move them (vegetation data
+    // edits are refused in Play); reset() removes them. Private to the simulation: no entity, no
+    // component and nothing saved. A backend failure destroys the trunks created so far and
+    // propagates.
+    std::size_t create_tree_trunks();
+
+    // The trunk bodies created by create_tree_trunks(), in instance order.
+    [[nodiscard]] std::span<const physics::BodyHandle> tree_trunks() const noexcept;
 
     void reset();
 
@@ -97,11 +113,13 @@ private:
     // Notes what the terrain's body was built from. Precondition: terrain_ holds the body.
     void record_terrain(const TerrainCollision& collision) noexcept;
     void destroy_terrain();
+    void destroy_tree_trunks();
 
     ecs::Registry& registry_;
     physics::PhysicsBackend& backend_;
     std::unordered_map<ecs::Entity, BodyRecord, EntityHash> bodies_;
     std::optional<TerrainRecord> terrain_;
+    std::vector<physics::BodyHandle> tree_trunks_;
 };
 
 } // namespace aurore::simulation

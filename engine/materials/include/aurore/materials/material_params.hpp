@@ -29,6 +29,15 @@ namespace aurore::materials {
 // selects the slot's neutral value in the shader (flat normal; roughness, metallic and occlusion
 // samples of 1, so the factors apply alone); an invalid base colour index falls back to the draw's
 // push-constant texture, as before the maps existed.
+//
+// 0038:T001 (ADR-0037 section 2 and its 0038:T001 amendment) gave the reserved fields their
+// meaning without changing the size or any offset: `flags` carries the kMaterialFlag* bits, the
+// first former padding word is the alpha cutoff of a masked material and the second the foliage
+// translucency weight. No reserved word is left.
+inline constexpr std::uint32_t kMaterialFlagAlphaMask = 1U << 0U;    // alpha-tested (cut-out)
+inline constexpr std::uint32_t kMaterialFlagDoubleSided = 1U << 1U;  // no culling, back faces flip
+inline constexpr std::uint32_t kMaterialFlagTranslucency = 1U << 2U; // sun transmission (leaves)
+
 struct MaterialParams {
     float albedo[4] = {1.0F, 1.0F, 1.0F, 1.0F}; // base colour factor, rgba
     float roughness = 0.5F;                     // perceptual roughness factor (times the map's G)
@@ -40,8 +49,9 @@ struct MaterialParams {
     std::uint32_t roughness_texture = aurore::rhi::kInvalidBindlessIndex;
     std::uint32_t metallic_texture = aurore::rhi::kInvalidBindlessIndex;
     std::uint32_t occlusion_texture = aurore::rhi::kInvalidBindlessIndex;
-    std::uint32_t flags = 0; // reserved, must be 0
-    std::uint32_t _padding[2] = {0, 0};
+    std::uint32_t flags = 0;   // kMaterialFlag* bits; 0 is an opaque, single-sided material
+    float alpha_cutoff = 0.5F; // a masked material discards below it (flag bit 0)
+    float translucency = 0.0F; // sun light transmitted through the surface (flag bit 2), [0, 1]
 };
 
 static_assert(sizeof(MaterialParams) == 64);
@@ -56,6 +66,7 @@ static_assert(offsetof(MaterialParams, roughness_texture) == 40);
 static_assert(offsetof(MaterialParams, metallic_texture) == 44);
 static_assert(offsetof(MaterialParams, occlusion_texture) == 48);
 static_assert(offsetof(MaterialParams, flags) == 52);
-static_assert(offsetof(MaterialParams, _padding) == 56);
+static_assert(offsetof(MaterialParams, alpha_cutoff) == 56);
+static_assert(offsetof(MaterialParams, translucency) == 60);
 
 } // namespace aurore::materials

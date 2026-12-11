@@ -18,6 +18,9 @@ struct VulkanDeviceInfo {
     // > 1 when the device supports and the logical device enabled samplerAnisotropy
     // (min(16, maxSamplerAnisotropy)); 0 when anisotropic filtering is unavailable.
     float max_sampler_anisotropy = 0.0F;
+    // multiDrawIndirect and drawIndirectFirstInstance, enabled when supported (ADR-0037 section 8).
+    bool multi_draw_indirect = false;
+    bool draw_indirect_first_instance = false;
 };
 
 class VulkanDeviceSelection {

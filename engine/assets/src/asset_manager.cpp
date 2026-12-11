@@ -74,6 +74,20 @@ materials::MaterialParams params_for(const MaterialAsset& material,
     params.roughness_texture = texture_indices[slot_index(TextureSlot::Roughness)];
     params.metallic_texture = texture_indices[slot_index(TextureSlot::Metallic)];
     params.occlusion_texture = texture_indices[slot_index(TextureSlot::Occlusion)];
+    // The foliage fields (ADR-0037 section 2): the flags select the shader paths, the cutoff and
+    // the translucency weight are read only under their flag.
+    params.flags = 0;
+    if (material.alpha_mode == AlphaMode::Mask) {
+        params.flags |= materials::kMaterialFlagAlphaMask;
+    }
+    if (material.double_sided) {
+        params.flags |= materials::kMaterialFlagDoubleSided;
+    }
+    if (material.translucency > 0.0F) {
+        params.flags |= materials::kMaterialFlagTranslucency;
+    }
+    params.alpha_cutoff = material.alpha_cutoff;
+    params.translucency = material.translucency;
     return params;
 }
 

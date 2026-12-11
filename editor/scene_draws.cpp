@@ -71,6 +71,9 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
                 draw.color = {1.0F, 1.0F, 1.0F, 1.0F};
                 if (const assets::ResidentMaterial* resident = assets.find_material(material_id)) {
                     draw.material_index = resident->instance.material_index();
+                    // The material's render state (ADR-0037 section 2, 0038:T001).
+                    draw.alpha_masked = resident->asset.alpha_mode == assets::AlphaMode::Mask;
+                    draw.double_sided = resident->asset.double_sided;
                 } else {
                     draw.material_index = error_material.material_index;
                     draw.bindless_texture_index = error_material.bindless_texture_index;

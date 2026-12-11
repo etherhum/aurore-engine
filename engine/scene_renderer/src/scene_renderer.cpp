@@ -110,6 +110,21 @@ constexpr std::uint32_t kFogIntegrateGroupEdge = 8; // numthreads(8, 8, 1) of fo
 }
 
 // Matches light_culling.comp.slang's CullingPushConstants exactly (spec 0008 T008/T009).
+// Matches vegetation_cull.comp.slang's PushConstants (16 B, 0038:T003).
+struct VegetationCullPushConstants {
+    std::uint32_t mode; // 0: reset the arguments, 1: cull for `view`
+    std::uint32_t view;
+    std::uint32_t _pad[2];
+};
+static_assert(sizeof(VegetationCullPushConstants) == 16);
+
+// Matches grass_generate.comp.slang's PushConstants (16 B, 0038:T003b).
+struct GrassPushConstants {
+    std::uint32_t mode; // 0: reset the arguments, 1: generate, 2: clamp the count
+    std::uint32_t _pad[3];
+};
+static_assert(sizeof(GrassPushConstants) == 16);
+
 struct CullingPushConstants {
     float view[16];
     float near_plane;
@@ -184,6 +199,15 @@ struct ShadowPushConstants {
     float view_projection[16];
 };
 static_assert(sizeof(ShadowPushConstants) == 64);
+
+// Matches shadow_alpha.vert/frag.slang's PushConstants (0038:T001): the cascade's view-projection,
+// then the draw's material slot and fallback texture for the alpha test.
+struct ShadowAlphaPushConstants {
+    float view_projection[16];
+    std::uint32_t material_index;
+    std::uint32_t bindless_texture_index;
+};
+static_assert(sizeof(ShadowAlphaPushConstants) == 72);
 
 // Matches terrain.vert.slang's SHADOW_DEPTH=1 PushConstants: the cascade's view-projection, then
 // the camera position the morph uses.
@@ -263,11 +287,11 @@ void validate_descriptor_binding(const std::filesystem::path& reflection_json_pa
     }
 }
 
-std::string frag_permutation(bool heatmap, bool shadows, bool entity_id) {
+std::string frag_permutation(bool heatmap, bool shadows, bool entity_id, bool alpha_test = false) {
     return std::string("textured_mesh.frag.slang.DEBUG_HEATMAP=") + (heatmap ? "1" : "0") +
            ",ENABLE_SHADOWS=" + (shadows ? "1" : "0") +
            ",ENTITY_ID_OUTPUT=" + (entity_id ? "1" : "0") +
-           ",INSTANCED_TRANSFORM=1,USE_ALPHA_TEST=0";
+           ",INSTANCED_TRANSFORM=1,USE_ALPHA_TEST=" + (alpha_test ? "1" : "0");
 }
 
 // The terrain fragment stage's permutation (0037:T002a); INSTANCED_TRANSFORM is always 1 there.
@@ -358,6 +382,30 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     const auto culling_spv = read_binary_file(directory / "light_culling.comp.slang.spv");
     const auto shadow_vert_spv =
         read_binary_file(directory / "shadow_depth.vert.slang.INSTANCED_TRANSFORM=1.spv");
+    const auto shadow_alpha_vert_spv = read_binary_file(directory / "shadow_alpha.vert.slang.spv");
+    const auto shadow_alpha_frag_spv = read_binary_file(directory / "shadow_alpha.frag.slang.spv");
+    // The culled plants' FOLIAGE vertex stages (0038:T003a), only with the vegetation culling pass.
+    std::vector<std::uint8_t> foliage_vert_spv;
+    std::vector<std::uint8_t> foliage_shadow_vert_spv;
+    std::vector<std::uint8_t> foliage_shadow_alpha_vert_spv;
+    // The grass blades' vertex stage (0038:T003b) and their caster's (0038:T005b), likewise.
+    std::vector<std::uint8_t> grass_vert_spv;
+    std::vector<std::uint8_t> grass_shadow_vert_spv;
+    if (desc.light_culling) {
+        for (const char* stage :
+             {"foliage_mesh.vert.slang", "foliage_shadow.vert.slang",
+              "foliage_shadow_alpha.vert.slang", "grass.vert.slang", "grass_shadow.vert.slang"}) {
+            validate_descriptor_binding(directory / (std::string(stage) + ".json"),
+                                        "vegetation_params", rhi::kVegetationParamsDescriptorSet,
+                                        rhi::kVegetationParamsDescriptorBinding);
+        }
+        foliage_vert_spv = read_binary_file(directory / "foliage_mesh.vert.slang.spv");
+        foliage_shadow_vert_spv = read_binary_file(directory / "foliage_shadow.vert.slang.spv");
+        foliage_shadow_alpha_vert_spv =
+            read_binary_file(directory / "foliage_shadow_alpha.vert.slang.spv");
+        grass_vert_spv = read_binary_file(directory / "grass.vert.slang.spv");
+        grass_shadow_vert_spv = read_binary_file(directory / "grass_shadow.vert.slang.spv");
+    }
 
     // Streams: 0 = position (12 B), 1 = normal/uv/tangent attributes (36 B), 2 = per-instance
     // (96 B).
@@ -407,16 +455,58 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         {kModeHeatmap, true, false}, // heatmap returns before shadows are used; compiled out
     };
     for (const ModeSpec& mode : kModes) {
-        const auto frag_spv = read_binary_file(
-            directory /
-            (frag_permutation(mode.heatmap, mode.shadows, desc.entity_id_output) + ".spv"));
-        for (std::size_t winding = 0; winding < 2; ++winding) {
+        // [alpha-tested]: masked materials draw with the USE_ALPHA_TEST = 1 stage (0038:T001), the
+        // others keep the discard-free one and its early depth test.
+        const std::array<std::vector<std::uint8_t>, 2> frag_spv = {
+            read_binary_file(directory / (frag_permutation(mode.heatmap, mode.shadows,
+                                                           desc.entity_id_output, false) +
+                                          ".spv")),
+            read_binary_file(directory / (frag_permutation(mode.heatmap, mode.shadows,
+                                                           desc.entity_id_output, true) +
+                                          ".spv"))};
+        for (std::size_t variant = 0; variant < kLitVariantCount; ++variant) {
             rhi::GraphicsPipelineDesc pipeline = base;
-            pipeline.fragment_shader = {
-                .stage = rhi::ShaderStage::Fragment, .spirv = frag_spv, .entry_point = "main"};
-            pipeline.front_face =
-                winding == 0 ? rhi::FrontFace::CounterClockwise : rhi::FrontFace::Clockwise;
-            lit_pipelines_[winding][mode.mode] = device_.create_graphics_pipeline(pipeline);
+            pipeline.fragment_shader = {.stage = rhi::ShaderStage::Fragment,
+                                        .spirv =
+                                            frag_spv[lit_variant_alpha_masked(variant) ? 1 : 0],
+                                        .entry_point = "main"};
+            pipeline.front_face = lit_variant_winding(variant) == WindingVariant::CounterClockwise
+                                      ? rhi::FrontFace::CounterClockwise
+                                      : rhi::FrontFace::Clockwise;
+            // A double-sided material shows both faces (the fragment stage flips the back
+            // face's normal); the front face still decides which side is the back.
+            if (lit_variant_double_sided(variant)) {
+                pipeline.cull_mode = rhi::CullMode::None;
+            }
+            lit_pipelines_[variant][mode.mode] = device_.create_graphics_pipeline(pipeline);
+            if (!foliage_vert_spv.empty()) {
+                pipeline.vertex_shader.spirv = foliage_vert_spv;
+                foliage_lit_pipelines_[variant][mode.mode] =
+                    device_.create_graphics_pipeline(pipeline);
+            }
+        }
+        // The grass blades (0038:T003b): the strip (stream 0: height fraction and side) and the
+        // generated blades (stream 1, per instance, GrassBlade), both faces drawn (the vertex stage
+        // turns the normal to the viewer), with the opaque lit fragment stage.
+        if (!grass_vert_spv.empty()) {
+            rhi::GraphicsPipelineDesc grass = base;
+            grass.vertex_shader.spirv = grass_vert_spv;
+            grass.vertex_input.bindings = {
+                rhi::VertexInputBinding{.binding = 0, .stride = 2 * sizeof(float)},
+                rhi::VertexInputBinding{.binding = 1,
+                                        .stride = sizeof(GrassBlade),
+                                        .input_rate = rhi::VertexInputRate::Instance},
+            };
+            grass.vertex_input.attributes = {
+                attribute(0, 0, rhi::Format::R32G32_SFLOAT, 0),
+                attribute(1, 1, rhi::Format::R32G32B32A32_SFLOAT, offsetof(GrassBlade, position)),
+                attribute(2, 1, rhi::Format::R32G32_SFLOAT, offsetof(GrassBlade, width)),
+                attribute(3, 1, rhi::Format::R32G32_UINT, offsetof(GrassBlade, normal)),
+            };
+            grass.fragment_shader = {
+                .stage = rhi::ShaderStage::Fragment, .spirv = frag_spv[0], .entry_point = "main"};
+            grass.cull_mode = rhi::CullMode::None;
+            grass_pipelines_[mode.mode] = device_.create_graphics_pipeline(grass);
         }
     }
 
@@ -427,6 +517,54 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
             .stage = rhi::ShaderStage::Compute, .spirv = culling_spv, .entry_point = "main"};
         culling_desc.push_constant_size = sizeof(CullingPushConstants);
         culling_pipeline_ = device_.create_compute_pipeline(culling_desc);
+    }
+
+    // The vegetation culling pass (ADR-0037 section 3, 0038:T003): its record at set 0 binding 18
+    // and its buffer at the compute job's storage-buffer binding. Only the scene's renderer (the
+    // one that culls lights) draws vegetation; a preview renderer creates no culling pipeline.
+    if (light_culling_) {
+        const std::filesystem::path vegetation_reflection =
+            directory / "vegetation_cull.comp.slang.json";
+        validate_descriptor_binding(vegetation_reflection, "vegetation_params",
+                                    rhi::kVegetationParamsDescriptorSet,
+                                    rhi::kVegetationParamsDescriptorBinding);
+        validate_descriptor_binding(vegetation_reflection, "vegetation",
+                                    rhi::kComputeJobDescriptorSet,
+                                    rhi::kComputeJobStorageBufferBinding);
+        // Named, so the SPIR-V outlives the pipeline creation that reads it through a span.
+        const auto vegetation_spv = read_binary_file(directory / "vegetation_cull.comp.slang.spv");
+        rhi::ComputePipelineDesc vegetation_desc{};
+        vegetation_desc.compute_shader = {
+            .stage = rhi::ShaderStage::Compute, .spirv = vegetation_spv, .entry_point = "main"};
+        vegetation_desc.push_constant_size = sizeof(VegetationCullPushConstants);
+        vegetation_pipeline_ = device_.create_compute_pipeline(vegetation_desc);
+
+        // The grass generation pass (ADR-0037 section 1, 0038:T003b): the same record and binding.
+        const std::filesystem::path grass_reflection = directory / "grass_generate.comp.slang.json";
+        validate_descriptor_binding(grass_reflection, "vegetation_params",
+                                    rhi::kVegetationParamsDescriptorSet,
+                                    rhi::kVegetationParamsDescriptorBinding);
+        validate_descriptor_binding(grass_reflection, "grass", rhi::kComputeJobDescriptorSet,
+                                    rhi::kComputeJobStorageBufferBinding);
+        const auto grass_spv = read_binary_file(directory / "grass_generate.comp.slang.spv");
+        rhi::ComputePipelineDesc grass_desc{};
+        grass_desc.compute_shader = {
+            .stage = rhi::ShaderStage::Compute, .spirv = grass_spv, .entry_point = "main"};
+        grass_desc.push_constant_size = sizeof(GrassPushConstants);
+        grass_generate_pipeline_ = device_.create_compute_pipeline(grass_desc);
+
+        const std::array<float, kGrassBladeVertexCount * 2> strip = grass_blade_vertices();
+        grass_strip_vertices_ = device_.create_buffer(
+            {.size = sizeof(strip),
+             .usage = rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::TransferDst,
+             .memory = rhi::MemoryUsage::GpuOnly});
+        device_.upload_buffer_data(grass_strip_vertices_, 0, strip.data(), sizeof(strip));
+        const std::array<std::uint32_t, kGrassBladeIndexCount> indices = grass_blade_indices();
+        grass_strip_indices_ = device_.create_buffer(
+            {.size = sizeof(indices),
+             .usage = rhi::BufferUsage::IndexBuffer | rhi::BufferUsage::TransferDst,
+             .memory = rhi::MemoryUsage::GpuOnly});
+        device_.upload_buffer_data(grass_strip_indices_, 0, indices.data(), sizeof(indices));
     }
 
     // The optional environment background (ADR-0023 section 7, 0024:T005): one full-screen
@@ -607,6 +745,55 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     shadow.depth_only = true;
     shadow_pipeline_ = device_.create_graphics_pipeline(shadow);
 
+    // The alpha-tested caster (0038:T001): the same depth state plus the UV of stream 1 and a
+    // fragment stage that discards a masked material's cut-out texels. Culling stays off, as for
+    // every caster.
+    rhi::GraphicsPipelineDesc shadow_alpha = shadow;
+    shadow_alpha.vertex_shader = {
+        .stage = rhi::ShaderStage::Vertex, .spirv = shadow_alpha_vert_spv, .entry_point = "main"};
+    shadow_alpha.fragment_shader = {
+        .stage = rhi::ShaderStage::Fragment, .spirv = shadow_alpha_frag_spv, .entry_point = "main"};
+    shadow_alpha.vertex_input.bindings.insert(
+        shadow_alpha.vertex_input.bindings.begin() + 1,
+        rhi::VertexInputBinding{.binding = 1, .stride = kAttributeStride});
+    shadow_alpha.vertex_input.attributes.push_back(
+        attribute(1, 1, rhi::Format::R32G32_SFLOAT, kAttributeUvOffset));
+    shadow_alpha_pipeline_ = device_.create_graphics_pipeline(shadow_alpha);
+
+    // The culled plants' casters (0038:T003a): the same pipelines with the FOLIAGE vertex stages,
+    // which also read the foliage word (stream 2, location 9).
+    if (!foliage_shadow_vert_spv.empty()) {
+        const rhi::VertexAttribute flags =
+            attribute(9, 2, rhi::Format::R32G32_UINT, offsetof(InstanceData, flags));
+        rhi::GraphicsPipelineDesc foliage_shadow = shadow;
+        foliage_shadow.vertex_shader.spirv = foliage_shadow_vert_spv;
+        foliage_shadow.vertex_input.attributes.push_back(flags);
+        foliage_shadow_pipeline_ = device_.create_graphics_pipeline(foliage_shadow);
+        rhi::GraphicsPipelineDesc foliage_shadow_alpha = shadow_alpha;
+        foliage_shadow_alpha.vertex_shader.spirv = foliage_shadow_alpha_vert_spv;
+        foliage_shadow_alpha.vertex_input.attributes.push_back(flags);
+        foliage_shadow_alpha_pipeline_ = device_.create_graphics_pipeline(foliage_shadow_alpha);
+    }
+    // The grass blades' caster (0038:T005b): the depth state of the casters with the grass streams
+    // (the strip and the generated blades) and the grass caster vertex stage.
+    if (!grass_shadow_vert_spv.empty()) {
+        rhi::GraphicsPipelineDesc grass_shadow = shadow;
+        grass_shadow.vertex_shader.spirv = grass_shadow_vert_spv;
+        grass_shadow.vertex_input.bindings = {
+            rhi::VertexInputBinding{.binding = 0, .stride = 2 * sizeof(float)},
+            rhi::VertexInputBinding{.binding = 1,
+                                    .stride = sizeof(GrassBlade),
+                                    .input_rate = rhi::VertexInputRate::Instance},
+        };
+        grass_shadow.vertex_input.attributes = {
+            attribute(0, 0, rhi::Format::R32G32_SFLOAT, 0),
+            attribute(1, 1, rhi::Format::R32G32B32A32_SFLOAT, offsetof(GrassBlade, position)),
+            attribute(2, 1, rhi::Format::R32G32_SFLOAT, offsetof(GrassBlade, width)),
+            attribute(3, 1, rhi::Format::R32G32_UINT, offsetof(GrassBlade, normal)),
+        };
+        grass_shadow_pipeline_ = device_.create_graphics_pipeline(grass_shadow);
+    }
+
     // The terrain pipelines (0037:T002): stream 0 is the 16 B position + morph height stream, the
     // attribute and instance streams are the meshes'. The lit ones shade with the layered terrain
     // fragment stage (0037:T002a), which reads the terrain record at set 0 binding 17.
@@ -688,17 +875,26 @@ void SceneRenderer::create_instance_buffers(std::uint32_t capacity) {
 
 void SceneRenderer::destroy_resources() noexcept {
     // Device::destroy_* defer past in-flight frames; invalid handles are skipped.
-    for (auto& per_winding : lit_pipelines_) {
-        for (auto& pipeline : per_winding) {
-            if (pipeline.valid()) {
-                device_.destroy_pipeline(pipeline);
-                pipeline = {};
+    for (rhi::PipelineHandle& pipeline : grass_pipelines_) {
+        if (pipeline.valid()) {
+            device_.destroy_pipeline(pipeline);
+            pipeline = {};
+        }
+    }
+    for (auto* pipelines : {&lit_pipelines_, &foliage_lit_pipelines_}) {
+        for (auto& per_winding : *pipelines) {
+            for (auto& pipeline : per_winding) {
+                if (pipeline.valid()) {
+                    device_.destroy_pipeline(pipeline);
+                    pipeline = {};
+                }
             }
         }
     }
     for (rhi::PipelineHandle* pipeline :
-         {&shadow_pipeline_, &terrain_shadow_pipeline_, &terrain_lit_pipelines_[0],
-          &terrain_lit_pipelines_[1], &terrain_lit_pipelines_[2]}) {
+         {&shadow_pipeline_, &shadow_alpha_pipeline_, &foliage_shadow_pipeline_,
+          &foliage_shadow_alpha_pipeline_, &grass_shadow_pipeline_, &terrain_shadow_pipeline_,
+          &terrain_lit_pipelines_[0], &terrain_lit_pipelines_[1], &terrain_lit_pipelines_[2]}) {
         if (pipeline->valid()) {
             device_.destroy_pipeline(*pipeline);
             *pipeline = {};
@@ -707,6 +903,25 @@ void SceneRenderer::destroy_resources() noexcept {
     if (culling_pipeline_.valid()) {
         device_.destroy_pipeline(culling_pipeline_);
         culling_pipeline_ = {};
+    }
+    if (vegetation_pipeline_.valid()) {
+        device_.destroy_pipeline(vegetation_pipeline_);
+        vegetation_pipeline_ = {};
+    }
+    if (vegetation_buffer_.valid()) {
+        device_.destroy_buffer(vegetation_buffer_);
+        vegetation_buffer_ = {};
+    }
+    if (grass_generate_pipeline_.valid()) {
+        device_.destroy_pipeline(grass_generate_pipeline_);
+        grass_generate_pipeline_ = {};
+    }
+    for (rhi::BufferHandle* buffer :
+         {&grass_buffer_, &grass_strip_vertices_, &grass_strip_indices_}) {
+        if (buffer->valid()) {
+            device_.destroy_buffer(*buffer);
+            *buffer = {};
+        }
     }
     for (rhi::PipelineHandle* pipeline : {&background_pipeline_, &post_pipeline_}) {
         if (pipeline->valid()) {
@@ -781,10 +996,16 @@ void SceneRenderer::destroy_resources() noexcept {
     }
 }
 
-rhi::PipelineHandle SceneRenderer::lit_pipeline(WindingVariant variant) const noexcept {
+rhi::PipelineHandle SceneRenderer::lit_pipeline(std::size_t variant) const noexcept {
     const std::size_t mode =
         heatmap_ ? kModeHeatmap : (shadows_active_ ? kModeShadows : kModeNoShadows);
-    return lit_pipelines_[static_cast<std::size_t>(variant)][mode];
+    return lit_pipelines_[variant][mode];
+}
+
+rhi::PipelineHandle SceneRenderer::foliage_lit_pipeline(std::size_t variant) const noexcept {
+    const std::size_t mode =
+        heatmap_ ? kModeHeatmap : (shadows_active_ ? kModeShadows : kModeNoShadows);
+    return foliage_lit_pipelines_[variant][mode];
 }
 
 void SceneRenderer::begin_frame(const FrameInput& input) {
@@ -927,6 +1148,17 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
                                      static_cast<std::uint32_t>(plan_.instances.size()));
         plan_.instances.insert(plan_.instances.end(), terrain_plan_.instances.begin(),
                                terrain_plan_.instances.end());
+    }
+    // The vegetation (0038:T003): owned by the scene's renderer, like the device-global records.
+    vegetation_active_ = false;
+    grass_active_ = false;
+    stats_.vegetation_instances = 0;
+    stats_.vegetation_uploaded = false;
+    stats_.grass_cells = 0;
+    stats_.grass_uploaded = false;
+    stats_.grass_shadow_cascades = 0;
+    if (input.upload_environment) {
+        prepare_vegetation(input.vegetation, input.time_seconds);
     }
     stats_.terrain_chunks_drawn = static_cast<std::uint32_t>(terrain_plan_.view.size());
     stats_.terrain_chunks_culled = terrain_plan_.culled;
@@ -1371,9 +1603,14 @@ void SceneRenderer::record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t c
 
     rhi::BufferHandle bound_position{};
     rhi::BufferHandle bound_index{};
+    bool any_masked = false;
     for (std::size_t i = 0; i < plan_.draws.size(); ++i) {
         const Draw& record = plan_.draws[i];
         if (!record.casts_shadow) {
+            continue;
+        }
+        if (record.alpha_masked) {
+            any_masked = true;
             continue;
         }
         if (!(record.position_buffer == bound_position)) {
@@ -1386,8 +1623,46 @@ void SceneRenderer::record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t c
         }
         cmd.draw_indexed(record.index_count, record.first_index, 1, static_cast<std::uint32_t>(i));
     }
+    if (any_masked) {
+        draw_masked_shadow(cmd, cascade_index);
+    }
+    draw_vegetation(cmd, cascade_index + 1);
+    draw_grass_shadow(cmd, cascade_index);
     draw_terrain_shadow(cmd, cascade_index);
     cmd.end_rendering();
+}
+
+void SceneRenderer::draw_masked_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index) {
+    cmd.bind_pipeline(shadow_alpha_pipeline_);
+    ShadowAlphaPushConstants push{};
+    std::memcpy(push.view_projection, cascades_[cascade_index].view_projection,
+                sizeof(push.view_projection));
+    const std::uint64_t zero_offsets[3] = {0, 0, 0};
+    rhi::BufferHandle bound_position{};
+    rhi::BufferHandle bound_attribute{};
+    rhi::BufferHandle bound_index{};
+    for (std::size_t i = 0; i < plan_.draws.size(); ++i) {
+        const Draw& record = plan_.draws[i];
+        if (!record.casts_shadow || !record.alpha_masked) {
+            continue;
+        }
+        if (!(record.position_buffer == bound_position) ||
+            !(record.attribute_buffer == bound_attribute)) {
+            const rhi::BufferHandle buffers[3] = {record.position_buffer, record.attribute_buffer,
+                                                  current_instance_buffer_};
+            cmd.bind_vertex_buffers(0, buffers, zero_offsets);
+            bound_position = record.position_buffer;
+            bound_attribute = record.attribute_buffer;
+        }
+        if (!(record.index_buffer == bound_index)) {
+            cmd.bind_index_buffer(record.index_buffer);
+            bound_index = record.index_buffer;
+        }
+        push.material_index = record.material_index;
+        push.bindless_texture_index = record.bindless_texture_index;
+        cmd.push_constants(shadow_alpha_pipeline_, &push, sizeof(push));
+        cmd.draw_indexed(record.index_count, record.first_index, 1, static_cast<std::uint32_t>(i));
+    }
 }
 
 void SceneRenderer::draw_terrain_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index) {
@@ -1411,6 +1686,358 @@ void SceneRenderer::draw_terrain_shadow(rhi::CommandList& cmd, std::uint32_t cas
         cmd.bind_index_buffer(terrain_index_buffers_[chunk.lod]);
         cmd.draw_indexed(terrain_index_counts_[chunk.lod], 0, 1, chunk.instance);
     }
+}
+
+void SceneRenderer::prepare_vegetation(const VegetationInput* input, double time_seconds) {
+    if (input == nullptr || !vegetation_pipeline_.valid()) {
+        if (vegetation_buffer_.valid()) {
+            device_.destroy_buffer(vegetation_buffer_); // deferred past the frames in flight
+            vegetation_buffer_ = {};
+        }
+        vegetation_has_revision_ = false;
+        vegetation_draws_.clear();
+        prepare_grass(nullptr);
+        return;
+    }
+    if (!vegetation_has_revision_ || input->revision != vegetation_revision_) {
+        vegetation_has_revision_ = true;
+        vegetation_revision_ = input->revision;
+        if (vegetation_buffer_.valid()) {
+            device_.destroy_buffer(vegetation_buffer_);
+            vegetation_buffer_ = {};
+        }
+        vegetation_draws_.clear();
+        vegetation_draw_casts_.clear();
+        const std::string error = vegetation_input_error(*input);
+        if (!error.empty()) {
+            AURORE_LOG_WARN("SceneRenderer", "Vegetation not drawn: {}", error);
+        } else if (!input->instances.empty() && !input->draws.empty()) {
+            create_vegetation_buffer(*input);
+        }
+    }
+    const bool grass = prepare_grass(input->grass);
+    const bool plants = vegetation_buffer_.valid();
+    if (!plants && !grass) {
+        return;
+    }
+    const std::span<const shadows::ShadowCascadeData> cascades =
+        shadows_active_ ? std::span<const shadows::ShadowCascadeData>(cascades_)
+                        : std::span<const shadows::ShadowCascadeData>{};
+    // The counts of the buffer's revision, not of this frame's spans.
+    VegetationInput counts = *input;
+    counts.instances = {};
+    counts.types = {};
+    counts.draws = {};
+    vegetation_params_ =
+        make_vegetation_params(counts, plants ? vegetation_layout_ : VegetationBufferLayout{},
+                               camera_.view_projection(), cascades, camera_.position, time_seconds);
+    vegetation_params_.flags = 0;
+    if (plants) {
+        vegetation_params_.instance_count = vegetation_instance_count_;
+        vegetation_params_.type_count = vegetation_type_count_;
+        vegetation_params_.draw_count = static_cast<std::uint32_t>(vegetation_draws_.size());
+        vegetation_params_.flags = kVegetationFlagActive;
+        stats_.vegetation_instances = vegetation_instance_count_;
+    }
+    if (grass) {
+        // The grass casts the sun's shadows when the cascades are drawn (0038:T005b).
+        float shadow_margin = 0.0F;
+        if (shadows_active_ && grass_shadow_pipeline_.valid()) {
+            const lighting::LightData& sun = light_set_.lights[0];
+            shadow_margin = grass_shadow_margin(input->grass->height_max,
+                                                core::Vec3{sun.position_or_direction[0],
+                                                           sun.position_or_direction[1],
+                                                           sun.position_or_direction[2]});
+        }
+        fill_grass_params(vegetation_params_, *input->grass, grass_layout_, camera_.position,
+                          shadow_margin);
+        stats_.grass_cells = static_cast<std::uint32_t>(vegetation_params_.grass_grid[2]) *
+                             static_cast<std::uint32_t>(vegetation_params_.grass_grid[3]);
+    }
+    device_.update_vegetation(&vegetation_params_, sizeof(vegetation_params_));
+    vegetation_active_ = plants;
+    grass_active_ = grass && stats_.grass_cells > 0;
+}
+
+void SceneRenderer::create_vegetation_buffer(const VegetationInput& input) {
+    vegetation_layout_ = build_vegetation_buffer(input, vegetation_slot_bases_);
+    try {
+        vegetation_buffer_ = device_.create_buffer(
+            {.size = static_cast<std::size_t>(vegetation_layout_.total_size),
+             .usage = rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::StorageBuffer |
+                      rhi::BufferUsage::IndirectBuffer | rhi::BufferUsage::TransferDst,
+             .memory = rhi::MemoryUsage::GpuOnly});
+        device_.upload_buffer_data(vegetation_buffer_, 0, vegetation_layout_.initial_bytes.data(),
+                                   vegetation_layout_.initial_bytes.size());
+    } catch (const std::exception& failure) {
+        AURORE_LOG_ERROR("SceneRenderer", "Vegetation buffer not created: {}", failure.what());
+        if (vegetation_buffer_.valid()) {
+            device_.destroy_buffer(vegetation_buffer_);
+            vegetation_buffer_ = {};
+        }
+        return;
+    }
+    vegetation_layout_.initial_bytes.clear();
+    vegetation_layout_.initial_bytes.shrink_to_fit();
+    vegetation_draws_.assign(input.draws.begin(), input.draws.end());
+    vegetation_draw_casts_.assign(vegetation_draws_.size(), 0);
+    for (const VegetationTypeInput& type : input.types) {
+        for (std::uint32_t d = type.first_draw; d < type.first_draw + type.draw_count; ++d) {
+            vegetation_draw_casts_[d] = type.cast_shadows ? 1 : 0;
+        }
+    }
+    vegetation_instance_count_ = static_cast<std::uint32_t>(input.instances.size());
+    vegetation_type_count_ = static_cast<std::uint32_t>(input.types.size());
+    stats_.vegetation_uploaded = true;
+}
+
+bool SceneRenderer::prepare_grass(const GrassInput* input) {
+    const auto release = [this] {
+        if (grass_buffer_.valid()) {
+            device_.destroy_buffer(grass_buffer_); // deferred past the frames in flight
+            grass_buffer_ = {};
+        }
+        grass_has_revision_ = false;
+    };
+    const bool wanted = input != nullptr && grass_generate_pipeline_.valid() &&
+                        std::ranges::any_of(input->layer_density, [](float d) { return d > 0.0F; });
+    if (!wanted) {
+        release();
+        grass_warning_.clear();
+        return false;
+    }
+    const std::string error = grass_input_error(*input);
+    if (!error.empty()) {
+        if (error != grass_warning_) {
+            AURORE_LOG_WARN("SceneRenderer", "Grass not drawn: {}", error);
+            grass_warning_ = error;
+        }
+        release();
+        return false;
+    }
+    grass_warning_.clear();
+    if (!grass_has_revision_ || input->terrain_revision != grass_revision_ ||
+        input->sample_count != grass_sample_count_) {
+        release();
+        grass_has_revision_ = true;
+        grass_revision_ = input->terrain_revision;
+        grass_sample_count_ = input->sample_count;
+        grass_layout_ = build_grass_buffer(*input);
+        try {
+            grass_buffer_ = device_.create_buffer(
+                {.size = static_cast<std::size_t>(grass_layout_.total_size),
+                 .usage = rhi::BufferUsage::VertexBuffer | rhi::BufferUsage::StorageBuffer |
+                          rhi::BufferUsage::IndirectBuffer | rhi::BufferUsage::TransferDst,
+                 .memory = rhi::MemoryUsage::GpuOnly});
+            device_.upload_buffer_data(grass_buffer_, 0, grass_layout_.initial_bytes.data(),
+                                       grass_layout_.initial_bytes.size());
+        } catch (const std::exception& failure) {
+            AURORE_LOG_ERROR("SceneRenderer", "Grass buffer not created: {}", failure.what());
+            if (grass_buffer_.valid()) {
+                device_.destroy_buffer(grass_buffer_);
+                grass_buffer_ = {};
+            }
+        }
+        grass_layout_.initial_bytes.clear();
+        grass_layout_.initial_bytes.shrink_to_fit();
+        stats_.grass_uploaded = grass_buffer_.valid();
+    }
+    grass_material_index_ = input->material_index;
+    grass_texture_index_ = input->bindless_texture_index;
+    return grass_buffer_.valid();
+}
+
+void SceneRenderer::record_vegetation(rhi::CommandList& cmd) {
+    vegetation_recorded_ = false;
+    if (!vegetation_active_) {
+        return;
+    }
+    try {
+        cmd.bind_pipeline(vegetation_pipeline_);
+        cmd.bind_compute_resources(vegetation_pipeline_,
+                                   {.storage_buffer = {.buffer = vegetation_buffer_}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Vegetation culling not recorded: {}", error.what());
+        return;
+    }
+    const auto groups = [](std::uint64_t threads) {
+        return static_cast<std::uint32_t>((threads + kVegetationGroupSize - 1) /
+                                          kVegetationGroupSize);
+    };
+    // The previous frame's indirect and instance reads of the buffer come first.
+    cmd.memory_barrier(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite);
+    cmd.memory_barrier(rhi::ResourceState::VertexBufferRead, rhi::ResourceState::ComputeWrite);
+    VegetationCullPushConstants push{.mode = 0, .view = 0, ._pad = {0, 0}};
+    cmd.push_constants(vegetation_pipeline_, &push, sizeof(push));
+    cmd.dispatch(
+        groups(std::uint64_t{vegetation_params_.view_count} * vegetation_params_.draw_count), 1, 1);
+    for (std::uint32_t view = 0; view < vegetation_params_.view_count; ++view) {
+        // The buffer is one storage binding: every dispatch reads and writes the whole range.
+        cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::ComputeWrite);
+        cmd.memory_barrier(rhi::ResourceState::ComputeWrite,
+                           rhi::ResourceState::ComputeShaderReadOnly);
+        push.mode = 1;
+        push.view = view;
+        cmd.push_constants(vegetation_pipeline_, &push, sizeof(push));
+        cmd.dispatch(groups(vegetation_params_.instance_count), 1, 1);
+    }
+    cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::IndirectArgumentRead);
+    cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::VertexBufferRead);
+    vegetation_recorded_ = true;
+}
+
+void SceneRenderer::draw_vegetation(rhi::CommandList& cmd, std::uint32_t view) {
+    if (!vegetation_recorded_ || view >= vegetation_params_.view_count) {
+        return;
+    }
+    const auto draw_count = static_cast<std::uint32_t>(vegetation_draws_.size());
+    if (view == 0) {
+        LitPushConstants push =
+            lit_push_constants(camera_, cluster_range_, render_width_, render_height_);
+        for (std::uint32_t d = 0; d < draw_count; ++d) {
+            const VegetationDrawInput& draw = vegetation_draws_[d];
+            Draw variant_of{};
+            variant_of.model = draw.part_transform;
+            variant_of.alpha_masked = draw.alpha_masked;
+            variant_of.double_sided = draw.double_sided;
+            const rhi::PipelineHandle pipeline = foliage_lit_pipeline(lit_variant(variant_of));
+            cmd.bind_pipeline(pipeline);
+            const rhi::BufferHandle buffers[3] = {draw.position_buffer, draw.attribute_buffer,
+                                                  vegetation_buffer_};
+            const std::uint64_t offsets[3] = {
+                0, 0, vegetation_output_offset(vegetation_layout_, 0, vegetation_slot_bases_[d])};
+            cmd.bind_vertex_buffers(0, buffers, offsets);
+            cmd.bind_index_buffer(draw.index_buffer);
+            push.bindless_texture_index = draw.bindless_texture_index;
+            push.material_index = draw.material_index;
+            cmd.push_constants(pipeline, &push, sizeof(push));
+            cmd.draw_indexed_indirect(vegetation_buffer_,
+                                      vegetation_args_offset(vegetation_layout_, draw_count, 0, d),
+                                      1, rhi::kDrawIndexedIndirectCommandSize);
+        }
+        return;
+    }
+    const std::uint32_t cascade = view - 1;
+    for (std::uint32_t d = 0; d < draw_count; ++d) {
+        const VegetationDrawInput& draw = vegetation_draws_[d];
+        if (vegetation_draw_casts_[d] == 0) {
+            continue;
+        }
+        const std::uint64_t instance_offset =
+            vegetation_output_offset(vegetation_layout_, view, vegetation_slot_bases_[d]);
+        if (draw.alpha_masked) {
+            cmd.bind_pipeline(foliage_shadow_alpha_pipeline_);
+            ShadowAlphaPushConstants push{};
+            std::memcpy(push.view_projection, cascades_[cascade].view_projection,
+                        sizeof(push.view_projection));
+            push.material_index = draw.material_index;
+            push.bindless_texture_index = draw.bindless_texture_index;
+            cmd.push_constants(foliage_shadow_alpha_pipeline_, &push, sizeof(push));
+            const rhi::BufferHandle buffers[3] = {draw.position_buffer, draw.attribute_buffer,
+                                                  vegetation_buffer_};
+            const std::uint64_t offsets[3] = {0, 0, instance_offset};
+            cmd.bind_vertex_buffers(0, buffers, offsets);
+        } else {
+            cmd.bind_pipeline(foliage_shadow_pipeline_);
+            ShadowPushConstants push{};
+            std::memcpy(push.view_projection, cascades_[cascade].view_projection,
+                        sizeof(push.view_projection));
+            cmd.push_constants(foliage_shadow_pipeline_, &push, sizeof(push));
+            const rhi::BufferHandle position[1] = {draw.position_buffer};
+            const std::uint64_t zero[1] = {0};
+            cmd.bind_vertex_buffers(0, position, zero);
+            const rhi::BufferHandle instances[1] = {vegetation_buffer_};
+            const std::uint64_t offset[1] = {instance_offset};
+            cmd.bind_vertex_buffers(2, instances, offset);
+        }
+        cmd.bind_index_buffer(draw.index_buffer);
+        cmd.draw_indexed_indirect(vegetation_buffer_,
+                                  vegetation_args_offset(vegetation_layout_, draw_count, view, d),
+                                  1, rhi::kDrawIndexedIndirectCommandSize);
+    }
+}
+
+void SceneRenderer::record_grass(rhi::CommandList& cmd) {
+    grass_recorded_ = false;
+    if (!grass_active_) {
+        return;
+    }
+    try {
+        cmd.bind_pipeline(grass_generate_pipeline_);
+        cmd.bind_compute_resources(grass_generate_pipeline_,
+                                   {.storage_buffer = {.buffer = grass_buffer_}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Grass generation not recorded: {}", error.what());
+        return;
+    }
+    // The previous frame's indirect and instance reads of the buffer come first.
+    cmd.memory_barrier(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite);
+    cmd.memory_barrier(rhi::ResourceState::VertexBufferRead, rhi::ResourceState::ComputeWrite);
+    GrassPushConstants push{.mode = 0, ._pad = {0, 0, 0}};
+    cmd.push_constants(grass_generate_pipeline_, &push, sizeof(push));
+    cmd.dispatch(1, 1, 1);
+    // The buffer is one storage binding: every dispatch reads and writes the whole range.
+    cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::ComputeWrite);
+    push.mode = 1;
+    cmd.push_constants(grass_generate_pipeline_, &push, sizeof(push));
+    const auto groups = [](std::int32_t cells) {
+        return (static_cast<std::uint32_t>(cells) + kGrassGroupSide - 1) / kGrassGroupSide;
+    };
+    cmd.dispatch(groups(vegetation_params_.grass_grid[2]), groups(vegetation_params_.grass_grid[3]),
+                 1);
+    cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::ComputeWrite);
+    push.mode = 2;
+    cmd.push_constants(grass_generate_pipeline_, &push, sizeof(push));
+    cmd.dispatch(1, 1, 1);
+    cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::IndirectArgumentRead);
+    cmd.memory_barrier(rhi::ResourceState::ComputeWrite, rhi::ResourceState::VertexBufferRead);
+    grass_recorded_ = true;
+}
+
+void SceneRenderer::draw_grass(rhi::CommandList& cmd) {
+    if (!grass_recorded_) {
+        return;
+    }
+    const std::size_t mode =
+        heatmap_ ? kModeHeatmap : (shadows_active_ ? kModeShadows : kModeNoShadows);
+    const rhi::PipelineHandle pipeline = grass_pipelines_[mode];
+    cmd.bind_pipeline(pipeline);
+    LitPushConstants push =
+        lit_push_constants(camera_, cluster_range_, render_width_, render_height_);
+    push.bindless_texture_index = grass_texture_index_;
+    push.material_index = grass_material_index_;
+    cmd.push_constants(pipeline, &push, sizeof(push));
+    const rhi::BufferHandle buffers[2] = {grass_strip_vertices_, grass_buffer_};
+    const std::uint64_t offsets[2] = {0, grass_layout_.output_offset};
+    cmd.bind_vertex_buffers(0, buffers, offsets);
+    cmd.bind_index_buffer(grass_strip_indices_);
+    cmd.draw_indexed_indirect(grass_buffer_, grass_layout_.args_offset, 1,
+                              rhi::kDrawIndexedIndirectCommandSize);
+}
+void SceneRenderer::draw_grass_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index) {
+    if (!grass_recorded_ || !grass_shadow_pipeline_.valid()) {
+        return;
+    }
+    // The cascade selects its receivers by view depth from the previous cascade's far split; a
+    // blade (no deeper than its horizontal distance, at most the draw distance) shades a receiver
+    // at most the margin away, so a cascade starting beyond both has no grass shadow.
+    if (cascade_index > 0 &&
+        cascades_[cascade_index - 1].far_split_depth >
+            vegetation_params_.grass_view[0] + vegetation_params_.grass_shadow_margin) {
+        return;
+    }
+    cmd.bind_pipeline(grass_shadow_pipeline_);
+    ShadowPushConstants push{};
+    std::memcpy(push.view_projection, cascades_[cascade_index].view_projection,
+                sizeof(push.view_projection));
+    cmd.push_constants(grass_shadow_pipeline_, &push, sizeof(push));
+    const rhi::BufferHandle buffers[2] = {grass_strip_vertices_, grass_buffer_};
+    const std::uint64_t offsets[2] = {0, grass_layout_.output_offset};
+    cmd.bind_vertex_buffers(0, buffers, offsets);
+    cmd.bind_index_buffer(grass_strip_indices_);
+    cmd.draw_indexed_indirect(grass_buffer_, grass_layout_.args_offset, 1,
+                              rhi::kDrawIndexedIndirectCommandSize);
+    ++stats_.grass_shadow_cascades;
 }
 
 void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
@@ -1542,6 +2169,9 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
 
 void SceneRenderer::record_prepasses(rhi::CommandList& cmd) {
     ensure_instances_uploaded();
+    // Before the cascades, which draw the culled shadow casters.
+    record_vegetation(cmd);
+    record_grass(cmd);
     record_atmosphere_lookups(cmd);
     record_sky_view(cmd);
     record_aerial_perspective(cmd);
@@ -1716,8 +2346,10 @@ void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
         cmd.push_constants(background_pipeline_, &background_push, sizeof(background_push));
         cmd.draw(3);
     }
-    // The terrain first: a large occluder in front of most meshes.
+    // The terrain first: a large occluder in front of most meshes; then the plants on it.
     draw_terrain(cmd);
+    draw_vegetation(cmd, 0);
+    draw_grass(cmd);
     if (plan_.draws.empty()) {
         return;
     }
@@ -1730,12 +2362,9 @@ void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
     rhi::BufferHandle bound_attribute{};
     rhi::BufferHandle bound_index{};
 
-    const std::array<WindingVariant, 2> variants = {WindingVariant::CounterClockwise,
-                                                    WindingVariant::Clockwise};
-    for (const WindingVariant variant : variants) {
-        const bool clockwise = variant == WindingVariant::Clockwise;
-        const std::size_t begin = clockwise ? plan_.clockwise_begin : 0;
-        const std::size_t end = clockwise ? plan_.draws.size() : plan_.clockwise_begin;
+    for (std::size_t variant = 0; variant < kLitVariantCount; ++variant) {
+        const std::size_t begin = plan_.variant_begin[variant];
+        const std::size_t end = plan_.variant_begin[variant + 1];
         if (begin >= end) {
             continue;
         }

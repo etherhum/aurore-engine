@@ -334,6 +334,70 @@ terrain_rule_weights(const ecs::TerrainRules& rules, float slope_degrees, float 
     return weights;
 }
 
+std::optional<TerrainSurfacePoint> terrain_surface_at(const ecs::Terrain& terrain, float local_x,
+                                                      float local_z) noexcept {
+    const std::size_t n = terrain.sample_count;
+    const bool usable = n >= 2 && terrain.heights.size() == n * n &&
+                        std::isfinite(terrain.spacing) && terrain.spacing > 0.0F &&
+                        std::isfinite(terrain.height_scale) && terrain.height_scale > 0.0F;
+    if (!usable || !std::isfinite(local_x) || !std::isfinite(local_z)) {
+        return std::nullopt;
+    }
+    const float half = static_cast<float>(n - 1) * terrain.spacing * 0.5F;
+    const float last = static_cast<float>(n - 1);
+    const float sx = (local_x + half) / terrain.spacing;
+    const float sz = (local_z + half) / terrain.spacing;
+    if (sx < 0.0F || sz < 0.0F || sx > last || sz > last) {
+        return std::nullopt;
+    }
+    const auto cells = static_cast<std::uint32_t>(n - 1);
+    const std::uint32_t i = std::min(static_cast<std::uint32_t>(sx), cells - 1);
+    const std::uint32_t j = std::min(static_cast<std::uint32_t>(sz), cells - 1);
+    const float fx = sx - static_cast<float>(i);
+    const float fz = sz - static_cast<float>(j);
+    const auto at = [&](std::uint32_t x, std::uint32_t z) {
+        return static_cast<float>(terrain.heights[(std::size_t{z} * n) + x]);
+    };
+    const float h00 = at(i, j);
+    const float h10 = at(i + 1, j);
+    const float h01 = at(i, j + 1);
+    const float h11 = at(i + 1, j + 1);
+    // The (x0, z0)-(x1, z1) diagonal splits the cell; each triangle is a plane.
+    const bool lower = fx >= fz;
+    const float h = lower ? h00 + (fx * (h10 - h00)) + (fz * (h11 - h10))
+                          : h00 + (fz * (h01 - h00)) + (fx * (h11 - h01));
+    const float to_meters = terrain.height_scale / kMaxSample;
+    const float dx = (lower ? h10 - h00 : h11 - h01) * to_meters / terrain.spacing;
+    const float dz = (lower ? h11 - h10 : h01 - h00) * to_meters / terrain.spacing;
+    TerrainSurfacePoint point;
+    point.height = h * to_meters;
+    point.slope_degrees =
+        std::atan(std::sqrt((dx * dx) + (dz * dz))) * 180.0F / std::numbers::pi_v<float>;
+    if (terrain.weights.size() == n * n * ecs::kTerrainLayerCount) {
+        const auto weight = [&](std::uint32_t x, std::uint32_t z, std::uint32_t layer) {
+            return static_cast<float>(
+                terrain.weights[(((std::size_t{z} * n) + x) * ecs::kTerrainLayerCount) + layer]);
+        };
+        for (std::uint32_t layer = 0; layer < ecs::kTerrainLayerCount; ++layer) {
+            const float bottom =
+                weight(i, j, layer) + (fx * (weight(i + 1, j, layer) - weight(i, j, layer)));
+            const float top = weight(i, j + 1, layer) +
+                              (fx * (weight(i + 1, j + 1, layer) - weight(i, j + 1, layer)));
+            point.weights.at(layer) = (bottom + (fz * (top - bottom))) / 255.0F;
+        }
+    }
+    return point;
+}
+
+std::optional<float> terrain_height_at(const ecs::Terrain& terrain, float local_x,
+                                       float local_z) noexcept {
+    const auto point = terrain_surface_at(terrain, local_x, local_z);
+    if (!point) {
+        return std::nullopt;
+    }
+    return point->height;
+}
+
 void apply_terrain_rules(ecs::Terrain& terrain) {
     const std::uint32_t n = terrain.sample_count;
     terrain.weights.assign(static_cast<std::size_t>(n) * n * ecs::kTerrainLayerCount, 0);

@@ -7,6 +7,7 @@
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/scene/fog_settings.hpp>
+#include <aurore/scene/wind_settings.hpp>
 
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -105,9 +106,11 @@ TEST_CASE("fog settings: defaults are valid, every out-of-range field is named, 
     CHECK(scene_defaults.anisotropy == defaults.anisotropy);
     CHECK(scene_defaults.noise_strength == defaults.noise_strength);
     CHECK(scene_defaults.noise_scale == defaults.noise_scale);
-    CHECK(scene_defaults.wind[0] == defaults.wind.x);
-    CHECK(scene_defaults.wind[1] == defaults.wind.y);
-    CHECK(scene_defaults.wind[2] == defaults.wind.z);
+    // The fog drifts with the scene wind (ADR-0037 section 5), whose default is the fog's.
+    const aurore::scene::WindSettings wind_defaults;
+    CHECK(wind_defaults.velocity[0] == defaults.wind.x);
+    CHECK(wind_defaults.velocity[1] == defaults.wind.y);
+    CHECK(wind_defaults.velocity[2] == defaults.wind.z);
     CHECK(scene_defaults.volumetric_distance == defaults.volumetric_distance);
     CHECK(aurore::scene::kFogMaxAnisotropy == lighting::kFogMaxAnisotropy);
     CHECK(aurore::scene::kFogMinVolumetricDistance == lighting::kFogMinVolumetricDistance);

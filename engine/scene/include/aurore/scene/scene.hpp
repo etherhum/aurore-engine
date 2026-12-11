@@ -6,6 +6,7 @@
 #include <aurore/scene/fog_settings.hpp>
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/sky_settings.hpp>
+#include <aurore/scene/wind_settings.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -103,10 +104,22 @@ public:
         fog_ = fog;
     }
 
+    // The scene's wind (ADR-0037 section 5): always present, saved as the root key `wind`; load
+    // replaces it (absent key or a malformed value, with one warning: the default). The fog's noise
+    // drifts with its velocity and the plants bend in it.
+    [[nodiscard]] const WindSettings& wind() const noexcept {
+        return wind_;
+    }
+    void set_wind(const WindSettings& wind) noexcept {
+        wind_ = wind;
+    }
+
     // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6). Save writes format
-    // version 4 (scene_migration.hpp) and each terrain's sidecar data files beside it (ADR-0035
-    // section 5); load reads versions 1 to 4, migrating older versions in memory (ADR-0033
-    // section 6, ADR-0034 section 7, ADR-0035 section 5), and refuses any other version.
+    // version 5 (scene_migration.hpp), each terrain's sidecar data files (ADR-0035 section 5) and
+    // the vegetation's `.veg` file (ADR-0037 section 7) beside it; load reads versions 1 to 5,
+    // migrating older versions in memory (ADR-0033 section 6, ADR-0034 section 7, ADR-0035
+    // section 5, ADR-0037 section 7), and refuses any other version. A second Vegetation, or one
+    // whose `.veg` file is missing or malformed, is dropped with one warning.
     // save() is non-const: enumerating entities via ecs::View requires
     // a non-const Registry& (M10's View<Ts...> has no const overload,
     // and this milestone must not add new public API to engine/ecs -
@@ -134,6 +147,7 @@ private:
     ExposureSettings exposure_;
     std::optional<SkySettings> sky_;
     std::optional<FogSettings> fog_;
+    WindSettings wind_;
 };
 
 } // namespace aurore::scene

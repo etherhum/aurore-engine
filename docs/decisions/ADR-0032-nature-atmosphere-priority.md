@@ -42,3 +42,7 @@ Order the work so that each stage is a reviewable milestone with its own researc
 ## Future reconsideration criteria
 
 Revisit the order if a stage's T000 finds a missing prerequisite better built first (for example an HDR target or temporal filtering for M33, or instancing before terrain), if performance on the reference hardware blocks a later stage, or when the human changes the goal.
+
+## Amendment (2026-12-11, 0038:T006): the block pauses after M35
+
+Human disposition 2026-12-11 (chat, after T005b's delivery): asked "Should I narrow T006 to closing M35 only and leave the next milestone open for your new objective?", answered "yes"; the human will prompt a new milestone/objective to take priority after M35 ends. M35 (vegetation) closes without preparing the M36 bundle. M36 volumetric clouds, M37 GPU particles and the M25 nature reference-scene capstone stay in this order as deferred work, not cancelled; the next milestone is the human's new objective, approved in its own first task, and this block resumes only when the human chooses it again. A draft M36 bundle is parked unpublished on a local branch.

@@ -87,6 +87,7 @@ public:
     void bind_fog(rhi::ImageHandle) override {}
     void update_fog(const void*, std::size_t) override {}
     void update_terrain(const void*, std::size_t) override {}
+    void update_vegetation(const void*, std::size_t) override {}
     bool run_compute_job(const rhi::ComputeJobDesc&,
                          const std::function<void(rhi::CommandList&)>&) override {
         return false;

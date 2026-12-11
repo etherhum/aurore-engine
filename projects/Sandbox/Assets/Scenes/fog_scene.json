@@ -1829,12 +1829,7 @@
     "height_falloff": 0.15000000596046448,
     "noise_scale": 8.0,
     "noise_strength": 0.4000000059604645,
-    "volumetric_distance": 128.0,
-    "wind": [
-      1.0,
-      0.0,
-      0.5
-    ]
+    "volumetric_distance": 128.0
   },
   "sky": {
     "aerosol_density": 1.0,
@@ -1844,5 +1839,13 @@
       0.30000001192092896
     ]
   },
-  "version": 4
+  "version": 5,
+  "wind": {
+    "gustiness": 0.0,
+    "velocity": [
+      1.0,
+      0.0,
+      0.5
+    ]
+  }
 }

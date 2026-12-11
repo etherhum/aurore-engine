@@ -6,6 +6,7 @@
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/terrain.hpp>
+#include <aurore/scene/vegetation.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -51,7 +52,8 @@ RuntimeCopy copy_scene_for_play(scene::Scene& authored) {
     // Scene data like the environment (ADR-0033 section 6): the runtime copy renders with them.
     copy.scene->set_exposure(authored.exposure());
     copy.scene->set_sky(authored.sky());
-    copy.scene->set_fog(authored.fog()); // ADR-0034 section 7, the same scene data
+    copy.scene->set_fog(authored.fog());   // ADR-0034 section 7, the same scene data
+    copy.scene->set_wind(authored.wind()); // ADR-0037 section 5
     return copy;
 }
 
@@ -67,6 +69,8 @@ std::size_t count_physics_bodies(ecs::Registry& registry) {
     if (scene::colliding_terrain(registry)) {
         ++bodies;
     }
+    // So is each tree trunk (ADR-0037 section 6).
+    bodies += scene::tree_trunk_bodies(registry).size();
     return bodies;
 }
 
@@ -107,6 +111,8 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     auto backend = physics::PhysicsBackend::create();
     auto sync = std::make_unique<simulation::PhysicsSync>(copy.scene->registry(), *backend);
     sync->reconcile();
+    // The tree trunks, from the stored instances, once (ADR-0037 section 6).
+    const std::size_t trunks = sync->create_tree_trunks();
     // The character too (ADR-0028 sections 3 and 4): at most one, created on the copy.
     auto characters =
         std::make_unique<simulation::CharacterSystem>(copy.scene->registry(), *backend);
@@ -144,6 +150,9 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     }
 
     stats_.copy_seconds = std::chrono::duration<double>(Clock::now() - started).count();
+    if (trunks > 0) {
+        AURORE_LOG_INFO("Editor", "Play: {} tree trunk bodies from the vegetation", trunks);
+    }
     return {.status = PlayStartStatus::Started, .bodies = bodies, .message = {}};
 }
 
@@ -207,6 +216,15 @@ void PlaySession::run_tick(ecs::Registry& registry, const input::ActionState& ti
 
 float PlaySession::display_alpha() const noexcept {
     return playing() && !paused_ ? clock_.remainder_fraction() : 1.0F;
+}
+
+double PlaySession::simulation_seconds() const noexcept {
+    if (!playing()) {
+        return 0.0;
+    }
+    const double ticks =
+        static_cast<double>(clock_.total_ticks()) - 1.0 + static_cast<double>(display_alpha());
+    return std::max(ticks, 0.0) * physics::kFixedTickSeconds;
 }
 
 ecs::Transform PlaySession::display_transform(ecs::Entity entity,
@@ -319,6 +337,8 @@ std::optional<std::string> play_refusal(const PlaySession& session, PlayGuardedA
         return "Material editing refused: " + std::string(kStopPlayToEditMaterials);
     case PlayGuardedAction::EditTerrainData:
         return "Terrain editing refused: " + std::string(kStopPlayToEditTerrain);
+    case PlayGuardedAction::EditVegetationData:
+        return "Vegetation editing refused: " + std::string(kStopPlayToEditVegetation);
     }
     return std::nullopt;
 }

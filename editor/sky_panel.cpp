@@ -144,9 +144,11 @@ void draw_fog_section(scene::Scene& scene, EditHistory& history) {
                  kMaxAuthoredFogNoiseScale, "%.2f", ImGuiSliderFlags_Logarithmic,
                  "The size of the noise's features.");
 
-            const bool wind_changed = ImGui::DragFloat3("Wind (m/s)##fog", edited.wind.data(),
+            // The fog drifts with the scene's wind (ADR-0037 section 5), shared with the plants.
+            scene::WindSettings wind = scene.wind();
+            const bool wind_changed = ImGui::DragFloat3("Wind (m/s)##fog", wind.velocity.data(),
                                                         0.05F, -100.0F, 100.0F, "%.2f");
-            drag_edit(scene, history, wind_changed, [&] { set_scene_fog(scene, history, edited); });
+            drag_edit(scene, history, wind_changed, [&] { set_scene_wind(scene, history, wind); });
 
             drag("Volumetric distance (m)##fog", &edited.volumetric_distance, 0.5F,
                  scene::kFogMinVolumetricDistance, scene::kFogMaxVolumetricDistance, "%.1f",

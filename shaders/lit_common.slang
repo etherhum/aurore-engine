@@ -110,7 +110,12 @@ static const float kShadowMapResolution = 2048.0;
 // T014's scope, a possible future-reconsideration point).
 static const float kShadowBiasMin = 0.0015;
 static const float kShadowBiasMax = 0.01;
-static const float kShadowNormalOffset = 1.0;
+// 0038:T005b (the human's 2026-12-11 disposition, "Per-cascade texel offset"): the normal offset is
+// this many world-space texels of the receiver's cascade (ShadowCascadeData::texel_world_size),
+// not a fixed 1 m, so casters shorter than a meter (grass, ferns) shadow the ground near the
+// camera while the coarser far cascades keep a proportionally larger offset against acne. The
+// depth bias is already per cascade: light_ndc.z spans each cascade's own depth range.
+static const float kShadowNormalOffsetTexels = 2.0;
 // The shadow distance's fade (ADR-0036 section 3, 0037:T003d): the last cascade ends at the
 // shadow distance; the sun shadow fades out over its last kShadowFadeFraction and is absent beyond
 // (scene_renderer::kShadowFadeFraction).
@@ -170,7 +175,7 @@ struct ClusterLightRange {
 struct ShadowCascadeData {
     float4x4 view_projection;
     float far_split_depth;
-    float _pad0;
+    float texel_world_size; // m: one shadow-map texel of this cascade (0038:T005b)
     float _pad1;
     float _pad2;
 };
@@ -294,7 +299,9 @@ float compute_shadow_factor(float3 worldPosition, float3 N, float3 sun_L, float 
     // Normal offset (R5) - nudge the world position along the surface
     // normal before the light-space transform, reducing shadow acne
     // without needing an excessively large depth bias.
-    const float3 offset_world_position = worldPosition + N * kShadowNormalOffset;
+    const float3 offset_world_position =
+        worldPosition +
+        N * (kShadowNormalOffsetTexels * shadowCascades[cascade_index].texel_world_size);
 
     const float4 light_clip =
         mul(float4(offset_world_position, 1.0), shadowCascades[cascade_index].view_projection);
@@ -422,6 +429,9 @@ struct LitSurface {
     float perceptual_roughness;
     float metallic;
     float occlusion;
+    // Sun light transmitted through a thin surface lit from behind (0038:T001, ADR-0037 section 2:
+    // leaves), 0 for every other surface.
+    float translucency;
 };
 
 // The lit colour of `surface` at the pixel `frag_coord`: the ambient light, the shadowed sun and
@@ -476,6 +486,13 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
     color += evaluate_brdf(N, V, sun_L, albedo, roughness, metallic,
                            sun.color * sun.intensity) *
              shadow_factor;
+    // Foliage translucency (the simplified Unreal "two-sided foliage" term): a leaf lit from
+    // behind lets a diffuse share of the sun through, tinted by its albedo and attenuated by the
+    // same shadow as the front face.
+    if (surface.translucency > 0.0) {
+        color += albedo * surface.translucency * saturate(-dot(N, sun_L)) * (1.0 / kPi) *
+                 sun.color * sun.intensity * shadow_factor;
+    }
 
     // spec 0008 T010: this fragment's cluster, from screen-space tile x
     // logarithmic view-space depth slice.

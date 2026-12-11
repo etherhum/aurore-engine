@@ -213,6 +213,8 @@ AssetPreview::Build AssetPreview::build(const PreviewKey& key) {
         draws_.push_back(make_draw(*sphere, 0, sphere->index_count, core::Mat4{1.0F},
                                    scene_renderer::kInstanceFlagPreviewRig, material.material_index,
                                    plain_material_.bindless_texture_index));
+        draws_.back().alpha_masked = material.alpha_masked;
+        draws_.back().double_sided = material.double_sided;
         return frame(core::Vec3{0.0F}, kSphereRadius, kPreviewDirection) ? Build::Ready
                                                                          : fail("cannot frame it");
     }

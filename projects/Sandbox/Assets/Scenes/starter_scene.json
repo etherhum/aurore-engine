@@ -1751,5 +1751,13 @@
   "exposure": {
     "ev100": 15.0
   },
-  "version": 4
+  "version": 5,
+  "wind": {
+    "gustiness": 0.25,
+    "velocity": [
+      1.0,
+      0.0,
+      0.0
+    ]
+  }
 }

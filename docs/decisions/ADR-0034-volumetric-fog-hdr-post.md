@@ -101,3 +101,7 @@ T001 HDR colour target and post pass (exposure, ACES and the aerial perspective 
 - Volume size (T002c, PR#225): `rhi::kMaxVolumeExtent` 2048 with the backend's `maxImageDimension3D` check and a refused size logged once (KI-0021 resolved; ADR-0033 section 2 amendment).
 - Editor and scene (T003, PR#226): the Scene window's "Volumetric fog" section through ImGui-free `editor/fog_authoring.*` with clamping and one undo step per drag, Play/Stop carrying the fog, the generated `projects/Sandbox/Assets/Scenes/fog_scene.json`.
 - Live (T004, PR#227): the V-GUI matrix on the RX 7900 XTX with validation on, driven by the agent through computer use (the person's observation delegated by the human): shafts through the arch with the sun behind it, the fog following the sun, lamp halos (visible with the sun off; negligible against daylight at EV100 12), stability at rest, dollying and orbiting, authoring, Play/Stop, save equality, fog-free and migrated scenes, the editor regression; clean logs. No measurement was approved or recorded.
+
+## Amendment (2026-12-09): the fog drift reads the scene wind
+
+Approved in [ADR-0037](ADR-0037-vegetation-gpu-driven-foliage.md) section 5 (0038:T000); to be implemented by 0038:T002. `FogSettings::wind` moves to a scene-level `wind` (velocity, gustiness) shared with the vegetation; the noise drift uses its velocity exactly as before, and the scene format version 5 migration carries existing values over, so fog scenes keep their look.

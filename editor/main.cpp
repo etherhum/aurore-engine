@@ -17,6 +17,7 @@
 #include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene/scene.hpp>
 #include <aurore/scene/terrain.hpp>
+#include <aurore/scene/vegetation.hpp>
 #include <aurore/scene/world_transform.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
@@ -85,6 +86,8 @@
 #include "terrain_authoring.hpp"
 #include "terrain_feed.hpp"
 #include "terrain_sculpt.hpp"
+#include "vegetation_authoring.hpp"
+#include "vegetation_feed.hpp"
 #include "viewport_panel.hpp"
 #include "viewport_pick.hpp"
 
@@ -226,6 +229,21 @@ int main() {
                                                              error_material_params);
     const editor::DrawMaterial error_draw_material{
         .material_index = error_material.material_index(),
+        .bindless_texture_index = white_texture.bindless_index};
+    // The procedural grass's material (0038:T003b): a rough green dielectric that lets the sun
+    // through like the leaves; each blade tints it with its colour variation.
+    aurore::materials::MaterialParams grass_material_params{};
+    grass_material_params.albedo[0] = 0.22F;
+    grass_material_params.albedo[1] = 0.42F;
+    grass_material_params.albedo[2] = 0.10F;
+    grass_material_params.roughness = 0.85F;
+    grass_material_params.metallic = 0.0F;
+    grass_material_params.flags = aurore::materials::kMaterialFlagTranslucency;
+    grass_material_params.translucency = 0.35F;
+    const aurore::materials::MaterialInstance grass_material(*device, rhi::PipelineHandle{},
+                                                             grass_material_params);
+    const editor::DrawMaterial grass_draw_material{
+        .material_index = grass_material.material_index(),
         .bindless_texture_index = white_texture.bindless_index};
 
     const rhi::vulkan::NativeHandles native = rhi::vulkan::native_handles(*device);
@@ -387,6 +405,10 @@ int main() {
     editor::TerrainToolState terrain_tool;
     material_context.terrain_tool = &terrain_tool;
     std::vector<core::Vec3> terrain_brush_ring;
+    // The plant brush (0038:T004): Add and Erase strokes over the drawn terrain on the scene's
+    // vegetation, one undo entry each, finished like a sculpt stroke.
+    editor::PlantToolState plant_tool;
+    material_context.plant_tool = &plant_tool;
     // Ties the scene's environment to the GPU build and the renderer (0024:T004).
     editor::EnvironmentState environment_state(*device, asset_manager);
     // Play mode (ADR-0026): while playing, `editor_scene` holds the runtime copy and the session
@@ -394,9 +416,16 @@ int main() {
     // (the authored scene restored) before the frame loop's owners are torn down.
     editor::PlaySession play_session;
     // The volumetric fog's temporal history is dropped when the scene changes under the camera (a
-    // load, Play start and Stop; ADR-0034 section 5), and its noise drifts on the editor's clock.
+    // load, Play start and Stop; ADR-0034 section 5). Its noise drifts, and the plants bend, on the
+    // scene clock: the editor's clock outside Play, and in Play the editor's clock at Play start
+    // plus the simulation time, so Pause and Step hold them (ADR-0037 section 5, 0038:T003a).
     bool reset_fog_history = true;
-    const auto fog_clock_start = std::chrono::steady_clock::now();
+    const auto scene_clock_start = std::chrono::steady_clock::now();
+    const auto editor_seconds = [scene_clock_start] {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - scene_clock_start)
+            .count();
+    };
+    double play_clock_origin = 0.0;
     // Every authoring path records into the active history: the Play history while playing (edits
     // on the runtime copy, discarded at Stop), the authored one otherwise (ADR-0026 section 3).
     const auto active_history = [&]() -> editor::EditHistory& {
@@ -498,6 +527,9 @@ int main() {
     // and its material (0037:T002a): the weight map and the layers' texture assets, made resident
     // through the asset manager when they change.
     editor::TerrainFeed terrain_feed(*device);
+    editor::VegetationFeed vegetation_feed;
+    // The character's trail through the grass on the Play clock (0038:T003b), reset outside Play.
+    scene_renderer::GrassTrail grass_trail;
     const editor::TerrainTextureResolver terrain_textures =
         [&asset_manager](assets::AssetId id, assets::TextureRole role) {
             const assets::ResolveResult resolved = asset_manager.resolve_texture(id, role);
@@ -624,12 +656,29 @@ int main() {
             AURORE_LOG_INFO("Editor", "Play terrain collision rebuilt from its samples");
         }
     };
+    const auto log_plant_stroke_end = [&](const editor::PlantStrokeEnd& end) {
+        if (end.ended) {
+            AURORE_LOG_INFO("Editor", "Plant stroke: {} added, {} removed, {}", end.added,
+                            end.removed, end.recorded ? "one undo entry" : "nothing recorded");
+        }
+    };
+    // A sculpt stroke moves the surface: the plants follow on the stroke's own entry (0038:T004).
+    const auto resnap_after = [&](std::uint64_t pushes_before) {
+        const std::size_t moved =
+            editor::resnap_plants(editor_scene->registry(), active_history(), pushes_before);
+        if (moved > 0) {
+            AURORE_LOG_INFO("Editor", "Re-snapped {} plants to the terrain", moved);
+        }
+    };
     const auto finish_stroke = [&] {
+        const std::uint64_t pushes = active_history().pushes();
         const editor::TerrainStrokeEnd end = editor::finish_terrain_stroke(terrain_tool);
         log_stroke_end(end);
         if (end.heights_changed()) {
+            resnap_after(pushes);
             rebuild_play_terrain();
         }
+        log_plant_stroke_end(editor::finish_plant_stroke(plant_tool));
     };
     const auto load_scene_from = [&](const std::filesystem::path& path) {
         if (refused_in_play(editor::PlayGuardedAction::LoadScene)) {
@@ -710,6 +759,7 @@ int main() {
         if (refused_in_play(editor::PlayGuardedAction::EditTerrainData)) {
             return;
         }
+        const std::uint64_t pushes = active_history().pushes();
         const ecs::Entity created =
             editor::create_terrain_entity(*editor_scene, active_history(), selection);
         if (created == ecs::kNullEntity) {
@@ -720,6 +770,23 @@ int main() {
                             created.index, created.generation,
                             editor_scene->registry().get<ecs::Terrain>(created).sample_count,
                             editor_scene->registry().get<ecs::Terrain>(created).sample_count);
+            resnap_after(pushes);
+        }
+    };
+    // Create > Vegetation (0038:T004): a root entity with an empty vegetation, one undoable entry;
+    // refused in Play and while the scene has a vegetation (one per scene, ADR-0037 section 7).
+    const auto create_vegetation_action = [&] {
+        if (refused_in_play(editor::PlayGuardedAction::EditVegetationData)) {
+            return;
+        }
+        const ecs::Entity created =
+            editor::create_vegetation_entity(*editor_scene, active_history(), selection);
+        if (created == ecs::kNullEntity) {
+            AURORE_LOG_WARN("Editor", "Create Vegetation refused: the scene already has a "
+                                      "vegetation (one vegetation per scene)");
+        } else {
+            AURORE_LOG_INFO("Editor", "Created vegetation entity {}:{}", created.index,
+                            created.generation);
         }
     };
     // The orbit state changes here; the matrices of an already-built frame are unchanged, so
@@ -876,6 +943,7 @@ int main() {
             editor::reference_yaw_from_view(camera.target - camera.position));
         if (started.status == editor::PlayStartStatus::Started) {
             reset_fog_history = true;
+            play_clock_origin = editor_seconds();
             invalidate_all_picking();
             input_panel_model.clear();
             import_status = "Playing: " + std::to_string(started.bodies) + " physics bodies";
@@ -964,6 +1032,7 @@ int main() {
         .create_directional_light = [&] { create_light_action(ecs::LightType::Directional); },
         .create_point_light = [&] { create_light_action(ecs::LightType::Point); },
         .create_terrain = create_terrain_action,
+        .create_vegetation = create_vegetation_action,
         .toggle_assets_panel = [&] { assets_panel_open = !assets_panel_open; },
         .toggle_show_all_colliders = [&] { show_all_colliders = !show_all_colliders; },
         .play = play_action,
@@ -1187,11 +1256,20 @@ int main() {
         // terrain and Play is not running (a click then captures the mouse, ADR-0027 section 3).
         const std::optional<ecs::Entity> drawn_terrain =
             scene::colliding_terrain(editor_scene->registry());
+        // The plant brush (0038:T004) is on while its switch is, the selection is the scene's
+        // vegetation, a terrain is drawn and Play is off (vegetation data is not edited in Play).
+        // It takes the views' pointer before the terrain tool when one entity has both.
+        const scene::VegetationChoice vegetation_choice =
+            scene::choose_vegetation(editor_scene->registry());
+        const bool plant_tool_on =
+            plant_tool.active && drawn_terrain.has_value() && vegetation_choice.found &&
+            selection.selected(editor_scene->registry()) == vegetation_choice.entity &&
+            !play_session.playing() && !play_capture.captured();
         const bool terrain_tool_on =
-            terrain_tool.active && drawn_terrain.has_value() &&
+            !plant_tool_on && terrain_tool.active && drawn_terrain.has_value() &&
             selection.selected(editor_scene->registry()) == *drawn_terrain &&
             !(play_session.playing() && !play_session.paused()) && !play_capture.captured();
-        if (!terrain_tool_on) {
+        if (!terrain_tool_on && !plant_tool_on) {
             terrain_brush_ring.clear();
         }
         std::optional<editor::TerrainToolPointer> terrain_pointer;
@@ -1209,7 +1287,7 @@ int main() {
                 core::perspective(panel_camera.fov_radians, panel_camera.aspect,
                                   panel_camera.near_plane, panel_camera.far_plane),
                 active_history(), show_all_colliders, editor::editor_mode(current_menu_state()),
-                editor::TerrainToolView{.active = terrain_tool_on,
+                editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
                                         .brush_ring = terrain_brush_ring});
             if (auto pointer = panel->take_terrain_pointer(); pointer && !terrain_pointer) {
                 terrain_pointer = pointer;
@@ -1260,6 +1338,7 @@ int main() {
         // undo entry, and while Play is paused the collision is rebuilt); the brush outline follows
         // the cursor's hit.
         {
+            const std::uint64_t pushes = active_history().pushes();
             const editor::TerrainToolFrame tool_frame = editor::update_terrain_tool(
                 terrain_tool, *editor_scene, active_history(),
                 terrain_pointer ? terrain_pointer->ray : std::nullopt,
@@ -1267,16 +1346,37 @@ int main() {
                 terrain_tool_on && terrain_pointer && terrain_pointer->down, delta_seconds);
             log_stroke_end(tool_frame.end);
             if (tool_frame.end.heights_changed()) {
+                resnap_after(pushes);
                 rebuild_play_terrain();
             }
+            // The plant brush: a stroke dabs while the button is held and ends on release (one
+            // undo entry).
+            const editor::PlantToolFrame plant_frame = editor::update_plant_tool(
+                plant_tool, *editor_scene, active_history(),
+                plant_tool_on && terrain_pointer ? terrain_pointer->ray : std::nullopt,
+                plant_tool_on && terrain_pointer && terrain_pointer->pressed,
+                plant_tool_on && terrain_pointer && terrain_pointer->down);
+            log_plant_stroke_end(plant_frame.end);
             terrain_brush_ring.clear();
-            if (terrain_tool_on && tool_frame.hover && drawn_terrain &&
-                editor_scene->registry().valid(*drawn_terrain) &&
-                editor_scene->registry().has<ecs::Terrain>(*drawn_terrain)) {
-                terrain_brush_ring = editor::terrain_brush_ring(
-                    editor_scene->registry().get<ecs::Terrain>(*drawn_terrain),
-                    editor_scene->registry().get<ecs::Transform>(*drawn_terrain).position,
-                    tool_frame.hover->local, terrain_tool.settings.radius);
+            const bool terrain_drawn = drawn_terrain &&
+                                       editor_scene->registry().valid(*drawn_terrain) &&
+                                       editor_scene->registry().has<ecs::Terrain>(*drawn_terrain);
+            if (terrain_drawn) {
+                const ecs::Terrain& terrain =
+                    editor_scene->registry().get<ecs::Terrain>(*drawn_terrain);
+                const core::Vec3 translation =
+                    editor_scene->registry().get<ecs::Transform>(*drawn_terrain).position;
+                if (terrain_tool_on && tool_frame.hover) {
+                    terrain_brush_ring =
+                        editor::terrain_brush_ring(terrain, translation, tool_frame.hover->local,
+                                                   terrain_tool.settings.radius);
+                } else if (plant_tool_on && plant_frame.hover) {
+                    terrain_brush_ring = editor::terrain_brush_ring(
+                        terrain, translation,
+                        editor::TerrainPoint{.x = plant_frame.hover->x - translation.x,
+                                             .z = plant_frame.hover->z - translation.z},
+                        plant_tool.settings.radius);
+                }
             }
         }
         // At most one view renders per frame (the renderer's frame state is single).
@@ -1292,6 +1392,8 @@ int main() {
             editor::play_refusal(play_session, editor::PlayGuardedAction::EditMaterialAsset);
         material_context.terrain_refusal =
             editor::play_refusal(play_session, editor::PlayGuardedAction::EditTerrainData);
+        material_context.vegetation_refusal =
+            editor::play_refusal(play_session, editor::PlayGuardedAction::EditVegetationData);
         editor::draw_inspector_panel(*editor_scene, selection.selected(editor_scene->registry()),
                                      selection.scene_epoch(), active_history(), material_context);
         asset_preview->begin_frame(asset_manager.catalog());
@@ -1360,8 +1462,12 @@ int main() {
                 if (const std::optional<std::filesystem::path> chosen =
                         platform::open_file_dialog(app.window(), "Import Height Map",
                                                    height_map_file_filters, project.assets_dir())) {
+                    const std::uint64_t pushes = active_history().pushes();
                     result = editor::import_terrain_file(editor_scene->registry(), active_history(),
                                                          request.entity, *chosen);
+                    if (result->ok) {
+                        resnap_after(pushes);
+                    }
                 }
             } else if (const std::optional<std::filesystem::path> chosen =
                            platform::open_file_dialog(app.window(), "Choose Terrain Texture",
@@ -1474,6 +1580,32 @@ int main() {
                 editor::atmosphere_settings_for(*editor_scene);
             const std::optional<aurore::lighting::FogSettings> fog =
                 editor::fog_settings_for(*editor_scene);
+            // The stored plants, culled and drawn on the GPU (0038:T003).
+            // The renderer's clock: the editor's outside Play, the Play clock in it (0038:T003a).
+            const double scene_seconds = play_session.playing()
+                                             ? play_clock_origin + play_session.simulation_seconds()
+                                             : editor_seconds();
+            // The grass parts around the character in Play (ADR-0037 section 6, 0038:T003b).
+            const ecs::Entity character = play_session.character_entity();
+            if (play_session.playing() && editor_scene->registry().valid(character) &&
+                editor_scene->registry().has<ecs::Transform>(character) &&
+                editor_scene->registry().has<ecs::CharacterController>(character)) {
+                const core::Vec3 feet =
+                    editor_scene->registry().get<ecs::Transform>(character).position;
+                grass_trail.record(
+                    feet.x, feet.z,
+                    editor_scene->registry().get<ecs::CharacterController>(character).radius,
+                    scene_seconds);
+            } else {
+                grass_trail.reset();
+            }
+            const std::vector<scene_renderer::GrassPusher> grass_pushers =
+                grass_trail.pushers(scene_seconds);
+            // The stored plants, culled and drawn on the GPU (0038:T003), and the grass.
+            const scene_renderer::VegetationInput* vegetation = vegetation_feed.update(
+                editor_scene->registry(), asset_manager, *rendered_view, draw_material,
+                error_draw_material, editor_scene->wind(),
+                editor::GrassFrame{.material = grass_draw_material, .pushers = grass_pushers});
             renderer->begin_frame(scene_renderer::FrameInput{
                 .camera = render_camera,
                 .render_width = static_cast<std::uint32_t>(rendered_panel->width()),
@@ -1481,6 +1613,7 @@ int main() {
                 .lights = light_feed.lights,
                 .draws = draw_list,
                 .terrain = terrain_feed.input(*rendered_view),
+                .vegetation = vegetation,
                 .shadows_enabled =
                     editor::shadows_for_view(*rendered_view, light_feed.sun_casts_shadows),
                 // The orbit view keeps the 100 m background fog of its former far plane; Play's
@@ -1492,9 +1625,8 @@ int main() {
                 .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
                 .fog = fog.has_value() ? &*fog : nullptr,
                 .reset_fog_history = std::exchange(reset_fog_history, false),
-                .time_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                                              fog_clock_start)
-                                    .count(),
+                .time_seconds = scene_seconds,
+
                 .sky_background = editor::background_for_view(*rendered_view, true),
                 .debug_heatmap = false,
             });

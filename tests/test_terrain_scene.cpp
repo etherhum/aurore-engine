@@ -130,8 +130,9 @@ constexpr aurore::scene::FogSettings kFog{.density = 0.015F,
                                           .anisotropy = 0.6F,
                                           .noise_strength = 0.3F,
                                           .noise_scale = 16.0F,
-                                          .wind = {1.0F, 0.0F, 0.5F},
                                           .volumetric_distance = 96.0F};
+// The fog's drift, the scene wind since scene format version 5 (ADR-0037 section 5), steady.
+constexpr aurore::scene::WindSettings kWind{.velocity = {1.0F, 0.0F, 0.5F}, .gustiness = 0.0F};
 
 // The starter scene's player body (0034:T001, ADR-0031): three built-in cubes inside the capsule.
 struct BodyPart {
@@ -252,6 +253,7 @@ void build_terrain_scene(Scene& scene) {
     scene.set_sky(kSky);
     scene.set_exposure({.ev100 = kEv100});
     scene.set_fog(kFog);
+    scene.set_wind(kWind);
 }
 
 // The file's bytes; text files (the scene) with every CR removed, as the repository stores them
@@ -381,6 +383,7 @@ TEST_CASE("The committed terrain scene holds a valid terrain under the sky and t
     CHECK(terrain.layers[aurore::ecs::kTerrainRockLayer].triplanar);
     CHECK(scene.sky() == kSky);
     CHECK(scene.fog() == kFog);
+    CHECK(scene.wind() == kWind);
     CHECK_FALSE(scene.environment().has_value());
     CHECK(named(registry, "Sun") != kNullEntity);
     CHECK(registry.has<CharacterController>(named(registry, "Player")));

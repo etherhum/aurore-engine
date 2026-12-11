@@ -3,12 +3,15 @@
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/terrain.hpp>
+#include <aurore/scene/vegetation.hpp>
 
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <stdexcept>
+#include <vector>
 
 namespace aurore::simulation {
 PhysicsSync::PhysicsSync(ecs::Registry& registry, physics::PhysicsBackend& backend)
@@ -234,7 +237,44 @@ void PhysicsSync::destroy_terrain() {
     }
 }
 
+std::size_t PhysicsSync::create_tree_trunks() {
+    destroy_tree_trunks();
+    const std::vector<physics::BodyDesc> descs = scene::tree_trunk_bodies(registry_);
+    tree_trunks_.reserve(descs.size());
+    // No half-built forest: if a creation throws, the trunks created so far go with the failure.
+    // A scope guard rather than a catch-and-rethrow (TD-0005: Windows clang-cl ASan fast-fails on
+    // a throw from inside a handler).
+    struct Undo {
+        PhysicsSync& sync;
+        bool armed = true;
+        ~Undo() {
+            if (armed) {
+                sync.destroy_tree_trunks();
+            }
+        }
+    } undo{.sync = *this};
+    for (const physics::BodyDesc& desc : descs) {
+        // Reserved above: push_back does not throw, so a created body is never lost.
+        tree_trunks_.push_back(backend_.create_body(desc));
+    }
+    undo.armed = false;
+    return tree_trunks_.size();
+}
+
+std::span<const physics::BodyHandle> PhysicsSync::tree_trunks() const noexcept {
+    return tree_trunks_;
+}
+
+void PhysicsSync::destroy_tree_trunks() {
+    while (!tree_trunks_.empty()) {
+        const physics::BodyHandle body = tree_trunks_.back();
+        tree_trunks_.pop_back();
+        backend_.destroy_body(body);
+    }
+}
+
 void PhysicsSync::reset() {
+    destroy_tree_trunks();
     destroy_terrain();
     while (!bodies_.empty()) {
         const auto it = bodies_.begin();

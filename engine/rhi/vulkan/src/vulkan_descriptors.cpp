@@ -161,7 +161,13 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     VkDescriptorSetLayoutBinding terrain_params_binding = atmosphere_params_binding;
     terrain_params_binding.binding = kTerrainParamsDescriptorBinding;
 
-    const std::array<VkDescriptorSetLayoutBinding, 18> bindings{
+    // Binding 18 (ADR-0037 section 8, 0038:T003): the VegetationParams storage buffer, like 17,
+    // also read by the plants' vertex stages for the wind (0038:T003a).
+    VkDescriptorSetLayoutBinding vegetation_params_binding = atmosphere_params_binding;
+    vegetation_params_binding.binding = kVegetationParamsDescriptorBinding;
+    vegetation_params_binding.stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
+
+    const std::array<VkDescriptorSetLayoutBinding, 19> bindings{
         texture_binding,
         material_binding,
         light_binding,
@@ -179,9 +185,10 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
         atmosphere_params_binding,
         atmosphere_binding(kFogVolumeDescriptorBinding),
         fog_params_binding,
-        terrain_params_binding};
+        terrain_params_binding,
+        vegetation_params_binding};
 
-    const std::array<VkDescriptorBindingFlags, 18> binding_flags{
+    const std::array<VkDescriptorBindingFlags, 19> binding_flags{
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
@@ -198,6 +205,7 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     };
@@ -223,10 +231,10 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
                              // the fog volume (15)
                              .descriptorCount = kMaxTextures + 1 + 2 + 4 + 1},
         VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                             .descriptorCount = 9}, // materials, lights, cluster ranges, light
-                                                    // index list, cascades, environment params,
-                                                    // atmosphere params, fog params, terrain
-                                                    // params
+                             .descriptorCount = 10}, // materials, lights, cluster ranges,
+                                                     // light index list, cascades, environment
+                                                     // params, atmosphere params, fog params,
+                                                     // terrain params, vegetation params
     };
 
     VkDescriptorPoolCreateInfo pool_info{};
@@ -548,6 +556,31 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     AURORE_LOG_INFO("RHI", "Terrain parameter storage buffer allocated ({} bytes, zeroed).",
                     kTerrainParamsSize);
 
+    // The VegetationParams record (0038:T003, binding 18): created, zeroed and updated exactly
+    // like the terrain record above, so a renderer that never calls update_vegetation() reads no
+    // views.
+    VkBufferCreateInfo vegetation_buffer_info = atmosphere_buffer_info;
+    vegetation_buffer_info.size = kVegetationParamsSize;
+    VmaAllocationInfo vegetation_alloc_result{};
+    VK_CHECK(vmaCreateBuffer(allocator_, &vegetation_buffer_info, &environment_alloc_info,
+                             &vegetation_params_buffer_, &vegetation_params_allocation_,
+                             &vegetation_alloc_result));
+    std::memset(vegetation_alloc_result.pMappedData, 0, kVegetationParamsSize);
+    VK_CHECK(vmaFlushAllocation(allocator_, vegetation_params_allocation_, 0, VK_WHOLE_SIZE));
+
+    VkDescriptorBufferInfo vegetation_buffer_write_info{};
+    vegetation_buffer_write_info.buffer = vegetation_params_buffer_;
+    vegetation_buffer_write_info.offset = 0;
+    vegetation_buffer_write_info.range = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet vegetation_params_write = atmosphere_params_write;
+    vegetation_params_write.dstBinding = kVegetationParamsDescriptorBinding;
+    vegetation_params_write.pBufferInfo = &vegetation_buffer_write_info;
+    vkUpdateDescriptorSets(device_, 1, &vegetation_params_write, 0, nullptr);
+
+    AURORE_LOG_INFO("RHI", "Vegetation parameter storage buffer allocated ({} bytes, zeroed).",
+                    kVegetationParamsSize);
+
     create_upload_staging();
 
     // Cluster range + light index list buffers (spec 0008 T007):
@@ -670,13 +703,14 @@ void VulkanBindlessDescriptors::create_upload_staging() {
     pending_atmosphere_.assign(kAtmosphereParamsSize, std::byte{0});
     pending_fog_.assign(kFogParamsSize, std::byte{0});
     pending_terrain_.assign(kTerrainParamsSize, std::byte{0});
+    pending_vegetation_.assign(kVegetationParamsSize, std::byte{0});
     for (UploadStaging& staging : upload_staging_) {
         VkBufferCreateInfo staging_info{};
         staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        staging_info.size = kMaxLights * kLightDataStride +
-                            kCascadeCount * kShadowCascadeDataStride +
-                            kMaxMaterials * kMaterialParamsStride + kEnvironmentParamsSize +
-                            kAtmosphereParamsSize + kFogParamsSize + kTerrainParamsSize;
+        staging_info.size =
+            kMaxLights * kLightDataStride + kCascadeCount * kShadowCascadeDataStride +
+            kMaxMaterials * kMaterialParamsStride + kEnvironmentParamsSize + kAtmosphereParamsSize +
+            kFogParamsSize + kTerrainParamsSize + kVegetationParamsSize;
         staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -737,6 +771,11 @@ VulkanBindlessDescriptors::~VulkanBindlessDescriptors() {
         vmaDestroyBuffer(allocator_, terrain_params_buffer_, terrain_params_allocation_);
         terrain_params_buffer_ = VK_NULL_HANDLE;
         terrain_params_allocation_ = VK_NULL_HANDLE;
+    }
+    if (vegetation_params_buffer_ != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(allocator_, vegetation_params_buffer_, vegetation_params_allocation_);
+        vegetation_params_buffer_ = VK_NULL_HANDLE;
+        vegetation_params_allocation_ = VK_NULL_HANDLE;
     }
     if (shadow_cascade_buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, shadow_cascade_buffer_, shadow_cascade_allocation_);
@@ -887,6 +926,17 @@ void VulkanBindlessDescriptors::write_terrain_params(const void* data, std::size
     terrain_dirty_ = true;
 }
 
+void VulkanBindlessDescriptors::write_vegetation_params(const void* data, std::size_t size) {
+    if (size != kVegetationParamsSize) {
+        AURORE_LOG_FATAL("RHI",
+                         "update_vegetation: size ({}) does not match kVegetationParamsSize ({})",
+                         size, kVegetationParamsSize);
+        throw std::runtime_error("aurore::rhi: update_vegetation size mismatch");
+    }
+    std::memcpy(pending_vegetation_.data(), data, size);
+    vegetation_dirty_ = true;
+}
+
 void VulkanBindlessDescriptors::write_fog_volume(VkImageView view, VkSampler sampler) const {
     const VkDescriptorImageInfo image_info{sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet write{};
@@ -946,7 +996,8 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
                                                        VkDeviceSize diffuse_offset) {
     const bool copy_diffuse = diffuse_source != VK_NULL_HANDLE;
     if (!lights_dirty_ && !cascades_dirty_ && !environment_dirty_ && !atmosphere_dirty_ &&
-        !fog_dirty_ && !terrain_dirty_ && pending_materials_.empty() && !copy_diffuse) {
+        !fog_dirty_ && !terrain_dirty_ && !vegetation_dirty_ && pending_materials_.empty() &&
+        !copy_diffuse) {
         return;
     }
     const UploadStaging& staging = upload_staging_[frame_slot % kUploadSlotCount];
@@ -959,6 +1010,7 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
         kEnvironmentBlockOffset + kEnvironmentParamsSize;
     constexpr VkDeviceSize kFogBlockOffset = kAtmosphereBlockOffset + kAtmosphereParamsSize;
     constexpr VkDeviceSize kTerrainBlockOffset = kFogBlockOffset + kFogParamsSize;
+    constexpr VkDeviceSize kVegetationBlockOffset = kTerrainBlockOffset + kTerrainParamsSize;
 
     VkBufferCopy light_region{};
     VkBufferCopy cascade_region{};
@@ -1015,6 +1067,15 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
             .srcOffset = kTerrainBlockOffset, .dstOffset = 0, .size = kTerrainParamsSize};
         copy_terrain = true;
     }
+    VkBufferCopy vegetation_region{};
+    bool copy_vegetation = false;
+    if (vegetation_dirty_) {
+        std::memcpy(staging_bytes + kVegetationBlockOffset, pending_vegetation_.data(),
+                    kVegetationParamsSize);
+        vegetation_region = {
+            .srcOffset = kVegetationBlockOffset, .dstOffset = 0, .size = kVegetationParamsSize};
+        copy_vegetation = true;
+    }
     // The queued material records, as one region per run of consecutive slots.
     pending_materials_.drain_into(staging_bytes + kMaterialBlockOffset, material_ranges_);
     material_copies_.clear();
@@ -1032,15 +1093,18 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     atmosphere_dirty_ = false;
     fog_dirty_ = false;
     terrain_dirty_ = false;
+    vegetation_dirty_ = false;
     if (!copy_lights && !copy_cascades && !copy_environment && !copy_atmosphere && !copy_fog &&
-        !copy_terrain && material_copies_.empty() && !copy_diffuse) {
+        !copy_terrain && !copy_vegetation && material_copies_.empty() && !copy_diffuse) {
         return;
     }
     // No-op on coherent memory; required before the GPU reads non-coherent host memory.
     vmaFlushAllocation(allocator_, staging.allocation, 0, VK_WHOLE_SIZE);
 
-    constexpr VkPipelineStageFlags2 kShaderStages =
-        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    // The vertex stage reads the vegetation record's wind (0038:T003a).
+    constexpr VkPipelineStageFlags2 kShaderStages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                                                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
 
     // Every earlier frame's shader reads (and copies) finish before this frame's copy writes. The
     // diffuse source needs no barrier here: the compute job that wrote it released its write to
@@ -1076,6 +1140,9 @@ void VulkanBindlessDescriptors::record_pending_uploads(VkCommandBuffer cmd,
     }
     if (copy_terrain) {
         vkCmdCopyBuffer(cmd, staging.buffer, terrain_params_buffer_, 1, &terrain_region);
+    }
+    if (copy_vegetation) {
+        vkCmdCopyBuffer(cmd, staging.buffer, vegetation_params_buffer_, 1, &vegetation_region);
     }
     if (!material_copies_.empty()) {
         vkCmdCopyBuffer(cmd, staging.buffer, material_buffer_,

@@ -731,6 +731,33 @@ const std::vector<ComponentTypeEntry>& component_registry() {
                     registry.emplace<ecs::Terrain>(entity, std::move(*terrain));
                 },
         },
+        // Optional, additive entry of scene format version 5 (ADR-0037 section 7, 0038:T002),
+        // carried like the terrain's: binary instances in memory, the `.veg` sidecar on disk. An
+        // unusable value logs one warning and the entity loads without the vegetation.
+        ComponentTypeEntry{
+            .name = "Vegetation",
+            .has = [](const ecs::Registry& registry, ecs::Entity entity) -> bool {
+                return registry.has<ecs::Vegetation>(entity);
+            },
+            .save = [](const ecs::Registry& registry, ecs::Entity entity) -> nlohmann::json {
+                nlohmann::json j;
+                ecs::to_json(j, registry.get<ecs::Vegetation>(entity));
+                return j;
+            },
+            .load =
+                [](ecs::Registry& registry, ecs::Entity entity, const nlohmann::json& j) {
+                    std::expected<ecs::Vegetation, std::string> vegetation =
+                        ecs::vegetation_from_json(j);
+                    if (!vegetation) {
+                        AURORE_LOG_WARN("Scene",
+                                        "Ignoring unusable Vegetation on entity {}: {}; the "
+                                        "entity loads without vegetation",
+                                        entity.index, vegetation.error());
+                        return;
+                    }
+                    registry.emplace<ecs::Vegetation>(entity, std::move(*vegetation));
+                },
+        },
     };
     return registry;
 }

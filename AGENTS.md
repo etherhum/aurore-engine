@@ -431,13 +431,15 @@ write into the project.
 - Known contract traps: push constants are full at 128 B (KI-0004); the RHI
   has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the scene
   renderer binds three streams, 0021:T001); the scene schema
-  is version 4, with versions 1-3 migrated on load and terrain data in `.r16`/`.splat` sidecar files (`scene_migration.hpp`, ADR-0009, ADR-0033, ADR-0034, ADR-0035, KI-0008); the scene renderer's views
+  is version 5, with versions 1-4 migrated on load, terrain data in `.r16`/`.splat` and vegetation instances in `.veg` sidecar files, and the fog drifting with the root `wind` (`scene_migration.hpp`, ADR-0009, ADR-0033, ADR-0034, ADR-0035, ADR-0037, KI-0008); the scene renderer's views
   are reverse-Z (depth cleared to 0, `Greater`; shadow maps keep standard depth; CPU math keeps
   `core::perspective`, ADR-0036); the editor viewport pass
   is a direct command pass with manual transitions (KI-0003); device-global
   light/shadow/cluster state lives in `rhi::Device`; `MaterialParams` (64 B) is a fifth
   hand-kept layout (C++, Slang, stride constant, reflection test), `TerrainParams` (224 B, set 0
-  binding 17, `scene_logic.hpp`/`terrain_params.slang`) a sixth; textures (1024) and
+  binding 17, `scene_logic.hpp`/`terrain_params.slang`) a sixth, `VegetationParams` (656 B since the grass block, set 0
+  binding 18, `vegetation_logic.hpp`/`vegetation_params.slang`, 0038:T003/T003b) a seventh; the stored
+  plants and the generated grass (`grass_logic.hpp`) draw through `CommandList::draw_indexed_indirect` from GPU-written buffers; textures (1024) and
   materials (256) are capped with no unload (KI-0010, ADR-0021).
 
 ### 14.6 Work slices (one task still touches one slice, plus its callers)

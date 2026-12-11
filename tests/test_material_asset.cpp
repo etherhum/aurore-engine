@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "project_test_support.hpp"
@@ -240,4 +241,65 @@ TEST_CASE("an unrelated file named like the temporary file is never touched",
     CHECK(read_text(path.string() + ".tmp") == "somebody's own file");
     // Only that one file remains: the writer's own temporary names are gone.
     CHECK(count_temporary_files(dir.root) == 1);
+}
+
+TEST_CASE("the foliage keys are read, validated and written only when they are not the defaults",
+          "[assets][material][foliage]") {
+    // 0038:T001 (ADR-0037 section 2 and its 0038:T001 amendment): optional keys with
+    // format_version 1.
+    const MaterialAsset opaque = parse_text(R"({"format_version": 1})");
+    CHECK(opaque.alpha_mode == aurore::assets::AlphaMode::Opaque);
+    CHECK(opaque.alpha_cutoff == 0.5F);
+    CHECK_FALSE(opaque.double_sided);
+    CHECK(opaque.translucency == 0.0F);
+    // An opaque material's file has none of the keys, so files an earlier build wrote are
+    // rewritten byte for byte.
+    const std::string opaque_text = serialize_material(opaque);
+    for (const char* key : {"alpha_mode", "alpha_cutoff", "double_sided", "translucency"}) {
+        CAPTURE(key);
+        CHECK(opaque_text.find(key) == std::string::npos);
+    }
+
+    const MaterialAsset leaf = parse_text(
+        R"({"format_version": 1, "alpha_mode": "mask", "alpha_cutoff": 0.35,
+            "double_sided": true, "translucency": 0.6})");
+    CHECK(leaf.alpha_mode == aurore::assets::AlphaMode::Mask);
+    CHECK(leaf.alpha_cutoff == 0.35F);
+    CHECK(leaf.double_sided);
+    CHECK(leaf.translucency == 0.6F);
+    const std::string leaf_text = serialize_material(leaf);
+    CHECK_THAT(leaf_text, ContainsSubstring("\"alpha_mode\": \"mask\""));
+    CHECK_THAT(leaf_text, ContainsSubstring("\"alpha_cutoff\": 0.35"));
+    CHECK_THAT(leaf_text, ContainsSubstring("\"double_sided\": true"));
+    CHECK_THAT(leaf_text, ContainsSubstring("\"translucency\": 0.6"));
+    CHECK(parse_text(leaf_text) == leaf);
+    CHECK(serialize_material(parse_text(leaf_text)) == leaf_text);
+
+    // Each key alone round-trips too (only the changed one is written).
+    MaterialAsset sided;
+    sided.double_sided = true;
+    const std::string sided_text = serialize_material(sided);
+    CHECK(sided_text.find("alpha_mode") == std::string::npos);
+    CHECK(parse_text(sided_text) == sided);
+    CHECK(aurore::assets::alpha_mode_key(aurore::assets::AlphaMode::Mask) == "mask");
+    CHECK(aurore::assets::alpha_mode_key(aurore::assets::AlphaMode::Opaque) == "opaque");
+}
+
+TEST_CASE("an invalid foliage key is refused with the key named", "[assets][material][foliage]") {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {R"({"format_version": 1, "alpha_mode": "blend"})", "alpha_mode"},
+        {R"({"format_version": 1, "alpha_mode": 1})", "alpha_mode"},
+        {R"({"format_version": 1, "alpha_cutoff": 1.5})", "alpha_cutoff"},
+        {R"({"format_version": 1, "alpha_cutoff": -0.1})", "alpha_cutoff"},
+        {R"({"format_version": 1, "alpha_cutoff": "half"})", "alpha_cutoff"},
+        {R"({"format_version": 1, "double_sided": 1})", "double_sided"},
+        {R"({"format_version": 1, "translucency": 2})", "translucency"},
+    };
+    for (const auto& [text, key] : cases) {
+        CAPTURE(text);
+        CHECK_THROWS_WITH(parse_text(text), ContainsSubstring(key));
+    }
+    MaterialAsset bad;
+    bad.translucency = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_AS(validate_material(bad), MaterialFileError);
 }

@@ -334,6 +334,10 @@ public:
         order.push_back('m');
         first_instances.push_back(first_instance);
     }
+    void draw_indexed_indirect(rhi::BufferHandle, std::uint64_t, std::uint32_t,
+                               std::uint32_t) override {
+        order.push_back('v');
+    }
     void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
     void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
     void transition_image(rhi::ImageHandle, const rhi::ImageSubresourceRange&, rhi::ResourceState,

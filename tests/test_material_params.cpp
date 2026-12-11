@@ -23,7 +23,8 @@ TEST_CASE("MaterialParams has the documented 64-byte std430-friendly layout", "[
     CHECK(offsetof(MaterialParams, metallic_texture) == 44);
     CHECK(offsetof(MaterialParams, occlusion_texture) == 48);
     CHECK(offsetof(MaterialParams, flags) == 52);
-    CHECK(offsetof(MaterialParams, _padding) == 56);
+    CHECK(offsetof(MaterialParams, alpha_cutoff) == 56);
+    CHECK(offsetof(MaterialParams, translucency) == 60);
 }
 
 TEST_CASE("MaterialParams default-constructs to the single-texture behaviour of the samples",
@@ -44,6 +45,9 @@ TEST_CASE("MaterialParams default-constructs to the single-texture behaviour of 
     CHECK(params.metallic_texture == aurore::rhi::kInvalidBindlessIndex);
     CHECK(params.occlusion_texture == aurore::rhi::kInvalidBindlessIndex);
     CHECK(params.flags == 0);
+    // An opaque material (0038:T001): the cutoff only applies under kMaterialFlagAlphaMask.
+    CHECK(params.alpha_cutoff == 0.5F);
+    CHECK(params.translucency == 0.0F);
 }
 
 // spec 0006, T003: mirrors test_rhi_types.cpp's existing

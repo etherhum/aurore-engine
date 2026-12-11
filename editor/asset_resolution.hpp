@@ -31,9 +31,10 @@ struct MeshResolution {
     std::vector<UnresolvedMesh> unresolved;
 };
 
-// Calls AssetManager::resolve once per distinct non-null MeshRenderer id (a null id references
-// nothing). Logs each unresolved id once, with its cause. Never throws for an asset problem (the
-// outcome is returned); an unexpected failure such as an exhausted allocation still propagates.
+// Calls AssetManager::resolve once per distinct non-null MeshRenderer id and plant type mesh id
+// (a Vegetation's types, 0038:T003; a null id references nothing). Logs each unresolved id once,
+// with its cause. Never throws for an asset problem (the outcome is returned); an unexpected
+// failure such as an exhausted allocation still propagates.
 [[nodiscard]] MeshResolution resolve_mesh_references(ecs::Registry& registry,
                                                      assets::AssetManager& assets);
 
@@ -60,7 +61,8 @@ struct MaterialResolution {
     std::vector<UnresolvedMaterial> unresolved;
 };
 
-// Calls AssetManager::resolve_material once per distinct non-null MaterialRef id. Logs each
+// Calls AssetManager::resolve_material once per distinct non-null MaterialRef id and plant part
+// material id (0038:T003). Logs each
 // unresolved id once, with its cause. Never throws for an asset problem (the outcome is
 // returned); an unexpected failure such as an exhausted allocation still propagates.
 [[nodiscard]] MaterialResolution resolve_material_references(ecs::Registry& registry,

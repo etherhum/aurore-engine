@@ -49,6 +49,10 @@ public:
     void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
         order.push_back('m');
     }
+    void draw_indexed_indirect(rhi::BufferHandle, std::uint64_t, std::uint32_t,
+                               std::uint32_t) override {
+        order.push_back('v');
+    }
     void push_constants(rhi::PipelineHandle, const void*, std::uint32_t size) override {
         push_sizes.push_back(size);
     }
@@ -126,8 +130,9 @@ TEST_CASE(
     preview_desc.atmosphere = false;
     SceneRenderer preview(device, preview_desc);
     // Light culling plus the transmittance, multiple-scattering, sky-view and aerial-perspective
-    // pipelines, and the fog injection and integration pipelines (0036:T002).
-    CHECK(compute_with_culling == 7);
+    // pipelines, the fog injection and integration pipelines (0036:T002), the vegetation
+    // culling (0038:T003) and the grass generation (0038:T003b).
+    CHECK(compute_with_culling == 9);
     CHECK(device.compute_pipelines_created() == compute_with_culling);
 
     FrameInput input = frame_with({});

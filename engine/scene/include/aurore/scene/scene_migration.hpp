@@ -1,7 +1,8 @@
 #pragma once
 
 // Scene format versions and their migrations (ADR-0009 as amended by ADR-0033 section 6,
-// 0035:T001b, ADR-0034 section 7, 0036:T001a, and ADR-0035 section 5, 0037:T001). Scene::load
+// 0035:T001b, ADR-0034 section 7, 0036:T001a, ADR-0035 section 5, 0037:T001, and ADR-0037
+// section 7, 0038:T002). Scene::load
 // migrates an older document in memory with these pure functions before reading it; Scene::save
 // always writes kSceneFileVersion. A later version adds one more version N to N + 1 function and
 // chains it here; an existing function is never edited.
@@ -11,7 +12,7 @@
 namespace aurore::scene {
 
 // The version Scene::save writes and the newest Scene::load reads.
-inline constexpr int kSceneFileVersion = 4;
+inline constexpr int kSceneFileVersion = 5;
 // The oldest version Scene::load still reads (through the migrations).
 inline constexpr int kOldestSceneFileVersion = 1;
 
@@ -37,6 +38,17 @@ inline constexpr int kOldestSceneFileVersion = 1;
 // is dropped so it does not create a terrain now. Nothing else changes. `document` must be a
 // version 3 scene object; anything else throws std::invalid_argument.
 [[nodiscard]] nlohmann::json migrate_scene_v3_to_v4(nlohmann::json document);
+
+// Version 4 to version 5 (the root `wind` and the optional per-entity `Vegetation` entry with its
+// `.veg` sidecar, ADR-0037 sections 5 and 7, 0038:T002): the fog's `wind` (its noise drift) moves
+// into a new root `wind` object as its `velocity`, with a gustiness of 0, so the fog drifts exactly
+// as before. Without a fog, or a fog without a wind, the velocity is the version 4 fog default
+// (WindSettings' default). A fog whose `wind` a version 4 reader refused (not three finite numbers)
+// made that reader drop the whole fog, so the migration drops it too. Any root `wind` and any stray
+// `Vegetation` component entry, which a version 4 reader ignored, are replaced or dropped. Nothing
+// else changes. `document` must be a version 4 scene object; anything else throws
+// std::invalid_argument.
+[[nodiscard]] nlohmann::json migrate_scene_v4_to_v5(nlohmann::json document);
 
 // Brings a document of any readable version (kOldestSceneFileVersion to kSceneFileVersion) to
 // kSceneFileVersion through the chained migrations; a current document is returned unchanged. A

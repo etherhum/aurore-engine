@@ -167,12 +167,16 @@ PreviewMaterial PreviewScope::material(AssetId id) {
     if (const ResidentMaterial* resident = manager_->find_material(id)) {
         return {.status = PreviewStatus::Ready,
                 .detail = {},
-                .material_index = resident->instance.material_index()};
+                .material_index = resident->instance.material_index(),
+                .alpha_masked = resident->asset.alpha_mode == AlphaMode::Mask,
+                .double_sided = resident->asset.double_sided};
     }
     if (const auto it = materials_.find(id); it != materials_.end()) {
         return {.status = PreviewStatus::Ready,
                 .detail = {},
-                .material_index = it->second.instance.material_index()};
+                .material_index = it->second.instance.material_index(),
+                .alpha_masked = it->second.asset.alpha_mode == AlphaMode::Mask,
+                .double_sided = it->second.asset.double_sided};
     }
     const std::uint32_t free_materials = manager_->device_.free_material_slots();
     const std::uint32_t free_textures = manager_->device_.free_texture_slots();
@@ -206,9 +210,15 @@ PreviewMaterial PreviewScope::material(AssetId id) {
                 .material_index = rhi::kInvalidBindlessIndex};
     }
     const std::uint32_t index = load.material->instance.material_index();
+    const bool alpha_masked = load.material->asset.alpha_mode == AlphaMode::Mask;
+    const bool double_sided = load.material->asset.double_sided;
     materials_.emplace(id, std::move(*load.material));
     manager_->reported_previews_.erase(id);
-    return {.status = PreviewStatus::Ready, .detail = {}, .material_index = index};
+    return {.status = PreviewStatus::Ready,
+            .detail = {},
+            .material_index = index,
+            .alpha_masked = alpha_masked,
+            .double_sided = double_sided};
 }
 
 PreviewMesh PreviewScope::mesh(AssetId id) {

@@ -32,8 +32,6 @@ struct FogSettings {
     float noise_strength = 0.5F;
     // The noise's feature size (m); finite, > 0.
     float noise_scale = 16.0F;
-    // The noise's drift (m/s), finite per axis.
-    std::array<float, 3> wind{1.0F, 0.0F, 0.0F};
     // The far end of the froxel volume (m), in [kFogMinVolumetricDistance,
     // kFogMaxVolumetricDistance].
     float volumetric_distance = 128.0F;
@@ -42,7 +40,9 @@ struct FogSettings {
 };
 
 // The scene file's `fog` object: {"density", "base_height", "height_falloff", "albedo",
-// "anisotropy", "noise_strength", "noise_scale", "wind", "volumetric_distance"}.
+// "anisotropy", "noise_strength", "noise_scale", "volumetric_distance"}. The noise drifts with the
+// scene's wind (WindSettings::velocity), which replaces scene format version 4's `fog.wind`
+// (ADR-0037 section 5).
 [[nodiscard]] nlohmann::json fog_settings_to_json(const FogSettings& settings);
 
 struct FogParse {
@@ -51,8 +51,8 @@ struct FogParse {
 };
 
 // Parses a `fog` value: an object whose members are each optional (the FogSettings default when
-// absent) and, when present, a finite number in the member's range (`albedo` and `wind` three
-// finite numbers, the albedo's in [0, 1]). Anything else is malformed. Never throws.
+// absent) and, when present, a finite number in the member's range (`albedo` three numbers in
+// [0, 1]); an unknown member is ignored. Anything else is malformed. Never throws.
 [[nodiscard]] FogParse fog_settings_from_json(const nlohmann::json& value);
 
 } // namespace aurore::scene

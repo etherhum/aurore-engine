@@ -143,6 +143,52 @@ material files have generated sidecars like the assets above; the `.bin` is read
 Licence: CC0 1.0 Universal, like every Poly Haven asset ([polyhaven.com/license](https://polyhaven.com/license),
 the same terms as the sky below); credit is not required, courtesy credit: "<model> by <authors>,
 polyhaven.com, CC0".
+
+## Vegetation (0038:T004b, ADR-0037 section 9)
+
+Added 2026-12-11. Five [Poly Haven](https://polyhaven.com/) plant models, the 1k glTF downloads
+(`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/<id>/<id>_1k.gltf`, its `.bin` and the
+1k JPGs under `Models/jpg/1k/<id>/`) and one 1k alpha PNG per model
+(`Models/png/1k/<id>/<id>[_part]_alpha_1k.png`), fetched 2026-12-11 with the human's approval
+(the models on 2026-12-11, "Yes, download"; the alpha PNGs the same day, "Yes, download and
+merge"), each file's MD5 matching the Poly Haven API `files` record: one folder per model under
+`Vegetation/<id>/` keeping the download's layout. `pine_sapling_medium` (268 MB, a 263 MB `.bin`
+over GitHub's file limit) was not taken; `fir_sapling` is the conifer.
+
+Changes to the downloads, all recorded here: the `.gltf` files are stored with LF line endings
+(`.gitattributes`); `tree_small_02_1k.gltf` no longer lists `KHR_texture_transform` under
+`extensionsRequired` (human-approved 2026-12-11, "Edit the tree's glTF"; it stays in
+`extensionsUsed`): the extension only offsets the branch material's texture, which the importer
+does not read (KI-0011), and ADR-0019 refuses any required extension. Every other file is
+byte-identical to the download.
+
+The importer reads the geometry only, so each model has project materials
+`Vegetation/<id>/<id>[_part].material.json`: base colour, `nor_gl` as normal (OpenGL convention)
+and the packed `arm` map in the occlusion (R), roughness (G) and metallic (B) slots, metallic
+factor 0, double-sided like the glTF materials. The foliage is alpha-masked (cutoff 0.5, with a
+translucency between 0.4 and 0.5); its base colour is a derived RGBA PNG,
+`textures/<stem>_diff_rgba_1k.png`, the colour JPG's RGB with the alpha PNG's grey as alpha
+(a material has no opacity slot), written by the generator in `tests/test_vegetation_scene.cpp`
+and checked byte for byte there. The tree's branches take the bark material: their glTF texture
+uses a second UV set the importer does not read; the `branch_*` maps are kept as downloaded and
+have no sidecar. The colour JPGs and alpha PNGs behind the merged textures, and the branch maps,
+have no sidecar; every used texture, `.gltf` and material file has a generated sidecar like the
+assets above.
+
+| Model | Authors (Poly Haven) | Size on disk | Note |
+|---|---|---|---|
+| [`fern_02`](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers | 2,561,889 B | four variants side by side, each a plant type |
+| [`dandelion_01`](https://polyhaven.com/a/dandelion_01) | Rob Tuytel, Rico Cilliers | 4,642,900 B | five variants (two in flower), each a plant type |
+| [`shrub_01`](https://polyhaven.com/a/shrub_01) | Rico Cilliers | 8,958,560 B | one primitive holding a 2.6 m row of small shrubs, drawn as one plant |
+| [`tree_small_02`](https://polyhaven.com/a/tree_small_02) | Rico Cilliers | 102,431,669 B | 2.06 million triangles; the edited `.gltf` above |
+| [`fir_sapling`](https://polyhaven.com/a/fir_sapling) | Rob Tuytel, Rico Cilliers | 26,389,401 B | three variants, each a plant type |
+
+Sizes are of the committed files without sidecars, merged textures included.
+
+Licence: CC0 1.0 Universal, like every Poly Haven asset ([polyhaven.com/license](https://polyhaven.com/license));
+credit is not required, courtesy credit: "<model> by <authors>, polyhaven.com, CC0". The merged
+RGBA textures are derived from CC0 files and are CC0 too.
+
 ## Scenes
 
 ### `Scenes/character_course.json` (0031:T003, ADR-0028 section 7; extended by 0032:T003, ADR-0029 section 6)
@@ -183,6 +229,16 @@ drawn with the built-in cube, a torso from the feet to 1.4 m, a head and a visor
 front (local -Z), all inside the default capsule's bounding cylinder (radius 0.3 m, height 1.8 m).
 The torso and head have no material (the editor's default tint); the visor uses the Steel
 material. They have no collider, so the camera and the character ignore them.
+
+### `Scenes/vegetation_scene.json` (0038:T004b, ADR-0037 section 9)
+
+Added 2026-12-11, project-authored from the content above. `Scenes/terrain_scene.json` (its
+terrain, sky, sun, fog, wind, player and follow camera, unchanged) plus a `Vegetation` entity:
+14 plant types (fern variants A-D, dandelion variants A-E, the shrub row, fir sapling variants
+A-C and the small tree, the firs and the tree colliding in Play) scattered over the whole terrain
+by their rules (about 2,200 plants, 13 trees and 48 firs), and the default procedural grass. The
+generator in `tests/test_vegetation_scene.cpp` rebuilds it byte for byte with its sidecar files
+(`vegetation_scene.terrain0.r16`, `.terrain0.splat` and `vegetation_scene.vegetation7.veg`).
 
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 

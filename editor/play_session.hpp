@@ -77,7 +77,7 @@ struct RuntimeCopy {
 
 // The backend bodies Play creates for `registry`: the entities that become physics bodies
 // (scene::classify_physics_body) plus the colliding terrain's height field
-// (scene::colliding_terrain).
+// (scene::colliding_terrain) and the tree trunks (scene::tree_trunk_bodies).
 [[nodiscard]] std::size_t count_physics_bodies(ecs::Registry& registry);
 
 enum class PlayStartStatus : std::uint8_t {
@@ -230,6 +230,12 @@ public:
     // clock's remainder fraction while Play runs, 1 (the exact tick state) while paused, right
     // after a Step and when not playing.
     [[nodiscard]] float display_alpha() const noexcept;
+    // The simulation time the displayed state shows (ADR-0037 section 5, 0038:T003a), in seconds
+    // since Play started: the display blend between the last two ticks while Play runs (the ticks
+    // minus one, plus display_alpha(), times the 1/60 s tick), the last tick's time while paused
+    // or right after a Step (so Pause holds and Step advances exactly one tick), 0 when not
+    // playing. The editor animates the plants' wind on it in Play.
+    [[nodiscard]] double simulation_seconds() const noexcept;
     // The runtime-only display poses fed by every tick of this session (empty when not playing).
     [[nodiscard]] const simulation::DisplayPoses& display_poses() const noexcept {
         return poses_;
@@ -286,12 +292,16 @@ enum class PlayGuardedAction : std::uint8_t {
     // Terrain data (0037:T003, ADR-0035 section 5: Play never changes terrain data): create, add,
     // remove, regenerate, resize, import and apply rules. Its settings stay editable in Play.
     EditTerrainData,
+    // Vegetation data (0038:T004, the same rule): create, add, remove, plant types, scatter and the
+    // plant brushes. Its settings stay editable in Play.
+    EditVegetationData,
 };
 
 // The approved reasons.
 inline constexpr std::string_view kStopPlayFirst = "Stop Play first";
 inline constexpr std::string_view kStopPlayToEditMaterials = "Stop Play to edit materials";
 inline constexpr std::string_view kStopPlayToEditTerrain = "Stop Play to edit terrain data";
+inline constexpr std::string_view kStopPlayToEditVegetation = "Stop Play to edit vegetation data";
 
 // The one-line refusal of `action` while `session` is playing ("Save refused: Stop Play first"),
 // nullopt when it is allowed.

@@ -49,6 +49,7 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     resources_ = std::make_unique<VulkanResourceManager>(
         instance_.handle(), device_info_.physical_device, device_info_.device,
         device_info_.max_sampler_anisotropy);
+    resources_->set_multi_draw_indirect(device_info_.multi_draw_indirect);
 
     // 6. Create the global bindless descriptor set (T003, R4), extended
     // by spec 0006 T005 with a material parameter storage buffer (needs
@@ -417,6 +418,10 @@ void VulkanDevice::update_fog(const void* data, std::size_t size) {
 
 void VulkanDevice::update_terrain(const void* data, std::size_t size) {
     bindless_->write_terrain_params(data, size);
+}
+
+void VulkanDevice::update_vegetation(const void* data, std::size_t size) {
+    bindless_->write_vegetation_params(data, size);
 }
 
 bool VulkanDevice::run_compute_job(const ComputeJobDesc& desc,

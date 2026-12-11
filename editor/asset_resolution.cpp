@@ -2,6 +2,7 @@
 
 #include <aurore/core/logging.hpp>
 #include <aurore/ecs/components.hpp>
+#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
 
 #include <algorithm>
@@ -22,6 +23,15 @@ std::vector<assets::AssetId> distinct_mesh_ids(ecs::Registry& registry) {
         static_cast<void>(entity);
         if (!renderer.mesh.is_null() && seen.insert(renderer.mesh).second) {
             ids.push_back(renderer.mesh);
+        }
+    }
+    // The plant types' models (0038:T003): a stored plant draws its type's mesh.
+    for (const auto& [entity, vegetation] : ecs::View<ecs::Vegetation>(registry)) {
+        static_cast<void>(entity);
+        for (const ecs::PlantType& type : vegetation.plant_types) {
+            if (!type.mesh.is_null() && seen.insert(type.mesh).second) {
+                ids.push_back(type.mesh);
+            }
         }
     }
     return ids;
@@ -73,6 +83,17 @@ MaterialResolution resolve_material_references(ecs::Registry& registry,
         static_cast<void>(entity);
         if (!ref.material.is_null() && seen.insert(ref.material).second) {
             ids.push_back(ref.material);
+        }
+    }
+    // The plant parts' materials (0038:T003).
+    for (const auto& [entity, vegetation] : ecs::View<ecs::Vegetation>(registry)) {
+        static_cast<void>(entity);
+        for (const ecs::PlantType& type : vegetation.plant_types) {
+            for (const ecs::PlantPart& part : type.parts) {
+                if (!part.material.is_null() && seen.insert(part.material).second) {
+                    ids.push_back(part.material);
+                }
+            }
         }
     }
     resolution.distinct_ids = ids.size();

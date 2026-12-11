@@ -59,9 +59,9 @@ TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh and first_in
     CHECK(round_tripped.first_index == original.first_index);
 }
 
-TEST_CASE("component_registry has the ten entries in the documented order", "[scene]") {
+TEST_CASE("component_registry has the eleven entries in the documented order", "[scene]") {
     const auto& registry = component_registry();
-    REQUIRE(registry.size() == 10);
+    REQUIRE(registry.size() == 11);
     CHECK(registry[0].name == "Transform");
     CHECK(registry[1].name == "MeshRenderer");
     CHECK(registry[2].name == "Name");
@@ -72,6 +72,7 @@ TEST_CASE("component_registry has the ten entries in the documented order", "[sc
     CHECK(registry[7].name == "CharacterController");
     CHECK(registry[8].name == "Camera");
     CHECK(registry[9].name == "Terrain");
+    CHECK(registry[10].name == "Vegetation");
 }
 
 TEST_CASE("component_registry's Transform save/load round-trips through a live Registry",

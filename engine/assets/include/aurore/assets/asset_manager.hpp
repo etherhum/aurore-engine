@@ -127,6 +127,10 @@ struct PreviewMaterial {
     PreviewStatus status = PreviewStatus::Failed;
     std::string detail;
     std::uint32_t material_index = rhi::kInvalidBindlessIndex;
+    // The material's render state (ADR-0037 section 2, 0038:T001), so a preview draws a masked or
+    // double-sided material like the scene does.
+    bool alpha_masked = false;
+    bool double_sided = false;
 };
 
 // What PreviewScope::mesh returns: the geometry and the model's node hierarchy (nullptr for a

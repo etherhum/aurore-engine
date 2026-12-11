@@ -45,8 +45,20 @@ inline constexpr std::size_t kTextureSlotCount = 5;
     return slot == TextureSlot::BaseColor ? TextureRole::Color : TextureRole::Data;
 }
 
+// How a material treats its base-colour alpha (ADR-0037 section 2, 0038:T001 amendment): the
+// file key `alpha_mode` is "opaque" (alpha ignored, ADR-0021 section 2) or "mask" (cut out below
+// `alpha_cutoff`, like glTF's MASK). There is no blending mode.
+enum class AlphaMode : std::uint8_t {
+    Opaque,
+    Mask,
+};
+
+// The file value of `mode`: "opaque" or "mask".
+[[nodiscard]] std::string_view alpha_mode_key(AlphaMode mode) noexcept;
+
 // The CPU form of a material file. Absent keys take the glTF defaults (every factor 1, no
-// texture). A null id in `textures` means "no texture" in that slot.
+// texture, opaque, single-sided, no translucency). A null id in `textures` means "no texture" in
+// that slot.
 struct MaterialAsset {
     std::array<float, 4> base_color_factor{1.0F, 1.0F, 1.0F, 1.0F};
     float roughness_factor = 1.0F;
@@ -54,6 +66,12 @@ struct MaterialAsset {
     float normal_scale = 1.0F;
     float occlusion_strength = 1.0F;
     std::array<AssetId, kTextureSlotCount> textures{};
+    // The foliage keys (ADR-0037, 0038:T001), all optional in the file with format_version 1.
+    AlphaMode alpha_mode = AlphaMode::Opaque;
+    float alpha_cutoff = 0.5F; // [0, 1]; used when alpha_mode is Mask
+    bool double_sided =
+        false; // drawn without back-face culling, back faces lit with a flipped normal
+    float translucency = 0.0F; // [0, 1]; sun light transmitted through the surface
 
     friend bool operator==(const MaterialAsset&, const MaterialAsset&) = default;
 
@@ -74,8 +92,8 @@ public:
 };
 
 // Checks the value ranges of ADR-0021 section 1: every factor finite and >= 0, the base-colour
-// components, `roughness_factor` and `metallic_factor` <= 1, `occlusion_strength` in [0, 1].
-// Throws MaterialFileError.
+// components, `roughness_factor` and `metallic_factor` <= 1, `occlusion_strength` in [0, 1]; and
+// of ADR-0037: `alpha_cutoff` and `translucency` in [0, 1]. Throws MaterialFileError.
 void validate_material(const MaterialAsset& material);
 
 // Builds a material from the parsed JSON document: absent keys default, unknown keys are ignored.
@@ -86,8 +104,10 @@ void validate_material(const MaterialAsset& material);
 // MaterialFileError.
 [[nodiscard]] MaterialAsset load_material_file(const std::filesystem::path& path);
 
-// The file text of `material` (pretty-printed, every known key explicit, texture keys only for
-// occupied slots, unknown keys never carried). Validates first; throws MaterialFileError.
+// The file text of `material` (pretty-printed, every ADR-0021 key explicit, texture keys only for
+// occupied slots, unknown keys never carried). The ADR-0037 foliage keys are written only when
+// they differ from their defaults, so an opaque material's file is byte-identical to the one an
+// earlier build wrote. Validates first; throws MaterialFileError.
 [[nodiscard]] std::string serialize_material(const MaterialAsset& material);
 
 // Writes `serialize_material(material)` to `path` through a temporary file in the same folder

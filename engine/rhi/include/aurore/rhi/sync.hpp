@@ -37,6 +37,11 @@ enum class ResourceState {
     // environment's mip chain) transitions ComputeWrite -> ComputeShaderReadOnly between the two
     // dispatches.
     ComputeShaderReadOnly,
+    // Read as indirect draw arguments (ADR-0037 section 3, 0038:T003): a compute pass that writes
+    // CommandList::draw_indexed_indirect's arguments orders them with
+    // memory_barrier(ComputeWrite, IndirectArgumentRead), and the next frame's rewrite with
+    // memory_barrier(IndirectArgumentRead, ComputeWrite).
+    IndirectArgumentRead,
 };
 
 // A contiguous range of mip levels and array layers of one image (the colour aspect), the
