@@ -267,6 +267,9 @@ gets a note in `PROJECT_STATUS.md` and, if it reverses an ADR, a new ADR).
   checkpoint. ADR-0016 amends priority only, not ADR-0013's physics ABI,
   ownership or worker-scheduling contract. No technical design choice or additional
   scheduling change beyond the approved product order is implied.
+- 2026-12-11: The agentic and cross-platform foundation program (phase 0b,
+  M38+, [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md))
+  runs after M35 and before the deferred M36/M37/M25 and Phase 14.
 
 ## Nature and atmosphere block (2026-12-05, ADR-0032)
 
@@ -281,10 +284,33 @@ gated in its own first task ([ADR-0032](docs/decisions/ADR-0032-nature-atmospher
 | 1 / M32 / 17a-sky | 0035-physical-sky (COMPLETE 2026-12-06; design ADR-0033) | A physically based sky and sun from an atmosphere model, a sun disc agreeing with the directional light, aerial perspective, sky lighting, authoring and persistence. |
 | 2 / M33 / 17b-fog | 0036-volumetric-fog (COMPLETE 2026-12-07; design ADR-0034) | Volumetric fog and light shafts (with the temporal filtering and HDR target they need; ADR-0033 deferred the HDR target here). |
 | 3 / M34 / 17c-terrain | 0037-terrain (COMPLETE 2026-12-09; design ADR-0035, view range ADR-0036) | Terrain with layered dirt, grass and rock materials and its collision. |
-| 4 / M35 / 17d-vegetation | 0038-vegetation (IN_PROGRESS, converging in T006; design ADR-0037) | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
+| 4 / M35 / 17d-vegetation | 0038-vegetation (COMPLETE 2026-12-11; design ADR-0037) | Vegetation: alpha-tested foliage, instancing, wind and scattering. |
 | 5 / M36 / 17e-clouds | deferred 2026-12-11 (ADR-0032 amendment; resumes when the human chooses it) | Volumetric clouds lit by the sky and sun. |
 | 6 / M37 / 16a-particles | reserved | GPU particles for the outdoor scene (dust, pollen, leaves). |
 | 7 / M25 / 12f-reference | 0027-reference-scene-acceptance (reserved) | The persistent nature reference scene as the block's capstone. |
 
 M23 (spotlights) stays deferred until after the block. Phase 14 animation and later
 phases keep their order after it.
+
+## Agentic and cross-platform foundation program (2026-12-11, ADR-0038)
+
+Human approval on 2026-12-11, after M35. Before more engine features, the program does five things:
+- audits the code base;
+- builds tools that let an agent drive and test the engine cheaply;
+- moves to a lighter objective-driven workflow;
+- cleans up the architecture for large, scalable simulations;
+- ports the engine to macOS with a native Metal backend under one parity-enforced backlog.
+
+Answers: "Audit puis outils (Recommandé)", "Backend Metal natif", "Large, avec garde-fous (Recommandé)"; protocol weight delegated to Claude. This approves priority and scope only; each stage's design is gated in its own first task ([ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md)). Phase `0b` is this foundation program.
+
+| Order / engine milestone / phase | Feature | Scope |
+| --- | --- | --- |
+| 1 / M38 / 0b-audit | 0039-agentic-audit (converging in 0039:T001) | Read-only audit ([report](docs/audit/2026-12-codebase-audit.md)) and the human-approved re-plan. |
+| 2 / M39 / 0b-workflow | 0040-workflow-v2 (prepared by 0039:T001) | Lighter protocol: same-PR delivery records, `deliver.ps1`, evidence lint, generated status and rollups, per-PR plus nightly CI, CTest labels, `/objective` with one decision batch per objective, shorter `/next` and AGENTS.md. |
+| 3 / M40-M41 / 0b-tooling | reserved | Agent harness (EditorContext, command registry, `--scene`, log file, deterministic clock, colour capture, GPU timestamps, code map), then the automation server with an MCP bridge, scenario replay and the first golden images. |
+| 4 / M42-M45 / 0b-architecture | reserved | Layering and hygiene; a backend-neutral RHI with layouts generated from Slang; one graph-built frame pipeline with quality profiles; jobs, asset residency and physics capacity. |
+| 5 / M46 / 0b-crossplatform | reserved | Platform interface (SDL3 or Cocoa, gated), ImGui on the RHI, macOS presets, dependencies, scripts and a runner; CPU tests on the Mac. |
+| 6 / M47-M49 / 0b-metal | reserved | Native Metal backend to parity under the golden-image conformance suite. |
+| 7 / M50 / 0b-editor-ui | reserved | Editor UI rewrite on the command registry. |
+
+Re-ordered on 2026-12-11 by the human at 0039:T001 ("Protocole d'abord (Recommandé)"; ADR-0038 amendment). Numbers after M39 are provisional. Further splits or re-orders need a recorded ADR-0038 amendment the human approves. Afterwards the deferred nature-block stages (M36 clouds, M37 particles, M25) and Phase 14 animation resume in the order the human then chooses.

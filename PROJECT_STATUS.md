@@ -9,15 +9,36 @@ preserved in Git and referenced feature/milestone records.
 
 ## Execution checkpoint
 
-- Milestone: M35
-- Feature: 0038-vegetation
-- Task: 0038:T006
+- Milestone: M38
+- Feature: 0039-agentic-audit
+- Task: 0039:T001
 - Phase: publication
-- Branch: feature/0038-m35-convergence
-- Integration base: 7ed9af4048823c3005c11957e24e7b2b17713979
+- Branch: feature/0039-program-replan
+- Integration base: b7ddece11c0facd8c99ea3f01839e0ead62faad8
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`. 0038:T006 (M35 convergence, no M36 bundle) is validated `[v]` in its sole PR [#255](https://github.com/etherhum/aurore-engine/pull/255); resume its publication (Ready, current-head CI including `quality-gate`, exact-head merge, cleanup). After its delivery M35 closes when the next ordinary task folds it, and no milestone is selected until the human states the new objective.
+- Resume: Run `/next`. 0039:T001 (the human's re-plan, M38 convergence, the 0040 bundle) is validated `[v]` in its sole PR [#257](https://github.com/etherhum/aurore-engine/pull/257); resume its publication (Ready, current-head CI including `quality-gate`, exact-head merge, cleanup). After its delivery, 0040:T000 folds it, closes M38, opens M39 and presents the workflow v2 texts for approval.
+
+**0039:T001 re-plan (2026-12-11):** the human approved the audit's re-plan:
+- "Protocole d'abord (Recommandé)": M39 is workflow v2, then M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M49 Metal, M50 UI;
+- "Un lot par objectif (Recommandé)";
+- "Réduire + nightly (Recommandé)";
+- "Oui, supprimer": the 3 stale worktrees were removed locally.
+
+Recorded as the [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) amendment; bundle 0040 prepared (DRAFT).
+
+**0039:T000 delivery recovered (2026-12-11):** sole PR#256 reviewed `f55d1ef0b35c796a4c67409ba080afca3a45b908` MERGED at `b7ddece11c0facd8c99ea3f01839e0ead62faad8`; workflow `CI` run `48883926189` success including `quality-gate`; branches deleted (`scripts/verify_delivery.ps1 -Pr 256`). Folded on feature/0039-program-replan.
+
+**Agentic foundation program (2026-12-11):** after M35 the human chose a program before more engine features:
+- order: "Audit puis outils (Recommandé)";
+- macOS: "Backend Metal natif";
+- cleanup: "Large, avec garde-fous (Recommandé)";
+- protocol weight and Windows/macOS parity delegated to Claude;
+- Mac target: an M2 Pro with 16 GB.
+
+Recorded as [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md); M38 (feature 0039, phase 0b-audit) opened by 0039:T000.
+
+**0038:T006 delivery recovered (2026-12-11):** sole PR#255 reviewed `74148344ea18a65cb89c35fbba1382d73a0df7dd` MERGED at `d8593ef96b61f1004cd508d6f8510abad59f4fc7` (second parent equals the reviewed head); workflow `CI` run `48841624150` success including `quality-gate`; remote and owned local branch deleted (`scripts/verify_delivery.ps1 -Pr 255`). M35 and F3801 COMPLETE; folded on feature/0039-agentic-audit.
 
 **0038:T005b delivery recovered (2026-12-11):** sole PR#254 reviewed `a6416a307372caa4b1beacf492b3a3e03969dde9` MERGED at `7ed9af4048823c3005c11957e24e7b2b17713979` (second parent equals the reviewed head); workflow `CI` run `48837758819` success including `quality-gate`; remote and owned local branch deleted (`scripts/verify_delivery.ps1 -Pr 254`). KI-0005 resolved; folded on feature/0038-m35-convergence.
 
@@ -122,4 +143,4 @@ Older dated paragraphs (2026-10-06 to 2026-12-01) are archived verbatim in [docs
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — finish 0038:T006's publication through its sole PR [#255](https://github.com/etherhum/aurore-engine/pull/255); after its verified delivery, wait for the human's new milestone objective (its first task folds T006 and closes M35).
+**Only allowed action:** `/next` — finish 0039:T001's publication through its sole PR [#257](https://github.com/etherhum/aurore-engine/pull/257); after its verified delivery, 0040:T000 (workflow v2 texts, human approval gate) starts M39.
