@@ -1,6 +1,6 @@
 # Plan: 0018 - Editor viewport selection
 
-Status: COMPLETE (2026-10-15) — product/process scope plus explicit T001 human architecture receipt selecting accepted ADR-0017; approved design unchanged. T000-T007 terminal delivery is verified (T005-T007 on the one-time ADR-0015 close-out PR#93 / `evidence-0018-T007`). Focused local V-CODE kept live acceptance/full protected CI unchanged.
+Status: COMPLETE (2026-10-15) — product/process scope plus explicit T001 human architecture receipt selecting accepted ADR-0017; full status history in Git)
 
 ## Authority and starting boundary
 

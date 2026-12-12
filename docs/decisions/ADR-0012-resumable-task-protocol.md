@@ -11,6 +11,7 @@ no-auto-merge publication policy with protected exact-head delivery/cleanup.
 Amended: 2026-10-13 — [ADR-0015](ADR-0015-single-pr-task-delivery.md) authorizes one PR per task, a linked same-repository native delivery receipt and verified late snapshot refresh in the next ordinary task PR. No second receipt/closure PR; all acceptance/approval/CI gates remain.
 Amended: 2026-10-15 — ADR-0015's evidence-release receipt is replaced by a ledger delivery line verified with `gh pr view`/`gh run list` (human-delegated simplification; see ADR-0015's last section). Late snapshot refresh in the next ordinary task PR and every acceptance/approval/CI gate are unchanged.
 Amended: 2026-10-15 — human-approved batching: `/next` may execute up to three consecutive light tasks in one PR (ADR-0015 batching amendment); heavy tasks and approval checkpoints still run alone.
+**Amended:** 2026-12-11 by [ADR-0039](ADR-0039-workflow-v2.md): a delivered task's checkpoint is recorded in its own PR (phase `publication`); the checkpoint becomes generated in 0040:T002.
 
 ## Context
 

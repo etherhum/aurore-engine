@@ -14,7 +14,7 @@ current feature's spec/plan/tasks first.
 - Render graph / frame graph design and implementation.
 - `engine/render_graph`, `materials`, `lighting`, `shadows`,
   `scene_renderer` and `shaders/` - everything that sits on top of the RHI.
-  Mind the contract traps in AGENTS.md 14.5 (128 B push constants,
+  Mind the contract traps in `docs/architecture/code-map.md` (128 B push constants,
   hand-kept `MaterialParams` layout).
 
 ## Forbidden

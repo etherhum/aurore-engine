@@ -1,6 +1,6 @@
 # Tasks: 0029 - Editor Play/Stop
 
-Status: COMPLETE (2026-12-04; T005 delivered through PR#173, verified by 0030:T000; opened by 0029:T000 on 2026-12-03 after M24's verified delivery) — prepared by 0026:T005 from the approved M26 reservation (ADR-0024). T000 obtained the human's architecture approval, recorded as [ADR-0026](../../../docs/decisions/ADR-0026-editor-play-stop.md), and re-split the implementation into T001, T002, T002a and T003 (IDs and R1-R8 preserved). T001+ implement only what ADR-0026 approves. M24 (0026) is the prerequisite; its terminal delivery is verified through its convergence PR.
+Status: COMPLETE (2026-12-04; full status history in Git)
 
 ## Shared task contract
 

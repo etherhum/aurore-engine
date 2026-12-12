@@ -1,6 +1,6 @@
 # Spec: 0021 - Editor lit scene rendering (M19 / Phase 12c-lit)
 
-Status: COMPLETE (2026-11-03) — prepared by 0020:T005 from the approved M19 reservation (M18 terminal delivery verified, PR#111). Product scope is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the MILESTONES M19 reservation. 0021:T000 (delivered, PR#112) recorded the human's architecture approval as the concrete [ADR-0020](../../../docs/decisions/ADR-0020-editor-lit-scene-rendering.md) (receipt in the tasks ledger); T001 (additive RHI calls), T001a (scene renderer extraction), T002 (the Viewport and Renderer tabs drawn by the scene renderer) and T003 (the `ecs::Light` component and its scene persistence) are delivered (PR#114, PR#115, PR#116, PR#117), T004 (editor light authoring and the `LightData` shader padding fix) is delivered (PR#118), T005 (the sun's shadows in the Renderer tab and the `ShadowCascadeData` shader padding fix) is delivered (PR#119), T006 (the live acceptance and the measurements) is delivered (PR#120) and T007 (convergence, DoD and the M20 handoff) is delivered (PR#121, verified 2026-11-03); M19 is COMPLETE. A change to an ADR-0020 clause returns to human disposition.
+Status: COMPLETE (2026-11-03) — prepared by 0020:T005 from the approved M19 reservation (M18 terminal delivery verified, PR#111). Product scope is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the MILESTONES M19 reservation. 0021:T000 …; full status history in Git)
 
 ## Purpose and ownership
 

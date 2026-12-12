@@ -1,6 +1,6 @@
 # Spec: 0018 - Editor viewport selection (M16 / Phase 11c)
 
-Status: COMPLETE (2026-10-15) — product/architecture scope remains accepted in ADR-0017. T000-T007 terminal delivery is verified (T005-T007 through the one-time ADR-0015 close-out PR#93 and published `evidence-0018-T007`); final convergence/DoD is recorded in T007. Focused local validation did not change product/live acceptance or full protected CI.
+Status: COMPLETE (2026-10-15) — product/architecture scope remains accepted in ADR-0017. T000-T007 terminal delivery is verified (T005-T007 through the one-time ADR-0015 close-out PR#93 and published `evidence-0018-T007`); full status history in Git)
 
 ## Purpose and ownership
 

@@ -1,6 +1,6 @@
 # Tasks: 0035 - Physical sky and sun
 
-Status: COMPLETE (2026-12-06: T000-T005 delivered (PR#209-PR#218); T005 converged M32 and prepared the 0036 M33 bundle; opened by 0035:T000 after M31's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md) (ACCEPTED), and re-split T001-T003 into T001, T001a, T001b, T002, T002a, T002b, T003) — prepared by 0034:T005 after the human chose the nature and atmosphere block ([ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md)). T001+ implement only what T000 approved. M31 (0034) precedes it in the execution order.
+Status: COMPLETE (2026-12-06: T000-T005 delivered (PR#209-PR#218); full status history in Git)
 
 ## Shared task contract
 

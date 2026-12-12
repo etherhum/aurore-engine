@@ -1,6 +1,6 @@
 # Spec: 0033 - Playable walking skeleton (M30 / Phase 13f-walking-skeleton)
 
-Status: COMPLETE (2026-12-05; T000-T005 delivered through PR#196-PR#202, T005 verified by 0034:T000; opened 2026-12-04 by 0033:T000; was DRAFT) — prepared by 0032:T005 from the approved M30 reservation ([ADR-0024](../../../docs/decisions/ADR-0024-playable-character-priority.md), [MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F3301). Product scope is approved there. T000 obtained the human's decisions on 2026-12-04, recorded as [ADR-0030](../../../docs/decisions/ADR-0030-playable-walking-skeleton.md) (ACCEPTED): a new generated starter scene with the sky, four committed Poly Haven CC0 props and the two existing imported meshes, static colliders plus pushable crates, File > Load only, render interpolation of everything that moves in Play pulled forward from M31 (R7, amending this spec's non-goals), keyboard and mouse only for T004.
+Status: COMPLETE (2026-12-05; full status history in Git)
 
 ## Purpose and ownership
 

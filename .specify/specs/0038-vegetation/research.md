@@ -1,6 +1,6 @@
 # Research: 0038 - Vegetation: alpha-tested foliage, instancing, wind and scattering
 
-Status: T000 record added (2026-12-09) — the approved design is [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md), not this file; baseline prepared by 0037:T005 at main `3c74542` (after M34's T004 delivery); T000 re-verifies every fact against the then-current source and completes the option comparison. Nothing here is approved design.
+Status: T000 record added (2026-12-09) — the approved design is [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md), not this file; full status history in Git)
 
 ## Source facts at preparation (main `3c74542`, to re-verify in T000)
 

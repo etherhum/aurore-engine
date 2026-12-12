@@ -1,6 +1,6 @@
 # Research: 0022 - Textured PBR material assets
 
-Status: PREPARED 2026-11-02, extended by 0022:T000 (2026-11-03) with the "T000 research" section at the end. The earlier sections record repository facts observed 2026-11-02 (re-verified 2026-11-03, corrections listed in the T000 section), the inherited M19 consequences, the unselected options and the measurement scenarios; the T000 section adds the official references and the option-analysis outcome. The selections and approvals live in [ADR-0021](../../../docs/decisions/ADR-0021-textured-pbr-material-assets.md) and the tasks ledger, not here.
+Status: PREPARED 2026-11-02, extended by 0022:T000 (2026-11-03) with the "T000 research" section at the end. The earlier sections record repository facts observed 2026-11-02 (re-verified 2026-11-03, corrections listed in the T000 section), the inherited M19 consequences, the …; full status history in Git)
 
 ## Reading rules
 

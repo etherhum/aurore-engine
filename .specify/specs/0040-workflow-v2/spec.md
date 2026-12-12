@@ -1,6 +1,6 @@
 # Spec: 0040 - Workflow v2: a lighter, objective-driven agent protocol (M39 / Phase 0b-workflow)
 
-Status: DRAFT (2026-12-11: prepared by 0039:T001 after the human chose "Protocole d'abord (Recommandé)", "Un lot par objectif (Recommandé)" and "Réduire + nightly (Recommandé)", [ADR-0038](../../../docs/decisions/ADR-0038-agentic-foundation-program.md) amendment; opened by 0040:T000)
+Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/objective` for M40-M41; opened 2026-12-11 by 0040:T000)
 
 ## Purpose and ownership
 
@@ -39,7 +39,7 @@ Make the human's loop "state an objective, approve one decision batch, then type
 - **R4, evidence lint:** the checker fails ledger lines over the agreed length, and existing over-long lines are trimmed or moved to linked files.
 - **R5, CI split:**
   - Each PR runs msvc-debug, Tidy on changed files, format, one sanitizer and the state checks, with a fail-closed `quality-gate`.
-  - A nightly schedule and a pre-convergence trigger run the full matrix.
+  - A daily run at PC start (a queued schedule plus a logon dispatch, ADR-0039 Decision 5) and a pre-convergence trigger run the full matrix.
   - CTest labels per module let local checks run `ctest -L <slice>`.
 - **R6, objective workflow:**
   - An `/objective` command and a planner role research an objective (sources in `research.md`), draft its ADR(s), milestones and bundles, and ask one batched decision question.

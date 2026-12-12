@@ -1,6 +1,6 @@
 # Tasks: 0020 - Project assets and static import
 
-Status: COMPLETE (2026-10-16) — T000-T005 terminal delivery is verified with `gh`/git and folded (`[x]`): T000 (ADR-0019 architecture approval, PR#103), T001 (PR#104), T002 (PR#105), T002a (PR#106), T002b (editor menu bar, PR#107), T003 (editor project wiring and scene resolution, PR#108), T003a (Import Mesh action and model placement, PR#109), T004 (complete real-editor import and persistence acceptance, PR#110) and T005 (final convergence/DoD, human demo and the prepared M19 bundle, PR#111). Final convergence/DoD is recorded in T005. Implementation followed only the approved ADR-0019 design.
+Status: COMPLETE (2026-10-16) — T000-T005 terminal delivery is verified with `gh`/git and folded (`[x]`): T000 (ADR-0019 architecture approval, PR#103), T001 (PR#104), T002 (PR#105), T002a (PR#106), T002b (editor menu bar, PR#107), T003 (editor project wiring and scene …; full status history in Git)
 
 ## Shared task contract
 

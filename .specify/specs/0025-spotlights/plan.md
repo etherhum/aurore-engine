@@ -1,6 +1,6 @@
 # Plan: 0025 - Unshadowed spotlights (M23 / Phase 8c)
 
-Status: DRAFT (2026-12-01; DEFERRED by ADR-0024 on 2026-12-03: it resumes after M30, the playable walking skeleton, and nothing here changes) — prepared by 0024:T007; nothing is approved or implemented. The task decomposition below is a draft that T000 may re-split under the repository task protocol, preserving IDs T000-T005 and requirements R1-R10.
+Status: DRAFT (2026-12-01; full status history in Git)
 
 ## Authority and starting boundary
 

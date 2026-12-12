@@ -208,4 +208,64 @@ target_link_libraries(aurore_tests
 
 include(CTest)
 include(Catch)
+
 catch_discover_tests(aurore_tests)
+
+# CTest labels per module (ADR-0039 Decision 5): each test is labelled with the
+# engine modules its source file includes directly (<aurore/<module>/...>), plus
+# `editor` for ../editor headers (`core` when none), so `ctest -L <module>` runs
+# that slice. The labels are applied at ctest time by a generated include that
+# reads the executable's XML test listing, where Catch2's filename tags (-#) name
+# each test's source file; discovery and test names are unchanged.
+get_target_property(_aurore_test_sources aurore_tests SOURCES)
+set(_aurore_label_map "")
+foreach (_aurore_source IN LISTS _aurore_test_sources)
+    get_filename_component(_aurore_stem "${_aurore_source}" NAME_WE)
+    if (NOT _aurore_source MATCHES "\\.cpp$" OR NOT (_aurore_stem MATCHES "^test_" OR _aurore_stem STREQUAL "smoke_test"))
+        continue()
+    endif ()
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/${_aurore_source}" _aurore_includes REGEX "^#include")
+    set(_aurore_labels "")
+    foreach (_aurore_include IN LISTS _aurore_includes)
+        if (_aurore_include MATCHES "aurore/([a-z_]+)/")
+            list(APPEND _aurore_labels "${CMAKE_MATCH_1}")
+        elseif (_aurore_include MATCHES "\\.\\./editor/")
+            list(APPEND _aurore_labels editor)
+        endif ()
+    endforeach ()
+    list(REMOVE_DUPLICATES _aurore_labels)
+    list(SORT _aurore_labels)
+    if (NOT _aurore_labels)
+        set(_aurore_labels core)
+    endif ()
+    string(APPEND _aurore_label_map "set(_aurore_labels_${_aurore_stem} \"${_aurore_labels}\")\n")
+endforeach ()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aurore_test_labels.cmake" CONTENT "${_aurore_label_map}
+execute_process(COMMAND \"$<TARGET_FILE:aurore_tests>\" \"-#\" --list-tests --reporter xml
+    OUTPUT_VARIABLE _aurore_xml RESULT_VARIABLE _aurore_result)
+if (_aurore_result EQUAL 0)
+    # @AURORE_SEMICOLON@ (absent from every test name) temporarily holds
+    # the semicolons of test names while the listing is split into cases.
+    string(REPLACE \";\" \"@AURORE_SEMICOLON@\" _aurore_xml \"\${_aurore_xml}\")
+    string(REPLACE \"<TestCase>\" \";\" _aurore_cases \"\${_aurore_xml}\")
+    foreach (_aurore_case IN LISTS _aurore_cases)
+        if (_aurore_case MATCHES \"<Name>([^<]*)</Name>\")
+            set(_aurore_name \"\${CMAKE_MATCH_1}\")
+            # Arguments expand before MATCHES runs, so the file tag is read first.
+            string(REGEX MATCH \"\\\\[#([A-Za-z0-9_]+)\\\\]\" _aurore_tag \"\${_aurore_case}\")
+            set(_aurore_stem \"\${CMAKE_MATCH_1}\")
+            if (_aurore_tag AND DEFINED _aurore_labels_\${_aurore_stem})
+                set(_aurore_case_labels \"\${_aurore_labels_\${_aurore_stem}}\")
+                string(REPLACE \"@AURORE_SEMICOLON@\" \";\" _aurore_name \"\${_aurore_name}\")
+                string(REPLACE \"&quot;\" \"\\\"\" _aurore_name \"\${_aurore_name}\")
+                string(REPLACE \"&apos;\" \"'\" _aurore_name \"\${_aurore_name}\")
+                string(REPLACE \"&lt;\" \"<\" _aurore_name \"\${_aurore_name}\")
+                string(REPLACE \"&gt;\" \">\" _aurore_name \"\${_aurore_name}\")
+                string(REPLACE \"&amp;\" \"&\" _aurore_name \"\${_aurore_name}\")
+                set_tests_properties(\"\${_aurore_name}\" PROPERTIES LABELS \"\${_aurore_case_labels}\")
+            endif ()
+        endif ()
+    endforeach ()
+endif ()
+")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_BINARY_DIR}/aurore_test_labels.cmake")

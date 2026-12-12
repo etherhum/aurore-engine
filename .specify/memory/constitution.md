@@ -1,8 +1,8 @@
 # Aurore Engine — Constitution
 
 Status: ACTIVE
-Version: 1.4.0
-Last updated: 2026-10-15
+Version: 2.0.0
+Last updated: 2026-12-12
 
 This document defines the non-negotiable rules of the Aurore project. It is
 the highest-authority document in the repository. If any other document
@@ -58,11 +58,11 @@ requires the process in Section 7.
 The conversation with any AI agent is NOT the project's memory. The
 repository — code, docs, ADRs, specs, status files and the PR/merge history
 recorded in task ledgers — is the source of truth. Any agent or human must be
-able to recover actual delivery after months away without being told. Under
-ADR-0015 (2026-10-15 amendment), a committed [v] publication snapshot plus its
-MERGED PR is the delivery proof; the next ordinary task PR records the PR
-number, reviewed head, merge commit and CI run id without a separate
-bookkeeping PR. No evidence release or archive is required.
+able to recover actual delivery after months away without being told. A task is
+delivered when the PR that carries its own `[x]` state and evidence is MERGED at
+its reviewed head with a passing `quality-gate`. Only merged work reaches `main`,
+so `main` never claims unmerged work. Delivery facts (merge commit, CI run) are
+read from GitHub when needed, never copied by hand (ADR-0039).
 
 ## 5. Document ownership (no duplication of truth)
 
@@ -71,19 +71,21 @@ bookkeeping PR. No evidence release or archive is required.
 | `constitution.md` (this file) | Fundamental, rarely-changing rules |
 | `AGENTS.md` | Operational rules for AI agents |
 | `ROADMAP.md` | Long-term direction, phases, dependency graph |
-| `MILESTONES.md` | Milestone/maintenance index, dependencies, scope and exit criteria |
-| `FEATURES.md` | Global feature catalog with stable IDs and implementation rollups |
-| `PROJECT_STATUS.md` | Selected execution checkpoint, blockers and exact resume action |
+| `MILESTONES.md` | Milestone index, dependencies, scope and exit criteria; the index `State` column is generated from the ledgers |
+| `FEATURES.md` | Global feature catalog with stable IDs; checkboxes generated from the ledgers |
+| `PROJECT_STATUS.md` | Generated execution checkpoint, plus human-written pending decisions, blockers and notes |
 | `docs/decisions/ADR-*.md` | Individual architecture decisions |
 | `.specify/specs/<id>/spec.md` | Requirements for one feature |
 | `.specify/specs/<id>/plan.md` | Implementation design for that feature |
-| `.specify/specs/<id>/tasks.md` | Atomic task definitions, acceptance/evidence and committed task-state snapshot; the delivery line (PR, heads, run id) is folded in by the next ordinary task |
+| `.specify/specs/<id>/tasks.md` | Task definitions, state and concise evidence, completed in the task's own PR |
 | `.specify/specs/<id>/research.md` | Research backing the feature's decisions |
 | `docs/technical-debt.md` | Registry of known technical debt |
 | `docs/known-issues.md` | Registry of known bugs/limitations |
 | `docs/performance/*.json` | Performance baselines |
 | `docs/architecture/overview.md` | Navigation to current contracts; no competing decisions |
-| `.claude/commands/next.md` | Tool adapter for AGENTS.md's one-task execution protocol |
+| `.claude/commands/next.md`, `objective.md` | Tool adapters for the one-task execution and objective-planning protocols |
+
+Generated content is never edited by hand; the offline checker enforces this.
 
 If two documents disagree: stop, identify the owning document, fix the
 others, and write/update an ADR if the disagreement stems from an
@@ -97,7 +99,8 @@ A feature is DONE only when, as applicable to that feature:
 - Tests added and passing (unit/integration/system as relevant).
 - Static analysis (clang-tidy) passing with no unexplained suppressions.
 - Formatting (clang-format) passing.
-- Sanitizers (ASan/UBSan, Debug CI) passing.
+- ASan passing on every PR; the full matrix (Release builds, UBSan, full
+  clang-tidy) passing in the daily full run and before a milestone converges.
 - Vulkan validation layers clean (rendering features) with no ignored
   warnings.
 - Benchmarks measured and baseline updated where performance-relevant.
@@ -112,12 +115,11 @@ only final feature convergence evaluates the complete feature DoD.
 Historical delivery records are evidence at their recorded revision, not
 claims that newly introduced gates passed retroactively. An unmet
 required check remains pending even if implementation is delivered.
-Single-PR delivery does not assert future success: [v] plus an observed MERGED
-PR (protected main requires the `quality-gate` on the exact head) establishes
-terminal delivery. An unmerged or failed PR/CI/cleanup remains pending. Refresh
-committed snapshots from that observed record in the next ordinary task PR, not
-through a receipt/closure PR or direct main write. Feature/milestone closure
-still requires every applicable DoD and recorded final convergence.
+A task is complete when its own PR is MERGED at the reviewed head with a passing
+`quality-gate` and owned cleanup is done; an unmerged or failed PR leaves the task
+incomplete on `main`. Feature/milestone closure still requires every applicable
+DoD, a passing full-matrix run on the converging head and recorded final
+convergence.
 
 ## 7. Architecture change control
 
@@ -147,6 +149,11 @@ trade-offs, priorities, scope, roadmap, and irreversible decisions. Agents
 are responsible for research, analysis, implementation, tests, documentation,
 validation, problem detection, and technical proposals — not unilateral
 architectural authority.
+
+For an objective planned through `/objective`, the human approves its design
+decisions in one batch. Agents then execute within that batch and stop for
+approval on any material deviation, destructive or irreversible action, or
+decision outside it.
 
 ## 10. Mandatory clarification rule
 
@@ -185,3 +192,11 @@ corresponding ADR.
   removed; the `/next` protocol moves unchanged to `.claude/commands/next.md`
   and the OpenCode agent roles to `.claude/agents/`. No rule, gate or
   ownership changes.
+- 2.0.0 (2026-12-11): Human-approved workflow v2 (ADR-0039, 0040:T000, "Approuver
+  tel quel (Recommandé)"): same-PR completion replaces the `[v]` snapshot and the
+  fold-forward record; generated state; one decision batch per objective; per-PR
+  CI with a daily (at PC start) and pre-convergence full matrix. Approval classes,
+  exact-head protected merge, GPU/UI acceptance and convergence are unchanged.
+  Installed in stages: sections 4, 5 (`tasks.md` row) and 6 (completion paragraph)
+  by 0040:T001; the remaining section 5 rows by 0040:T002; the section 6 sanitizer
+  bullet by 0040:T003; section 9 and the `/objective` row by 0040:T004 (complete).

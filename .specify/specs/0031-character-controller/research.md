@@ -1,6 +1,6 @@
 # Research: 0031 - Character controller (M28 / Phase 13b-controller)
 
-Status: IN_PROGRESS (2026-12-04) — source facts and options recorded by 0030:T005 and re-verified by 0031:T000 (the T000 research record below). The human's decisions are recorded in the [T000 receipt](tasks.md) and [ADR-0028](../../../docs/decisions/ADR-0028-character-controller.md); this file owns the facts and the options, not the decisions.
+Status: IN_PROGRESS (2026-12-04) — source facts and options recorded by 0030:T005 and re-verified by 0031:T000 (the T000 research record below). The human's decisions are recorded in the [T000 receipt](tasks.md) and [ADR-0028](../../../docs/decisions/ADR-0028-character-controller.md); full status history in Git)
 
 ## Source baseline (main `c9184a7`, 2026-12-04, after M27's T004)
 

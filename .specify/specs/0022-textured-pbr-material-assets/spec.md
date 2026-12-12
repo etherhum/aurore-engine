@@ -1,6 +1,6 @@
 # Spec: 0022 - Textured PBR material assets (M20 / Phase 12d-materials)
 
-Status: COMPLETE (2026-11-05; terminal delivery verified 2026-11-06) — prepared by 0021:T007 from the approved M20 reservation (MILESTONES, ROADMAP, [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md)); M19/0021 terminal delivery verified (PR#121). Product scope is approved there. The technical design was researched and explicitly approved by the human in 0022:T000 (2026-11-03, delivered via PR#122) and is recorded in [ADR-0021](../../../docs/decisions/ADR-0021-textured-pbr-material-assets.md); T001 (the additive RHI texture path) is delivered (PR#123); T002 (material and texture assets, the catalog and the licensed content) is delivered (PR#124); T003 (the tangent basis and the mesh attribute layout) is delivered (PR#125); T003a (the GPU material layout and the renderer binding) is delivered (PR#126); T004 (scene persistence and the assignment model) is delivered (PR#127); T005 (editor material authoring) is delivered (PR#128); T006 (the live acceptance) is delivered (PR#129); T007 (the convergence and the M21 handoff) is delivered (PR#130); T001-T007 implemented only what the ADR approves. A change to an ADR-0021 clause returns to human disposition.
+Status: COMPLETE (2026-11-05; full status history in Git)
 
 ## Purpose and ownership
 

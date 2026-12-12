@@ -751,15 +751,28 @@ Deferred after it (2026-12-11, ADR-0032 amendment: the human will choose the nex
 
 ### M38+ / Phase 0b — The agentic and cross-platform foundation program (ADR-0038, 2026-12-11)
 
-- [ ] F3901 — M38 audit: a read-only, evidence-backed audit of code, build,
+- [x] F3901 — M38 audit: a read-only, evidence-backed audit of code, build,
       tests, CI and protocol, and the human-approved re-plan of the program.
 
-Bundle (IN_PROGRESS since 2026-12-11, opened by 0039:T000): `.specify/specs/0039-agentic-audit/` (spec R1-R5, plan, research, tasks T000, T001). T000 delivered (PR#256); T001 records the human's re-plan (ADR-0038 amendment). The later stages (agent tooling, architecture and cleanup, cross-platform base, native Metal backend, editor UI) are reserved in [ROADMAP](ROADMAP.md); their features are created when each stage is prepared.
+Bundle (COMPLETE 2026-12-11, PR#256-PR#257; opened by 0039:T000): `.specify/specs/0039-agentic-audit/` (spec R1-R5, plan, research, tasks T000, T001). T000 delivered (PR#256); T001 records the human's re-plan (ADR-0038 amendment). The later stages (agent tooling, architecture and cleanup, cross-platform base, native Metal backend, editor UI) are reserved in [ROADMAP](ROADMAP.md); their features are created when each stage is prepared.
 
-- [ ] F4001 — M39 workflow v2: same-PR delivery with one command, generated
+- [x] F4001 — M39 workflow v2: same-PR delivery with one command, generated
       status and rollups, an evidence lint, a reduced per-PR CI with a nightly
       full matrix, CTest labels, `/objective` with one decision batch per
       objective, shorter instructions.
 
-Bundle (DRAFT, prepared by 0039:T001; opened by 0040:T000): `.specify/specs/0040-workflow-v2/` (spec R1-R8, plan, research, tasks T000-T005).
+Bundle (COMPLETE 2026-12-12, opened by 0040:T000; prepared by 0039:T001): `.specify/specs/0040-workflow-v2/` (spec R1-R8, plan, research, tasks T000-T005); T005 converged M39 through the first `/objective` run.
+
+- [ ] F4101 — M40 agent harness: the editor's logic as a library, its state in
+      `EditorApp`, a command registry, `--scene`/New Scene/`--log-file`,
+      deterministic frames, colour capture to PNG, per-pass GPU timings.
+
+Bundle (PLANNED 2026-12-12 by 0040:T005, [ADR-0040](docs/decisions/ADR-0040-agent-tooling.md)): `.specify/specs/0041-agent-harness/` (spec R1-R7 with the objective's decision batch, plan, research, tasks T001-T008).
+
+- [ ] F4201 — M41 editor automation: persistent entity GUIDs (scene v6),
+      component JSON get/set, a current-user endpoint, the `aurore` tool with
+      its `aurore mcp` bridge, scenario replay, FLIP reference images (1080p,
+      Git LFS), unattended runs.
+
+Bundle (PLANNED 2026-12-12 by 0040:T005, ADR-0040): `.specify/specs/0042-editor-automation/` (spec R1-R8, plan, research, tasks T001-T009).
 

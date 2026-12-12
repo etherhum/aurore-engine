@@ -1,6 +1,6 @@
 # Tasks: 0021 - Editor lit scene rendering
 
-Status: COMPLETE (2026-11-03) — prepared by 0020:T005 (delivered, PR#111); T000 (architecture research and explicit human approval, [ADR-0020](../../../docs/decisions/ADR-0020-editor-lit-scene-rendering.md)), T001 (additive RHI calls), T001a (scene renderer extraction, `lighting_demo` migration and the frame-in-flight fix), T002 (the Viewport and Renderer tabs drawn by the scene renderer) and T003 (the `ecs::Light` component and its scene persistence) are COMPLETE (PR#112, PR#114, PR#115, PR#116, PR#117 delivered); T004 (editor light authoring and the `LightData` shader padding fix) is COMPLETE (PR#118 delivered); T005 (the sun's shadows in the Renderer tab and the `ShadowCascadeData` shader padding fix) is COMPLETE (PR#119 delivered); T006 (the live acceptance and measurements) is COMPLETE (PR#120 delivered); T007 (convergence and the M20 handoff) is COMPLETE (PR#121 delivered).
+Status: COMPLETE (2026-11-03) — prepared by 0020:T005 (delivered, PR#111); full status history in Git)
 
 ## Shared task contract
 

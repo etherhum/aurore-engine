@@ -1,6 +1,6 @@
 # Tasks: 0018 - Editor viewport selection
 
-Status: COMPLETE (2026-10-15) — T000-T007 terminal delivery verified. T000-T004 through their sole PRs/receipts; T005, T006 and T007 through the one-time ADR-0015 close-out PR#93 (reviewed `bd781ac36ab8d696370fc05e69dc15fd148dce8b`, merge `8696fff39af684b41507b05063406ce17084eac4`, run `38598090298`, release `evidence-0018-T007`). The observed late facts are folded on the ordinary 0019:T000 branch; M16 closure requires the recorded T007 convergence/DoD, which exists.
+Status: COMPLETE (2026-10-15) — T000-T007 terminal delivery verified. T000-T004 through their sole PRs/receipts; full status history in Git)
 
 ## Shared task contract
 

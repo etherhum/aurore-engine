@@ -4,6 +4,7 @@ Status: ACCEPTED (2026-10-13)
 Approval evidence: [0017:T006](../../.specify/specs/0017-ci-task-delivery/tasks.md) records the human's request that everything fit into one PR and exact selected option **Durable GitHub evidence release**.
 Amends: [ADR-0014](ADR-0014-ci-task-delivery.md)'s separate receipt-PR/storage policy and [ADR-0012](ADR-0012-resumable-task-protocol.md)'s late snapshot reconciliation. All other approval, validation, ownership and protected merge constraints remain.
 Amended: 2026-10-15 — the evidence release/archive/`delivery.json` requirement is replaced by a lightweight delivery record (see the last section). Items 3-4 and the receipt contract below are historical for tasks delivered through 0019:T001; they no longer apply to new tasks.
+**Amended:** 2026-12-11 by [ADR-0039](ADR-0039-workflow-v2.md) (0040:T001): same-PR completion replaces the `[v]` publication snapshot and the fold-forward delivery record; delivery runs through `scripts/deliver.ps1`. Historical records under this ADR stay valid as written.
 
 ## Context
 

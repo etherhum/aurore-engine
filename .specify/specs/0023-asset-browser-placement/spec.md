@@ -1,6 +1,6 @@
 # Spec: 0023 - Asset browser and placement (M21 / Phase 12b-browser)
 
-Status: COMPLETE (2026-11-28; M21 closed on the verified MERGED PR#138; was IN_PROGRESS from 2026-11-06) — prepared by 0022:T007 from the approved M21 reservation (MILESTONES, ROADMAP, FEATURES, [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md)); M20/0022 terminal delivery verified (PR#130). Product scope is approved there. The technical design (the catalog browsing model, preview rendering through a second preview-only scene renderer, the thumbnail cache, transient resident-asset loads, the placement rule and the drag/drop mechanism, the panel integration) was researched and explicitly approved by the human in 0023:T000 (2026-11-06, delivered via PR#131) and is recorded in [ADR-0022](../../../docs/decisions/ADR-0022-asset-browser-placement.md); T001 (the catalog API, the browsing model and the Assets panel) is delivered (PR#132), T002 (the transient preview loading) is delivered (PR#133) and T003 (the preview renderer, thumbnail cache and previews in the Assets window) is delivered (PR#134) and T004 (the drag/drop placement and material drop) is delivered (PR#135) and T005 (the live acceptance and the measurements) is delivered (PR#136) and T005a (the preview slot reserve) is delivered (PR#137) and T006 (the convergence and the M22 handoff) is delivered (PR#138); T001-T006 implement only what the ADR approves. A change to an ADR-0022 clause returns to human disposition.
+Status: COMPLETE (2026-11-28; full status history in Git)
 
 ## Purpose and ownership
 

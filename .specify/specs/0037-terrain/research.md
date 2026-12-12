@@ -1,6 +1,6 @@
 # Research: 0037 - Terrain with layered dirt, grass and rock materials
 
-Status: T000 record added (2026-12-07) — the approved design is [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md), not this file; baseline prepared by 0036:T005 at main `77c7a34` (after M33's T004 delivery); T000 re-verifies every fact against the then-current source and completes the option comparison. Nothing here is approved design.
+Status: T000 record added (2026-12-07) — the approved design is [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md), not this file; full status history in Git)
 
 ## Source facts at preparation (main `77c7a34`, to re-verify in T000)
 

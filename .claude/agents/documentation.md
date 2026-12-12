@@ -24,5 +24,5 @@ as file:line plus the owning statement and the proposed correction.
   Section 4) and say which, or explicitly confirm none do.
 - Detect contradictions between documents (Constitution Section 5) and
   surface them rather than silently picking one.
-- Flag when `PROJECT_STATUS.md` grows past about 20 KB (AGENTS.md 14.4); keep it short and immediately readable — it is a status
+- Flag when `PROJECT_STATUS.md` grows past about 20 KB (AGENTS.md section 14); keep it short and immediately readable — it is a status
   dashboard, not an archive.

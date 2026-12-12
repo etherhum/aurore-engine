@@ -202,6 +202,9 @@ try {
     Assert-StateFixture 'empty-ledger-status' @{ Ledger = $validLedger.Replace('Status: APPROVED', 'Status:') } -ErrorLike 'Malformed Status record'
     Assert-StateFixture 'invalid-selected-spec-status' @{ SpecStatus = 'approved' } -ErrorLike 'Malformed Status record'
     Assert-StateFixture 'malformed-selected-plan-status' @{ PlanStatus = "APPROVED`n  Status DRAFT" } -ErrorLike 'Malformed Status record'
+    Assert-StateFixture 'over-long-evidence-line' @{ Ledger = $validLedger.Replace('- [x] T004b — Delivered suffixed task.', "- [x] T004b — Delivered suffixed task.`n  Evidence: $('x' * 801)") } -ErrorLike 'Line over 800 characters'
+    Assert-StateFixture 'completed-task-pending-pr' @{ Ledger = $validLedger.Replace('- [x] T004b — Delivered suffixed task.', "- [x] T004b — Delivered suffixed task.`n  PR: [#1](https://example.invalid/1)`n  PR: pending.") } -ErrorLike 'has a pending or duplicate PR line'
+    Assert-StateFixture 'evidence-line-at-limit' @{ Ledger = $validLedger.Replace('- [x] T004b — Delivered suffixed task.', "- [x] T004b — Delivered suffixed task.`n$('x' * 800)") } -ExitCode 0 -Consistent $true -Ready $true
     Assert-StateFixture 'historical-ledger-without-status' @{ Ledger = $validLedger.Replace('Status: APPROVED', '') } -ExitCode 0 -Consistent $true -Ready $true
 
     if ($failures.Count -gt 0) { throw ($failures -join "`n") }

@@ -1,6 +1,6 @@
 # Tasks: 0015 - Physics Foundation (Phase 13a)
 
-Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 acceptance delivered with recorded final convergence/DoD. The committed [v]/VALIDATION_PENDING closure snapshot is reconciled from its published, independently re-downloaded and verified native evidence-0015-T007 receipt. No future acceptance or separate bookkeeping PR is inferred.
+Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 acceptance delivered with recorded final convergence/DoD. The committed [v]/VALIDATION_PENDING closure snapshot is reconciled from its published, independently re-downloaded and verified native …; full status history in Git)
 
 - [x] T001 — **Go/no-go checkpoint; explicit human approval required.**
       Depends on: 0014:T012

@@ -1,6 +1,6 @@
 # Spec: 0019 - Editor authoring essentials (M17 / Phase 11d)
 
-Status: COMPLETE (2026-10-15) — M16/0018 and 0019:T000-T007 terminal delivery verified (T006/T007 on sole PR#102 under the one-time ADR-0015 exception); final convergence/DoD is recorded in T007. Product scope is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the technical design by the human's exact 2026-10-15 receipt in the T000 ledger, recorded in [ADR-0018](../../../docs/decisions/ADR-0018-editor-authoring-essentials.md) (ACCEPTED).
+Status: COMPLETE (2026-10-15) — M16/0018 and 0019:T000-T007 terminal delivery verified (T006/T007 on sole PR#102 under the one-time ADR-0015 exception); full status history in Git)
 
 ## Purpose and ownership
 

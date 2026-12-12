@@ -1,6 +1,6 @@
 # Tasks: 0023 - Asset browser and placement
 
-Status: COMPLETE (2026-11-28; M21 closed on the verified MERGED PR#138; was IN_PROGRESS from 2026-11-06) — prepared by 0022:T007 (delivered, PR#130). T000 (research, the decision packet, the human's architecture approval and [ADR-0022](../../../docs/decisions/ADR-0022-asset-browser-placement.md)) is COMPLETE (PR#131 delivered); T001 (the catalog API, the browsing model and the Assets panel) is COMPLETE (PR#132 delivered); T002 (the transient preview loading) is COMPLETE (PR#133 delivered); T003 (the preview renderer, thumbnail cache and previews in the Assets window) is COMPLETE (PR#134 delivered); T004 (the drag/drop placement and material drop) is COMPLETE (PR#135 delivered); T005 (the complete live acceptance and the measurements) is COMPLETE (PR#136 delivered); T005a (the preview slot reserve, a human-approved amendment found by the T006 convergence review) is COMPLETE (PR#137 delivered); T006 (the M21 convergence and the M22 handoff) is COMPLETE (PR#138 delivered). T000 re-split the draft: T002 is the transient preview loading and T003 the preview renderer, cache and UI (swapped); IDs T000-T006 and R1-R10 are preserved. Each later task starts only after its predecessor's delivery is verified.
+Status: COMPLETE (2026-11-28; full status history in Git)
 
 ## Shared task contract
 

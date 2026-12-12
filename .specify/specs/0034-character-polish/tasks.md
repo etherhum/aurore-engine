@@ -1,6 +1,6 @@
 # Tasks: 0034 - Character polish
 
-Status: COMPLETE (2026-12-05: T000-T005 delivered (PR#203-PR#208); T005 converged M31 and recorded the human's next goal, the nature and atmosphere block (ADR-0032); opened by 0034:T000 after M30's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0031](../../../docs/decisions/ADR-0031-character-body-facing.md) (ACCEPTED): a blocky body of three built-in cubes as children of the player with a Steel visor at the front, the simulation turning the root's yaw toward the move direction at 720°/s, no editor rule change, keyboard and mouse only, no measurement; T001-T003 re-scoped to it) — prepared by 0033:T005 after the human chose M31 as the next stage ("M31 character (Recommended)"), from the approved M31 reservation (ADR-0024, ADR-0030 section 7). T000 is the research and human approval gate; T001+ implement only what it approves. M30 (0033) precedes it in the execution order; its terminal delivery is verified through its convergence PR.
+Status: COMPLETE (2026-12-05: T000-T005 delivered (PR#203-PR#208); full status history in Git)
 
 ## Shared task contract
 

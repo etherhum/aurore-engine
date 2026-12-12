@@ -1,6 +1,6 @@
 # Research: 0033 - Playable walking skeleton (M30 / Phase 13f-walking-skeleton)
 
-Status: COMPLETE (2026-12-05; T000-T005 delivered through PR#196-PR#202, T005 verified by 0034:T000; opened 2026-12-04 by 0033:T000; was DRAFT) — source facts and unselected options recorded by 0032:T005 so that T000 starts from a verified baseline. Nothing here is a decision or an approval; T000 re-verifies every fact against the then-current source.
+Status: COMPLETE (2026-12-05; full status history in Git)
 
 ## Source baseline (main after M29's T004, 2026-12-04)
 

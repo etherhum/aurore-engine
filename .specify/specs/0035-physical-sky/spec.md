@@ -1,6 +1,6 @@
 # Spec: 0035 - Physical sky and sun (M32 / Phase 17a-sky)
 
-Status: COMPLETE (2026-12-06, PR#209-PR#218; opened by 0035:T000 after M31's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0033](../../../docs/decisions/ADR-0033-physical-sky-atmosphere.md) (ACCEPTED): Hillaire 2020 lookup tables on the GPU with RHI additions (3D images, in-frame compute image writes, device-global atmosphere bindings, compute-job buffer output), physical light units with a manual EV100 exposure and scene format version 2 with a look-preserving migration, a camera froxel volume for aerial perspective, the environment rebuilt from the sky on change, the sun as the first directional light with a `sky` entry, the starter scene kept on its HDR image and a new generated sky scene for the acceptance, no measurement, the HDR target deferred to M33; T001-T003 re-split) — prepared by 0034:T005 after the human chose a nature and atmosphere block as the next goal (recorded in [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md)): "Sky first, clouds 5th (Recommended)" and "Merge M25, defer M23 (Recommended)". Product scope is approved there; no design is. T000 is the research and human approval gate.
+Status: COMPLETE (2026-12-06, PR#209-PR#218; full status history in Git)
 
 ## Purpose and ownership
 

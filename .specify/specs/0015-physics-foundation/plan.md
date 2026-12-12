@@ -1,6 +1,6 @@
 # Plan: 0015 - Physics Foundation (Phase 13a)
 
-Status: COMPLETE (2026-10-13) — approved implementation design unchanged; T001-T006 and consolidated T007/former T008 architecture/behavior/code/spec/plan/tasks/DoD convergence are delivered. Actual PR#85 protected publication/cleanup and re-downloaded verified evidence-0015-T007 qualify late completion; prior [v]/VALIDATION_PENDING snapshot remains historical. ADR-0016 changes future priority only, not this delivered physics design.
+Status: COMPLETE (2026-10-13) — approved implementation design unchanged; full status history in Git)
 
 Read spec.md/research.md first. ADR-0004 settles Jolt selection only;
 T001's dated human receipt and ADR-0013 settle this integration design.

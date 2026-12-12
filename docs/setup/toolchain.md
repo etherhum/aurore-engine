@@ -89,7 +89,16 @@ benchmarks and the editor, and CTest fails when no tests are discovered.
 Human-approved2026-10-14 local policy (0017:T007): routine source work uses
 one relevant Debug configure/build (normally msvc-debug), affected behavioral
 tests and an actual changed-path smoke. Use an existing CTest `-R` selector
-when it covers the affected behavior; otherwise run that preset's suite.
+or a module label (`ctest --preset msvc-debug -L <module>`, below) when it covers
+the affected behavior; otherwise run that preset's suite.
+
+**Module labels (0040:T003).** Every CTest test carries the engine modules its
+source file includes directly (`<aurore/<module>/...>`), plus `editor` for
+`../editor` headers (`core` when it includes none). `ctest --preset msvc-debug
+--print-labels` lists them; `-L rhi` runs that slice, `-LE editor` everything
+outside the editor. A test with several labels runs under each of them. The
+labels are applied at ctest time from Catch2's filename tags (`-#`) by a
+generated `aurore_test_labels.cmake`, so a new test file needs no label wiring.
 Expand local compiler/Release/sanitizer/analysis checks for affected configuration,
 memory/UB, dependency/build, diagnostic or performance risk, recording why.
 Do not routinely duplicate the CI presets/Tidy before final full protected CI.
@@ -270,10 +279,27 @@ is `contents: read`, and checkout does not persist credentials.
 
 The 2026-10-12 human-approved [ADR-0014](../decisions/ADR-0014-ci-task-delivery.md)
 policy uses draft PRs for intermediate pushes, then final PR CI on Ready for
-review/non-draft changes; manual dispatch runs full checks. There is no
-duplicate main push run. Full code/build/dependency/CI/script/instruction/
-unknown change scope still runs all five CI compiler/test presets, clang-tidy,
-formatting and state. An explicit non-executable documentation/evidence-only
+review/non-draft changes. There is no duplicate main push run. Since 0040:T003
+([ADR-0039](../decisions/ADR-0039-workflow-v2.md) Decision 5) a code/build/
+dependency/CI/script/instruction/unknown PR runs msvc-debug and clang-asan
+build/test, clang-tidy on the changed translation units, formatting and state.
+The full matrix (all five CI presets, whole-tree clang-tidy, formatting, state)
+runs on `main` daily, on manual dispatch and before a milestone converges:
+
+- a `schedule` run is queued at 02:00 UTC and starts when the self-hosted runner
+  comes online (the human's PC), within GitHub's 24-hour queue limit;
+- the per-user Windows logon task `Aurore full CI`
+  (`pwsh -NoProfile -File scripts/register_full_ci_logon_task.ps1`; remove with
+  `-Unregister`) runs `scripts/dispatch_full_ci.ps1` two minutes after logon. It
+  dispatches `gh workflow run CI --ref main` unless a full run is queued or
+  running, main's head already has a successful one, or one succeeded in the
+  last 24 hours; decisions go to `build/full-ci-dispatch.log`;
+- `gh workflow run CI --ref main` (or `--ref <branch>`) starts one by hand.
+
+A failed daily full run blocks the next `/next`, which selects or adds its fix
+first (ADR-0039; the `/next` check arrives with 0040:T004).
+Mac-side work will need a `quality-gate` that does not depend on this PC
+(ADR-0039 Decision 10, M46). An explicit non-executable documentation/evidence-only
 allowlist runs current mandatory scope/state/fixture checks without compiling
 the engine; skipped checks are not claimed as passing tests.
 
@@ -324,7 +350,9 @@ git ls-remote --heads origin refs/heads/<branch>   # empty
 Nothing else is published. Protected main requires the fail-closed `quality-gate`
 on the exact head, so MERGED implies the applicable full/documentary gate passed.
 Documentation scope runs state/scope/gate with engine/analysis/format explicitly
-skipped (not passing tests); full scope runs the five CI presets (`clang-debug` is local-only since the ADR-0014 2026-12-03 amendment), Tidy, Format and gate.
+skipped (not passing tests); full scope on a PR runs msvc-debug and clang-asan, changed-file Tidy, Format and gate;
+scheduled and manual runs add msvc-release, clang-release, clang-ubsan and whole-tree
+Tidy (`clang-debug` is local-only since the ADR-0014 2026-12-03 amendment).
 
 **Recovery and delivery record.** The next `/next` verifies the predecessor with:
 

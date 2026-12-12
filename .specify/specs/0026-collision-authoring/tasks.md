@@ -1,6 +1,6 @@
 # Tasks: 0026 - Collision authoring
 
-Status: COMPLETE (2026-12-03; T005 delivered through PR#166, verified by 0029:T000) — opened by T000 (delivered, PR#150); T001 (research, decision packet and the human's architecture approval, [ADR-0025](../../../docs/decisions/ADR-0025-collision-authoring.md)) is validated on its own PR and re-split the implementation into T002, T002a, T003, T003a (IDs and R1-R8 preserved). T002+ implement only what ADR-0025 approves.
+Status: COMPLETE (2026-12-03; full status history in Git)
 
 ## Shared task contract
 

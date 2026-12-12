@@ -1,6 +1,6 @@
 # Spec: 0025 - Unshadowed spotlights (M23 / Phase 8c)
 
-Status: DRAFT (2026-12-01; DEFERRED by ADR-0024 on 2026-12-03: it resumes after M30, the playable walking skeleton, and nothing here changes) — prepared by 0024:T007 (the M22 convergence and handoff) from the approved M23 reservation ([MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F2501, [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md)). Product scope is approved there; no technical design is approved. T000 researches the designs and obtains the human's explicit architecture approval before any implementation; nothing in this bundle is implemented.
+Status: DRAFT (2026-12-01; full status history in Git)
 
 ## Purpose and ownership
 

@@ -1,6 +1,6 @@
 # Tasks: 0039 - Agentic foundation audit
 
-Status: IN_PROGRESS (2026-12-11: T000 delivered (PR#256); T001 converges M38 with the human's re-plan; opened by 0039:T000 after M35's verified delivery; program approved, [ADR-0038](../../../docs/decisions/ADR-0038-agentic-foundation-program.md))
+Status: COMPLETE (2026-12-11, PR#256-PR#257: T000-T001 delivered, T001 converged M38 and prepared the 0040 M39 bundle; full status history in Git)
 
 ## Shared task contract
 
@@ -36,7 +36,7 @@ Status: IN_PROGRESS (2026-12-11: T000 delivered (PR#256); T001 converges M38 wit
   PR: [#256](https://github.com/etherhum/aurore-engine/pull/256) (sole owned PR).
   Publication: delivered — PR#256 reviewed `f55d1ef0b35c796a4c67409ba080afca3a45b908` MERGED at `b7ddece11c0facd8c99ea3f01839e0ead62faad8` (second parent equals the reviewed head); workflow `CI` run `48883926189` success including `quality-gate`; remote and owned local branch deleted (`scripts/verify_delivery.ps1 -Pr 256`, 2026-12-11, folded by 0039:T001).
 
-- [v] T001 — Obtain the human's disposition of the audit and prepare the next stage.
+- [x] T001 — Obtain the human's disposition of the audit and prepare the next stage.
   Weight: heavy
   Depends on: T000
   Requirements: spec.md R5; ADR-0038 Decision 1 (the re-plan needs the human's approval).
@@ -57,4 +57,4 @@ Status: IN_PROGRESS (2026-12-11: T000 delivered (PR#256); T001 converges M38 wit
   - **Convergence:** R1-R4 were delivered by T000 and R5 by this task; no source change; M38's DoD is documentary.
   - **Checks:** the checker reports consistent; links resolve.
   PR: [#257](https://github.com/etherhum/aurore-engine/pull/257) (sole owned PR).
-  Publication: pending until MERGED.
+  Publication: delivered — PR#257 reviewed `f3f645e4a36ef8790d65c2fcba1feff174234fbd` MERGED at `754ea1b10a223af5ecc459418c9f0ee3c89a8bbb`; workflow `CI` run `48885206922` success including `quality-gate`; branches deleted (`scripts/verify_delivery.ps1 -Pr 257`, 2026-12-11, folded by 0040:T000).

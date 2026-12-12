@@ -1,6 +1,6 @@
 # Spec: 0017 - Task-final CI and clean delivery
 
-Status: COMPLETE (2026-10-14) — T001-T007 acceptance and native delivery verified in tasks.md. Human-approved T007 removes routine local full-matrix duplication and repeated context/evidence audits; protected CI, approvals, live acceptance and ADR-0015 delivery remain unchanged. No engine work or new product approval is supplied by this maintenance.
+Status: COMPLETE (2026-10-14) — T001-T007 acceptance and native delivery verified in tasks.md. Human-approved T007 removes routine local full-matrix duplication and repeated context/evidence audits; full status history in Git)
 
 ## Approval receipt
 

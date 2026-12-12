@@ -1,6 +1,6 @@
 # Plan: 0040 - Workflow v2 (M39 / Phase 0b-workflow)
 
-Status: DRAFT (2026-12-11: prepared by 0039:T001; opened by 0040:T000)
+Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/objective` for M40-M41; opened 2026-12-11 by 0040:T000)
 
 ## Authority and starting boundary
 

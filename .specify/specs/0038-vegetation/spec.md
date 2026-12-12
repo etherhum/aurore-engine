@@ -1,6 +1,6 @@
 # Spec: 0038 - Vegetation: alpha-tested foliage, instancing, wind and scattering (M35 / Phase 17d-vegetation)
 
-Status: COMPLETE (2026-12-11, PR#242-PR#255: T000-T006 delivered, T006 converged M35 with the M36 bundle deferred by the human; 2026-12-09: opened by 0038:T000 after M34's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md) (ACCEPTED), and re-split T001-T004 into T001, T002, T002a, T003, T003a, T003b, T004, T004a, T004b) — prepared by 0037:T005 from the approved M35 reservation of [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md) (the nature and atmosphere block, order "Sky first, clouds 5th (Recommended)"). Product scope and order are approved there; no design is. T000 is the research and human approval gate.
+Status: COMPLETE (2026-12-11, PR#242-PR#255: T000-T006 delivered, T006 converged M35 with the M36 bundle deferred by the human; full status history in Git)
 
 ## Purpose and ownership
 

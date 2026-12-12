@@ -1,6 +1,6 @@
 # Plan: 0033 - Playable walking skeleton (M30 / Phase 13f-walking-skeleton)
 
-Status: COMPLETE (2026-12-05; T000-T005 delivered through PR#196-PR#202, T005 verified by 0034:T000; opened 2026-12-04 by 0033:T000; was DRAFT) — prepared by 0032:T005 from the approved M30 reservation (ADR-0024). T000 obtained the human's decisions on 2026-12-04, recorded as [ADR-0030](../../../docs/decisions/ADR-0030-playable-walking-skeleton.md) (ACCEPTED); T001+ implement only what it approves. M29 (0032) precedes it in the execution order; its terminal delivery is verified through its convergence PR.
+Status: COMPLETE (2026-12-05; full status history in Git)
 
 ## Authority and starting boundary
 

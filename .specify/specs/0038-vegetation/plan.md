@@ -1,6 +1,6 @@
 # Plan: 0038 - Vegetation: alpha-tested foliage, instancing, wind and scattering (M35 / Phase 17d-vegetation)
 
-Status: COMPLETE (2026-12-11, PR#242-PR#255: T000-T006 delivered, T006 converged M35 with the M36 bundle deferred by the human; 2026-12-09: opened by 0038:T000) — prepared by 0037:T005; boundaries approved by 0038:T000 as [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md) and re-split into T001, T002, T002a, T003, T003a, T003b, T004, T004a, T004b, T005, T006, with T005a and T005b added 2026-12-11 (the human's grass-shadow disposition).
+Status: COMPLETE (2026-12-11, PR#242-PR#255: T000-T006 delivered, T006 converged M35 with the M36 bundle deferred by the human; full status history in Git)
 
 ## Authority and starting boundary
 

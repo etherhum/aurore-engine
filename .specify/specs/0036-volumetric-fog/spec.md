@@ -1,6 +1,6 @@
 # Spec: 0036 - Volumetric fog and light shafts (M33 / Phase 17b-fog)
 
-Status: COMPLETE (2026-12-07, PR#219-PR#228: T000-T005 delivered, T005 converged M33 and prepared the 0037 M34 bundle; opened 2026-12-06 by 0036:T000 after M32's verified delivery; was DRAFT) — prepared by 0035:T005 from the approved M33 reservation of [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md) (the nature and atmosphere block, order "Sky first, clouds 5th (Recommended)"). Product scope and order are approved there; no design is. T000 is the research and human approval gate.
+Status: COMPLETE (2026-12-07, PR#219-PR#228: T000-T005 delivered, T005 converged M33 and prepared the 0037 M34 bundle; full status history in Git)
 
 ## Purpose and ownership
 

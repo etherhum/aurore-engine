@@ -1,6 +1,6 @@
 # Tasks: 0032 - Character camera
 
-Status: COMPLETE (2026-12-04; T000-T005 delivered through PR#189-PR#195, closure folded on the 0033:T000 branch; opened by 0032:T000 after M28's verified delivery; was DRAFT) — prepared by 0031:T005 from the approved M29 reservation (ADR-0024); T000 obtained the human's architecture approval, recorded as [ADR-0029](../../../docs/decisions/ADR-0029-character-camera.md), and re-split the implementation into T001, T001a, T002 and T003 (IDs and R1-R8 preserved). T001+ implement only what ADR-0029 approves.
+Status: COMPLETE (2026-12-04; full status history in Git)
 
 ## Shared task contract
 

@@ -1,6 +1,6 @@
 # Plan: 0031 - Character controller (M28 / Phase 13b-controller)
 
-Status: COMPLETE (2026-12-04; T000-T005 delivered through PR#181-PR#188, T005 verified by 0032:T000; opened by 0031:T000 after M27's verified delivery) — prepared by 0030:T005 from the approved M28 reservation (ADR-0024); T000 obtained the human's architecture approval, [ADR-0028](../../../docs/decisions/ADR-0028-character-controller.md), and re-split the implementation into T001, T002, T002a and T003 (IDs and R1-R8 preserved). The implementation boundaries below are the approved ones; ADR-0028 owns the design.
+Status: COMPLETE (2026-12-04; full status history in Git)
 
 ## Authority and starting boundary
 

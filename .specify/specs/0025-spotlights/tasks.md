@@ -1,6 +1,6 @@
 # Tasks: 0025 - Unshadowed spotlights
 
-Status: DRAFT (2026-12-01; DEFERRED by ADR-0024 on 2026-12-03: it resumes after M30, the playable walking skeleton, and nothing here changes) — prepared by 0024:T007 from the approved M23 reservation; all six tasks (T000-T005) are pending and nothing is approved. T000 (research, the decision packet and the human's architecture approval) runs first and may re-split the later tasks, preserving IDs and requirements R1-R10. M23 is deferred by ADR-0024: it starts only after M30's terminal delivery (the playable walking skeleton); M22 and MAINT-0028 are already delivered. T001+ implement only what the T000 ADR approves.
+Status: DRAFT (2026-12-01; full status history in Git)
 
 ## Shared task contract
 

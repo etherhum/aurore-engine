@@ -1,6 +1,6 @@
 # Tasks: 0033 - Playable walking skeleton
 
-Status: COMPLETE (2026-12-05; T000-T005 delivered through PR#196-PR#202, T005 verified by 0034:T000; opened 2026-12-04 by 0033:T000; was DRAFT) — prepared by 0032:T005 from the approved M30 reservation (ADR-0024). T000 obtained the human's decisions, recorded as [ADR-0030](../../../docs/decisions/ADR-0030-playable-walking-skeleton.md) (ACCEPTED), and re-split the implementation into T001, T001a, T002 and T003. T001+ implement only what ADR-0030 approves. M29 (0032) precedes it in the execution order; its terminal delivery is verified through its convergence PR.
+Status: COMPLETE (2026-12-05; full status history in Git)
 
 ## Shared task contract
 

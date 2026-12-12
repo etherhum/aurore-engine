@@ -151,7 +151,7 @@ try {
             $errors.Add("Invalid feature path in $id`: $feature"); continue
         }
         if ($features.ContainsKey($feature)) { $errors.Add("Duplicate indexed feature: $feature"); continue }
-        if ($state -cnotin @('COMPLETE', 'IN_PROGRESS', 'VALIDATION_PENDING', 'DRAFT', 'BLOCKED')) {
+        if ($state -cnotin @('COMPLETE', 'IN_PROGRESS', 'PLANNED', 'VALIDATION_PENDING', 'DRAFT', 'BLOCKED')) {
             $errors.Add("Invalid work-item state for $id`: $state")
         }
         $dependencies = @(Read-Dependencies $dependencyText $id 'Work-item')
@@ -181,6 +181,21 @@ try {
         $ledgerStatuses = @(Read-ProtocolStatus $ledger "$bundle/tasks.md")
         if (@($ledgerStatuses | Where-Object { $_ -cmatch '^DRAFT\b' }).Count -gt 0) { $record.DraftDocuments += "$bundle/tasks.md" }
         $featureId = $feature.Substring(0, 4)
+        if ([int]$featureId -ge 40) {
+            # ADR-0039 Decision 4: concise evidence in ledgers of feature 0040 onward.
+            $lineNumber = 0
+            foreach ($ledgerLine in ($ledger -split '\r?\n')) {
+                $lineNumber++
+                if ($ledgerLine.Length -gt 800) { $errors.Add("Line over 800 characters in $bundle/tasks.md:$lineNumber ($($ledgerLine.Length)); keep evidence short and move detail to the PR") }
+            }
+            # A completed task's record carries at most one PR line, never a pending one.
+            foreach ($block in [regex]::Matches($ledger, '(?ms)^- \[x\] (?<id>T[0-9]{3,}[a-z]?)\b.*?(?=^- \[|^#|\z)')) {
+                $prLines = @([regex]::Matches($block.Value, '(?m)^[ \t]+PR:[^\r\n]*') | ForEach-Object { $_.Value.Trim() })
+                if ($prLines.Count -gt 1 -or @($prLines | Where-Object { $_ -cmatch '^PR:\s*pending' }).Count -gt 0) {
+                    $errors.Add("Completed task $($block.Groups['id'].Value) in $bundle/tasks.md has a pending or duplicate PR line ($($prLines.Count) found)")
+                }
+            }
+        }
         $candidates = [System.Collections.Generic.List[object]]::new()
         foreach ($lineMatch in [regex]::Matches($ledger, '(?m)^[^\r\n]+')) {
             $line = $lineMatch.Value

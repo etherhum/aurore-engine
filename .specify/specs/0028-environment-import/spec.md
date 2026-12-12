@@ -1,6 +1,6 @@
 # Spec: 0028 - Environment import command (MAINT-0028)
 
-Status: COMPLETE (2026-12-03; PR#149 delivered; was IN_PROGRESS from 2026-12-01 and DRAFT) — a small maintenance task prepared by 0024:T007 and scheduled by the human on 2026-12-01 ("A standalone small maintenance task right after M22, before M23 T000", recorded in 0024:T007). It is not an engine milestone and changes no architecture; it closes [KI-0020](../../../docs/known-issues.md).
+Status: COMPLETE (2026-12-03; full status history in Git)
 
 ## Purpose and ownership
 

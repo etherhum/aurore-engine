@@ -1,0 +1,203 @@
+#Requires -Version 7.2
+[CmdletBinding()]
+param()
+
+# Fixture tests for scripts/deliver.ps1: a temporary bare "origin", a clone with a
+# task branch, and a fake `gh` (AURORE_GH) that keeps PR state in a JSON file and
+# performs the merge in the bare repository. No network or real GitHub access.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+$deliver = Join-Path $PSScriptRoot 'deliver.ps1'
+$root = Join-Path ([System.IO.Path]::GetTempPath()) ('aurore-deliver-' + [guid]::NewGuid().ToString('N'))
+$failures = [System.Collections.Generic.List[string]]::new()
+$passed = 0
+
+$fakeGh = @'
+$ErrorActionPreference = 'Stop'
+$statePath = $env:AURORE_FAKE_STATE
+$origin = $env:AURORE_FAKE_ORIGIN
+$s = Get-Content -Raw $statePath | ConvertFrom-Json -AsHashtable
+$s.calls += ,($args -join ' ')
+function Save { $s | ConvertTo-Json -Depth 6 | Set-Content -NoNewline $statePath }
+function OriginHead([string]$b) { (git --git-dir $origin rev-parse "refs/heads/$b" 2>$null) }
+$cmd = "$($args[0]) $($args[1])"
+switch -Regex ($cmd) {
+  '^pr list' {
+    if ($s.pr -and $s.pr.state -eq 'OPEN') { Save; '[{"number":' + $s.pr.number + ',"isDraft":' + ($s.pr.isDraft.ToString().ToLower()) + '}]' } else { Save; '[]' }
+  }
+  '^pr create' { $s.pr = @{ number = 7; isDraft = ($args -contains '--draft'); state = 'OPEN'; branch = $s.branch; mergeCommit = $null }; Save; 'https://github.com/o/r/pull/7' }
+  '^pr view' {
+    $fields = $args[$args.IndexOf('--json') + 1]
+    if ($fields -like '*headRefOid*') { Save; (@{ headRefOid = (OriginHead $s.pr.branch); state = $s.pr.state } | ConvertTo-Json) }
+    else { Save; (@{ state = $s.pr.state; mergeCommit = @{ oid = $s.pr.mergeCommit } } | ConvertTo-Json) }
+  }
+  '^api repos/\{owner\}/\{repo\}/actions' {
+    Save; (@{ workflow_runs = @(@{ id = 41; check_suite_id = 100 }, @{ id = 40; check_suite_id = 90 }) } | ConvertTo-Json -Depth 4); break
+  }
+  '^api repos' {
+    $sha = ([regex]::Match($args[1], 'commits/([0-9a-f]+)/')).Groups[1].Value
+    $gate = $s.gate
+    if ($gate -eq 'cancelled-then-success') { $gate = if ($s.calls | Where-Object { $_ -like 'run rerun*' }) { 'success' } else { 'cancelled' } }
+    # Suite 90 is the draft push's skipped run, 100 the Ready run, 500 a manual
+    # (workflow_dispatch) run whose gate must not count for the PR.
+    $runs = @(@{ id = 9; head_sha = $sha; status = 'completed'; conclusion = 'skipped'; check_suite = @{ id = 90 } },
+              @{ id = 50; head_sha = $sha; status = 'completed'; conclusion = 'success'; check_suite = @{ id = 500 } })
+    if ($gate -ne 'none') { $runs += @{ id = 2; head_sha = $sha; status = 'completed'; conclusion = $gate; check_suite = @{ id = 100 } } }
+    Save; (@{ check_runs = $runs } | ConvertTo-Json -Depth 4)
+  }
+  '^run list' {
+    if ($s.pr -and $s.pr.isDraft -and -not ($s.calls | Where-Object { $_ -like 'run list*' } | Select-Object -Skip 1)) { Save; '[]' }
+    else { Save; '[{"databaseId":41,"conclusion":"cancelled"}]' }
+  }
+  '^run rerun' { Save }
+  '^pr ready' {
+    if (-not ($s.calls | Where-Object { $_ -like 'run list*' })) { Save; 'marked Ready before the push run was registered'; exit 4 }
+    $s.pr.isDraft = $false; Save
+  }
+  '^pr merge' {
+    $want = $args[$args.IndexOf('--match-head-commit') + 1]
+    if ((OriginHead $s.pr.branch) -ne $want) { Save; 'head mismatch'; exit 1 }
+    $work = Join-Path (Split-Path $origin) ('merge-' + [guid]::NewGuid().ToString('N'))
+    git clone --quiet $origin $work 2>&1 | Out-Null
+    git -C $work -c user.name=t -c user.email=t@t merge --quiet --no-ff "origin/$($s.pr.branch)" -m "Merge PR" 2>&1 | Out-Null
+    git -C $work push --quiet origin main 2>&1 | Out-Null
+    git -C $work push --quiet origin --delete $s.pr.branch 2>&1 | Out-Null
+    $s.pr.mergeCommit = (git -C $work rev-parse HEAD); $s.pr.state = 'MERGED'; Save
+  }
+  default { Save; "unexpected gh call: $($args -join ' ')"; exit 3 }
+}
+'@
+
+function New-Fixture([string]$Name, [string]$Gate, [hashtable]$Pr) {
+    $dir = Join-Path $root $Name
+    $origin = Join-Path $dir 'origin.git'
+    $clone = Join-Path $dir 'clone'
+    [void](New-Item -ItemType Directory -Force $dir)
+    git init --quiet --bare --initial-branch=main $origin 2>&1 | Out-Null
+    git clone --quiet $origin $clone 2>&1 | Out-Null
+    git -C $clone switch --quiet -c main 2>&1 | Out-Null
+    Set-Content (Join-Path $clone 'a.txt') 'one'
+    git -C $clone add a.txt; git -C $clone -c user.name=t -c user.email=t@t commit --quiet -m init
+    git -C $clone push --quiet -u origin main 2>&1 | Out-Null
+    git -C $clone switch --quiet -c feature/9999-task
+    Set-Content (Join-Path $clone 'a.txt') 'two'
+    git -C $clone add a.txt; git -C $clone -c user.name=t -c user.email=t@t commit --quiet -m 'feat: task'
+    if ($Pr) {
+        git -C $clone push --quiet -u origin feature/9999-task 2>&1 | Out-Null
+        $Pr.branch = 'feature/9999-task'; $Pr.state = 'OPEN'; $Pr.mergeCommit = $null
+    }
+    $state = Join-Path $dir 'state.json'
+    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @() } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
+    $gh = Join-Path $dir 'gh.ps1'
+    Set-Content $gh $fakeGh
+    Set-Content (Join-Path $dir 'body.md') 'body'
+    [pscustomobject]@{ Dir = $dir; Origin = $origin; Clone = $clone; State = $state; Gh = $gh; Body = (Join-Path $dir 'body.md') }
+}
+
+function Invoke-Deliver($Fixture, [string[]]$Extra, [int]$Timeout = 1) {
+    $env:AURORE_GH = $Fixture.Gh; $env:AURORE_FAKE_STATE = $Fixture.State; $env:AURORE_FAKE_ORIGIN = $Fixture.Origin
+    Push-Location $Fixture.Clone
+    try {
+        $out = & pwsh -NoProfile -File $deliver -NoStateCheck -PollSeconds 0 -TimeoutMinutes $Timeout -Json @Extra 2>&1
+        [pscustomobject]@{ Code = $LASTEXITCODE; Text = (@($out) -join "`n") }
+    } finally { Pop-Location }
+}
+
+function Assert-Case([string]$Name, [scriptblock]$Check) {
+    try { & $Check; $script:passed++ } catch { $failures.Add("${Name}: $($_.Exception.Message)") }
+}
+
+try {
+    Assert-Case 'happy path creates, waits and merges' {
+        $f = New-Fixture 'happy' 'success' $null
+        $head = git -C $f.Clone rev-parse HEAD
+        $r = Invoke-Deliver $f @('-Title', 'feat: task', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+        $result = $r.Text | ConvertFrom-Json
+        if (-not $result.delivered -or $result.reviewedHead -ne $head) { throw "bad result: $($r.Text)" }
+        if (git --git-dir $f.Origin branch --list 'feature/9999-task') { throw 'remote branch survived' }
+        if (git -C $f.Clone branch --list 'feature/9999-task') { throw 'local branch survived' }
+        if ((git -C $f.Clone rev-parse --abbrev-ref HEAD) -ne 'main') { throw 'not back on main' }
+        if ((git -C $f.Clone rev-parse 'HEAD^2') -ne $head) { throw 'main is not the merge of the reviewed head' }
+        $calls = (Get-Content -Raw $f.State | ConvertFrom-Json).calls
+        if (-not ($calls | Where-Object { $_ -like "pr merge 7 --merge --match-head-commit $head --delete-branch" })) { throw 'no exact-head merge call' }
+    }
+    Assert-Case 'reuses an open draft PR and marks it Ready' {
+        $f = New-Fixture 'draft' 'success' @{ number = 7; isDraft = $true }
+        $r = Invoke-Deliver $f @()
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+        $calls = (Get-Content -Raw $f.State | ConvertFrom-Json).calls
+        if (-not ($calls -contains 'pr ready 7')) { throw 'draft was not marked Ready' }
+        if ($calls | Where-Object { $_ -like 'pr create*' }) { throw 'created a second PR' }
+    }
+    Assert-Case 'prepare creates a draft, then delivery readies and merges the new head' {
+        $f = New-Fixture 'prepare' 'success' $null
+        $r = Invoke-Deliver $f @('-Prepare', '-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "prepare exit $($r.Code): $($r.Text)" }
+        $prep = $r.Text | ConvertFrom-Json
+        if (-not $prep.prepared -or $prep.pr -ne 7) { throw "bad prepare result: $($r.Text)" }
+        if (-not (Get-Content -Raw $f.State | ConvertFrom-Json).pr.isDraft) { throw 'prepared PR is not a draft' }
+        Set-Content (Join-Path $f.Clone 'a.txt') 'three'
+        git -C $f.Clone add a.txt; git -C $f.Clone -c user.name=t -c user.email=t@t commit --quiet -m 'docs: record PR'
+        $head = git -C $f.Clone rev-parse HEAD
+        $r = Invoke-Deliver $f @()
+        if ($r.Code -ne 0) { throw "deliver exit $($r.Code): $($r.Text)" }
+        $calls = (Get-Content -Raw $f.State | ConvertFrom-Json).calls
+        if (-not ($calls -contains 'pr ready 7')) { throw 'draft was not marked Ready' }
+        if (-not ($calls | Where-Object { $_ -like "pr merge 7 --merge --match-head-commit $head --delete-branch" })) { throw 'did not merge the recorded head' }
+    }
+    Assert-Case 'failed quality-gate stops with exit 2 and no merge' {
+        $f = New-Fixture 'failed' 'failure' $null
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 2) { throw "expected exit 2, got $($r.Code): $($r.Text)" }
+        $calls = (Get-Content -Raw $f.State | ConvertFrom-Json).calls
+        if ($calls | Where-Object { $_ -like 'pr merge*' }) { throw 'merged despite a failed gate' }
+        if (-not (git --git-dir $f.Origin branch --list 'feature/9999-task')) { throw 'remote branch was deleted' }
+    }
+    Assert-Case 'a manual run''s gate does not stand in for the PR''s' {
+        $f = New-Fixture 'dispatch-only' 'none' $null
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body) -Timeout 0
+        if ($r.Code -eq 0) { throw "delivered on a workflow_dispatch gate: $($r.Text)" }
+        $calls = (Get-Content -Raw $f.State | ConvertFrom-Json).calls
+        if ($calls | Where-Object { $_ -like 'pr merge*' }) { throw 'merged without the PR gate' }
+    }
+    Assert-Case 'a cancelled gate is rerun once on the same head' {
+        $f = New-Fixture 'cancelled' 'cancelled-then-success' $null
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+        $calls = (Get-Content -Raw $f.State | ConvertFrom-Json).calls
+        if (@($calls | Where-Object { $_ -eq 'run rerun 41' }).Count -ne 1) { throw 'cancelled run was not rerun exactly once' }
+    }
+    Assert-Case 'a gate cancelled twice stops' {
+        $f = New-Fixture 'cancelled2' 'cancelled' $null
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 2) { throw "expected exit 2, got $($r.Code): $($r.Text)" }
+    }
+    Assert-Case 'refuses to deliver from main' {
+        $f = New-Fixture 'onmain' 'success' $null
+        git -C $f.Clone switch --quiet main
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -eq 0 -or $r.Text -notmatch 'refusing to deliver from main') { throw "unexpected: $($r.Code) $($r.Text)" }
+    }
+    Assert-Case 'refuses a dirty working tree' {
+        $f = New-Fixture 'dirty' 'success' $null
+        Set-Content (Join-Path $f.Clone 'b.txt') 'untracked'
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -eq 0 -or $r.Text -notmatch 'not clean') { throw "unexpected: $($r.Code) $($r.Text)" }
+        if (git --git-dir $f.Origin branch --list 'feature/9999-task') { throw 'pushed despite a dirty tree' }
+    }
+    Assert-Case 'requires a title and body to create a PR' {
+        $f = New-Fixture 'nobody' 'success' $null
+        $r = Invoke-Deliver $f @()
+        if ($r.Code -eq 0 -or $r.Text -notmatch 'Title and -BodyFile are required') { throw "unexpected: $($r.Code) $($r.Text)" }
+    }
+}
+finally {
+    Remove-Item Env:AURORE_GH, Env:AURORE_FAKE_STATE, Env:AURORE_FAKE_ORIGIN -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+}
+
+Write-Output "Delivery fixtures: $passed passed, $($failures.Count) failed"
+foreach ($failure in $failures) { Write-Output "FAIL $failure" }
+if ($failures.Count -ne 0) { exit 1 }

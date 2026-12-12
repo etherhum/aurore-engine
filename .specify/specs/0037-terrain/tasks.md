@@ -1,6 +1,6 @@
 # Tasks: 0037 - Terrain with layered dirt, grass and rock materials
 
-Status: COMPLETE (2026-12-09, PR#229-PR#241: T000-T005 delivered, T005 converged M34 and prepared the 0038 M35 bundle; 2026-12-07: opened by 0037:T000 after M33's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0035](../../../docs/decisions/ADR-0035-terrain-layered-materials.md) (ACCEPTED), and re-split T001-T003 into T001, T001a, T002, T002a, T003, T003a, T003b; T002b split from T003 on 2026-12-08; T003c and T003d added on 2026-12-09 for KI-0022, ADR-0036) — prepared by 0036:T005 from the approved M34 reservation of [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md). T000 is the research and human approval gate; T001+ implement only what it approves. M33 (0036) precedes it in the execution order; its terminal delivery is verified through its convergence PR.
+Status: COMPLETE (2026-12-09, PR#229-PR#241: T000-T005 delivered, T005 converged M34 and prepared the 0038 M35 bundle; full status history in Git)
 
 ## Shared task contract
 

@@ -1,6 +1,6 @@
 # Spec: 0030 - Input actions (M27 / Phase 13d-input)
 
-Status: COMPLETE (2026-12-04; T000-T005 delivered through PR#174-PR#180, T005 verified by 0031:T000; opened by 0030:T000 after M26's verified delivery) — prepared by 0029:T005 from the approved M27 reservation ([ADR-0024](../../../docs/decisions/ADR-0024-playable-character-priority.md), [MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F3001). Product scope is approved there. Every technical design (the home and public API of the action layer, the gamepad backend, relative mouse and cursor capture, the binding model, the snapshot's relation to the fixed tick, the input routing between the editor and Play, and the M27 demo surface) was approved by 0030:T000 on 2026-12-04 as [ADR-0027](../../../docs/decisions/ADR-0027-input-actions.md); the T000 delivery is verified before T001 starts.
+Status: COMPLETE (2026-12-04; full status history in Git)
 
 ## Purpose and ownership
 

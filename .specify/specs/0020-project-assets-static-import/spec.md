@@ -1,6 +1,6 @@
 # Spec: 0020 - Project assets and static import (M18 / Phase 12b-import)
 
-Status: COMPLETE (2026-10-16) — T000-T005 terminal delivery is verified and folded (PR#103-PR#111, the last verified with `gh`/git on 2026-10-16). T000 approved the technical design recorded in [ADR-0019](../../../docs/decisions/ADR-0019-project-assets-static-import.md) (human receipt in the tasks ledger); T001 (project descriptor, catalog and resolution core), T002 (static glTF importer), T002a (platform file dialogs), T002b (editor menu bar), T003 (editor project wiring and scene resolution), T003a (Import Mesh action and model placement), T004 (live acceptance) and T005 (convergence, DoD and the prepared M19 bundle) are delivered. Final convergence/DoD is recorded in T005. Product scope is approved by [ADR-0016](../../../docs/decisions/ADR-0016-scene-authoring-priority.md) and the MILESTONES M18 reservation.
+Status: COMPLETE (2026-10-16) — T000-T005 terminal delivery is verified and folded (PR#103-PR#111, the last verified with `gh`/git on 2026-10-16). T000 approved the technical design recorded in [ADR-0019](../../../docs/decisions/ADR-0019-project-assets-static-import.md) (human …; full status history in Git)
 
 ## Purpose and ownership
 

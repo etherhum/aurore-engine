@@ -6,6 +6,9 @@ an index, not a second specification, approval record, or completion ledger.
 Navigation amended: 2026-10-09 — current source, bounded graph/viewport
 evidence and cache/GPU lifetime links; no new status or requirements owner.
 
+The module map, sizes, most-included headers, largest files and contract traps
+are in the generated [code map](code-map.md).
+
 ## Read the owning contract
 
 | Boundary | Durable decision / current constraint |

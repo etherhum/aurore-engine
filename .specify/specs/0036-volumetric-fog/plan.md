@@ -1,6 +1,6 @@
 # Plan: 0036 - Volumetric fog and light shafts (M33 / Phase 17b-fog)
 
-Status: COMPLETE (2026-12-07, PR#219-PR#228: T000-T005 delivered, T005 converged M33 and prepared the 0037 M34 bundle; opened 2026-12-06 by 0036:T000 after M32's verified delivery; was DRAFT) — prepared by 0035:T005; boundaries approved by 0036:T000 as [ADR-0034](../../../docs/decisions/ADR-0034-volumetric-fog-hdr-post.md) and re-split into T001, T001a, T002, T002a, T002b, T003, T004, T005.
+Status: COMPLETE (2026-12-07, PR#219-PR#228: T000-T005 delivered, T005 converged M33 and prepared the 0037 M34 bundle; full status history in Git)
 
 ## Authority and starting boundary
 

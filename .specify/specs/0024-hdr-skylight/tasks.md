@@ -1,6 +1,6 @@
 # Tasks: 0024 - HDR skylight
 
-Status: COMPLETE (2026-12-01; PR#148 delivered; was IN_PROGRESS from 2026-11-28 and DRAFT/PREPARED from 2026-11-09) — T000 (research, the decision packet and the human's architecture approval) is COMPLETE (PR#139 delivered); T001 (the sampled-image RHI path) is COMPLETE (PR#140 delivered); T001a (the compute side of the RHI) is COMPLETE (PR#141 delivered); T002 (the environment asset kind) is COMPLETE (PR#142 delivered); T003 (the GPU environment build) is COMPLETE (PR#143 delivered); T003a (the shader integration and renderer inputs) is COMPLETE (PR#144 delivered); T004 (the environment authoring and persistence) is COMPLETE (PR#145 delivered); T005 (the visible-environment pass and the browser/preview finish) is COMPLETE (PR#146 delivered); the technical design is approved as [ADR-0023](../../../docs/decisions/ADR-0023-hdr-skylight.md) (2026-11-28) T006 (the real-editor acceptance) is COMPLETE (PR#147 delivered) and T007 (the M22 convergence and the M23 handoff) is COMPLETE (PR#148 delivered). Prepared by 0023:T006 from the approved M22 reservation. T001+ implement only what ADR-0023 approves.
+Status: COMPLETE (2026-12-01; full status history in Git)
 
 ## Shared task contract
 

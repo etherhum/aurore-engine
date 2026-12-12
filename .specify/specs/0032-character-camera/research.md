@@ -1,6 +1,6 @@
 # Research: 0032 - Character camera (M29 / Phase 13e-camera)
 
-Status: IN_PROGRESS (2026-12-04) — source facts and options recorded by 0031:T005; 0032:T000 re-verified them and added the [T000 research record](#t000-research-record-2026-12-04-main-998f45c-accessed-2026-12-04). The baseline and candidate sections below are not decisions; the approved choices are in [ADR-0029](../../../docs/decisions/ADR-0029-character-camera.md).
+Status: IN_PROGRESS (2026-12-04) — source facts and options recorded by 0031:T005; full status history in Git)
 
 ## Source baseline (main after M28's T004, 2026-12-04)
 

@@ -1,6 +1,6 @@
 # Spec: 0031 - Character controller (M28 / Phase 13b-controller)
 
-Status: COMPLETE (2026-12-04; T000-T005 delivered through PR#181-PR#188, T005 verified by 0032:T000; opened by 0031:T000 after M27's verified delivery) — prepared by 0030:T005 from the approved M28 reservation ([ADR-0024](../../../docs/decisions/ADR-0024-playable-character-priority.md), [MILESTONES](../../../MILESTONES.md), [ROADMAP](../../../ROADMAP.md), [FEATURES](../../../FEATURES.md) F3101). Product scope is approved there. Every technical design (the character and capsule API on the Jolt-free physics boundary, the Jolt character mechanism, the scene queries it needs, how a character is authored and whether it is saved, the movement rules and their parameters, the per-tick ownership in the simulation, and how the user sees the character before the M29 camera) was approved by 0031:T000 on 2026-12-04 as [ADR-0028](../../../docs/decisions/ADR-0028-character-controller.md); the T000 delivery is verified before T001 starts.
+Status: COMPLETE (2026-12-04; full status history in Git)
 
 ## Purpose and ownership
 

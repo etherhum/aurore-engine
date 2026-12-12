@@ -1,6 +1,6 @@
 # Tasks: 0036 - Volumetric fog and light shafts
 
-Status: COMPLETE (2026-12-07, PR#219-PR#228: T000-T005 delivered, T005 converged M33 and prepared the 0037 M34 bundle; opened 2026-12-06 by 0036:T000 after M32's verified delivery; was DRAFT; T000 obtained the human's decisions, recorded as [ADR-0034](../../../docs/decisions/ADR-0034-volumetric-fog-hdr-post.md) (ACCEPTED), and re-split T001-T003 into T001, T001a, T002, T002a, T002b, T003) — prepared by 0035:T005 from the approved M33 reservation of [ADR-0032](../../../docs/decisions/ADR-0032-nature-atmosphere-priority.md). T000 is the research and human approval gate; T001+ implement only what it approves. M32 (0035) precedes it in the execution order; its terminal delivery is verified through its convergence PR.
+Status: COMPLETE (2026-12-07, PR#219-PR#228: T000-T005 delivered, T005 converged M33 and prepared the 0037 M34 bundle; full status history in Git)
 
 ## Shared task contract
 

@@ -3,12 +3,18 @@ name: CI
 on:
   pull_request:
     branches: [main]
-    # No `opened`: PRs open as drafts (ADR-0014/0015), where every job is
-    # skipped, so that event only produced an empty run. ready_for_review starts
-    # the real run; a PR opened directly as Ready gets no quality-gate until a
-    # push or a draft/Ready cycle (fail closed).
-    types: [reopened, synchronize, ready_for_review, converted_to_draft]
+    # `opened` (ADR-0039): scripts/deliver.ps1 may open a PR directly as Ready.
+    # A PR opened as a draft (`deliver.ps1 -Prepare`) still skips every job until
+    # ready_for_review starts the real run.
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   workflow_dispatch:
+  # Daily full matrix (ADR-0039 Decision 5, "au demarrage du pc"): the run is
+  # queued at 02:00 UTC and starts when the self-hosted runner (the human's PC)
+  # comes online, within GitHub's 24-hour queue limit. A Windows logon task
+  # (scripts/dispatch_full_ci.ps1) also dispatches one when main's head has no
+  # recent successful full run.
+  schedule:
+    - cron: '0 2 * * *'
 
 # This workflow executes only trusted repository changes on a persistent
 # development-machine runner; see docs/setup/self-hosted-runner.md.
@@ -26,7 +32,7 @@ env:
 jobs:
   scope:
     name: change-scope
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 10
     outputs:
@@ -55,7 +61,7 @@ jobs:
             $arguments = @('-NoProfile', '-NonInteractive', '-File', 'scripts/ci_change_scope.ps1',
               '-TestedRef', $env:GITHUB_SHA, '-OutputPath', 'build/ci-scope/scope.json',
               '-GitHubOutputPath', $env:GITHUB_OUTPUT)
-            if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $arguments += '-Full' }
+            if ($env:GITHUB_EVENT_NAME -in @('workflow_dispatch', 'schedule')) { $arguments += '-Full' }
             else { $arguments += @('-BaseRef', $env:BASE_SHA) }
             pwsh @arguments
             if ($LASTEXITCODE -ne 0) { throw "Change classification failed: $LASTEXITCODE" }
@@ -63,7 +69,8 @@ jobs:
             $summary = @("## CI applicability", "Tested commit: $($scope.tested)",
               "Base: $($scope.base); mode: $($scope.mode); changed paths: $($scope.changedPaths)",
               "Scope: $($scope.scope); full checks required: $($scope.fullRequired)")
-            $summary += if ($scope.fullRequired) { 'All five build/test presets, analysis and formatting are required.' }
+            $summary += if ($scope.fullRequired -and $env:GITHUB_EVENT_NAME -eq 'pull_request') { 'Per-PR checks are required: msvc-debug and clang-asan build/test, changed-file analysis and formatting (the full matrix runs daily and before convergence, ADR-0039).' }
+              elseif ($scope.fullRequired) { 'The full matrix is required: all five build/test presets, full analysis and formatting.' }
               else { 'Build/test presets, analysis and formatting are NOT APPLICABLE (not executed, not reported passing).' }
             $summary -join "`n`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           } finally { Stop-Transcript }
@@ -78,7 +85,7 @@ jobs:
 
   project-state:
     name: project-state
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 10
     steps:
@@ -94,14 +101,18 @@ jobs:
           Start-Transcript -Path build/evidence/project-state.log
           try {
             Write-Host "Commit: $env:GITHUB_SHA; PowerShell: $($PSVersionTable.PSVersion)"
-            # The three independent checks run concurrently; output is printed per
+            # The six independent checks run concurrently; output is printed per
             # check in this order and any nonzero exit fails the step.
             $checks = @(
               @{ Name = 'Project-state consistency'; Args = @('scripts/verify_project_state.ps1', '-CheckTracked') },
               @{ Name = 'Project-state fixtures'; Args = @('scripts/test_project_state.ps1') },
-              @{ Name = 'CI scope fixtures'; Args = @('scripts/test_ci_change_scope.ps1') }
+              @{ Name = 'CI scope fixtures'; Args = @('scripts/test_ci_change_scope.ps1') },
+              @{ Name = 'Delivery fixtures'; Args = @('scripts/test_deliver.ps1') },
+              @{ Name = 'Generated state'; Args = @('scripts/update_state.ps1', '-Check') },
+              @{ Name = 'Generated-state fixtures'; Args = @('scripts/test_update_state.ps1') },
+              @{ Name = 'Full-CI dispatch fixtures'; Args = @('scripts/test_dispatch_full_ci.ps1') }
             )
-            $results = $checks | ForEach-Object -ThrottleLimit 3 -Parallel {
+            $results = $checks | ForEach-Object -ThrottleLimit 7 -Parallel {
               $output = @(pwsh -NoProfile -File @($_.Args) 2>&1 | ForEach-Object { "$_" })
               [pscustomobject]@{ Name = $_.Name; ExitCode = $LASTEXITCODE; Output = $output }
             }
@@ -127,7 +138,7 @@ jobs:
   analysis:
     name: clang-tidy
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 90
     steps:
@@ -230,13 +241,15 @@ jobs:
   build:
     name: ${{ matrix.preset }}
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        preset: [msvc-debug, msvc-release, clang-release, clang-asan, clang-ubsan]
+        # Per PR: msvc-debug and clang-asan; scheduled and manual runs: the full
+        # matrix (ADR-0039 Decision 5).
+        preset: ${{ fromJSON(github.event_name == 'pull_request' && '["msvc-debug","clang-asan"]' || '["msvc-debug","msvc-release","clang-release","clang-asan","clang-ubsan"]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
@@ -370,7 +383,7 @@ jobs:
   format-check:
     name: clang-format
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 15
     steps:
@@ -405,7 +418,7 @@ jobs:
   quality-gate:
     name: quality-gate
     needs: [scope, project-state, build, analysis, format-check]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 10
     steps:
@@ -443,9 +456,9 @@ jobs:
           }
           if ($tested -cne $env:GITHUB_SHA) { $failures.Add('Scope does not describe this tested commit.') }
           if ($changed -cnotmatch '^(?:0|[1-9][0-9]*)$') { $failures.Add('Missing or invalid changed-path count.') }
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+          if ($env:GITHUB_EVENT_NAME -in @('workflow_dispatch', 'schedule')) {
             if ($mode -cne 'manual-full' -or $scope -cne 'full' -or $full -cne 'true') {
-              $failures.Add('Manual dispatch must require full validation.')
+              $failures.Add('Manual and scheduled runs must require full validation.')
             }
           } elseif ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
             if ($mode -cne 'delta' -or $base -cne $env:BASE_SHA) { $failures.Add('Scope does not describe the current PR base-to-tested-merge delta.') }
@@ -461,10 +474,11 @@ jobs:
             $expected = if ($required) { 'success' } else { 'skipped' }
             if ($actual -cne $expected) { $failures.Add("${job}: expected $expected, observed $actual") }
           }
-          # GitHub's build dependency is the aggregate of all five matrix jobs;
+          # GitHub's build dependency is the aggregate of all matrix jobs;
           # fail-fast:false preserves every result and any failure blocks success.
           $rows.Add("Scope: $scope; mode: $mode; base: $base; changed paths: $changed")
-          $rows.Add('Full build applicability covers msvc-debug, msvc-release, clang-release, clang-asan and clang-ubsan (clang-debug is local-only, ADR-0014 2026-12-03).')
+          $presets = if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { 'msvc-debug and clang-asan (per PR; the full matrix runs daily and before convergence, ADR-0039)' } else { 'msvc-debug, msvc-release, clang-release, clang-asan and clang-ubsan (full matrix)' }
+          $rows.Add("Build applicability covers $presets; clang-debug is local-only (ADR-0014 2026-12-03).")
           $passed = $failures.Count -eq 0
           $rows.Add("Gate accepted: $passed")
           foreach ($failure in $failures) { $rows.Add("REJECTED: $failure") }

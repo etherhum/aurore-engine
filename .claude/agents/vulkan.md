@@ -12,7 +12,7 @@ abstraction), and the current feature's spec/plan/tasks before starting.
 ## Scope
 
 - Everything under `engine/rhi/vulkan/src/` (backend, about 55k tokens; read
-  ranges, not whole files - see AGENTS.md 14.4/14.5).
+  ranges, not whole files - see AGENTS.md section 14 and `docs/architecture/code-map.md`).
 - Vulkan instance/device/queue setup, swapchain, command buffers,
   synchronization primitives, descriptor/bindless plumbing, validation
   layer integration.

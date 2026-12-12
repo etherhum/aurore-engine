@@ -1,6 +1,6 @@
 # Tasks: 0022 - Textured PBR material assets
 
-Status: COMPLETE (2026-11-05; terminal delivery verified 2026-11-06) — prepared by 0021:T007 (delivered, PR#121). T000 (research, the decision packet, the human's architecture approval and [ADR-0021](../../../docs/decisions/ADR-0021-textured-pbr-material-assets.md)) is COMPLETE (PR#122 delivered); T001 (the additive RHI texture path) is COMPLETE (PR#123 delivered); T002 (material and texture assets, the catalog and the licensed content) is COMPLETE (PR#124 delivered); T003 (the tangent basis and the mesh attribute layout) is COMPLETE (PR#125 delivered); T003a (the GPU material layout and the renderer binding) is COMPLETE (PR#126 delivered); T004 (scene persistence and the assignment model) is COMPLETE (PR#127 delivered); T005 (editor material authoring) is COMPLETE (PR#128 delivered); T006 (the complete real-editor material and persistence acceptance) is COMPLETE (PR#129 delivered); T007 (the M20 convergence and the M21 handoff) is COMPLETE (PR#130 delivered) on the approved design, with the draft's T003 re-split into T003 and T003a. M20 is COMPLETE.
+Status: COMPLETE (2026-11-05; full status history in Git)
 
 ## Shared task contract
 

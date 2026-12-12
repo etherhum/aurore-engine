@@ -1,6 +1,6 @@
 # Plan: 0029 - Editor Play/Stop (M26 / Phase 13c-playmode)
 
-Status: COMPLETE (2026-12-04; T005 delivered through PR#173, verified by 0030:T000; opened by 0029:T000 on 2026-12-03 after M24's verified delivery) — prepared by 0026:T005 from the approved M26 reservation (ADR-0024); T000 (research, the decision packet and the human's architecture approval) runs first and may re-split T001-T003, preserving IDs and R1-R8. The sections below describe boundaries to be confirmed or replaced by the T000 ADR; they are not approved designs.
+Status: COMPLETE (2026-12-04; full status history in Git)
 
 ## Authority and starting boundary
 

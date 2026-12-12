@@ -1,6 +1,6 @@
 # Spec: 0039 - Agentic foundation audit (M38 / Phase 0b-audit)
 
-Status: IN_PROGRESS (2026-12-11: T000 delivered (PR#256); T001 converges M38 with the human's re-plan; opened by 0039:T000 after M35's verified delivery; program and scope approved by the human, [ADR-0038](../../../docs/decisions/ADR-0038-agentic-foundation-program.md))
+Status: COMPLETE (2026-12-11, PR#256-PR#257: T000-T001 delivered, T001 converged M38 and prepared the 0040 M39 bundle; full status history in Git)
 
 ## Purpose and ownership
 

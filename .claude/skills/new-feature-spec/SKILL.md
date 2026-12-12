@@ -13,7 +13,7 @@ scaffold is a draft, never an approval.
 2. Create `.specify/specs/NNNN-slug/` with:
    - `spec.md`: status DRAFT, objective, requirements R1..Rn, non-goals,
      acceptance, referenced ADRs/known issues.
-   - `plan.md`: implementation boundary, affected modules (AGENTS.md 14.1),
+   - `plan.md`: implementation boundary, affected modules (`docs/architecture/code-map.md`),
      validation plan (CPU tests, live check via `live-editor-check`).
    - `tasks.md`: header like existing features (status line, shared task
      contract, `## Atomic tasks`), tasks following
