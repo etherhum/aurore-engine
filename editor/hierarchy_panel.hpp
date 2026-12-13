@@ -2,6 +2,10 @@
 
 #include <aurore/scene/scene.hpp>
 
+#include <optional>
+
+#include "menu_bar.hpp"
+
 namespace aurore::editor {
 
 class EditHistory;
@@ -12,6 +16,9 @@ class SelectionState;
 // Main performs the framing.
 struct HierarchyActions {
     bool frame_selected = false;
+    // A header button (Undo, Redo, Create Entity, Create Directional/Point Light) asks for its
+    // registry command; the editor runs it after the panels (0041:T003).
+    std::optional<MenuCommand> command;
 };
 
 // Draws the docked "Hierarchy" ImGui panel (spec 0012-editor-shell T004,

@@ -500,3 +500,9 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Fix (2026-12-09, 0037:T003d, PR [#239](https://github.com/etherhum/aurore-engine/pull/239)):** implemented as ADR-0036 "As built" records. Observed live on the RX 7900 XTX with validation on: `terrain_scene.json`, and the same terrain resized to 1024 m, seen whole from the orbit camera at about 1 km with no clipping or z-fighting. Delivery verified by 0037:T004 (`scripts/verify_delivery.ps1 -Pr 239`).
 - **Revisit:** closed 2026-12-09 (delivery verified); reopen if a larger view range or depth precision is needed (ADR-0036 reconsideration criteria).
 
+## KI-0023 — Project paths outside the Windows code page
+
+- **Status:** open, editor project loading. Observed during [0041:T008](../.specify/specs/0041-agent-harness/tasks.md) on Windows, MSVC Debug bf2c642.
+- **Reproduction:** open a temporary Sandbox manifest with an empty Assets directory under a folder named with 150 copies of U+754C. On the test system the editor stopped at project opening with "No mapping for the Unicode character exists in the target multi-byte code page." The same setup with 150 euro signs reached the editor.
+- **Workaround:** use a project path representable in the active code page. Keep scene paths within the separate 511-byte UTF-8 field limit.
+- **Exit:** verify opening projects with names outside the active code page and exercise scene loading and saving within the field limit.

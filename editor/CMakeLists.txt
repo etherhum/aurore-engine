@@ -1,64 +1,84 @@
+# The editor's ImGui-free logic (ADR-0040 Decision 6, 0041:T001): built once and linked by
+# the editor and the tests, which no longer compile these sources themselves. It has no
+# ImGui dependency, so the tests build it even when the editor executable is off.
+add_library(aurore_editor_core STATIC
+    asset_browser.cpp
+    asset_import.cpp
+    asset_resolution.cpp
+    builtin_cube.cpp
+    camera_authoring.cpp
+    collider_outline.cpp
+    command_registry.cpp
+    demo_scene.cpp
+    display_world.cpp
+    dock_settings.cpp
+    edit_history.cpp
+    editor_args.cpp
+    entity_name.cpp
+    entity_ops.cpp
+    environment_authoring.cpp
+    environment_import.cpp
+    environment_state.cpp
+    fog_authoring.cpp
+    frame_selection.cpp
+    light_feed.cpp
+    light_marker.cpp
+    material_authoring.cpp
+    menu_bar.cpp
+    model_preview.cpp
+    physics_authoring.cpp
+    placement.cpp
+    play_input.cpp
+    play_session.cpp
+    preview_geometry.cpp
+    preview_state.cpp
+    scene_draws.cpp
+    selection_state.cpp
+    sky_authoring.cpp
+    terrain_authoring.cpp
+    terrain_feed.cpp
+    terrain_sculpt.cpp
+    thumbnail_cache.cpp
+    vegetation_authoring.cpp
+    vegetation_feed.cpp
+    viewport_pick.cpp
+)
+
+target_link_libraries(aurore_editor_core
+    PUBLIC
+        aurore_engine
+    PRIVATE
+        aurore_compiler_options
+)
+
+if (NOT AURORE_BUILD_EDITOR)
+    return()
+endif()
+
 find_package(imgui CONFIG REQUIRED)
 find_package(imguizmo CONFIG REQUIRED)
 
 add_executable(aurore_editor
     main.cpp
+    editor_app.cpp
     viewport_panel.cpp
     hierarchy_panel.cpp
     scene_io_panel.cpp
     inspector_panel.cpp
     gizmo.cpp
-    selection_state.cpp
-    viewport_pick.cpp
-    dock_settings.cpp
     dock_layout.cpp
-    entity_name.cpp
-    edit_history.cpp
-    entity_ops.cpp
-    display_world.cpp
-    play_session.cpp
-    play_input.cpp
     input_panel.cpp
-    frame_selection.cpp
-    menu_bar.cpp
     menu_bar_draw.cpp
-    asset_resolution.cpp
-    asset_import.cpp
-    demo_scene.cpp
-    editor_args.cpp
-    builtin_cube.cpp
-    scene_draws.cpp
-    light_feed.cpp
-    terrain_feed.cpp
-    vegetation_feed.cpp
-    light_marker.cpp
-    asset_browser.cpp
     asset_browser_panel.cpp
-    thumbnail_cache.cpp
-    preview_geometry.cpp
-    model_preview.cpp
     asset_preview.cpp
-    preview_state.cpp
-    material_authoring.cpp
-    physics_authoring.cpp
-    camera_authoring.cpp
-    collider_outline.cpp
-    placement.cpp
-    environment_authoring.cpp
-    environment_import.cpp
-    environment_state.cpp
     environment_panel.cpp
-    fog_authoring.cpp
-    terrain_authoring.cpp
-    terrain_sculpt.cpp
-    vegetation_authoring.cpp
-    sky_authoring.cpp
     sky_panel.cpp
 )
 
 # The viewport shaders are owned by the scene renderer module (ADR-0020); the editor compiles none.
 target_link_libraries(aurore_editor
     PRIVATE
+        aurore_editor_core
         aurore_engine
         aurore_compiler_options
         imgui::imgui

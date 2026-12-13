@@ -3,11 +3,13 @@
 #include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/scene/scene.hpp>
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,25 +24,30 @@ using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Transform;
 using aurore::editor::command_enabled;
+using aurore::editor::command_name;
+using aurore::editor::CommandRegistry;
+using aurore::editor::CommandResult;
+using aurore::editor::CommandStatus;
 using aurore::editor::EditHistory;
 using aurore::editor::editor_mode;
 using aurore::editor::editor_mode_label;
 using aurore::editor::EditorMode;
 using aurore::editor::escape_command;
-using aurore::editor::execute_menu_command;
 using aurore::editor::MenuCommand;
 using aurore::editor::MenuOperations;
 using aurore::editor::MenuState;
 using aurore::editor::play_toggle_command;
 using aurore::editor::PlaySession;
+using aurore::editor::register_menu_commands;
 using aurore::editor::SelectionState;
 using aurore::scene::Scene;
 
 namespace {
 
-constexpr std::array<MenuCommand, 21> kAllCommands = {
+constexpr std::array<MenuCommand, 22> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
+    MenuCommand::NewScene,
     MenuCommand::LoadScene,
     MenuCommand::SaveScene,
     MenuCommand::SaveSceneAs,
@@ -74,13 +81,17 @@ struct Recorder {
 
     MenuOperations ops() {
         return MenuOperations{
+            .refusal = {},
             .choose_mesh_to_import =
                 [this] {
                     calls.emplace_back("choose_mesh");
                     return mesh_choice;
                 },
             .import_mesh =
-                [this](const std::filesystem::path& p) { calls.push_back("import:" + p.string()); },
+                [this](const std::filesystem::path& p) {
+                    calls.push_back("import:" + p.string());
+                    return CommandResult::success();
+                },
             .choose_environment_to_import =
                 [this] {
                     calls.emplace_back("choose_environment");
@@ -89,6 +100,12 @@ struct Recorder {
             .import_environment =
                 [this](const std::filesystem::path& p) {
                     calls.push_back("import_environment:" + p.string());
+                    return CommandResult::success();
+                },
+            .new_scene =
+                [this] {
+                    calls.emplace_back("new_scene");
+                    return CommandResult::success();
                 },
             .choose_scene_to_open =
                 [this] {
@@ -102,28 +119,106 @@ struct Recorder {
                 },
             .current_scene_path = [this] { return current; },
             .load_scene =
-                [this](const std::filesystem::path& p) { calls.push_back("load:" + p.string()); },
+                [this](const std::filesystem::path& p) {
+                    calls.push_back("load:" + p.string());
+                    return CommandResult::success();
+                },
             .save_scene =
-                [this](const std::filesystem::path& p) { calls.push_back("save:" + p.string()); },
-            .quit = [this] { calls.emplace_back("quit"); },
-            .undo = [this] { calls.emplace_back("undo"); },
-            .redo = [this] { calls.emplace_back("redo"); },
-            .duplicate = [this] { calls.emplace_back("duplicate"); },
-            .frame_selected = [this] { calls.emplace_back("frame"); },
-            .create_empty_entity = [this] { calls.emplace_back("create_empty"); },
-            .create_directional_light = [this] { calls.emplace_back("create_directional"); },
-            .create_point_light = [this] { calls.emplace_back("create_point"); },
-            .create_terrain = [this] { calls.emplace_back("create_terrain"); },
-            .create_vegetation = [this] { calls.emplace_back("create_vegetation"); },
-            .toggle_assets_panel = [this] { calls.emplace_back("toggle_assets"); },
-            .toggle_show_all_colliders = [this] { calls.emplace_back("toggle_colliders"); },
-            .play = [this] { calls.emplace_back("play"); },
-            .pause = [this] { calls.emplace_back("pause"); },
-            .step = [this] { calls.emplace_back("step"); },
-            .stop = [this] { calls.emplace_back("stop"); },
+                [this](const std::filesystem::path& p) {
+                    calls.push_back("save:" + p.string());
+                    return CommandResult::success();
+                },
+            .quit =
+                [this] {
+                    calls.emplace_back("quit");
+                    return CommandResult::success();
+                },
+            .undo =
+                [this] {
+                    calls.emplace_back("undo");
+                    return CommandResult::success();
+                },
+            .redo =
+                [this] {
+                    calls.emplace_back("redo");
+                    return CommandResult::success();
+                },
+            .duplicate =
+                [this] {
+                    calls.emplace_back("duplicate");
+                    return CommandResult::success();
+                },
+            .frame_selected =
+                [this] {
+                    calls.emplace_back("frame");
+                    return CommandResult::success();
+                },
+            .create_empty_entity =
+                [this] {
+                    calls.emplace_back("create_empty");
+                    return CommandResult::success();
+                },
+            .create_directional_light =
+                [this] {
+                    calls.emplace_back("create_directional");
+                    return CommandResult::success();
+                },
+            .create_point_light =
+                [this] {
+                    calls.emplace_back("create_point");
+                    return CommandResult::success();
+                },
+            .create_terrain =
+                [this] {
+                    calls.emplace_back("create_terrain");
+                    return CommandResult::success();
+                },
+            .create_vegetation =
+                [this] {
+                    calls.emplace_back("create_vegetation");
+                    return CommandResult::success();
+                },
+            .toggle_assets_panel =
+                [this] {
+                    calls.emplace_back("toggle_assets");
+                    return CommandResult::success();
+                },
+            .toggle_show_all_colliders =
+                [this] {
+                    calls.emplace_back("toggle_colliders");
+                    return CommandResult::success();
+                },
+            .play =
+                [this] {
+                    calls.emplace_back("play");
+                    return CommandResult::success();
+                },
+            .pause =
+                [this] {
+                    calls.emplace_back("pause");
+                    return CommandResult::success();
+                },
+            .step =
+                [this] {
+                    calls.emplace_back("step");
+                    return CommandResult::success();
+                },
+            .stop =
+                [this] {
+                    calls.emplace_back("stop");
+                    return CommandResult::success();
+                },
         };
     }
 };
+
+// Runs `command` the way the editor does: through a registry built from `state` and `ops`.
+// True when the command ran and succeeded.
+bool execute_menu_command(MenuCommand command, const MenuState& state, const MenuOperations& ops) {
+    CommandRegistry registry;
+    register_menu_commands(registry, [state] { return state; }, ops);
+    return registry.run(command_name(command)).ok();
+}
 
 MenuState everything_available() {
     return MenuState{
@@ -136,6 +231,7 @@ TEST_CASE("Each command is enabled only when its operation can do something", "[
     const MenuState none{};
     CHECK(command_enabled(MenuCommand::Quit, none));
     CHECK(command_enabled(MenuCommand::ImportEnvironment, none));
+    CHECK(command_enabled(MenuCommand::NewScene, none));
     CHECK(command_enabled(MenuCommand::LoadScene, none));
     CHECK(command_enabled(MenuCommand::SaveScene, none));
     CHECK(command_enabled(MenuCommand::SaveSceneAs, none));
@@ -167,8 +263,9 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 12> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 13> cases = {{
             {MenuCommand::Quit, "quit"},
+            {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
             {MenuCommand::Redo, "redo"},
             {MenuCommand::Duplicate, "duplicate"},
@@ -303,11 +400,18 @@ TEST_CASE("Menu commands drive the real history, duplicate and selection", "[edi
                          .gizmo_active = false};
     };
     MenuOperations ops;
-    ops.undo = [&] { static_cast<void>(history.undo(scene, selection)); };
-    ops.redo = [&] { static_cast<void>(history.redo(scene, selection)); };
+    ops.undo = [&] {
+        static_cast<void>(history.undo(scene, selection));
+        return CommandResult::success();
+    };
+    ops.redo = [&] {
+        static_cast<void>(history.redo(scene, selection));
+        return CommandResult::success();
+    };
     ops.duplicate = [&] {
         static_cast<void>(
             history.duplicate(scene, selection, selection.selected(scene.registry())));
+        return CommandResult::success();
     };
 
     // Nothing selected, nothing recorded: every Edit command is refused.
@@ -354,19 +458,28 @@ TEST_CASE("Create commands add one undoable light or entity under the selection"
                          .gizmo_active = false};
     };
     MenuOperations ops;
-    ops.undo = [&] { static_cast<void>(history.undo(scene, selection)); };
-    ops.redo = [&] { static_cast<void>(history.redo(scene, selection)); };
+    ops.undo = [&] {
+        static_cast<void>(history.undo(scene, selection));
+        return CommandResult::success();
+    };
+    ops.redo = [&] {
+        static_cast<void>(history.redo(scene, selection));
+        return CommandResult::success();
+    };
     ops.create_empty_entity = [&] {
         static_cast<void>(history.create(scene, selection, selection.selected(scene.registry())));
+        return CommandResult::success();
     };
     ops.create_directional_light = [&] {
         static_cast<void>(history.create_light(scene, selection,
                                                selection.selected(scene.registry()),
                                                aurore::ecs::LightType::Directional));
+        return CommandResult::success();
     };
     ops.create_point_light = [&] {
         static_cast<void>(history.create_light(
             scene, selection, selection.selected(scene.registry()), aurore::ecs::LightType::Point));
+        return CommandResult::success();
     };
 
     CHECK(execute_menu_command(MenuCommand::CreateEmptyEntity, state(), ops));
@@ -500,16 +613,24 @@ TEST_CASE("The Play controls drive the real Play session", "[editor][menu][play]
     ops.play = [&] {
         if (session.paused()) {
             session.resume();
-            return;
+            return CommandResult::success();
         }
         static_cast<void>(session.play(scene, selection, [](Scene& /*runtime*/) {}));
+        return CommandResult::success();
     };
-    ops.pause = [&] { session.pause(); };
+    ops.pause = [&] {
+        session.pause();
+        return CommandResult::success();
+    };
     ops.step = [&] {
         ticks_before_step = session.stats().ticks;
         static_cast<void>(session.step_once(scene, selection));
+        return CommandResult::success();
     };
-    ops.stop = [&] { static_cast<void>(session.stop(scene, selection)); };
+    ops.stop = [&] {
+        static_cast<void>(session.stop(scene, selection));
+        return CommandResult::success();
+    };
     const auto state = [&] {
         return MenuState{.playing = session.playing(), .paused = session.paused()};
     };
@@ -548,4 +669,155 @@ TEST_CASE("The Play controls drive the real Play session", "[editor][menu][play]
     CHECK(editor_mode(state()) == EditorMode::Edit);
     // In edit mode Escape is Quit again.
     CHECK(escape_command(state()) == MenuCommand::Quit);
+}
+
+TEST_CASE("Every menu command has a stable registry name", "[editor][menu][commands]") {
+    std::vector<std::string> names;
+    for (const MenuCommand command : kAllCommands) {
+        const std::string name = command_name(command);
+        CHECK_FALSE(name.empty());
+        CHECK(std::ranges::find(names, name) == names.end());
+        CHECK(aurore::editor::menu_command_named(name) == command);
+        CHECK(std::string(aurore::editor::menu_description(command)).size() > 10);
+        names.push_back(name);
+    }
+    // The automation endpoint and scenarios (M41) call these names.
+    CHECK(std::string(command_name(MenuCommand::ImportMesh)) == "file.import_mesh");
+    CHECK(std::string(command_name(MenuCommand::SaveSceneAs)) == "file.save_scene_as");
+    CHECK(std::string(command_name(MenuCommand::NewScene)) == "file.new_scene");
+    CHECK(std::string(command_name(MenuCommand::Undo)) == "edit.undo");
+    CHECK(std::string(command_name(MenuCommand::FrameSelected)) == "edit.frame_selected");
+    CHECK(std::string(command_name(MenuCommand::CreatePointLight)) == "create.point_light");
+    CHECK(std::string(command_name(MenuCommand::ToggleAssetsPanel)) == "view.toggle_assets_panel");
+    CHECK(std::string(command_name(MenuCommand::Stop)) == "play.stop");
+    CHECK_FALSE(aurore::editor::menu_command_named("edit.nothing").has_value());
+}
+
+TEST_CASE("The menu registers every command with its label and arguments",
+          "[editor][menu][commands]") {
+    Recorder recorder;
+    CommandRegistry registry;
+    register_menu_commands(registry, [] { return everything_available(); }, recorder.ops());
+
+    const auto specs = registry.list();
+    REQUIRE(specs.size() == kAllCommands.size());
+    for (std::size_t i = 0; i < kAllCommands.size(); ++i) {
+        CHECK(specs[i]->name == command_name(kAllCommands[i]));
+        CHECK(specs[i]->label == aurore::editor::menu_label(kAllCommands[i]));
+        const bool takes_path = kAllCommands[i] == MenuCommand::ImportMesh ||
+                                kAllCommands[i] == MenuCommand::ImportEnvironment ||
+                                kAllCommands[i] == MenuCommand::LoadScene ||
+                                kAllCommands[i] == MenuCommand::SaveSceneAs;
+        const nlohmann::json schema = aurore::editor::argument_schema(*specs[i]);
+        CHECK(schema["required"] == nlohmann::json::array());
+        CHECK(schema["properties"].contains("path") == takes_path);
+        if (takes_path) {
+            CHECK(schema["properties"]["path"]["format"] == "path");
+        }
+    }
+    CHECK(recorder.calls.empty());
+}
+
+TEST_CASE("A disabled menu command says why", "[editor][menu][commands]") {
+    using aurore::editor::command_disabled_reason;
+    const MenuState none{};
+    CHECK(std::string(command_disabled_reason(MenuCommand::Undo, none)) == "nothing to undo");
+    CHECK(std::string(command_disabled_reason(MenuCommand::Redo, none)) == "nothing to redo");
+    CHECK(std::string(command_disabled_reason(MenuCommand::Duplicate, none)) ==
+          "no entity is selected");
+    CHECK(std::string(command_disabled_reason(MenuCommand::Stop, none)) == "not playing");
+    CHECK(std::string(command_disabled_reason(MenuCommand::Pause, none)) == "not playing");
+    CHECK(std::string(command_disabled_reason(MenuCommand::Step, MenuState{.playing = true})) ==
+          "Step runs only while Play is paused");
+    CHECK(std::string(command_disabled_reason(MenuCommand::Play, MenuState{.playing = true})) ==
+          "Play is already running");
+    CHECK(command_disabled_reason(MenuCommand::CreateTerrain, none) == nullptr);
+    MenuState dragging = everything_available();
+    dragging.gizmo_active = true;
+    CHECK(std::string(command_disabled_reason(MenuCommand::SaveScene, dragging)) ==
+          "a gizmo drag owns the input");
+    CHECK(command_disabled_reason(MenuCommand::Quit, dragging) == nullptr);
+
+    Recorder recorder;
+    CommandRegistry registry;
+    register_menu_commands(registry, [] { return MenuState{}; }, recorder.ops());
+    const CommandResult refused = registry.run("edit.undo");
+    CHECK(refused.status == CommandStatus::Refused);
+    CHECK(refused.message == "nothing to undo");
+    CHECK(recorder.calls.empty());
+}
+
+TEST_CASE("A path argument replaces the dialog", "[editor][menu][commands]") {
+    Recorder recorder;
+    CommandRegistry registry;
+    register_menu_commands(registry, [] { return everything_available(); }, recorder.ops());
+
+    CHECK(registry.run("file.load_scene", {{"path", "levels/one.json"}}).ok());
+    CHECK(registry.run("file.save_scene_as", {{"path", "levels/two.json"}}).ok());
+    CHECK(registry.run("file.import_mesh", {{"path", "models/rock.glb"}}).ok());
+    CHECK(registry.run("file.import_environment", {{"path", "skies/dawn.hdr"}}).ok());
+    CHECK(recorder.calls == std::vector<std::string>{"load:levels/one.json", "save:levels/two.json",
+                                                     "import:models/rock.glb",
+                                                     "import_environment:skies/dawn.hdr"});
+}
+
+TEST_CASE("A closed dialog is Cancelled and bad arguments run nothing",
+          "[editor][menu][commands]") {
+    Recorder recorder;
+    CommandRegistry registry;
+    register_menu_commands(registry, [] { return everything_available(); }, recorder.ops());
+
+    const CommandResult cancelled = registry.run("file.load_scene");
+    CHECK(cancelled.status == CommandStatus::Cancelled);
+    CHECK(cancelled.message == "file.load_scene: no file chosen");
+    CHECK(recorder.calls == std::vector<std::string>{"choose_open"});
+
+    recorder.calls.clear();
+    CHECK(registry.run("file.load_scene", {{"path", 3}}).status == CommandStatus::InvalidArguments);
+    CHECK(registry.run("file.save_scene", {{"path", "x.json"}}).status ==
+          CommandStatus::InvalidArguments);
+    CHECK(recorder.calls.empty());
+}
+
+TEST_CASE("The editor's refusal stops a command before its dialog", "[editor][menu][commands]") {
+    Recorder recorder;
+    MenuOperations ops = recorder.ops();
+    ops.refusal = [](MenuCommand command) -> std::optional<std::string> {
+        if (command == MenuCommand::ImportMesh || command == MenuCommand::SaveScene) {
+            return std::string("Stop Play first");
+        }
+        return std::nullopt;
+    };
+    CommandRegistry registry;
+    register_menu_commands(registry, [] { return everything_available(); }, std::move(ops));
+
+    for (const char* name : {"file.import_mesh", "file.save_scene"}) {
+        const CommandResult refused = registry.run(name);
+        CHECK(refused.status == CommandStatus::Refused);
+        CHECK(refused.message == "Stop Play first");
+    }
+    CHECK(recorder.calls.empty());
+    CHECK(registry.run("edit.undo").ok());
+    CHECK(recorder.calls == std::vector<std::string>{"undo"});
+}
+
+TEST_CASE("A menu command returns its operation's result", "[editor][menu][commands]") {
+    Recorder recorder;
+    MenuOperations ops = recorder.ops();
+    ops.import_mesh = [](const std::filesystem::path&) {
+        return CommandResult::failed("not a glTF file");
+    };
+    ops.create_point_light = [] {
+        return CommandResult::success("Created point light 4:0",
+                                      nlohmann::json{{"entity", {{"index", 4}}}});
+    };
+    CommandRegistry registry;
+    register_menu_commands(registry, [] { return everything_available(); }, std::move(ops));
+
+    const CommandResult failed = registry.run("file.import_mesh", {{"path", "bad.glb"}});
+    CHECK(failed.status == CommandStatus::Failed);
+    CHECK(failed.message == "not a glTF file");
+    const CommandResult created = registry.run("create.point_light");
+    CHECK(created.ok());
+    CHECK(created.data["entity"]["index"] == 4);
 }

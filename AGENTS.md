@@ -1,10 +1,11 @@
 # AGENTS.md — Operating manual for AI agents working on Aurore
 
-This file is tool-agnostic: Claude Code, opencode, Cursor, GitHub Copilot and
-similar tools use it (section 15). Claude Code is the primary tool; its adapters
-live under `.claude/` (`commands/next.md`, `commands/objective.md`, `agents/`,
-`skills/`, `settings.json`) and `CLAUDE.md`. They mirror these rules and never
-replace the project memory. The repository is the source of truth (constitution
+This file is tool-agnostic: Claude Code, Codex, opencode, Cursor, GitHub Copilot
+and similar tools use it (section 15). The protocols, roles and procedures live
+once under [`.agents/`](.agents/README.md)
+([ADR-0041](docs/decisions/ADR-0041-agent-agnostic-workflow.md)); tool adapters
+(`CLAUDE.md` and `.claude/` for Claude Code) only point there and never replace
+the project memory. The repository is the source of truth (constitution
 section 4); do not rely on conversation memory.
 
 ## 0. Before any significant task
@@ -27,11 +28,11 @@ OBJECTIVE -> RESEARCH -> ONE DECISION BATCH -> MILESTONES/FEATURES/TASKS
   -> /next per task: IMPLEMENT -> VALIDATE -> REVIEW -> SAME-PR DELIVERY -> STOP
 ```
 
-- `/objective <text>` (`.claude/commands/objective.md`) turns a human objective
+- `/objective <text>` (`.agents/protocols/objective.md`) turns a human objective
   into research, ADRs, milestones and task bundles, asks every design decision in
   one batch and registers the approved bundle in one PR
   ([ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) Decision 6).
-- `/next`, or an unqualified "go"/"continue", runs `.claude/commands/next.md`: one
+- `/next`, or an unqualified "go"/"continue", runs `.agents/protocols/next.md`: one
   task, or one batch of up to five consecutive light tasks, then stop. Heavy tasks
   run alone. Other tools read that Markdown directly.
 - `PROJECT_STATUS.md` holds the generated checkpoint; `MILESTONES.md` the ordered
@@ -167,7 +168,7 @@ test, ignore a benchmark regression, add an arbitrary dependency, modify
 systems out of scope for the current task, or declare a feature DONE
 without convergence + validation.
 
-## 10. Agent specialization (`.claude/agents/`)
+## 10. Agent specialization (`.agents/roles/`)
 
 Agents communicate through repository artifacts, not conversation memory. Each
 has a scope, allowed files, forbidden actions, required reading and validation:
@@ -214,15 +215,16 @@ an issue only through the PR's actual closing reference.
 ## 14. Commands and reading budget
 
 ```powershell
-cmake --preset msvc-debug
-cmake --build --preset msvc-debug
-ctest --preset msvc-debug --output-on-failure      # or -L <module>
-./scripts/verify_quality.ps1 -Check Format
+./scripts/dev.ps1 configure                  # msvc-debug unless -Preset is given
+./scripts/dev.ps1 build
+./scripts/dev.ps1 test                       # or: test -Label <module>
+./scripts/dev.ps1 format                     # check; tidy: Tidy on the changed files
 pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json
-& .\build\msvc-debug\editor\aurore_editor.exe --project <copy of projects/Sandbox>
+./scripts/dev.ps1 editor -Scene <file>       # the editor on a fresh temp copy of projects/Sandbox
 ```
 
-Run them in the x64 developer shell. Sanitizer presets are `clang-asan` and
+`scripts/dev.ps1` enters the x64 Visual Studio developer environment and sets
+`VCPKG_ROOT` itself, from any PowerShell. Sanitizer presets are `clang-asan` and
 `clang-ubsan`; Tidy uses `clang-analysis`. Use a temp copy of `projects/Sandbox`
 for live runs: imports write into the project.
 
@@ -241,12 +243,16 @@ traps and work slices.
 - Delegate independent reads and reviews to read-only subagents rather than
   loading everything into one context.
 
-## 15. Other tools (opencode, Cursor, Copilot)
+## 15. Agent tools (Claude Code, Codex, opencode, Cursor, Copilot)
 
-They read this file natively. The commands are plain Markdown: to run one, ask
-the tool to follow `.claude/commands/next.md` or `.claude/commands/objective.md`
-step by step (with the objective text for the latter). `.claude/agents/*.md`
-describe roles any tool can adopt; `.claude/skills/*/SKILL.md` are procedures
-(for example `live-editor-check`). There are no duplicate adapter files; a
-tool-specific rule belongs in that tool's own settings, never in a copy of these
-rules.
+Codex, opencode, Cursor and Copilot read this file natively; Claude Code reads it
+through `CLAUDE.md`. The protocols are plain Markdown: a tool without slash
+commands runs one by following `.agents/protocols/next.md` or
+`.agents/protocols/objective.md` step by step (with the objective text for the
+latter). `.agents/roles/*.md` describe roles any tool can adopt;
+`.agents/procedures/*.md` are procedures (for example `live-editor-check`).
+Claude Code's `.claude/commands`, `.claude/agents` and `.claude/skills` are
+adapters of a few lines that point to these files. A tool-specific rule belongs
+in that tool's own settings, never in a copy of these rules. A check a tool
+cannot perform (a GUI step without editor piloting, before 0042:T005) stays
+pending for the human; it is never assumed.

@@ -1,0 +1,1826 @@
+// The editor's direct opaque viewport pass writes color and full Entity IDs
+// together (ADR-0017). Viewport metadata is published only after actual frame
+// submission; an admitted image-local left click reads those pixels before the
+// next overwrite and applies the result to the one shared SelectionState.
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include "editor_app.hpp"
+
+#include <aurore/assets/asset_manager.hpp>
+#include <aurore/core/camera.hpp>
+#include <aurore/core/logging.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/ecs/view.hpp>
+#include <aurore/materials/material_instance.hpp>
+#include <aurore/platform/application.hpp>
+#include <aurore/platform/file_dialog.hpp>
+#include <aurore/rhi/device.hpp>
+#include <aurore/rhi/vulkan_native_handles.hpp>
+#include <aurore/scene/scene.hpp>
+#include <aurore/scene/terrain.hpp>
+#include <aurore/scene/vegetation.hpp>
+#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
+
+// ImGuizmo.h requires imgui.h's types (ImDrawList, ImVec2, etc.) to
+// already be visible - clang-format's include-sorting would otherwise
+// alphabetize ImGuizmo.h before imgui.h and break the build.
+// clang-format off
+#include <imgui.h>
+#include <ImGuizmo.h>
+// clang-format on
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <format>
+#include <imgui_impl_vulkan.h>
+#include <imgui_impl_win32.h>
+#include <memory>
+#include <optional>
+#include <shellapi.h>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "asset_browser_panel.hpp"
+#include "asset_import.hpp"
+#include "asset_preview.hpp"
+#include "asset_resolution.hpp"
+#include "builtin_assets.hpp"
+#include "builtin_cube.hpp"
+#include "demo_color.hpp"
+#include "demo_scene.hpp"
+#include "display_world.hpp"
+#include "dock_layout.hpp"
+#include "dock_settings.hpp"
+#include "edit_history.hpp"
+#include "editor_args.hpp"
+#include "entity_ops.hpp"
+#include "environment_authoring.hpp"
+#include "environment_import.hpp"
+#include "environment_panel.hpp"
+#include "environment_state.hpp"
+#include "frame_selection.hpp"
+#include "hierarchy_panel.hpp"
+#include "input_panel.hpp"
+#include "inspector_panel.hpp"
+#include "light_feed.hpp"
+#include "light_marker.hpp"
+#include "material_authoring.hpp"
+#include "menu_bar.hpp"
+#include "placement.hpp"
+#include "play_input.hpp"
+#include "play_session.hpp"
+#include "preview_geometry.hpp"
+#include "project_files.hpp"
+#include "scene_draws.hpp"
+#include "scene_io_panel.hpp"
+#include "selection_state.hpp"
+#include "sky_panel.hpp"
+#include "terrain_authoring.hpp"
+#include "terrain_feed.hpp"
+#include "terrain_sculpt.hpp"
+#include "vegetation_authoring.hpp"
+#include "vegetation_feed.hpp"
+#include "viewport_panel.hpp"
+#include "viewport_pick.hpp"
+
+// Per imgui_impl_win32.h's own instructions: this is intentionally not
+// declared in the header (to avoid it dragging <windows.h> into every
+// consumer) - copied here since this file already includes <windows.h>
+// for its own Win32-bridging purposes.
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam,
+                                                             LPARAM lParam);
+
+using aurore::platform::Application;
+using aurore::platform::Key;
+using aurore::platform::WindowDesc;
+namespace rhi = aurore::rhi;
+namespace core = aurore::core;
+namespace ecs = aurore::ecs;
+namespace scene = aurore::scene;
+namespace editor = aurore::editor;
+namespace platform = aurore::platform;
+namespace assets = aurore::assets;
+namespace scene_renderer = aurore::scene_renderer;
+
+namespace aurore::editor {
+
+namespace {
+
+// Zoom limits, shared by the scroll-wheel zoom and by Frame Selected so a framing result never
+// leaves the range the existing controls allow.
+constexpr float kMinOrbitDistance = kOrbitMinDistance;
+constexpr float kMaxOrbitDistance = kOrbitMaxDistance; // ADR-0036 section 5
+
+// Scene files are chosen through the OS dialogs (ADR-0019 section 4); the path field keeps
+// working. A dialog opens in the folder of the current scene path; when that is the project's
+// default scene folder it is created first (a fresh project has none, and the dialog would
+// otherwise fall back to an unrelated folder).
+const std::array<platform::FileFilter, 2> scene_file_filters = {
+    platform::FileFilter{.name = "Scene files", .pattern = "*.json"},
+    platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+// File > Import Mesh... (ADR-0019 section 5): the OS dialog starts in the project's Assets
+// folder; the one-line result (success or the cause of a refusal) shows in the Scene panel.
+const std::array<platform::FileFilter, 2> mesh_file_filters = {
+    platform::FileFilter{.name = "glTF models", .pattern = "*.glb;*.gltf"},
+    platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+// The texture slots of the Inspector's Material entry (ADR-0021 section 9): PNG and JPEG.
+const std::array<platform::FileFilter, 2> texture_file_filters = {
+    platform::FileFilter{.name = "PNG and JPEG images", .pattern = "*.png;*.jpg;*.jpeg"},
+    platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+// The Terrain entry's Import Height Map (0037:T003, ADR-0035 section 4): a 16-bit greyscale PNG
+// or a raw little-endian .r16.
+const std::array<platform::FileFilter, 2> height_map_file_filters = {
+    platform::FileFilter{.name = "Height maps (16-bit PNG, R16)", .pattern = "*.png;*.r16"},
+    platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+// File > Import Environment... (0028:T000): a Radiance .hdr, registered as an environment
+// asset; the Scene window's combo and the Assets window list it on the next frame.
+const std::array<platform::FileFilter, 2> environment_file_filters = {
+    platform::FileFilter{.name = "Radiance HDR images", .pattern = "*.hdr"},
+    platform::FileFilter{.name = "All files", .pattern = "*.*"}};
+
+// The default shading inputs (ADR-0020 section 4, ADR-0021 section 6): roughness/metallic of a
+// mid-rough dielectric, close to lighting_demo's 0.45/0.
+materials::MaterialParams default_material_params() {
+    constexpr float kDefaultRoughness = 0.5F;
+    constexpr float kDefaultMetallic = 0.0F;
+    materials::MaterialParams params{};
+    params.roughness = kDefaultRoughness;
+    params.metallic = kDefaultMetallic;
+    return params;
+}
+
+// The error material of an unresolved MaterialRef (ADR-0021 section 6): an opaque magenta,
+// rough dielectric created once, so the geometry stays visible and pickable; the reference
+// itself is kept and saved unchanged.
+materials::MaterialParams error_material_params() {
+    materials::MaterialParams params{};
+    params.albedo[0] = 1.0F;
+    params.albedo[1] = 0.0F;
+    params.albedo[2] = 1.0F;
+    params.roughness = 0.8F;
+    params.metallic = 0.0F;
+    return params;
+}
+
+// The procedural grass's material (0038:T003b): a rough green dielectric that lets the sun
+// through like the leaves; each blade tints it with its colour variation.
+materials::MaterialParams grass_material_params() {
+    materials::MaterialParams params{};
+    params.albedo[0] = 0.22F;
+    params.albedo[1] = 0.42F;
+    params.albedo[2] = 0.10F;
+    params.roughness = 0.85F;
+    params.metallic = 0.0F;
+    params.flags = materials::kMaterialFlagTranslucency;
+    params.translucency = 0.35F;
+    return params;
+}
+
+platform::WindowDesc editor_window_desc() {
+    WindowDesc win_desc;
+    win_desc.width = 1600;
+    win_desc.height = 900;
+    win_desc.title = "Aurore Editor";
+    return win_desc;
+}
+
+std::unique_ptr<rhi::Device> create_editor_device(platform::Application& app) {
+    rhi::DeviceDesc device_desc{};
+    device_desc.native_window_handle = app.window().native_handle();
+    device_desc.width = app.window().width();
+    device_desc.height = app.window().height();
+    device_desc.enable_validation = true;
+    return rhi::Device::create(device_desc);
+}
+
+// The one scene renderer draws both views (ADR-0020): lit pipelines for the viewport images'
+// formats, light culling and instance buffers. Its shaders are built next to it.
+std::unique_ptr<scene_renderer::SceneRenderer> create_editor_renderer(rhi::Device& device) {
+    scene_renderer::SceneRendererDesc renderer_desc{};
+    renderer_desc.color_format = kViewportColorFormat;
+    renderer_desc.entity_id_output = true;
+    // The optional visible environment (ADR-0023 section 7): the Renderer tab only; a preview
+    // renderer never creates this pipeline.
+    renderer_desc.environment_background = true;
+    try {
+        return std::make_unique<scene_renderer::SceneRenderer>(device, renderer_desc);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot create the scene renderer: {}", ex.what());
+        throw EditorStartupError("scene renderer");
+    }
+}
+
+// The 1x1 white texture the entity's DemoColor tints (ADR-0020 section 4).
+rhi::Texture load_white_texture(rhi::Device& device) {
+    const rhi::Texture white_texture =
+        device.create_texture_from_file(std::filesystem::path(AURORE_EDITOR_WHITE_TEXTURE));
+    if (!white_texture.valid()) {
+        AURORE_LOG_ERROR("Editor", "Cannot load the default white texture {}",
+                         AURORE_EDITOR_WHITE_TEXTURE);
+        throw EditorStartupError("white texture");
+    }
+    return white_texture;
+}
+
+// Ends the open sculpt or paint stroke (one undo entry) and logs it.
+void log_stroke_end(const TerrainStrokeEnd& end) {
+    if (!end.ended) {
+        return;
+    }
+    const bool paint = end.settings.brush == editor::SculptBrush::Paint;
+    AURORE_LOG_INFO("Editor",
+                    "Terrain stroke ({}{}) on entity {}:{}: {} x {} samples from ({}, {}), {}",
+                    editor::kSculptBrushNames[static_cast<std::size_t>(end.settings.brush)],
+                    paint ? " layer " + std::to_string(end.settings.layer) : std::string{},
+                    end.entity.index, end.entity.generation, end.rect.width, end.rect.depth,
+                    end.rect.x, end.rect.z, end.recorded ? "one undo entry" : "nothing recorded");
+}
+
+void log_plant_stroke_end(const PlantStrokeEnd& end) {
+    if (end.ended) {
+        AURORE_LOG_INFO("Editor", "Plant stroke: {} added, {} removed, {}", end.added, end.removed,
+                        end.recorded ? "one undo entry" : "nothing recorded");
+    }
+}
+
+nlohmann::json entity_json(ecs::Entity entity) {
+    return nlohmann::json{{"index", entity.index}, {"generation", entity.generation}};
+}
+
+// A domain result (ok + message) as a command result.
+CommandResult outcome(bool ok, std::string message) {
+    return ok ? CommandResult::success(std::move(message))
+              : CommandResult::failed(std::move(message));
+}
+
+// A failure that is also logged as an error.
+CommandResult logged_failure(std::string message) {
+    AURORE_LOG_ERROR("Editor", "{}", message);
+    return CommandResult::failed(std::move(message));
+}
+
+// A creation command's result: the new entity, selected (one undoable entry).
+CommandResult created_result(std::string_view what, ecs::Entity created) {
+    if (created == ecs::kNullEntity) {
+        return CommandResult::failed("Create " + std::string(what) + " failed");
+    }
+    return CommandResult::success(
+        std::format("Created {} {}:{}", what, created.index, created.generation),
+        nlohmann::json{{"entity", entity_json(created)}});
+}
+
+} // namespace
+
+EditorApp::EditorApp(assets::Project project, EditorOptions options)
+    : project_(std::move(project)), app_(editor_window_desc()), device_(create_editor_device(app_)),
+      // One AssetManager per process, bound to the one open project (ADR-0019 section 1). It is
+      // created before any GPU content so a project whose Assets/ cannot be read fails here with
+      // nothing but the device to tear down.
+      asset_manager_(*device_), project_opened_(open_project()),
+      renderer_(create_editor_renderer(*device_)), white_texture_(load_white_texture(*device_)),
+      default_material_(*device_, rhi::PipelineHandle{}, default_material_params()),
+      draw_material_{.material_index = default_material_.material_index(),
+                     .bindless_texture_index = white_texture_.bindless_index},
+      error_material_(*device_, rhi::PipelineHandle{}, error_material_params()),
+      error_draw_material_{.material_index = error_material_.material_index(),
+                           .bindless_texture_index = white_texture_.bindless_index},
+      grass_material_(*device_, rhi::PipelineHandle{}, grass_material_params()),
+      grass_draw_material_{.material_index = grass_material_.material_index(),
+                           .bindless_texture_index = white_texture_.bindless_index},
+      native_(rhi::vulkan::native_handles(*device_)), imgui_initialized_(initialize_imgui()),
+      vertex_buffer_(create_cube_buffer(rhi::BufferUsage::VertexBuffer,
+                                        builtin_cube_geometry().positions.data(),
+                                        sizeof(builtin_cube_geometry().positions))),
+      attribute_buffer_(create_cube_buffer(rhi::BufferUsage::VertexBuffer,
+                                           builtin_cube_geometry().attributes.data(),
+                                           sizeof(builtin_cube_geometry().attributes))),
+      index_buffer_(create_cube_buffer(rhi::BufferUsage::IndexBuffer,
+                                       builtin_cube_geometry().indices.data(),
+                                       sizeof(builtin_cube_geometry().indices))),
+      builtin_meshes_registered_(register_builtin_meshes()), sphere_mesh_(find_demo_sphere()),
+      editor_scene_(std::make_unique<scene::Scene>()), material_applier_(asset_manager_),
+      material_context_(asset_manager_), environment_state_(*device_, asset_manager_),
+      scene_clock_start_(std::chrono::steady_clock::now()), terrain_feed_(*device_),
+      terrain_textures_([this](assets::AssetId id, assets::TextureRole role) {
+          const assets::ResolveResult resolved = asset_manager_.resolve_texture(id, role);
+          if (!resolved.ok()) {
+              AURORE_LOG_WARN("Editor", "A terrain layer texture does not resolve: {}",
+                              resolved.detail);
+          }
+          const rhi::Texture* texture = asset_manager_.find_texture(id, role);
+          return texture != nullptr ? texture->bindless_index : scene_renderer::kNoTexture;
+      }) {
+
+    // Owned beside the scene and selection; cleared when a scene load commits. Replays of
+    // material edits (undo/redo) go through the resident materials (ADR-0021 section 9);
+    // `material_context_` is the state the Inspector's Material entry shares with this file.
+    edit_history_.set_material_applier(&material_applier_);
+    // The terrain tool mode (0037:T003a) and the plant brush (0038:T004): edited in the
+    // Inspector; a stroke is finished before anything replaces its scene or history.
+    material_context_.terrain_tool = &terrain_tool_;
+    material_context_.plant_tool = &plant_tool_;
+
+    // A scene given on the command line replaces the demo scene; run() loads it once the editor
+    // is complete, so a failure still tears everything down.
+    startup_scene_ = std::move(options.scene);
+    if (!startup_scene_.has_value()) {
+        build_demo_scene();
+    }
+
+    // Unique_ptrs (not plain locals) so both views can be explicitly destroyed before
+    // ImGui_ImplVulkan_Shutdown() below - ~ViewportPanel() calls
+    // ImGui_ImplVulkan_RemoveTexture(), which must not run after the backend has been shut
+    // down. Indexed by editor::ViewMode.
+    view_panels_[static_cast<std::size_t>(editor::ViewMode::Unlit)] =
+        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Unlit);
+    view_panels_[static_cast<std::size_t>(editor::ViewMode::Lit)] =
+        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Lit);
+
+    camera_.aspect =
+        16.0F / 9.0F; // recomputed from the viewport panel's own size each frame below.
+    // The long view range (ADR-0036 section 5): the scene renderer draws it with reverse-Z.
+    camera_.near_plane = editor::kEditorNearPlane;
+    camera_.far_plane = editor::kEditorFarPlane;
+
+    // Scene path field (T005, spec.md's "Open questions"): the project's default scene file
+    // (<project>/Assets/Scenes/editor_scene.json, ADR-0019 section 1) that the File menu's
+    // open/save dialogs and the path field both replace. The field is UTF-8 text; a default that
+    // would not fit (never truncate inside a multi-byte sequence) falls back to the bare relative
+    // file name.
+    {
+        std::string default_path = editor::scene_path_to_text(editor::default_scene_path(project_));
+        if (default_path.size() >= sizeof(scene_path_buffer_)) {
+            default_path = "editor_scene.json";
+        }
+        std::memcpy(scene_path_buffer_, default_path.c_str(), default_path.size() + 1);
+    }
+
+    // The thumbnails and the preview pane of the Assets window (0023:T003): a second,
+    // preview-only scene renderer plus pooled images, shading with the editor's default material.
+    try {
+        asset_preview_ =
+            std::make_unique<editor::AssetPreview>(*device_, asset_manager_, draw_material_);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot create the asset previews: {}", ex.what());
+        throw EditorStartupError("asset previews");
+    }
+    // Every menu item, shortcut and panel button runs through the registry (0041:T003).
+    register_menu_commands(
+        commands_, [this] { return current_menu_state(); }, make_menu_operations());
+    add_list_command(commands_);
+
+    last_width_ = app_.window().width();
+    last_height_ = app_.window().height();
+    last_mouse_x_ = app_.input().state().mouse_x();
+    last_mouse_y_ = app_.input().state().mouse_y();
+}
+
+EditorApp::~EditorApp() = default;
+
+bool EditorApp::open_project() {
+    try {
+        asset_manager_.open_project(project_);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", ex.what());
+        throw EditorStartupError("project");
+    }
+    return true;
+}
+
+bool EditorApp::initialize_imgui() {
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    // Image/gizmo drags edit scene content; title bars and tabs still move panels.
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
+    ImGui::StyleColorsDark();
+    // Only a genuinely fresh settings state gets the initial dock arrangement; any
+    // existing imgui.ini (even a floating-only one) is a user layout, left untouched.
+    apply_initial_layout_ =
+        editor::dock_settings_are_fresh(io.IniFilename != nullptr ? io.IniFilename : "");
+
+    // While the mouse is captured in Play, ImGui gets no mouse or keyboard message (ADR-0027
+    // section 6); the platform still records them for the actions, Escape and Ctrl+P.
+    app_.window().set_message_hook(
+        [this](void* hwnd, std::uint32_t msg, std::uintptr_t wparam, std::intptr_t lparam) -> bool {
+            const bool input_message = (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
+                                       (msg >= WM_KEYFIRST && msg <= WM_KEYLAST);
+            if (imgui_input_blocked_ && input_message) {
+                return false;
+            }
+            const LRESULT result = ImGui_ImplWin32_WndProcHandler(
+                static_cast<HWND>(hwnd), static_cast<UINT>(msg), static_cast<WPARAM>(wparam),
+                static_cast<LPARAM>(lparam));
+            return result != 0;
+        });
+
+    ImGui_ImplWin32_Init(app_.window().native_handle());
+    io.BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
+
+    color_format_ = native_.swapchain_color_format;
+
+    ImGui_ImplVulkan_InitInfo init_info{};
+    init_info.ApiVersion = VK_API_VERSION_1_3;
+    init_info.Instance = native_.instance;
+    init_info.PhysicalDevice = native_.physical_device;
+    init_info.Device = native_.device;
+    init_info.QueueFamily = native_.queue_family_index;
+    init_info.Queue = native_.graphics_queue;
+    // The editor's own sets (the view panels) plus one per cached thumbnail and the pane.
+    constexpr std::uint32_t kEditorImGuiSets = 16;
+    init_info.DescriptorPoolSize = kEditorImGuiSets + editor::AssetPreview::kImGuiDescriptorSets;
+    init_info.MinImageCount = 2;
+    init_info.ImageCount = native_.swapchain_image_count;
+    init_info.UseDynamicRendering = true;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &color_format_;
+    ImGui_ImplVulkan_Init(&init_info);
+    return true;
+}
+
+rhi::BufferHandle EditorApp::create_cube_buffer(rhi::BufferUsage usage, const void* data,
+                                                std::size_t size) {
+    rhi::BufferDesc buffer_desc{};
+    buffer_desc.size = size;
+    buffer_desc.usage = usage | rhi::BufferUsage::TransferDst;
+    buffer_desc.memory = rhi::MemoryUsage::GpuOnly;
+    const rhi::BufferHandle buffer = device_->create_buffer(buffer_desc);
+    device_->upload_buffer_data(buffer, 0, data, size);
+    return buffer;
+}
+
+void EditorApp::register_marker_mesh(assets::AssetId id, const MarkerGeometry& geometry) {
+    const rhi::BufferHandle positions =
+        create_cube_buffer(rhi::BufferUsage::VertexBuffer, geometry.positions.data(),
+                           geometry.positions.size() * sizeof(geometry.positions[0]));
+    const rhi::BufferHandle attributes =
+        create_cube_buffer(rhi::BufferUsage::VertexBuffer, geometry.attributes.data(),
+                           geometry.attributes.size() * sizeof(geometry.attributes[0]));
+    const rhi::BufferHandle indices =
+        create_cube_buffer(rhi::BufferUsage::IndexBuffer, geometry.indices.data(),
+                           geometry.indices.size() * sizeof(geometry.indices[0]));
+    marker_buffers_.insert(marker_buffers_.end(), {positions, attributes, indices});
+    asset_manager_.register_builtin_mesh(
+        id, assets::MeshAsset{.vertex_buffer = positions,
+                              .index_buffer = indices,
+                              .index_count = static_cast<std::uint32_t>(geometry.indices.size()),
+                              .bounds = geometry.bounds,
+                              .attribute_buffer = attributes});
+}
+
+bool EditorApp::register_builtin_meshes() {
+    // The built-in cube: 24 vertices with per-face normals in the same position + attribute
+    // stream form as an imported mesh (builtin_cube.hpp), uploaded once by the constructor.
+    // The cube's already-uploaded buffers are adopted as a BUILT-IN mesh asset under a
+    // fixed, well-known id (AssetManager::register_builtin_mesh, ADR-0019 section 2; this cube
+    // has no source glTF file to import from) so every entity can reference it the same way a
+    // real imported mesh is referenced (an assets::AssetId, ecs::MeshRenderer::mesh) and a saved
+    // scene's cube references resolve again after a relaunch.
+    // Local bounds are the cube's vertex extents (+-0.5) so Frame Selected can fit a built-in
+    // entity the same way it fits an imported one.
+    const assets::AssetId cube_mesh = editor::builtin_cube_id();
+    constexpr float kCubeHalf = editor::kBuiltinCubeHalfExtent;
+    asset_manager_.register_builtin_mesh(
+        cube_mesh, assets::MeshAsset{
+                       .vertex_buffer = vertex_buffer_,
+                       .index_buffer = index_buffer_,
+                       .index_count = static_cast<std::uint32_t>(editor::kBuiltinCubeIndexCount),
+                       .bounds = {.min = {-kCubeHalf, -kCubeHalf, -kCubeHalf},
+                                  .max = {kCubeHalf, kCubeHalf, kCubeHalf},
+                                  .valid = true},
+                       .attribute_buffer = attribute_buffer_,
+                   });
+
+    // The light markers' meshes (ADR-0020 section 7): built-in like the cube, drawn by the editor
+    // only (never saved in a scene). Their buffers are destroyed with the cube's at exit.
+    register_marker_mesh(editor::builtin_point_marker_id(), editor::point_marker_geometry());
+    register_marker_mesh(editor::builtin_directional_marker_id(),
+                         editor::directional_marker_geometry());
+    // The preview sphere and quad (ADR-0022 section 2): session-only like the markers, with
+    // UVs and tangents so a material preview shows its maps.
+    register_marker_mesh(editor::builtin_preview_sphere_id(), editor::preview_sphere_geometry());
+    register_marker_mesh(editor::builtin_preview_quad_id(), editor::preview_quad_geometry());
+    return true;
+}
+
+std::optional<assets::AssetId> EditorApp::find_demo_sphere() {
+    // The demo scene's imported mesh: `sphere.glb` is committed in the default Sandbox project
+    // (0020:T001 moved it from assets/ with the same AssetId) and found through the project's
+    // catalog, not loaded by a hardcoded path. A project without it simply gets no sphere. It is
+    // a CC0 sphere, deliberately visually distinct from every other entity in the demo scene (all
+    // cubes), so a screenshot alone makes "this is a real imported mesh" legible.
+    std::optional<assets::AssetId> sphere = asset_manager_.resolve_path("sphere.glb");
+    if (!sphere.has_value()) {
+        AURORE_LOG_INFO("Editor", "The project has no sphere.glb; the demo scene has no sphere");
+    }
+    return sphere;
+}
+
+void EditorApp::build_demo_scene() {
+    const assets::AssetId cube_mesh = editor::builtin_cube_id();
+    // Hardcoded scene (T003 - the editor doesn't yet load a real scene
+    // file; T005 adds load/save UI): a small parent/child hierarchy,
+    // mirroring samples/scene_demo's fixture so the viewport has
+    // something non-trivial to render/hierarchy panel (T004) has
+    // something non-trivial to display.
+    ecs::Entity root = editor_scene_->registry().create();
+    editor_scene_->registry().emplace<ecs::Transform>(root,
+                                                      ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
+
+    ecs::Entity child_x = editor_scene_->registry().create();
+    editor_scene_->registry().emplace<ecs::Transform>(
+        child_x, ecs::Transform{.position = {2.0F, 0.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
+    editor_scene_->set_parent(child_x, root);
+
+    ecs::Entity child_y = editor_scene_->registry().create();
+    editor_scene_->registry().emplace<ecs::Transform>(
+        child_y, ecs::Transform{.position = {0.0F, 2.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
+    editor_scene_->set_parent(child_y, root);
+
+    // The real imported mesh - a root entity of its own, off to one side so it doesn't overlap
+    // the cube hierarchy. The source glTF's own geometry is authored in tiny CAD units (this
+    // specific asset's sphere radius is ~0.001 units, confirmed by inspecting its accessor
+    // min/max directly - not assumed) rather than this project's usual ~1-unit scale, hence the
+    // unusually large Transform::scale below to make it visible at the same camera distance as
+    // the cube hierarchy.
+    if (sphere_mesh_.has_value()) {
+        const ecs::Entity sphere = editor_scene_->registry().create();
+        editor_scene_->registry().emplace<ecs::Transform>(
+            sphere,
+            ecs::Transform{.position = {-3.0F, 0.0F, 0.0F}, .scale = {800.0F, 800.0F, 800.0F}});
+        editor_scene_->registry().emplace<ecs::MeshRenderer>(
+            sphere, ecs::MeshRenderer{.mesh = *sphere_mesh_, .first_index = 0});
+        editor_scene_->registry().emplace<editor::DemoColor>(
+            sphere, editor::DemoColor{.r = 0.9F, .g = 0.7F, .b = 0.2F});
+    }
+
+    editor::attach_default_renderables(editor_scene_->registry(), cube_mesh);
+    editor_scene_->registry().get<editor::DemoColor>(root) = {.r = 0.9F, .g = 0.3F, .b = 0.3F};
+    editor_scene_->registry().get<editor::DemoColor>(child_x) = {.r = 0.3F, .g = 0.9F, .b = 0.3F};
+    editor_scene_->registry().get<editor::DemoColor>(child_y) = {.r = 0.3F, .g = 0.3F, .b = 0.9F};
+    // The demo scene goes through the same resolution as a loaded one (loads the sphere).
+    static_cast<void>(editor::resolve_mesh_references(editor_scene_->registry(), asset_manager_));
+
+    // The demo scene's sun: a real `Sun` entity (ADR-0020 section 5), created after the cube
+    // renderables so it carries a Light and no mesh. Loaded scenes are never given one.
+    static_cast<void>(editor::create_demo_sun(*editor_scene_));
+}
+
+double EditorApp::editor_seconds() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - scene_clock_start_)
+        .count();
+}
+
+// Every authoring path records into the active history: the Play history while playing (edits
+// on the runtime copy, discarded at Stop), the authored one otherwise (ADR-0026 section 3).
+EditHistory& EditorApp::active_history() {
+    return play_session_.active_history(edit_history_);
+}
+
+void EditorApp::block_imgui_input(bool blocked) {
+    constexpr ImGuiConfigFlags kCapturedFlags = ImGuiConfigFlags_NoMouse |
+                                                ImGuiConfigFlags_NoKeyboard |
+                                                ImGuiConfigFlags_NoMouseCursorChange;
+    imgui_input_blocked_ = blocked;
+    // The capturing click's button-up never reaches ImGui while blocked: no button stays held.
+    ImGuiIO& io = ImGui::GetIO();
+    for (int button = 0; button < ImGuiMouseButton_COUNT; ++button) {
+        io.AddMouseButtonEvent(button, false);
+    }
+    if (blocked) {
+        ImGui::GetIO().ConfigFlags |= kCapturedFlags;
+    } else {
+        ImGui::GetIO().ConfigFlags &= ~kCapturedFlags;
+    }
+}
+
+void EditorApp::release_capture(CaptureRelease reason) {
+    app_.window().release_cursor();
+    block_imgui_input(false);
+    AURORE_LOG_INFO("Editor", "Mouse released: {}", editor::capture_release_text(reason));
+}
+
+void EditorApp::invalidate_all_picking() {
+    for (const auto& panel : view_panels_) {
+        panel->invalidate_picking();
+    }
+}
+
+// Save, Load, Import and terrain or vegetation creation are refused while playing (ADR-0026
+// section 3): nothing changes and the reason is the command's Refused result (the log has it
+// once, refuse_while_playing).
+std::optional<std::string> EditorApp::play_refusal_for(MenuCommand command) {
+    std::optional<PlayGuardedAction> action;
+    switch (command) {
+    case MenuCommand::ImportMesh:
+        action = PlayGuardedAction::ImportMesh;
+        break;
+    case MenuCommand::ImportEnvironment:
+        action = PlayGuardedAction::ImportEnvironment;
+        break;
+    case MenuCommand::NewScene:
+    case MenuCommand::LoadScene:
+        action = PlayGuardedAction::LoadScene;
+        break;
+    case MenuCommand::SaveScene:
+    case MenuCommand::SaveSceneAs:
+        action = PlayGuardedAction::SaveScene;
+        break;
+    case MenuCommand::CreateTerrain:
+        action = PlayGuardedAction::EditTerrainData;
+        break;
+    case MenuCommand::CreateVegetation:
+        action = PlayGuardedAction::EditVegetationData;
+        break;
+    default:
+        break;
+    }
+    if (!action.has_value()) {
+        return std::nullopt;
+    }
+    return editor::refuse_while_playing(play_session_, *action);
+}
+
+// The one status channel (0041:T003): the Scene panel line shows the last result that has a
+// message; a closed dialog shows nothing.
+void EditorApp::report(const CommandResult& result) {
+    if (result.status == CommandStatus::Cancelled || result.message.empty()) {
+        return;
+    }
+    import_status_ = result.message;
+    import_failed_ = !result.ok();
+}
+
+// Every menu item, shortcut and panel button runs here; a refusal or a bad call is logged, and
+// the result reaches the status line.
+CommandResult EditorApp::run_command(std::string_view name, const nlohmann::json& arguments) {
+    CommandResult result = commands_.run(name, arguments);
+    switch (result.status) {
+    case CommandStatus::Refused:
+        AURORE_LOG_INFO("Editor", "{} refused: {}", name, result.message);
+        break;
+    case CommandStatus::InvalidArguments:
+    case CommandStatus::UnknownCommand:
+        AURORE_LOG_WARN("Editor", "{}", result.message);
+        break;
+    case CommandStatus::Ok:
+    case CommandStatus::Cancelled:
+    case CommandStatus::Failed:
+        break;
+    }
+    report(result);
+    return result;
+}
+
+// Operations shared by the keyboard shortcuts, the Hierarchy/Scene panel buttons and the
+// main menu bar (ADR-0019 section 4): each menu item calls exactly what the existing
+// control already runs, so they cannot diverge.
+CommandResult EditorApp::save_scene_to(const std::filesystem::path& path) {
+    if (std::optional<std::string> refusal =
+            editor::refuse_while_playing(play_session_, PlayGuardedAction::SaveScene)) {
+        return CommandResult::refused(std::move(*refusal));
+    }
+    // Edited materials are written with the scene (ADR-0021 section 9); a failure keeps
+    // that material dirty and is reported, and the scene is still written.
+    const editor::MaterialSaveSummary saved_materials =
+        editor::save_dirty_materials(asset_manager_);
+    if (!saved_materials.failures.empty()) {
+        material_context_.report(false, "Material save failed: " + saved_materials.failures[0]);
+    } else if (saved_materials.saved != 0) {
+        material_context_.report(true,
+                                 "Saved " + std::to_string(saved_materials.saved) + " material(s)");
+    }
+    const std::string text = editor::scene_path_to_text(path);
+    if (text.size() >= sizeof(scene_path_buffer_)) {
+        return logged_failure(std::format("Scene save failed: path longer than {} bytes: {}",
+                                          sizeof(scene_path_buffer_) - 1, text));
+    }
+    try {
+        editor::ensure_default_scene_folder(project_, path);
+        editor_scene_->save(path);
+        std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
+        AURORE_LOG_INFO("Editor", "Scene saved to {}", text);
+        return CommandResult::success("Scene saved to " + text, nlohmann::json{{"path", text}});
+    } catch (const std::exception& ex) {
+        return logged_failure(std::string("Scene save failed: ") + ex.what());
+    }
+}
+
+void EditorApp::rebuild_play_terrain() {
+    if (!play_session_.playing()) {
+        return;
+    }
+    const editor::PlayFrameResult rebuilt =
+        play_session_.rebuild_terrain(editor_scene_, selection_);
+    if (!rebuilt.error.empty()) {
+        invalidate_all_picking();
+        report(CommandResult::failed(rebuilt.error));
+    } else {
+        AURORE_LOG_INFO("Editor", "Play terrain collision rebuilt from its samples");
+    }
+}
+
+// A sculpt stroke moves the surface: the plants follow on the stroke's own entry (0038:T004).
+void EditorApp::resnap_after(std::uint64_t pushes_before) {
+    const std::size_t moved =
+        editor::resnap_plants(editor_scene_->registry(), active_history(), pushes_before);
+    if (moved > 0) {
+        AURORE_LOG_INFO("Editor", "Re-snapped {} plants to the terrain", moved);
+    }
+}
+
+void EditorApp::finish_stroke() {
+    const std::uint64_t pushes = active_history().pushes();
+    const editor::TerrainStrokeEnd end = editor::finish_terrain_stroke(terrain_tool_);
+    log_stroke_end(end);
+    if (end.heights_changed()) {
+        resnap_after(pushes);
+        rebuild_play_terrain();
+    }
+    log_plant_stroke_end(editor::finish_plant_stroke(plant_tool_));
+}
+
+CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
+    if (std::optional<std::string> refusal =
+            editor::refuse_while_playing(play_session_, PlayGuardedAction::LoadScene)) {
+        return CommandResult::refused(std::move(*refusal));
+    }
+    finish_stroke();
+    const std::string text = editor::scene_path_to_text(path);
+    if (text.size() >= sizeof(scene_path_buffer_)) {
+        return logged_failure(std::format("Scene load failed: path longer than {} bytes: {}",
+                                          sizeof(scene_path_buffer_) - 1, text));
+    }
+    // Scene::load() emplaces newly-created entities into the existing Registry rather
+    // than replacing it (M11) - a fresh Scene is constructed and loaded into instead
+    // (mirrors samples/scene_demo's Key::K handling exactly). MeshRenderer and MaterialRef
+    // round-trip through Scene serialization; DemoColor remains session-local - re-attach
+    // so the reloaded hierarchy remains visible. Scene::load()
+    // already logs via AURORE_LOG_FATAL on failure (M11) and throws - caught here so a
+    // missing/malformed file logs and leaves the editor running rather than crashing it
+    // (spec 0012 R4).
+    try {
+        editor::load_scene_preserving_selection(
+            editor_scene_, selection_, edit_history_, path, [&](scene::Scene& reloaded) {
+                // A scene load never fails for unresolved meshes: they are logged once per
+                // id, keep their entities and references, and are counted in the Scene panel.
+                static_cast<void>(
+                    editor::prepare_editor_scene(reloaded.registry(), asset_manager_));
+            });
+        environment_state_.scene_replaced();
+        reset_fog_history_ = true;
+        std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
+        AURORE_LOG_INFO("Editor", "Scene reloaded from {}", text);
+        return CommandResult::success("Scene loaded from " + text, nlohmann::json{{"path", text}});
+    } catch (const std::exception& ex) {
+        return logged_failure(std::string("Scene load failed: ") + ex.what());
+    }
+}
+
+// File > New Scene (0041:T004): an empty scene, committed like a load (selection epoch, history
+// cleared). Check the new Save target before changing anything in the current scene.
+CommandResult EditorApp::new_scene_action() {
+    if (std::optional<std::string> refusal =
+            editor::refuse_while_playing(play_session_, PlayGuardedAction::LoadScene)) {
+        return CommandResult::refused(std::move(*refusal));
+    }
+    const std::string text =
+        editor::scene_path_to_text(editor::default_scene_folder(project_) / "untitled.json");
+    if (text.size() >= sizeof(scene_path_buffer_)) {
+        return logged_failure(std::format("New scene failed: path longer than {} bytes: {}",
+                                          sizeof(scene_path_buffer_) - 1, text));
+    }
+    finish_stroke();
+    editor::replace_with_empty_scene(editor_scene_, selection_, edit_history_);
+    environment_state_.scene_replaced();
+    reset_fog_history_ = true;
+    std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
+    AURORE_LOG_INFO("Editor", "New empty scene; Save writes {}", text);
+    return CommandResult::success("New empty scene", nlohmann::json{{"path", text}});
+}
+
+// While playing, an undone or redone stroke reaches the collision too (it may be any entry, so
+// the rebuild is unconditional; nothing is built without a terrain).
+CommandResult EditorApp::undo_action() {
+    finish_stroke();
+    if (!active_history().undo(*editor_scene_, selection_)) {
+        return CommandResult::refused("nothing to undo");
+    }
+    rebuild_play_terrain();
+    return CommandResult::success("Undid the last edit");
+}
+
+CommandResult EditorApp::redo_action() {
+    finish_stroke();
+    if (!active_history().redo(*editor_scene_, selection_)) {
+        return CommandResult::refused("nothing to redo");
+    }
+    rebuild_play_terrain();
+    return CommandResult::success("Redid the last undone edit");
+}
+
+CommandResult EditorApp::duplicate_action() {
+    const ecs::Entity source = selection_.selected(editor_scene_->registry());
+    const ecs::Entity copy = active_history().duplicate(*editor_scene_, selection_, source);
+    if (copy == ecs::kNullEntity) {
+        return CommandResult::refused("nothing to duplicate (no valid selection)");
+    }
+    AURORE_LOG_INFO("Editor", "Duplicated entity {}:{} as {}:{}", source.index, source.generation,
+                    copy.index, copy.generation);
+    return CommandResult::success(std::format("Duplicated entity {}:{} as {}:{}", source.index,
+                                              source.generation, copy.index, copy.generation),
+                                  nlohmann::json{{"entity", entity_json(copy)}});
+}
+
+// Create menu / Hierarchy buttons: one undoable entry, a child of the selection or a root,
+// selected on creation.
+CommandResult EditorApp::create_empty_action() {
+    return created_result("entity",
+                          active_history().create(*editor_scene_, selection_,
+                                                  selection_.selected(editor_scene_->registry())));
+}
+
+CommandResult EditorApp::create_light_action(ecs::LightType type) {
+    return created_result(
+        type == ecs::LightType::Directional ? "directional light" : "point light",
+        active_history().create_light(*editor_scene_, selection_,
+                                      selection_.selected(editor_scene_->registry()), type));
+}
+
+// Create > Terrain (0037:T003): a root entity with a generated terrain, one undoable entry;
+// refused in Play (ADR-0035 section 5) and while the scene has a terrain (one per scene).
+CommandResult EditorApp::create_terrain_action() {
+    if (std::optional<std::string> refusal =
+            editor::refuse_while_playing(play_session_, PlayGuardedAction::EditTerrainData)) {
+        return CommandResult::refused(std::move(*refusal));
+    }
+    const std::uint64_t pushes = active_history().pushes();
+    const ecs::Entity created =
+        editor::create_terrain_entity(*editor_scene_, active_history(), selection_);
+    if (created == ecs::kNullEntity) {
+        constexpr std::string_view kOneTerrain =
+            "Create Terrain refused: the scene already has a terrain (one terrain per scene)";
+        AURORE_LOG_WARN("Editor", "{}", kOneTerrain);
+        return CommandResult::refused(std::string(kOneTerrain));
+    }
+    const std::uint32_t samples = editor_scene_->registry().get<ecs::Terrain>(created).sample_count;
+    AURORE_LOG_INFO("Editor", "Created terrain entity {}:{} ({} x {} samples)", created.index,
+                    created.generation, samples, samples);
+    resnap_after(pushes);
+    return created_result("terrain", created);
+}
+
+// Create > Vegetation (0038:T004): a root entity with an empty vegetation, one undoable entry;
+// refused in Play and while the scene has a vegetation (one per scene, ADR-0037 section 7).
+CommandResult EditorApp::create_vegetation_action() {
+    if (std::optional<std::string> refusal =
+            editor::refuse_while_playing(play_session_, PlayGuardedAction::EditVegetationData)) {
+        return CommandResult::refused(std::move(*refusal));
+    }
+    const ecs::Entity created =
+        editor::create_vegetation_entity(*editor_scene_, active_history(), selection_);
+    if (created == ecs::kNullEntity) {
+        constexpr std::string_view kOneVegetation = "Create Vegetation refused: the scene already "
+                                                    "has a vegetation (one vegetation per scene)";
+        AURORE_LOG_WARN("Editor", "{}", kOneVegetation);
+        return CommandResult::refused(std::string(kOneVegetation));
+    }
+    AURORE_LOG_INFO("Editor", "Created vegetation entity {}:{}", created.index, created.generation);
+    return created_result("vegetation", created);
+}
+
+// The orbit state changes here; the matrices of an already-built frame are unchanged, so
+// the result shows on the next frame.
+CommandResult EditorApp::frame_action() {
+    const ecs::Entity framed = selection_.selected(editor_scene_->registry());
+    const editor::FrameCamera frame_camera{.vertical_fov_radians = camera_.fov_radians,
+                                           .aspect = camera_.aspect,
+                                           .min_distance = kMinOrbitDistance,
+                                           .max_distance = kMaxOrbitDistance};
+    const auto fit =
+        editor::frame_entity(editor_scene_->registry(), asset_manager_, framed, frame_camera);
+    if (fit.has_value()) {
+        orbit_state_.target = fit->target;
+        orbit_state_.distance = fit->distance;
+        AURORE_LOG_INFO("Editor",
+                        "Frame selected entity {}:{}: target ({:.3f}, {:.3f}, {:.3f}), "
+                        "distance {:.3f}",
+                        framed.index, framed.generation, fit->target.x, fit->target.y,
+                        fit->target.z, fit->distance);
+        return CommandResult::success(
+            std::format("Framed entity {}:{}", framed.index, framed.generation),
+            nlohmann::json{{"entity", entity_json(framed)},
+                           {"target", {fit->target.x, fit->target.y, fit->target.z}},
+                           {"distance", fit->distance}});
+    }
+    return CommandResult::refused("nothing to frame (no valid selection)");
+}
+
+std::filesystem::path EditorApp::current_scene_path() const {
+    return editor::scene_path_from_text(scene_path_buffer_);
+}
+
+std::filesystem::path EditorApp::scene_dialog_folder() const {
+    const std::filesystem::path scene = current_scene_path();
+    try {
+        editor::ensure_default_scene_folder(project_, scene);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_WARN("Editor", "Cannot create the default scene folder: {}", ex.what());
+    }
+    return scene.parent_path();
+}
+
+CommandResult EditorApp::import_environment_from(const std::filesystem::path& path) {
+    if (std::optional<std::string> refusal =
+            editor::refuse_while_playing(play_session_, PlayGuardedAction::ImportEnvironment)) {
+        return CommandResult::refused(std::move(*refusal));
+    }
+    const editor::EnvironmentImportResult imported =
+        editor::import_environment(asset_manager_, path);
+    if (!imported.ok) {
+        return CommandResult::failed(imported.message);
+    }
+    return CommandResult::success(imported.message,
+                                  nlohmann::json{{"asset", imported.id.to_string()}});
+}
+
+CommandResult EditorApp::import_mesh_from(const std::filesystem::path& path) {
+    if (std::optional<std::string> refusal =
+            editor::refuse_while_playing(play_session_, PlayGuardedAction::ImportMesh)) {
+        return CommandResult::refused(std::move(*refusal));
+    }
+    const editor::ImportResult imported =
+        editor::import_model(asset_manager_, *editor_scene_, selection_, active_history(), path);
+    if (!imported.ok) {
+        return CommandResult::failed(imported.message);
+    }
+    return CommandResult::success(
+        imported.message,
+        nlohmann::json{{"asset", imported.id.to_string()}, {"root", entity_json(imported.root)}});
+}
+
+// A mesh released over a view image is placed where the drop rule says; a material is assigned
+// to the entity under the drop texel (ADR-0022 sections 5 and 6). Every failure changes
+// nothing and says why once (the log and the Scene panel line; a material also the
+// Inspector's Material line).
+void EditorApp::handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& drop) {
+    if (drop.kind == assets::AssetKind::Mesh) {
+        const std::optional<editor::DropPoint> point = panel.drop_point_at(drop.cursor);
+        editor::ImportResult placed;
+        if (point.has_value()) {
+            placed = editor::place_cataloged_mesh(asset_manager_, *editor_scene_, selection_,
+                                                  active_history(), drop.id, point->position);
+        } else {
+            placed.message = "Not placed: the view under the cursor is not available";
+            AURORE_LOG_ERROR("Editor", "{}", placed.message);
+        }
+        report(outcome(placed.ok, placed.message));
+    } else if (drop.kind == assets::AssetKind::Material) {
+        // The pick's own texel mapping and readback rules (a stale frame or scene epoch is
+        // unavailable).
+        const std::optional<editor::ViewportTexel> texel =
+            editor::viewport_texel_at(panel.image_region(), drop.cursor);
+        editor::AuthoringResult assigned;
+        if (texel.has_value()) {
+            assigned = editor::drop_material(
+                asset_manager_, editor_scene_->registry(), active_history(), selection_, *texel,
+                drop.id, [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
+                    return panel.read_pixel(x, y, scene_epoch);
+                });
+        } else {
+            assigned = editor::assign_dropped_material(asset_manager_, editor_scene_->registry(),
+                                                       active_history(), std::nullopt, drop.id);
+        }
+        material_context_.report(assigned.ok, assigned.message);
+        // The Inspector shows its line only for an entity with a mesh; the Scene panel
+        // line is always visible.
+        report(outcome(assigned.ok, assigned.message));
+    } else if (drop.kind == assets::AssetKind::Environment) {
+        // The scene environment (ADR-0023 sections 2 and 6): one undo step; the asset must be
+        // an environment of the project. The GPU build follows on the next frame.
+        const editor::AuthoringResult set = editor::drop_environment(
+            asset_manager_.catalog(), *editor_scene_, active_history(), drop.id);
+        report(outcome(set.ok, set.message));
+        if (set.ok) {
+            AURORE_LOG_INFO("Editor", "{}", set.message);
+        } else {
+            AURORE_LOG_WARN("Editor", "{}", set.message);
+        }
+    }
+}
+
+// Play mode controls (ADR-0026 sections 4, 5 and 7): the Play menu, the bar's controls, Ctrl+P
+// and Escape. Each scene swap invalidates picking (the selection epoch changes too); a
+// refusal or failure is the command's result (and the log, PlaySession).
+CommandResult EditorApp::play_action() {
+    finish_stroke();
+    if (play_session_.paused()) {
+        play_session_.resume();
+        return CommandResult::success("Play resumed");
+    }
+    // The editor view's horizontal facing now: the follow camera's starting yaw (ADR-0029
+    // section 2), or without one the yaw `move` is relative to for the session (ADR-0028
+    // section 6). The editor view itself is not moved by Play.
+    const editor::PlayStartResult started = play_session_.play(
+        editor_scene_, selection_,
+        [&](scene::Scene& runtime) {
+            static_cast<void>(editor::prepare_editor_scene(runtime.registry(), asset_manager_));
+        },
+        editor::reference_yaw_from_view(camera_.target - camera_.position));
+    if (started.status == editor::PlayStartStatus::Started) {
+        reset_fog_history_ = true;
+        play_clock_origin_ = editor_seconds();
+        invalidate_all_picking();
+        input_panel_model_.clear();
+        return CommandResult::success("Playing: " + std::to_string(started.bodies) +
+                                          " physics bodies",
+                                      nlohmann::json{{"bodies", started.bodies}});
+    }
+    if (started.status == editor::PlayStartStatus::Failed) {
+        return CommandResult::failed(started.message);
+    }
+    return CommandResult::refused(started.message);
+}
+
+CommandResult EditorApp::stop_action() {
+    finish_stroke();
+    if (!play_session_.stop(editor_scene_, selection_)) {
+        return CommandResult::refused("not playing");
+    }
+    reset_fog_history_ = true;
+    invalidate_all_picking();
+    return CommandResult::success("Stopped: the scene is back as it was before Play");
+}
+
+CommandResult EditorApp::step_action() {
+    const editor::PlayFrameResult stepped = play_session_.step_once(editor_scene_, selection_);
+    if (!stepped.error.empty()) {
+        invalidate_all_picking();
+        return CommandResult::failed(stepped.error);
+    }
+    return CommandResult::success("Stepped one tick");
+}
+
+MenuState EditorApp::current_menu_state() {
+    return editor::MenuState{.can_undo = active_history().can_undo(),
+                             .can_redo = active_history().can_redo(),
+                             .has_selection =
+                                 selection_.selected(editor_scene_->registry()) != ecs::kNullEntity,
+                             .assets_panel_open = assets_panel_open_,
+                             .show_all_colliders = show_all_colliders_,
+                             .gizmo_active = ImGuizmo::IsUsing(),
+                             .playing = play_session_.playing(),
+                             .paused = play_session_.paused()};
+}
+
+MenuOperations EditorApp::make_menu_operations() {
+    return editor::MenuOperations{
+        .refusal = [this](MenuCommand command) { return play_refusal_for(command); },
+        .choose_mesh_to_import =
+            [this] {
+                return platform::open_file_dialog(app_.window(), "Import Mesh", mesh_file_filters,
+                                                  project_.assets_dir());
+            },
+        .import_mesh = [this](const std::filesystem::path& path) { return import_mesh_from(path); },
+        .choose_environment_to_import =
+            [this] {
+                return platform::open_file_dialog(app_.window(), "Import Environment",
+                                                  environment_file_filters, project_.assets_dir());
+            },
+        .import_environment =
+            [this](const std::filesystem::path& path) { return import_environment_from(path); },
+        .new_scene = [this] { return new_scene_action(); },
+        .choose_scene_to_open =
+            [this] {
+                return platform::open_file_dialog(app_.window(), "Load Scene", scene_file_filters,
+                                                  scene_dialog_folder());
+            },
+        .choose_scene_to_save =
+            [this] {
+                return platform::save_file_dialog(
+                    app_.window(), "Save Scene As", scene_file_filters, scene_dialog_folder(),
+                    editor::scene_path_to_text(current_scene_path().filename()));
+            },
+        .current_scene_path = [this] { return current_scene_path(); },
+        .load_scene = [this](const std::filesystem::path& path) { return load_scene_from(path); },
+        .save_scene = [this](const std::filesystem::path& path) { return save_scene_to(path); },
+        .quit =
+            [this] {
+                AURORE_LOG_INFO("Editor", "Quit: closing the editor.");
+                app_.window().request_close();
+                return CommandResult::success("Closing the editor");
+            },
+        .undo = [this] { return undo_action(); },
+        .redo = [this] { return redo_action(); },
+        .duplicate = [this] { return duplicate_action(); },
+        .frame_selected = [this] { return frame_action(); },
+        .create_empty_entity = [this] { return create_empty_action(); },
+        .create_directional_light =
+            [this] { return create_light_action(ecs::LightType::Directional); },
+        .create_point_light = [this] { return create_light_action(ecs::LightType::Point); },
+        .create_terrain = [this] { return create_terrain_action(); },
+        .create_vegetation = [this] { return create_vegetation_action(); },
+        .toggle_assets_panel =
+            [this] {
+                assets_panel_open_ = !assets_panel_open_;
+                return CommandResult::success(assets_panel_open_ ? "Assets window shown"
+                                                                 : "Assets window hidden",
+                                              nlohmann::json{{"open", assets_panel_open_}});
+            },
+        .toggle_show_all_colliders =
+            [this] {
+                show_all_colliders_ = !show_all_colliders_;
+                return CommandResult::success(show_all_colliders_
+                                                  ? "Showing every collider"
+                                                  : "Showing the selection's collider",
+                                              nlohmann::json{{"on", show_all_colliders_}});
+            },
+        .play = [this] { return play_action(); },
+        .pause =
+            [this] {
+                play_session_.pause();
+                return CommandResult::success("Play paused");
+            },
+        .step = [this] { return step_action(); },
+        .stop = [this] { return stop_action(); },
+    };
+}
+
+int EditorApp::run() {
+    if (startup_scene_.has_value()) {
+        const CommandResult opened = load_scene_from(*startup_scene_);
+        if (!opened.ok()) {
+            AURORE_LOG_ERROR("Editor", "Cannot open the scene given by --scene: {}",
+                             opened.message);
+            shutdown();
+            return 1;
+        }
+        report(opened);
+    }
+    app_.run([this](float delta_seconds) { frame(delta_seconds); });
+    shutdown();
+    return 0;
+}
+
+void EditorApp::frame(float delta_seconds) {
+    // delta_seconds steps the Play simulation only (the session's backend owns the fixed step).
+    const auto& input = app_.input().state();
+    // Ctrl+P while the mouse is captured: ImGui gets no keys then, so it is read here from the
+    // platform keys (ADR-0027 section 6); it stops Play like the shortcut, which releases.
+    if (play_capture_.captured() && editor::captured_ctrl_p(input)) {
+        static_cast<void>(
+            run_command(editor::command_name(editor::play_toggle_command(current_menu_state()))));
+    }
+    // The capture's releases (ADR-0027 section 3), before Escape's own meaning: Escape while
+    // captured only releases; Pause, Stop, focus loss, minimizing and the window's own
+    // release always release.
+    const bool escape_pressed =
+        input.was_pressed(Key::Escape) && !ImGui::GetIO().WantTextInput &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    const editor::CaptureFrame capture_frame{.playing = play_session_.playing(),
+                                             .paused = play_session_.paused(),
+                                             .focused = app_.window().has_focus(),
+                                             .minimized = app_.window().width() <= 0 ||
+                                                          app_.window().height() <= 0,
+                                             .escape_pressed = escape_pressed,
+                                             .window_captured = app_.window().cursor_captured()};
+    const editor::CaptureUpdate capture_update = play_capture_.begin_frame(capture_frame);
+    if (capture_update.release != editor::CaptureRelease::None) {
+        release_capture(capture_update.release);
+    }
+    // WantTextInput is last frame's ImGui state: Escape belongs to an active text
+    // field (it cancels the edit) and must not close the editor (ADR-0018 section 1).
+    // A menu or popup that is open owns Escape too (it closes it, it must not close the
+    // editor).
+    // While playing, Escape stops Play instead (ADR-0026 section 5); it is refused like the
+    // Stop command while a gizmo drag owns the input.
+    // Escape that released the capture does nothing else (ADR-0027 section 3).
+    if (escape_pressed && !capture_update.escape_consumed) {
+        if (editor::escape_command(current_menu_state()) == editor::MenuCommand::Stop) {
+            AURORE_LOG_INFO("Editor", "Escape pressed, stopping Play.");
+            static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Stop)));
+        } else {
+            AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
+            static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Quit)));
+            return;
+        }
+    }
+
+    const int cur_width = app_.window().width();
+    const int cur_height = app_.window().height();
+    if (cur_width <= 0 || cur_height <= 0) {
+        // Minimized: a zero-extent swapchain is invalid (KI-0015), so neither resize nor
+        // render. last_width/last_height keep the last real size, so restoring resizes
+        // only if the size actually changed. Picking is unavailable until a matching
+        // submitted frame exists again.
+        invalidate_all_picking();
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        return;
+    }
+    if (cur_width != last_width_ || cur_height != last_height_) {
+        last_width_ = cur_width;
+        last_height_ = cur_height;
+        invalidate_all_picking();
+        device_->resize_swapchain(cur_width, cur_height);
+    }
+
+    // Play: one frame of simulation (not while minimized, above, or paused). A backend
+    // failure has already stopped Play and restored the authored scene. The actions come from
+    // the routed devices (ADR-0027 section 6): keyboard and mouse only while captured, the
+    // gamepad while running unless a text field has the keyboard (last frame's ImGui state).
+    if (play_session_.playing()) {
+        const editor::ActionRouting routing =
+            editor::route_actions(play_capture_.captured(), play_session_.playing(),
+                                  play_session_.paused(), ImGui::GetIO().WantTextInput);
+        const editor::FrameActions frame_actions =
+            editor::resolve_frame_actions(input, routing, delta_seconds);
+        input_panel_model_.add_frame(frame_actions);
+        const editor::PlayFrameResult played =
+            play_session_.advance(editor_scene_, selection_, delta_seconds, frame_actions.combined);
+        if (!played.error.empty()) {
+            invalidate_all_picking();
+            report(CommandResult::failed(played.error));
+        }
+    }
+
+    scene::propagate_world_transforms(editor_scene_->registry());
+    // The scene's lights for this frame: the panel's count lines and the renderer both use
+    // them (the renderer's ignored counts are those of the last rendered frame).
+    editor::collect_light_feed(editor_scene_->registry(), light_feed_);
+    terrain_feed_.update(editor_scene_->registry(), terrain_textures_);
+    const auto make_light_summary = [&] {
+        const scene_renderer::FrameStats& stats = renderer_->frame_stats();
+        return editor::LightSummary{.directional = light_feed_.directional,
+                                    .point = light_feed_.point,
+                                    .ignored_directional = stats.ignored_directional,
+                                    .ignored_point = stats.ignored_point,
+                                    .unusable = light_feed_.unusable};
+    };
+
+    // Orbit-camera update (T004b) - gated on the Viewport panel
+    // having been hovered *last* frame (one-frame-latency, matching
+    // the aspect-ratio read below) so dragging an Inspector/Hierarchy
+    // widget never also spins the camera. Mouse delta is computed
+    // unconditionally every frame (not just while hovered) so the
+    // first hovered frame after entering the viewport doesn't see a
+    // large spurious jump from stale deltas.
+    const float mouse_x = input.mouse_x();
+    const float mouse_y = input.mouse_y();
+    const float mouse_dx = mouse_x - last_mouse_x_;
+    const float mouse_dy = mouse_y - last_mouse_y_;
+    last_mouse_x_ = mouse_x;
+    last_mouse_y_ = mouse_y;
+
+    // Suspended while the mouse is captured (ADR-0027 section 6): the hover flag is a frame
+    // old.
+    if (!play_capture_.captured() &&
+        std::ranges::any_of(view_panels_, [](const auto& panel) { return panel->is_hovered(); })) {
+        constexpr float kOrbitSpeed = 0.005F;
+        constexpr float kPanSpeed = 0.0015F;
+        constexpr float kMinPitch = -1.5F;
+        constexpr float kMaxPitch = 1.5F;
+
+        if (input.is_mouse_down(platform::MouseButton::Right)) {
+            // Inverted (matches Blender/Maya-style "grab the world"
+            // orbit, human feedback 2026-09-15): dragging up orbits
+            // the camera down (not up), dragging left orbits it
+            // right (not left).
+            orbit_state_.yaw += mouse_dx * kOrbitSpeed;
+            orbit_state_.pitch =
+                std::clamp(orbit_state_.pitch + mouse_dy * kOrbitSpeed, kMinPitch, kMaxPitch);
+        }
+        if (input.is_mouse_down(platform::MouseButton::Middle)) {
+            const core::Vec3 forward = glm::normalize(orbit_state_.target - camera_.position);
+            const core::Vec3 right =
+                glm::normalize(glm::cross(forward, core::Vec3{0.0F, 1.0F, 0.0F}));
+            const core::Vec3 cam_up = glm::cross(right, forward);
+            orbit_state_.target +=
+                (-right * mouse_dx + cam_up * mouse_dy) * kPanSpeed * orbit_state_.distance;
+        }
+        orbit_state_.distance =
+            editor::orbit_zoom(orbit_state_.distance, input.mouse_scroll_delta());
+    }
+
+    camera_.target = orbit_state_.target;
+    camera_.position = orbit_state_.target +
+                       orbit_state_.distance *
+                           core::Vec3{std::cos(orbit_state_.pitch) * std::sin(orbit_state_.yaw),
+                                      std::sin(orbit_state_.pitch),
+                                      std::cos(orbit_state_.pitch) * std::cos(orbit_state_.yaw)};
+
+    // Computed before the panel draws below (using last frame's
+    // viewport size - a one-frame-latency read on resize, matching the identical,
+    // already-accepted precedent) so the gizmo (drawn inside draw_panel(), which
+    // must run while the view's window is still current) has a
+    // view/projection to manipulate against. The size is the view that rendered last.
+    const editor::ViewportPanel& aspect_panel =
+        *view_panels_[static_cast<std::size_t>(rendered_view_.value_or(editor::ViewMode::Unlit))];
+    if (aspect_panel.height() > 0) {
+        camera_.aspect =
+            static_cast<float>(aspect_panel.width()) / static_cast<float>(aspect_panel.height());
+    }
+    // While Play runs (paused or not) with a character and an eligible camera, the views
+    // render, pick and place gizmos through the follow camera (ADR-0029 section 4), at its
+    // display pose (ADR-0030 section 5): blended between its last two tick states while
+    // running, the exact tick state while paused or after a Step, so a paused pick or gizmo
+    // matches what is drawn. Play never reads or writes the orbit state above, so Stop shows
+    // the editor view unchanged. The drop fallback distance follows the camera that renders
+    // (the follow camera's boom).
+    const std::optional<core::Camera> follow_camera =
+        play_session_.display_follow_camera(camera_.aspect);
+    const core::Camera view_camera = follow_camera.value_or(camera_);
+    const float view_distance =
+        follow_camera.has_value() && play_session_.camera_system() != nullptr
+            ? std::max(play_session_.camera_system()->boom(), kMinOrbitDistance)
+            : orbit_state_.distance;
+    const core::Mat4 camera_view = view_camera.view();
+    const core::Mat4 camera_projection = core::perspective(
+        view_camera.fov_radians, view_camera.aspect, view_camera.near_plane, view_camera.far_plane);
+
+    ImGui_ImplVulkan_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    ImGuizmo::BeginFrame();
+    // Before the dockspace, so the fresh dock layout's work area already excludes the bar.
+    const std::optional<editor::MenuCommand> menu_command =
+        editor::draw_main_menu_bar(current_menu_state());
+
+    const ImGuiID dockspace_id =
+        ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+    if (apply_initial_layout_ && editor::apply_fresh_dock_layout(dockspace_id)) {
+        apply_initial_layout_ = false;
+    }
+    // The terrain tool (0037:T003a) is on while its switch is, the selection is the drawn
+    // terrain and Play is not running (a click then captures the mouse, ADR-0027 section 3).
+    const std::optional<ecs::Entity> drawn_terrain =
+        scene::colliding_terrain(editor_scene_->registry());
+    // The plant brush (0038:T004) is on while its switch is, the selection is the scene's
+    // vegetation, a terrain is drawn and Play is off (vegetation data is not edited in Play).
+    // It takes the views' pointer before the terrain tool when one entity has both.
+    const scene::VegetationChoice vegetation_choice =
+        scene::choose_vegetation(editor_scene_->registry());
+    const bool plant_tool_on =
+        plant_tool_.active && drawn_terrain.has_value() && vegetation_choice.found &&
+        selection_.selected(editor_scene_->registry()) == vegetation_choice.entity &&
+        !play_session_.playing() && !play_capture_.captured();
+    const bool terrain_tool_on =
+        !plant_tool_on && terrain_tool_.active && drawn_terrain.has_value() &&
+        selection_.selected(editor_scene_->registry()) == *drawn_terrain &&
+        !(play_session_.playing() && !play_session_.paused()) && !play_capture_.captured();
+    if (!terrain_tool_on && !plant_tool_on) {
+        terrain_brush_ring_.clear();
+    }
+    std::optional<editor::TerrainToolPointer> terrain_pointer;
+    // Both views draw their window (a hidden tab draws nothing); the gizmo and the pick
+    // admission follow the visible one(s).
+    for (const auto& panel : view_panels_) {
+        // The gizmo manipulates against this window's own aspect, not another view's.
+        core::Camera panel_camera = view_camera;
+        if (panel->height() > 0) {
+            panel_camera.aspect =
+                static_cast<float>(panel->width()) / static_cast<float>(panel->height());
+        }
+        panel->draw_panel(
+            *editor_scene_, selection_.selected(editor_scene_->registry()), camera_view,
+            core::perspective(panel_camera.fov_radians, panel_camera.aspect,
+                              panel_camera.near_plane, panel_camera.far_plane),
+            active_history(), show_all_colliders_, editor::editor_mode(current_menu_state()),
+            editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
+                                    .brush_ring = terrain_brush_ring_});
+        if (auto pointer = panel->take_terrain_pointer(); pointer && !terrain_pointer) {
+            terrain_pointer = pointer;
+        }
+        // Applied before Hierarchy/Inspector and this frame's render so both show
+        // the pick immediately; the gizmo target converges by the next UI frame.
+        const std::optional<editor::ViewportTexel> texel = panel->take_pick_request();
+        // While Play runs, a click in a view captures the mouse instead of picking
+        // (ADR-0027 section 3); paused, it picks as before.
+        if (texel.has_value() && play_session_.playing() && !play_session_.paused()) {
+            if (play_capture_.click_in_view(capture_frame)) {
+                const editor::ViewportImageRegion& image = panel->image_region();
+                app_.window().capture_cursor(static_cast<int>(image.min.x),
+                                             static_cast<int>(image.min.y),
+                                             static_cast<int>(image.max.x - image.min.x),
+                                             static_cast<int>(image.max.y - image.min.y));
+                if (app_.window().cursor_captured()) {
+                    block_imgui_input(true);
+                    AURORE_LOG_INFO("Editor", "Mouse captured in {} (Escape releases)",
+                                    panel->title());
+                } else {
+                    play_capture_.capture_failed();
+                    AURORE_LOG_WARN("Editor", "Mouse capture refused by the window");
+                }
+            }
+        } else if (texel.has_value()) {
+            const bool applied = editor::apply_viewport_pick(
+                selection_, editor_scene_->registry(), *texel,
+                [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
+                    return panel->read_pixel(x, y, scene_epoch);
+                });
+            const ecs::Entity picked = selection_.selected(editor_scene_->registry());
+            const auto& image = panel->image_region();
+            const std::string selected_text =
+                picked == ecs::kNullEntity
+                    ? "none"
+                    : std::to_string(picked.index) + ":" + std::to_string(picked.generation);
+            AURORE_LOG_INFO("Editor",
+                            "{} pick texel ({}, {}) of {}x{} at image origin ({}, {}): {}; "
+                            "selected entity {}",
+                            panel->title(), texel->x, texel->y, image.width, image.height,
+                            image.min.x, image.min.y,
+                            applied ? "applied" : "unavailable/stale, selection preserved",
+                            selected_text);
+        }
+    }
+    // One frame of the tool: a stroke dabs while the button is held and ends on release (one
+    // undo entry, and while Play is paused the collision is rebuilt); the brush outline follows
+    // the cursor's hit.
+    {
+        const std::uint64_t pushes = active_history().pushes();
+        const editor::TerrainToolFrame tool_frame = editor::update_terrain_tool(
+            terrain_tool_, *editor_scene_, active_history(),
+            terrain_pointer ? terrain_pointer->ray : std::nullopt,
+            terrain_tool_on && terrain_pointer && terrain_pointer->pressed,
+            terrain_tool_on && terrain_pointer && terrain_pointer->down, delta_seconds);
+        log_stroke_end(tool_frame.end);
+        if (tool_frame.end.heights_changed()) {
+            resnap_after(pushes);
+            rebuild_play_terrain();
+        }
+        // The plant brush: a stroke dabs while the button is held and ends on release (one
+        // undo entry).
+        const editor::PlantToolFrame plant_frame = editor::update_plant_tool(
+            plant_tool_, *editor_scene_, active_history(),
+            plant_tool_on && terrain_pointer ? terrain_pointer->ray : std::nullopt,
+            plant_tool_on && terrain_pointer && terrain_pointer->pressed,
+            plant_tool_on && terrain_pointer && terrain_pointer->down);
+        log_plant_stroke_end(plant_frame.end);
+        terrain_brush_ring_.clear();
+        const bool terrain_drawn = drawn_terrain &&
+                                   editor_scene_->registry().valid(*drawn_terrain) &&
+                                   editor_scene_->registry().has<ecs::Terrain>(*drawn_terrain);
+        if (terrain_drawn) {
+            const ecs::Terrain& terrain =
+                editor_scene_->registry().get<ecs::Terrain>(*drawn_terrain);
+            const core::Vec3 translation =
+                editor_scene_->registry().get<ecs::Transform>(*drawn_terrain).position;
+            if (terrain_tool_on && tool_frame.hover) {
+                terrain_brush_ring_ = editor::terrain_brush_ring(
+                    terrain, translation, tool_frame.hover->local, terrain_tool_.settings.radius);
+            } else if (plant_tool_on && plant_frame.hover) {
+                terrain_brush_ring_ = editor::terrain_brush_ring(
+                    terrain, translation,
+                    editor::TerrainPoint{.x = plant_frame.hover->x - translation.x,
+                                         .z = plant_frame.hover->z - translation.z},
+                    plant_tool_.settings.radius);
+            }
+        }
+    }
+    // At most one view renders per frame (the renderer's frame state is single).
+    std::array<editor::ViewState, editor::kViewCount> view_states{};
+    for (std::size_t i = 0; i < editor::kViewCount; ++i) {
+        view_states[i] = {.visible = view_panels_[i]->is_visible(),
+                          .hovered = view_panels_[i]->is_hovered()};
+    }
+    rendered_view_ = editor::choose_rendered_view(view_states, rendered_view_);
+    const editor::HierarchyActions hierarchy_actions =
+        editor::draw_hierarchy_panel(*editor_scene_, selection_, active_history());
+    material_context_.edit_refusal =
+        editor::play_refusal(play_session_, editor::PlayGuardedAction::EditMaterialAsset);
+    material_context_.terrain_refusal =
+        editor::play_refusal(play_session_, editor::PlayGuardedAction::EditTerrainData);
+    material_context_.vegetation_refusal =
+        editor::play_refusal(play_session_, editor::PlayGuardedAction::EditVegetationData);
+    editor::draw_inspector_panel(*editor_scene_, selection_.selected(editor_scene_->registry()),
+                                 selection_.scene_epoch(), active_history(), material_context_);
+    asset_preview_->begin_frame(asset_manager_.catalog());
+    asset_browser_panel_.draw(asset_manager_, *asset_preview_, assets_panel_open_);
+    // A browser asset released over a view image (0023:T004), handled after the panels like
+    // the menu commands so a scene change never lands between two panels of one frame.
+    for (const auto& panel : view_panels_) {
+        if (const auto drop = panel->take_drop_request()) {
+            handle_asset_drop(*panel, *drop);
+        }
+    }
+
+    // The Input panel, shown while playing (ADR-0027 section 7).
+    if (play_session_.playing()) {
+        editor::draw_input_panel(
+            editor::InputPanelView{.model = &input_panel_model_,
+                                   .last_tick = play_session_.last_tick_actions(),
+                                   .captured = play_capture_.captured(),
+                                   .paused = play_session_.paused(),
+                                   .gamepad_connected = input.gamepad_connected()});
+    }
+
+    const editor::LightSummary light_summary = make_light_summary();
+    const std::string light_status = editor::light_count_text(light_summary);
+    const std::string light_warning = editor::light_warning_text(light_summary);
+    const editor::SceneIoAction io_action = editor::draw_scene_io_panel(
+        scene_path_buffer_, sizeof(scene_path_buffer_),
+        editor::count_unresolved_meshes(editor_scene_->registry(), asset_manager_),
+        asset_manager_.dirty_materials().size(), light_status, light_warning, import_status_,
+        import_failed_);
+    // The scene's environment (ADR-0023 section 6): reconcile the GPU build with the scene's
+    // value (assignment, load, undo/redo), then draw the Scene panel's section.
+    environment_state_.sync(*editor_scene_);
+    editor::draw_environment_section(*editor_scene_, active_history(), asset_manager_.catalog(),
+                                     environment_state_.status());
+    // The scene's exposure and computed sky (ADR-0033 section 6).
+    editor::draw_sky_section(*editor_scene_, active_history());
+    editor::draw_fog_section(*editor_scene_, active_history());
+    // The OS dialog of a material texture slot runs here, after the panels, like the menu
+    // commands (the Inspector only records the request).
+    if (material_context_.texture_pick.has_value()) {
+        const editor::TexturePickRequest request = *material_context_.texture_pick;
+        material_context_.texture_pick.reset();
+        if (std::optional<std::string> refusal = editor::refuse_while_playing(
+                play_session_, editor::PlayGuardedAction::EditMaterialAsset)) {
+            material_context_.report(false, std::move(*refusal));
+        } else if (const std::optional<std::filesystem::path> chosen =
+                       platform::open_file_dialog(app_.window(), "Choose Texture",
+                                                  texture_file_filters, project_.assets_dir())) {
+            const editor::AuthoringResult result = editor::set_material_texture_from_file(
+                asset_manager_, active_history(), request.material, request.slot, *chosen);
+            material_context_.report(result.ok, result.message);
+        }
+    }
+    // The Terrain entry's file requests (0037:T003) run here too: a height map to import or a
+    // layer map's texture (imported into the project like a material slot's).
+    if (material_context_.terrain_pick.has_value()) {
+        const editor::TerrainPickRequest request = *material_context_.terrain_pick;
+        material_context_.terrain_pick.reset();
+        std::optional<editor::TerrainAuthoringResult> result;
+        if (std::optional<std::string> refusal = editor::refuse_while_playing(
+                play_session_, editor::PlayGuardedAction::EditTerrainData)) {
+            result = editor::TerrainAuthoringResult{.ok = false, .message = std::move(*refusal)};
+        } else if (request.height_map) {
+            if (const std::optional<std::filesystem::path> chosen =
+                    platform::open_file_dialog(app_.window(), "Import Height Map",
+                                               height_map_file_filters, project_.assets_dir())) {
+                const std::uint64_t pushes = active_history().pushes();
+                result = editor::import_terrain_file(editor_scene_->registry(), active_history(),
+                                                     request.entity, *chosen);
+                if (result->ok) {
+                    resnap_after(pushes);
+                }
+            }
+        } else if (const std::optional<std::filesystem::path> chosen =
+                       platform::open_file_dialog(app_.window(), "Choose Terrain Texture",
+                                                  texture_file_filters, project_.assets_dir())) {
+            const editor::TextureImport imported =
+                editor::import_texture_file(asset_manager_, *chosen);
+            result = imported.error.empty()
+                         ? editor::set_terrain_layer_texture(
+                               editor_scene_->registry(), active_history(), request.entity,
+                               request.layer, request.map, imported.id)
+                         : editor::TerrainAuthoringResult{.ok = false, .message = imported.error};
+        }
+        if (result.has_value()) {
+            if (result->ok) {
+                AURORE_LOG_INFO("Editor", "Terrain: {}", result->message);
+            } else {
+                AURORE_LOG_WARN("Editor", "Terrain: {}", result->message);
+            }
+            material_context_.report_terrain(result->ok, result->message);
+        }
+    }
+    // The Scene panel's Save and Load act on the path field (Save Scene saves to it).
+    if (io_action.save_clicked) {
+        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::SaveScene)));
+    }
+    if (io_action.load_clicked) {
+        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::LoadScene),
+                                      nlohmann::json{{"path", std::string(scene_path_buffer_)}}));
+    }
+    // The menu item chosen this frame runs after the panels, like the Scene panel buttons,
+    // so a scene replacement never lands between two panels of one frame. Re-evaluated
+    // against the current state: a panel above may have changed history or selection.
+    if (menu_command.has_value()) {
+        static_cast<void>(run_command(editor::command_name(*menu_command)));
+    }
+    // The Hierarchy header's Undo/Redo/Create buttons run the same commands, after the panels.
+    if (hierarchy_actions.command.has_value()) {
+        static_cast<void>(run_command(editor::command_name(*hierarchy_actions.command)));
+    }
+
+    // Keyboard shortcuts (F frame, Ctrl+D duplicate) and the Hierarchy frame request.
+    // Evaluated after every widget above so the active-item/popup state is this frame's;
+    // a key never acts while a text field, any active item, an open popup or a gizmo drag
+    // owns the input (ADR-0018 section 3).
+    const ImGuiIO& frame_io = ImGui::GetIO();
+    const bool shortcuts_open =
+        !frame_io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    const bool duplicate_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                               !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_D, false);
+    // Undo/redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo (same gating as every shortcut).
+    const bool undo_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                          !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false);
+    const bool redo_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                          ((!frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Y, false)) ||
+                           (frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false)));
+    if (undo_key) {
+        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Undo)));
+    } else if (redo_key) {
+        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Redo)));
+    }
+    if (duplicate_key) {
+        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Duplicate)));
+    }
+    // Ctrl+P toggles Play and Stop (ADR-0026 section 5), after the panels like the menu.
+    const bool play_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                          !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_P, false);
+    if (play_key) {
+        static_cast<void>(
+            run_command(editor::command_name(editor::play_toggle_command(current_menu_state()))));
+    }
+
+    // Frame Selected: the F key (no Ctrl/Alt) or the Hierarchy context entry.
+    const bool frame_key = shortcuts_open && !frame_io.KeyCtrl && !frame_io.KeyAlt &&
+                           ImGui::IsKeyPressed(ImGuiKey_F, false);
+    if (hierarchy_actions.frame_selected || frame_key) {
+        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::FrameSelected)));
+    }
+
+    ImGui::Render();
+
+    // The rendered view's CPU frame stage (draw list, camera at the extent actually rendered,
+    // lights), before the GPU frame. The renderer owns the single lighting-pass state, so no
+    // other view is drawn.
+    editor::ViewportPanel* rendered_panel =
+        rendered_view_.has_value() ? view_panels_[static_cast<std::size_t>(*rendered_view_)].get()
+                                   : nullptr;
+    core::Mat4 render_view = camera_view;
+    core::Mat4 render_projection = camera_projection;
+    if (rendered_panel != nullptr) {
+        core::Camera render_camera = view_camera;
+        render_camera.aspect = static_cast<float>(rendered_panel->width()) /
+                               static_cast<float>(rendered_panel->height());
+        render_view = render_camera.view();
+        render_projection = core::perspective(render_camera.fov_radians, render_camera.aspect,
+                                              render_camera.near_plane, render_camera.far_plane);
+        // Play's moved roots and their children draw at their display poses (ADR-0030
+        // section 5); the registry keeps the tick state for everything else.
+        display_world_.rebuild(editor_scene_->registry(), play_session_.display_poses(),
+                               play_session_.display_alpha());
+        editor::collect_scene_draws(editor_scene_->registry(), asset_manager_, *rendered_view_,
+                                    draw_material_, error_draw_material_, draw_list_,
+                                    &display_world_);
+        editor::append_light_marker_draws(editor_scene_->registry(), asset_manager_,
+                                          render_camera.position, draw_material_, draw_list_);
+        scene_renderer::EnvironmentFrame environment_frame =
+            environment_state_.frame(*editor_scene_);
+        environment_frame.background =
+            editor::background_for_view(*rendered_view_, environment_frame.background);
+        const std::optional<aurore::lighting::AtmosphereSettings> atmosphere =
+            editor::atmosphere_settings_for(*editor_scene_);
+        const std::optional<aurore::lighting::FogSettings> fog =
+            editor::fog_settings_for(*editor_scene_);
+        // The stored plants, culled and drawn on the GPU (0038:T003).
+        // The renderer's clock: the editor's outside Play, the Play clock in it (0038:T003a).
+        const double scene_seconds = play_session_.playing()
+                                         ? play_clock_origin_ + play_session_.simulation_seconds()
+                                         : editor_seconds();
+        // The grass parts around the character in Play (ADR-0037 section 6, 0038:T003b).
+        const ecs::Entity character = play_session_.character_entity();
+        if (play_session_.playing() && editor_scene_->registry().valid(character) &&
+            editor_scene_->registry().has<ecs::Transform>(character) &&
+            editor_scene_->registry().has<ecs::CharacterController>(character)) {
+            const core::Vec3 feet =
+                editor_scene_->registry().get<ecs::Transform>(character).position;
+            grass_trail_.record(
+                feet.x, feet.z,
+                editor_scene_->registry().get<ecs::CharacterController>(character).radius,
+                scene_seconds);
+        } else {
+            grass_trail_.reset();
+        }
+        const std::vector<scene_renderer::GrassPusher> grass_pushers =
+            grass_trail_.pushers(scene_seconds);
+        // The stored plants, culled and drawn on the GPU (0038:T003), and the grass.
+        const scene_renderer::VegetationInput* vegetation = vegetation_feed_.update(
+            editor_scene_->registry(), asset_manager_, *rendered_view_, draw_material_,
+            error_draw_material_, editor_scene_->wind(),
+            editor::GrassFrame{.material = grass_draw_material_, .pushers = grass_pushers});
+        renderer_->begin_frame(scene_renderer::FrameInput{
+            .camera = render_camera,
+            .render_width = static_cast<std::uint32_t>(rendered_panel->width()),
+            .render_height = static_cast<std::uint32_t>(rendered_panel->height()),
+            .lights = light_feed_.lights,
+            .draws = draw_list_,
+            .terrain = terrain_feed_.input(*rendered_view_),
+            .vegetation = vegetation,
+            .shadows_enabled =
+                editor::shadows_for_view(*rendered_view_, light_feed_.sun_casts_shadows),
+            // The orbit view keeps the 100 m background fog of its former far plane; Play's
+            // follow camera fogs it to its authored far plane, as before (ADR-0036 section 4).
+            .background_fog_distance =
+                follow_camera.has_value() ? 0.0F : editor::kEditorBackgroundFogDistance,
+            .environment = environment_frame,
+            .ev100 = editor_scene_->exposure().ev100,
+            .atmosphere = atmosphere.has_value() ? &*atmosphere : nullptr,
+            .fog = fog.has_value() ? &*fog : nullptr,
+            .reset_fog_history = std::exchange(reset_fog_history_, false),
+            .time_seconds = scene_seconds,
+
+            .sky_background = editor::background_for_view(*rendered_view_, true),
+            .debug_heatmap = false,
+        });
+        // A mesh without an attribute stream is not drawn (ADR-0020 section 3); say so once
+        // per change rather than every frame.
+        const std::uint32_t skipped_draws = renderer_->frame_stats().draws_skipped;
+        if (skipped_draws != last_skipped_draws_) {
+            AURORE_LOG_WARN("Editor", "{} mesh draw(s) skipped: no normal/UV attribute stream",
+                            skipped_draws);
+            last_skipped_draws_ = skipped_draws;
+        }
+        // Ignored lights (a second sun, more point lights than the array holds) and skipped
+        // ones are logged once per change, like the skipped draws above.
+        const std::string light_warning_now = editor::light_warning_text(make_light_summary());
+        if (light_warning_now != last_light_warning_) {
+            if (!light_warning_now.empty()) {
+                AURORE_LOG_WARN("Editor", "Lights: {}", light_warning_now);
+            }
+            last_light_warning_ = light_warning_now;
+        }
+    }
+
+    asset_preview_->prepare_frame();
+    const bool submitted = device_->render_frame([&](rhi::CommandList& cmd) {
+        // The preview image (at most one) before the views' passes; the preview renderer
+        // writes none of the scene renderer's device-global state.
+        asset_preview_->record(cmd);
+        for (const auto& panel : view_panels_) {
+            panel->render(cmd, panel.get() == rendered_panel ? renderer_.get() : nullptr,
+                          render_view, render_projection, selection_.scene_epoch(), view_distance);
+        }
+
+        const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
+        cmd.begin_rendering(clear_color);
+        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(),
+                                        rhi::vulkan::command_buffer_handle(cmd));
+        cmd.end_rendering();
+    });
+    asset_preview_->finish_frame(submitted);
+    for (const auto& panel : view_panels_) {
+        panel->finish_frame(submitted);
+    }
+}
+
+void EditorApp::shutdown() {
+    // Closing never leaves the cursor trapped or hidden (the window also releases on close).
+    if (play_capture_.captured()) {
+        release_capture(editor::CaptureRelease::WindowLost);
+    }
+    // Quitting while playing stops first: the authored scene is restored (ADR-0026 section 6).
+    static_cast<void>(play_session_.stop(editor_scene_, selection_));
+
+    // ADR-0021 section 9: edited materials are written by File > Save; one that was not is
+    // reported here (the editor has no exit prompt).
+    if (const std::vector<std::string> unsaved = editor::dirty_material_labels(asset_manager_);
+        !unsaved.empty()) {
+        for (const std::string& label : unsaved) {
+            AURORE_LOG_WARN("Editor", "Exiting with an unsaved material edit: {}", label);
+        }
+    }
+    device_->wait_idle();
+    for (auto& panel : view_panels_) {
+        panel.reset(); // must run before ImGui_ImplVulkan_Shutdown() below.
+    }
+    // Its descriptor sets and images go before the backend and the device (and the manager whose
+    // transient scope it may hold).
+    asset_preview_.reset();
+    device_->destroy_buffer(index_buffer_);
+    device_->destroy_buffer(attribute_buffer_);
+    device_->destroy_buffer(vertex_buffer_);
+    for (const rhi::BufferHandle buffer : marker_buffers_) {
+        device_->destroy_buffer(buffer);
+    }
+    device_->destroy_texture(white_texture_);
+    renderer_.reset();
+
+    ImGui_ImplVulkan_Shutdown();
+    ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+
+    AURORE_LOG_INFO("Editor", "Editor exiting cleanly.");
+}
+
+} // namespace aurore::editor

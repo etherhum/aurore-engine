@@ -109,7 +109,7 @@ try {
         'engine/core/source.cpp', 'tests/core/test.cpp', 'CMakeLists.txt', 'CMakePresets.json',
         'cmake/options.cmake', 'vcpkg.json', 'vcpkg-configuration.json',
         '.github/workflows/ci.yml', 'scripts/check.ps1', 'AGENTS.md',
-        '.claude/commands/next.md', '.claude/agents/vulkan.md', '.claude/settings.json', '.specify/memory/constitution.md',
+        '.agents/protocols/next.md', '.claude/commands/next.md', '.claude/agents/vulkan.md', '.claude/settings.json', '.specify/memory/constitution.md',
         '.specify/templates/task-template.md', 'docs/AGENTS.md',
         'docs/agents.md',
         '.clang-tidy', 'unknown.md', 'docs/config.json',

@@ -74,4 +74,13 @@ void load_scene_preserving_selection(std::unique_ptr<scene::Scene>& current_scen
     history.clear();
 }
 
+// File > New Scene (0041:T004): replaces the scene with an empty one at the same commit point a
+// load uses (the selection epoch advances, the history is cleared).
+inline void replace_with_empty_scene(std::unique_ptr<scene::Scene>& current_scene,
+                                     SelectionState& selection, EditHistory& history) {
+    current_scene = std::make_unique<scene::Scene>();
+    selection.scene_replaced();
+    history.clear();
+}
+
 } // namespace aurore::editor

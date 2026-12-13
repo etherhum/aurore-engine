@@ -3,6 +3,7 @@ find_package(glm CONFIG REQUIRED)
 
 add_library(aurore_core STATIC
     src/logging.cpp
+    src/log_ring.cpp
     src/tracked_allocator.cpp
     src/job_system.cpp
 )

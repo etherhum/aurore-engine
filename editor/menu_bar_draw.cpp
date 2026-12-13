@@ -30,9 +30,10 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         return activated;
     }
 
-    constexpr std::array<MenuCommand, 6> kFileCommands = {
-        MenuCommand::ImportMesh, MenuCommand::ImportEnvironment, MenuCommand::LoadScene,
-        MenuCommand::SaveScene,  MenuCommand::SaveSceneAs,       MenuCommand::Quit};
+    constexpr std::array<MenuCommand, 7> kFileCommands = {
+        MenuCommand::ImportMesh, MenuCommand::ImportEnvironment, MenuCommand::NewScene,
+        MenuCommand::LoadScene,  MenuCommand::SaveScene,         MenuCommand::SaveSceneAs,
+        MenuCommand::Quit};
     constexpr std::array<MenuCommand, 4> kEditCommands = {
         MenuCommand::Undo, MenuCommand::Redo, MenuCommand::Duplicate, MenuCommand::FrameSelected};
     constexpr std::array<MenuCommand, 5> kCreateCommands = {
@@ -41,7 +42,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
 
     if (ImGui::BeginMenu("File")) {
         for (const MenuCommand command : kFileCommands) {
-            if (command == MenuCommand::LoadScene || command == MenuCommand::Quit) {
+            if (command == MenuCommand::NewScene || command == MenuCommand::Quit) {
                 ImGui::Separator();
             }
             if (command_item(command, state)) {

@@ -763,16 +763,17 @@ Bundle (COMPLETE 2026-12-11, PR#256-PR#257; opened by 0039:T000): `.specify/spec
 
 Bundle (COMPLETE 2026-12-12, opened by 0040:T000; prepared by 0039:T001): `.specify/specs/0040-workflow-v2/` (spec R1-R8, plan, research, tasks T000-T005); T005 converged M39 through the first `/objective` run.
 
-- [ ] F4101 — M40 agent harness: the editor's logic as a library, its state in
-      `EditorApp`, a command registry, `--scene`/New Scene/`--log-file`,
-      deterministic frames, colour capture to PNG, per-pass GPU timings.
+- [x] F4101 — M40 agent harness: the editor's logic as a library, its state in
+      `EditorApp`, a command registry, `--scene`/New Scene/`--log-file`, an
+      agent-agnostic workflow (`.agents/`, `scripts/dev.ps1`).
 
-Bundle (PLANNED 2026-12-12 by 0040:T005, [ADR-0040](docs/decisions/ADR-0040-agent-tooling.md)): `.specify/specs/0041-agent-harness/` (spec R1-R7 with the objective's decision batch, plan, research, tasks T001-T008).
+Bundle (COMPLETE 2026-12-13, [demo](.specify/specs/0041-agent-harness/plan.md#human-demo), [ADR-0040](docs/decisions/ADR-0040-agent-tooling.md)): `.specify/specs/0041-agent-harness/` (spec R1-R8 with the objective's decision batch, plan, research, tasks T001-T004b and T008; R5-R7 and T005-T007 moved to 0042 by [ADR-0041](docs/decisions/ADR-0041-agent-agnostic-workflow.md)).
 
 - [ ] F4201 — M41 editor automation: persistent entity GUIDs (scene v6),
       component JSON get/set, a current-user endpoint, the `aurore` tool with
-      its `aurore mcp` bridge, scenario replay, FLIP reference images (1080p,
-      Git LFS), unattended runs.
+      its `aurore mcp` bridge, deterministic frames, colour capture, per-pass
+      GPU timings, scenario replay, FLIP reference images (1080p, Git LFS),
+      unattended runs.
 
-Bundle (PLANNED 2026-12-12 by 0040:T005, ADR-0040): `.specify/specs/0042-editor-automation/` (spec R1-R8, plan, research, tasks T001-T009).
+Bundle (PLANNED 2026-12-12 by 0040:T005, ADR-0040): `.specify/specs/0042-editor-automation/` (spec R1-R11, plan, research, tasks T001-T009 with T005a-T005c from 0041 by ADR-0041).
 

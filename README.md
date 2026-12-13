@@ -19,7 +19,7 @@ duplicate live status.
 - `docs/decisions/` — Architecture Decision Records (ADRs).
 - `docs/setup/` — Windows development environment setup.
 - `docs/architecture/overview.md` — current subsystem-contract navigation.
-- `.claude/commands/next.md` — conservative one-task resume protocol (`/next`).
+- `.agents/protocols/next.md` — the one-task protocol (`/next`); `.agents/` holds every agent workflow file, for any tool.
 
 ## Resume development
 

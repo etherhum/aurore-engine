@@ -114,17 +114,17 @@ HierarchyActions draw_hierarchy_panel(scene::Scene& current_scene, SelectionStat
 
     ecs::Registry& registry = current_scene.registry();
 
-    // Undo/Redo first: a replay changes the scene and the selection, and everything below
-    // (the buttons that follow, the tree) must show the result.
+    // The header buttons run the registry's commands (0041:T003): the editor runs the one
+    // clicked after the panels, like a menu item, so the tree shows its result next frame.
     ImGui::BeginDisabled(!history.can_undo());
     if (ImGui::Button("Undo")) {
-        static_cast<void>(history.undo(current_scene, selection));
+        actions.command = MenuCommand::Undo;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!history.can_redo());
     if (ImGui::Button("Redo")) {
-        static_cast<void>(history.redo(current_scene, selection));
+        actions.command = MenuCommand::Redo;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -133,18 +133,16 @@ HierarchyActions draw_hierarchy_panel(scene::Scene& current_scene, SelectionStat
     ecs::Entity frame_selected = selection.selected(registry);
 
     if (ImGui::Button("Create Entity")) {
-        frame_selected = history.create(current_scene, selection, frame_selected);
+        actions.command = MenuCommand::CreateEmptyEntity;
     }
     // Lights are created like an entity: a child of the selection (or a root), one undoable
     // entry, selected on creation (ADR-0020 section 7).
     if (ImGui::Button("Create Directional Light")) {
-        frame_selected = history.create_light(current_scene, selection, frame_selected,
-                                              ecs::LightType::Directional);
+        actions.command = MenuCommand::CreateDirectionalLight;
     }
     ImGui::SameLine();
     if (ImGui::Button("Create Point Light")) {
-        frame_selected =
-            history.create_light(current_scene, selection, frame_selected, ecs::LightType::Point);
+        actions.command = MenuCommand::CreatePointLight;
     }
 
     // Root entities: candidates are anything with a Transform (mirrors

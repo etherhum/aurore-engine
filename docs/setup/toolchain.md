@@ -80,7 +80,9 @@ nonzero exits. See [Microsoft's native-error semantics](https://learn.microsoft.
 
 ## Exact quality commands
 
-Run applicable commands from the repository root in the x64 developer shell.
+Run applicable commands from the repository root in the x64 developer shell, or
+through `scripts/dev.ps1` (configure, build, test, format, tidy, editor), which
+enters that environment and sets `VCPKG_ROOT` itself (ADR-0041).
 This is the command catalog, not a requirement to run every configuration
 locally on every task. Preserve diagnostics and actual command exit statuses
 in the owning task's evidence. All presets explicitly enable tests, samples,

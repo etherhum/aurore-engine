@@ -1,8 +1,14 @@
 #pragma once
 
+#include <aurore/core/log_ring.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <spdlog/spdlog.h>
 #include <string>
+#include <vector>
 
 namespace aurore::core {
 
@@ -19,6 +25,18 @@ public:
     // Returns (creating if necessary) the logger for the given category,
     // e.g. "Platform", "Renderer".
     static std::shared_ptr<spdlog::logger> category(const std::string& name);
+
+    // Every category writes to the console and to an in-memory ring of the last lines
+    // (0041:T004). add_file_sink also writes every line, from now on, to `path` (replaced, and
+    // flushed per line). Throws std::runtime_error when the file cannot be opened.
+    static void add_file_sink(const std::filesystem::path& path);
+    // Stops writing to every file add_file_sink opened and closes them.
+    static void close_file_sinks();
+
+    // The kept lines logged after `sequence` (LogRing::after); the newest sequence so far.
+    [[nodiscard]] static std::vector<LogLine>
+    lines_after(std::uint64_t sequence, std::size_t max_lines = LogRing::kDefaultCapacity);
+    [[nodiscard]] static std::uint64_t last_sequence();
 };
 
 } // namespace aurore::core

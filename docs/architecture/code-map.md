@@ -18,8 +18,9 @@ removes or relinks modules or moves much code); the rest is hand-written.
   `tests/CMakeLists.txt` is explicit (no glob). Each test is labelled with the
   modules its file includes: `ctest --preset msvc-debug -L <module>`.
   `tests/null_device.hpp` and `tests/counting_device.hpp` are the RHI fakes for CPU tests.
-- Keep ImGui out of testable editor logic (`editor/menu_bar.*`, `asset_import.*`,
-  `asset_resolution.*` are ImGui-free; the draw code is in separate files).
+- Keep ImGui out of testable editor logic: the ImGui-free sources form
+  `aurore_editor_core` (`editor/CMakeLists.txt`), which the editor and `aurore_tests`
+  link; the draw code stays in the executable's own files (0041:T001).
 - New behavior needs behavioral tests; GPU/UI behavior needs a live run on the
   real editor with logs (KI-0001: no GPU in CI).
 
@@ -32,7 +33,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | Module | Direct links | Files | Lines | Tokens |
 |---|---|---|---|---|
 | `assets` | core, rhi, materials, nlohmann_json; private: mikktspace | 24 | 5129 | 63k |
-| `core` | spdlog, glm | 10 | 562 | 5k |
+| `core` | spdlog, glm | 12 | 801 | 8k |
 | `ecs` | core, assets, physics | 11 | 967 | 12k |
 | `input` | core, platform | 2 | 247 | 3k |
 | `lighting` | core, rhi, render_graph | 9 | 2189 | 31k |
@@ -51,9 +52,9 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 107 | 18222 | 234k |
+| `editor/` | 111 | 19358 | 245k |
 | `samples/` | 9 | 3858 | 52k |
-| `tests/` | 130 | 47947 | 611k |
+| `tests/` | 132 | 48680 | 619k |
 | `shaders/` | 52 | 4773 | 62k |
 
 ### Most-included project headers
@@ -62,15 +63,15 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/ecs/components.hpp` | 84 |
-| `aurore/scene/scene.hpp` | 62 |
-| `aurore/assets/asset_id.hpp` | 52 |
+| `aurore/ecs/components.hpp` | 85 |
+| `aurore/scene/scene.hpp` | 63 |
+| `aurore/assets/asset_id.hpp` | 53 |
 | `aurore/ecs/registry.hpp` | 52 |
-| `aurore/core/logging.hpp` | 44 |
-| `aurore/assets/asset_manager.hpp` | 43 |
-| `editor/edit_history.hpp` | 41 |
+| `aurore/core/logging.hpp` | 46 |
+| `aurore/assets/asset_manager.hpp` | 44 |
+| `editor/edit_history.hpp` | 42 |
 | `aurore/ecs/view.hpp` | 39 |
-| `editor/selection_state.hpp` | 37 |
+| `editor/selection_state.hpp` | 38 |
 | `aurore/ecs/entity.hpp` | 34 |
 | `aurore/core/math.hpp` | 32 |
 | `aurore/ecs/name.hpp` | 32 |
@@ -82,7 +83,7 @@ Read these in ranges.
 | File | Lines |
 |---|---|
 | `engine/scene_renderer/src/scene_renderer.cpp` | 2396 |
-| `editor/main.cpp` | 1712 |
+| `editor/editor_app.cpp` | 1826 |
 | `editor/inspector_panel.cpp` | 1535 |
 | `editor/edit_history.cpp` | 1277 |
 | `engine/rhi/vulkan/src/vulkan_descriptors.cpp` | 1180 |
@@ -98,10 +99,16 @@ Read these in ranges.
 
 ## Wiring hubs and contract traps
 
-- Wiring hubs: `editor/main.cpp` and the sample `main.cpp` files
+- Wiring hubs: `editor/editor_app.cpp` (`EditorApp`: the editor's state, its
+  operations and the frame; `editor/main.cpp` only parses the arguments) and the
+  sample `main.cpp` files
   (`samples/lighting_demo/main.cpp` keeps the render-graph scheduling; the
   light-culling/cascade-shadow orchestration lives in `engine/scene_renderer`,
   shared with the editor).
+- Editor commands: every menu item, shortcut and panel button runs a named
+  command of `editor/command_registry.hpp` (`EditorApp::run_command`); the menu
+  commands are registered in `editor/menu_bar.cpp` (`register_menu_commands`) and
+  return one `CommandResult`. `commands.list` lists names and argument schemas.
 - Push constants are full at 128 B (KI-0004).
 - The RHI has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the
   scene renderer binds three streams, 0021:T001).

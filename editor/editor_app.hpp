@@ -1,0 +1,225 @@
+#pragma once
+
+// The editor application (0041:T002, ADR-0040 Decision 6): the state and frame steps that main()
+// held as locals and lambdas. Members are declared in the order main() created them, so they are
+// built and destroyed in the same order; run() drives the frame loop and the explicit teardown.
+
+#include <aurore/assets/asset_id.hpp>
+#include <aurore/assets/asset_manager.hpp>
+#include <aurore/core/camera.hpp>
+#include <aurore/ecs/components.hpp>
+#include <aurore/materials/material_instance.hpp>
+#include <aurore/platform/application.hpp>
+#include <aurore/rhi/device.hpp>
+#include <aurore/rhi/vulkan_native_handles.hpp>
+#include <aurore/scene/scene.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "asset_browser_panel.hpp"
+#include "asset_preview.hpp"
+#include "command_registry.hpp"
+#include "display_world.hpp"
+#include "edit_history.hpp"
+#include "environment_state.hpp"
+#include "input_panel.hpp"
+#include "inspector_panel.hpp"
+#include "light_feed.hpp"
+#include "light_marker.hpp"
+#include "material_authoring.hpp"
+#include "menu_bar.hpp"
+#include "play_input.hpp"
+#include "play_session.hpp"
+#include "scene_draws.hpp"
+#include "selection_state.hpp"
+#include "terrain_authoring.hpp"
+#include "terrain_feed.hpp"
+#include "terrain_sculpt.hpp"
+#include "vegetation_authoring.hpp"
+#include "vegetation_feed.hpp"
+#include "viewport_panel.hpp"
+
+namespace aurore::editor {
+
+// A start-up failure that has already been logged; main() exits with code 1.
+class EditorStartupError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// What the command line asks of the session (editor_args.hpp, 0041:T004).
+struct EditorOptions {
+    // Opened at start instead of the demo scene; a scene that cannot be loaded ends the session
+    // with exit code 1.
+    std::optional<std::filesystem::path> scene;
+};
+
+class EditorApp {
+public:
+    // Opens the window, the device and the project, and builds the editor state. Throws
+    // EditorStartupError (already logged) when the project, the renderer, the default texture or
+    // the asset previews cannot be created.
+    EditorApp(assets::Project project, EditorOptions options);
+    ~EditorApp();
+    EditorApp(const EditorApp&) = delete;
+    EditorApp& operator=(const EditorApp&) = delete;
+    EditorApp(EditorApp&&) = delete;
+    EditorApp& operator=(EditorApp&&) = delete;
+
+    // Loads the --scene file (a failure tears the editor down and returns 1), runs the frame loop
+    // until the window closes, then tears the editor down. Returns the exit code.
+    int run();
+
+private:
+    // Orbit-camera state (spec 0013-editor-inspector-gizmos T004b): right-drag orbits,
+    // middle-drag pans, scroll zooms. `camera_.position`/`.target` are derived from this every
+    // frame; this struct, not Camera's fields, is the source of truth.
+    struct OrbitCameraState {
+        core::Vec3 target{0.0F, 0.0F, 0.0F};
+        float yaw = 0.0F;
+        float pitch = 0.32F;
+        float distance = 6.32F; // matches the prior hardcoded {0,2,6} camera position's length.
+    };
+
+    // Start-up steps, in member order.
+    bool open_project();
+    bool initialize_imgui();
+    rhi::BufferHandle create_cube_buffer(rhi::BufferUsage usage, const void* data,
+                                         std::size_t size);
+    void register_marker_mesh(assets::AssetId id, const MarkerGeometry& geometry);
+    bool register_builtin_meshes();
+    std::optional<assets::AssetId> find_demo_sphere();
+    void build_demo_scene();
+    MenuOperations make_menu_operations();
+
+    // The frame and the teardown.
+    void frame(float delta_seconds);
+    void shutdown();
+
+    // The command layer (0041:T003): every menu item, shortcut and panel button runs a registry
+    // command; its result reaches the one status line.
+    CommandResult run_command(std::string_view name,
+                              const nlohmann::json& arguments = nlohmann::json::object());
+    void report(const CommandResult& result);
+    std::optional<std::string> play_refusal_for(MenuCommand command);
+
+    // The operations the commands run (ADR-0019 section 4), each returning its result.
+    double editor_seconds() const;
+    EditHistory& active_history();
+    void block_imgui_input(bool blocked);
+    void release_capture(CaptureRelease reason);
+    void invalidate_all_picking();
+    CommandResult save_scene_to(const std::filesystem::path& path);
+    void rebuild_play_terrain();
+    void resnap_after(std::uint64_t pushes_before);
+    void finish_stroke();
+    CommandResult load_scene_from(const std::filesystem::path& path);
+    CommandResult new_scene_action();
+    CommandResult undo_action();
+    CommandResult redo_action();
+    CommandResult duplicate_action();
+    CommandResult create_empty_action();
+    CommandResult create_light_action(ecs::LightType type);
+    CommandResult create_terrain_action();
+    CommandResult create_vegetation_action();
+    CommandResult frame_action();
+    std::filesystem::path current_scene_path() const;
+    std::filesystem::path scene_dialog_folder() const;
+    CommandResult import_environment_from(const std::filesystem::path& path);
+    CommandResult import_mesh_from(const std::filesystem::path& path);
+    void handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& drop);
+    CommandResult play_action();
+    CommandResult stop_action();
+    CommandResult step_action();
+    MenuState current_menu_state();
+
+    // The project, the window, the device and the renderer.
+    assets::Project project_;
+    std::optional<std::filesystem::path> startup_scene_;
+    platform::Application app_;
+    std::unique_ptr<rhi::Device> device_;
+    assets::AssetManager asset_manager_;
+    bool project_opened_;
+    std::unique_ptr<scene_renderer::SceneRenderer> renderer_;
+    // The default shading inputs of every editor draw without a material reference, the error
+    // material of an unresolved MaterialRef and the procedural grass's material.
+    rhi::Texture white_texture_;
+    materials::MaterialInstance default_material_;
+    DrawMaterial draw_material_;
+    materials::MaterialInstance error_material_;
+    DrawMaterial error_draw_material_;
+    materials::MaterialInstance grass_material_;
+    DrawMaterial grass_draw_material_;
+    rhi::vulkan::NativeHandles native_;
+    // ImGui: the platform message hook's input block, the swapchain format its Vulkan backend
+    // renders to, and whether the fresh dock layout is still to be applied.
+    bool imgui_input_blocked_ = false;
+    VkFormat color_format_{};
+    bool apply_initial_layout_ = false;
+    bool imgui_initialized_;
+    // The built-in cube and the session-only marker and preview meshes.
+    rhi::BufferHandle vertex_buffer_;
+    rhi::BufferHandle attribute_buffer_;
+    rhi::BufferHandle index_buffer_;
+    std::vector<rhi::BufferHandle> marker_buffers_;
+    bool builtin_meshes_registered_;
+    std::optional<assets::AssetId> sphere_mesh_;
+    // The scene, its selection, its history and the authoring state.
+    std::unique_ptr<scene::Scene> editor_scene_;
+    SelectionState selection_;
+    EditHistory edit_history_;
+    AssetMaterialApplier material_applier_;
+    MaterialInspectorContext material_context_;
+    TerrainToolState terrain_tool_;
+    std::vector<core::Vec3> terrain_brush_ring_;
+    PlantToolState plant_tool_;
+    EnvironmentState environment_state_;
+    PlaySession play_session_;
+    bool reset_fog_history_ = true;
+    std::chrono::steady_clock::time_point scene_clock_start_;
+    double play_clock_origin_ = 0.0;
+    PlayMouseCapture play_capture_;
+    InputPanelModel input_panel_model_;
+    // The views and what the renderer consumes each frame.
+    std::array<std::unique_ptr<ViewportPanel>, kViewCount> view_panels_;
+    std::optional<ViewMode> rendered_view_;
+    std::vector<scene_renderer::Draw> draw_list_;
+    DisplayWorld display_world_;
+    std::uint32_t last_skipped_draws_ = 0;
+    LightFeed light_feed_;
+    std::string last_light_warning_;
+    TerrainFeed terrain_feed_;
+    VegetationFeed vegetation_feed_;
+    scene_renderer::GrassTrail grass_trail_;
+    TerrainTextureResolver terrain_textures_;
+    core::Camera camera_{};
+    OrbitCameraState orbit_state_{};
+    // The Scene panel's path field (UTF-8) and its one-line result of the last operation.
+    char scene_path_buffer_[512]{};
+    std::string import_status_;
+    bool import_failed_ = false;
+    // The Assets window, the collider-outline toggle and the asset previews.
+    AssetBrowserPanel asset_browser_panel_;
+    bool assets_panel_open_ = true;
+    bool show_all_colliders_ = false;
+    std::unique_ptr<AssetPreview> asset_preview_;
+    // The editor's commands (built last: they call into everything above).
+    CommandRegistry commands_;
+    // Last frame's window size and mouse position.
+    int last_width_ = 0;
+    int last_height_ = 0;
+    float last_mouse_x_ = 0.0F;
+    float last_mouse_y_ = 0.0F;
+};
+
+} // namespace aurore::editor

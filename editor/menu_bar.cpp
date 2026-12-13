@@ -1,24 +1,220 @@
 #include "menu_bar.hpp"
 
+#include <array>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace aurore::editor {
 
-bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
+namespace {
+
+constexpr std::array<MenuCommand, 22> kMenuCommands = {
+    MenuCommand::ImportMesh,
+    MenuCommand::ImportEnvironment,
+    MenuCommand::NewScene,
+    MenuCommand::LoadScene,
+    MenuCommand::SaveScene,
+    MenuCommand::SaveSceneAs,
+    MenuCommand::Quit,
+    MenuCommand::Undo,
+    MenuCommand::Redo,
+    MenuCommand::Duplicate,
+    MenuCommand::FrameSelected,
+    MenuCommand::CreateEmptyEntity,
+    MenuCommand::CreateDirectionalLight,
+    MenuCommand::CreatePointLight,
+    MenuCommand::CreateTerrain,
+    MenuCommand::CreateVegetation,
+    MenuCommand::ToggleAssetsPanel,
+    MenuCommand::ToggleShowAllColliders,
+    MenuCommand::Play,
+    MenuCommand::Pause,
+    MenuCommand::Step,
+    MenuCommand::Stop,
+};
+
+// The commands whose file comes from a dialog, or from their optional "path" argument.
+bool takes_path(MenuCommand command) noexcept {
+    return command == MenuCommand::ImportMesh || command == MenuCommand::ImportEnvironment ||
+           command == MenuCommand::LoadScene || command == MenuCommand::SaveSceneAs;
+}
+
+// A file chosen by the "path" argument when given, otherwise by the dialog.
+std::optional<std::filesystem::path>
+chosen_path(const nlohmann::json& arguments,
+            const std::function<std::optional<std::filesystem::path>()>& dialog) {
+    if (const auto path = arguments.find("path"); path != arguments.end()) {
+        return scene_path_from_text(path->get<std::string>());
+    }
+    return dialog();
+}
+
+CommandResult cancelled_dialog(MenuCommand command) {
+    return CommandResult::cancelled(std::string(command_name(command)) + ": no file chosen");
+}
+
+CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
+                      const MenuOperations& ops) {
+    if (ops.refusal) {
+        if (std::optional<std::string> refusal = ops.refusal(command)) {
+            return CommandResult::refused(std::move(*refusal));
+        }
+    }
+    switch (command) {
+    case MenuCommand::ImportMesh: {
+        const std::optional<std::filesystem::path> chosen =
+            chosen_path(arguments, ops.choose_mesh_to_import);
+        return chosen.has_value() ? ops.import_mesh(*chosen) : cancelled_dialog(command);
+    }
+    case MenuCommand::ImportEnvironment: {
+        const std::optional<std::filesystem::path> chosen =
+            chosen_path(arguments, ops.choose_environment_to_import);
+        return chosen.has_value() ? ops.import_environment(*chosen) : cancelled_dialog(command);
+    }
+    case MenuCommand::NewScene:
+        return ops.new_scene();
+    case MenuCommand::LoadScene: {
+        const std::optional<std::filesystem::path> chosen =
+            chosen_path(arguments, ops.choose_scene_to_open);
+        return chosen.has_value() ? ops.load_scene(*chosen) : cancelled_dialog(command);
+    }
+    case MenuCommand::SaveScene:
+        return ops.save_scene(ops.current_scene_path());
+    case MenuCommand::SaveSceneAs: {
+        const std::optional<std::filesystem::path> chosen =
+            chosen_path(arguments, ops.choose_scene_to_save);
+        return chosen.has_value() ? ops.save_scene(*chosen) : cancelled_dialog(command);
+    }
+    case MenuCommand::Quit:
+        return ops.quit();
+    case MenuCommand::Undo:
+        return ops.undo();
+    case MenuCommand::Redo:
+        return ops.redo();
+    case MenuCommand::Duplicate:
+        return ops.duplicate();
+    case MenuCommand::FrameSelected:
+        return ops.frame_selected();
+    case MenuCommand::CreateEmptyEntity:
+        return ops.create_empty_entity();
+    case MenuCommand::CreateDirectionalLight:
+        return ops.create_directional_light();
+    case MenuCommand::CreatePointLight:
+        return ops.create_point_light();
+    case MenuCommand::CreateTerrain:
+        return ops.create_terrain();
+    case MenuCommand::CreateVegetation:
+        return ops.create_vegetation();
+    case MenuCommand::ToggleAssetsPanel:
+        return ops.toggle_assets_panel();
+    case MenuCommand::ToggleShowAllColliders:
+        return ops.toggle_show_all_colliders();
+    case MenuCommand::Play:
+        return ops.play();
+    case MenuCommand::Pause:
+        return ops.pause();
+    case MenuCommand::Step:
+        return ops.step();
+    case MenuCommand::Stop:
+        return ops.stop();
+    }
+    return CommandResult::failed("unhandled menu command");
+}
+
+} // namespace
+
+const char* command_name(MenuCommand command) noexcept {
+    switch (command) {
+    case MenuCommand::ImportMesh:
+        return "file.import_mesh";
+    case MenuCommand::ImportEnvironment:
+        return "file.import_environment";
+    case MenuCommand::NewScene:
+        return "file.new_scene";
+    case MenuCommand::LoadScene:
+        return "file.load_scene";
+    case MenuCommand::SaveScene:
+        return "file.save_scene";
+    case MenuCommand::SaveSceneAs:
+        return "file.save_scene_as";
+    case MenuCommand::Quit:
+        return "file.quit";
+    case MenuCommand::Undo:
+        return "edit.undo";
+    case MenuCommand::Redo:
+        return "edit.redo";
+    case MenuCommand::Duplicate:
+        return "edit.duplicate";
+    case MenuCommand::FrameSelected:
+        return "edit.frame_selected";
+    case MenuCommand::CreateEmptyEntity:
+        return "create.empty_entity";
+    case MenuCommand::CreateDirectionalLight:
+        return "create.directional_light";
+    case MenuCommand::CreatePointLight:
+        return "create.point_light";
+    case MenuCommand::CreateTerrain:
+        return "create.terrain";
+    case MenuCommand::CreateVegetation:
+        return "create.vegetation";
+    case MenuCommand::ToggleAssetsPanel:
+        return "view.toggle_assets_panel";
+    case MenuCommand::ToggleShowAllColliders:
+        return "view.toggle_show_all_colliders";
+    case MenuCommand::Play:
+        return "play.play";
+    case MenuCommand::Pause:
+        return "play.pause";
+    case MenuCommand::Step:
+        return "play.step";
+    case MenuCommand::Stop:
+        return "play.stop";
+    }
+    return "";
+}
+
+std::optional<MenuCommand> menu_command_named(std::string_view name) noexcept {
+    for (const MenuCommand command : kMenuCommands) {
+        if (name == command_name(command)) {
+            return command;
+        }
+    }
+    return std::nullopt;
+}
+
+const char* command_disabled_reason(MenuCommand command, const MenuState& state) noexcept {
     if (command == MenuCommand::Quit) {
-        return true;
+        return nullptr;
     }
     if (state.gizmo_active) {
-        return false;
+        return "a gizmo drag owns the input";
     }
     switch (command) {
     case MenuCommand::Undo:
-        return state.can_undo;
+        return state.can_undo ? nullptr : "nothing to undo";
     case MenuCommand::Redo:
-        return state.can_redo;
+        return state.can_redo ? nullptr : "nothing to redo";
     case MenuCommand::Duplicate:
     case MenuCommand::FrameSelected:
-        return state.has_selection;
+        return state.has_selection ? nullptr : "no entity is selected";
+    case MenuCommand::Play:
+        return !state.playing || state.paused ? nullptr : "Play is already running";
+    case MenuCommand::Pause:
+        if (!state.playing) {
+            return "not playing";
+        }
+        return state.paused ? "Play is already paused" : nullptr;
+    case MenuCommand::Step:
+        if (!state.playing) {
+            return "not playing";
+        }
+        return state.paused ? nullptr : "Step runs only while Play is paused";
+    case MenuCommand::Stop:
+        return state.playing ? nullptr : "not playing";
     case MenuCommand::CreateEmptyEntity:
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
@@ -26,24 +222,103 @@ bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
     case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
-        return true;
-    case MenuCommand::Play:
-        return !state.playing || state.paused;
-    case MenuCommand::Pause:
-        return state.playing && !state.paused;
-    case MenuCommand::Step:
-        return state.playing && state.paused;
-    case MenuCommand::Stop:
-        return state.playing;
     case MenuCommand::ImportMesh:
     case MenuCommand::ImportEnvironment:
+    case MenuCommand::NewScene:
     case MenuCommand::LoadScene:
     case MenuCommand::SaveScene:
     case MenuCommand::SaveSceneAs:
     case MenuCommand::Quit:
-        return true;
+        return nullptr;
     }
-    return false;
+    return nullptr;
+}
+
+bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
+    return command_disabled_reason(command, state) == nullptr;
+}
+
+const char* menu_description(MenuCommand command) noexcept {
+    switch (command) {
+    case MenuCommand::ImportMesh:
+        return "Imports a glTF model into the project and places it in the scene.";
+    case MenuCommand::ImportEnvironment:
+        return "Imports a Radiance .hdr file as an environment asset of the project.";
+    case MenuCommand::NewScene:
+        return "Replaces the scene with an empty one; the edit history is cleared.";
+    case MenuCommand::LoadScene:
+        return "Replaces the scene with a scene file.";
+    case MenuCommand::SaveScene:
+        return "Saves the scene, and its edited materials, to the scene path.";
+    case MenuCommand::SaveSceneAs:
+        return "Saves the scene to another file, which becomes the scene path.";
+    case MenuCommand::Quit:
+        return "Closes the editor.";
+    case MenuCommand::Undo:
+        return "Undoes the last edit.";
+    case MenuCommand::Redo:
+        return "Redoes the last undone edit.";
+    case MenuCommand::Duplicate:
+        return "Duplicates the selected entity and its children.";
+    case MenuCommand::FrameSelected:
+        return "Moves the editor camera to frame the selected entity.";
+    case MenuCommand::CreateEmptyEntity:
+        return "Creates an entity under the selection, or a root.";
+    case MenuCommand::CreateDirectionalLight:
+        return "Creates a directional light under the selection, or a root.";
+    case MenuCommand::CreatePointLight:
+        return "Creates a point light under the selection, or a root.";
+    case MenuCommand::CreateTerrain:
+        return "Creates the scene's terrain (one per scene).";
+    case MenuCommand::CreateVegetation:
+        return "Creates the scene's vegetation (one per scene).";
+    case MenuCommand::ToggleAssetsPanel:
+        return "Shows or hides the Assets window.";
+    case MenuCommand::ToggleShowAllColliders:
+        return "Shows or hides the collider outlines of every entity.";
+    case MenuCommand::Play:
+        return "Starts Play, or resumes it while paused.";
+    case MenuCommand::Pause:
+        return "Pauses Play.";
+    case MenuCommand::Step:
+        return "Runs one 1/60 s simulation tick while Play is paused.";
+    case MenuCommand::Stop:
+        return "Stops Play and restores the scene as it was before Play.";
+    }
+    return "";
+}
+
+void register_menu_commands(CommandRegistry& registry, std::function<MenuState()> state,
+                            MenuOperations ops) {
+    const auto shared_state = std::make_shared<const std::function<MenuState()>>(std::move(state));
+    const auto shared_ops = std::make_shared<const MenuOperations>(std::move(ops));
+    for (const MenuCommand command : kMenuCommands) {
+        CommandSpec spec{.name = command_name(command),
+                         .label = menu_label(command),
+                         .description = menu_description(command),
+                         .arguments = {}};
+        if (takes_path(command)) {
+            spec.arguments.push_back(CommandArgument{
+                .name = "path",
+                .type = ArgumentType::Path,
+                .required = false,
+                .description = "The file (UTF-8); omitted, the OS dialog asks for it."});
+        }
+        registry.add(Command{
+            .spec = std::move(spec),
+            .disabled_reason = [command, shared_state]() -> std::optional<std::string> {
+                const char* reason = command_disabled_reason(command, (*shared_state)());
+                if (reason == nullptr) {
+                    return std::nullopt;
+                }
+                return std::string(reason);
+            },
+            .execute =
+                [command, shared_ops](const nlohmann::json& arguments) {
+                    return execute(command, arguments, *shared_ops);
+                },
+        });
+    }
 }
 
 const char* menu_label(MenuCommand command) noexcept {
@@ -52,6 +327,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Import Mesh...";
     case MenuCommand::ImportEnvironment:
         return "Import Environment...";
+    case MenuCommand::NewScene:
+        return "New Scene";
     case MenuCommand::LoadScene:
         return "Load Scene...";
     case MenuCommand::SaveScene:
@@ -114,6 +391,7 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::Step:
     case MenuCommand::ImportMesh:
     case MenuCommand::ImportEnvironment:
+    case MenuCommand::NewScene:
     case MenuCommand::LoadScene:
     case MenuCommand::SaveScene:
     case MenuCommand::SaveSceneAs:
@@ -127,98 +405,6 @@ const char* menu_shortcut(MenuCommand command) noexcept {
         return "";
     }
     return "";
-}
-
-bool execute_menu_command(MenuCommand command, const MenuState& state, const MenuOperations& ops) {
-    if (!command_enabled(command, state)) {
-        return false;
-    }
-    switch (command) {
-    case MenuCommand::ImportMesh: {
-        const std::optional<std::filesystem::path> chosen = ops.choose_mesh_to_import();
-        if (!chosen.has_value()) {
-            return false;
-        }
-        ops.import_mesh(*chosen);
-        return true;
-    }
-    case MenuCommand::ImportEnvironment: {
-        const std::optional<std::filesystem::path> chosen = ops.choose_environment_to_import();
-        if (!chosen.has_value()) {
-            return false;
-        }
-        ops.import_environment(*chosen);
-        return true;
-    }
-    case MenuCommand::LoadScene: {
-        const std::optional<std::filesystem::path> chosen = ops.choose_scene_to_open();
-        if (!chosen.has_value()) {
-            return false;
-        }
-        ops.load_scene(*chosen);
-        return true;
-    }
-    case MenuCommand::SaveScene:
-        ops.save_scene(ops.current_scene_path());
-        return true;
-    case MenuCommand::SaveSceneAs: {
-        const std::optional<std::filesystem::path> chosen = ops.choose_scene_to_save();
-        if (!chosen.has_value()) {
-            return false;
-        }
-        ops.save_scene(*chosen);
-        return true;
-    }
-    case MenuCommand::Quit:
-        ops.quit();
-        return true;
-    case MenuCommand::Undo:
-        ops.undo();
-        return true;
-    case MenuCommand::Redo:
-        ops.redo();
-        return true;
-    case MenuCommand::Duplicate:
-        ops.duplicate();
-        return true;
-    case MenuCommand::FrameSelected:
-        ops.frame_selected();
-        return true;
-    case MenuCommand::CreateEmptyEntity:
-        ops.create_empty_entity();
-        return true;
-    case MenuCommand::CreateDirectionalLight:
-        ops.create_directional_light();
-        return true;
-    case MenuCommand::CreatePointLight:
-        ops.create_point_light();
-        return true;
-    case MenuCommand::CreateTerrain:
-        ops.create_terrain();
-        return true;
-    case MenuCommand::CreateVegetation:
-        ops.create_vegetation();
-        return true;
-    case MenuCommand::ToggleAssetsPanel:
-        ops.toggle_assets_panel();
-        return true;
-    case MenuCommand::ToggleShowAllColliders:
-        ops.toggle_show_all_colliders();
-        return true;
-    case MenuCommand::Play:
-        ops.play();
-        return true;
-    case MenuCommand::Pause:
-        ops.pause();
-        return true;
-    case MenuCommand::Step:
-        ops.step();
-        return true;
-    case MenuCommand::Stop:
-        ops.stop();
-        return true;
-    }
-    return false;
 }
 
 EditorMode editor_mode(const MenuState& state) noexcept {

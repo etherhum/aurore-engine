@@ -66,6 +66,40 @@ TEST_CASE("Bad arguments are refused with a message naming the problem", "[edito
     CHECK(message_of({"scene.json"}).contains("unknown argument 'scene.json'"));
 }
 
+TEST_CASE("The scene and log file flags take their value like the project flag", "[editor][args]") {
+    const std::vector<std::string> args = {"--scene", "levels/one.json", "--project=proj",
+                                           "--log-file=C:\\logs\\editor.log"};
+    const auto parsed = parse_editor_args(args);
+    REQUIRE(parsed.scene.has_value());
+    CHECK(*parsed.scene == std::filesystem::path("levels/one.json"));
+    REQUIRE(parsed.log_file.has_value());
+    CHECK(*parsed.log_file == std::filesystem::path("C:\\logs\\editor.log"));
+    REQUIRE(parsed.project_dir.has_value());
+    CHECK(*parsed.project_dir == std::filesystem::path("proj"));
+
+    const auto none = parse_editor_args({});
+    CHECK_FALSE(none.scene.has_value());
+    CHECK_FALSE(none.log_file.has_value());
+}
+
+TEST_CASE("Bad scene and log file flags are refused", "[editor][args]") {
+    const auto message_of = [](std::vector<std::string> args) -> std::string {
+        try {
+            static_cast<void>(parse_editor_args(args));
+        } catch (const std::invalid_argument& ex) {
+            return ex.what();
+        }
+        return {};
+    };
+    CHECK(message_of({"--scene"}) == "--scene needs a scene file");
+    CHECK(message_of({"--scene="}) == "--scene needs a scene file");
+    CHECK(message_of({"--log-file"}) == "--log-file needs a log file");
+    CHECK(message_of({"--scene", "a.json", "--scene=b.json"}) ==
+          "--scene was given more than once");
+    CHECK(message_of({"--log-file=a", "--log-file", "b"}) == "--log-file was given more than once");
+    CHECK(message_of({"--scenes=a"}) == "unknown argument '--scenes=a'");
+}
+
 TEST_CASE("The default scene lives in <project>/Assets/Scenes", "[editor][args]") {
     const auto project = project_at("proj");
     CHECK(default_scene_folder(project) == std::filesystem::path("proj/Assets/Scenes"));

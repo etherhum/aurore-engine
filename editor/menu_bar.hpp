@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 
+#include "command_registry.hpp"
+
 namespace aurore::editor {
 
 // The File/Edit main menu bar (ADR-0019 section 4, ADR-0010 amendment). This header is the
@@ -22,6 +24,9 @@ enum class MenuCommand : std::uint8_t {
     ImportMesh,
     // File > Import Environment... (0028:T000): the OS dialog for a Radiance .hdr and the import.
     ImportEnvironment,
+    // File > New Scene (0041:T004): replaces the scene with an empty one, like a load (the history
+    // is cleared and the selection dropped); refused in Play.
+    NewScene,
     LoadScene,
     SaveScene,
     SaveSceneAs,
@@ -50,6 +55,12 @@ enum class MenuCommand : std::uint8_t {
     Step,
     Stop,
 };
+
+// The command registry name of each menu command (0041:T003): "file.import_mesh",
+// "edit.undo", "create.point_light", "view.toggle_assets_panel", "play.stop"... Stable: the
+// automation endpoint and scenarios (M41) call commands by these names.
+[[nodiscard]] const char* command_name(MenuCommand command) noexcept;
+[[nodiscard]] std::optional<MenuCommand> menu_command_named(std::string_view name) noexcept;
 
 // The editor facts that decide whether a command can run right now. Plain values captured by
 // Main each frame; nothing here refers into the Scene.
@@ -85,56 +96,72 @@ enum class EditorMode : std::uint8_t { Edit, Playing, Paused };
 // amending ADR-0018 section 1 for Play only).
 [[nodiscard]] MenuCommand escape_command(const MenuState& state) noexcept;
 
+// Why `command` cannot run in `state` ("nothing to undo", "a gizmo drag owns the input"...);
+// nullptr when it can.
+[[nodiscard]] const char* command_disabled_reason(MenuCommand command,
+                                                  const MenuState& state) noexcept;
 [[nodiscard]] bool command_enabled(MenuCommand command, const MenuState& state) noexcept;
 
 // Item label and shortcut hint (the hint is display only; the shortcut handlers stay in Main).
 // Empty string: no hint.
 [[nodiscard]] const char* menu_label(MenuCommand command) noexcept;
 [[nodiscard]] const char* menu_shortcut(MenuCommand command) noexcept;
+// One line on what the command does, for the registry's listing.
+[[nodiscard]] const char* menu_description(MenuCommand command) noexcept;
 
-// What a command calls. Main fills every member; nothing is owned here. The two `choose_*`
-// callables show the OS dialogs and return nullopt on cancel (or on a dialog failure, which the
-// platform layer already logged).
+// What a command calls. The editor fills every member; nothing is owned here. Each operation
+// returns the command's result (0041:T003). The `choose_*` callables show the OS dialogs and
+// return nullopt on cancel (or on a dialog failure, which the platform layer already logged).
 struct MenuOperations {
+    // Why the editor refuses `command` now beyond MenuState (Play refuses scene files, imports
+    // and terrain or vegetation creation, ADR-0026 section 3); nullopt when it does not. Asked
+    // before any dialog opens. Empty: never refused.
+    std::function<std::optional<std::string>(MenuCommand)> refusal;
     std::function<std::optional<std::filesystem::path>()> choose_mesh_to_import;
-    std::function<void(const std::filesystem::path&)> import_mesh;
+    std::function<CommandResult(const std::filesystem::path&)> import_mesh;
     std::function<std::optional<std::filesystem::path>()> choose_environment_to_import;
-    std::function<void(const std::filesystem::path&)> import_environment;
+    std::function<CommandResult(const std::filesystem::path&)> import_environment;
+    std::function<CommandResult()> new_scene;
     std::function<std::optional<std::filesystem::path>()> choose_scene_to_open;
     std::function<std::optional<std::filesystem::path>()> choose_scene_to_save;
     std::function<std::filesystem::path()> current_scene_path;
-    std::function<void(const std::filesystem::path&)> load_scene;
-    std::function<void(const std::filesystem::path&)> save_scene;
-    std::function<void()> quit;
-    std::function<void()> undo;
-    std::function<void()> redo;
-    std::function<void()> duplicate;
-    std::function<void()> frame_selected;
+    std::function<CommandResult(const std::filesystem::path&)> load_scene;
+    std::function<CommandResult(const std::filesystem::path&)> save_scene;
+    std::function<CommandResult()> quit;
+    std::function<CommandResult()> undo;
+    std::function<CommandResult()> redo;
+    std::function<CommandResult()> duplicate;
+    std::function<CommandResult()> frame_selected;
     // Create > Empty Entity / Directional Light / Point Light: the same operations as the
     // Hierarchy panel's buttons (a child of the selection, or a root; one undoable entry).
-    std::function<void()> create_empty_entity;
-    std::function<void()> create_directional_light;
-    std::function<void()> create_point_light;
+    std::function<CommandResult()> create_empty_entity;
+    std::function<CommandResult()> create_directional_light;
+    std::function<CommandResult()> create_point_light;
     // Create > Terrain: a new root terrain entity (editor::create_terrain_entity, one undoable
-    // entry); the operation itself refuses a second terrain and terrain creation in Play.
-    std::function<void()> create_terrain;
+    // entry); the operation itself refuses a second terrain.
+    std::function<CommandResult()> create_terrain;
     // Create > Vegetation: a new root vegetation entity (editor::create_vegetation_entity, one
-    // undoable entry); the operation itself refuses a second vegetation and its creation in Play.
-    std::function<void()> create_vegetation;
+    // undoable entry); the operation itself refuses a second vegetation.
+    std::function<CommandResult()> create_vegetation;
     // View > Assets: the same toggle the window's own close button flips.
-    std::function<void()> toggle_assets_panel;
+    std::function<CommandResult()> toggle_assets_panel;
     // View > Show All Colliders: flips the session-only flag (never persisted).
-    std::function<void()> toggle_show_all_colliders;
+    std::function<CommandResult()> toggle_show_all_colliders;
     // The Play controls: the editor's PlaySession (start or resume, pause, one tick, stop).
-    std::function<void()> play;
-    std::function<void()> pause;
-    std::function<void()> step;
-    std::function<void()> stop;
+    std::function<CommandResult()> play;
+    std::function<CommandResult()> pause;
+    std::function<CommandResult()> step;
+    std::function<CommandResult()> stop;
 };
 
-// Runs `command` when it is enabled for `state`. Returns true when an operation ran. A disabled
-// command, or a dialog the user cancelled, runs nothing and returns false.
-bool execute_menu_command(MenuCommand command, const MenuState& state, const MenuOperations& ops);
+// Registers every MenuCommand in `registry` under command_name(), with menu_label() as its label
+// (0041:T003). `state` is read each time a command is checked or run, so a command is enabled
+// exactly when command_enabled() says; a disabled command returns Refused with
+// command_disabled_reason() and runs nothing, not even a dialog. Import Mesh, Import
+// Environment, Load Scene and Save Scene As take an optional "path" argument (UTF-8): given, it
+// replaces the dialog; omitted, the dialog asks and a closed dialog returns Cancelled.
+void register_menu_commands(CommandRegistry& registry, std::function<MenuState()> state,
+                            MenuOperations ops);
 
 // The scene path field is UTF-8 text (ImGui) while the file APIs take paths: converting through
 // the ANSI code page (path(const char*)) would corrupt non-ASCII names a dialog returns.

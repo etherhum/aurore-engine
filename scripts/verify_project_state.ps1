@@ -118,7 +118,7 @@ try {
     $status = Read-ProtocolFile 'PROJECT_STATUS.md'
     $milestones = Read-ProtocolFile 'MILESTONES.md'
     foreach ($file in @('AGENTS.md', '.specify/memory/constitution.md', 'ROADMAP.md', 'FEATURES.md',
-                        '.claude/commands/next.md', '.specify/templates/task-template.md',
+                        '.agents/protocols/next.md', '.specify/templates/task-template.md',
                         'docs/architecture/overview.md', 'docs/decisions/ADR-0012-resumable-task-protocol.md')) {
         [void](Read-ProtocolFile $file)
     }

@@ -9,11 +9,11 @@ constitution (`.specify/memory/constitution.md`) or an accepted ADR.
 ## Working mode
 
 - The user usually just says "continue" / "go" / `/next`. That means run the
-  protocol in `.claude/commands/next.md`:
+  protocol in `.agents/protocols/next.md` (`.claude/commands/next.md` is its adapter):
   recover or select exactly one task (or one light batch), implement, validate,
   deliver through the single-PR flow, report, then stop.
 - When the user states a new goal ("volumetric clouds", "macOS"), run
-  `/objective <goal>` (`.claude/commands/objective.md`): research, one decision
+  `/objective <goal>` (`.agents/protocols/objective.md`): research, one decision
   batch, then the bundle that `/next` executes.
 - Autonomous: naming, local patterns, scoped tests/refactors, clerical fixes.
   Human approval required (stop and ask, with options and a recommendation):

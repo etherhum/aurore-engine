@@ -46,9 +46,10 @@ faster.
 - Source control: Git + GitHub. Repository is currently **private**.
 - Physics: abstraction over a pluggable backend; initial backend is Jolt
   Physics (see ADR-0004).
-- AI workflow: tool-agnostic spec-driven development, with Claude Code
-  (`.claude/`, `CLAUDE.md`) as the adapter over repository memory (see
-  ADR-0005 and ADR-0012). No tool session or adapter owns product/architecture truth.
+- AI workflow: tool-agnostic spec-driven development; the protocols, roles and
+  procedures live once under `.agents/`, and each tool (Claude Code through
+  `.claude/` and `CLAUDE.md`; Codex, opencode, Cursor and Copilot through
+  `AGENTS.md`) has only an adapter (see ADR-0005, ADR-0012 and ADR-0041). No tool session or adapter owns product/architecture truth.
 
 Any change to a decision in this section is an **architecture change** and
 requires the process in Section 7.
@@ -83,7 +84,7 @@ read from GitHub when needed, never copied by hand (ADR-0039).
 | `docs/known-issues.md` | Registry of known bugs/limitations |
 | `docs/performance/*.json` | Performance baselines |
 | `docs/architecture/overview.md` | Navigation to current contracts; no competing decisions |
-| `.claude/commands/next.md`, `objective.md` | Tool adapters for the one-task execution and objective-planning protocols |
+| `.agents/protocols/next.md`, `objective.md` | The one-task execution and objective-planning protocols, for every agent tool (`.claude/commands/` holds Claude Code's adapters) |
 
 Generated content is never edited by hand; the offline checker enforces this.
 

@@ -16,6 +16,7 @@ using aurore::ecs::Registry;
 using aurore::ecs::Transform;
 using aurore::editor::EditHistory;
 using aurore::editor::load_scene_preserving_selection;
+using aurore::editor::replace_with_empty_scene;
 using aurore::editor::SelectionState;
 using aurore::scene::Scene;
 
@@ -223,6 +224,27 @@ TEST_CASE("Committed scene load clears selection and invalidates old requests wi
     // The entry named an entity of the replaced scene; a numerically equal handle in the new
     // scene is a different entity, so the history is gone.
     CHECK_FALSE(history.can_undo());
+}
+
+TEST_CASE("New Scene commits an empty scene like a load", "[editor][selection][scene]") {
+    auto current = std::make_unique<Scene>();
+    const Entity original = add_transform(*current, -3.0F);
+    SelectionState selection;
+    selection.select(current->registry(), original);
+    const auto intent = selection.begin_intent();
+    EditHistory history;
+    history.record_transform(original, Transform{}, Transform{.position = {1.0F, 0.0F, 0.0F}});
+    REQUIRE(history.can_undo());
+    const Scene* replaced = current.get();
+
+    replace_with_empty_scene(current, selection, history);
+    REQUIRE(current != nullptr);
+    CHECK(current.get() != replaced);
+    CHECK_FALSE(current->registry().valid(original));
+    CHECK(selection.selected(current->registry()) == kNullEntity);
+    CHECK_FALSE(selection.apply_result(current->registry(), intent, original));
+    CHECK_FALSE(history.can_undo());
+    CHECK_FALSE(history.can_redo());
 }
 
 TEST_CASE("Failed real scene load preserves the active scene, selection and request eligibility",

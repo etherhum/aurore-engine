@@ -14,12 +14,33 @@ using namespace std::chrono_literals;
 
 namespace {
 
-std::filesystem::path make_scratch_dir(const char* name) {
-    const std::filesystem::path dir = aurore::test::process_scratch_root() / "hot_reload" / name;
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
+// The watcher uses compile()'s shared temp directory. Only the source filename
+// survives there, so it must also carry the process scratch root's unique ID.
+struct WatchFiles {
+    explicit WatchFiles(const char* name)
+        : dir(aurore::test::process_scratch_root() / "hot_reload" / name),
+          source(dir / (aurore::test::process_scratch_root().filename().string() + "_" + name +
+                        ".slang")),
+          output(std::filesystem::temp_directory_path() / source.filename()) {
+        std::filesystem::create_directories(dir);
+    }
+
+    WatchFiles(const WatchFiles&) = delete;
+    WatchFiles& operator=(const WatchFiles&) = delete;
+    WatchFiles(WatchFiles&&) = delete;
+    WatchFiles& operator=(WatchFiles&&) = delete;
+
+    ~WatchFiles() {
+        std::error_code ignored;
+        for (const auto* suffix : {".log", ".spv", ".json", ".d"}) {
+            std::filesystem::remove(std::filesystem::path(output) += suffix, ignored);
+        }
+    }
+
+    std::filesystem::path dir;
+    std::filesystem::path source;
+    std::filesystem::path output;
+};
 
 void write_file(const std::filesystem::path& path, const std::string& content) {
     std::ofstream stream(path, std::ios::binary | std::ios::trunc);
@@ -55,11 +76,11 @@ bool poll_until(HotReloadWatcher& watcher, Predicate predicate,
 } // namespace
 
 TEST_CASE("HotReloadWatcher::watch compiles a shader immediately", "[shader_system][hot_reload]") {
-    const std::filesystem::path dir = make_scratch_dir("watch_initial");
-    const std::filesystem::path source = dir / (dir.filename().string() + ".slang");
+    const WatchFiles files("watch_initial");
+    const auto& source = files.source;
     write_file(source, kValidSource);
 
-    HotReloadWatcher watcher(dir, [](const std::filesystem::path&, CompiledShader) {});
+    HotReloadWatcher watcher(files.dir, [](const std::filesystem::path&, CompiledShader) {});
 
     WatchedShader shader;
     shader.source_path = source;
@@ -72,18 +93,19 @@ TEST_CASE("HotReloadWatcher::watch compiles a shader immediately", "[shader_syst
 
 TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched file changes",
           "[shader_system][hot_reload]") {
-    const std::filesystem::path dir = make_scratch_dir("watch_reload");
-    const std::filesystem::path source = dir / (dir.filename().string() + ".slang");
+    const WatchFiles files("watch_reload");
+    const auto& source = files.source;
     write_file(source, kValidSource);
 
     std::vector<std::uint32_t> reloaded_spirv;
     int reload_count = 0;
 
-    HotReloadWatcher watcher(dir, [&](const std::filesystem::path& path, CompiledShader compiled) {
-        CHECK(path == source);
-        reloaded_spirv = compiled.spirv;
-        ++reload_count;
-    });
+    HotReloadWatcher watcher(files.dir,
+                             [&](const std::filesystem::path& path, CompiledShader compiled) {
+                                 CHECK(path == source);
+                                 reloaded_spirv = compiled.spirv;
+                                 ++reload_count;
+                             });
 
     WatchedShader shader;
     shader.source_path = source;
@@ -100,12 +122,12 @@ TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched
 
 TEST_CASE("HotReloadWatcher does not invoke the callback when recompilation fails",
           "[shader_system][hot_reload]") {
-    const std::filesystem::path dir = make_scratch_dir("watch_reload_failure");
-    const std::filesystem::path source = dir / (dir.filename().string() + ".slang");
+    const WatchFiles files("watch_reload_failure");
+    const auto& source = files.source;
     write_file(source, kValidSource);
 
     int reload_count = 0;
-    HotReloadWatcher watcher(dir,
+    HotReloadWatcher watcher(files.dir,
                              [&](const std::filesystem::path&, CompiledShader) { ++reload_count; });
 
     WatchedShader shader;

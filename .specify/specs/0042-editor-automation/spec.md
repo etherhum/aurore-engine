@@ -18,10 +18,13 @@ Let scripts and agents drive the running editor, replay scenarios without a huma
 - **R6, scenario replay:** `--scenario <file> --out <dir>` runs the editor with a hidden window, a fixed render size, the injected clock and fixed step, scripted commands and Play input, and writes PNG frames and a log; `aurore scenario run` wraps it (ADR-0040 Decision 5).
 - **R7, reference images:** FLIP compares scenario frames with 1920x1080 reference PNGs stored with Git LFS, with per-scene thresholds and an error map on failure; `aurore golden compare|update` runs and re-baselines 8-12 canonical scenes (noon and sunset sky, height fog with point lights, terrain with grass and shadows, masked foliage, debug views) (ADR-0040 Decision 3).
 - **R8, unattended runs:** offscreen Vulkan under the CI runner service is measured; the reference suite then runs in CI, or `/next` runs it locally during validation if the service cannot render (ADR-0040 Decision 7).
+- **R9, deterministic frames:** the scene clock (sky time, fog drift, wind) and the Play step come from an injectable clock; a fixed-step mode advances them by exact deltas; the viewport can render at an explicit size independent of the panel (ED-3).
+- **R10, colour capture:** the RHI reads back a colour image region synchronously (bounded, outside frame recording, like ADR-0017's texel readback); the editor writes the viewport's final image to PNG through a `capture_view` command (ED-4).
+- **R11, GPU timings:** each scene-renderer pass records GPU timestamps and a debug label; the Renderer tab shows per-pass GPU milliseconds, and RenderDoc shows the pass names (RND-6).
 
 ## Architecture approval boundary
 
-- **Approved (ADR-0040, 2026-12-12):** R1-R8, including scene schema v6, the named-pipe endpoint (current user only, no network), the FLIP dependency and Git LFS for the references.
+- **Approved (ADR-0040, 2026-12-12):** R1-R8, and R9-R11 (moved from 0041 R5-R7 by ADR-0041, 2026-12-13, with the additive RHI APIs and the stb PNG writer ADR-0040 approved), including scene schema v6, the named-pipe endpoint (current user only, no network), the FLIP dependency and Git LFS for the references.
 - **Needs the human:** an interactive-session CI runner (a trust-boundary change), any network listener, or a dependency beyond ADR-0040.
 
 ## Bounded non-goals
@@ -31,6 +34,6 @@ Let scripts and agents drive the running editor, replay scenarios without a huma
 
 ## Feature exit criteria
 
-- R1-R8 are delivered with behavioral tests and live checks.
+- R1-R11 are delivered with behavioral tests and live checks.
 - `live-editor-check` uses the `aurore` tool instead of reading stdout by hand.
-- M41 converges with the human demo: drive the editor from PowerShell and from Claude Code through MCP, replay a scenario, and see a reference comparison pass and fail.
+- M41 converges with the human demo: drive the editor from PowerShell and from an MCP agent (Claude Code, Codex or opencode), replay a scenario, and see a reference comparison pass and fail.

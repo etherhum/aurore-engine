@@ -2,50 +2,7 @@
 description: Execute or resume exactly one Aurore task (or one light batch), then stop.
 ---
 
-# Aurore /next
+Follow [`.agents/protocols/next.md`](../../.agents/protocols/next.md) exactly; it is the
+full, tool-neutral protocol (ADR-0041). This file is only the Claude Code adapter.
 
-Takes no arguments; reject any. Host instructions and permissions stay binding.
 Arguments: $ARGUMENTS
-
-## 1. State
-- Read the constitution and the PROJECT_STATUS checkpoint (generated).
-- Inventory branch, HEAD and staged, unstaged and untracked changes. Never reset, stash or overwrite others' work; unexplained changes block the task.
-- Run `pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json`. `consistent: false` blocks.
-- Check the last daily full-matrix run on `main` (`gh run list --workflow CI --branch main -L 5`; the full runs come from schedule or dispatch). A failure blocks: select or add its fix task first.
-
-## 2. Recover, then select
-- If the selected task's branch has an open PR, resume it: fix, then `scripts/deliver.ps1`. Never start another task meanwhile. A MERGED PR means the task is delivered (`scripts/verify_delivery.ps1 -Pr <n> -Json` confirms it on demand).
-- Otherwise take the first task that is not `[x]` in the active ledger's order (MILESTONES execution index). A `[!]` task stays selected: report its blocker and stop.
-- **Light batch:** the selected task plus up to four immediately following light tasks may share one PR. A task is light when it is declared `Weight: light`, or when it has no approval, GPU/UI acceptance, public API, data-model, format, threading, renderer or dependency change. When in doubt, it is heavy.
-- When the milestone is complete, continue with the next milestone that `/objective` registered. If there is none, report and stop.
-
-## 3. Context and contract
-- Read the spec, the selected task(s) and their `Read:` set, and the ADRs they name. Find with grep and read in ranges, never whole large files (`docs/architecture/code-map.md` locates modules).
-- Work only within the approved objective batch, the spec and the ADRs. Stop and ask (grouped questions, options, a recommendation) before any of these:
-  - a material design change, a public API, data-model, format, dependency, threading or renderer change outside the batch;
-  - a destructive or irreversible action;
-  - a GPU/UI check that needs the human.
-
-## 4. Implement
-- Branch `feature/<id>-<slug>` from `main`, and mark the task `[~]`.
-- Generate the checkpoint: `pwsh -NoProfile -File scripts/update_state.ps1 -Task <id> -Phase implementation -Branch <branch> -Base <main sha>`, then `verify_project_state.ps1 -RequireReady -Json`. Never hand-edit generated content.
-- Implement the task, its callers, tests and docs; nothing out of scope.
-- Use subagents only for independent slices. Main owns integration, state and delivery.
-
-## 5. Validate
-- One Debug preset, then build, then `ctest -L <affected modules>`, then exercise the changed path.
-- GPU/UI changes need a live run on the real editor (`live-editor-check`) with a clean validation log. A build or a screenshot is not proof.
-- Never suppress a failure or claim an unrun check. After two failed diagnosis-and-fix cycles, record the blocker as `[!]`, then stop.
-
-## 6. Complete in the same PR
-- Get the PR number first: `pwsh -NoProfile -File scripts/deliver.ps1 -Prepare -Title "<conventional title>" -BodyFile <pr-body.md>` pushes and opens a draft PR (no CI run).
-- Before delivery, in the same branch:
-  - mark the task `[x]` with concise evidence (at most 800 characters per line: command, result, pointer) and `PR:`;
-  - run `scripts/update_state.ps1 -Phase publication` (with the same `-Task`, `-Branch`, `-Base`), then `verify_project_state.ps1 -CheckTracked`; after a code change, also `scripts/update_code_map.ps1`;
-  - at milestone end, record convergence (code vs spec vs plan vs tasks) and the human demo, and require a passing full-matrix run on this head (`gh workflow run CI --ref <branch>`).
-- Stage explicit paths only, review the staged diff, and commit (Conventional Commits).
-- Run `pwsh -NoProfile -File scripts/deliver.ps1`. It pushes, marks the PR Ready, waits for the current-head `quality-gate`, merges at the exact head and cleans up. If CI fails, fix, commit and run it again; never copy statuses.
-
-## 7. Report and stop
-- Report the task(s), the outcome, the checks run and their results, the PR and merge, anything not verified, and the human demo (or why there is none).
-- Stop.

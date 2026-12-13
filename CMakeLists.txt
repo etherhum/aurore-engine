@@ -147,6 +147,8 @@ if (AURORE_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks)
 endif()
 
-if (AURORE_BUILD_EDITOR)
+# The editor directory also defines aurore_editor_core, the editor's ImGui-free logic
+# that the tests link (0041:T001); the executable itself needs AURORE_BUILD_EDITOR.
+if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
     add_subdirectory(editor)
 endif()

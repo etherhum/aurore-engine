@@ -1,10 +1,10 @@
-# Spec: 0041 - Agent harness: a testable, deterministic, capturable editor (M40 / Phase 0b-tooling)
+# Spec: 0041 - Agent harness: a testable editor and shared workflow (M40 / Phase 0b-tooling)
 
 Status: APPROVED (2026-12-12: the human's decision batch for the agent-tooling objective, ADR-0040; prepared by 0040:T005 `/objective`)
 
 ## Purpose and ownership
 
-Make the editor reachable and reproducible from code: its logic in a library, its state in one object, every action a named command, deterministic frames, colour captures and GPU timings. M41 ([0042](../0042-editor-automation/spec.md)) builds the automation endpoint, the `aurore` tool, scenario replay and reference images on top.
+M40 shares editor logic with tests, puts session state in one object and routes menu commands and shortcuts through a registry. M41 ([0042](../0042-editor-automation/spec.md)) adds the automation endpoint, the `aurore` tool, deterministic frames, colour captures, GPU timings, scenario replay and reference images.
 
 [ROADMAP](../../../ROADMAP.md) owns the program order; [MILESTONES](../../../MILESTONES.md) owns stage order; [PROJECT_STATUS](../../../PROJECT_STATUS.md) owns the checkpoint; [FEATURES](../../../FEATURES.md) owns F4101. This spec owns the requirements; the [plan](plan.md) owns execution; [tasks](tasks.md) owns task state. [ADR-0040](../../../docs/decisions/ADR-0040-agent-tooling.md) owns the design.
 
@@ -41,13 +41,12 @@ Make the editor reachable and reproducible from code: its logic in a library, it
 - **R2, editor state object:** an `EditorApp` (or `EditorContext`) owns the state and frame steps that `main()` holds today; `main()` parses arguments, creates the app and runs it. Behavior is unchanged (ED-1).
 - **R3, command registry:** every menu command and shortcut runs through a `CommandRegistry` entry (name, JSON argument schema, `enabled`, `execute`) that returns one `CommandResult` (status, message, data). The existing result types and status channels converge on it. Commands are listable with their schemas (ED-9).
 - **R4, session entry points:** `--scene <file>` opens a scene at start; File > New Scene (a registry command) clears to an empty scene; `--log-file <path>` mirrors every log line to a file; an in-memory ring buffer keeps the last lines with sequence numbers for later queries (ED-7, ED-10).
-- **R5, deterministic frames:** the scene clock (sky time, fog drift, wind) and the Play step come from an injectable clock; a fixed-step mode advances them by exact deltas; the viewport can render at an explicit size independent of the panel (ED-3).
-- **R6, colour capture:** the RHI reads back a colour image region synchronously (bounded, outside frame recording, like ADR-0017's texel readback); the editor writes the viewport's final image to PNG through a `capture_view` command (ED-4).
-- **R7, GPU timings:** each scene-renderer pass records GPU timestamps and a debug label; the Renderer tab shows per-pass GPU milliseconds, and RenderDoc shows the pass names (RND-6).
+- **R5-R7 (moved):** deterministic frames, colour capture and GPU timings moved to [0042](../0042-editor-automation/spec.md) as R9-R11 on 2026-12-13 ([ADR-0041](../../../docs/decisions/ADR-0041-agent-agnostic-workflow.md) Decision 3).
+- **R8, agent-agnostic workflow:** the protocols, agent roles and procedures live once under `.agents/`, with adapters of a few lines for each agent tool; `scripts/dev.ps1` builds, tests and runs the editor from a plain PowerShell ([ADR-0041](../../../docs/decisions/ADR-0041-agent-agnostic-workflow.md) Decisions 1 and 2).
 
 ## Architecture approval boundary
 
-- **Approved (ADR-0040, 2026-12-12):** R1-R7, including the additive RHI APIs (colour readback, timestamp queries, debug labels) and the PNG writer from the existing stb package.
+- **Approved (ADR-0040, 2026-12-12; ADR-0041, 2026-12-13 for R8 and the move of R5-R7):** R1-R7, including the additive RHI APIs (colour readback, timestamp queries, debug labels) and the PNG writer from the existing stb package.
 - **Needs the human:** removing a feature, changing the scene format (M41's v6 is already approved), or any dependency beyond ADR-0040.
 
 ## Bounded non-goals
@@ -58,5 +57,5 @@ Make the editor reachable and reproducible from code: its logic in a library, it
 
 ## Feature exit criteria
 
-- R1-R7 are delivered with behavioral tests and live editor checks with clean validation logs.
-- M40 converges with the human demo: open a scene by flag, run commands, capture a PNG, read per-pass GPU times.
+- R1-R4 and R8 are delivered with behavioral tests and live editor checks with clean validation logs (R5-R7 moved to 0042).
+- The [M40 demo](plan.md#human-demo) opens a scene by flag, runs New Scene, creates and saves an entity and checks the session log. ADR-0041 Decision 3 assigns PNG capture and per-pass GPU timings to M41.

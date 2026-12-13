@@ -9,14 +9,19 @@
 
 namespace aurore::editor {
 
-// The editor's command line (ADR-0019 section 1): `--project <dir>` / `--project=<dir>` opens that
-// project; without it the committed default project is used.
+// The editor's command line (ADR-0019 section 1, 0041:T004). Each flag takes its value as the next
+// argument or after '=':
+//   --project <dir>    opens that project; without it the committed default project is used;
+//   --scene <file>     opens that scene file at start instead of the demo scene;
+//   --log-file <file>  also writes every log line to that file (replaced at start).
 struct EditorArgs {
     std::optional<std::filesystem::path> project_dir;
+    std::optional<std::filesystem::path> scene;
+    std::optional<std::filesystem::path> log_file;
 };
 
 // Parses `args` (UTF-8, without the program name). Throws std::invalid_argument with a message
-// meant for the user for an unknown argument, a repeated or empty `--project`, or a missing value.
+// meant for the user for an unknown argument, a repeated or empty flag, or a missing value.
 [[nodiscard]] EditorArgs parse_editor_args(std::span<const std::string> args);
 
 // One line describing the accepted arguments, for the error path.

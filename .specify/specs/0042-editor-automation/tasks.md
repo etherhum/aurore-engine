@@ -7,7 +7,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
 ## Shared task contract
 
 - **States** follow [the atomic template](../../templates/task-template.md); evidence lines stay under 800 characters.
-- **Order:** T001, T002, T003, T004, T005, T006, T007, T008, T009.
+- **Order:** T001, T002, T003, T004, T005, T005a, T005b, T005c, T006, T007, T008, T009. T005a-T005c came from 0041 (T005-T007) on 2026-12-13 ([ADR-0041](../../../docs/decisions/ADR-0041-agent-agnostic-workflow.md)).
 - **Minimum common read:** the injected repository instructions; the constitution; PROJECT_STATUS's checkpoint; spec.md; the selected task; ADR-0040; `docs/architecture/code-map.md` for the touched slice.
 - **Gates:** none beyond ADR-0040's batch (0041 spec "Execution rule").
 
@@ -53,19 +53,49 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   Validation: V-CPU, V-LIVE (the commands above), V-CI.
   Evidence: pending.
 
-- [ ] T005 — Serve the tool over MCP for Claude Code.
+- [ ] T005 — Serve the tool over MCP for any MCP agent.
   Weight: heavy
   Depends on: T004
   Requirements: spec.md R5.
   Scope: `aurore mcp` (stdio JSON-RPC: `initialize`, `tools/list`, `tools/call`, image content for captures); tools from the registry schemas; a project `.mcp.json`.
   Read: common read set; the MCP transport and tools pages ([research](../0041-agent-harness/research.md)).
-  Acceptance: Claude Code lists the Aurore tools and uses them to create an entity, frame it and return a capture as an image; framing tests pass against the spec's message shapes.
-  Validation: V-CPU (framing fixtures), V-LIVE (a Claude Code session using the tools), V-CI.
+  Acceptance: an MCP client (Claude Code, Codex or opencode) lists the Aurore tools and uses them to create an entity, frame it and return a capture as an image; framing tests pass against the spec's message shapes.
+  Validation: V-CPU (framing fixtures), V-LIVE (an agent session using the tools), V-CI.
+  Evidence: pending.
+
+- [ ] T005a — Make frames reproducible: an injectable clock, a fixed step and an explicit render size.
+  Weight: heavy
+  Depends on: T005
+  Requirements: spec.md R9 (moved from 0041 R5 by ADR-0041).
+  Scope: a scene-clock interface used for sky time, fog drift, wind and the Play tick source; a fixed-step mode; the viewport render size settable independently of the panel.
+  Read: common read set; `editor/editor_app.cpp` (`scene_clock_start_`, `editor_seconds()`), `editor/play_session.hpp:252` and their callers; the viewport target creation.
+  Acceptance: with a fixed clock and size, two runs of the same scene produce identical frame inputs (tested on CPU); the interactive editor still uses wall time.
+  Validation: V-CPU, V-LIVE (fog and grass still animate; fixed mode freezes them), V-CI.
+  Evidence: pending.
+
+- [ ] T005b — Capture the viewport's colour image to PNG.
+  Weight: heavy
+  Depends on: T005a
+  Requirements: spec.md R10 (moved from 0041 R6 by ADR-0041); ADR-0017 (readback precedent).
+  Scope: `rhi::Device::read_image_rgba8_sync` (region, bounded, outside recording) in the API, the Vulkan backend and the test devices; PNG writing through `stb_image_write`; a `view.capture` command with an output path.
+  Read: common read set; `engine/rhi/include/aurore/rhi/device.hpp` (readback section); the Vulkan readback implementation; `tests/null_device.hpp`, `tests/counting_device.hpp`.
+  Acceptance: the command writes a PNG of the final viewport image at the render size; colours match the screen on a known scene; invalid input returns an error result, not a crash.
+  Validation: V-CPU, V-LIVE (capture compared with the screen), clang-asan locally, V-CI.
+  Evidence: pending.
+
+- [ ] T005c — Measure each scene-renderer pass on the GPU and label it.
+  Weight: heavy
+  Depends on: T005b
+  Requirements: spec.md R11 (moved from 0041 R7 by ADR-0041).
+  Scope: timestamp queries and debug labels on `CommandList` (API, Vulkan, test devices); the scene renderer's passes wrapped; per-pass GPU milliseconds in the Renderer tab.
+  Read: common read set; `engine/rhi/include/aurore/rhi/command_list.hpp`; `engine/scene_renderer/src/scene_renderer.cpp` pass entry points (ranges).
+  Acceptance: the Renderer tab lists each pass with its GPU time; RenderDoc shows the labels; unsupported timestamps show "n/a".
+  Validation: V-CPU, V-LIVE (Renderer tab, a RenderDoc capture), clang-asan locally, V-CI.
   Evidence: pending.
 
 - [ ] T006 — Replay a scenario without a visible window.
   Weight: heavy
-  Depends on: T005
+  Depends on: T005c
   Requirements: spec.md R6; ADR-0040 Decision 5.
   Scope: `--scenario <file> --out <dir>` in the editor (hidden window, fixed size and step, commands stamped by frame, Play input, PNG frames, log); `aurore scenario run`; a scenario file format documented beside the tool.
   Read: common read set; `editor/editor_app.*`; the clock and capture from 0041.
@@ -98,7 +128,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   Depends on: T008
   Requirements: spec.md exit criteria; AGENTS.md sections 3 and 3bis.
   Scope: code vs spec vs plan vs tasks; the full-matrix run on the converging head; docs and the code map.
-  Read: common read set; T001-T008 evidence.
-  Acceptance: R1-R8 hold with evidence; the full matrix passes; the demo is written for the human.
+  Read: common read set; T001-T008 evidence (T005a-T005c included).
+  Acceptance: R1-R11 hold with evidence; the full matrix passes; the demo is written for the human.
   Validation: V-DOC, full matrix, V-CI.
   Evidence: pending.

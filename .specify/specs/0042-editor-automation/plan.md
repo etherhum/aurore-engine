@@ -31,3 +31,11 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
 - MCP revisions move fast: keep to `initialize`, `tools/list`, `tools/call` and image content; test the framing against the spec's examples.
 - Reference images drift with drivers: FLIP thresholds per scene, an explicit `golden update` with review, never automatic re-baselining.
 - Git LFS needs the extension on every clone (Git for Windows ships it; the Mac needs `brew install git-lfs`).
+
+## Moved from 0041 (ADR-0041, 2026-12-13)
+
+These slices run after T005 (the MCP bridge) and before T006 (scenario replay), which needs them:
+
+- T005a determinism: a `SceneClock` interface injected where `editor_app.cpp` (`scene_clock_start_`) and `play_session.hpp:252` read `steady_clock`; an explicit render size for the viewport target.
+- T005b capture: `Device::read_image_rgba8_sync` (Vulkan: copy to a host-visible buffer under a private fence), the null and counting test devices, `stb_image_write` PNG output, the `capture_view` command.
+- T005c GPU timings: a timestamp query pool per frame in flight, `begin_label`/`end_label` on `CommandList`, the scene renderer's passes wrapped, results shown in the Renderer tab one frame late.

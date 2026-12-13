@@ -101,85 +101,48 @@ add_executable(aurore_tests
     test_physics_eligibility.cpp
     test_camera_component.cpp
     test_editor_selection.cpp
-    ../editor/selection_state.cpp
     test_editor_viewport_pick.cpp
-    ../editor/viewport_pick.cpp
     test_editor_dock_settings.cpp
-    ../editor/dock_settings.cpp
     test_name.cpp
     test_editor_entity_name.cpp
-    ../editor/entity_name.cpp
     test_editor_edit_history.cpp
-    ../editor/edit_history.cpp
     test_editor_entity_ops.cpp
-    ../editor/entity_ops.cpp
     test_editor_play_session.cpp
     test_editor_play_editing.cpp
-    ../editor/play_session.cpp
     test_editor_play_input.cpp
-    ../editor/play_input.cpp
     test_editor_frame_selection.cpp
-    ../editor/frame_selection.cpp
+    test_command_registry.cpp
+    test_log_ring.cpp
     test_editor_menu_bar.cpp
-    ../editor/menu_bar.cpp
     test_editor_asset_resolution.cpp
-    ../editor/asset_resolution.cpp
-    ../editor/demo_scene.cpp
     test_editor_args.cpp
-    ../editor/editor_args.cpp
     test_editor_asset_import.cpp
-    ../editor/asset_import.cpp
     test_editor_environment_import.cpp
-    ../editor/environment_import.cpp
     test_editor_scene_draws.cpp
-    ../editor/scene_draws.cpp
     test_editor_display_world.cpp
-    ../editor/display_world.cpp
     test_editor_builtin_cube.cpp
-    ../editor/builtin_cube.cpp
     test_editor_light_feed.cpp
-    ../editor/light_feed.cpp
     test_editor_terrain_feed.cpp
     test_editor_vegetation_feed.cpp
-    ../editor/terrain_feed.cpp
-    ../editor/vegetation_feed.cpp
     test_editor_light_marker.cpp
-    ../editor/light_marker.cpp
     test_editor_material_authoring.cpp
-    ../editor/material_authoring.cpp
     test_editor_collider_outline.cpp
-    ../editor/collider_outline.cpp
     test_editor_physics_authoring.cpp
     test_editor_character_authoring.cpp
-    ../editor/physics_authoring.cpp
     test_editor_camera_authoring.cpp
-    ../editor/camera_authoring.cpp
     test_editor_asset_browser.cpp
-    ../editor/asset_browser.cpp
     test_editor_thumbnail_cache.cpp
-    ../editor/thumbnail_cache.cpp
     test_editor_preview_state.cpp
-    ../editor/preview_state.cpp
     test_editor_preview_geometry.cpp
-    ../editor/preview_geometry.cpp
     test_editor_model_preview.cpp
-    ../editor/model_preview.cpp
     test_editor_placement.cpp
-    ../editor/placement.cpp
     test_editor_environment.cpp
-    ../editor/environment_authoring.cpp
-    ../editor/environment_state.cpp
     test_editor_sky.cpp
-    ../editor/sky_authoring.cpp
     test_editor_fog.cpp
-    ../editor/fog_authoring.cpp
     test_editor_terrain_authoring.cpp
-    ../editor/terrain_authoring.cpp
     test_editor_terrain_paint.cpp
     test_editor_terrain_sculpt.cpp
-    ../editor/terrain_sculpt.cpp
     test_editor_vegetation_authoring.cpp
-    ../editor/vegetation_authoring.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
     test_asset_import_project.cpp
@@ -201,6 +164,7 @@ target_include_directories(aurore_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 
 target_link_libraries(aurore_tests
     PRIVATE
+        aurore_editor_core
         aurore_engine
         aurore_compiler_options
         Catch2::Catch2WithMain
