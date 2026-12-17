@@ -17,6 +17,7 @@
 #include "vulkan_pipeline.hpp"
 #include "vulkan_resources.hpp"
 #include "vulkan_swapchain.hpp"
+#include "vulkan_timings.hpp"
 
 namespace aurore::rhi {
 
@@ -26,6 +27,7 @@ public:
     ~VulkanDevice() override;
 
     void wait_idle() override;
+    [[nodiscard]] std::span<const GpuPassTiming> gpu_timings() override;
     void resize_swapchain(int width, int height) override;
 
     BufferHandle create_buffer(const BufferDesc& desc) override;
@@ -35,6 +37,9 @@ public:
     void destroy_image(ImageHandle image) override;
     [[nodiscard]] std::optional<std::array<std::uint32_t, 2>>
     read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, std::uint32_t y) override;
+    [[nodiscard]] std::optional<std::vector<std::uint8_t>>
+    read_image_rgba8_sync(ImageHandle image, std::uint32_t x, std::uint32_t y, std::uint32_t width,
+                          std::uint32_t height) override;
 
     PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc) override;
     PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc) override;
@@ -119,13 +124,16 @@ private:
     // The fog volume's frame-start rewrite (0036:T002); its placeholder is the atmosphere's 3D one.
     void apply_fog_binding();
 
-    void initialize_pixel_readback();
-    void destroy_pixel_readback() noexcept;
+    void ensure_readback(std::size_t bytes);
+    void destroy_readback() noexcept;
+    void readback_sync(VkImage image, ResourceState resting, std::uint32_t x, std::uint32_t y,
+                       std::uint32_t width, std::uint32_t height, std::span<std::byte> destination);
 
     VulkanInstance instance_;
     VulkanDeviceInfo device_info_{};
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanFrameContext> frame_context_;
+    std::unique_ptr<VulkanTimings> timings_;
     std::unique_ptr<VulkanResourceManager> resources_;
     std::unique_ptr<VulkanBindlessDescriptors> bindless_;
     // The compute-job set layout and private submission objects (0024:T001a). Declared before
@@ -153,6 +161,7 @@ private:
     AtmosphereBindingState atmosphere_binding_{};
     FogBindingState fog_binding_{};
     VkBuffer readback_buffer_ = VK_NULL_HANDLE;
+    VkDeviceSize readback_capacity_ = 0;
     VmaAllocation readback_allocation_ = VK_NULL_HANDLE;
     VmaAllocationInfo readback_allocation_info_{};
     VkCommandPool readback_command_pool_ = VK_NULL_HANDLE;

@@ -6,7 +6,7 @@
 // 0037:T001 (ADR-0035 section 5): version 4 with the identity version 3 to 4 step (its own cases
 // are in test_terrain.cpp); the repository scenes were then saved at version 4.
 // 0038:T002 (ADR-0037 sections 5 and 7): version 5 moves the fog's wind into the root `wind`
-// (test_vegetation_data.cpp); the repository scenes are now saved at version 5.
+// (test_vegetation_data.cpp). 0042:T001 (ADR-0040 Decision 4) adds entity GUIDs in version 6.
 #include <aurore/core/light_units.hpp>
 #include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
@@ -26,6 +26,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "test_scratch.hpp"
 
 using aurore::ecs::Light;
 using aurore::ecs::LightType;
@@ -141,28 +143,76 @@ TEST_CASE("the version 1 to 2 migration scales the intensities and adds the defa
     CHECK(v1 == version_1_document());
 }
 
-TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 5",
+TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 6",
           "[scene][migration]") {
     nlohmann::json v2 = scene::migrate_scene_v1_to_v2(version_1_document());
     CHECK_THROWS_AS(scene::migrate_scene_v1_to_v2(v2), std::invalid_argument);
     const nlohmann::json v3 = scene::migrate_scene_v2_to_v3(v2);
     const nlohmann::json v4 = scene::migrate_scene_v3_to_v4(v3);
     const nlohmann::json v5 = scene::migrate_scene_v4_to_v5(v4);
-    CHECK(scene::migrate_scene_document(v5) == v5); // the current version is unchanged
-    CHECK(scene::migrate_scene_document(v4) == v5);
-    CHECK(scene::migrate_scene_document(v3) == v5);
-    CHECK(scene::migrate_scene_document(v2) == v5);
-    CHECK(scene::migrate_scene_document(version_1_document()) == v5);
-    CHECK(scene::kSceneFileVersion == 5);
+    const nlohmann::json v6 = scene::migrate_scene_v5_to_v6(v5);
+    CHECK_THROWS_AS(scene::migrate_scene_v5_to_v6(v4), std::invalid_argument);
+    CHECK_THROWS_AS(scene::migrate_scene_v5_to_v6(v6), std::invalid_argument);
+    CHECK(scene::migrate_scene_document(v6) == v6);
+    CHECK(scene::migrate_scene_document(v5) == v6);
+    CHECK(scene::migrate_scene_document(v4) == v6);
+    CHECK(scene::migrate_scene_document(v3) == v6);
+    CHECK(scene::migrate_scene_document(v2) == v6);
+    CHECK(scene::migrate_scene_document(version_1_document()) == v6);
+    CHECK(scene::kSceneFileVersion == 6);
 
     for (const nlohmann::json& bad :
          {nlohmann::json{{"version", 0}, {"entities", nlohmann::json::array()}},
-          nlohmann::json{{"version", 6}, {"entities", nlohmann::json::array()}},
+          nlohmann::json{{"version", 7}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", "1"}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"version", 1.5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"entities", nlohmann::json::array()}}, nlohmann::json::array()}) {
         CAPTURE(bad.dump());
         CHECK_THROWS_AS(scene::migrate_scene_document(bad), std::invalid_argument);
+    }
+}
+
+TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save as version 6",
+          "[scene][migration][guid]") {
+    const auto& directory = aurore::test::process_scratch_root();
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "legacy.json";
+    const auto copy = directory / "upgraded.json";
+    for (int version = 1; version <= 5; ++version) {
+        CAPTURE(version);
+        const nlohmann::json legacy = {{"version", version},
+                                       {"entities",
+                                        {{{"id", 0},
+                                          {"parent_ref", nullptr},
+                                          {"components", {{"Transform", transform_json()}}}},
+                                         {{"id", 1},
+                                          {"parent_ref", 0},
+                                          {"guid", "ignored by old readers"},
+                                          {"components", {{"Transform", transform_json()}}}}}}};
+        const auto migrated = scene::migrate_scene_document(legacy);
+        CHECK(migrated == scene::migrate_scene_document(legacy));
+        REQUIRE(migrated.at("version") == 6);
+        const auto& entities = migrated.at("entities");
+        REQUIRE(entities.size() == 2);
+        CHECK(entities.at(0).at("guid") != entities.at(1).at("guid"));
+
+        write_json(path, legacy);
+        Scene loaded;
+        loaded.load(path);
+        CHECK(read_json(path) == legacy);
+        loaded.save(copy);
+        const auto saved = read_json(copy);
+        CHECK(saved.at("version") == 6);
+        REQUIRE(saved.at("entities").size() == 2);
+        for (const auto& entity : entities) {
+            const auto id = entity.at("id").get<std::size_t>();
+            const auto guid = entity.at("guid").get<std::string>();
+            CHECK(guid.size() == 16);
+            CHECK(guid.find_first_not_of("0123456789abcdef") == std::string::npos);
+            CHECK(guid != "0000000000000000");
+            CHECK(saved.at("entities").at(id).at("guid") == guid);
+            CHECK(saved.at("entities").at(id).at("parent_ref") == entity.at("parent_ref"));
+        }
     }
 }
 
@@ -193,7 +243,7 @@ TEST_CASE("the exposure times the migrated intensities equals the version 1 valu
     CHECK(core::exposure_from_ev100(1000.0F) > 0.0F);
 }
 
-TEST_CASE("Scene::load migrates a version 1 file and a re-save is version 3 without scaling twice",
+TEST_CASE("Scene::load migrates a version 1 file and a re-save keeps the current light units",
           "[scene][migration]") {
     const auto path = temp_scene_path("v1_load");
     write_json(path, version_1_document());
@@ -234,7 +284,7 @@ TEST_CASE("Scene::load migrates a version 1 file and a re-save is version 3 with
 }
 
 TEST_CASE("Scene::load refuses a version it cannot read", "[scene][migration]") {
-    for (const int version : {0, 6}) {
+    for (const int version : {0, 7}) {
         CAPTURE(version);
         const auto path = temp_scene_path("bad_version");
         write_json(path, {{"version", version}, {"entities", nlohmann::json::array()}});
@@ -400,7 +450,7 @@ TEST_CASE("the version 2 to 3 migration only bumps the version and drops a stray
     CHECK_THROWS_AS(scene::migrate_scene_v2_to_v3(nlohmann::json::array()), std::invalid_argument);
     CHECK(v2.at("version") == 2);
 
-    // Through Scene::load: a version 2 file with a stray fog loads without fog and re-saves as 3.
+    // Through Scene::load: a version 2 file with a stray fog loads and re-saves without fog.
     const auto path = temp_scene_path("v2_fog");
     write_json(
         path, {{"version", 2}, {"entities", nlohmann::json::array()}, {"fog", {{"density", 0.5}}}});

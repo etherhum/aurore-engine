@@ -61,6 +61,9 @@ int main() {
     }
     if (parsed.log_file.has_value()) {
         try {
+            if (parsed.out) {
+                std::filesystem::create_directories(*parsed.out);
+            }
             aurore::core::Log::add_file_sink(*parsed.log_file);
         } catch (const std::exception& ex) {
             AURORE_LOG_ERROR("Editor", "Cannot open the log file: {}", ex.what());
@@ -87,6 +90,8 @@ int main() {
 
     // A relative --scene is relative to the working directory, as a shell user expects.
     editor::EditorOptions options;
+    options.automation = parsed.automation;
+    options.frames = parsed.frames;
     if (parsed.scene.has_value()) {
         std::error_code ec;
         const std::filesystem::path absolute = std::filesystem::absolute(*parsed.scene, ec);
@@ -94,10 +99,16 @@ int main() {
     }
 
     try {
+        if (parsed.scenario) {
+            options.scenario = editor::load_scenario(*parsed.scenario, *parsed.out);
+        }
         editor::EditorApp app(std::move(project), std::move(options));
         return app.run();
     } catch (const editor::EditorStartupError&) {
         // Already logged where it failed.
+        return 1;
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Editor run failed: {}", ex.what());
         return 1;
     }
 }

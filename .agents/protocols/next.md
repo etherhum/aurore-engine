@@ -30,7 +30,7 @@ Arguments: whatever the user gave with the request.
 
 ## 5. Validate
 - One Debug preset, then build, then `ctest -L <affected modules>`, then exercise the changed path.
-- GPU/UI changes need a live run on the real editor (`live-editor-check`) with a clean validation log. A build or a screenshot is not proof.
+- Before opening the PR, follow [live-editor-check](../procedures/live-editor-check.md) for GPU/UI work and changes with visual impact. Run affected golden cases locally, exercise uncovered behavior in the real editor and review Vulkan validation logs. Record coverage and evidence. Run the full suite for shared rendering paths, uncertain visual scope and at every milestone convergence. CI does not run the GPU suite.
 - Never suppress a failure or claim an unrun check. After two failed diagnosis-and-fix cycles, record the blocker as `[!]`, then stop.
 
 ## 6. Complete in the same PR

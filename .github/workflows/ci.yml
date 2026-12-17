@@ -255,6 +255,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
         with:
           persist-credentials: false
+          lfs: true
+      # An earlier non-LFS job on the same runner can leave unchanged pointers
+      # at this exact revision. Populate them from checkout's local LFS cache.
+      - name: Materialize golden images
+        shell: pwsh
+        run: git lfs checkout "tests/golden/*.png"
 
       - name: Setup vcpkg
         shell: pwsh

@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <typeindex>
 #include <unordered_map>
 #include <utility>
@@ -32,24 +33,17 @@ namespace aurore::ecs {
 // has<T>()) by T005's tests.
 class Registry {
 public:
-    [[nodiscard]] Entity create() {
-        if (!free_indices_.empty()) {
-            const std::uint32_t index = free_indices_.back();
-            free_indices_.pop_back();
-            entities_[index].alive = true;
-            return Entity{.index = index, .generation = entities_[index].generation};
-        }
-
-        const std::uint32_t index = static_cast<std::uint32_t>(entities_.size());
-        entities_.push_back(EntityRecord{.generation = 0, .alive = true});
-        return Entity{.index = index, .generation = 0};
-    }
+    [[nodiscard]] Entity create();
+    // Load and history replay restore an identity. Zero and live GUIDs are invalid.
+    [[nodiscard]] Entity create(EntityGuid guid);
+    [[nodiscard]] Entity find(EntityGuid guid) const noexcept;
 
     void destroy(Entity entity) {
         if (!valid(entity)) {
             return;
         }
 
+        by_guid_.erase(get<EntityGuid>(entity).value);
         // Remove this entity from every component pool it might be in.
         // Pools don't know which entities have them without asking, so
         // ask each one directly (type-erased, but each pool knows how to
@@ -101,7 +95,10 @@ public:
         return static_cast<const TypedPool<T>&>(*it->second).set.contains(entity.index);
     }
 
-    template <typename T> [[nodiscard]] T& get(Entity entity) {
+    template <typename T>
+    using Component = std::conditional_t<std::is_same_v<T, EntityGuid>, const T, T>;
+
+    template <typename T> [[nodiscard]] Component<T>& get(Entity entity) {
         assert_valid(entity);
         return pool_for<T>().get(entity.index);
     }
@@ -117,7 +114,17 @@ public:
     // for View<Ts...> (T006) to drive iteration from the smallest pool,
     // and for tests that need to inspect a pool's contents directly
     // (spec.md R3's "touches only its own pool" property).
-    template <typename T> [[nodiscard]] SparseSet<T>& pool_for() {
+    template <typename T> [[nodiscard]] auto& pool_for() {
+        static_assert(std::is_same_v<T, std::remove_cvref_t<T>>);
+        if constexpr (std::is_same_v<T, EntityGuid>) {
+            return std::as_const(mutable_pool<T>());
+        } else {
+            return mutable_pool<T>();
+        }
+    }
+
+private:
+    template <typename T> [[nodiscard]] SparseSet<T>& mutable_pool() {
         const std::type_index key(typeid(T));
         auto it = pools_.find(key);
         if (it == pools_.end()) {
@@ -126,7 +133,6 @@ public:
         return static_cast<TypedPool<T>&>(*it->second).set;
     }
 
-private:
     struct EntityRecord {
         std::uint32_t generation = 0;
         bool alive = false;
@@ -153,6 +159,7 @@ private:
     std::vector<EntityRecord> entities_;      // indexed by Entity::index
     std::vector<std::uint32_t> free_indices_; // recycled indices (LIFO)
     std::unordered_map<std::type_index, std::unique_ptr<PoolBase>> pools_;
+    std::unordered_map<std::uint64_t, Entity> by_guid_;
 };
 
 } // namespace aurore::ecs

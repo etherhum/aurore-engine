@@ -13,9 +13,11 @@
 #include <vulkan/vulkan.h>
 
 #include "asset_payload.hpp"
+#include "frame_options.hpp"
 #include "menu_bar.hpp"
 #include "placement.hpp"
 #include "scene_draws.hpp"
+#include "session_commands.hpp"
 #include "viewport_pick.hpp"
 
 namespace aurore::editor {
@@ -76,7 +78,8 @@ class ViewportPanel {
 public:
     // `mode` selects the view: its window title ("Viewport" / "Renderer") and, in
     // Lit mode, the light-culling/shadow pre-passes before the color pass.
-    ViewportPanel(rhi::Device& device, ViewMode mode);
+    ViewportPanel(rhi::Device& device, ViewMode mode,
+                  std::optional<RenderSize> render_size = std::nullopt);
     ~ViewportPanel();
 
     ViewportPanel(const ViewportPanel&) = delete;
@@ -145,6 +148,8 @@ public:
     // whose viewport actually rendered may publish its recorded candidate.
     void finish_frame(bool submitted);
 
+    [[nodiscard]] std::optional<CapturedView> capture_view() const;
+
     // Call before swapchain resize/minimize or image teardown. Admission remains
     // unavailable until a matching visible image frame is submitted again.
     void invalidate_picking() noexcept;
@@ -198,6 +203,7 @@ private:
 
     rhi::Device& device_;
     ViewMode mode_;
+    std::optional<RenderSize> render_size_;
 
     rhi::ImageHandle color_image_{};
     rhi::ImageHandle id_image_{};

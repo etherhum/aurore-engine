@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "aurore": {
+      "type": "stdio",
+      "command": "./build/msvc-debug/tools/aurore_cli/aurore.exe",
+      "args": ["mcp"]
+    }
+  }
+}

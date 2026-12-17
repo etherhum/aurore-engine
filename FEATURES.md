@@ -769,11 +769,11 @@ Bundle (COMPLETE 2026-12-12, opened by 0040:T000; prepared by 0039:T001): `.spec
 
 Bundle (COMPLETE 2026-12-13, [demo](.specify/specs/0041-agent-harness/plan.md#human-demo), [ADR-0040](docs/decisions/ADR-0040-agent-tooling.md)): `.specify/specs/0041-agent-harness/` (spec R1-R8 with the objective's decision batch, plan, research, tasks T001-T004b and T008; R5-R7 and T005-T007 moved to 0042 by [ADR-0041](docs/decisions/ADR-0041-agent-agnostic-workflow.md)).
 
-- [ ] F4201 — M41 editor automation: persistent entity GUIDs (scene v6),
+- [x] F4201 — M41 editor automation: persistent entity GUIDs (scene v6),
       component JSON get/set, a current-user endpoint, the `aurore` tool with
       its `aurore mcp` bridge, deterministic frames, colour capture, per-pass
-      GPU timings, scenario replay, FLIP reference images (1080p, Git LFS),
+      GPU timings, scenario replay, pixel-based reference checks (1080p, Git LFS),
       unattended runs.
 
-Bundle (PLANNED 2026-12-12 by 0040:T005, ADR-0040): `.specify/specs/0042-editor-automation/` (spec R1-R11, plan, research, tasks T001-T009 with T005a-T005c from 0041 by ADR-0041).
+Bundle (COMPLETE 2026-12-17, [demo](.specify/specs/0042-editor-automation/plan.md#human-demo), ADR-0040 as amended): `.specify/specs/0042-editor-automation/` (spec R1-R11, plan, research, tasks T001-T009 with T005a-T005c from 0041 by ADR-0041).
 

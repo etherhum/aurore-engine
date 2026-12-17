@@ -10,11 +10,15 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "test_scratch.hpp"
+
 using namespace aurore::scene;
 using aurore::ecs::Entity;
+using aurore::ecs::EntityGuid;
 using aurore::ecs::Transform;
 
 namespace {
@@ -535,7 +539,7 @@ void write_scene_file(const std::filesystem::path& path, const nlohmann::json& r
     file << root.dump(2);
 }
 
-// A minimal valid current-version scene file with one entity and the given extra root members.
+// A minimal valid version 2 scene file with one entity and the given extra root members.
 nlohmann::json scene_with(nlohmann::json extra = nlohmann::json::object()) {
     nlohmann::json root = {
         {"version", 2},
@@ -563,6 +567,94 @@ std::size_t entity_count(Scene& scene) {
 }
 
 } // namespace
+
+TEST_CASE("Scene GUIDs preserve all 64 bits and resolve hierarchy across different handles",
+          "[scene][guid]") {
+    const auto& directory = aurore::test::process_scratch_root();
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "guids.json";
+    constexpr EntityGuid parent_guid{0xfedcba9876543210ULL};
+    constexpr EntityGuid child_guid{1};
+    Scene original;
+    const Entity parent = original.registry().create(parent_guid);
+    const Entity child = original.registry().create(child_guid);
+    original.registry().emplace<Transform>(child);
+    original.registry().emplace<Transform>(parent);
+    original.set_parent(child, parent);
+    original.save(path);
+
+    const auto saved = read_json(path);
+    const auto& entities = saved.at("entities");
+    REQUIRE(entities.size() == 2);
+    CHECK(entities.at(0).at("guid") == "0000000000000001");
+    CHECK(entities.at(0).at("parent_ref") == 1);
+    CHECK(entities.at(1).at("guid") == "fedcba9876543210");
+
+    Scene loaded;
+    auto& registry = loaded.registry();
+    // Reserve slots so neither the file-local IDs nor the old handles identify the new entities.
+    static_cast<void>(registry.create(EntityGuid{2}));
+    static_cast<void>(registry.create(EntityGuid{3}));
+    loaded.load(path);
+    const Entity restored_parent = registry.find(parent_guid);
+    const Entity restored_child = registry.find(child_guid);
+    REQUIRE(registry.valid(restored_parent));
+    REQUIRE(registry.valid(restored_child));
+    CHECK(registry.get<EntityGuid>(restored_parent) == parent_guid);
+    CHECK(registry.get<EntityGuid>(restored_child) == child_guid);
+    REQUIRE(registry.has<Parent>(restored_child));
+    CHECK(registry.get<Parent>(restored_child).parent == restored_parent);
+    loaded.save(path);
+    CHECK(read_json(path) == saved);
+}
+
+TEST_CASE("Scene rejects missing, malformed, duplicate or already live GUIDs before mutation",
+          "[scene][guid]") {
+    const auto& directory = aurore::test::process_scratch_root();
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "invalid_guids.json";
+    Scene scene;
+    auto& registry = scene.registry();
+    constexpr EntityGuid occupied{2};
+    const Entity existing = registry.create(occupied);
+    scene.set_exposure({.ev100 = 10.0F});
+
+    auto document = scene_with({{"version", 6}, {"exposure", {{"ev100", 14.0}}}});
+    auto& entities = document.at("entities");
+    auto second = entities.at(0);
+    second["id"] = 1;
+    entities.at(0)["guid"] = "0000000000000001";
+    const auto check_rejection = [&] {
+        write_scene_file(path, document);
+        CHECK_THROWS_AS(scene.load(path), std::runtime_error);
+        CHECK(scene.exposure() == ExposureSettings{.ev100 = 10.0F});
+        CHECK(registry.find(occupied) == existing);
+        CHECK(registry.find(EntityGuid{1}) == aurore::ecs::kNullEntity);
+        CHECK(registry.pool_for<EntityGuid>().size() == 1);
+    };
+    entities.push_back(second);
+    check_rejection(); // missing
+    const std::vector<nlohmann::json> invalid = {nullptr,
+                                                 true,
+                                                 3,
+                                                 3.5,
+                                                 "",
+                                                 "0000000000000000",
+                                                 "0000000000000001",
+                                                 "0000000000000002",
+                                                 "000000000000000",
+                                                 "00000000000000003",
+                                                 "ABCDEF0123456789",
+                                                 "000000000000000z",
+                                                 "-000000000000003",
+                                                 " 000000000000003",
+                                                 "0x00000000000003"};
+    for (const auto& guid : invalid) {
+        CAPTURE(guid.dump());
+        entities.at(1)["guid"] = guid;
+        check_rejection();
+    }
+}
 
 TEST_CASE("Scene save/load round-trips the environment with the identical id and writes the "
           "current version",

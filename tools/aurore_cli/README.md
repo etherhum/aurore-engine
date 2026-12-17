@@ -1,0 +1,43 @@
+# Replay a scenario
+
+From the repository root in PowerShell, with a Debug build and a Vulkan GPU, run the [example](replay.json) on a fresh project copy.
+
+```powershell
+$work = Join-Path $env:TEMP (New-Guid).Guid
+Copy-Item -Recurse projects/Sandbox $work
+./build/msvc-debug/tools/aurore_cli/aurore.exe scenario run tools/aurore_cli/replay.json --out "$work/run" --project $work --scene "$work/Assets/Scenes/character_course.json"
+Get-ChildItem "$work/run"
+```
+
+The hidden editor plays the course, moves, jumps, turns and stops. Expect exit code 0, `editor.log` and two lit 1920×1080 captures, `frame-00002.png` and `frame-00012.png`. Use a new directory each time. PNG creation refuses existing files. The CLI prints the output directory and child exit code as JSON. Omitting `--out` uses the scenario filename with `.out` appended.
+
+The equivalent editor invocation is `aurore_editor --scenario <file> --out <dir>`. Both forms accept `--project`, `--scene`, `--fixed-step <seconds>` and `--render-size WIDTHxHEIGHT`. The usual editor project and demo scene defaults apply. Relative paths resolve from the working directory. The step defaults to 1/60 s. Replay ignores ImGui layout files and live Play devices and runs without the automation pipe. It still needs a Vulkan device and a Windows desktop capable of creating a swapchain.
+
+## Scenario file
+
+Use a nonempty UTF-8 JSON array up to 1 MiB. Only run trusted scenarios. Commands have the same file access and side effects as in the editor.
+
+- Each object requires an integer `frame` from 0 to 35999 in strictly increasing order. Every frame runs from zero through the last entry, including gaps.
+- Optional `commands` lists objects with a registry `name` and optional `args` object. They run in order before simulation. Supply a `path` for operations that open dialogs. Omit `file.quit` and use the capture field instead of `capture_view`. A failed command ends replay with nonzero status and a frame diagnostic in the log.
+- Optional `input` applies for one frame during Play. `move` is [right, forward] with length at most one. `look` is [right, up] in mouse counts. `jump` is a held boolean with edges derived from consecutive frames. Missing values are neutral.
+- Optional `heatmap: true` selects the cluster light-count debug view for that frame only.
+- Optional `capture: true` writes the current frame after GPU submission. Omission skips capture.
+
+## Golden images
+
+Run from the repository root in PowerShell with a Debug build, Git LFS and the same GPU requirements as replay.
+
+```powershell
+git lfs pull
+./build/msvc-debug/tools/aurore_cli/aurore.exe golden compare
+```
+
+For a focused check, run `./build/msvc-debug/tools/aurore_cli/aurore.exe golden compare --scene grass`. Specify one exact case key from the manifest, not a filename. For example, `grass` and `foliage` use the same scene with different cameras. An unknown case or malformed option exits with code 2 before rendering. Updates reject filters.
+
+The [suite](../../tests/golden/suite.json) contains eight camera and lighting setups. Each runs in a fresh editor on a disposable project copy, applies commands at frame 0, and captures frame 8 at 1920×1080 with a 1/60 s step. The JSON report names the output folder under `build`. Each scene keeps its scenario, log and actual PNG. The temporary project is removed after all cases run.
+
+- Exit 0 means every selected scene passed. Exit 1 means at least one visual difference exceeded its limits. Exit 2 indicates a setup, replay or file error.
+- Compare decoded sRGB bytes. The final viewport is opaque, so alpha and PNG encoding differences do not count. A pixel with any changed RGB channel counts once. The report includes the peak absolute channel error and the mean absolute error over all channels in [0,255].
+- Both `max_changed` (pixels) and `max_error` (channel levels) must hold. All limits start at zero based on repeated RX 7900 XTX runs. Different drivers or GPUs may produce different results. Inspect each failing scene's `difference.png` (absolute RGB errors multiplied by 16 and clamped) before changing any limit.
+- To test a failure, in a disposable checkout append `{"name":"entity.set","args":{"guid":"5354415200000021","component":"Light","value":{"intensity":25000}}}` to the noon commands and compare. Expect a noon failure and a difference map.
+- Only `aurore golden update` replaces reference PNGs. It renders and checks all outputs first. Run it only for intentional visual changes and review the resulting LFS changes before committing.

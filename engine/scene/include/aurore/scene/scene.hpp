@@ -115,15 +115,11 @@ public:
     }
 
     // Save/load a scene to/from a JSON file (T006, spec 0011 R3/R5/R6). Save writes format
-    // version 5 (scene_migration.hpp), each terrain's sidecar data files (ADR-0035 section 5) and
-    // the vegetation's `.veg` file (ADR-0037 section 7) beside it; load reads versions 1 to 5,
-    // migrating older versions in memory (ADR-0033 section 6, ADR-0034 section 7, ADR-0035
-    // section 5, ADR-0037 section 7), and refuses any other version. A second Vegetation, or one
-    // whose `.veg` file is missing or malformed, is dropped with one warning.
-    // save() is non-const: enumerating entities via ecs::View requires
-    // a non-const Registry& (M10's View<Ts...> has no const overload,
-    // and this milestone must not add new public API to engine/ecs -
-    // spec.md's acceptance criteria).
+    // version 6 with persistent GUIDs (ADR-0040), terrain and vegetation sidecars beside it.
+    // Load migrates versions 1 to 5 in memory (ADR-0009). Invalid or duplicate GUIDs,
+    // including clashes with live entities, are rejected before mutation. A second Vegetation, or
+    // one whose `.veg` file is missing or malformed, is dropped with one warning.
+    // save() is non-const because ecs::View requires a non-const Registry&.
     void save(const std::filesystem::path& path);
     void load(const std::filesystem::path& path);
 

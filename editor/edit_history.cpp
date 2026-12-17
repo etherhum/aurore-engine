@@ -79,6 +79,20 @@ void write_optional(ecs::Registry& registry, ecs::Entity entity,
     return entity == ecs::kNullEntity || registry.valid(entity);
 }
 
+// Check every captured identity before replay creates even the first node. A scene change
+// outside the history may have already restored one of them.
+[[nodiscard]] bool can_restore(const ecs::Registry& registry, const EntitySnapshot& snapshot) {
+    if (registry.find(snapshot.guid) != ecs::kNullEntity) {
+        return false;
+    }
+    for (const EntitySnapshot& child : snapshot.children) {
+        if (!can_restore(registry, child)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // True when making `new_parent` the parent of `entity` would put `entity` above itself.
 // The step cap keeps a corrupt (already cyclic) hierarchy from looping forever.
 [[nodiscard]] bool would_create_cycle(const ecs::Registry& registry, ecs::Entity entity,
@@ -219,12 +233,39 @@ void apply_terrain_settings(ecs::Terrain& target, const ecs::Terrain& settings) 
 
 EditHistory::EditHistory(EditHistoryLimits limits) : limits_(limits) {}
 
+void EditHistory::finish_interactions(const ecs::Registry& registry) {
+    end_transform_edit(registry);
+    end_light_edit(registry);
+    end_physics_edit(registry);
+    end_terrain_edit(registry);
+    end_vegetation_edit(registry);
+    end_material_edit();
+    end_environment_edit();
+}
+
 void EditHistory::record_transform(ecs::Entity entity, const ecs::Transform& before,
                                    const ecs::Transform& after) {
     if (same_transform(before, after)) {
         return;
     }
+    record_exact_transform(entity, before, after);
+}
+
+void EditHistory::record_exact_transform(ecs::Entity entity, const ecs::Transform& before,
+                                         const ecs::Transform& after) {
+    if (before.position == after.position && before.rotation == after.rotation &&
+        before.scale == after.scale) {
+        return;
+    }
     push(TransformEdit{.entity = entity, .before = before, .after = after});
+}
+
+void EditHistory::record_mesh_renderer(ecs::Entity entity, const ecs::MeshRenderer& before,
+                                       const ecs::MeshRenderer& after) {
+    if (before.mesh == after.mesh && before.first_index == after.first_index) {
+        return;
+    }
+    push(MeshRendererEdit{.entity = entity, .before = before, .after = after});
 }
 
 void EditHistory::record_name(ecs::Entity entity, std::optional<std::string> before,
@@ -253,13 +294,7 @@ void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entit
 
 void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity,
                                        const ecs::Transform& before) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
-    end_environment_edit();
+    finish_interactions(registry);
     if (registry.valid(entity) && registry.has<ecs::Transform>(entity)) {
         open_edit_ = OpenTransformEdit{.entity = entity, .before = before};
     }
@@ -302,13 +337,7 @@ void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity en
 
 void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity entity,
                                    const ecs::Light& before) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
-    end_environment_edit();
+    finish_interactions(registry);
     if (registry.valid(entity) && registry.has<ecs::Light>(entity)) {
         open_light_edit_ = OpenLightEdit{.entity = entity, .before = before};
     }
@@ -351,13 +380,7 @@ void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity 
 
 void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity,
                                      const PhysicsState& before) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
-    end_environment_edit();
+    finish_interactions(registry);
     if (registry.valid(entity)) {
         open_physics_edit_ = OpenPhysicsEdit{.entity = entity, .before = before};
     }
@@ -439,13 +462,7 @@ void EditHistory::record_terrain_settings(ecs::Entity entity, const ecs::Terrain
 
 void EditHistory::begin_terrain_edit(const ecs::Registry& registry, ecs::Entity entity,
                                      const ecs::Terrain& before) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
-    end_environment_edit();
+    finish_interactions(registry);
     if (registry.valid(entity) && registry.has<ecs::Terrain>(entity)) {
         open_terrain_edit_ = OpenTerrainEdit{.entity = entity, .before = terrain_settings(before)};
     }
@@ -528,13 +545,7 @@ void EditHistory::record_vegetation_settings(ecs::Entity entity, const ecs::Vege
 
 void EditHistory::begin_vegetation_edit(const ecs::Registry& registry, ecs::Entity entity,
                                         const ecs::Vegetation& before) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
-    end_environment_edit();
+    finish_interactions(registry);
     if (registry.valid(entity) && registry.has<ecs::Vegetation>(entity)) {
         open_vegetation_edit_ =
             OpenVegetationEdit{.entity = entity, .before = vegetation_settings(before)};
@@ -668,14 +679,8 @@ void EditHistory::record_wind(const scene::WindSettings& before, const scene::Wi
 }
 
 void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
+    finish_interactions(registry);
     environment_open_ = true;
-    environment_entry_live_ = false;
 }
 
 void EditHistory::end_environment_edit() noexcept {
@@ -690,13 +695,7 @@ bool EditHistory::environment_edit_open() const noexcept {
 void EditHistory::begin_material_edit(const ecs::Registry& registry,
                                       const assets::AssetId& material,
                                       const assets::MaterialAsset& before) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
-    end_environment_edit();
+    finish_interactions(registry);
     open_material_edit_ = OpenMaterialEdit{.material = material, .before = before};
 }
 
@@ -843,6 +842,7 @@ void EditHistory::push(Entry entry) {
     stored.bytes += std::visit(
         Overloaded{
             [](const TransformEdit&) -> std::size_t { return 0; },
+            [](const MeshRendererEdit&) -> std::size_t { return 0; },
             [](const NameEdit& edit) -> std::size_t {
                 return edit.before.value_or("").size() + edit.after.value_or("").size();
             },
@@ -894,13 +894,7 @@ void EditHistory::push(Entry entry) {
 bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection, bool undoing) {
     ecs::Registry& registry = current_scene.registry();
     // An interaction still open belongs to the edit about to be replayed.
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
-    end_environment_edit();
+    finish_interactions(registry);
 
     if (undoing ? undo_stack_.empty() : redo_stack_.empty()) {
         return false;
@@ -917,6 +911,14 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                     return false;
                 }
                 registry.get<ecs::Transform>(edit.entity) = undoing ? edit.before : edit.after;
+                selection.select(registry, edit.entity);
+                return true;
+            },
+            [&](MeshRendererEdit& edit) {
+                if (!registry.has<ecs::MeshRenderer>(edit.entity)) {
+                    return false;
+                }
+                registry.get<ecs::MeshRenderer>(edit.entity) = undoing ? edit.before : edit.after;
                 selection.select(registry, edit.entity);
                 return true;
             },
@@ -1141,11 +1143,11 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                     }
                     return removed;
                 }
-                if (!valid_or_null(registry, edit.slot.parent)) {
+                if (!valid_or_null(registry, edit.slot.parent) ||
+                    !can_restore(registry, edit.snapshot)) {
                     return false;
                 }
-                const ecs::Entity created =
-                    instantiate_subtree(current_scene, edit.snapshot, ecs::kNullEntity, &remap);
+                const ecs::Entity created = restore_subtree(current_scene, edit.snapshot, remap);
                 place_child(current_scene, created, edit.slot);
                 selection.select(registry, created);
                 return true;
@@ -1162,14 +1164,13 @@ bool EditHistory::replay(scene::Scene& current_scene, SelectionState& selection,
                 for (const ecs::Entity child : edit.children) {
                     ready = ready && registry.valid(child) && child != edit.slot.parent;
                 }
-                if (!ready) {
+                if (!ready || !can_restore(registry, edit.snapshot)) {
                     return false;
                 }
                 // Recreated as a root first so the original children can be adopted before
                 // the entity takes its sibling position (the children were appended to the
                 // grandparent when it was deleted and must not count as siblings).
-                const ecs::Entity restored =
-                    instantiate_subtree(current_scene, edit.snapshot, ecs::kNullEntity, &remap);
+                const ecs::Entity restored = restore_subtree(current_scene, edit.snapshot, remap);
                 for (const ecs::Entity child : edit.children) {
                     current_scene.set_parent(child, restored);
                 }
@@ -1224,6 +1225,7 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
     const auto fix_entry = [&](Entry& entry) {
         std::visit(Overloaded{
                        [&](TransformEdit& edit) { fix(edit.entity); },
+                       [&](MeshRendererEdit& edit) { fix(edit.entity); },
                        [&](NameEdit& edit) { fix(edit.entity); },
                        [&](LightEdit& edit) { fix(edit.entity); },
                        [&](PhysicsEdit& edit) { fix(edit.entity); },

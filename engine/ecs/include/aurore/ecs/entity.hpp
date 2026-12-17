@@ -4,6 +4,14 @@
 
 namespace aurore::ecs {
 
+// Persistent identity (ADR-0040). Zero means absent. Registry owns the component
+// and its reverse index, while Entity remains the transient, generation-checked handle.
+struct EntityGuid {
+    std::uint64_t value = 0;
+
+    friend constexpr bool operator==(const EntityGuid&, const EntityGuid&) noexcept = default;
+};
+
 // Entity handle: a packed index + generation counter (M10, spec 0010 R1).
 // Mirrors this project's existing handle-type conventions (e.g.
 // aurore::rhi::Handle<Tag>/ImageHandle) - a strongly-typed, small,

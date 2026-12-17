@@ -91,7 +91,7 @@ debt, not a reproduced engine bug. CI publication evidence remains in 0016:T007.
   references belong to [0016 tasks](../.specify/specs/0016-development-protocol/tasks.md).
   This does not backdate old gates or establish GPU/UI correctness.
 - **Revisit:** compiler/runtime/CI changes; retain independent rendering
-  acceptance ([KI-0001](known-issues.md#ki-0001--automated-gpu-coverage-remains-unproven)).
+  acceptance ([KI-0001](known-issues.md#ki-0001--local-gpu-coverage-and-ci-limits)).
 
 ---
 

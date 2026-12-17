@@ -34,6 +34,12 @@ public:
         return std::nullopt;
     }
 
+    std::optional<std::vector<std::uint8_t>> read_image_rgba8_sync(ImageHandle, std::uint32_t,
+                                                                   std::uint32_t, std::uint32_t,
+                                                                   std::uint32_t) override {
+        return std::nullopt;
+    }
+
     PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc&) override {
         return {};
     }

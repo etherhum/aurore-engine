@@ -22,6 +22,7 @@
 #include <limits>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "counting_device.hpp"
@@ -309,6 +310,11 @@ namespace {
 
 class VegetationRecorder final : public rhi::CommandList {
 public:
+    std::vector<std::string> labels;
+    void begin_label(std::string_view name) override {
+        labels.emplace_back(name);
+    }
+
     struct Indirect {
         rhi::BufferHandle buffer;
         std::uint64_t offset;
@@ -423,6 +429,8 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
     VegetationRecorder cmd;
     renderer.record_prepasses(cmd);
     renderer.record_scene(cmd, {});
+    REQUIRE_FALSE(cmd.labels.empty());
+    CHECK(cmd.labels.front() == "Vegetation culling");
 
     // One storage-buffer bind of the whole vegetation buffer, the argument reset and one
     // culling dispatch per view (the light culling and other passes also dispatch).

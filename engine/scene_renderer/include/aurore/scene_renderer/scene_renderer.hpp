@@ -385,6 +385,7 @@ private:
     std::uint64_t target_frames_ = 0;
     bool entity_id_output_ = false;
     bool scene_recorded_ = false; // this frame's record_scene ran (draw_post may read the targets)
+    bool preview_frame_ = false;  // asset preview passes share the viewport's command list
     rhi::PipelineHandle post_pipeline_{};
 
     rhi::Device& device_;

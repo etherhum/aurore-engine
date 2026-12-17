@@ -11,6 +11,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "counting_device.hpp"
@@ -30,6 +31,19 @@ public:
     // The order of the draw calls: 'b' a non-indexed draw (the environment background), 'm' a mesh.
     std::string order;
     std::vector<std::uint32_t> push_sizes;
+
+    std::vector<std::string> labels;
+    bool label_open = false;
+    bool unbalanced = false;
+    void begin_label(std::string_view name) override {
+        unbalanced |= label_open;
+        label_open = true;
+        labels.emplace_back(name);
+    }
+    void end_label() noexcept override {
+        unbalanced |= !label_open;
+        label_open = false;
+    }
 
     void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
     void begin_rendering(const float*, rhi::ImageHandle, float) override {}
@@ -97,6 +111,44 @@ FrameInput frame_with(std::span<const lighting::LightData> lights) {
 }
 
 } // namespace
+
+TEST_CASE("GPU labels follow recorded scene passes and distinguish the asset preview",
+          "[scene_renderer][gpu_timings]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(true));
+    const lighting::LightData lights[] = {sun()};
+    const lighting::AtmosphereSettings atmosphere{};
+    const lighting::FogSettings fog{};
+    FrameInput input = frame_with(lights);
+    input.atmosphere = &atmosphere;
+    input.fog = &fog;
+    scene.begin_frame(input);
+    RecordingCommandList cmd;
+    scene.draw_post(cmd); // no scene yet
+    scene.record_prepasses(cmd);
+    scene.record_scene(cmd, {});
+    scene.draw_post(cmd);
+    CHECK(cmd.labels ==
+          std::vector<std::string>{"Transmittance", "Multiple scattering", "Sky view",
+                                   "Aerial perspective", "Shadow cascade 0", "Shadow cascade 1",
+                                   "Shadow cascade 2", "Shadow cascade 3", "Light culling",
+                                   "Fog injection", "Fog integration", "Scene HDR", "Post"});
+    CHECK_FALSE(cmd.label_open);
+    CHECK_FALSE(cmd.unbalanced);
+
+    SceneRenderer preview(device, renderer_desc(false));
+    auto thumbnail = frame_with({});
+    thumbnail.upload_lights = false;
+    thumbnail.upload_environment = false;
+    preview.begin_frame(thumbnail);
+    RecordingCommandList preview_cmd;
+    preview.record_prepasses(preview_cmd);
+    preview.record_scene(preview_cmd, {});
+    preview.draw_post(preview_cmd);
+    CHECK(preview_cmd.labels == std::vector<std::string>{"Preview scene HDR", "Preview post"});
+    CHECK_FALSE(preview_cmd.label_open);
+    CHECK_FALSE(preview_cmd.unbalanced);
+}
 
 TEST_CASE("a scene frame uploads lights and cascades, a preview frame uploads neither",
           "[scene_renderer][preview]") {

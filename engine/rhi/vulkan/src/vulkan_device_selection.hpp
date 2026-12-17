@@ -13,6 +13,7 @@ struct VulkanDeviceInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue graphics_queue = VK_NULL_HANDLE;
     uint32_t queue_family_index = 0;
+    std::uint32_t timestamp_valid_bits = 0;
     std::string device_name;
     VkPhysicalDeviceProperties properties{};
     // > 1 when the device supports and the logical device enabled samplerAnisotropy

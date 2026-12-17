@@ -58,7 +58,15 @@ struct CommandResult {
 [[nodiscard]] nlohmann::json to_json(const CommandResult& result);
 
 // A command argument's JSON type. Path is a UTF-8 string naming a file.
-enum class ArgumentType : std::uint8_t { String, Path, Integer, Number, Boolean };
+enum class ArgumentType : std::uint8_t {
+    String,
+    Path,
+    Integer,
+    Number,
+    Boolean,
+    ObjectOrString,
+    Array
+};
 
 struct CommandArgument {
     std::string name;

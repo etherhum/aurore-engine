@@ -16,7 +16,6 @@
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -28,10 +27,12 @@
 
 #include "asset_browser_panel.hpp"
 #include "asset_preview.hpp"
+#include "automation_commands.hpp"
 #include "command_registry.hpp"
 #include "display_world.hpp"
 #include "edit_history.hpp"
 #include "environment_state.hpp"
+#include "frame_options.hpp"
 #include "input_panel.hpp"
 #include "inspector_panel.hpp"
 #include "light_feed.hpp"
@@ -40,6 +41,8 @@
 #include "menu_bar.hpp"
 #include "play_input.hpp"
 #include "play_session.hpp"
+#include "scenario.hpp"
+#include "scene_clock.hpp"
 #include "scene_draws.hpp"
 #include "selection_state.hpp"
 #include "terrain_authoring.hpp"
@@ -50,6 +53,8 @@
 #include "viewport_panel.hpp"
 
 namespace aurore::editor {
+
+class AutomationPipe;
 
 // A start-up failure that has already been logged; main() exits with code 1.
 class EditorStartupError : public std::runtime_error {
@@ -62,6 +67,10 @@ struct EditorOptions {
     // Opened at start instead of the demo scene; a scene that cannot be loaded ends the session
     // with exit code 1.
     std::optional<std::filesystem::path> scene;
+    std::optional<Scenario> scenario;
+    bool automation = true;
+    FrameOptions frames;
+    SceneClock::Now now = SceneClock::Steady::now;
 };
 
 class EditorApp {
@@ -81,16 +90,6 @@ public:
     int run();
 
 private:
-    // Orbit-camera state (spec 0013-editor-inspector-gizmos T004b): right-drag orbits,
-    // middle-drag pans, scroll zooms. `camera_.position`/`.target` are derived from this every
-    // frame; this struct, not Camera's fields, is the source of truth.
-    struct OrbitCameraState {
-        core::Vec3 target{0.0F, 0.0F, 0.0F};
-        float yaw = 0.0F;
-        float pitch = 0.32F;
-        float distance = 6.32F; // matches the prior hardcoded {0,2,6} camera position's length.
-    };
-
     // Start-up steps, in member order.
     bool open_project();
     bool initialize_imgui();
@@ -103,7 +102,8 @@ private:
     MenuOperations make_menu_operations();
 
     // The frame and the teardown.
-    void frame(float delta_seconds);
+    bool frame(float wall_delta, const ScenarioFrame* step = nullptr);
+    bool replay_frame(std::size_t index);
     void shutdown();
 
     // The command layer (0041:T003): every menu item, shortcut and panel button runs a registry
@@ -114,7 +114,6 @@ private:
     std::optional<std::string> play_refusal_for(MenuCommand command);
 
     // The operations the commands run (ADR-0019 section 4), each returning its result.
-    double editor_seconds() const;
     EditHistory& active_history();
     void block_imgui_input(bool blocked);
     void release_capture(CaptureRelease reason);
@@ -146,6 +145,7 @@ private:
     // The project, the window, the device and the renderer.
     assets::Project project_;
     std::optional<std::filesystem::path> startup_scene_;
+    std::optional<Scenario> scenario_;
     platform::Application app_;
     std::unique_ptr<rhi::Device> device_;
     assets::AssetManager asset_manager_;
@@ -186,8 +186,7 @@ private:
     EnvironmentState environment_state_;
     PlaySession play_session_;
     bool reset_fog_history_ = true;
-    std::chrono::steady_clock::time_point scene_clock_start_;
-    double play_clock_origin_ = 0.0;
+    SceneClock scene_clock_;
     PlayMouseCapture play_capture_;
     InputPanelModel input_panel_model_;
     // The views and what the renderer consumes each frame.
@@ -215,6 +214,7 @@ private:
     std::unique_ptr<AssetPreview> asset_preview_;
     // The editor's commands (built last: they call into everything above).
     CommandRegistry commands_;
+    std::unique_ptr<AutomationPipe> automation_;
     // Last frame's window size and mouse position.
     int last_width_ = 0;
     int last_height_ = 0;

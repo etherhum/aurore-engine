@@ -13,6 +13,7 @@ struct WindowDesc {
     int width = 1280;
     int height = 720;
     std::string title = "Aurore";
+    bool hidden = false;
 };
 
 // Platform-agnostic window abstraction. No Win32 (or any future platform

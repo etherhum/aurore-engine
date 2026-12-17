@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace aurore::test {
 
@@ -31,6 +32,12 @@ public:
 
     std::optional<std::array<std::uint32_t, 2>>
     read_image_pixel_uint2_sync(rhi::ImageHandle, std::uint32_t, std::uint32_t) override {
+        return std::nullopt;
+    }
+
+    std::optional<std::vector<std::uint8_t>> read_image_rgba8_sync(rhi::ImageHandle, std::uint32_t,
+                                                                   std::uint32_t, std::uint32_t,
+                                                                   std::uint32_t) override {
         return std::nullopt;
     }
 

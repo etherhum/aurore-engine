@@ -27,7 +27,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $repoRoot = Split-Path $PSScriptRoot -Parent
-$sourceRoots = @('engine', 'editor', 'runtime', 'game', 'tests', 'samples', 'benchmarks')
+$sourceRoots = @('engine', 'editor', 'tools', 'runtime', 'game', 'tests', 'samples', 'benchmarks')
 $failures = 0
 
 if ($Check -eq 'Format') {

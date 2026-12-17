@@ -591,6 +591,11 @@ namespace {
 
 class GrassRecorder final : public rhi::CommandList {
 public:
+    std::vector<std::string> labels;
+    void begin_label(std::string_view name) override {
+        labels.emplace_back(name);
+    }
+
     struct Indirect {
         rhi::BufferHandle buffer;
         std::uint64_t offset;
@@ -683,6 +688,8 @@ TEST_CASE("the scene renderer generates the grass and draws it indirectly with t
     GrassRecorder cmd;
     renderer.record_prepasses(cmd);
     renderer.record_scene(cmd, {});
+    REQUIRE_FALSE(cmd.labels.empty());
+    CHECK(cmd.labels.front() == "Grass generation");
     const auto grass_bind =
         std::ranges::find_if(cmd.compute_binds, [](const rhi::ComputeJobDesc& job) {
             return job.storage_buffer.buffer.valid();

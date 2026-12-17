@@ -21,6 +21,7 @@
 using aurore::assets::AssetId;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
+using aurore::ecs::EntityGuid;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
@@ -144,10 +145,26 @@ TEST_CASE("An edit that changes nothing records nothing", "[editor][history]") {
     const Transform same = world.registry().get<Transform>(a);
 
     world.history.record_transform(a, same, same);
+    world.history.record_exact_transform(a, same, same);
     world.history.record_name(a, std::string("A"), std::string("A"));
     world.history.record_reparent(a, ParentSlot{}, ParentSlot{});
 
     CHECK(world.history.undo_count() == 0);
+}
+
+TEST_CASE("Exact transform edits preserve changes smaller than gizmo noise", "[editor][history]") {
+    World world;
+    const Entity entity = world.make("Precise");
+    const Transform before = world.registry().get<Transform>(entity);
+    world.set_x(entity, 1.0e-7F);
+    const Transform after = world.registry().get<Transform>(entity);
+    world.history.record_transform(entity, before, after);
+    CHECK_FALSE(world.history.can_undo());
+    world.history.record_exact_transform(entity, before, after);
+    REQUIRE(world.undo());
+    CHECK(world.x(entity) == 0.0F);
+    REQUIRE(world.redo());
+    CHECK(world.x(entity) == after.position.x);
 }
 
 TEST_CASE("The entry count bound evicts the oldest first and keeps the newest",
@@ -299,11 +316,13 @@ TEST_CASE("Create undoes to nothing and redo recreates it with the same parent a
     const Entity p = world.make("P");
     const Entity first = world.make("First", p);
     const Entity created = world.history.create(world.scene, world.selection, p);
+    const EntityGuid guid = world.registry().get<EntityGuid>(created);
     REQUIRE(world.children(p) == std::vector<Entity>{first, created});
     CHECK(world.selection.selected(world.registry()) == created);
 
     REQUIRE(world.undo());
     CHECK_FALSE(world.registry().valid(created));
+    CHECK(world.registry().find(guid) == kNullEntity);
     CHECK(world.children(p) == std::vector<Entity>{first});
     CHECK(world.selection.selected(world.registry()) == kNullEntity);
 
@@ -311,6 +330,7 @@ TEST_CASE("Create undoes to nothing and redo recreates it with the same parent a
     const Entity recreated = world.selection.selected(world.registry());
     CHECK(recreated != kNullEntity);
     CHECK(recreated != created); // a new handle
+    CHECK(world.registry().find(guid) == recreated);
     CHECK(world.children(p) == std::vector<Entity>{first, recreated});
     CHECK(world.registry().has<Transform>(recreated));
 }
@@ -331,6 +351,46 @@ TEST_CASE("Entries recorded before a recreation follow the entity to its new han
 
     CHECK(world.x(recreated) == 5.0F);
     CHECK(world.selection.selected(world.registry()) == recreated);
+}
+
+TEST_CASE("A mesh edit keeps its asset and sub-mesh across delete undo and handle remapping",
+          "[editor][history]") {
+    World world;
+    const Entity entity = world.make("Mesh");
+    const MeshRenderer before{.mesh = AssetId::generate(), .first_index = 3};
+    const MeshRenderer after{.mesh = AssetId::generate(), .first_index = 9};
+    auto& mesh = world.registry().emplace<MeshRenderer>(entity, before);
+    world.history.record_mesh_renderer(entity, before, mesh);
+    CHECK_FALSE(world.history.can_undo());
+    mesh = after;
+    world.history.record_mesh_renderer(entity, before, mesh);
+    REQUIRE(world.history.erase(world.scene, world.selection, entity));
+    REQUIRE(world.undo());
+    const Entity restored = world.selection.selected(world.registry());
+    REQUIRE(restored != entity);
+    REQUIRE(world.registry().has<MeshRenderer>(restored));
+    REQUIRE(world.undo());
+    CHECK(world.registry().get<MeshRenderer>(restored).mesh == before.mesh);
+    CHECK(world.registry().get<MeshRenderer>(restored).first_index == before.first_index);
+    REQUIRE(world.redo());
+    CHECK(world.registry().get<MeshRenderer>(restored).mesh == after.mesh);
+    CHECK(world.registry().get<MeshRenderer>(restored).first_index == after.first_index);
+}
+
+TEST_CASE("Finishing a scrub before a command keeps their undo steps separate",
+          "[editor][history]") {
+    World world;
+    const Entity entity = world.make("Scrub");
+    world.history.begin_transform_edit(world.registry(), entity);
+    world.set_x(entity, 5.0F);
+    world.history.finish_interactions(world.registry());
+    CHECK_FALSE(world.history.transform_edit_open());
+    world.edit_x(entity, 9.0F);
+    REQUIRE(world.history.undo_count() == 2);
+    REQUIRE(world.undo());
+    CHECK(world.x(entity) == 5.0F);
+    REQUIRE(world.undo());
+    CHECK(world.x(entity) == 0.0F);
 }
 
 TEST_CASE("Delete undo restores components, parent, sibling order and children under a new handle",
@@ -390,12 +450,14 @@ TEST_CASE("Handle rewrite survives slot reuse between the delete and its undo",
     World world;
     const Entity p = world.make("P");
     const Entity victim = world.make("Victim", p);
+    const EntityGuid guid = world.registry().get<EntityGuid>(victim);
     world.edit_x(victim, 8.0F); // an older entry that names the victim
 
     REQUIRE(world.history.erase(world.scene, world.selection, victim));
     const Entity squatter = world.history.create(world.scene, world.selection, kNullEntity);
     REQUIRE(squatter.index == victim.index); // the freed slot is reused by a new entity
     REQUIRE(squatter != victim);
+    CHECK(world.registry().find(guid) == kNullEntity);
     world.edit_x(squatter, 123.0F);
 
     REQUIRE(world.undo()); // squatter's edit
@@ -404,6 +466,7 @@ TEST_CASE("Handle rewrite survives slot reuse between the delete and its undo",
     REQUIRE(world.undo()); // victim restored
     const Entity restored = world.selection.selected(world.registry());
     REQUIRE(world.registry().valid(restored));
+    CHECK(world.registry().find(guid) == restored);
 
     REQUIRE(world.undo()); // the old edit must land on the restored victim, nothing else
     CHECK(world.x(restored) == 0.0F);
@@ -416,7 +479,6 @@ TEST_CASE("Duplicate undo removes the copied subtree and redo restores it", "[ed
     World world;
     const Entity p = world.make("P");
     const Entity c = world.make("C", p);
-    static_cast<void>(c);
     const std::size_t original_count = world.entity_count();
 
     const Entity copy = world.history.duplicate(world.scene, world.selection, p);
@@ -424,6 +486,10 @@ TEST_CASE("Duplicate undo removes the copied subtree and redo restores it", "[ed
     REQUIRE(world.entity_count() == original_count * 2);
     REQUIRE(world.children(copy).size() == 1);
     const Entity copy_child = world.children(copy)[0];
+    const EntityGuid copy_guid = world.registry().get<EntityGuid>(copy);
+    const EntityGuid child_guid = world.registry().get<EntityGuid>(copy_child);
+    CHECK(copy_guid != world.registry().get<EntityGuid>(p));
+    CHECK(child_guid != world.registry().get<EntityGuid>(c));
     world.edit_x(copy_child, 9.0F);
 
     REQUIRE(world.undo()); // the edit on the copy's child
@@ -431,6 +497,8 @@ TEST_CASE("Duplicate undo removes the copied subtree and redo restores it", "[ed
     CHECK(world.entity_count() == original_count);
     CHECK_FALSE(world.registry().valid(copy));
     CHECK_FALSE(world.registry().valid(copy_child));
+    CHECK(world.registry().find(copy_guid) == kNullEntity);
+    CHECK(world.registry().find(child_guid) == kNullEntity);
     CHECK(world.selection.selected(world.registry()) == kNullEntity);
 
     REQUIRE(world.redo());
@@ -439,8 +507,44 @@ TEST_CASE("Duplicate undo removes the copied subtree and redo restores it", "[ed
     CHECK(world.registry().get<Name>(recopy).value == "P (Copy)");
     REQUIRE(world.children(recopy).size() == 1);
     const Entity recopy_child = world.children(recopy)[0];
+    CHECK(world.registry().find(copy_guid) == recopy);
+    CHECK(world.registry().find(child_guid) == recopy_child);
     REQUIRE(world.redo()); // the edit recorded against the old copy child
     CHECK(world.x(recopy_child) == 9.0F);
+}
+
+TEST_CASE("Inserting a captured subtree gives it new identities that redo preserves",
+          "[editor][history][guid]") {
+    World world;
+    const Entity source = world.make("Source");
+    const auto snapshot = aurore::editor::capture_subtree(world.registry(), source);
+    const Entity inserted =
+        world.history.insert_subtree(world.scene, world.selection, snapshot, kNullEntity);
+    REQUIRE(world.registry().valid(inserted));
+    const EntityGuid guid = world.registry().get<EntityGuid>(inserted);
+    CHECK(guid != snapshot.guid);
+    REQUIRE(world.undo());
+    CHECK(world.registry().find(guid) == kNullEntity);
+    REQUIRE(world.redo());
+    CHECK(world.registry().find(guid) == world.selection.selected(world.registry()));
+    CHECK(world.registry().find(snapshot.guid) == source);
+}
+
+TEST_CASE("A conflicting descendant GUID refuses the whole redo before recreating the root",
+          "[editor][history][guid]") {
+    World world;
+    const Entity source = world.make("Source");
+    static_cast<void>(world.make("Child", source));
+    const Entity copy = world.history.duplicate(world.scene, world.selection, source);
+    REQUIRE(world.children(copy).size() == 1);
+    const EntityGuid root_guid = world.registry().get<EntityGuid>(copy);
+    const EntityGuid child_guid = world.registry().get<EntityGuid>(world.children(copy)[0]);
+    REQUIRE(world.undo());
+    const Entity conflict = world.registry().create(child_guid);
+    CHECK_FALSE(world.redo());
+    CHECK(world.registry().find(child_guid) == conflict);
+    CHECK(world.registry().find(root_guid) == kNullEntity);
+    CHECK_FALSE(world.history.can_redo());
 }
 
 TEST_CASE("An entry whose entity is gone logs, clears the history and mutates nothing",

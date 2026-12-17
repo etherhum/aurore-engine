@@ -115,7 +115,7 @@ struct EditHistoryLimits {
 //
 // Lifetime: entries are plain values (handles, snapshots, strings); nothing points into a
 // Scene, Registry, component or asset, and the Scene is passed to every replay. A restored
-// entity gets a new handle from Registry::create(); every handle that referred to the old one
+// entity keeps its GUID but gets a new handle; every handle that referred to the old one
 // is rewritten across both stacks at that moment, so a later entry can never resolve to a
 // recycled replacement. The editor clears the history when a scene replacement commits
 // (load_scene_preserving_selection).
@@ -130,10 +130,19 @@ public:
     // records nothing. Every recorded edit clears the redo stack.
     void record_transform(ecs::Entity entity, const ecs::Transform& before,
                           const ecs::Transform& after);
+    // Explicit JSON edits retain even changes inside the gizmo's tolerance.
+    void record_exact_transform(ecs::Entity entity, const ecs::Transform& before,
+                                const ecs::Transform& after);
+    void record_mesh_renderer(ecs::Entity entity, const ecs::MeshRenderer& before,
+                              const ecs::MeshRenderer& after);
     // A name is its normalized text; nullopt means unnamed.
     void record_name(ecs::Entity entity, std::optional<std::string> before,
                      std::optional<std::string> after);
     void record_reparent(ecs::Entity entity, const ParentSlot& before, const ParentSlot& after);
+
+    // Close any pending interaction before applying a separate command. This keeps the
+    // command's changes out of the preceding drag or scrub.
+    void finish_interactions(const ecs::Registry& registry);
 
     // Interaction coalescing for transforms (one gizmo drag or Inspector scrub is one entry).
     // begin captures the entity's Transform (or the given value, for a widget that may already
@@ -352,6 +361,11 @@ private:
         ecs::Transform before;
         ecs::Transform after;
     };
+    struct MeshRendererEdit {
+        ecs::Entity entity;
+        ecs::MeshRenderer before;
+        ecs::MeshRenderer after;
+    };
     struct NameEdit {
         ecs::Entity entity;
         std::optional<std::string> before;
@@ -474,11 +488,11 @@ private:
         std::vector<std::uint8_t> before;
         std::vector<std::uint8_t> after;
     };
-    using Entry =
-        std::variant<TransformEdit, NameEdit, ReparentEdit, InsertEdit, DeleteEdit, LightEdit,
-                     MaterialAssignmentEdit, MaterialEdit, EnvironmentEdit, ExposureEdit, SkyEdit,
-                     FogEdit, WindEdit, PhysicsEdit, TerrainEdit, TerrainHeightsEdit,
-                     TerrainWeightsEdit, VegetationEdit, VegetationInstancesEdit>;
+    using Entry = std::variant<TransformEdit, MeshRendererEdit, NameEdit, ReparentEdit, InsertEdit,
+                               DeleteEdit, LightEdit, MaterialAssignmentEdit, MaterialEdit,
+                               EnvironmentEdit, ExposureEdit, SkyEdit, FogEdit, WindEdit,
+                               PhysicsEdit, TerrainEdit, TerrainHeightsEdit, TerrainWeightsEdit,
+                               VegetationEdit, VegetationInstancesEdit>;
 
     struct Stored {
         Entry entry;

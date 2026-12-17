@@ -1,9 +1,37 @@
 #include <aurore/ecs/registry.hpp>
+#include <aurore/ecs/view.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
 
 using namespace aurore::ecs;
+
+TEST_CASE("Registry indexes immutable GUIDs independently of reused handles", "[ecs][guid]") {
+    Registry registry;
+    const Entity first = registry.create();
+    const EntityGuid saved = registry.get<EntityGuid>(first);
+    CHECK(saved.value != 0);
+    CHECK(registry.find(saved) == first);
+    CHECK_THROWS_AS(registry.create(saved), std::invalid_argument);
+    CHECK_THROWS_AS(registry.create(EntityGuid{}), std::invalid_argument);
+    registry.destroy(first);
+    CHECK(registry.find(saved) == kNullEntity);
+    const Entity next = registry.create();
+    CHECK(next.index == first.index);
+    CHECK(registry.get<EntityGuid>(next) != saved);
+    const Entity restored = registry.create(saved);
+    registry.destroy(first);
+    CHECK(registry.find(saved) == restored);
+    registry.destroy(next);
+    REQUIRE(registry.pool_for<EntityGuid>().size() == 1);
+    for (auto [entity, guid] : View<EntityGuid>(registry)) {
+        static_assert(std::is_same_v<decltype(guid), const EntityGuid&>);
+        CHECK(entity == restored);
+        CHECK(guid == saved);
+    }
+}
 
 TEST_CASE("Registry entity lifecycle: create, destroy, recycle with generation bump", "[ecs]") {
     Registry registry;

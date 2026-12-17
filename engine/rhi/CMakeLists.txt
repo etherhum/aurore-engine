@@ -9,6 +9,7 @@ add_library(aurore_rhi STATIC
     vulkan/src/vulkan_device_selection.cpp
     vulkan/src/vulkan_swapchain.cpp
     vulkan/src/vulkan_frame_context.cpp
+    vulkan/src/vulkan_timings.cpp
     vulkan/src/vulkan_barriers.cpp
     vulkan/src/vulkan_resources.cpp
     vulkan/src/vulkan_descriptors.cpp

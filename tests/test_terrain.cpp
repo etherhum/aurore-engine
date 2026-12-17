@@ -642,8 +642,9 @@ TEST_CASE("the version 3 to 4 migration only bumps the version and drops a stray
     expected["version"] = 4;
     expected["entities"][0]["components"].erase("Terrain");
     CHECK(scene::migrate_scene_v3_to_v4(v3) == expected);
-    // The chain continues to the current version (0038:T002's version 4 to 5 step).
-    CHECK(scene::migrate_scene_document(v3) == scene::migrate_scene_v4_to_v5(expected));
+    // The remaining steps add the scene wind and persistent entity identities.
+    CHECK(scene::migrate_scene_document(v3) ==
+          scene::migrate_scene_v5_to_v6(scene::migrate_scene_v4_to_v5(expected)));
     CHECK_THROWS_AS(scene::migrate_scene_v3_to_v4(expected), std::invalid_argument);
     CHECK_THROWS_AS(scene::migrate_scene_v3_to_v4(nlohmann::json::object()), std::invalid_argument);
 }

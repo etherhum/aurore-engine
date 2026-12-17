@@ -56,6 +56,7 @@
 #include "asset_import.hpp"
 #include "asset_preview.hpp"
 #include "asset_resolution.hpp"
+#include "automation_pipe.hpp"
 #include "builtin_assets.hpp"
 #include "builtin_cube.hpp"
 #include "demo_color.hpp"
@@ -65,6 +66,7 @@
 #include "dock_settings.hpp"
 #include "edit_history.hpp"
 #include "editor_args.hpp"
+#include "entity_commands.hpp"
 #include "entity_ops.hpp"
 #include "environment_authoring.hpp"
 #include "environment_import.hpp"
@@ -86,6 +88,7 @@
 #include "scene_draws.hpp"
 #include "scene_io_panel.hpp"
 #include "selection_state.hpp"
+#include "session_commands.hpp"
 #include "sky_panel.hpp"
 #include "terrain_authoring.hpp"
 #include "terrain_feed.hpp"
@@ -188,8 +191,9 @@ materials::MaterialParams grass_material_params() {
     return params;
 }
 
-platform::WindowDesc editor_window_desc() {
+platform::WindowDesc editor_window_desc(bool hidden) {
     WindowDesc win_desc;
+    win_desc.hidden = hidden;
     win_desc.width = 1600;
     win_desc.height = 900;
     win_desc.title = "Aurore Editor";
@@ -272,19 +276,23 @@ CommandResult logged_failure(std::string message) {
 }
 
 // A creation command's result: the new entity, selected (one undoable entry).
-CommandResult created_result(std::string_view what, ecs::Entity created) {
+CommandResult created_result(const ecs::Registry& registry, std::string_view what,
+                             ecs::Entity created) {
     if (created == ecs::kNullEntity) {
         return CommandResult::failed("Create " + std::string(what) + " failed");
     }
     return CommandResult::success(
         std::format("Created {} {}:{}", what, created.index, created.generation),
-        nlohmann::json{{"entity", entity_json(created)}});
+        nlohmann::json{
+            {"entity", entity_json(created)},
+            {"guid", std::format("{:016x}", registry.get<ecs::EntityGuid>(created).value)}});
 }
 
 } // namespace
 
 EditorApp::EditorApp(assets::Project project, EditorOptions options)
-    : project_(std::move(project)), app_(editor_window_desc()), device_(create_editor_device(app_)),
+    : project_(std::move(project)), scenario_(std::move(options.scenario)),
+      app_(editor_window_desc(scenario_.has_value())), device_(create_editor_device(app_)),
       // One AssetManager per process, bound to the one open project (ADR-0019 section 1). It is
       // created before any GPU content so a project whose Assets/ cannot be read fails here with
       // nothing but the device to tear down.
@@ -312,7 +320,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
       builtin_meshes_registered_(register_builtin_meshes()), sphere_mesh_(find_demo_sphere()),
       editor_scene_(std::make_unique<scene::Scene>()), material_applier_(asset_manager_),
       material_context_(asset_manager_), environment_state_(*device_, asset_manager_),
-      scene_clock_start_(std::chrono::steady_clock::now()), terrain_feed_(*device_),
+      scene_clock_(options.frames.fixed_step, std::move(options.now)), terrain_feed_(*device_),
       terrain_textures_([this](assets::AssetId id, assets::TextureRole role) {
           const assets::ResolveResult resolved = asset_manager_.resolve_texture(id, role);
           if (!resolved.ok()) {
@@ -344,12 +352,22 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // ImGui_ImplVulkan_RemoveTexture(), which must not run after the backend has been shut
     // down. Indexed by editor::ViewMode.
     view_panels_[static_cast<std::size_t>(editor::ViewMode::Unlit)] =
-        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Unlit);
+        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Unlit,
+                                                options.frames.render_size);
     view_panels_[static_cast<std::size_t>(editor::ViewMode::Lit)] =
-        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Lit);
+        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Lit,
+                                                options.frames.render_size);
 
-    camera_.aspect =
-        16.0F / 9.0F; // recomputed from the viewport panel's own size each frame below.
+    // The first projection precedes target creation. Use the requested aspect
+    // immediately for the gizmo, follow camera and frame-selection operation.
+    const auto initial = options.frames.render_size.value_or(RenderSize{16, 9});
+    camera_.aspect = static_cast<float>(initial.width) / static_cast<float>(initial.height);
+    if (options.frames.fixed_step) {
+        AURORE_LOG_INFO("Editor", "Fixed scene step: {} seconds", *options.frames.fixed_step);
+    }
+    if (options.frames.render_size) {
+        AURORE_LOG_INFO("Editor", "Explicit viewport target: {}x{}", initial.width, initial.height);
+    }
     // The long view range (ADR-0036 section 5): the scene renderer draws it with reverse-Z.
     camera_.near_plane = editor::kEditorNearPlane;
     camera_.far_plane = editor::kEditorFarPlane;
@@ -379,7 +397,45 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // Every menu item, shortcut and panel button runs through the registry (0041:T003).
     register_menu_commands(
         commands_, [this] { return current_menu_state(); }, make_menu_operations());
+    register_entity_commands(
+        commands_, [this]() -> scene::Scene& { return *editor_scene_; },
+        [this]() -> EditHistory& { return active_history(); },
+        [this] { return play_session_.playing(); },
+        [this] { return terrain_tool_.stroke.has_value() || plant_tool_.stroke.has_value(); },
+        [this](std::string_view component) {
+            auto& registry = editor_scene_->registry();
+            if (component == "MeshRenderer" || component == "Vegetation") {
+                static_cast<void>(resolve_mesh_references(registry, asset_manager_));
+            }
+            if (component == "MaterialRef" || component == "Vegetation") {
+                static_cast<void>(resolve_material_references(registry, asset_manager_));
+            }
+        });
+    register_automation_commands(
+        commands_, [this]() -> scene::Scene& { return *editor_scene_; },
+        [this]() -> EditHistory& { return active_history(); }, selection_, orbit_state_,
+        [this] { return frame_action(); },
+        [this] {
+            return current_menu_state().gizmo_active || terrain_tool_.stroke.has_value() ||
+                   plant_tool_.stroke.has_value();
+        },
+        [this] { return play_session_.playing(); });
+    register_session_commands(commands_);
+    register_capture_command(commands_, [this]() -> std::optional<CapturedView> {
+        if (!rendered_view_) {
+            return std::nullopt;
+        }
+        return view_panels_[static_cast<std::size_t>(*rendered_view_)]->capture_view();
+    });
     add_list_command(commands_);
+    if (options.automation) {
+        try {
+            automation_ = std::make_unique<AutomationPipe>();
+            AURORE_LOG_INFO("Editor", "Automation listening on {}", automation_->name());
+        } catch (const std::exception& error) {
+            AURORE_LOG_WARN("Editor", "Automation unavailable: {}", error.what());
+        }
+    }
 
     last_width_ = app_.window().width();
     last_height_ = app_.window().height();
@@ -404,6 +460,9 @@ bool EditorApp::initialize_imgui() {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
+    if (scenario_) {
+        io.IniFilename = nullptr;
+    }
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     // Image/gizmo drags edit scene content; title bars and tabs still move panels.
     io.ConfigWindowsMoveFromTitleBarOnly = true;
@@ -580,11 +639,6 @@ void EditorApp::build_demo_scene() {
     // The demo scene's sun: a real `Sun` entity (ADR-0020 section 5), created after the cube
     // renderables so it carries a Light and no mesh. Loaded scenes are never given one.
     static_cast<void>(editor::create_demo_sun(*editor_scene_));
-}
-
-double EditorApp::editor_seconds() const {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - scene_clock_start_)
-        .count();
 }
 
 // Every authoring path records into the active history: the Play history while playing (edits
@@ -851,13 +905,14 @@ CommandResult EditorApp::duplicate_action() {
 // Create menu / Hierarchy buttons: one undoable entry, a child of the selection or a root,
 // selected on creation.
 CommandResult EditorApp::create_empty_action() {
-    return created_result("entity",
+    return created_result(editor_scene_->registry(), "entity",
                           active_history().create(*editor_scene_, selection_,
                                                   selection_.selected(editor_scene_->registry())));
 }
 
 CommandResult EditorApp::create_light_action(ecs::LightType type) {
     return created_result(
+        editor_scene_->registry(),
         type == ecs::LightType::Directional ? "directional light" : "point light",
         active_history().create_light(*editor_scene_, selection_,
                                       selection_.selected(editor_scene_->registry()), type));
@@ -883,7 +938,7 @@ CommandResult EditorApp::create_terrain_action() {
     AURORE_LOG_INFO("Editor", "Created terrain entity {}:{} ({} x {} samples)", created.index,
                     created.generation, samples, samples);
     resnap_after(pushes);
-    return created_result("terrain", created);
+    return created_result(editor_scene_->registry(), "terrain", created);
 }
 
 // Create > Vegetation (0038:T004): a root entity with an empty vegetation, one undoable entry;
@@ -902,7 +957,7 @@ CommandResult EditorApp::create_vegetation_action() {
         return CommandResult::refused(std::string(kOneVegetation));
     }
     AURORE_LOG_INFO("Editor", "Created vegetation entity {}:{}", created.index, created.generation);
-    return created_result("vegetation", created);
+    return created_result(editor_scene_->registry(), "vegetation", created);
 }
 
 // The orbit state changes here; the matrices of an already-built frame are unchanged, so
@@ -1045,7 +1100,7 @@ CommandResult EditorApp::play_action() {
         editor::reference_yaw_from_view(camera_.target - camera_.position));
     if (started.status == editor::PlayStartStatus::Started) {
         reset_fog_history_ = true;
-        play_clock_origin_ = editor_seconds();
+        scene_clock_.begin_play();
         invalidate_all_picking();
         input_panel_model_.clear();
         return CommandResult::success("Playing: " + std::to_string(started.bodies) +
@@ -1173,13 +1228,50 @@ int EditorApp::run() {
         }
         report(opened);
     }
-    app_.run([this](float delta_seconds) { frame(delta_seconds); });
+    std::size_t completed = 0;
+    app_.run([this, &completed](float delta_seconds) {
+        if (!scenario_) {
+            frame(delta_seconds);
+            return;
+        }
+        if (!replay_frame(completed)) {
+            app_.window().request_close();
+        } else if (++completed == scenario_->frames.size()) {
+            app_.window().request_close();
+        }
+    });
     shutdown();
-    return 0;
+    return scenario_ && completed != scenario_->frames.size() ? 1 : 0;
 }
 
-void EditorApp::frame(float delta_seconds) {
-    // delta_seconds steps the Play simulation only (the session's backend owns the fixed step).
+bool EditorApp::replay_frame(std::size_t index) {
+    const auto& step = scenario_->frames[index];
+    const auto execute = [this, index](std::string_view name, const nlohmann::json& args) {
+        const auto result = run_command(name, args);
+        if (!result.ok()) {
+            AURORE_LOG_ERROR("Scenario", "Frame {}: {} failed: {}", index, name, result.message);
+            return false;
+        }
+        AURORE_LOG_INFO("Scenario", "Frame {}: {}: {}", index, name, result.message);
+        return true;
+    };
+    for (const auto& command : step.commands) {
+        if (!execute(command.name, command.args)) {
+            return false;
+        }
+    }
+    if (!frame(0.0F, &step)) {
+        AURORE_LOG_ERROR("Scenario", "Frame {} failed", index);
+        return false;
+    }
+    if (!step.capture) {
+        return true;
+    }
+    const auto path = scenario_->out / std::format("frame-{:05}.png", index);
+    return execute("capture_view", {{"path", scene_path_to_text(path)}});
+}
+
+bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const auto& input = app_.input().state();
     // Ctrl+P while the mouse is captured: ImGui gets no keys then, so it is read here from the
     // platform keys (ADR-0027 section 6); it stops Play like the shortcut, which releases.
@@ -1218,7 +1310,7 @@ void EditorApp::frame(float delta_seconds) {
         } else {
             AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
             static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Quit)));
-            return;
+            return false;
         }
     }
 
@@ -1230,8 +1322,15 @@ void EditorApp::frame(float delta_seconds) {
         // only if the size actually changed. Picking is unavailable until a matching
         // submitted frame exists again.
         invalidate_all_picking();
+        // No panels or submission this frame. Never replay a stale edit on restore.
+        if (automation_) {
+            automation_->drain([](std::string_view, const nlohmann::json&) {
+                return CommandResult::refused("Restore the editor window first");
+            });
+            automation_->finish_frame(false);
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
-        return;
+        return false;
     }
     if (cur_width != last_width_ || cur_height != last_height_) {
         last_width_ = cur_width;
@@ -1240,6 +1339,8 @@ void EditorApp::frame(float delta_seconds) {
         device_->resize_swapchain(cur_width, cur_height);
     }
 
+    const double frame_seconds = scene_clock_.begin_frame(wall_delta);
+    const float delta_seconds = static_cast<float>(frame_seconds);
     // Play: one frame of simulation (not while minimized, above, or paused). A backend
     // failure has already stopped Play and restored the authored scene. The actions come from
     // the routed devices (ADR-0027 section 6): keyboard and mouse only while captured, the
@@ -1249,13 +1350,18 @@ void EditorApp::frame(float delta_seconds) {
             editor::route_actions(play_capture_.captured(), play_session_.playing(),
                                   play_session_.paused(), ImGui::GetIO().WantTextInput);
         const editor::FrameActions frame_actions =
-            editor::resolve_frame_actions(input, routing, delta_seconds);
+            step ? FrameActions{.keyboard_mouse = {}, .gamepad = {}, .combined = step->actions}
+                 : editor::resolve_frame_actions(input, routing, delta_seconds);
         input_panel_model_.add_frame(frame_actions);
         const editor::PlayFrameResult played =
-            play_session_.advance(editor_scene_, selection_, delta_seconds, frame_actions.combined);
+            play_session_.advance(editor_scene_, selection_, frame_seconds, frame_actions.combined);
         if (!played.error.empty()) {
             invalidate_all_picking();
             report(CommandResult::failed(played.error));
+            if (scenario_) {
+                AURORE_LOG_ERROR("Scenario", "Play failed: {}", played.error);
+                return false;
+            }
         }
     }
 
@@ -1293,8 +1399,6 @@ void EditorApp::frame(float delta_seconds) {
         std::ranges::any_of(view_panels_, [](const auto& panel) { return panel->is_hovered(); })) {
         constexpr float kOrbitSpeed = 0.005F;
         constexpr float kPanSpeed = 0.0015F;
-        constexpr float kMinPitch = -1.5F;
-        constexpr float kMaxPitch = 1.5F;
 
         if (input.is_mouse_down(platform::MouseButton::Right)) {
             // Inverted (matches Blender/Maya-style "grab the world"
@@ -1302,8 +1406,8 @@ void EditorApp::frame(float delta_seconds) {
             // the camera down (not up), dragging left orbits it
             // right (not left).
             orbit_state_.yaw += mouse_dx * kOrbitSpeed;
-            orbit_state_.pitch =
-                std::clamp(orbit_state_.pitch + mouse_dy * kOrbitSpeed, kMinPitch, kMaxPitch);
+            orbit_state_.pitch = std::clamp(orbit_state_.pitch + mouse_dy * kOrbitSpeed,
+                                            kOrbitMinPitch, kOrbitMaxPitch);
         }
         if (input.is_mouse_down(platform::MouseButton::Middle)) {
             const core::Vec3 forward = glm::normalize(orbit_state_.target - camera_.position);
@@ -1318,11 +1422,7 @@ void EditorApp::frame(float delta_seconds) {
     }
 
     camera_.target = orbit_state_.target;
-    camera_.position = orbit_state_.target +
-                       orbit_state_.distance *
-                           core::Vec3{std::cos(orbit_state_.pitch) * std::sin(orbit_state_.yaw),
-                                      std::sin(orbit_state_.pitch),
-                                      std::cos(orbit_state_.pitch) * std::cos(orbit_state_.yaw)};
+    camera_.position = orbit_state_.position();
 
     // Computed before the panel draws below (using last frame's
     // viewport size - a one-frame-latency read on resize, matching the identical,
@@ -1498,7 +1598,8 @@ void EditorApp::frame(float delta_seconds) {
         view_states[i] = {.visible = view_panels_[i]->is_visible(),
                           .hovered = view_panels_[i]->is_hovered()};
     }
-    rendered_view_ = editor::choose_rendered_view(view_states, rendered_view_);
+    rendered_view_ =
+        scenario_ ? ViewMode::Lit : editor::choose_rendered_view(view_states, rendered_view_);
     const editor::HierarchyActions hierarchy_actions =
         editor::draw_hierarchy_panel(*editor_scene_, selection_, active_history());
     material_context_.edit_refusal =
@@ -1659,6 +1760,11 @@ void EditorApp::frame(float delta_seconds) {
         static_cast<void>(run_command(editor::command_name(editor::MenuCommand::FrameSelected)));
     }
 
+    if (automation_) {
+        automation_->drain([this](std::string_view name, const nlohmann::json& arguments) {
+            return run_command(name, arguments);
+        });
+    }
     ImGui::Render();
 
     // The rendered view's CPU frame stage (draw list, camera at the extent actually rendered,
@@ -1696,8 +1802,8 @@ void EditorApp::frame(float delta_seconds) {
         // The stored plants, culled and drawn on the GPU (0038:T003).
         // The renderer's clock: the editor's outside Play, the Play clock in it (0038:T003a).
         const double scene_seconds = play_session_.playing()
-                                         ? play_clock_origin_ + play_session_.simulation_seconds()
-                                         : editor_seconds();
+                                         ? scene_clock_.seconds(play_session_.simulation_seconds())
+                                         : scene_clock_.seconds();
         // The grass parts around the character in Play (ADR-0037 section 6, 0038:T003b).
         const ecs::Entity character = play_session_.character_entity();
         if (play_session_.playing() && editor_scene_->registry().valid(character) &&
@@ -1741,7 +1847,7 @@ void EditorApp::frame(float delta_seconds) {
             .time_seconds = scene_seconds,
 
             .sky_background = editor::background_for_view(*rendered_view_, true),
-            .debug_heatmap = false,
+            .debug_heatmap = step && step->heatmap,
         });
         // A mesh without an attribute stream is not drawn (ADR-0020 section 3); say so once
         // per change rather than every frame.
@@ -1782,9 +1888,14 @@ void EditorApp::frame(float delta_seconds) {
     for (const auto& panel : view_panels_) {
         panel->finish_frame(submitted);
     }
+    if (automation_) {
+        automation_->finish_frame(submitted);
+    }
+    return submitted;
 }
 
 void EditorApp::shutdown() {
+    automation_.reset();
     // Closing never leaves the cursor trapped or hidden (the window also releases on close).
     if (play_capture_.captured()) {
         release_capture(editor::CaptureRelease::WindowLost);

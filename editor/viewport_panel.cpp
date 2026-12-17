@@ -5,23 +5,26 @@
 #include <aurore/scene/physics_eligibility.hpp>
 #include <aurore/scene/world_transform.hpp>
 
-#include <cmath>
+#include <algorithm>
 #include <cstring>
 #include <format>
 #include <imgui_impl_vulkan.h>
-#include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "collider_outline.hpp"
 #include "edit_history.hpp"
 #include "gizmo.hpp"
+#include "gpu_timing.hpp"
 #include "physics_authoring.hpp"
 #include "play_mode_style.hpp"
 
 namespace aurore::editor {
 
-ViewportPanel::ViewportPanel(rhi::Device& device, ViewMode mode) : device_(device), mode_(mode) {}
+ViewportPanel::ViewportPanel(rhi::Device& device, ViewMode mode,
+                             std::optional<RenderSize> render_size)
+    : device_(device), mode_(mode), render_size_(render_size) {}
 
 ViewportPanel::~ViewportPanel() {
     destroy_images();
@@ -66,7 +69,8 @@ void ViewportPanel::recreate_images(int width, int height) {
     color_desc.width = static_cast<std::uint32_t>(width);
     color_desc.height = static_cast<std::uint32_t>(height);
     color_desc.format = kViewportColorFormat;
-    color_desc.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
+    color_desc.usage =
+        rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferSrc;
     color_desc.memory = rhi::MemoryUsage::GpuOnly;
     color_image_ = device_.create_image(color_desc);
 
@@ -90,6 +94,35 @@ void ViewportPanel::recreate_images(int width, int height) {
 }
 
 namespace {
+
+// Draw-list only, so the timings neither resize the render target nor claim
+// pointer input from the viewport. The caller already clips to the image.
+void draw_gpu_timings(ImDrawList& draw, const ViewportImageRegion& image,
+                      std::span<const rhi::GpuPassTiming> passes) {
+    const auto rows = std::ranges::count_if(passes, show_gpu_pass);
+    if (rows == 0) {
+        return;
+    }
+    const float line = ImGui::GetTextLineHeightWithSpacing();
+    const float pad = ImGui::GetStyle().WindowPadding.x;
+    const float right = image.max.x - 2.0F * pad;
+    const float left = right - ImGui::CalcTextSize("Multiple scattering    000.000").x;
+    float y = image.min.y + 2.0F * pad;
+    const float bottom = y + line * (static_cast<float>(rows) + 1.0F);
+    draw.AddRectFilled({left - pad, y - pad}, {right + pad, bottom + pad},
+                       IM_COL32(12, 16, 23, 212), ImGui::GetStyle().FrameRounding);
+    const auto row = [&](const char* name, const char* value, ImU32 color) {
+        draw.AddText({left, y}, color, name);
+        draw.AddText({right - ImGui::CalcTextSize(value).x, y}, color, value);
+        y += line;
+    };
+    row("GPU pass", "ms", IM_COL32(124, 208, 245, 255));
+    for (const auto& pass : passes) {
+        if (show_gpu_pass(pass)) {
+            row(pass.name.c_str(), gpu_duration(pass).c_str(), IM_COL32_WHITE);
+        }
+    }
+}
 
 constexpr float kMarkerRadius = 9.0F;
 constexpr ImU32 kMarkerGround = IM_COL32(110, 220, 130, 255);
@@ -238,24 +271,26 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
                                                     : ImGuiHoveredFlags_None);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    if (!std::isfinite(avail.x) || !std::isfinite(avail.y) || avail.x < 1.0F || avail.y < 1.0F ||
-        static_cast<double>(avail.x) > static_cast<double>(std::numeric_limits<int>::max()) ||
-        static_cast<double>(avail.y) > static_cast<double>(std::numeric_limits<int>::max())) {
+    const auto layout = viewport_layout({avail.x, avail.y}, render_size_);
+    if (!layout) {
         is_hovered_ = false;
         terrain_drag_ = false;
         invalidate_picking();
         ImGui::End();
         return;
     }
-    const int want_width = static_cast<int>(avail.x);
-    const int want_height = static_cast<int>(avail.y);
-    if (want_width != width_ || want_height != height_) {
-        recreate_images(want_width, want_height);
+    if (layout->render.width != width_ || layout->render.height != height_) {
+        recreate_images(layout->render.width, layout->render.height);
     }
 
     if (texture_id_ != VK_NULL_HANDLE) {
+        if (render_size_) {
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            ImGui::SetCursorScreenPos(
+                ImVec2(origin.x + layout->offset.x, origin.y + layout->offset.y));
+        }
         ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture_id_)),
-                     ImVec2(static_cast<float>(width_), static_cast<float>(height_)));
+                     ImVec2(layout->display.x, layout->display.y));
 
         ViewportImageRegion image{
             .min = {.x = ImGui::GetItemRectMin().x, .y = ImGui::GetItemRectMin().y},
@@ -271,6 +306,14 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
         // grips/splitters) and overlapping-window blocking; read it directly after
         // the image item and before the gizmo adds anything.
         const bool image_item_hovered = image.visible && ImGui::IsItemHovered();
+        if (render_size_) {
+            // Exclude the margins from camera input without taking ownership
+            // of hover from a dragged asset.
+            is_hovered_ =
+                is_hovered_ && image.visible &&
+                ImGui::IsItemHovered(asset_drag ? ImGuiHoveredFlags_AllowWhenBlockedByActiveItem
+                                                : ImGuiHoveredFlags_None);
+        }
         if (!image.visible || !same_viewport_image(image_region_, image)) {
             invalidate_picking();
         }
@@ -327,6 +370,9 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
                                   0, kBorder);
                 draw_list.AddText(ImVec2(image.min.x + kLabelMargin, image.min.y + kLabelMargin),
                                   color, label);
+            }
+            if (mode_ == ViewMode::Lit && submitted_frame_) {
+                draw_gpu_timings(draw_list, image, device_.gpu_timings());
             }
             draw_list.PopClipRect();
         }
@@ -460,6 +506,20 @@ void ViewportPanel::finish_frame(bool submitted) {
         submitted_frame_.reset();
     }
     candidate_frame_.reset();
+}
+
+std::optional<CapturedView> ViewportPanel::capture_view() const {
+    // finish_frame publishes only the rendered view, never a clear-only panel.
+    if (!submitted_frame_ || candidate_frame_ || !color_image_.valid()) {
+        return std::nullopt;
+    }
+    const auto& image = submitted_frame_->image;
+    auto rgba = device_.read_image_rgba8_sync(color_image_, 0, 0, image.width, image.height);
+    if (!rgba) {
+        return std::nullopt;
+    }
+    // The target already stores top-down sRGB bytes. ImGui only scales it for display.
+    return CapturedView{{width_, height_}, std::move(*rgba)};
 }
 
 void ViewportPanel::invalidate_picking() noexcept {

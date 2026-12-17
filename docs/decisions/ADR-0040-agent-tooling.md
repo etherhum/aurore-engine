@@ -32,7 +32,7 @@ Which architecture lets an agent drive the real editor, replay scenarios determi
    - `aurore scenario run <file>` launches the editor in scenario mode (5a) and collects its frames and log;
    - `aurore golden compare|update` runs the reference-image suite;
    - `aurore mcp` is the stdio MCP bridge (`initialize`, `tools/list`, `tools/call`, image content for captures), registered for Claude Code in a project `.mcp.json`. Its tools mirror the subcommands, so scripts, other agent tools and Claude Code share one path.
-3. **Reference images:** NVIDIA FLIP (BSD 3-Clause; its single C++ header at a pinned official release, through vcpkg when a port exists, otherwise vendored with its license) gives a perceptual score and an error map per scene, with per-scene thresholds. References are 1920x1080 PNGs stored with Git LFS (`.gitattributes`; CI checks out LFS objects).
+3. **Reference images (amended 2026-12-16):** Compare decoded pixels with per-scene limits, report changed counts and error magnitudes, and save an error map on failure. The human approved deferring FLIP in the T007 discussion ("ok go" after reviewing the numerical alternative). T006 reproduced two captures byte for byte across four runs on one GPU. Direct differences expose even small changes and require no additional library. References are 1920x1080 PNGs stored with Git LFS (`.gitattributes`; CI checks out LFS objects).
 4. **Identity 4a.** A persistent 64-bit entity GUID component, generated on creation, saved and loaded (scene schema v6, v1-v5 migrated on load), kept through undo and redo, new on duplicate, and used by automation, scenarios and selection.
 5. **Replay 5a.** `--scenario <file> --out <dir>` runs the real editor with a hidden window, a fixed render size, the injected clock and fixed step, scripted commands and Play input, and writes PNG frames and a log.
 6. **Harness** (approved with the batch):
@@ -42,13 +42,13 @@ Which architecture lets an agent drive the real editor, replay scenarios determi
    - `--scene <file>`, File > New Scene, `--log-file <path>` and an in-memory log ring buffer with sequence numbers (ED-7, ED-10);
    - an injectable scene clock, a fixed simulation step in scenario mode and an explicit render size independent of the panel (ED-3);
    - RHI additions: a bounded synchronous colour readback beside ADR-0017's texel readback, GPU timestamp queries and debug labels per scene-renderer pass (ED-4, RND-6); PNG output through `stb_image_write` (already in the stb package).
-7. **Unattended GPU checks:** first prove offscreen Vulkan under the runner service (session 0). If it works, the reference images run in CI on the self-hosted runner; if not, `/next` runs them locally during validation, and an interactive-session runner is proposed to the human as a separate trust decision.
+7. **Local GPU checks (amended 2026-12-17):** The human approved the T008 proposal ("ok" in the discussion of local checks versus a runner). During `/next` the agent runs affected visual checks locally before opening a PR and records evidence. Run the entire suite for milestone convergence and broad rendering changes. Keep CPU and reference file checks in CI. Defer the service probe and GPU job. No runner or trust changes.
 
 ## Consequences
 
-- Agents get stable commands, entity GUIDs, captures and logs; GPU/UI acceptance can be scripted and, where the runner allows, automated (KI-0001 narrows).
+- Agents get stable commands, entity GUIDs, captures and logs; agents can replay scenes during development. Local selection saves GPU time but can miss indirect effects. The full milestone run limits that risk.
 - The editor gains a local IPC surface: it accepts commands only from the current user's processes, and it never listens on a network interface.
-- FLIP is a new third-party dependency (BSD 3-Clause), recorded in `docs/setup/third-party-notices.md`; Git LFS becomes a clone requirement for the reference images (Git for Windows ships it; `brew install git-lfs` on the Mac).
+- Git LFS becomes a clone requirement for the reference images (Git for Windows ships it; `brew install git-lfs` on the Mac).
 - The scene format moves to v6 (with migration), which ADR-0009's versioning rules cover.
 - The RHI gains additive APIs; the Metal backend (M47) must implement them.
 
@@ -56,15 +56,15 @@ Which architecture lets an agent drive the real editor, replay scenarios determi
 
 - MCP inside the editor (1b, 1c): couples the engine to a fast-moving spec; 1b cannot attach to the editor the human already runs; 1c opens an HTTP server in the editor.
 - A Python bridge on the official SDK (2b): a new runtime and package dependency on both machines for a small protocol subset.
-- An in-house metric only, or 640x360/720p references in plain Git: rejected by the human for 1080p detail; a plain-Git store would grow by about 30 MB per re-baseline.
+- Immediate FLIP integration adds threshold calibration before a cross-backend need is established. Lower resolutions sacrifice detail. A plain-Git store would grow by about 30 MB per re-baseline.
 - A vector-search RAG over the code: exact search, clangd and the generated code map are cheaper and more precise (audit section 6).
 - Screen scraping or desktop automation of the editor window: fragile, slow and unreadable for agents.
 
 ## Future reconsideration criteria
 
 - An official C++ MCP SDK, or a breaking MCP revision the bridge cannot follow cheaply.
-- FLIP thresholds unable to separate real regressions from driver noise.
-- The runner service unable to render, or a Mac runner (M46) changing where GPU checks run.
+- Reassess FLIP at Metal integration (M47), or earlier if harmless driver or GPU variations repeatedly fail numerical comparisons.
+- Reconsider a GPU runner if contributors or platforms multiply, or local coverage misses regressions. An interactive runner still needs separate trust approval.
 
 ## Decision batch
 

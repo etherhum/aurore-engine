@@ -1,6 +1,8 @@
 #include "viewport_pick.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace aurore::editor {
 
@@ -9,6 +11,35 @@ bool finite(ViewportPoint point) noexcept {
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 } // namespace
+
+std::optional<ViewportLayout> viewport_layout(ViewportPoint available,
+                                              std::optional<RenderSize> fixed) noexcept {
+    constexpr double kMaxDimension = std::numeric_limits<int>::max();
+    if (!finite(available) || available.x < 1.0F || available.y < 1.0F ||
+        available.x > kMaxDimension || available.y > kMaxDimension) {
+        return std::nullopt;
+    }
+    if (!fixed) {
+        // Interactive mode retains the original whole-pixel, one-to-one item.
+        const RenderSize size{static_cast<int>(available.x), static_cast<int>(available.y)};
+        return ViewportLayout{
+            .render = size,
+            .offset = {},
+            .display = {static_cast<float>(size.width), static_cast<float>(size.height)}};
+    }
+    if (fixed->width <= 0 || fixed->height <= 0 || fixed->width > kMaxRenderDimension ||
+        fixed->height > kMaxRenderDimension) {
+        return std::nullopt;
+    }
+    const double scale = std::min(static_cast<double>(available.x) / fixed->width,
+                                  static_cast<double>(available.y) / fixed->height);
+    const ViewportPoint display{static_cast<float>(scale * fixed->width),
+                                static_cast<float>(scale * fixed->height)};
+    return ViewportLayout{
+        .render = *fixed,
+        .offset = {(available.x - display.x) * 0.5F, (available.y - display.y) * 0.5F},
+        .display = display};
+}
 
 bool viewport_image_available(const ViewportImageRegion& image) noexcept {
     if (!image.visible || image.width == 0 || image.height == 0 || !finite(image.min) ||

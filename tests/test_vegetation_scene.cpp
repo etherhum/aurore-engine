@@ -48,6 +48,7 @@
 #include "../editor/play_session.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
+#include "sandbox_entity.hpp"
 
 // stb_image_write (the stb port the assets module already uses, ADR-0021 section 1): the PNG
 // encoder of the merged foliage textures, in this translation unit only.
@@ -427,7 +428,8 @@ void build_vegetation_scene(Scene& scene) {
                                                              all);
     REQUIRE(scattered.has_value());
 
-    const Entity entity = registry.create();
+    const Entity entity =
+        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Terrain);
     registry.emplace<Transform>(entity, Transform{});
     registry.emplace<Name>(entity, Name{.value = "Vegetation"});
     registry.emplace<Vegetation>(entity, std::move(vegetation));

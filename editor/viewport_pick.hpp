@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "frame_options.hpp"
 #include "selection_state.hpp"
 
 namespace aurore::editor {
@@ -18,6 +19,17 @@ struct ViewportPoint {
     float x = 0.0F;
     float y = 0.0F;
 };
+
+// Color and ID targets share a render extent. An explicit extent is fitted
+// into the panel without stretching, leaving margins outside the image item.
+struct ViewportLayout {
+    RenderSize render;
+    ViewportPoint offset;
+    ViewportPoint display;
+};
+
+[[nodiscard]] std::optional<ViewportLayout>
+viewport_layout(ViewportPoint available, std::optional<RenderSize> fixed = std::nullopt) noexcept;
 
 // Value observation of the displayed image item and the rendered extent behind it.
 struct ViewportImageRegion {

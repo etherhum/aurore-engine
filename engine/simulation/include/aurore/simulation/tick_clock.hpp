@@ -29,7 +29,7 @@ public:
     // time is discarded (the owner stops the simulation; Play resets the clock at its next start).
     // The tick that threw is not counted.
     template <typename OnTick>
-    int advance(float frame_delta_seconds, const input::ActionState& frame_actions,
+    int advance(double frame_delta_seconds, const input::ActionState& frame_actions,
                 OnTick&& on_tick) {
         const int due = consume_due_ticks(frame_delta_seconds);
         actions_.add_frame(frame_actions);
@@ -64,7 +64,7 @@ public:
 
 private:
     // Validates and clamps the delta, adds it, and removes the due ticks' time.
-    [[nodiscard]] int consume_due_ticks(float frame_delta_seconds);
+    [[nodiscard]] int consume_due_ticks(double frame_delta_seconds);
 
     double accumulated_seconds_ = 0.0;
     std::uint64_t total_ticks_ = 0;

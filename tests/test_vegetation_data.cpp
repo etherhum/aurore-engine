@@ -295,7 +295,7 @@ TEST_CASE("the in-memory vegetation entry round-trips and refuses unusable value
     }
 }
 
-TEST_CASE("a version 5 scene with vegetation and wind saves, loads and saves byte-identically",
+TEST_CASE("a scene with vegetation and wind saves, loads and saves byte-identically",
           "[vegetation][scene]") {
     TempDir dir("aurore_vegetation_");
     Scene original = scene_with(sample_vegetation());
@@ -305,7 +305,7 @@ TEST_CASE("a version 5 scene with vegetation and wind saves, loads and saves byt
 
     // The scene names its sidecar; the instances are not in the JSON.
     const nlohmann::json written = read_json(first);
-    CHECK(written.at("version") == 5);
+    CHECK(written.at("version") == scene::kSceneFileVersion);
     CHECK(written.at("wind") == scene::wind_settings_to_json(original.wind()));
     const nlohmann::json& entry = written.at("entities").at(0).at("components").at("Vegetation");
     CHECK(entry.at("instances_file") == "meadow.vegetation0.veg");
@@ -375,6 +375,8 @@ TEST_CASE("a missing or malformed .veg file, or a second vegetation, is dropped 
     root["entities"][0]["components"]["Vegetation"]["instances_file"] = "meadow.vegetation0.veg";
     nlohmann::json second = root["entities"][0];
     second["id"] = 1;
+    second["guid"] =
+        second.at("guid") == "0000000000000001" ? "0000000000000002" : "0000000000000001";
     root["entities"].push_back(second);
     write_json(path, root);
     Scene loaded;
@@ -463,7 +465,7 @@ TEST_CASE("the version 4 to 5 migration moves the fog's wind into the scene wind
 
     CHECK_THROWS_AS(scene::migrate_scene_v4_to_v5(nlohmann::json{{"version", 3}}),
                     std::invalid_argument);
-    CHECK(scene::kSceneFileVersion == 5);
+    CHECK(scene::kSceneFileVersion == 6);
 }
 
 TEST_CASE("a version 4 fog scene loads with the same fog and the same drift",
@@ -502,10 +504,10 @@ TEST_CASE("a version 4 fog scene loads with the same fog and the same drift",
     CHECK(fog->wind.z == 0.5F);
     CHECK(fog->density == 0.04F);
 
-    // Saved again it is a version 5 file whose fog has no wind of its own.
+    // The re-saved fog has no wind of its own.
     loaded.save(path);
-    const nlohmann::json v5 = read_json(path);
-    CHECK(v5.at("version") == 5);
-    CHECK_FALSE(v5.at("fog").contains("wind"));
-    CHECK(v5.at("wind").at("velocity") == nlohmann::json{1.0, 0.0, 0.5});
+    const nlohmann::json saved = read_json(path);
+    CHECK(saved.at("version") == scene::kSceneFileVersion);
+    CHECK_FALSE(saved.at("fog").contains("wind"));
+    CHECK(saved.at("wind").at("velocity") == nlohmann::json{1.0, 0.0, 0.5});
 }

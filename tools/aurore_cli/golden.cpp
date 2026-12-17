@@ -1,0 +1,160 @@
+#include "golden.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <vector>
+
+#include "cli.hpp"
+#include "golden_diff.hpp"
+
+// The standalone CLI does not link the engine or the editor.
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_PNG
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
+namespace aurore::cli {
+namespace {
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+constexpr int kWidth = 1920;
+constexpr int kHeight = 1080;
+constexpr int kPixels = kWidth * kHeight;
+const fs::path kSuite = "tests/golden";
+
+std::vector<std::uint8_t> read_png(const fs::path& path) {
+    const auto filename = path.string();
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    if (!stbi_info(filename.c_str(), &width, &height, &channels) || width != kWidth ||
+        height != kHeight || channels != 4 || stbi_is_16_bit(filename.c_str())) {
+        throw std::runtime_error("expected 1920x1080 RGBA8 PNG (check git lfs pull): " + filename);
+    }
+    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> rgb(
+        stbi_load(filename.c_str(), &width, &height, &channels, 3), stbi_image_free);
+    if (!rgb || width != kWidth || height != kHeight) {
+        throw std::runtime_error("cannot decode " + filename);
+    }
+    return {rgb.get(), rgb.get() + kPixels * 3};
+}
+
+void check_name(const std::string& value) {
+    if (value.empty() ||
+        value.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) {
+        throw std::invalid_argument("invalid golden fixture name");
+    }
+}
+
+int limit(const Json& value, int maximum) {
+    if (!value.is_number_unsigned() || value > maximum) {
+        throw std::invalid_argument("invalid golden threshold");
+    }
+    return value.get<int>();
+}
+
+void capture(const fs::path& project, const fs::path& out, const Json& fixture) {
+    const auto scene = fixture.at("scene").get<std::string>();
+    check_name(scene);
+    const auto source = project / "Assets" / "Scenes" / (scene + ".json");
+    const auto script = out / "scenario.json";
+    const auto frames =
+        Json::array({{{"frame", 0}, {"commands", fixture.at("commands")}},
+                     {{"frame", 8}, {"capture", true}, {"heatmap", fixture.at("heatmap")}}});
+    fs::create_directory(out);
+    std::ofstream file(script);
+    file << frames.dump(2);
+    file.close();
+    if (!file ||
+        launch_editor(L"--scenario " + quoted_path(script.native()) + L" --project " +
+                      quoted_path(project.native()) + L" --scene " + quoted_path(source.native()) +
+                      L" --out " + quoted_path(out.native())) != 0) {
+        throw std::runtime_error("replay failed, see " + (out / "editor.log").string());
+    }
+}
+
+} // namespace
+
+int golden(std::span<const std::string> args) {
+    Json report = Json::object();
+    try {
+        const auto [update, scene] = parse_golden(args);
+        const auto suite = Json::parse(std::ifstream(kSuite / "suite.json"));
+        if (!suite.is_object() || suite.size() < 8 || suite.size() > 12) {
+            throw std::invalid_argument(
+                "expected 8-12 golden cases in tests/golden (run from repository root)");
+        }
+        if (scene && !suite.contains(*scene)) {
+            throw std::invalid_argument("unknown golden scene: " + *scene);
+        }
+        const auto work =
+            fs::path("build") /
+            ("golden-" +
+             std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+        if (!fs::create_directories(work)) {
+            throw std::runtime_error("golden output already exists");
+        }
+        report["output"] = work.generic_string();
+        const auto project = work / "Sandbox";
+        fs::copy("projects/Sandbox", project, fs::copy_options::recursive);
+        bool passed = true;
+        for (const auto& [name, fixture] : suite.items()) {
+            if (scene && name != *scene) {
+                continue;
+            }
+            check_name(name);
+            const int count = limit(fixture.at("max_changed"), kPixels);
+            const int peak = limit(fixture.at("max_error"), 255);
+            const auto out = work / name;
+            std::cerr << "Rendering " << name << '\n';
+            capture(project, out, fixture);
+            const auto actual = read_png(out / "frame-00008.png");
+            if (update) {
+                continue;
+            }
+            const auto diff = compare_rgb(read_png(kSuite / (name + ".png")), actual);
+            const bool ok = diff.passes(static_cast<std::size_t>(count), peak);
+            report["scenes"][name] = {{"passed", ok},
+                                      {"changed", diff.changed},
+                                      {"max_error", diff.peak},
+                                      {"mean_error", diff.mean}};
+            if (!ok) {
+                passed = false;
+                const auto map = (out / "difference.png").string();
+                if (diff.map.size() != kPixels * 3 ||
+                    !stbi_write_png(map.c_str(), kWidth, kHeight, 3, diff.map.data(), kWidth * 3)) {
+                    throw std::runtime_error("cannot write " + map);
+                }
+                report["scenes"][name]["map"] = map;
+            }
+        }
+        // Only the fresh copy created in this run. Keep the captures, logs and scripts.
+        fs::remove_all(project);
+        // Never start replacing references until every replay and decode succeeded.
+        if (update) {
+            for (const auto& item : suite.items()) {
+                const auto& name = item.key();
+                fs::copy_file(work / name / "frame-00008.png", kSuite / (name + ".png"),
+                              fs::copy_options::overwrite_existing);
+                report["updated"].push_back(name);
+            }
+        }
+        report["passed"] = passed;
+        std::cout << report.dump() << '\n';
+        return passed ? 0 : 1;
+    } catch (const std::exception& ex) {
+        report["error"] = ex.what();
+        report["passed"] = false;
+        std::cout << report.dump() << '\n';
+        return 2;
+    }
+}
+} // namespace aurore::cli

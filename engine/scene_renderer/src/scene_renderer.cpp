@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <glm/gtc/matrix_access.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -1014,6 +1015,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     render_height_ = input.render_height;
     heatmap_ = input.debug_heatmap;
     scene_recorded_ = false;
+    preview_frame_ = !input.upload_lights && !input.upload_environment;
     select_targets(render_width_, render_height_);
 
     light_set_ = prepare_lights(input.lights);
@@ -1377,18 +1379,23 @@ void SceneRenderer::record_atmosphere_lookups(rhi::CommandList& cmd) {
         lookups_built_ = false; // retried by the next frame with a sky
         return;
     }
-    cmd.transition_image(transmittance_image_, kSingleSubresource, lookup_state_,
-                         rhi::ResourceState::ComputeWrite);
-    const TransmittancePushConstants transmittance_push{
-        .width = lighting::kAtmosphereTransmittanceWidth,
-        .height = lighting::kAtmosphereTransmittanceHeight,
-        .steps = lighting::kAtmosphereTransmittanceSteps,
-        ._pad = 0};
-    cmd.push_constants(transmittance_pipeline_, &transmittance_push, sizeof(transmittance_push));
-    cmd.dispatch(atmosphere_groups(lighting::kAtmosphereTransmittanceWidth),
-                 atmosphere_groups(lighting::kAtmosphereTransmittanceHeight), 1);
-    cmd.transition_image(transmittance_image_, kSingleSubresource, rhi::ResourceState::ComputeWrite,
-                         rhi::ResourceState::ComputeShaderReadOnly);
+    {
+        const rhi::ScopedLabel label(cmd, "Transmittance");
+        cmd.transition_image(transmittance_image_, kSingleSubresource, lookup_state_,
+                             rhi::ResourceState::ComputeWrite);
+        const TransmittancePushConstants transmittance_push{
+            .width = lighting::kAtmosphereTransmittanceWidth,
+            .height = lighting::kAtmosphereTransmittanceHeight,
+            .steps = lighting::kAtmosphereTransmittanceSteps,
+            ._pad = 0};
+        cmd.push_constants(transmittance_pipeline_, &transmittance_push,
+                           sizeof(transmittance_push));
+        cmd.dispatch(atmosphere_groups(lighting::kAtmosphereTransmittanceWidth),
+                     atmosphere_groups(lighting::kAtmosphereTransmittanceHeight), 1);
+        cmd.transition_image(transmittance_image_, kSingleSubresource,
+                             rhi::ResourceState::ComputeWrite,
+                             rhi::ResourceState::ComputeShaderReadOnly);
+    }
 
     bool multi_scattering_bound = true;
     try {
@@ -1402,6 +1409,7 @@ void SceneRenderer::record_atmosphere_lookups(rhi::CommandList& cmd) {
         multi_scattering_bound = false;
     }
     if (multi_scattering_bound) {
+        const rhi::ScopedLabel label(cmd, "Multiple scattering");
         cmd.transition_image(multi_scattering_image_, kSingleSubresource, lookup_state_,
                              rhi::ResourceState::ComputeWrite);
         const MultiScatteringPushConstants multi_push{
@@ -1448,6 +1456,7 @@ void SceneRenderer::record_sky_view(rhi::CommandList& cmd) {
                          error.what());
         return; // the previous sky view (if any) stays in ShaderReadOnly
     }
+    const rhi::ScopedLabel label(cmd, "Sky view");
     // The lookups are read at set 0 by this compute pass, then by fragment shaders again.
     for (const rhi::ImageHandle lookup : {transmittance_image_, multi_scattering_image_}) {
         cmd.transition_image(lookup, kSingleSubresource, rhi::ResourceState::ShaderReadOnly,
@@ -1535,6 +1544,7 @@ void SceneRenderer::record_aerial_perspective(rhi::CommandList& cmd) {
                          error.what());
         return; // the volume (if ever written) stays in ShaderReadOnly as it was
     }
+    const rhi::ScopedLabel label(cmd, "Aerial perspective");
     for (const rhi::ImageHandle lookup : {transmittance_image_, multi_scattering_image_}) {
         cmd.transition_image(lookup, kSingleSubresource, rhi::ResourceState::ShaderReadOnly,
                              rhi::ResourceState::ComputeShaderReadOnly);
@@ -1588,6 +1598,7 @@ void SceneRenderer::record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t c
     if (!shadows_active_ || cascade_index >= shadows::kCascadeCount) {
         return;
     }
+    const rhi::ScopedLabel label(cmd, std::format("Shadow cascade {}", cascade_index));
     cmd.begin_shadow_rendering(device_.shadow_map_image(), cascade_index,
                                shadows::kShadowMapResolution, 1.0F);
     cmd.bind_pipeline(shadow_pipeline_);
@@ -1864,6 +1875,7 @@ void SceneRenderer::record_vegetation(rhi::CommandList& cmd) {
         return static_cast<std::uint32_t>((threads + kVegetationGroupSize - 1) /
                                           kVegetationGroupSize);
     };
+    const rhi::ScopedLabel label(cmd, "Vegetation culling");
     // The previous frame's indirect and instance reads of the buffer come first.
     cmd.memory_barrier(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite);
     cmd.memory_barrier(rhi::ResourceState::VertexBufferRead, rhi::ResourceState::ComputeWrite);
@@ -1970,6 +1982,7 @@ void SceneRenderer::record_grass(rhi::CommandList& cmd) {
         AURORE_LOG_ERROR("SceneRenderer", "Grass generation not recorded: {}", error.what());
         return;
     }
+    const rhi::ScopedLabel label(cmd, "Grass generation");
     // The previous frame's indirect and instance reads of the buffer come first.
     cmd.memory_barrier(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite);
     cmd.memory_barrier(rhi::ResourceState::VertexBufferRead, rhi::ResourceState::ComputeWrite);
@@ -2044,6 +2057,7 @@ void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
     if (!light_culling_) {
         return;
     }
+    const rhi::ScopedLabel label(cmd, "Light culling");
     cmd.bind_pipeline(culling_pipeline_);
     // The cluster buffers are device-global: the previous frame's fragment shaders may still be
     // reading them, so order this frame's compute writes after those reads.
@@ -2089,62 +2103,65 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
         AURORE_LOG_ERROR("SceneRenderer", "Fog injection pass not recorded: {}", error.what());
         return;
     }
-    // The shadow map is sampled by the injection (one comparison per froxel). Without active
-    // shadows it is still moved, from whatever this renderer last left it in (its content is not
-    // read: the push constants say so), so the descriptor's layout always matches.
-    const rhi::ImageHandle shadow_map = device_.shadow_map_image();
-    cmd.transition_image(shadow_map, shadow_map_state_, rhi::ResourceState::ComputeShaderReadOnly);
-    cmd.transition_image(target, kSingleSubresource, fog_injected_states_[target_index],
-                         rhi::ResourceState::ComputeWrite);
+    {
+        const rhi::ScopedLabel label(cmd, "Fog injection");
+        // The shadow map is sampled by the injection (one comparison per froxel). Without active
+        // shadows it is still moved, from whatever this renderer last left it in (its content is
+        // not read: the push constants say so), so the descriptor's layout always matches.
+        const rhi::ImageHandle shadow_map = device_.shadow_map_image();
+        cmd.transition_image(shadow_map, shadow_map_state_,
+                             rhi::ResourceState::ComputeShaderReadOnly);
+        cmd.transition_image(target, kSingleSubresource, fog_injected_states_[target_index],
+                             rhi::ResourceState::ComputeWrite);
 
-    const lighting::FogViewRays rays =
-        lighting::fog_view_rays(glm::inverse(camera_.view_projection()), camera_.position);
-    FogInjectPushConstants inject{};
-    put_vec3(inject.camera_position, rays.position);
-    put_vec3(inject.ray_centre, rays.centre);
-    put_vec3(inject.ray_right, rays.right);
-    put_vec3(inject.ray_up, rays.up);
-    inject.size = fog_volume_width_ | (fog_volume_height_ << 16U);
-    inject.jitter = stats_.fog_jitter;
-    // The point lights (ADR-0034 section 4, 0036:T002b) come from the clusters the culling pass
-    // wrote just before; without that pass the cluster buffers are not this frame's.
-    const bool point_lights = light_culling_;
-    if (point_lights) {
-        // record_light_culling ordered its writes before the fragment reads only.
-        cmd.memory_barrier(rhi::ResourceState::ComputeWrite,
-                           rhi::ResourceState::ComputeShaderReadOnly);
+        const lighting::FogViewRays rays =
+            lighting::fog_view_rays(glm::inverse(camera_.view_projection()), camera_.position);
+        FogInjectPushConstants inject{};
+        put_vec3(inject.camera_position, rays.position);
+        put_vec3(inject.ray_centre, rays.centre);
+        put_vec3(inject.ray_right, rays.right);
+        put_vec3(inject.ray_up, rays.up);
+        inject.size = fog_volume_width_ | (fog_volume_height_ << 16U);
+        inject.jitter = stats_.fog_jitter;
+        // The point lights (ADR-0034 section 4, 0036:T002b) come from the clusters the culling pass
+        // wrote just before; without that pass the cluster buffers are not this frame's.
+        const bool point_lights = light_culling_;
+        if (point_lights) {
+            // record_light_culling ordered its writes before the fragment reads only.
+            cmd.memory_barrier(rhi::ResourceState::ComputeWrite,
+                               rhi::ResourceState::ComputeShaderReadOnly);
+        }
+        inject.flags = (shadows_active_ ? kFogInjectShadows : 0U) |
+                       (use_history ? kFogInjectHistory : 0U) |
+                       (point_lights ? kFogInjectPointLights : 0U);
+        inject.near_plane = camera_.near_plane;
+        inject.far_plane = cluster_range_; // the lit shader's cluster range (ADR-0036 section 4)
+        inject.noise_offset_x = fog_noise_offset_.x;
+        inject.noise_offset_y = fog_noise_offset_.y;
+        inject.noise_offset_z = fog_noise_offset_.z;
+        if (use_history) {
+            const glm::mat3 to_previous = lighting::fog_reprojection_matrix(fog_history_rays_);
+            put_vec3(inject.previous_position, fog_history_rays_.position);
+            put_vec3(inject.to_previous_row0, glm::row(to_previous, 0));
+            put_vec3(inject.to_previous_row1, glm::row(to_previous, 1));
+            put_vec3(inject.to_previous_row2, glm::row(to_previous, 2));
+        }
+        cmd.push_constants(fog_inject_pipeline_, &inject, sizeof(inject));
+        cmd.dispatch(groups_of(fog_volume_width_, kFogInjectGroupEdge),
+                     groups_of(fog_volume_height_, kFogInjectGroupEdge),
+                     groups_of(lighting::kFogVolumeSliceCount, kFogInjectGroupEdge));
+        cmd.transition_image(target, kSingleSubresource, rhi::ResourceState::ComputeWrite,
+                             rhi::ResourceState::ComputeShaderReadOnly);
+        fog_injected_states_[target_index] = rhi::ResourceState::ComputeShaderReadOnly;
+        cmd.transition_image(shadow_map, rhi::ResourceState::ComputeShaderReadOnly,
+                             rhi::ResourceState::ShaderReadOnly);
+        shadow_map_state_ = rhi::ResourceState::ShaderReadOnly;
+        // This frame is the next one's history.
+        fog_history_index_ = target_index;
+        fog_history_key_ = fog_frame_key_;
+        fog_history_rays_ = rays;
+        ++fog_frame_index_;
     }
-    inject.flags = (shadows_active_ ? kFogInjectShadows : 0U) |
-                   (use_history ? kFogInjectHistory : 0U) |
-                   (point_lights ? kFogInjectPointLights : 0U);
-    inject.near_plane = camera_.near_plane;
-    inject.far_plane = cluster_range_; // the lit shader's cluster range (ADR-0036 section 4)
-    inject.noise_offset_x = fog_noise_offset_.x;
-    inject.noise_offset_y = fog_noise_offset_.y;
-    inject.noise_offset_z = fog_noise_offset_.z;
-    if (use_history) {
-        const glm::mat3 to_previous = lighting::fog_reprojection_matrix(fog_history_rays_);
-        put_vec3(inject.previous_position, fog_history_rays_.position);
-        put_vec3(inject.to_previous_row0, glm::row(to_previous, 0));
-        put_vec3(inject.to_previous_row1, glm::row(to_previous, 1));
-        put_vec3(inject.to_previous_row2, glm::row(to_previous, 2));
-    }
-    cmd.push_constants(fog_inject_pipeline_, &inject, sizeof(inject));
-    cmd.dispatch(groups_of(fog_volume_width_, kFogInjectGroupEdge),
-                 groups_of(fog_volume_height_, kFogInjectGroupEdge),
-                 groups_of(lighting::kFogVolumeSliceCount, kFogInjectGroupEdge));
-    cmd.transition_image(target, kSingleSubresource, rhi::ResourceState::ComputeWrite,
-                         rhi::ResourceState::ComputeShaderReadOnly);
-    fog_injected_states_[target_index] = rhi::ResourceState::ComputeShaderReadOnly;
-    cmd.transition_image(shadow_map, rhi::ResourceState::ComputeShaderReadOnly,
-                         rhi::ResourceState::ShaderReadOnly);
-    shadow_map_state_ = rhi::ResourceState::ShaderReadOnly;
-    // This frame is the next one's history.
-    fog_history_index_ = target_index;
-    fog_history_key_ = fog_frame_key_;
-    fog_history_rays_ = rays;
-    ++fog_frame_index_;
-
     try {
         cmd.bind_pipeline(fog_integrate_pipeline_);
         cmd.bind_compute_resources(fog_integrate_pipeline_,
@@ -2154,6 +2171,7 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
         AURORE_LOG_ERROR("SceneRenderer", "Fog integration pass not recorded: {}", error.what());
         return;
     }
+    const rhi::ScopedLabel label(cmd, "Fog integration");
     cmd.transition_image(fog_integrated_image_, kSingleSubresource, fog_integrated_state_,
                          rhi::ResourceState::ComputeWrite);
     const FogIntegratePushConstants integrate{
@@ -2254,6 +2272,7 @@ void SceneRenderer::record_scene(rhi::CommandList& cmd, const ScenePassTargets& 
     if (!frame_targets_) {
         return;
     }
+    const rhi::ScopedLabel label(cmd, preview_frame_ ? "Preview scene HDR" : "Scene HDR");
     SceneTargets& frame = targets_[*frame_targets_];
     cmd.transition_image(frame.hdr, frame.hdr_state, rhi::ResourceState::ColorAttachmentWrite);
     cmd.transition_image(frame.depth, frame.depth_state, rhi::ResourceState::DepthAttachmentWrite);
@@ -2284,6 +2303,7 @@ void SceneRenderer::draw_post(rhi::CommandList& cmd) {
     if (!scene_recorded_ || !frame_targets_) {
         return;
     }
+    const rhi::ScopedLabel label(cmd, preview_frame_ ? "Preview post" : "Post");
     const SceneTargets& frame = targets_[*frame_targets_];
     PostPushConstants push{};
     // The depth target holds reverse-Z depth (ADR-0036 section 1).

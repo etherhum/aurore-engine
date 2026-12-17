@@ -14,9 +14,11 @@ using aurore::ecs::kNullEntity;
 using aurore::ecs::Registry;
 using aurore::editor::admit_viewport_pick;
 using aurore::editor::apply_viewport_pick;
+using aurore::editor::RenderSize;
 using aurore::editor::same_viewport_image;
 using aurore::editor::SelectionState;
 using aurore::editor::viewport_image_available;
+using aurore::editor::viewport_layout;
 using aurore::editor::viewport_texel_at;
 using aurore::editor::ViewportImageRegion;
 using aurore::editor::ViewportPickInput;
@@ -36,6 +38,58 @@ ViewportPickInput fresh_click(ViewportPoint position) {
     return {.left_pressed = true, .press_position = position, .image_item_hovered = true};
 }
 } // namespace
+
+TEST_CASE("Viewport display follows the panel while an explicit render size stays fixed",
+          "[editor][viewport_pick]") {
+    const auto automatic = viewport_layout({800.75F, 600.5F});
+    REQUIRE(automatic);
+    CHECK(automatic->render == RenderSize{800, 600});
+    CHECK(automatic->display.x == 800);
+    CHECK(automatic->display.y == 600);
+    CHECK(automatic->offset.x == 0);
+    CHECK(automatic->offset.y == 0);
+
+    constexpr RenderSize fixed{1920, 1080};
+    const auto small = viewport_layout({800, 600}, fixed);
+    REQUIRE(small);
+    CHECK(small->render == fixed);
+    CHECK(small->display.x == 800);
+    CHECK(small->display.y == 450);
+    CHECK(small->offset.x == 0);
+    CHECK(small->offset.y == 75);
+    const ViewportImageRegion image{
+        .min = small->offset,
+        .max = {small->offset.x + small->display.x, small->offset.y + small->display.y},
+        .width = fixed.width,
+        .height = fixed.height,
+        .visible = true};
+    CHECK_FALSE(viewport_texel_at(image, {400, 74}));
+    CHECK_FALSE(viewport_texel_at(image, {400, 525}));
+    const auto center = viewport_texel_at(image, {400, 300});
+    REQUIRE(center);
+    CHECK(center->x == 960);
+    CHECK(center->y == 540);
+
+    const auto large = viewport_layout({3000, 1440}, fixed);
+    REQUIRE(large);
+    CHECK(large->render == fixed);
+    CHECK(large->display.x == 2560);
+    CHECK(large->display.y == 1440);
+    CHECK(large->offset.x == 220);
+    CHECK(large->offset.y == 0);
+}
+
+TEST_CASE("Invalid panel or render dimensions do not request viewport targets",
+          "[editor][viewport_pick]") {
+    CHECK_FALSE(viewport_layout({0.5F, 100}));
+    CHECK_FALSE(viewport_layout({100, 0}, RenderSize{320, 240}));
+    CHECK_FALSE(viewport_layout({100, std::numeric_limits<float>::quiet_NaN()}));
+    CHECK_FALSE(viewport_layout({std::numeric_limits<float>::max(), 100}));
+    CHECK_FALSE(viewport_layout({100, 100}, RenderSize{-1, 200}));
+    CHECK_FALSE(viewport_layout({100, 100}, RenderSize{320, 0}));
+    CHECK_FALSE(
+        viewport_layout({100, 100}, RenderSize{aurore::editor::kMaxRenderDimension + 1, 1}));
+}
 
 TEST_CASE("Viewport texel mapping admits the half-open image rectangle",
           "[editor][viewport_pick]") {

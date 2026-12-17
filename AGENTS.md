@@ -77,6 +77,11 @@ one relevant Debug preset (normally msvc-debug), run the affected tests
 checks for a compiler, Release, memory/UB, dependency, diagnostic or performance
 risk, and record why. Documentation-only work uses state, link and contract checks.
 
+For visual impact, follow [live-editor-check](.agents/procedures/live-editor-check.md)
+before opening the PR. Run the affected golden cases locally and record the results.
+Shared rendering changes, uncertain visual scope and every milestone convergence
+require the full local suite (ADR-0040 Decision 7, amended 2026-12-17).
+
 CI ([ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) Decision 5): each code PR
 runs msvc-debug, clang-asan, changed-file clang-tidy, formatting and the state
 checks; documentation-only PRs (an explicit allowlist; unknown paths count as

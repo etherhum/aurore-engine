@@ -1,8 +1,8 @@
 #include "editor_args.hpp"
 
-#include <array>
+#include <charconv>
+#include <cmath>
 #include <format>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -14,59 +14,115 @@ namespace aurore::editor {
 
 namespace {
 
-// A flag and what its value names, for the messages.
-struct Flag {
-    std::string_view name;
-    std::string_view value;
-    std::optional<std::filesystem::path> EditorArgs::* member;
-};
+bool is_flag(std::string_view text) {
+    const auto name = text.substr(0, text.find('='));
+    return name == "--project" || name == "--scene" || name == "--log-file" ||
+           name == "--automation" || name == "--no-automation" || name == "--fixed-step" ||
+           name == "--render-size" || name == "--scenario" || name == "--out";
+}
 
-constexpr std::array<Flag, 3> kFlags = {{
-    {.name = "--project", .value = "a project folder", .member = &EditorArgs::project_dir},
-    {.name = "--scene", .value = "a scene file", .member = &EditorArgs::scene},
-    {.name = "--log-file", .value = "a log file", .member = &EditorArgs::log_file},
-}};
+double fixed_step(std::string_view text) {
+    double seconds = 0.0;
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, seconds);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(seconds) || seconds < 0.0 ||
+        seconds > kMaxFixedStep) {
+        throw std::invalid_argument(
+            std::format("--fixed-step needs seconds in [0, {}]", kMaxFixedStep));
+    }
+    return seconds;
+}
 
-void set_flag(EditorArgs& parsed, const Flag& flag, std::string_view value) {
-    std::optional<std::filesystem::path>& target = parsed.*flag.member;
-    if (target.has_value()) {
-        throw std::invalid_argument(std::format("{} was given more than once", flag.name));
+RenderSize render_size(std::string_view text) {
+    const auto dimension = [](std::string_view part) {
+        int pixels = 0;
+        const auto end = part.data() + part.size();
+        const auto parsed = std::from_chars(part.data(), end, pixels);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || pixels < 1 ||
+            pixels > kMaxRenderDimension) {
+            throw std::invalid_argument(
+                std::format("--render-size needs dimensions in [1, {}]", kMaxRenderDimension));
+        }
+        return pixels;
+    };
+    const auto split = text.find('x');
+    if (split == std::string_view::npos) {
+        throw std::invalid_argument("--render-size needs WIDTHxHEIGHT");
     }
-    if (value.empty()) {
-        throw std::invalid_argument(std::format("{} needs {}", flag.name, flag.value));
-    }
-    target = scene_path_from_text(value);
+    return {.width = dimension(text.substr(0, split)), .height = dimension(text.substr(split + 1))};
 }
 
 } // namespace
 
 const char* editor_usage() noexcept {
     return "usage: aurore_editor [--project <project folder>] [--scene <scene file>] "
-           "[--log-file <log file>]";
+           "[--log-file <log file>] [--automation | --no-automation] "
+           "[--fixed-step <seconds>] [--render-size WIDTHxHEIGHT] [--scenario <file> --out <dir>]";
 }
 
 EditorArgs parse_editor_args(std::span<const std::string> args) {
     EditorArgs parsed;
+    bool automation_seen = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string_view arg = args[i];
-        const Flag* matched = nullptr;
-        for (const Flag& flag : kFlags) {
-            if (arg == flag.name) {
-                if (i + 1 >= args.size()) {
-                    throw std::invalid_argument(std::format("{} needs {}", flag.name, flag.value));
-                }
-                set_flag(parsed, flag, args[++i]);
-                matched = &flag;
-                break;
+        if (arg == "--automation" || arg == "--no-automation") {
+            if (automation_seen) {
+                throw std::invalid_argument("specify --automation or --no-automation only once");
             }
-            if (arg.starts_with(flag.name) && arg.substr(flag.name.size()).starts_with('=')) {
-                set_flag(parsed, flag, arg.substr(flag.name.size() + 1));
-                matched = &flag;
-                break;
-            }
+            automation_seen = true;
+            parsed.automation = arg == "--automation";
+            continue;
         }
-        if (matched == nullptr) {
+        const auto equals = arg.find('=');
+        const auto name = arg.substr(0, equals);
+        const auto read = [&](const auto& target, std::string_view hint) -> std::string_view {
+            if (target.has_value()) {
+                throw std::invalid_argument(std::format("{} was given more than once", name));
+            }
+            std::string_view value;
+            if (equals != std::string_view::npos) {
+                value = arg.substr(equals + 1);
+            } else if (i + 1 < args.size() && !is_flag(args[i + 1])) {
+                value = args[++i];
+            }
+            if (value.empty()) {
+                throw std::invalid_argument(std::format("{} needs {}", name, hint));
+            }
+            return value;
+        };
+        if (name == "--scenario") {
+            parsed.scenario = scene_path_from_text(read(parsed.scenario, "a scenario file"));
+        } else if (name == "--out") {
+            parsed.out = scene_path_from_text(read(parsed.out, "an output directory"));
+        } else if (name == "--project") {
+            parsed.project_dir = scene_path_from_text(read(parsed.project_dir, "a project folder"));
+        } else if (name == "--scene") {
+            parsed.scene = scene_path_from_text(read(parsed.scene, "a scene file"));
+        } else if (name == "--log-file") {
+            parsed.log_file = scene_path_from_text(read(parsed.log_file, "a log file"));
+        } else if (name == "--fixed-step") {
+            parsed.frames.fixed_step = fixed_step(read(parsed.frames.fixed_step, "seconds"));
+        } else if (name == "--render-size") {
+            parsed.frames.render_size =
+                render_size(read(parsed.frames.render_size, "WIDTHxHEIGHT"));
+        } else {
             throw std::invalid_argument("unknown argument '" + std::string(arg) + "'");
+        }
+    }
+    if (parsed.scenario.has_value() != parsed.out.has_value()) {
+        throw std::invalid_argument("specify --scenario and --out together");
+    }
+    if (parsed.scenario) {
+        if (parsed.log_file || (automation_seen && parsed.automation)) {
+            throw std::invalid_argument("--scenario owns the log and disables automation");
+        }
+        parsed.automation = false;
+        parsed.log_file = *parsed.out / "editor.log";
+        if (!parsed.frames.fixed_step) {
+            parsed.frames.fixed_step = 1.0 / 60.0;
+        }
+        if (!parsed.frames.render_size) {
+            parsed.frames.render_size = RenderSize{1920, 1080};
         }
     }
     return parsed;

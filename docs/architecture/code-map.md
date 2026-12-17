@@ -34,16 +34,16 @@ removes or relinks modules or moves much code); the rest is hand-written.
 |---|---|---|---|---|
 | `assets` | core, rhi, materials, nlohmann_json; private: mikktspace | 24 | 5129 | 63k |
 | `core` | spdlog, glm | 12 | 801 | 8k |
-| `ecs` | core, assets, physics | 11 | 967 | 12k |
+| `ecs` | core, assets, physics | 11 | 1023 | 12k |
 | `input` | core, platform | 2 | 247 | 3k |
 | `lighting` | core, rhi, render_graph | 9 | 2189 | 31k |
 | `materials` | core, rhi, shader_system, render_graph | 4 | 211 | 3k |
 | `physics` | core; private: Jolt | 8 | 1159 | 15k |
-| `platform` | core; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1365 | 14k |
+| `platform` | core; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1375 | 14k |
 | `render_graph` | rhi | 4 | 412 | 5k |
-| `rhi` | core, Vulkan; private: VulkanMemoryAllocator | 39 | 9180 | 124k |
-| `scene` | core, ecs, nlohmann_json | 31 | 5042 | 63k |
-| `scene_renderer` | core, rhi, lighting, shadows; private: shader_system | 11 | 5941 | 86k |
+| `rhi` | core, Vulkan; private: VulkanMemoryAllocator | 43 | 9568 | 128k |
+| `scene` | core, ecs, nlohmann_json | 31 | 5108 | 64k |
+| `scene_renderer` | core, rhi, lighting, shadows; private: shader_system | 11 | 5962 | 86k |
 | `shader_system` | core; private: nlohmann_json | 14 | 1113 | 12k |
 | `shadows` | core, rhi, render_graph | 3 | 213 | 3k |
 | `simulation` | ecs, scene, physics, input | 10 | 1439 | 17k |
@@ -52,9 +52,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 111 | 19358 | 245k |
+| `editor/` | 129 | 21244 | 266k |
+| `tools/` | 15 | 1458 | 16k |
 | `samples/` | 9 | 3858 | 52k |
-| `tests/` | 132 | 48680 | 619k |
+| `tests/` | 149 | 51288 | 650k |
 | `shaders/` | 52 | 4773 | 62k |
 
 ### Most-included project headers
@@ -63,18 +64,18 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/ecs/components.hpp` | 85 |
-| `aurore/scene/scene.hpp` | 63 |
-| `aurore/assets/asset_id.hpp` | 53 |
-| `aurore/ecs/registry.hpp` | 52 |
-| `aurore/core/logging.hpp` | 46 |
+| `aurore/ecs/components.hpp` | 87 |
+| `aurore/scene/scene.hpp` | 69 |
+| `aurore/assets/asset_id.hpp` | 54 |
+| `aurore/ecs/registry.hpp` | 54 |
+| `aurore/core/logging.hpp` | 48 |
+| `editor/edit_history.hpp` | 47 |
 | `aurore/assets/asset_manager.hpp` | 44 |
-| `editor/edit_history.hpp` | 42 |
-| `aurore/ecs/view.hpp` | 39 |
-| `editor/selection_state.hpp` | 38 |
+| `editor/selection_state.hpp` | 43 |
+| `aurore/ecs/view.hpp` | 41 |
 | `aurore/ecs/entity.hpp` | 34 |
-| `aurore/core/math.hpp` | 32 |
-| `aurore/ecs/name.hpp` | 32 |
+| `aurore/ecs/name.hpp` | 34 |
+| `aurore/core/math.hpp` | 33 |
 
 ### Largest source files
 
@@ -82,14 +83,14 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `engine/scene_renderer/src/scene_renderer.cpp` | 2396 |
-| `editor/editor_app.cpp` | 1826 |
+| `engine/scene_renderer/src/scene_renderer.cpp` | 2416 |
+| `editor/editor_app.cpp` | 1937 |
 | `editor/inspector_panel.cpp` | 1535 |
-| `editor/edit_history.cpp` | 1277 |
+| `editor/edit_history.cpp` | 1279 |
 | `engine/rhi/vulkan/src/vulkan_descriptors.cpp` | 1180 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 1017 |
-| `engine/rhi/vulkan/src/vulkan_device.cpp` | 959 |
+| `engine/rhi/vulkan/src/vulkan_device.cpp` | 1008 |
 | `engine/assets/src/asset_manager.cpp` | 834 |
 | `samples/atmosphere_check/main.cpp` | 767 |
 | `engine/scene/src/component_serialization.cpp` | 765 |
@@ -109,10 +110,31 @@ Read these in ranges.
   command of `editor/command_registry.hpp` (`EditorApp::run_command`); the menu
   commands are registered in `editor/menu_bar.cpp` (`register_menu_commands`) and
   return one `CommandResult`. `commands.list` lists names and argument schemas.
+  `editor/entity_commands.cpp` implements `entity.get` and `entity.set` using scene
+  serializers and typed edit history. See the [component command contract](../../.specify/specs/0042-editor-automation/plan.md#order-and-slices).
+  `editor/automation_rpc.cpp` handles JSON-RPC framing. `editor/automation_pipe.cpp`
+  queues one call for the frame thread. See the [local pipe and demo](../../.specify/specs/0042-editor-automation/plan.md#local-pipe).
+  The [editor CLI](../setup/toolchain.md#editor-cli) lives in `tools/aurore_cli/`.
+  `editor/automation_commands.cpp` handles entity queries, deletion and camera
+  controls. `editor/session_commands.cpp` exposes the log ring and frame probe.
+  The [MCP bridge](../setup/toolchain.md#editor-mcp-bridge) uses `mcp_stdio.cpp`
+  for framing and initialization, `mcp_tools.cpp` for registry calls and
+  `mcp_capture.cpp` for temporary PNG handling in `tools/aurore_cli/`.
+  [Reproducible frames](../setup/toolchain.md#reproducible-editor-frames) use
+  `editor/scene_clock.cpp` for scene time and Play deltas. The display and
+  target dimensions meet in `editor/viewport_pick.cpp` (`viewport_layout`).
+  [Viewport capture](../setup/toolchain.md#viewport-capture) runs after panel
+  submission. `editor/session_commands.cpp` calls the selected panel through
+  `EditorApp`, then `editor/view_png.cpp` writes its sRGB bytes. The Vulkan
+  device shares a private synchronous copy and fence with ID picking.
+  [GPU pass timings](../setup/toolchain.md#gpu-pass-timings) start at
+  `rhi::ScopedLabel` in the scene renderer. `vulkan_timings.cpp` collects
+  completed query pairs and `editor/viewport_panel.cpp` draws the table.
 - Push constants are full at 128 B (KI-0004).
 - The RHI has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the
   scene renderer binds three streams, 0021:T001).
-- The scene schema is version 5, with versions 1-4 migrated on load, terrain data
+- Scene v6 stores a persistent `guid` alongside the file-local `id`. Versions 1-5
+  migrate on load (ADR-0040). The scene keeps terrain data
   in `.r16`/`.splat` and vegetation instances in `.veg` sidecar files, and the fog
   drifting with the root `wind` (`scene_migration.hpp`, ADR-0009, ADR-0033,
   ADR-0034, ADR-0035, ADR-0037, KI-0008).

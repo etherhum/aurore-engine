@@ -1,0 +1,7 @@
+[
+  {"frame": 0, "commands": [{"name": "play.play"}]},
+  {"frame": 2, "input": {"move": [0, 1], "jump": true}, "capture": true},
+  {"frame": 3, "input": {"look": [12, -4]}},
+  {"frame": 12, "capture": true},
+  {"frame": 13, "commands": [{"name": "play.stop"}]}
+]

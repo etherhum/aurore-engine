@@ -6,6 +6,7 @@
 #include "vulkan_barriers.hpp"
 #include "vulkan_compute_job.hpp"
 #include "vulkan_pass_inputs.hpp"
+#include "vulkan_timings.hpp"
 #include "vulkan_vertex_input.hpp"
 
 namespace aurore::rhi {
@@ -16,11 +17,23 @@ VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_imag
                                      VulkanPipelineManager& pipelines, VkDescriptorSet bindless_set,
                                      VkDescriptorSet compute_job_set,
                                      VulkanComputeJobs* frame_compute, std::uint32_t frame_slot,
-                                     VulkanPassInputs* frame_pass_inputs)
+                                     VulkanPassInputs* frame_pass_inputs, VulkanTimings* timings)
     : cmd_(cmd), swapchain_image_(swapchain_image), swapchain_image_view_(swapchain_image_view),
       extent_(extent), resources_(resources), pipelines_(pipelines), bindless_set_(bindless_set),
       compute_job_set_(compute_job_set), frame_compute_(frame_compute), frame_slot_(frame_slot),
-      frame_pass_inputs_(frame_pass_inputs) {}
+      frame_pass_inputs_(frame_pass_inputs), timings_(timings) {}
+
+void VulkanCommandList::begin_label(std::string_view name) {
+    if (timings_) {
+        timings_->begin_label(cmd_, name);
+    }
+}
+
+void VulkanCommandList::end_label() noexcept {
+    if (timings_) {
+        timings_->end_label(cmd_);
+    }
+}
 
 void VulkanCommandList::reject_in_compute_job(const char* command) const {
     if (compute_job_set_ != VK_NULL_HANDLE) {

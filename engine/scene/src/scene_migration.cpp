@@ -4,6 +4,8 @@
 #include <aurore/scene/wind_settings.hpp>
 
 #include <cmath>
+#include <cstdint>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -159,6 +161,37 @@ nlohmann::json migrate_scene_v4_to_v5(nlohmann::json document) {
     return document;
 }
 
+nlohmann::json migrate_scene_v5_to_v6(nlohmann::json document) {
+    if (document_version(document) != 5) {
+        throw std::invalid_argument("scene migration: version 5 to 6 needs a version 5 document");
+    }
+    if (auto entities = document.find("entities");
+        entities != document.end() && entities->is_array()) {
+        for (auto& entity : *entities) {
+            if (entity.is_object()) {
+                entity.erase("guid");
+            }
+        }
+        // FNV-1a over the canonical legacy document gives the same starting point on
+        // every load. Consecutive values guarantee distinct identities within the file.
+        std::uint64_t guid = 0xcbf29ce484222325ULL;
+        for (const char byte : document.dump()) {
+            guid ^= static_cast<unsigned char>(byte);
+            guid *= 0x100000001b3ULL;
+        }
+        for (auto& entity : *entities) {
+            if (entity.is_object()) {
+                if (guid == 0) {
+                    ++guid;
+                }
+                entity["guid"] = std::format("{:016x}", guid++);
+            }
+        }
+    }
+    document["version"] = 6;
+    return document;
+}
+
 nlohmann::json migrate_scene_document(nlohmann::json document) {
     const int version = document_version(document);
     if (version < kOldestSceneFileVersion || version > kSceneFileVersion) {
@@ -177,6 +210,9 @@ nlohmann::json migrate_scene_document(nlohmann::json document) {
     }
     if (document_version(document) == 4) {
         document = migrate_scene_v4_to_v5(std::move(document));
+    }
+    if (document_version(document) == 5) {
+        document = migrate_scene_v5_to_v6(std::move(document));
     }
     return document;
 }

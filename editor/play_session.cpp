@@ -45,8 +45,8 @@ RuntimeCopy copy_scene_for_play(scene::Scene& authored) {
 
     RuntimeCopy copy{.scene = std::make_unique<scene::Scene>(), .handles = {}};
     for (const ecs::Entity root : roots) {
-        static_cast<void>(instantiate_subtree(*copy.scene, capture_subtree(registry, root),
-                                              ecs::kNullEntity, &copy.handles));
+        static_cast<void>(
+            restore_subtree(*copy.scene, capture_subtree(registry, root), copy.handles));
     }
     copy.scene->set_environment(authored.environment());
     // Scene data like the environment (ADR-0033 section 6): the runtime copy renders with them.
@@ -265,7 +265,7 @@ PlayFrameResult PlaySession::run_simulation(std::unique_ptr<scene::Scene>& curre
 }
 
 PlayFrameResult PlaySession::advance(std::unique_ptr<scene::Scene>& current_scene,
-                                     SelectionState& selection, float frame_delta_seconds,
+                                     SelectionState& selection, double frame_delta_seconds,
                                      const input::ActionState& frame_actions) {
     if (!playing() || paused_) {
         return {};
@@ -283,8 +283,7 @@ PlayFrameResult PlaySession::advance(std::unique_ptr<scene::Scene>& current_scen
     if (result.stepped) {
         ++stats_.frames;
         stats_.frame_seconds_sum += frame_delta_seconds;
-        stats_.frame_seconds_max =
-            std::max(stats_.frame_seconds_max, static_cast<double>(frame_delta_seconds));
+        stats_.frame_seconds_max = std::max(stats_.frame_seconds_max, frame_delta_seconds);
     }
     return result;
 }

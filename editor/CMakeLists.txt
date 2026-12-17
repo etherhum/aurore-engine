@@ -5,6 +5,9 @@ add_library(aurore_editor_core STATIC
     asset_browser.cpp
     asset_import.cpp
     asset_resolution.cpp
+    automation_commands.cpp
+    automation_rpc.cpp
+    session_commands.cpp
     builtin_cube.cpp
     camera_authoring.cpp
     collider_outline.cpp
@@ -14,6 +17,8 @@ add_library(aurore_editor_core STATIC
     dock_settings.cpp
     edit_history.cpp
     editor_args.cpp
+    scenario.cpp
+    entity_commands.cpp
     entity_name.cpp
     entity_ops.cpp
     environment_authoring.cpp
@@ -32,6 +37,7 @@ add_library(aurore_editor_core STATIC
     play_session.cpp
     preview_geometry.cpp
     preview_state.cpp
+    scene_clock.cpp
     scene_draws.cpp
     selection_state.cpp
     sky_authoring.cpp
@@ -41,8 +47,12 @@ add_library(aurore_editor_core STATIC
     thumbnail_cache.cpp
     vegetation_authoring.cpp
     vegetation_feed.cpp
+    view_png.cpp
     viewport_pick.cpp
 )
+
+find_package(Stb REQUIRED)
+target_include_directories(aurore_editor_core SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 
 target_link_libraries(aurore_editor_core
     PUBLIC
@@ -50,6 +60,11 @@ target_link_libraries(aurore_editor_core
     PRIVATE
         aurore_compiler_options
 )
+
+if (WIN32)
+    target_sources(aurore_editor_core PRIVATE automation_pipe.cpp)
+    target_link_libraries(aurore_editor_core PRIVATE advapi32)
+endif()
 
 if (NOT AURORE_BUILD_EDITOR)
     return()

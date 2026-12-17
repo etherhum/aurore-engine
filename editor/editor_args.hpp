@@ -7,17 +7,26 @@
 #include <span>
 #include <string>
 
+#include "frame_options.hpp"
+
 namespace aurore::editor {
 
-// The editor's command line (ADR-0019 section 1, 0041:T004). Each flag takes its value as the next
-// argument or after '=':
+// The editor's command line (ADR-0019 section 1, 0041:T004, 0042:T003 and T005a).
+// Flags with a value take it as the next argument or after '='.
 //   --project <dir>    opens that project; without it the committed default project is used;
 //   --scene <file>     opens that scene file at start instead of the demo scene;
 //   --log-file <file>  also writes every log line to that file (replaced at start).
+//   --automation or --no-automation enables (default) or disables the local endpoint.
+//   --fixed-step <seconds> replaces wall time with a frame delta (zero freezes time).
+//   --render-size <width>x<height> fixes the viewport render target in pixels.
 struct EditorArgs {
     std::optional<std::filesystem::path> project_dir;
     std::optional<std::filesystem::path> scene;
     std::optional<std::filesystem::path> log_file;
+    std::optional<std::filesystem::path> scenario;
+    std::optional<std::filesystem::path> out;
+    bool automation = true;
+    FrameOptions frames;
 };
 
 // Parses `args` (UTF-8, without the program name). Throws std::invalid_argument with a message

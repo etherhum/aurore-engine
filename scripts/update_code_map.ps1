@@ -6,7 +6,7 @@
   Rewrites the block between the `code-map:generated` markers from the source tree:
   - the engine modules, their direct links (from each module's CMakeLists.txt
     target_link_libraries), file and line counts and approximate tokens;
-  - the editor, samples, tests and shaders trees;
+  - the editor, tools, samples, tests and shaders trees;
   - the most-included project headers;
   - the largest source files.
   Tokens are bytes / 3.5, rounded. Text outside the markers is hand-written and
@@ -91,22 +91,22 @@ $rows.Add('### Other trees')
 $rows.Add('')
 $rows.Add('| Tree | Files | Lines | Tokens |')
 $rows.Add('|---|---|---|---|')
-foreach ($tree in @('editor', 'samples', 'tests', 'shaders')) {
+foreach ($tree in @('editor', 'tools', 'samples', 'tests', 'shaders')) {
     $size = Measure-Files (Get-CodeFiles (Join-Path $Root $tree))
     $rows.Add("| ``$tree/`` | $($size.Files) | $($size.Lines) | $(Format-Tokens $size.Tokens) |")
 }
 
-# Includers per project header, over engine, editor, samples and tests.
-$sources = @('engine', 'editor', 'samples', 'tests') | ForEach-Object { Get-CodeFiles (Join-Path $Root $_) } |
+# Includers per project header, over engine, editor, tools, samples and tests.
+$sources = @('engine', 'editor', 'tools', 'samples', 'tests') | ForEach-Object { Get-CodeFiles (Join-Path $Root $_) } |
     Where-Object { $_.Extension -ne '.slang' }
 $includers = @{}
 foreach ($file in $sources) {
     $seen = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
-        if ($line -match '^\s*#\s*include\s*[<"](?:\.\./)*(aurore/[A-Za-z0-9_/]+\.hpp|editor/[A-Za-z0-9_/]+\.hpp)[>"]') {
+        if ($line -match '^\s*#\s*include\s*[<"](?:\.\./)*((?:aurore|editor|tools)/[A-Za-z0-9_/]+\.hpp)[>"]') {
             [void]$seen.Add($Matches[1])
-        } elseif ((Get-RelativePath $file.FullName) -like 'editor/*' -and $line -match '^\s*#\s*include\s*"([A-Za-z0-9_]+\.hpp)"') {
-            [void]$seen.Add("editor/$($Matches[1])")
+        } elseif ((Get-RelativePath $file.FullName) -match '^(editor|tools)/' -and $line -match '^\s*#\s*include\s*"([A-Za-z0-9_]+\.hpp)"') {
+            [void]$seen.Add((Get-RelativePath (Join-Path $file.DirectoryName $Matches[1])))
         }
     }
     foreach ($header in $seen) { $includers[$header] = 1 + [int]($includers[$header] ?? 0) }
@@ -129,7 +129,7 @@ $rows.Add('Read these in ranges.')
 $rows.Add('')
 $rows.Add('| File | Lines |')
 $rows.Add('|---|---|')
-$all = @('engine', 'editor', 'samples', 'shaders') | ForEach-Object { Get-CodeFiles (Join-Path $Root $_) }
+$all = @('engine', 'editor', 'tools', 'samples', 'shaders') | ForEach-Object { Get-CodeFiles (Join-Path $Root $_) }
 $largest = $all | ForEach-Object {
     [pscustomobject]@{ Path = Get-RelativePath $_.FullName; Lines = ([regex]::Matches([System.IO.File]::ReadAllText($_.FullName), "`n")).Count }
 } | Sort-Object @{ Expression = 'Lines'; Descending = $true }, Path | Select-Object -First 12

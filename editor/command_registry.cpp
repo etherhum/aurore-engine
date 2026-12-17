@@ -29,7 +29,7 @@ bool valid_command_name(std::string_view name) {
     return true;
 }
 
-const char* schema_type(ArgumentType type) noexcept {
+nlohmann::json schema_type(ArgumentType type) {
     switch (type) {
     case ArgumentType::String:
     case ArgumentType::Path:
@@ -40,6 +40,10 @@ const char* schema_type(ArgumentType type) noexcept {
         return "number";
     case ArgumentType::Boolean:
         return "boolean";
+    case ArgumentType::Array:
+        return "array";
+    case ArgumentType::ObjectOrString:
+        return nlohmann::json::array({"object", "string"});
     }
     return "string";
 }
@@ -56,6 +60,10 @@ const char* type_phrase(ArgumentType type) noexcept {
         return "a number";
     case ArgumentType::Boolean:
         return "a boolean";
+    case ArgumentType::Array:
+        return "an array";
+    case ArgumentType::ObjectOrString:
+        return "an object or a string";
     }
     return "a string";
 }
@@ -63,14 +71,20 @@ const char* type_phrase(ArgumentType type) noexcept {
 bool matches_type(const nlohmann::json& value, ArgumentType type) {
     switch (type) {
     case ArgumentType::String:
-    case ArgumentType::Path:
         return value.is_string();
+    case ArgumentType::Path:
+        // JSON can encode an embedded NUL that would truncate a native path.
+        return value.is_string() && !value.get_ref<const std::string&>().contains('\0');
     case ArgumentType::Integer:
         return value.is_number_integer();
     case ArgumentType::Number:
         return value.is_number();
     case ArgumentType::Boolean:
         return value.is_boolean();
+    case ArgumentType::Array:
+        return value.is_array();
+    case ArgumentType::ObjectOrString:
+        return value.is_object() || value.is_string();
     }
     return false;
 }

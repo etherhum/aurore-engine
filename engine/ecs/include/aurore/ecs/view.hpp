@@ -17,7 +17,7 @@ namespace aurore::ecs {
 // component pool currently has the fewest entries to drive iteration,
 // testing membership in the remaining pools for each candidate entity.
 //
-// begin()/end() yield std::tuple<Entity, T1&, T2&, ...>. The view holds
+// begin()/end() yield component references (read-only for EntityGuid). The view holds
 // a snapshot list of matching entity indices computed at construction
 // time - mutating the registry's component pools while iterating an
 // existing View is not supported (mirrors this project's general
@@ -57,10 +57,10 @@ public:
             return *this;
         }
 
-        [[nodiscard]] std::tuple<Entity, Ts&...> operator*() const {
+        [[nodiscard]] std::tuple<Entity, Registry::Component<Ts>&...> operator*() const {
             const std::uint32_t index = (*entities_)[pos_];
             const Entity entity{.index = index, .generation = generation_of(index)};
-            return std::tuple<Entity, Ts&...>(entity, registry_->pool_for<Ts>().get(index)...);
+            return {entity, registry_->pool_for<Ts>().get(index)...};
         }
 
     private:

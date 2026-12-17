@@ -40,6 +40,7 @@
 #include "../editor/play_session.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
+#include "sandbox_entity.hpp"
 
 using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
@@ -166,7 +167,8 @@ std::filesystem::path terrain_scene_path() {
 
 Entity add_named(Scene& scene, const char* name, const Transform& transform) {
     Registry& registry = scene.registry();
-    const Entity entity = registry.create();
+    const Entity entity =
+        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Terrain);
     registry.emplace<Transform>(entity, transform);
     registry.emplace<Name>(entity, Name{.value = name});
     return entity;

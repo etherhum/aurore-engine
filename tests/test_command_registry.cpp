@@ -129,6 +129,8 @@ TEST_CASE("Running a command validates its arguments before it runs", "[editor][
             {{{"text", "a"}, {"extra", 1}}, "unknown argument 'extra'"},
             {{{"text", 7}}, "argument 'text' must be a string"},
             {{{"text", "a"}, {"file", false}}, "argument 'file' must be a path string"},
+            {{{"text", "a"}, {"file", std::string("a\0b", 3)}},
+             "argument 'file' must be a path string"},
             {{{"text", "a"}, {"count", 1.5}}, "argument 'count' must be an integer"},
             {{{"text", "a"}, {"scale", "big"}}, "argument 'scale' must be a number"},
             {{{"text", "a"}, {"on", 1}}, "argument 'on' must be a boolean"},

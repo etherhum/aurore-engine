@@ -93,8 +93,17 @@ public:
 
         register_raw_mouse();
 
-        ShowWindow(hwnd_, SW_SHOW);
-        UpdateWindow(hwnd_);
+        if (!desc.hidden) {
+            ShowWindow(hwnd_, SW_SHOW);
+            UpdateWindow(hwnd_);
+        } else {
+            // A hidden window may never receive the initial WM_SIZE.
+            RECT client{};
+            if (GetClientRect(hwnd_, &client)) {
+                width_ = client.right;
+                height_ = client.bottom;
+            }
+        }
     }
 
     ~Win32Window() override {

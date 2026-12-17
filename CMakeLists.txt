@@ -134,6 +134,10 @@ include(cmake/AuroreShaders.cmake)
 # Concrete engine modules and the consumer umbrella target.
 add_subdirectory(engine)
 
+if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
+    add_subdirectory(tools/aurore_cli)
+endif()
+
 if (AURORE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)

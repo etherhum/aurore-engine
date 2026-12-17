@@ -10,6 +10,7 @@ namespace aurore::rhi {
 
 class VulkanComputeJobs;
 class VulkanPassInputs;
+class VulkanTimings;
 
 class VulkanCommandList final : public CommandList {
 public:
@@ -24,9 +25,12 @@ public:
                       VkDescriptorSet bindless_set = VK_NULL_HANDLE,
                       VkDescriptorSet compute_job_set = VK_NULL_HANDLE,
                       VulkanComputeJobs* frame_compute = nullptr, std::uint32_t frame_slot = 0,
-                      VulkanPassInputs* frame_pass_inputs = nullptr);
+                      VulkanPassInputs* frame_pass_inputs = nullptr,
+                      VulkanTimings* timings = nullptr);
     ~VulkanCommandList() override = default;
 
+    void begin_label(std::string_view name) override;
+    void end_label() noexcept override;
     void transition_swapchain_image(SwapchainImageBarrier barrier) override;
     void begin_rendering(const float clear_color[4], ImageHandle depth_image = ImageHandle{},
                          float clear_depth = 1.0F) override;
@@ -79,6 +83,7 @@ private:
     VulkanComputeJobs* frame_compute_ = nullptr;
     std::uint32_t frame_slot_ = 0;
     VulkanPassInputs* frame_pass_inputs_ = nullptr;
+    VulkanTimings* timings_ = nullptr;
 };
 
 } // namespace aurore::rhi

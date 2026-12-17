@@ -70,8 +70,8 @@ struct RuntimeCopy {
 };
 
 // Copies every root subtree of `authored` (the roots a save writes: entities with a Transform and
-// no Parent, in their iteration order) through capture_subtree/instantiate_subtree, which carry
-// every component_registry() entry plus DemoColor and the Children order, and the environment.
+// no Parent, in their iteration order) through capture_subtree/restore_subtree, retaining GUIDs,
+// every component_registry() entry, DemoColor and Children order. Also copies scene settings.
 // `authored` is not modified (non-const only because ecs::View needs it).
 [[nodiscard]] RuntimeCopy copy_scene_for_play(scene::Scene& authored);
 
@@ -157,7 +157,7 @@ public:
     // character's velocity, the physics tick, the character write-back, the camera's follow and
     // obstruction. A frame that runs no tick still reconciles the bodies.
     PlayFrameResult advance(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
-                            float frame_delta_seconds,
+                            double frame_delta_seconds,
                             const input::ActionState& frame_actions = {});
 
     // Pause and resume while playing; ignored otherwise.

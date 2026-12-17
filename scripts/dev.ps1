@@ -16,6 +16,7 @@ know vcvarsall.bat, VCPKG_ROOT or the Visual Studio Installer path.
              (or on -ChangedPathsFile)
   editor     the msvc-debug editor on a fresh temporary copy of projects/Sandbox, with --log-file;
              -Scene names a scene inside the copy (for example Assets/Scenes/sky_scene.json)
+             -FixedStep specifies seconds per frame (0 freezes time), -RenderSize sets WIDTHxHEIGHT
   shell      prints the environment it would use and exits (a quick self-check)
 
 VCPKG_ROOT: AURORE_VCPKG_ROOT when set, else the VCPKG_ROOT the caller had before vcvars, else
@@ -36,6 +37,10 @@ param(
     [string]$Label,
     [string]$Filter,
     [string]$Scene,
+    [ValidateRange(0.0, 0.25)]
+    [double]$FixedStep,
+    [ValidatePattern('^[0-9]+x[0-9]+$')]
+    [string]$RenderSize,
     [string]$ChangedPathsFile,
     [switch]$Fresh,
     # editor: return at once with the process id instead of waiting for the editor to close.
@@ -151,6 +156,10 @@ switch ($Command) {
         $log = Join-Path $work 'editor.log'
         $arguments = @('--project', "`"$project`"", '--log-file', "`"$log`"")
         if ($Scene) { $arguments += @('--scene', "`"$(Join-Path $project $Scene)`"") }
+        if ($PSBoundParameters.ContainsKey('FixedStep')) {
+            $arguments += @('--fixed-step', $FixedStep.ToString('R', [Globalization.CultureInfo]::InvariantCulture))
+        }
+        if ($RenderSize) { $arguments += @('--render-size', $RenderSize) }
         "work=$work"
         "log=$log"
         if ($Detach) {

@@ -9,6 +9,19 @@ namespace {
 
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
 
+bool has_debug_utils() {
+    std::uint32_t count = 0;
+    VK_CHECK(vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr));
+    std::vector<VkExtensionProperties> extensions(count);
+    VK_CHECK(vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data()));
+    for (const auto& extension : extensions) {
+        if (std::strcmp(extension.extensionName, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
     VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT /*type*/,
     const VkDebugUtilsMessengerCallbackDataEXT* callback_data, void* /*user_data*/) {
@@ -60,7 +73,8 @@ VulkanInstance::VulkanInstance(bool enable_validation) {
         VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
     };
 
-    if (validation_enabled_) {
+    // RenderDoc labels are useful in builds without the validation layer too.
+    if (validation_enabled_ || has_debug_utils()) {
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 

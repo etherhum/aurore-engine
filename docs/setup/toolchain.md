@@ -78,6 +78,125 @@ stderr no longer inherits that preference; native exit codes are checked
 explicitly. This is a compatibility correction, not permission to ignore
 nonzero exits. See [Microsoft's native-error semantics](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_preference_variables#%24erroractionpreference).
 
+## Reproducible editor frames
+
+From the repository root with an msvc-debug build and a Vulkan GPU, open the
+Renderer tab in the temporary Sandbox copy launched by this command.
+
+```powershell
+./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json -FixedStep 0 -RenderSize 960x540
+```
+
+The fog drift and grass wind stay frozen. Omit `-FixedStep` for wall time or
+use `-FixedStep 0.015625` to advance by 1/64 s per non-minimized frame.
+The editor accepts `--fixed-step` in seconds from 0 to 0.25 inclusive. The
+first frame starts at zero. Play uses this delta for its 60 Hz simulation.
+Pause and manual stepping still work. Temporal sampling and GPU history can
+change pixels even when scene time is frozen.
+
+`--render-size WIDTHxHEIGHT` sets each dimension to 1–4096 pixels independently
+of the panel. Resize the panel to see the image fit without stretching.
+Without this option the target follows the panel. Both options work separately.
+
+## GPU pass timings
+
+From the repository root with an msvc-debug build and a Vulkan GPU, run
+
+```powershell
+./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json -RenderSize 960x540
+```
+
+Select **Renderer**. The upper right lists recorded passes in milliseconds,
+including individual shadow cascades, fog injection and integration. Enlarge
+the view if the table is clipped. Cached lookups appear only when rebuilt.
+Preview passes are excluded. The overlay leaves the captured PNG unchanged.
+
+The table uses the last completed submission. A busy GPU can delay updates.
+An unsupported timestamp reads `n/a`. Pass intervals can overlap, so adding
+the rows does not give frame time. Values from a Debug build or an instrumented
+session are diagnostic only.
+
+To inspect the same labels, launch the editor under RenderDoc on a temporary
+Sandbox copy, select Renderer and press F12. Open the capture's Event Browser.
+Keep validation on. If RenderDoc's overlay triggers presentation errors,
+check the loader order and put Khronos validation before the capture layer
+for that process. See the [validation notes](../../.specify/specs/0042-editor-automation/research.md#t005c-gpu-pass-timings).
+
+## Scenario replay
+
+Run `aurore scenario run <file> --out <dir>` for a hidden, fixed-step editor session. See the [scenario format and PowerShell demo](../../tools/aurore_cli/README.md).
+
+## Golden images
+
+Install Git LFS and run `git lfs pull` after cloning. The editor tests verify the 1080p reference headers. Run `aurore golden compare` at the repository root with a Vulkan GPU for the full [visual checks and failure demo](../../tools/aurore_cli/README.md#golden-images). Use `aurore golden compare --scene grass` for one case. Follow [local visual validation](../../.agents/procedures/live-editor-check.md) for coverage and evidence. Only explicitly requested `golden update` runs replace references.
+
+## Editor CLI
+
+The Windows editor build includes the `aurore` target. Run this demo from the repository root in PowerShell 7.3+ with a Vulkan GPU. It uses a fresh temporary copy of Sandbox. Each call writes one compact JSON line. Expect a new GUID, the camera framed on the selection, and one simulation tick while paused.
+
+```powershell
+./scripts/dev.ps1 configure
+./scripts/dev.ps1 build
+$session = ./scripts/dev.ps1 editor -Detach
+$editorId = ($session | Where-Object { $_ -like 'pid=*' }) -replace '^pid='
+$cli = './build/msvc-debug/tools/aurore_cli/aurore.exe'
+& $cli --pid $editorId scene new
+$created = & $cli --pid $editorId entity create | ConvertFrom-Json
+$created.result.data.guid
+& $cli --pid $editorId camera frame
+& $cli --pid $editorId play start
+& $cli --pid $editorId play pause
+& $cli --pid $editorId play step
+& $cli --pid $editorId play stop
+& $cli --pid $editorId capture (Join-Path $env:TEMP "aurore-$editorId.png")
+& $cli --pid $editorId run file.quit
+```
+
+Use `aurore [--pid PID] COMMAND`. Without a PID exactly one `aurore_editor.exe` must be running. Enable the [local pipe](../../.specify/specs/0042-editor-automation/plan.md#local-pipe) in the editor (the default). Connection timeout is 3 seconds, each exchange allows 15 seconds. After a timeout check the scene before retrying an edit. A command may have run even if its reply was lost.
+
+| Command | Behavior |
+|---|---|
+| `scene new`, `scene load PATH`, `scene save [PATH]` | Replace the active scene, open a scene or save to the given or current file. Explicit paths resolve from the client working directory. |
+| `entity query`, `entity get GUID` | List GUIDs, labels and selection, or read the serialized components. GUIDs are 16 lowercase hex digits. |
+| `entity create [TYPE]`, `entity delete GUID` | Create and select `empty` (default), `directional_light`, `point_light`, `terrain` or `vegetation`. Creation returns `result.data.guid`. Deletion promotes children and supports undo. |
+| `entity set GUID COMPONENT JSON` | Edit one component, e.g. `entity set $guid Light '{"color":[1,0.5,0.25]}'` or `entity set $guid Name '"Sun"'`. |
+| `camera frame [GUID]`, `camera set JSON` | Frame the selected entity or select and frame a GUID. Update orbit fields with e.g. `camera set '{"target":[0,1,0],"distance":6,"yaw":0,"pitch":0.3}'`. Distance 0.5–1000, angles in radians, pitch −1.5 to 1.5. Changes appear next frame. |
+| `play start`, `play pause`, `play step`, `play stop` | Start or resume, pause, advance one paused tick, or restore the authored scene. |
+| `capture [PATH]` | Save the rendered view to a new PNG (default `capture.png` in the client's working directory). The reply includes `result.data.path`, `width` and `height`. |
+| `logs` | Read the last 256 lines. Continue with `run editor.logs '{"after":123,"limit":32}'` using the previous `result.data.cursor`. |
+| `wait-frames N` | Wait for at least N frame advances (1–1000000) from an initial probe. Print only the final reply. |
+| `run NAME [JSON]` | Invoke a registry command with named arguments. Discover schemas with `run commands.list`. Supply paths to file commands to avoid an interactive dialog. |
+
+Check `$LASTEXITCODE` after each call. 0 means success, 1 means an editor error, refusal or cancellation, 2 means invalid CLI arguments and 3 means connection or protocol failure. Editor replies include `frame` and either `result` (status, message and data) or `error` (code and message). Local errors have a null ID and no frame.
+
+### Viewport capture
+
+Select Viewport or Renderer and keep the editor visible. Use a new `.png` name
+in an existing directory. The editor refuses to overwrite a file. For example,
+launch the [fixed-size demo](#reproducible-editor-frames) and run this from a
+second PowerShell at the repository root with only that editor open.
+
+```powershell
+./build/msvc-debug/tools/aurore_cli/aurore.exe capture ./view.png
+```
+
+Expect a 960×540 sRGB image of the rendered scene before panel scaling and
+ImGui overlays. Capture waits for frame submission, GPU readback and PNG
+encoding, so it can pause the editor. A skipped frame or missing view fails
+the request. The raw RGBA8 limit is 64 MiB.
+
+## Editor MCP bridge
+
+Build the [editor CLI](#editor-cli). From the repository root, start a temporary Sandbox with `./scripts/dev.ps1 editor -Scene Assets/Scenes/sky_scene.json -Detach`. Keep the editor open while connecting. A Vulkan GPU is required.
+
+Claude Code can load the project [`.mcp.json`](../../.mcp.json) after you review and approve the server. For other MCP clients, configure a local stdio server named `aurore` with the absolute path to `build/msvc-debug/tools/aurore_cli/aurore.exe` and arguments `["mcp"]`. With several editors, use `["--pid", "1234", "mcp"]` with the PID printed at startup. The bridge stays bound to its first editor PID. Reconnect after restarting the editor.
+
+Ask the agent to list the Aurore tools, call `create_empty_entity`, pass its `result.data.guid` to `camera_frame` as `guid`, then call `entity_get` for that GUID. Expect a new selected entity in the hierarchy, the orbit camera centered on it and a Transform in the reply. Close the temporary session when done. The server exposes the editor's registry, including commands that edit or save the active scene. Review tool requests accordingly.
+
+- The bridge negotiates [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) for 2025-11-25 or 2025-06-18. It reads one UTF-8 JSON object per line (1 MiB maximum, depth 64) and writes only [stdio protocol messages](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). EOF ends the session.
+- [Tool discovery and calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) use the editor's argument schemas. Dots become underscores, so `entity.get` becomes `entity_get`. Tool text contains the editor reply including its frame. Execution failures set `isError`. Calls run serially. The additional `wait_frames` tool takes an integer `count` and stops issuing probes after 15 seconds. An in-flight exchange can take another 15 seconds.
+- Call `capture_view` without arguments. The bridge supplies a private temporary path, returns the PNG as base64 MCP image content (up to 32 MiB before base64 encoding), then removes its temporary file. Use the CLI to keep a local file.
+
 ## Exact quality commands
 
 Run applicable commands from the repository root in the x64 developer shell, or
@@ -130,7 +249,7 @@ libraries. A successful build does not execute the editor or GPU demos.
 ```
 
 Every invocation of `clang-format --dry-run --Werror` is checked. Engine,
-editor, runtime/game if present, tests, samples and benchmarks are included;
+editor, tools, runtime/game if present, tests, samples and benchmarks are included;
 empty input and enumeration errors fail. The script does not rewrite files.
 
 ### Static analysis
@@ -149,7 +268,7 @@ SDK include environment. Translation units run concurrently (`-Jobs`, default
 the logical processor count); each file's output is buffered and printed in
 sorted file order, and any nonzero exit still fails the check. It excludes fetched third-party translation units,
 not project code. Header filtering accepts absolute or relative project paths,
-including tests/samples/benchmarks. Each source uses the nearest `.clang-tidy`: the
+including tools/tests/samples/benchmarks. Each source uses the nearest `.clang-tidy`: the
 repository file, and `tests/.clang-tidy` (inherits it) for tests. Since the
 2026-12-03 human-approved step A, a short list of checks unsuited to a Vulkan
 engine is disabled everywhere and test-fixture noise in tests; both files

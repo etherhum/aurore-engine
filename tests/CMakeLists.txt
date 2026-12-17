@@ -28,6 +28,9 @@ add_executable(aurore_tests
     test_tick_clock.cpp
     test_file_dialog_args.cpp
     test_rhi_types.cpp
+    test_vulkan_readback.cpp
+    test_gpu_timestamps.cpp
+    test_editor_gpu_timing.cpp
     test_sampled_image.cpp
     test_compute_job.cpp
     test_rhi_volumes.cpp
@@ -112,12 +115,24 @@ add_executable(aurore_tests
     test_editor_play_input.cpp
     test_editor_frame_selection.cpp
     test_command_registry.cpp
+    test_automation_rpc.cpp
+    test_automation_commands.cpp
+    test_aurore_cli.cpp
+    test_mcp_capture.cpp
+    test_mcp_stdio.cpp
+    test_mcp_tools.cpp
+    test_session_commands.cpp
+    test_view_png.cpp
+    test_automation_pipe.cpp
+    test_entity_commands.cpp
+    test_entity_data_commands.cpp
     test_log_ring.cpp
     test_editor_menu_bar.cpp
     test_editor_asset_resolution.cpp
     test_editor_args.cpp
     test_editor_asset_import.cpp
     test_editor_environment_import.cpp
+    test_scene_clock.cpp
     test_editor_scene_draws.cpp
     test_editor_display_world.cpp
     test_editor_builtin_cube.cpp
@@ -165,6 +180,7 @@ target_include_directories(aurore_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 target_link_libraries(aurore_tests
     PRIVATE
         aurore_editor_core
+        aurore_cli_core
         aurore_engine
         aurore_compiler_options
         Catch2::Catch2WithMain

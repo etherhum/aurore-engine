@@ -33,8 +33,11 @@ inline constexpr std::string_view kCopyNameSuffix = " (Copy)";
 // reference into the Scene, so it stays valid across any later Registry change. `origin` is
 // the handle the node was captured from: a plain value that only lets edit history rewrite
 // its references when the entity is later recreated under a new handle; it is never resolved.
+// The persistent GUID is separate from editable component data. History and Play restore it;
+// a duplicate or imported subtree gets a fresh GUID per node.
 struct EntitySnapshot {
     ecs::Entity origin = ecs::kNullEntity;
+    ecs::EntityGuid guid{};
     nlohmann::json components = nlohmann::json::object();
     std::optional<DemoColor> color;
     std::vector<EntitySnapshot> children;
@@ -67,11 +70,14 @@ struct HandleRemap {
 // AssetId/first_index and MaterialRef its asset id; nothing is re-resolved, as after a reload)
 // and rebuilds the hierarchy
 // through Scene::set_parent in snapshot order. The new root becomes the last child of `parent`
-// when `parent` is valid, else a root. Returns the new root. When `remap` is given, one entry
-// per created node (snapshot order, root first) records which handle it replaces.
+// when `parent` is valid, else a root. Returns the new root. All identities are fresh.
 ecs::Entity instantiate_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
-                                ecs::Entity parent = ecs::kNullEntity,
-                                std::vector<HandleRemap>* remap = nullptr);
+                                ecs::Entity parent = ecs::kNullEntity);
+
+// Recreates a captured subtree as a root, retaining all GUIDs. Each must be absent in the
+// destination registry. Appends one handle replacement per node in snapshot order, root first.
+ecs::Entity restore_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+                            std::vector<HandleRemap>& remap);
 
 // The entity's current parent and index in that parent's Children (kNullEntity/0 for a root, an
 // invalid entity or a stale parent).

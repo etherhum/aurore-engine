@@ -18,7 +18,7 @@ x64 machine and its installed Visual Studio, LLVM, Vulkan SDK, Ninja and
 PowerShell baseline (see [toolchain.md](toolchain.md)); it does not install
 the SDK. Its AMD RX 7900 XTX makes interactive GPU verification possible,
 but neither the runner label nor GPU inventory provides CI rendering
-coverage. CPU tests/analysis/sanitizers and manual rendering evidence are
+coverage. CPU tests/analysis/sanitizers and local rendering evidence are
 distinct; see `docs/known-issues.md` KI-0001. Running a Windows service is
 not an interactive desktop session, and no GPU/golden-image gate is
 registered by this setup.

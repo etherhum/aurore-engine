@@ -318,6 +318,7 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
     for (const auto& record : before) {
         const Entity mirror = runtime_of(record.entity);
         REQUIRE(runtime.valid(mirror));
+        CHECK(runtime.find(authored.get<aurore::ecs::EntityGuid>(record.entity)) == mirror);
         CHECK(capture_entity(runtime, mirror).components == record.components);
         CHECK(transform_bits(runtime.get<Transform>(mirror)) == record.bits);
         CHECK(runtime.has<DemoColor>(mirror) == authored.has<DemoColor>(record.entity));

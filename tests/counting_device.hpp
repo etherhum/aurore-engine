@@ -155,6 +155,12 @@ public:
         return std::nullopt;
     }
 
+    std::optional<std::vector<std::uint8_t>> read_image_rgba8_sync(rhi::ImageHandle, std::uint32_t,
+                                                                   std::uint32_t, std::uint32_t,
+                                                                   std::uint32_t) override {
+        return std::nullopt;
+    }
+
     rhi::PipelineHandle create_graphics_pipeline(const rhi::GraphicsPipelineDesc& desc) override {
         ++graphics_pipelines_created_;
         const rhi::PipelineHandle handle{.id = next_id_++};
@@ -740,6 +746,9 @@ public:
     [[nodiscard]] std::size_t frames_rendered() const {
         return frames_rendered_;
     }
+    [[nodiscard]] std::span<const rhi::GpuPassTiming> gpu_timings() override {
+        return frame_commands_.timings;
+    }
 
     // One accepted CommandList::bind_compute_resources call of a frame.
     struct ComputeBind {
@@ -893,6 +902,16 @@ public:
     public:
         explicit FrameCommandList(const CountingDevice& device) : device_(device) {}
 
+        // Record pass names without inventing GPU durations on the CPU.
+        std::vector<rhi::GpuPassTiming> timings;
+        std::size_t labels_ended = 0;
+        void begin_label(std::string_view name) override {
+            timings.push_back({std::string(name), std::nullopt});
+        }
+        void end_label() noexcept override {
+            ++labels_ended;
+        }
+
         std::vector<ComputeBind> compute_binds;
         std::vector<RecordedTransition> transitions;
         // The draw_indexed_indirect calls, in order (0038:T003).
@@ -921,6 +940,8 @@ public:
         std::vector<MemoryBarrier> memory_barriers;
 
         void reset() {
+            timings.clear();
+            labels_ended = 0;
             compute_binds.clear();
             transitions.clear();
             dispatches = 0;

@@ -29,6 +29,7 @@ namespace {
 EntitySnapshot capture_node_only(const ecs::Registry& registry, ecs::Entity entity) {
     EntitySnapshot snapshot;
     snapshot.origin = entity;
+    snapshot.guid = registry.get<ecs::EntityGuid>(entity);
     for (const scene::ComponentTypeEntry& entry : scene::component_registry()) {
         if (entry.has(registry, entity)) {
             snapshot.components[entry.name] = entry.save(registry, entity);
@@ -70,10 +71,13 @@ EntitySnapshot capture_entity(const ecs::Registry& registry, ecs::Entity entity)
     return capture_node_only(registry, entity);
 }
 
-ecs::Entity instantiate_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
-                                ecs::Entity parent, std::vector<HandleRemap>* remap) {
+namespace {
+
+ecs::Entity instantiate_node(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+                             ecs::Entity parent, std::vector<HandleRemap>* remap) {
     ecs::Registry& registry = current_scene.registry();
-    const ecs::Entity entity = registry.create();
+    const ecs::Entity entity =
+        remap != nullptr ? registry.create(snapshot.guid) : registry.create();
     if (remap != nullptr) {
         remap->push_back(HandleRemap{.from = snapshot.origin, .to = entity});
     }
@@ -92,9 +96,21 @@ ecs::Entity instantiate_subtree(scene::Scene& current_scene, const EntitySnapsho
         current_scene.set_parent(entity, parent);
     }
     for (const EntitySnapshot& child : snapshot.children) {
-        instantiate_subtree(current_scene, child, entity, remap);
+        instantiate_node(current_scene, child, entity, remap);
     }
     return entity;
+}
+
+} // namespace
+
+ecs::Entity instantiate_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+                                ecs::Entity parent) {
+    return instantiate_node(current_scene, snapshot, parent, nullptr);
+}
+
+ecs::Entity restore_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+                            std::vector<HandleRemap>& remap) {
+    return instantiate_node(current_scene, snapshot, ecs::kNullEntity, &remap);
 }
 
 ParentSlot parent_slot(const ecs::Registry& registry, ecs::Entity entity) {

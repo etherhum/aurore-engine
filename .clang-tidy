@@ -57,5 +57,5 @@ WarningsAsErrors: >
   performance-inefficient-vector-operation,
   performance-move-const-arg,
   performance-unnecessary-copy-initialization
-HeaderFilterRegex: '(^|[/\\])(engine|editor|runtime|game|tests|samples|benchmarks)[/\\]'
+HeaderFilterRegex: '(^|[/\\])(engine|editor|tools|runtime|game|tests|samples|benchmarks)[/\\]'
 FormatStyle: file

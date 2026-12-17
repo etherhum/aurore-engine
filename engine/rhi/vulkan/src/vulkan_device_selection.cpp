@@ -16,6 +16,7 @@ const std::vector<const char*> kRequiredDeviceExtensions = {
 
 struct QueueFamilyIndices {
     std::optional<uint32_t> universal_family;
+    std::uint32_t timestamp_valid_bits = 0;
 
     [[nodiscard]] bool is_complete() const noexcept {
         return universal_family.has_value();
@@ -46,6 +47,7 @@ QueueFamilyIndices find_queue_families(VkPhysicalDevice device, VkSurfaceKHR sur
         // Universal queue: graphics + compute + transfer + present
         if (has_graphics && has_compute && has_transfer && present_support) {
             indices.universal_family = i;
+            indices.timestamp_valid_bits = q.timestampValidBits;
             break;
         }
     }
@@ -217,6 +219,7 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
 
     const QueueFamilyIndices indices = find_queue_families(selected_device, surface);
     info.queue_family_index = indices.universal_family.value();
+    info.timestamp_valid_bits = indices.timestamp_valid_bits;
 
     AURORE_LOG_INFO("RHI", "Selected GPU: {} (driver {}.{}.{}, API {}.{}.{})", info.device_name,
                     VK_VERSION_MAJOR(info.properties.driverVersion),

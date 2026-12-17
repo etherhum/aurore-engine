@@ -14,6 +14,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace aurore::rhi {
 
@@ -24,11 +26,24 @@ struct DeviceDesc {
     bool enable_validation = true;
 };
 
+struct GpuPassTiming {
+    std::string name;
+    std::optional<double> milliseconds;
+};
+
 // Abstract RHI Device interface. Vulkan-free (ADR-0003).
 // Provides resource management, pipeline creation, and frame orchestration.
 class Device {
 public:
     virtual ~Device() = default;
+
+    // Poll on the frame thread before render_frame. The most recent completed
+    // submission supplies the names in recording order. An absent duration
+    // means timestamps were unavailable. Consume the span before the next poll
+    // or frame. Backends without profiling return an empty span.
+    [[nodiscard]] virtual std::span<const GpuPassTiming> gpu_timings() {
+        return {};
+    }
 
     // Creates the concrete backend implementation (currently Vulkan).
     static std::unique_ptr<Device> create(const DeviceDesc& desc);
@@ -55,6 +70,16 @@ public:
     // Invalid/unavailable input returns nullopt, not a background value.
     [[nodiscard]] virtual std::optional<std::array<std::uint32_t, 2>>
     read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, std::uint32_t y) = 0;
+
+    // ADR-0040 colour readback on the render thread outside recording. Requires
+    // a live single-layer, single-mip 2D R8G8B8A8_SRGB target with ColorAttachment,
+    // Sampled and TransferSrc usage. The caller supplies it in ShaderReadOnly and
+    // the backend restores that state. Rows start at (x,y) in image coordinates,
+    // tightly packed in increasing y, with no colour conversion. Empty, out-of-bounds
+    // or over-64 MiB regions and unavailable targets return nullopt.
+    [[nodiscard]] virtual std::optional<std::vector<std::uint8_t>>
+    read_image_rgba8_sync(ImageHandle image, std::uint32_t x, std::uint32_t y, std::uint32_t width,
+                          std::uint32_t height) = 0;
 
     // Pipeline lifecycle.
     virtual PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc) = 0;

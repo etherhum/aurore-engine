@@ -4,6 +4,8 @@
 #include <limits>
 #include <stb_image.h>
 
+#include "vulkan_readback.hpp"
+
 namespace aurore::rhi {
 
 static_assert(VulkanFrameContext::kMaxFramesInFlight <= VulkanBindlessDescriptors::kUploadSlotCount,
@@ -44,6 +46,7 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     // 4. Create Frame Context (per-frame synchronization)
     frame_context_ =
         std::make_unique<VulkanFrameContext>(device_info_.device, device_info_.queue_family_index);
+    timings_ = std::make_unique<VulkanTimings>(instance_.handle(), device_info_);
 
     // 5. Create Resource Manager (VMA-backed)
     resources_ = std::make_unique<VulkanResourceManager>(
@@ -112,7 +115,7 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
 
 VulkanDevice::~VulkanDevice() {
     wait_idle();
-    destroy_pixel_readback();
+    destroy_readback();
 
     pipelines_.reset();
     pass_inputs_.reset();
@@ -139,6 +142,7 @@ VulkanDevice::~VulkanDevice() {
         shadow_map_image_ = ImageHandle{};
     }
     resources_.reset();
+    timings_.reset();
     frame_context_.reset();
     swapchain_.reset();
 
@@ -473,15 +477,18 @@ void VulkanDevice::destroy_image(ImageHandle image) {
         [resources = resources_.get(), image]() { resources->destroy_image(image); });
 }
 
-void VulkanDevice::initialize_pixel_readback() {
-    if (readback_fence_ != VK_NULL_HANDLE) {
+void VulkanDevice::ensure_readback(std::size_t bytes) {
+    if (readback_capacity_ >= bytes) {
         return;
     }
 
+    // Both readbacks block on the private fence. No earlier copy can still
+    // be using the staging allocation when a larger request arrives.
+    destroy_readback();
     try {
         VkBufferCreateInfo buffer_info{};
         buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        buffer_info.size = 2 * sizeof(std::uint32_t);
+        buffer_info.size = bytes;
         buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -512,6 +519,7 @@ void VulkanDevice::initialize_pixel_readback() {
         VkFenceCreateInfo fence_info{};
         fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         VK_CHECK(vkCreateFence(device_info_.device, &fence_info, nullptr, &readback_fence_));
+        readback_capacity_ = bytes;
 
         VkMemoryPropertyFlags memory_properties = 0;
         vmaGetAllocationMemoryProperties(resources_->allocator(), readback_allocation_,
@@ -523,12 +531,13 @@ void VulkanDevice::initialize_pixel_readback() {
                         readback_allocation_info_.memoryType, memory_properties,
                         (memory_properties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0);
     } catch (...) {
-        destroy_pixel_readback();
+        destroy_readback();
         throw;
     }
 }
 
-void VulkanDevice::destroy_pixel_readback() noexcept {
+void VulkanDevice::destroy_readback() noexcept {
+    readback_capacity_ = 0;
     if (readback_fence_ != VK_NULL_HANDLE) {
         vkDestroyFence(device_info_.device, readback_fence_, nullptr);
         readback_fence_ = VK_NULL_HANDLE;
@@ -559,7 +568,41 @@ VulkanDevice::read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, st
         return std::nullopt;
     }
 
-    initialize_pixel_readback();
+    std::array<std::uint32_t, 2> words{};
+    readback_sync(record->image, ResourceState::ColorAttachmentWrite, x, y, 1, 1,
+                  std::as_writable_bytes(std::span{words}));
+    return words;
+}
+
+std::optional<std::vector<std::uint8_t>>
+VulkanDevice::read_image_rgba8_sync(ImageHandle image, std::uint32_t x, std::uint32_t y,
+                                    std::uint32_t width, std::uint32_t height) {
+    if (recording_frame_ || in_compute_job_) {
+        return std::nullopt;
+    }
+    const VulkanImageRecord* record = resources_->find_image(image);
+    if (record == nullptr || record->mip_levels != 1 || record->depth != 1) {
+        return std::nullopt;
+    }
+    const ImageDesc desc{.width = record->width,
+                         .height = record->height,
+                         .format = record->format,
+                         .usage = record->usage,
+                         .array_layers = record->array_layers};
+    const auto bytes = rgba8_readback_bytes(desc, x, y, width, height);
+    if (bytes == 0) {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> pixels(bytes);
+    readback_sync(record->image, ResourceState::ShaderReadOnly, x, y, width, height,
+                  std::as_writable_bytes(std::span{pixels}));
+    return pixels;
+}
+
+void VulkanDevice::readback_sync(VkImage image, ResourceState resting, std::uint32_t x,
+                                 std::uint32_t y, std::uint32_t width, std::uint32_t height,
+                                 std::span<std::byte> destination) {
+    ensure_readback(destination.size());
     // Every previous read waited to completion before returning. Reset only
     // this transaction's private resources, never a frame's reused fence/pool.
     VK_CHECK(vkResetCommandPool(device_info_.device, readback_command_pool_, 0));
@@ -568,10 +611,9 @@ VulkanDevice::read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, st
     begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     VK_CHECK(vkBeginCommandBuffer(readback_command_buffer_, &begin_info));
 
-    // ColorAttachmentWrite is the caller's declared resting-state precondition;
-    // this bounded round trip does not track or infer image state.
-    const VkImageMemoryBarrier2 to_transfer = make_image_barrier(
-        record->image, ResourceState::ColorAttachmentWrite, ResourceState::TransferSrc);
+    // Each readback contract specifies its resting state. Restore it after the copy.
+    const VkImageMemoryBarrier2 to_transfer =
+        make_image_barrier(image, resting, ResourceState::TransferSrc);
     cmd_pipeline_barrier2(readback_command_buffer_, {&to_transfer, 1});
 
     VkBufferImageCopy copy{};
@@ -580,12 +622,12 @@ VulkanDevice::read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, st
     copy.imageSubresource.baseArrayLayer = 0;
     copy.imageSubresource.layerCount = 1;
     copy.imageOffset = {static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), 0};
-    copy.imageExtent = {1, 1, 1};
-    vkCmdCopyImageToBuffer(readback_command_buffer_, record->image,
-                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_buffer_, 1, &copy);
+    copy.imageExtent = {width, height, 1};
+    vkCmdCopyImageToBuffer(readback_command_buffer_, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           readback_buffer_, 1, &copy);
 
-    const VkImageMemoryBarrier2 to_attachment = make_image_barrier(
-        record->image, ResourceState::TransferSrc, ResourceState::ColorAttachmentWrite);
+    const VkImageMemoryBarrier2 restore =
+        make_image_barrier(image, ResourceState::TransferSrc, resting);
     VkBufferMemoryBarrier2 to_host{};
     to_host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
     to_host.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
@@ -595,8 +637,8 @@ VulkanDevice::read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, st
     to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     to_host.buffer = readback_buffer_;
-    to_host.size = 2 * sizeof(std::uint32_t);
-    cmd_pipeline_barrier2(readback_command_buffer_, {&to_attachment, 1}, {&to_host, 1});
+    to_host.size = destination.size();
+    cmd_pipeline_barrier2(readback_command_buffer_, {&restore, 1}, {&to_host, 1});
     VK_CHECK(vkEndCommandBuffer(readback_command_buffer_));
 
     VkSubmitInfo submit_info{};
@@ -611,10 +653,8 @@ VulkanDevice::read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, st
     // VMA aligns this allocation-relative range to nonCoherentAtomSize and
     // skips invalidation on coherent memory. Fence completion alone is not enough.
     VK_CHECK(vmaInvalidateAllocation(resources_->allocator(), readback_allocation_, 0,
-                                     2 * sizeof(std::uint32_t)));
-    std::optional<std::array<std::uint32_t, 2>> words{std::in_place};
-    std::memcpy(words->data(), readback_allocation_info_.pMappedData, 2 * sizeof(std::uint32_t));
-    return words;
+                                     destination.size()));
+    std::memcpy(destination.data(), readback_allocation_info_.pMappedData, destination.size());
 }
 
 PipelineHandle VulkanDevice::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
@@ -814,6 +854,10 @@ void VulkanDevice::update_shadow_cascades(const void* data, std::uint32_t cascad
     bindless_->write_shadow_cascades(data, cascade_count);
 }
 
+std::span<const GpuPassTiming> VulkanDevice::gpu_timings() {
+    return timings_->poll();
+}
+
 bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {
     if (in_compute_job_) {
         AURORE_LOG_ERROR("RHI", "render_frame: not allowed while a compute job is recording.");
@@ -831,6 +875,8 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     }
 
     frame_context_->wait_for_in_flight_fence();
+    // Retire this slot's timestamps before its fence or pool can be reset.
+    timings_->retire(frame_context_->current_frame_index());
 
     // A queued environment binding is applied here, after every frame in flight has finished (a
     // descriptor a pending frame reads must not be rewritten), and before the deferred queue below
@@ -881,6 +927,7 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
     VK_CHECK(vkBeginCommandBuffer(frame.command_buffer, &begin_info));
+    timings_->begin_frame(frame.command_buffer, frame_context_->current_frame_index());
 
     // Light/cascade data queued by update_lights()/update_shadow_cascades() reaches the GPU
     // here, ordered after every earlier frame's reads (0021:T001a frame-in-flight fix).
@@ -898,10 +945,11 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     bindless_->record_pending_uploads(frame.command_buffer, frame_context_->current_frame_index(),
                                       diffuse_source, environment_diffuse_offset_);
 
-    VulkanCommandList cmd_list(
-        frame.command_buffer, swapchain_->image(image_index), swapchain_->image_view(image_index),
-        swapchain_->extent(), *resources_, *pipelines_, bindless_->set(), VK_NULL_HANDLE,
-        compute_jobs_.get(), frame_context_->current_frame_index(), pass_inputs_.get());
+    VulkanCommandList cmd_list(frame.command_buffer, swapchain_->image(image_index),
+                               swapchain_->image_view(image_index), swapchain_->extent(),
+                               *resources_, *pipelines_, bindless_->set(), VK_NULL_HANDLE,
+                               compute_jobs_.get(), frame_context_->current_frame_index(),
+                               pass_inputs_.get(), timings_.get());
 
     // Transition swapchain image: Undefined -> ColorAttachmentWrite
     cmd_list.transition_swapchain_image({
@@ -944,6 +992,7 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     submit_info.pSignalSemaphores = &render_finished_sem;
 
     VK_CHECK(vkQueueSubmit(device_info_.graphics_queue, 1, &submit_info, frame.in_flight_fence));
+    timings_->submitted(frame.in_flight_fence);
 
     result = swapchain_->present(device_info_.graphics_queue, image_index, render_finished_sem);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {

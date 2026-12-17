@@ -35,6 +35,7 @@
 #include "../editor/builtin_assets.hpp"
 #include "../editor/play_session.hpp"
 #include "../editor/selection_state.hpp"
+#include "sandbox_entity.hpp"
 
 using aurore::assets::AssetId;
 using aurore::core::Vec3;
@@ -106,7 +107,8 @@ Entity add_box(Scene& scene, const char* name, Vec3 center, Vec3 half_extents, A
                Quat rotation = Quat{1.0F, 0.0F, 0.0F, 0.0F},
                RigidBody body = RigidBody{.motion_type = MotionType::Static}) {
     Registry& registry = scene.registry();
-    const Entity entity = registry.create();
+    const Entity entity =
+        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
     registry.emplace<Transform>(
         entity, Transform{.position = center, .rotation = rotation, .scale = half_extents * 2.0F});
     registry.emplace<Name>(entity, Name{.value = name});
@@ -171,7 +173,8 @@ void build_course(Scene& scene) {
 
     // The sun (the editor's default directional light).
     Registry& registry = scene.registry();
-    const Entity sun = registry.create();
+    const Entity sun =
+        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
     registry.emplace<Transform>(
         sun, Transform{.position = {-1.5F, 4.0F, 1.0F},
                        .rotation = glm::quatLookAt(glm::normalize(Vec3{-0.3F, -0.8F, -0.4F}),
@@ -180,7 +183,8 @@ void build_course(Scene& scene) {
     registry.emplace<Light>(sun, aurore::ecs::default_light(LightType::Directional));
 
     // The player: the component's defaults.
-    const Entity player = registry.create();
+    const Entity player =
+        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
     registry.emplace<Transform>(player, Transform{.position = kPlayerStart});
     registry.emplace<Name>(player, Name{.value = "Player"});
     registry.emplace<CharacterController>(player, CharacterController{});
@@ -205,7 +209,8 @@ void build_course(Scene& scene) {
 
     // The follow camera (ADR-0029 sections 1 and 6): the component's defaults on its own root
     // entity, whose Transform does not place it.
-    const Entity camera = registry.create();
+    const Entity camera =
+        aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
     registry.emplace<Transform>(camera, Transform{.position = {0.0F, 3.0F, 7.0F}});
     registry.emplace<Name>(camera, Name{.value = "Follow Camera"});
     registry.emplace<aurore::ecs::Camera>(camera, aurore::ecs::Camera{});

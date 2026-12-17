@@ -13,10 +13,17 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 [FEATURES](../FEATURES.md), not automatically in this registry or debt.
 [Architecture navigation](architecture/overview.md) links the owning decisions.
 
-## KI-0001 — Automated GPU coverage remains unproven
+## KI-0001 — Local GPU coverage and CI limits
 
 - **Classification / status / severity:** validation capability gap; OPEN; medium.
 - **Owner:** rendering verification, [runner setup](setup/self-hosted-runner.md).
+- **Local automation (0042:T007-T008):** the [agent procedure](../.agents/procedures/live-editor-check.md)
+  runs selected comparisons during development and the full suite at milestone
+  convergence. The eight 1080p views cover sky, fog, clustered lights, materials,
+  terrain and vegetation. The RX 7900 XTX reproduced them at zero RGB error.
+  Editor UI, other GPUs and unrepresented scenarios need separate checks. CI
+  verifies PNG headers and comparison logic. Service rendering remains unmeasured
+  by decision (ADR-0040 Decision 7 amended 2026-12-17).
 - GitHub-hosted Windows runners' lack of a real Vulkan GPU motivated manual
   verification. CI now targets self-hosted Windows/X64 machines; that
   infrastructure change does **not** establish automated instance/device,
@@ -41,9 +48,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   scene/generation/intent and image/submission lifetime boundaries. This is
   task-scoped GPU evidence, not a CI GPU harness or interactive mouse/DPI/layout
   acceptance. T004/T006 retain those scenarios; no noncoherent pass is inferred.
-- **Revisit / exit:** a safe, explicit real-GPU scenario runs on the
-  self-hosted machine, records interactions and validation output, and
-  documents which features it covers. Runner availability alone is not exit.
+- **Revisit / exit:** local scripted coverage is established for those views.
+  Revisit the remaining CI gap when contributors or platforms multiply or a
+  missed regression justifies a GPU job. Require validation logs and explicit
+  scenario coverage before claiming unattended runner support.
 
 ## KI-0002 — M14 live save-reload verification human-confirmed
 
@@ -191,9 +199,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Classification / status / severity:** accepted persistence limitations; ACCEPTED; medium.
 - **Owner:** [ADR-0009](decisions/ADR-0009-scene-serialization-hierarchy.md),
   [save/load source](../engine/scene/src/scene.cpp).
-- Since 0038:T002 the format is version `5` and versions `1` to `4` are migrated in memory by
+- Since 0042:T001 the format is version `6` and versions `1` to `5` are migrated in memory by
   chained pure, tested functions (ADR-0009's amendments; ADR-0033 section 6, ADR-0034 section 7,
-  ADR-0035 section 5, ADR-0037 section 7); any other version is refused. A later schema change
+  ADR-0035 section 5, ADR-0037 section 7, ADR-0040 Decision 4). Save as v6 to persist the generated
+  GUIDs before editing the legacy JSON externally. A later schema change
   appends one more step; an older binary refuses a newer file rather than reading it. Terrain data
   (`.r16`/`.splat`) and vegetation instances (`.veg`) live in sidecar files beside the scene.
 - Save enumerates entities with `Transform`, not every entity in the

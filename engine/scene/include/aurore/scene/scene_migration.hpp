@@ -12,7 +12,7 @@
 namespace aurore::scene {
 
 // The version Scene::save writes and the newest Scene::load reads.
-inline constexpr int kSceneFileVersion = 5;
+inline constexpr int kSceneFileVersion = 6;
 // The oldest version Scene::load still reads (through the migrations).
 inline constexpr int kOldestSceneFileVersion = 1;
 
@@ -49,6 +49,10 @@ inline constexpr int kOldestSceneFileVersion = 1;
 // else changes. `document` must be a version 4 scene object; anything else throws
 // std::invalid_argument.
 [[nodiscard]] nlohmann::json migrate_scene_v4_to_v5(nlohmann::json document);
+
+// Version 5 to 6 (ADR-0040 Decision 4): assign reproducible, nonzero GUIDs in file order.
+// Version 5 ignored any "guid" key. Its contents cannot affect the generated identities.
+[[nodiscard]] nlohmann::json migrate_scene_v5_to_v6(nlohmann::json document);
 
 // Brings a document of any readable version (kOldestSceneFileVersion to kSceneFileVersion) to
 // kSceneFileVersion through the chained migrations; a current document is returned unchanged. A

@@ -6,17 +6,46 @@
 #include <aurore/scene/terrain.hpp>
 #include <aurore/scene/vegetation.hpp>
 
+#include <charconv>
 #include <expected>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <utility>
 
 namespace aurore::scene {
 
 namespace {
+
+// Validate the whole identity set before changing scene settings or allocating handles.
+std::vector<ecs::EntityGuid> read_guids(const nlohmann::json& entities,
+                                        const ecs::Registry& registry) {
+    std::unordered_set<std::uint64_t> seen;
+    std::vector<ecs::EntityGuid> guids;
+    guids.reserve(entities.size());
+    for (const auto& entity : entities) {
+        const auto field = entity.find("guid");
+        if (field == entity.end() || !field->is_string()) {
+            throw std::runtime_error("Scene::load: missing or non-string entity GUID");
+        }
+        const auto& text = field->get_ref<const std::string&>();
+        ecs::EntityGuid guid;
+        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), guid.value, 16);
+        if (parsed.ec != std::errc{} || guid.value == 0 ||
+            text != std::format("{:016x}", guid.value)) {
+            throw std::runtime_error("Scene::load: invalid entity GUID");
+        }
+        if (!seen.insert(guid.value).second || registry.find(guid) != ecs::kNullEntity) {
+            throw std::runtime_error("Scene::load: duplicate entity GUID " + text);
+        }
+        guids.push_back(guid);
+    }
+    return guids;
+}
 
 // The sidecar file names of the terrain of file-local entity `id` (ADR-0035 section 5), beside the
 // scene: "<scene stem>.terrain<id>.r16" and ".splat".
@@ -89,6 +118,7 @@ void Scene::save(const std::filesystem::path& path) {
         const ecs::Entity entity = entities[i];
         nlohmann::json entity_json;
         entity_json["id"] = static_cast<std::uint32_t>(i);
+        entity_json["guid"] = std::format("{:016x}", registry_.get<ecs::EntityGuid>(entity).value);
         entity_json["parent_ref"] = nullptr;
 
         if (registry_.has<Parent>(entity)) {
@@ -186,8 +216,7 @@ void Scene::load(const std::filesystem::path& path) {
     nlohmann::json root;
     file >> root;
 
-    // Versions 1 to 5 load; older versions are migrated in memory first (ADR-0033 section 6,
-    // ADR-0034 section 7, ADR-0035 section 5, ADR-0037 section 7). The
+    // Versions 1 to 6 load; older versions are migrated in memory first (ADR-0009). The
     // refusal is thrown after the handler, not from inside it: a new exception thrown from a
     // catch block trips clang-cl's AddressSanitizer string annotations on destruction.
     std::string version_error;
@@ -210,6 +239,7 @@ void Scene::load(const std::filesystem::path& path) {
     }
 
     const auto& json_entities = root.at("entities");
+    const auto guids = read_guids(json_entities, registry_);
 
     // The optional scene-level environment: an absent key means none, a malformed value is one
     // warning and none (the rest of the scene loads). The asset is not resolved here.
@@ -283,7 +313,7 @@ void Scene::load(const std::filesystem::path& path) {
                              id, i, path.string());
             throw std::runtime_error("Scene::load: non-contiguous entity id in: " + path.string());
         }
-        entities[i] = registry_.create();
+        entities[i] = registry_.create(guids[i]);
     }
 
     // Whether this file already gave an entity its vegetation (one per scene, ADR-0037 section 7).

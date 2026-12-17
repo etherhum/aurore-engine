@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace aurore::rhi {
 
@@ -28,6 +29,12 @@ struct OffscreenRenderingDesc {
 class CommandList {
 public:
     virtual ~CommandList() = default;
+
+    // Paired pass markers. Frame backends copy the name at begin, emit debug
+    // labels where available and measure the interval when timestamps exist.
+    // Non-profiling command lists (including isolated jobs) may ignore them.
+    virtual void begin_label(std::string_view /*name*/) {}
+    virtual void end_label() noexcept {}
 
     // Raw Synchronization2 primitive (ADR-0006): transitions the current
     // swapchain image between resource states. The Device's frame
@@ -206,6 +213,24 @@ public:
     // scoped-down deviation from a full buffer-resource-tracking system
     // this milestone does not need (see spec 0008 tasks.md T006).
     virtual void memory_barrier(ResourceState before, ResourceState after) = 0;
+};
+
+class ScopedLabel {
+public:
+    ScopedLabel(CommandList& commands, std::string_view name) : commands_(commands) {
+        commands_.begin_label(name);
+    }
+    ~ScopedLabel() {
+        commands_.end_label();
+    }
+
+    ScopedLabel(const ScopedLabel&) = delete;
+    ScopedLabel& operator=(const ScopedLabel&) = delete;
+    ScopedLabel(ScopedLabel&&) = delete;
+    ScopedLabel& operator=(ScopedLabel&&) = delete;
+
+private:
+    CommandList& commands_;
 };
 
 } // namespace aurore::rhi
