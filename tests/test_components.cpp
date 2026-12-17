@@ -1,9 +1,10 @@
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/world/components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace aurore::ecs;
+using namespace aurore::world;
 
 TEST_CASE("Transform default values", "[ecs]") {
     Transform t{};
@@ -30,7 +31,7 @@ TEST_CASE("Registry can store Transform + MeshRenderer components together", "[e
     Registry registry;
     Entity e = registry.create();
 
-    const aurore::assets::AssetId mesh_id = aurore::assets::AssetId::generate();
+    const aurore::core::AssetId mesh_id = aurore::core::AssetId::generate();
     registry.emplace<Transform>(e, Transform{.position = {1.0F, 2.0F, 3.0F}});
     registry.emplace<MeshRenderer>(e, MeshRenderer{.mesh = mesh_id, .first_index = 0});
 

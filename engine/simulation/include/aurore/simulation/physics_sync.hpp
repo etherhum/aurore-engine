@@ -1,9 +1,9 @@
 #pragma once
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -22,7 +22,7 @@ namespace aurore::simulation {
 // Owns bodies for one single-threaded registry/backend pair. Reset before replacing
 // either owner, and destroy this helper before the registry or backend.
 //
-// It also owns the terrain's collision (ADR-0035 section 3): scene::colliding_terrain becomes one
+// It also owns the terrain's collision (ADR-0035 section 3): world::colliding_terrain becomes one
 // static height-field body. The height field sits at the entity's translation (rotation and scale
 // are not applied, ADR-0035 section 1) and matches the terrain's samples. Reconciliation follows a
 // changed entity, sample count, spacing or height scale (rebuilt) and a moved translation (moved);
@@ -39,12 +39,8 @@ public:
     PhysicsSync(PhysicsSync&&) = delete;
     PhysicsSync& operator=(PhysicsSync&&) = delete;
 
-    // Reconciles bodies with the registry, advances the backend by one frame's delta (its own
-    // fixed step) and writes dynamic poses back. For callers without a tick clock.
-    void step(float frame_delta_seconds);
-
-    // With a tick clock (ADR-0027 section 5, TickClock): reconcile, exactly one backend tick
-    // (PhysicsBackend::step_one_tick), write back. Use either step() or tick() on one backend.
+    // One tick of the caller's TickClock (ADR-0027 section 5): reconcile, exactly one backend tick
+    // (PhysicsBackend::step_one_tick), write back.
     void tick();
 
     // Brings bodies in line with the registry without simulating: creates, destroys and
@@ -60,7 +56,7 @@ public:
     [[nodiscard]] std::optional<physics::BodyHandle> terrain_body() const noexcept;
 
     // Creates the static tree trunk bodies (ADR-0037 section 6, 0038:T004a) from the registry's
-    // vegetation as it is now (scene::tree_trunk_bodies), replacing any created before, and returns
+    // vegetation as it is now (world::tree_trunk_bodies), replacing any created before, and returns
     // how many. Call it once at Play start: unlike the entities' bodies and the terrain, the trunks
     // are not reconciled afterwards, so later vegetation edits do not move them (vegetation data
     // edits are refused in Play); reset() removes them. Private to the simulation: no entity, no
@@ -78,12 +74,12 @@ private:
         [[nodiscard]] std::size_t operator()(ecs::Entity entity) const noexcept;
     };
 
-    using Components = scene::PhysicsComponents;
+    using Components = world::PhysicsComponents;
 
     struct BodyRecord {
         physics::BodyHandle body;
-        ecs::RigidBody rigid_body;
-        ecs::Collider collider;
+        world::RigidBody rigid_body;
+        world::Collider collider;
     };
 
     [[nodiscard]] std::optional<Components> eligible_components(ecs::Entity entity) const;
@@ -104,10 +100,10 @@ private:
     };
     struct TerrainCollision {
         ecs::Entity entity;
-        const ecs::Terrain* terrain;
+        const world::Terrain* terrain;
         core::Vec3 origin;
     };
-    // The terrain that collides now, if any (scene::colliding_terrain).
+    // The terrain that collides now, if any (world::colliding_terrain).
     [[nodiscard]] std::optional<TerrainCollision> terrain_collision();
     void reconcile_terrain();
     // Notes what the terrain's body was built from. Precondition: terrain_ holds the body.

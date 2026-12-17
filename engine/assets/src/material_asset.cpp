@@ -1,5 +1,7 @@
 #include "aurore/assets/material_asset.hpp"
 
+#include <aurore/core/utf8.hpp>
+
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -11,6 +13,7 @@
 #include <utility>
 
 #include "aurore/assets/asset_metadata.hpp"
+#include "aurore/core/fs.hpp"
 
 namespace aurore::assets {
 
@@ -92,14 +95,14 @@ void validate_material(const MaterialAsset& material) {
 namespace {
 
 // A texture asset id of the `textures` object: a canonical UUID string that is not the null id.
-AssetId parse_texture_id(const nlohmann::json& value, const std::string& name) {
+core::AssetId parse_texture_id(const nlohmann::json& value, const std::string& name) {
     if (!value.is_string()) {
         fail("'" + name + "' must be a texture asset id string");
     }
-    std::optional<AssetId> id;
+    std::optional<core::AssetId> id;
     std::string malformed;
     try {
-        id = AssetId::from_string(value.get<std::string>());
+        id = core::AssetId::from_string(value.get<std::string>());
     } catch (const std::exception& e) {
         malformed = e.what();
     }
@@ -192,7 +195,7 @@ MaterialAsset parse_material(const nlohmann::json& document) {
 MaterialAsset load_material_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
-        fail(path.filename().string() + ": cannot open the material file");
+        fail(core::to_utf8(path.filename()) + ": cannot open the material file");
     }
     nlohmann::json document;
     std::string problem;
@@ -208,7 +211,7 @@ MaterialAsset load_material_file(const std::filesystem::path& path) {
             problem = e.what();
         }
     }
-    fail(path.filename().string() + ": " + problem);
+    fail(core::to_utf8(path.filename()) + ": " + problem);
 }
 
 std::string serialize_material(const MaterialAsset& material) {
@@ -248,7 +251,11 @@ std::string serialize_material(const MaterialAsset& material) {
 }
 
 void write_material_file(const std::filesystem::path& path, const MaterialAsset& material) {
-    write_file_atomic(path, serialize_material(material));
+    // The material API keeps its exceptions until a task converts the material module (ADR-0042
+    // Decision 4: other modules convert when a task touches them).
+    if (auto written = core::fs::write_atomic(path, serialize_material(material)); !written) {
+        throw std::runtime_error("write_material_file: " + written.error().message);
+    }
 }
 
 } // namespace aurore::assets

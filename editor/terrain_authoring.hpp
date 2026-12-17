@@ -6,12 +6,12 @@
 // ImGui-free so every rule is testable; the widgets live in inspector_panel.cpp and the OS dialogs
 // in main.cpp. Sculpting and painting are 0037:T003a and T003b.
 
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/assets/height_image.hpp>
+#include <aurore/core/asset_id.hpp>
+#include <aurore/core/height_image.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <array>
 #include <cstdint>
@@ -25,11 +25,11 @@ namespace aurore::editor {
 class EditHistory;
 class SelectionState;
 
-// The sizes the Inspector offers: every valid sample count (scene::valid_terrain_sample_count).
+// The sizes the Inspector offers: every valid sample count (world::valid_terrain_sample_count).
 inline constexpr std::array<std::uint32_t, 6> kAuthoredTerrainSampleCounts = {65,  129,  257,
                                                                               513, 1025, 2049};
 // The widget limits (unmeasured initial constants). Every value inside them passes
-// scene::validate_terrain_settings once clamp_terrain_settings has kept each range's min below its
+// world::validate_terrain_settings once clamp_terrain_settings has kept each range's min below its
 // max, so what is authored saves and loads unchanged.
 inline constexpr float kMinAuthoredTerrainHeightScale = 0.1F; // meters
 inline constexpr float kMinAuthoredTerrainTiling = 0.05F;     // meters (the shader's own minimum)
@@ -52,23 +52,23 @@ struct TerrainAuthoringResult {
     std::string message;
 };
 
-// The map slots of one terrain layer (ecs::TerrainLayer).
+// The map slots of one terrain layer (world::TerrainLayer).
 enum class TerrainLayerMap : std::uint8_t { BaseColor, Normal, Roughness, Height };
 
 // The asset id in `map` of `layer`.
-[[nodiscard]] const assets::AssetId& terrain_layer_map(const ecs::TerrainLayer& layer,
-                                                       TerrainLayerMap map) noexcept;
+[[nodiscard]] const core::AssetId& terrain_layer_map(const world::TerrainLayer& layer,
+                                                     TerrainLayerMap map) noexcept;
 
 // Brings every setting but the sample count inside the limits above. A non-finite value takes the
-// component default (ecs::Terrain{}) before clamping. In a rule range the min wins: it is clamped
+// component default (world::Terrain{}) before clamping. In a rule range the min wins: it is clamped
 // to leave room for the gap and the max is raised to at least min + gap.
-void clamp_terrain_settings(ecs::Terrain& terrain) noexcept;
+void clamp_terrain_settings(world::Terrain& terrain) noexcept;
 
 // Create > Terrain: a new root entity named kTerrainEntityName at the origin with a terrain
 // generated from the component defaults, selected and recorded as ONE entry. Refused (kNullEntity,
 // nothing recorded) when the scene already has a terrain (one per scene, ADR-0035 section 1).
-[[nodiscard]] ecs::Entity create_terrain_entity(scene::Scene& current_scene, EditHistory& history,
-                                                SelectionState& selection);
+[[nodiscard]] ecs::Entity create_terrain_entity(scene_io::Scene& current_scene,
+                                                EditHistory& history, SelectionState& selection);
 
 // Add Component > Terrain: a terrain generated from the component defaults. Refused for an invalid
 // entity, one that has a terrain, and while another entity has one.
@@ -88,23 +88,22 @@ TerrainAuthoringResult set_terrain_sample_count(ecs::Registry& registry, EditHis
                                                 ecs::Entity entity, std::uint32_t sample_count);
 
 // "Import Height Map": the image's samples become the heights (the sample count becomes its side)
-// and the rules fill the weights (scene::make_imported_terrain). The file form loads a `.png`
+// and the rules fill the weights (world::make_imported_terrain). The file form loads a `.png`
 // (16-bit greyscale) or `.r16` first. A refused image changes nothing.
 TerrainAuthoringResult import_terrain_heights(ecs::Registry& registry, EditHistory& history,
-                                              ecs::Entity entity, const assets::HeightImage& image);
+                                              ecs::Entity entity, const core::HeightImage& image);
 TerrainAuthoringResult import_terrain_file(ecs::Registry& registry, EditHistory& history,
                                            ecs::Entity entity, const std::filesystem::path& file);
 
 // "Apply Rules": every weight refilled from the slope and height rules
-// (scene::apply_terrain_rules). Weights that already match change nothing.
+// (world::apply_terrain_rules). Weights that already match change nothing.
 TerrainAuthoringResult apply_terrain_rules_action(ecs::Registry& registry, EditHistory& history,
                                                   ecs::Entity entity);
 
 // A layer map set to `texture` (a null id clears it): one settings entry.
 TerrainAuthoringResult set_terrain_layer_texture(ecs::Registry& registry, EditHistory& history,
                                                  ecs::Entity entity, std::uint32_t layer,
-                                                 TerrainLayerMap map,
-                                                 const assets::AssetId& texture);
+                                                 TerrainLayerMap map, const core::AssetId& texture);
 
 // Why the entity's terrain is not drawn or collided with, for the Inspector: another terrain is
 // the scene's one (ADR-0035 section 1), it is not a root, it has no finite Transform position, or

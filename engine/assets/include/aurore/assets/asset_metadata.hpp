@@ -4,6 +4,7 @@
 // foundation, Phase 12a, human-approved 2026-09-16).
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <nlohmann/json_fwd.hpp>
 #include <optional>
@@ -11,7 +12,8 @@
 #include <string>
 #include <string_view>
 
-#include "aurore/assets/asset_id.hpp"
+#include "aurore/core/asset_id.hpp"
+#include "aurore/core/error.hpp"
 
 namespace aurore::assets {
 
@@ -45,7 +47,7 @@ public:
 // surveyed peer engine's own identical sidecar-per-asset convention
 // (research.md Question 1).
 struct AssetMetadata {
-    AssetId id;
+    core::AssetId id;
     // FNV-1a64 hex digest of the source file's contents at the time
     // this sidecar was last written - staleness detection only this
     // milestone (spec.md's non-goals: no automatic reimport-on-change/
@@ -65,26 +67,22 @@ void from_json(const nlohmann::json& j, AssetMetadata& metadata);
 // FNV-1a64 hex digest of `path`'s current file contents. Not a
 // cryptographic hash - collision resistance for staleness detection is
 // a correctness property here, not a security one (plan.md's "Risks").
-// Throws std::runtime_error if `path` cannot be opened for reading.
-[[nodiscard]] std::string compute_content_hash(const std::filesystem::path& path);
-
-// Replaces `path` with `text` through a temporary file in the same folder plus a rename, so a
-// failure never leaves a truncated or half-written file (a sidecar or material file is reference
-// data). Throws std::runtime_error, after removing the temporary file, when it cannot be written.
-void write_file_atomic(const std::filesystem::path& path, std::string_view text);
+// An Io error when `path` cannot be read.
+[[nodiscard]] std::expected<std::string, core::Error>
+compute_content_hash(const std::filesystem::path& path);
 
 // Reads `<source_path>.meta.json` if it already exists (returning its
 // contents unmodified - this is the ONLY function that ever creates a
 // new AssetId for a given source file, and only when no sidecar yet
 // exists for it); otherwise mints a new AssetId (AssetId::generate()),
 // computes `source_path`'s current content hash, records
-// `importer_name`/`importer_version`, writes a fresh sidecar, and
-// returns it. `kind` is only recorded in a newly minted sidecar; an existing sidecar's kind is
-// returned as stored and the caller decides whether it fits. Throws std::runtime_error if
-// `source_path` itself doesn't exist, or if writing a new sidecar fails.
-[[nodiscard]] AssetMetadata load_or_create_sidecar(const std::filesystem::path& source_path,
-                                                   const std::string& importer_name,
-                                                   int importer_version,
-                                                   AssetKind kind = AssetKind::Mesh);
+// `importer_name`/`importer_version`, writes a fresh sidecar atomically (core::fs::write_atomic),
+// and returns it. `kind` is only recorded in a newly minted sidecar; an existing sidecar's kind is
+// returned as stored and the caller decides whether it fits. Errors (ADR-0042 Decision 4): Io when
+// `source_path` does not exist or a file cannot be read or written, Parse for a sidecar that is
+// not metadata JSON, Unsupported for an unknown `"kind"`.
+[[nodiscard]] std::expected<AssetMetadata, core::Error>
+load_or_create_sidecar(const std::filesystem::path& source_path, const std::string& importer_name,
+                       int importer_version, AssetKind kind = AssetKind::Mesh);
 
 } // namespace aurore::assets

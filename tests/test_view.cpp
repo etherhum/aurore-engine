@@ -5,6 +5,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <set>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 using namespace aurore::ecs;
 
@@ -116,4 +118,59 @@ TEST_CASE("View can mutate component data through yielded references", "[ecs]") 
 
     CHECK(registry.get<A>(e).value == 100);
     CHECK(registry.get<B>(e).value == 200);
+}
+
+TEST_CASE("Const queries tolerate gaps between component pools in different registries", "[ecs]") {
+    Registry other;
+    other.emplace<B>(other.create(), 42);
+
+    Registry registry;
+    const Entity entity = registry.create();
+    registry.emplace<A>(entity, 7);
+    registry.emplace<C>(entity, 9);
+    const Registry& read = registry;
+
+    CHECK_FALSE(read.has<B>(entity));
+    const ConstView<A, B, C> missing(read);
+    CHECK(missing.begin() == missing.end());
+    const View<B> writable(registry);
+    CHECK(writable.begin() == writable.end());
+    CHECK(read.has<A>(entity));
+    static_assert(std::is_same_v<decltype(read.get<A>(entity)), const A&>);
+
+    const ConstView<A, C> view(read);
+    REQUIRE(view.begin() != view.end());
+    auto [found, a, c] = *view.begin();
+    static_assert(std::is_same_v<decltype(a), const A&>);
+    static_assert(std::is_same_v<decltype(c), const C&>);
+    CHECK(found == entity);
+    CHECK(&a == &read.get<A>(entity));
+    CHECK(c.value == 9);
+    registry.destroy(entity);
+    CHECK_FALSE(read.has<A>(entity));
+}
+
+TEST_CASE("View follows the smallest pool through gaps and reconstructed generations", "[ecs]") {
+    Registry registry;
+    const Entity stale = registry.create();
+    registry.destroy(stale);
+    const Entity first = registry.create();
+    const Entity second = registry.create();
+    const Entity skip = registry.create();
+    for (const Entity entity : {first, second, registry.create(), registry.create()}) {
+        registry.emplace<A>(entity);
+    }
+    for (const Entity entity : {second, skip, first}) {
+        registry.emplace<B>(entity);
+    }
+    const View<A, B> view(registry);
+    // Adding unrelated component types must leave the cached pool addresses valid.
+    registry.emplace<C>(first);
+    std::vector<Entity> seen;
+    for (auto [entity, a, b] : view) {
+        seen.push_back(entity);
+        CHECK(&a == &registry.get<A>(entity));
+        CHECK(&b == &registry.get<B>(entity));
+    }
+    CHECK(seen == std::vector<Entity>{second, first});
 }

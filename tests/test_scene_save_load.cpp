@@ -1,9 +1,10 @@
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
+#include <aurore/core/error.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/scene_migration.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/scene_io/scene_migration.hpp>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -16,10 +17,11 @@
 
 #include "test_scratch.hpp"
 
-using namespace aurore::scene;
+using namespace aurore::scene_io;
+using namespace aurore::world;
 using aurore::ecs::Entity;
 using aurore::ecs::EntityGuid;
-using aurore::ecs::Transform;
+using aurore::world::Transform;
 
 namespace {
 std::filesystem::path temp_scene_path(const std::string& name) {
@@ -40,10 +42,10 @@ TEST_CASE("Scene save/load round-trip: multi-level hierarchy with Transform data
     original.set_parent(grandchild, child);
 
     const auto path = temp_scene_path("round_trip");
-    original.save(path);
+    REQUIRE(original.save(path));
 
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
 
     // Collect loaded entities via the Transform pool (order matches
@@ -87,10 +89,10 @@ TEST_CASE("Scene save/load round-trip: entities are independent of original Enti
     original.registry().emplace<Transform>(e, Transform{.position = {42.0F, 0.0F, 0.0F}});
 
     const auto path = temp_scene_path("handle_independence");
-    original.save(path);
+    REQUIRE(original.save(path));
 
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
 
     // Loaded scene's Registry is fresh - reconstructed handles are not
@@ -113,7 +115,11 @@ TEST_CASE("Scene::load rejects a non-contiguous entity id", "[scene]") {
     }
 
     Scene scene;
-    CHECK_THROWS(scene.load(path));
+    {
+        const auto loaded = scene.load(path);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aurore::core::ErrorCode::Invalid);
+    }
     std::filesystem::remove(path);
 }
 
@@ -125,7 +131,11 @@ TEST_CASE("Scene::load rejects an out-of-range parent_ref", "[scene]") {
     }
 
     Scene scene;
-    CHECK_THROWS(scene.load(path));
+    {
+        const auto loaded = scene.load(path);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aurore::core::ErrorCode::Invalid);
+    }
     std::filesystem::remove(path);
 }
 
@@ -137,7 +147,11 @@ TEST_CASE("Scene::load rejects an unsupported version", "[scene]") {
     }
 
     Scene scene;
-    CHECK_THROWS(scene.load(path));
+    {
+        const auto loaded = scene.load(path);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aurore::core::ErrorCode::Unsupported);
+    }
     std::filesystem::remove(path);
 }
 
@@ -167,12 +181,12 @@ TEST_CASE(
     original.registry().emplace<aurore::ecs::Name>(named_root, aurore::ecs::Name{.value = "Crate"});
     original.registry().emplace<aurore::ecs::Name>(duplicate_a,
                                                    aurore::ecs::Name{.value = "Crate"});
-    original.save(path);
+    REQUIRE(original.save(path));
 
     {
         std::ifstream file(path);
         const nlohmann::json root = nlohmann::json::parse(file);
-        CHECK(root.at("version").get<int>() == aurore::scene::kSceneFileVersion);
+        CHECK(root.at("version").get<int>() == aurore::scene_io::kSceneFileVersion);
         std::size_t named = 0;
         for (const auto& entity_json : root.at("entities")) {
             if (entity_json.at("components").contains("Name")) {
@@ -183,7 +197,7 @@ TEST_CASE(
     }
 
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::vector<std::string> names;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(loaded.registry())) {
         (void)transform;
@@ -208,7 +222,7 @@ TEST_CASE("Scene::load of a version-1 file written before names existed loads un
     }
 
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     std::size_t count = 0;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
         (void)transform;
@@ -231,7 +245,7 @@ TEST_CASE("Scene::load keeps the scene when a Name value is hostile", "[scene][n
     }
 
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     std::size_t named = 0;
     std::size_t total = 0;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
@@ -263,7 +277,11 @@ TEST_CASE("Scene::load treats ill-formed UTF-8 bytes in a file as a malformed sc
     }
 
     Scene scene;
-    CHECK_THROWS(scene.load(path));
+    {
+        const auto loaded = scene.load(path);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aurore::core::ErrorCode::Parse);
+    }
     std::size_t count = 0;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
         (void)entity;
@@ -280,7 +298,7 @@ constexpr const char* kTransformJson =
 
 std::size_t count_lights(Scene& scene) {
     std::size_t count = 0;
-    for (auto [entity, light] : aurore::ecs::View<aurore::ecs::Light>(scene.registry())) {
+    for (auto [entity, light] : aurore::ecs::View<aurore::world::Light>(scene.registry())) {
         (void)entity;
         (void)light;
         ++count;
@@ -293,8 +311,8 @@ TEST_CASE(
     "Scene save/load round-trips lights with identical parameters, writes the current version and "
     "saves a Light entity by its Transform",
     "[scene][light]") {
-    using aurore::ecs::Light;
-    using aurore::ecs::LightType;
+    using aurore::world::Light;
+    using aurore::world::LightType;
     const auto path = temp_scene_path("lights");
 
     const Light sun{.type = LightType::Directional,
@@ -323,18 +341,18 @@ TEST_CASE(
         original.registry().emplace<Light>(lamp_entity, lamp);
         // A light without a Transform is not an enumerated entity (KI-0008): not saved.
         original.registry().emplace<Light>(no_transform, lamp);
-        original.save(path);
+        REQUIRE(original.save(path));
     }
 
     {
         std::ifstream file(path);
         const nlohmann::json root = nlohmann::json::parse(file);
-        CHECK(root.at("version").get<int>() == aurore::scene::kSceneFileVersion);
+        CHECK(root.at("version").get<int>() == aurore::scene_io::kSceneFileVersion);
         CHECK(root.at("entities").size() == 2);
     }
 
     Scene loaded;
-    REQUIRE_NOTHROW(loaded.load(path));
+    REQUIRE(loaded.load(path));
     CHECK(count_lights(loaded) == 2);
     for (auto [entity, light] : aurore::ecs::View<Light>(loaded.registry())) {
         const Light& expected = light.type == LightType::Point ? lamp : sun;
@@ -363,7 +381,7 @@ TEST_CASE("Scene::load of a version-1 file without lights loads unchanged", "[sc
     }
 
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     CHECK(count_lights(scene) == 0);
     std::size_t entities = 0;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
@@ -390,7 +408,7 @@ TEST_CASE("Scene::load keeps the scene and its other lights when one Light value
     }
 
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     std::size_t entities = 0;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
         (void)entity;
@@ -399,7 +417,7 @@ TEST_CASE("Scene::load keeps the scene and its other lights when one Light value
     }
     CHECK(entities == 3); // the unusable lights did not drop their entities
     REQUIRE(count_lights(scene) == 1);
-    for (auto [entity, light] : aurore::ecs::View<aurore::ecs::Light>(scene.registry())) {
+    for (auto [entity, light] : aurore::ecs::View<aurore::world::Light>(scene.registry())) {
         (void)entity;
         CHECK(light.range == 3.0F);
     }
@@ -409,7 +427,7 @@ TEST_CASE("Scene::load keeps the scene and its other lights when one Light value
 namespace {
 std::size_t count_material_refs(Scene& scene) {
     std::size_t count = 0;
-    for (auto [entity, ref] : aurore::ecs::View<aurore::ecs::MaterialRef>(scene.registry())) {
+    for (auto [entity, ref] : aurore::ecs::View<aurore::world::MaterialRef>(scene.registry())) {
         (void)entity;
         (void)ref;
         ++count;
@@ -422,11 +440,11 @@ TEST_CASE("Scene save/load round-trips a MaterialRef with the identical id, writ
           "version and "
           "writes only the id",
           "[scene][material]") {
-    using aurore::ecs::MaterialRef;
-    using aurore::ecs::MeshRenderer;
+    using aurore::world::MaterialRef;
+    using aurore::world::MeshRenderer;
     const auto path = temp_scene_path("material_ref");
-    const aurore::assets::AssetId mesh = aurore::assets::AssetId::generate();
-    const aurore::assets::AssetId material = aurore::assets::AssetId::generate();
+    const aurore::core::AssetId mesh = aurore::core::AssetId::generate();
+    const aurore::core::AssetId material = aurore::core::AssetId::generate();
     {
         Scene original;
         const Entity with = original.registry().create();
@@ -436,13 +454,13 @@ TEST_CASE("Scene save/load round-trips a MaterialRef with the identical id, writ
         original.registry().emplace<MeshRenderer>(with, MeshRenderer{.mesh = mesh});
         original.registry().emplace<MeshRenderer>(without, MeshRenderer{.mesh = mesh});
         original.registry().emplace<MaterialRef>(with, MaterialRef{.material = material});
-        original.save(path);
+        REQUIRE(original.save(path));
     }
 
     {
         std::ifstream file(path);
         const nlohmann::json root = nlohmann::json::parse(file);
-        CHECK(root.at("version").get<int>() == aurore::scene::kSceneFileVersion);
+        CHECK(root.at("version").get<int>() == aurore::scene_io::kSceneFileVersion);
         std::size_t with_reference = 0;
         for (const nlohmann::json& entity : root.at("entities")) {
             const nlohmann::json& components = entity.at("components");
@@ -458,7 +476,7 @@ TEST_CASE("Scene save/load round-trips a MaterialRef with the identical id, writ
     }
 
     Scene loaded;
-    REQUIRE_NOTHROW(loaded.load(path));
+    REQUIRE(loaded.load(path));
     REQUIRE(count_material_refs(loaded) == 1);
     for (auto [entity, ref] : aurore::ecs::View<MaterialRef>(loaded.registry())) {
         CHECK(ref.material == material);
@@ -480,7 +498,7 @@ TEST_CASE("Scene::load of a version-1 file without MaterialRef and with an unkno
     }
 
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     CHECK(count_material_refs(scene) == 0);
     std::size_t entities = 0;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
@@ -496,7 +514,7 @@ TEST_CASE("Scene::load keeps every entity and the usable references when a Mater
           "unusable",
           "[scene][material]") {
     const auto path = temp_scene_path("hostile_material");
-    const aurore::assets::AssetId good = aurore::assets::AssetId::generate();
+    const aurore::core::AssetId good = aurore::core::AssetId::generate();
     {
         std::ofstream file(path);
         file << R"({"version": 1, "entities": [)"
@@ -511,7 +529,7 @@ TEST_CASE("Scene::load keeps every entity and the usable references when a Mater
     }
 
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     std::size_t entities = 0;
     for (auto [entity, transform] : aurore::ecs::View<Transform>(scene.registry())) {
         (void)entity;
@@ -520,7 +538,7 @@ TEST_CASE("Scene::load keeps every entity and the usable references when a Mater
     }
     CHECK(entities == 4); // the unusable references did not drop their entities
     REQUIRE(count_material_refs(scene) == 1);
-    for (auto [entity, ref] : aurore::ecs::View<aurore::ecs::MaterialRef>(scene.registry())) {
+    for (auto [entity, ref] : aurore::ecs::View<aurore::world::MaterialRef>(scene.registry())) {
         (void)entity;
         CHECK(ref.material == good);
     }
@@ -581,7 +599,7 @@ TEST_CASE("Scene GUIDs preserve all 64 bits and resolve hierarchy across differe
     original.registry().emplace<Transform>(child);
     original.registry().emplace<Transform>(parent);
     original.set_parent(child, parent);
-    original.save(path);
+    REQUIRE(original.save(path));
 
     const auto saved = read_json(path);
     const auto& entities = saved.at("entities");
@@ -595,7 +613,7 @@ TEST_CASE("Scene GUIDs preserve all 64 bits and resolve hierarchy across differe
     // Reserve slots so neither the file-local IDs nor the old handles identify the new entities.
     static_cast<void>(registry.create(EntityGuid{2}));
     static_cast<void>(registry.create(EntityGuid{3}));
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     const Entity restored_parent = registry.find(parent_guid);
     const Entity restored_child = registry.find(child_guid);
     REQUIRE(registry.valid(restored_parent));
@@ -604,7 +622,7 @@ TEST_CASE("Scene GUIDs preserve all 64 bits and resolve hierarchy across differe
     CHECK(registry.get<EntityGuid>(restored_child) == child_guid);
     REQUIRE(registry.has<Parent>(restored_child));
     CHECK(registry.get<Parent>(restored_child).parent == restored_parent);
-    loaded.save(path);
+    REQUIRE(loaded.save(path));
     CHECK(read_json(path) == saved);
 }
 
@@ -626,7 +644,11 @@ TEST_CASE("Scene rejects missing, malformed, duplicate or already live GUIDs bef
     entities.at(0)["guid"] = "0000000000000001";
     const auto check_rejection = [&] {
         write_scene_file(path, document);
-        CHECK_THROWS_AS(scene.load(path), std::runtime_error);
+        {
+            const auto loaded = scene.load(path);
+            REQUIRE_FALSE(loaded);
+            CHECK(loaded.error().code == aurore::core::ErrorCode::Invalid);
+        }
         CHECK(scene.exposure() == ExposureSettings{.ev100 = 10.0F});
         CHECK(registry.find(occupied) == existing);
         CHECK(registry.find(EntityGuid{1}) == aurore::ecs::kNullEntity);
@@ -659,22 +681,22 @@ TEST_CASE("Scene rejects missing, malformed, duplicate or already live GUIDs bef
 TEST_CASE("Scene save/load round-trips the environment with the identical id and writes the "
           "current version",
           "[scene][environment]") {
-    const aurore::assets::AssetId sky = aurore::assets::AssetId::generate();
+    const aurore::core::AssetId sky = aurore::core::AssetId::generate();
     Scene original;
     original.registry().emplace<Transform>(original.registry().create(), Transform{});
     original.set_environment(EnvironmentSettings{
         .asset = sky, .intensity = 2.5F, .yaw_degrees = -37.5F, .visible = true});
 
     const auto path = temp_scene_path("environment_round_trip");
-    original.save(path);
+    REQUIRE(original.save(path));
     const nlohmann::json written = read_json(path);
-    CHECK(written.at("version") == aurore::scene::kSceneFileVersion);
+    CHECK(written.at("version") == aurore::scene_io::kSceneFileVersion);
     REQUIRE(written.contains("environment"));
     CHECK(written.at("environment").at("asset") == sky.to_string());
     CHECK(written.at("environment").at("visible") == true);
 
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
     REQUIRE(loaded.environment().has_value());
     CHECK(loaded.environment()->asset == sky);
@@ -688,14 +710,14 @@ TEST_CASE("the environment floats survive the file bit for bit", "[scene][enviro
     // Written as doubles, read back as floats: values that are not exactly representable in
     // decimal must come back identical, or an undo after a reload would no longer match.
     Scene original;
-    original.set_environment(EnvironmentSettings{.asset = aurore::assets::AssetId::generate(),
+    original.set_environment(EnvironmentSettings{.asset = aurore::core::AssetId::generate(),
                                                  .intensity = 0.1F,
                                                  .yaw_degrees = 123.456F,
                                                  .visible = false});
     const auto path = temp_scene_path("environment_float_bits");
-    original.save(path);
+    REQUIRE(original.save(path));
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
     CHECK(loaded.environment() == original.environment());
 }
@@ -705,7 +727,7 @@ TEST_CASE("a scene without an environment saves without the key and an old file 
     Scene original;
     original.registry().emplace<Transform>(original.registry().create(), Transform{});
     const auto path = temp_scene_path("environment_absent");
-    original.save(path);
+    REQUIRE(original.save(path));
     CHECK_FALSE(read_json(path).contains("environment"));
     std::filesystem::remove(path);
 
@@ -713,8 +735,8 @@ TEST_CASE("a scene without an environment saves without the key and an old file 
     // a scene that has one clears it (load replaces the environment).
     write_scene_file(path, scene_with());
     Scene scene;
-    scene.set_environment(EnvironmentSettings{.asset = aurore::assets::AssetId::generate()});
-    scene.load(path);
+    scene.set_environment(EnvironmentSettings{.asset = aurore::core::AssetId::generate()});
+    REQUIRE(scene.load(path));
     std::filesystem::remove(path);
     CHECK_FALSE(scene.environment().has_value());
     CHECK(entity_count(scene) == 1);
@@ -722,7 +744,7 @@ TEST_CASE("a scene without an environment saves without the key and an old file 
 
 TEST_CASE("Scene::load keeps the scene and clears a malformed environment",
           "[scene][environment]") {
-    const std::string id = aurore::assets::AssetId::generate().to_string();
+    const std::string id = aurore::core::AssetId::generate().to_string();
     const std::string null_id = "00000000-0000-0000-0000-000000000000";
     const std::vector<nlohmann::json> malformed = {
         "a string",
@@ -743,7 +765,7 @@ TEST_CASE("Scene::load keeps the scene and clears a malformed environment",
         const auto path = temp_scene_path("environment_malformed");
         write_scene_file(path, scene_with({{"environment", value}}));
         Scene scene;
-        CHECK_NOTHROW(scene.load(path));
+        CHECK(scene.load(path));
         std::filesystem::remove(path);
         CHECK_FALSE(scene.environment().has_value());
         CHECK(entity_count(scene) == 1);
@@ -752,11 +774,11 @@ TEST_CASE("Scene::load keeps the scene and clears a malformed environment",
 
 TEST_CASE("Scene::load fills defaults for the optional environment members",
           "[scene][environment]") {
-    const aurore::assets::AssetId sky = aurore::assets::AssetId::generate();
+    const aurore::core::AssetId sky = aurore::core::AssetId::generate();
     const auto path = temp_scene_path("environment_defaults");
     write_scene_file(path, scene_with({{"environment", {{"asset", sky.to_string()}}}}));
     Scene scene;
-    scene.load(path);
+    REQUIRE(scene.load(path));
     std::filesystem::remove(path);
     REQUIRE(scene.environment().has_value());
     CHECK(scene.environment() ==
@@ -771,7 +793,7 @@ TEST_CASE("an environment whose asset resolves to nothing is kept and re-saved v
           "[scene][environment]") {
     // The scene layer only holds the id: a stale, wrong-kind or deleted asset is the editor's to
     // report, and a load followed by a save must not drop it.
-    const aurore::assets::AssetId stale = aurore::assets::AssetId::generate();
+    const aurore::core::AssetId stale = aurore::core::AssetId::generate();
     const auto first = temp_scene_path("environment_stale_a");
     const auto second = temp_scene_path("environment_stale_b");
     write_scene_file(first, scene_with({{"environment",
@@ -780,8 +802,8 @@ TEST_CASE("an environment whose asset resolves to nothing is kept and re-saved v
                                           {"yaw_degrees", 270.0},
                                           {"visible", true}}}}));
     Scene scene;
-    scene.load(first);
-    scene.save(second);
+    REQUIRE(scene.load(first));
+    REQUIRE(scene.save(second));
     const nlohmann::json resaved = read_json(second);
     std::filesystem::remove(first);
     std::filesystem::remove(second);
@@ -801,11 +823,11 @@ TEST_CASE("Scene::load ignores unknown root keys, the tolerance an older reader 
     const auto path = temp_scene_path("environment_unknown_root");
     write_scene_file(path, scene_with({{"future_setting", {{"anything", {1, 2, 3}}}}}));
     Scene scene;
-    CHECK_NOTHROW(scene.load(path));
+    CHECK(scene.load(path));
     CHECK(entity_count(scene) == 1);
     CHECK_FALSE(scene.environment().has_value());
     const auto resaved = temp_scene_path("environment_unknown_root_resaved");
-    scene.save(resaved);
+    REQUIRE(scene.save(resaved));
     CHECK_FALSE(read_json(resaved).contains("future_setting"));
     std::filesystem::remove(path);
     std::filesystem::remove(resaved);
@@ -837,11 +859,11 @@ Entity find_named(Scene& scene, const std::string& name) {
 TEST_CASE(
     "Scene save/load round-trips rigid bodies and colliders exactly and writes the current version",
     "[scene][physics]") {
-    using aurore::ecs::Collider;
-    using aurore::ecs::RigidBody;
     using aurore::physics::BoxShape;
     using aurore::physics::MotionType;
     using aurore::physics::SphereShape;
+    using aurore::world::Collider;
+    using aurore::world::RigidBody;
     const auto path = temp_scene_path("physics");
     const auto resaved = temp_scene_path("physics_resaved");
 
@@ -879,11 +901,11 @@ TEST_CASE(
         const Entity no_transform = registry.create();
         registry.emplace<RigidBody>(no_transform, crate_body);
         registry.emplace<Collider>(no_transform, crate_collider);
-        original.save(path);
+        REQUIRE(original.save(path));
     }
 
     const nlohmann::json file = read_json(path);
-    CHECK(file.at("version").get<int>() == aurore::scene::kSceneFileVersion);
+    CHECK(file.at("version").get<int>() == aurore::scene_io::kSceneFileVersion);
     CHECK(file.at("entities").size() == 4);
     // No runtime body id is ever written: the entries hold exactly their documented keys.
     for (const auto& entity : file.at("entities")) {
@@ -897,7 +919,7 @@ TEST_CASE(
     }
 
     Scene loaded;
-    REQUIRE_NOTHROW(loaded.load(path));
+    REQUIRE(loaded.load(path));
     CHECK(count_of<RigidBody>(loaded) == 3);
     CHECK(count_of<Collider>(loaded) == 3);
     auto& registry = loaded.registry();
@@ -929,7 +951,7 @@ TEST_CASE(
     CHECK(registry.has<Collider>(child));
 
     // A second save writes the same physics entries: nothing drifts across a reload.
-    loaded.save(resaved);
+    REQUIRE(loaded.save(resaved));
     const nlohmann::json second = read_json(resaved);
     REQUIRE(second.at("entities").size() == file.at("entities").size());
     // Matched by name, not by array position, so the check does not depend on pool order.
@@ -961,13 +983,13 @@ TEST_CASE("Scene::load of a version-1 file without physics entries loads unchang
     const auto path = temp_scene_path("legacy_no_physics");
     write_scene_file(path, scene_with());
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     CHECK(entity_count(scene) == 1);
-    CHECK(count_of<aurore::ecs::RigidBody>(scene) == 0);
-    CHECK(count_of<aurore::ecs::Collider>(scene) == 0);
+    CHECK(count_of<aurore::world::RigidBody>(scene) == 0);
+    CHECK(count_of<aurore::world::Collider>(scene) == 0);
     // Re-saving adds no physics key to an entity that has none.
     const auto resaved = temp_scene_path("legacy_no_physics_resaved");
-    scene.save(resaved);
+    REQUIRE(scene.save(resaved));
     const nlohmann::json resaved_file = read_json(resaved);
     const auto& components = resaved_file.at("entities")[0].at("components");
     CHECK_FALSE(components.contains("RigidBody"));
@@ -996,14 +1018,14 @@ TEST_CASE("Scene::load keeps every entity and the usable physics when one value 
     }
 
     Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    REQUIRE(scene.load(path));
     CHECK(entity_count(scene) == 4); // no unusable value drops its entity
     // Entity 0 keeps its collider, entity 1 its body, entity 3 both; the rest are dropped.
-    CHECK(count_of<aurore::ecs::RigidBody>(scene) == 2);
-    CHECK(count_of<aurore::ecs::Collider>(scene) == 2);
+    CHECK(count_of<aurore::world::RigidBody>(scene) == 2);
+    CHECK(count_of<aurore::world::Collider>(scene) == 2);
     std::size_t complete = 0;
-    for (auto [entity, body] : aurore::ecs::View<aurore::ecs::RigidBody>(scene.registry())) {
-        if (scene.registry().has<aurore::ecs::Collider>(entity)) {
+    for (auto [entity, body] : aurore::ecs::View<aurore::world::RigidBody>(scene.registry())) {
+        if (scene.registry().has<aurore::world::Collider>(entity)) {
             ++complete;
             CHECK(body.mass == 2.0F);
         }

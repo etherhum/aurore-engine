@@ -1,8 +1,11 @@
 #include "editor_args.hpp"
 
+#include <aurore/core/utf8.hpp>
+
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -17,8 +20,9 @@ namespace {
 bool is_flag(std::string_view text) {
     const auto name = text.substr(0, text.find('='));
     return name == "--project" || name == "--scene" || name == "--log-file" ||
-           name == "--automation" || name == "--no-automation" || name == "--fixed-step" ||
-           name == "--render-size" || name == "--scenario" || name == "--out";
+           name == "--log-level" || name == "--automation" || name == "--no-automation" ||
+           name == "--fixed-step" || name == "--render-size" || name == "--scenario" ||
+           name == "--out";
 }
 
 double fixed_step(std::string_view text) {
@@ -31,6 +35,15 @@ double fixed_step(std::string_view text) {
             std::format("--fixed-step needs seconds in [0, {}]", kMaxFixedStep));
     }
     return seconds;
+}
+
+core::LogLevel log_level(std::string_view text) {
+    const std::optional<core::LogLevel> level = core::parse_log_level(text);
+    if (!level) {
+        throw std::invalid_argument(
+            "--log-level needs trace, debug, info, warning, error, critical or off");
+    }
+    return *level;
 }
 
 RenderSize render_size(std::string_view text) {
@@ -56,7 +69,7 @@ RenderSize render_size(std::string_view text) {
 
 const char* editor_usage() noexcept {
     return "usage: aurore_editor [--project <project folder>] [--scene <scene file>] "
-           "[--log-file <log file>] [--automation | --no-automation] "
+           "[--log-file <log file>] [--log-level <level>] [--automation | --no-automation] "
            "[--fixed-step <seconds>] [--render-size WIDTHxHEIGHT] [--scenario <file> --out <dir>]";
 }
 
@@ -91,15 +104,17 @@ EditorArgs parse_editor_args(std::span<const std::string> args) {
             return value;
         };
         if (name == "--scenario") {
-            parsed.scenario = scene_path_from_text(read(parsed.scenario, "a scenario file"));
+            parsed.scenario = core::path_from_utf8(read(parsed.scenario, "a scenario file"));
         } else if (name == "--out") {
-            parsed.out = scene_path_from_text(read(parsed.out, "an output directory"));
+            parsed.out = core::path_from_utf8(read(parsed.out, "an output directory"));
         } else if (name == "--project") {
-            parsed.project_dir = scene_path_from_text(read(parsed.project_dir, "a project folder"));
+            parsed.project_dir = core::path_from_utf8(read(parsed.project_dir, "a project folder"));
         } else if (name == "--scene") {
-            parsed.scene = scene_path_from_text(read(parsed.scene, "a scene file"));
+            parsed.scene = core::path_from_utf8(read(parsed.scene, "a scene file"));
         } else if (name == "--log-file") {
-            parsed.log_file = scene_path_from_text(read(parsed.log_file, "a log file"));
+            parsed.log_file = core::path_from_utf8(read(parsed.log_file, "a log file"));
+        } else if (name == "--log-level") {
+            parsed.log_level = log_level(read(parsed.log_level, "a level"));
         } else if (name == "--fixed-step") {
             parsed.frames.fixed_step = fixed_step(read(parsed.frames.fixed_step, "seconds"));
         } else if (name == "--render-size") {

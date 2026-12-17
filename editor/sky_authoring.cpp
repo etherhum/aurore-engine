@@ -7,14 +7,14 @@
 
 namespace aurore::editor {
 
-void set_scene_exposure(scene::Scene& scene, EditHistory& history,
-                        const scene::ExposureSettings& after) {
+void set_scene_exposure(scene_io::Scene& scene, EditHistory& history,
+                        const world::ExposureSettings& after) {
     if (!std::isfinite(after.ev100)) {
         return;
     }
-    const scene::ExposureSettings clamped{
+    const world::ExposureSettings clamped{
         .ev100 = std::clamp(after.ev100, core::kMinEv100, core::kMaxEv100)};
-    const scene::ExposureSettings before = scene.exposure();
+    const world::ExposureSettings before = scene.exposure();
     if (before == clamped) {
         return;
     }
@@ -22,9 +22,9 @@ void set_scene_exposure(scene::Scene& scene, EditHistory& history,
     history.record_exposure(before, clamped);
 }
 
-void set_scene_sky(scene::Scene& scene, EditHistory& history,
-                   const std::optional<scene::SkySettings>& after) {
-    std::optional<scene::SkySettings> clamped = after;
+void set_scene_sky(scene_io::Scene& scene, EditHistory& history,
+                   const std::optional<world::SkySettings>& after) {
+    std::optional<world::SkySettings> clamped = after;
     if (clamped.has_value()) {
         if (!std::isfinite(clamped->aerosol_density)) {
             return;
@@ -38,7 +38,7 @@ void set_scene_sky(scene::Scene& scene, EditHistory& history,
             channel = std::clamp(channel, 0.0F, 1.0F);
         }
     }
-    const std::optional<scene::SkySettings> before = scene.sky();
+    const std::optional<world::SkySettings> before = scene.sky();
     if (before == clamped) {
         return;
     }
@@ -46,11 +46,11 @@ void set_scene_sky(scene::Scene& scene, EditHistory& history,
     history.record_sky(before, clamped);
 }
 
-void enable_scene_sky(scene::Scene& scene, EditHistory& history, bool enabled) {
+void enable_scene_sky(scene_io::Scene& scene, EditHistory& history, bool enabled) {
     if (!enabled) {
         set_scene_sky(scene, history, std::nullopt);
     } else if (!scene.sky().has_value()) {
-        set_scene_sky(scene, history, scene::SkySettings{});
+        set_scene_sky(scene, history, world::SkySettings{});
     }
 }
 

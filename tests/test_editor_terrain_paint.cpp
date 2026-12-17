@@ -3,10 +3,11 @@
 // of its dirty rectangle's weights (undo and redo restore exactly) and the tool's press/release
 // controller with the Paint brush.
 
-#include <aurore/ecs/components.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <array>
 #include <catch2/catch_approx.hpp>
@@ -27,7 +28,7 @@
 using namespace aurore;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
-using aurore::ecs::Terrain;
+using aurore::world::Terrain;
 using Catch::Approx;
 using editor::SculptBrush;
 using editor::TerrainLayerShares;
@@ -35,11 +36,11 @@ using editor::TerrainSampleRect;
 
 namespace {
 
-using Bytes = std::array<std::uint8_t, ecs::kTerrainLayerCount>;
+using Bytes = std::array<std::uint8_t, world::kTerrainLayerCount>;
 
 constexpr std::uint32_t kSide = 65; // 64 m wide at 1 m spacing, centred: x and z in [-32, 32]
-constexpr std::uint32_t kGrass = ecs::kTerrainGrassLayer;
-constexpr std::uint32_t kRock = ecs::kTerrainRockLayer;
+constexpr std::uint32_t kGrass = world::kTerrainGrassLayer;
+constexpr std::uint32_t kRock = world::kTerrainRockLayer;
 
 // A flat terrain whose every sample is all dirt.
 Terrain dirt_terrain() {
@@ -47,17 +48,18 @@ Terrain dirt_terrain() {
     settings.sample_count = kSide;
     settings.spacing = 1.0F;
     settings.height_scale = 100.0F;
-    Terrain terrain = scene::make_generated_terrain(settings);
+    Terrain terrain = procedural::make_generated_terrain(settings);
     terrain.heights.assign(static_cast<std::size_t>(kSide) * kSide, 32768);
-    terrain.weights.assign(static_cast<std::size_t>(kSide) * kSide * ecs::kTerrainLayerCount, 0);
-    for (std::size_t i = 0; i < terrain.weights.size(); i += ecs::kTerrainLayerCount) {
-        terrain.weights[i + ecs::kTerrainDirtLayer] = 255;
+    terrain.weights.assign(static_cast<std::size_t>(kSide) * kSide * world::kTerrainLayerCount, 0);
+    for (std::size_t i = 0; i < terrain.weights.size(); i += world::kTerrainLayerCount) {
+        terrain.weights[i + world::kTerrainDirtLayer] = 255;
     }
     return terrain;
 }
 
 Bytes weights_at(const Terrain& terrain, std::uint32_t x, std::uint32_t z) {
-    const std::size_t base = ((static_cast<std::size_t>(z) * kSide) + x) * ecs::kTerrainLayerCount;
+    const std::size_t base =
+        ((static_cast<std::size_t>(z) * kSide) + x) * world::kTerrainLayerCount;
     return {terrain.weights[base], terrain.weights[base + 1], terrain.weights[base + 2],
             terrain.weights[base + 3]};
 }
@@ -78,9 +80,9 @@ bool all_normalised(const Terrain& terrain) {
     return true;
 }
 
-Entity add_terrain(scene::Scene& scene, Terrain terrain) {
+Entity add_terrain(scene_io::Scene& scene, Terrain terrain) {
     const Entity entity = scene.registry().create();
-    scene.registry().emplace<ecs::Transform>(entity, ecs::Transform{});
+    scene.registry().emplace<world::Transform>(entity, world::Transform{});
     scene.registry().emplace<Terrain>(entity, std::move(terrain));
     return entity;
 }
@@ -140,7 +142,7 @@ TEST_CASE("painting moves the layer's share towards 1 and keeps the sum", "[edit
     editor::paint_layer_shares(over, kGrass, 4.0);
     CHECK(over == TerrainLayerShares{0.0, 1.0, 0.0, 0.0});
     TerrainLayerShares invalid = shares;
-    editor::paint_layer_shares(invalid, ecs::kTerrainLayerCount, 0.5);
+    editor::paint_layer_shares(invalid, world::kTerrainLayerCount, 0.5);
     editor::paint_layer_shares(invalid, kGrass, std::numeric_limits<double>::quiet_NaN());
     CHECK(invalid == shares);
 }
@@ -173,7 +175,7 @@ TEST_CASE("a paint stroke paints the layer under the brush and leaves the height
     // Full weight at the centre: 1 - exp(-10 x 1 x 0.1) = 63 % grass.
     const Bytes centre = weights_at(terrain, 32, 32);
     CHECK(centre[kGrass] == 161);
-    CHECK(centre[ecs::kTerrainDirtLayer] == 94);
+    CHECK(centre[world::kTerrainDirtLayer] == 94);
     // The falloff paints less towards the edge, nothing beyond the radius.
     CHECK(weights_at(terrain, 35, 32)[kGrass] > 0);
     CHECK(weights_at(terrain, 35, 32)[kGrass] < centre[kGrass]);
@@ -201,7 +203,7 @@ TEST_CASE("a paint stroke paints the layer under the brush and leaves the height
     const Bytes mixed = weights_at(terrain, 32, 32);
     CHECK(mixed[kRock] > 0);
     CHECK(mixed[kGrass] > 0);
-    CHECK(mixed[ecs::kTerrainDirtLayer] == 0);
+    CHECK(mixed[world::kTerrainDirtLayer] == 0);
     CHECK(all_normalised(terrain));
 }
 
@@ -226,7 +228,7 @@ TEST_CASE("small paint dabs accumulate instead of rounding away", "[editor][terr
 TEST_CASE("a paint stroke is one undo entry of its rectangle's weights that undo and redo restore "
           "exactly",
           "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = add_terrain(scene, dirt_terrain());
@@ -244,7 +246,7 @@ TEST_CASE("a paint stroke is one undo entry of its rectangle's weights that undo
     REQUIRE(stroke.finish(terrain, history));
     CHECK(history.undo_count() == 1);
     // The entry holds the rectangle's weights twice (plus its fixed size), not the terrain's.
-    CHECK(history.undo_bytes() >= dirty.samples() * ecs::kTerrainLayerCount * 2);
+    CHECK(history.undo_bytes() >= dirty.samples() * world::kTerrainLayerCount * 2);
     CHECK(history.undo_bytes() < original.size());
     CHECK_FALSE(stroke.finish(terrain, history));
 
@@ -264,7 +266,7 @@ TEST_CASE("a paint stroke is one undo entry of its rectangle's weights that undo
 
 TEST_CASE("a weights entry is refused on mismatched data or another terrain size",
           "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = add_terrain(scene, dirt_terrain());
@@ -289,12 +291,12 @@ TEST_CASE("a weights entry is refused on mismatched data or another terrain size
     // The terrain is replaced by a bigger one: the entry cannot be replayed.
     Terrain bigger{};
     bigger.sample_count = 129;
-    scene.registry().get<Terrain>(entity) = scene::make_generated_terrain(bigger);
+    scene.registry().get<Terrain>(entity) = procedural::make_generated_terrain(bigger);
     CHECK_FALSE(history.undo(scene, selection));
 }
 
 TEST_CASE("the tool paints from a press on the terrain to the release", "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     const Entity entity = add_terrain(scene, dirt_terrain());
     const Terrain original = scene.registry().get<Terrain>(entity);

@@ -1,11 +1,11 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/mesh_asset.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 #include <filesystem>
 #include <string>
@@ -38,19 +38,19 @@ class SelectionState;
 // a sub-mesh the mesh does not have (a broken importer invariant, caught before any entity exists).
 [[nodiscard]] EntitySnapshot build_model_snapshot(const assets::MeshAsset& mesh,
                                                   const std::vector<assets::ModelNode>& nodes,
-                                                  assets::AssetId id, std::string_view file_stem);
+                                                  core::AssetId id, std::string_view file_stem);
 
 // The snapshot of the model `id` the manager holds (its mesh and node tree), named from
 // `file_stem` like build_model_snapshot. Shared by import_model and place_cataloged_mesh.
 // Throws std::runtime_error when the model is not loaded or has no nodes to place.
 [[nodiscard]] EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager,
-                                                   assets::AssetId id, std::string_view file_stem);
+                                                   core::AssetId id, std::string_view file_stem);
 
 // The outcome of one import: `message` is a single line for the Scene panel (and was logged).
 struct ImportResult {
     bool ok = false;
     std::string message;
-    assets::AssetId id = assets::AssetId::null();
+    core::AssetId id = core::AssetId::null();
     ecs::Entity root = ecs::kNullEntity; // the placed subtree's root; kNullEntity on failure
 };
 
@@ -67,7 +67,7 @@ struct ImportResult {
 // Any failure through step 3 removes the files this call copied or created and leaves the scene,
 // selection and history unchanged. Undo removes the placed subtree only; imported project files
 // and the loaded asset stay (ADR-0019 section 5). Never throws.
-ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_scene,
+ImportResult import_model(assets::AssetManager& manager, scene_io::Scene& current_scene,
                           SelectionState& selection, EditHistory& history,
                           const std::filesystem::path& source);
 
@@ -81,8 +81,8 @@ ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_s
 // (insert_subtree) and selects the new root; every failure changes the scene, selection and
 // history not at all and is logged once. The new entity has no WorldTransform until the next
 // propagation. Never throws.
-ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene::Scene& current_scene,
-                                  SelectionState& selection, EditHistory& history,
-                                  assets::AssetId id, const core::Vec3& position);
+ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene_io::Scene& current_scene,
+                                  SelectionState& selection, EditHistory& history, core::AssetId id,
+                                  const core::Vec3& position);
 
 } // namespace aurore::editor

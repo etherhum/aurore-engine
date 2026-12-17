@@ -3,7 +3,7 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/camera_eligibility.hpp>
+#include <aurore/world/camera_eligibility.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -46,12 +46,12 @@ CameraSystem::CameraSystem(ecs::Registry& registry, const physics::PhysicsBacken
 
 void CameraSystem::start(ecs::Entity character, float initial_yaw_radians) {
     reset();
-    const scene::PlayCameraChoice choice = scene::choose_play_camera(registry_);
-    for (const scene::IgnoredCamera& ignored : choice.ignored) {
+    const world::PlayCameraChoice choice = world::choose_play_camera(registry_);
+    for (const world::IgnoredCamera& ignored : choice.ignored) {
         if (ignored.reason.has_value()) {
             AURORE_LOG_WARN("Simulation", "Ignoring the camera of {}: {}",
                             describe(registry_, ignored.entity),
-                            scene::camera_ineligibility_message(*ignored.reason));
+                            world::camera_ineligibility_message(*ignored.reason));
         } else {
             AURORE_LOG_WARN(
                 "Simulation", "Ignoring the camera of {}: Play uses one camera, the one of {}",
@@ -61,7 +61,7 @@ void CameraSystem::start(ecs::Entity character, float initial_yaw_radians) {
     if (choice.chosen == ecs::kNullEntity) {
         return;
     }
-    const ecs::Camera& camera = registry_.get<ecs::Camera>(choice.chosen);
+    const world::Camera& camera = registry_.get<world::Camera>(choice.chosen);
     const std::optional<core::Vec3> target = pivot_target(character, camera);
     if (!target.has_value()) {
         return;
@@ -76,7 +76,7 @@ void CameraSystem::start(ecs::Entity character, float initial_yaw_radians) {
 }
 
 void CameraSystem::apply_look(const input::ActionState& tick_actions) {
-    const ecs::Camera* camera = settings();
+    const world::Camera* camera = settings();
     if (camera == nullptr) {
         return;
     }
@@ -86,7 +86,7 @@ void CameraSystem::apply_look(const input::ActionState& tick_actions) {
 }
 
 void CameraSystem::follow(ecs::Entity character) {
-    const ecs::Camera* camera = settings();
+    const world::Camera* camera = settings();
     if (camera == nullptr) {
         return;
     }
@@ -122,16 +122,16 @@ std::optional<core::Camera> CameraSystem::view(float aspect, const CameraPose& p
     return result;
 }
 
-const ecs::Camera* CameraSystem::settings() {
+const world::Camera* CameraSystem::settings() {
     if (!active()) {
         return nullptr;
     }
-    const auto classified = scene::classify_camera(registry_, camera_entity_);
+    const auto classified = world::classify_camera(registry_, camera_entity_);
     if (!classified) {
         AURORE_LOG_WARN("Simulation", "{} is no longer the Play camera: {}",
                         describe(registry_, camera_entity_),
                         registry_.valid(camera_entity_)
-                            ? scene::camera_ineligibility_message(classified.error())
+                            ? world::camera_ineligibility_message(classified.error())
                             : std::string_view("the entity was deleted."));
         reset();
         return nullptr;
@@ -140,12 +140,12 @@ const ecs::Camera* CameraSystem::settings() {
     return *classified;
 }
 
-void CameraSystem::clamp_pitch(const ecs::Camera& camera) noexcept {
+void CameraSystem::clamp_pitch(const world::Camera& camera) noexcept {
     pitch_ = std::clamp(pitch_, camera.min_pitch_degrees * kRadiansPerDegree,
                         camera.max_pitch_degrees * kRadiansPerDegree);
 }
 
-void CameraSystem::fit_boom(const ecs::Camera& camera, bool snap) {
+void CameraSystem::fit_boom(const world::Camera& camera, bool snap) {
     const physics::SphereCast cast{
         .origin = pivot_,
         .direction = -camera_view_direction(yaw_, pitch_),
@@ -165,11 +165,11 @@ void CameraSystem::fit_boom(const ecs::Camera& camera, bool snap) {
 }
 
 std::optional<core::Vec3> CameraSystem::pivot_target(ecs::Entity character,
-                                                     const ecs::Camera& camera) const {
-    if (!registry_.valid(character) || !registry_.has<ecs::Transform>(character)) {
+                                                     const world::Camera& camera) const {
+    if (!registry_.valid(character) || !registry_.has<world::Transform>(character)) {
         return std::nullopt;
     }
-    const core::Vec3 target = registry_.get<ecs::Transform>(character).position +
+    const core::Vec3 target = registry_.get<world::Transform>(character).position +
                               core::Vec3{0.0F, camera.pivot_height, 0.0F};
     // A non-finite position (an edit the character system also refuses) is not followed.
     if (!std::isfinite(target.x) || !std::isfinite(target.y) || !std::isfinite(target.z)) {

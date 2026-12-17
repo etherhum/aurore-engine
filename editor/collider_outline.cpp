@@ -1,5 +1,7 @@
 #include "collider_outline.hpp"
 
+#include <aurore/core/math.hpp>
+
 #include <array>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -11,10 +13,6 @@
 namespace aurore::editor {
 
 namespace {
-
-bool finite_vec(const core::Vec3& v) noexcept {
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
 
 bool positive_finite(float v) noexcept {
     return std::isfinite(v) && v > 0.0F;
@@ -62,11 +60,11 @@ ColliderPose collider_pose(const core::Mat4& world) noexcept {
     return pose;
 }
 
-std::vector<WorldSegment> collider_outline_segments(const ecs::Collider& collider,
+std::vector<WorldSegment> collider_outline_segments(const world::Collider& collider,
                                                     const ColliderPose& pose) {
     std::vector<WorldSegment> out;
     const float rotation_length = glm::length(pose.rotation);
-    if (!finite_vec(collider.center) || !finite_vec(pose.position) ||
+    if (!core::is_finite(collider.center) || !core::is_finite(pose.position) ||
         !std::isfinite(rotation_length) || !(rotation_length > 0.0F)) {
         return out;
     }
@@ -78,7 +76,7 @@ std::vector<WorldSegment> collider_outline_segments(const ecs::Collider& collide
 
     if (const auto* box = std::get_if<physics::BoxShape>(&collider.shape)) {
         const core::Vec3 h = box->half_extents;
-        if (!finite_vec(h) || !positive_finite(h.x) || !positive_finite(h.y) ||
+        if (!core::is_finite(h) || !positive_finite(h.x) || !positive_finite(h.y) ||
             !positive_finite(h.z)) {
             return out;
         }
@@ -111,12 +109,12 @@ std::vector<WorldSegment> collider_outline_segments(const ecs::Collider& collide
     return out;
 }
 
-std::vector<WorldSegment> character_outline_segments(const ecs::CharacterController& controller,
+std::vector<WorldSegment> character_outline_segments(const world::CharacterController& controller,
                                                      const core::Vec3& feet) {
     std::vector<WorldSegment> out;
     const float radius = controller.radius;
     const float height = controller.height;
-    if (!finite_vec(feet) || !positive_finite(radius) || !std::isfinite(height) ||
+    if (!core::is_finite(feet) || !positive_finite(radius) || !std::isfinite(height) ||
         height < 2.0F * radius) {
         return out;
     }
@@ -143,8 +141,8 @@ std::optional<ScreenSegment> project_outline_segment(const WorldSegment& segment
                                                      const core::Mat4& view,
                                                      const core::Mat4& projection,
                                                      const OutlineRect& rect) {
-    if (!(rect.width > 0.0F) || !(rect.height > 0.0F) || !finite_vec(segment.a) ||
-        !finite_vec(segment.b)) {
+    if (!(rect.width > 0.0F) || !(rect.height > 0.0F) || !core::is_finite(segment.a) ||
+        !core::is_finite(segment.b)) {
         return std::nullopt;
     }
     core::Vec3 a = core::Vec3(view * glm::vec4(segment.a, 1.0F));

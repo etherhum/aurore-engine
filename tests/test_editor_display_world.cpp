@@ -6,17 +6,17 @@
 // Stop and never pulls in the follow camera. Window-free and ImGui-free.
 
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/input/actions.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/camera_system.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/display_poses.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <array>
 #include <bit>
@@ -41,18 +41,18 @@ using aurore::core::Vec3;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::DisplayWorld;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
 using aurore::editor::SelectionState;
 using aurore::physics::MotionType;
-using aurore::scene::Children;
-using aurore::scene::Parent;
-using aurore::scene::Scene;
-using aurore::scene::WorldTransform;
+using aurore::scene_io::Scene;
 using aurore::simulation::DisplayPoses;
+using aurore::world::Children;
+using aurore::world::Parent;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
+using aurore::world::WorldTransform;
 
 namespace {
 
@@ -184,7 +184,7 @@ Entity first_crate(Registry& registry) {
 TEST_CASE("Play on the starter scene draws a falling crate and its lid at the blended pose",
           "[editor][play][display][physics]") {
     auto scene = std::make_unique<Scene>();
-    scene->load(starter_path());
+    REQUIRE(scene->load(starter_path()));
     // Lift one crate in the authored scene so it falls in Play.
     const Entity authored_crate = first_crate(scene->registry());
     REQUIRE(authored_crate != kNullEntity);
@@ -202,7 +202,7 @@ TEST_CASE("Play on the starter scene draws a falling crate and its lid at the bl
     DisplayWorld display;
     REQUIRE(session.advance(scene, selection, kTick).stepped);
     REQUIRE(session.advance(scene, selection, kTick * 1.5F).stepped);
-    aurore::scene::propagate_world_transforms(registry);
+    aurore::world::propagate_world_transforms(registry);
     display.rebuild(registry, session.display_poses(), session.display_alpha());
 
     const Transform& live = registry.get<Transform>(crate);
@@ -275,7 +275,7 @@ TEST_CASE("Play on the starter scene turns the character's body toward its walk 
           "it",
           "[editor][play][display][character]") {
     auto scene = std::make_unique<Scene>();
-    scene->load(starter_path());
+    REQUIRE(scene->load(starter_path()));
     Registry& authored = scene->registry();
     const Entity authored_player = named(authored, "Player");
     REQUIRE(authored_player != kNullEntity);
@@ -313,7 +313,7 @@ TEST_CASE("Play on the starter scene turns the character's body toward its walk 
 
     // A frame of 1.5 ticks: the root and its body draw at the blended yaw between the two ticks.
     REQUIRE(session.advance(scene, selection, kTick * 1.5F, right).stepped);
-    aurore::scene::propagate_world_transforms(registry);
+    aurore::world::propagate_world_transforms(registry);
     DisplayWorld display;
     display.rebuild(registry, session.display_poses(), session.display_alpha());
     const Transform& live = registry.get<Transform>(player);
@@ -377,7 +377,7 @@ TEST_CASE("The character's body never pulls in the follow camera's boom",
           "[editor][play][camera][character]") {
     const auto run = [](bool with_body) {
         auto scene = std::make_unique<Scene>();
-        scene->load(starter_path());
+        REQUIRE(scene->load(starter_path()));
         if (!with_body) {
             // Moved far away instead of deleted: the same entities, out of any cast.
             for (const char* part : kBodyParts) {
@@ -410,7 +410,7 @@ TEST_CASE("The character's body never pulls in the follow camera's boom",
         }
         const float distance =
             scene->registry()
-                .get<aurore::ecs::Camera>(session.camera_system()->camera_entity())
+                .get<aurore::world::Camera>(session.camera_system()->camera_entity())
                 .distance;
         REQUIRE(session.stop(scene, selection));
         return std::tuple{states, spawn_boom, distance};

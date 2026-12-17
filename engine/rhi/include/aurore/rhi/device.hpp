@@ -31,8 +31,7 @@ struct GpuPassTiming {
     std::optional<double> milliseconds;
 };
 
-// Abstract RHI Device interface. Vulkan-free (ADR-0003).
-// Provides resource management, pipeline creation, and frame orchestration.
+// The abstract device (ADR-0003, backend-free): resources, pipelines and frame orchestration.
 class Device {
 public:
     virtual ~Device() = default;
@@ -45,7 +44,7 @@ public:
         return {};
     }
 
-    // Creates the concrete backend implementation (currently Vulkan).
+    // Creates the platform's backend implementation.
     static std::unique_ptr<Device> create(const DeviceDesc& desc);
 
     // Waits for all pending GPU work to finish.
@@ -85,22 +84,16 @@ public:
     virtual PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc) = 0;
     virtual void destroy_pipeline(PipelineHandle pipeline) = 0;
 
-    // Compute pipeline (spec 0008, R3 — see pipeline.hpp's
-    // ComputePipelineDesc comment for the human-approved architecture
-    // context). Shares destroy_pipeline() above — a PipelineHandle is
-    // opaque as to whether it is a graphics or compute pipeline
-    // underneath, mirroring how the existing handle types are already
-    // resource-kind-agnostic at the RHI-consumer level.
+    // Compute pipeline (pipeline.hpp). Released with destroy_pipeline: a PipelineHandle does not
+    // say which kind it names.
     virtual PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc) = 0;
 
     // Staging upload for GPU buffers.
     virtual void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                                     std::size_t size) = 0;
 
-    // Loads a 2D image from disk (via stb_image), uploads it to a
-    // GPU-resident sampled image, and registers it in the global bindless
-    // descriptor set (R3/R4). Returns an invalid Texture (see
-    // Texture::valid()) on failure.
+    // Loads a 2D image file (UTF-8 path), uploads it and registers it in the bindless texture
+    // table. Returns an invalid Texture (see Texture::valid()) on failure.
     virtual Texture create_texture_from_file(const std::filesystem::path& path) = 0;
     // Creates a 2D RGBA8 texture from caller-supplied pixels (tightly packed,
     // width * height * 4 bytes, rows top-down) and registers it in the bindless
@@ -116,91 +109,55 @@ public:
     // Frees the bindless descriptor slot and destroys the underlying image.
     virtual void destroy_texture(Texture texture) = 0;
 
-    // Material parameter storage (spec 0006, R2/R4) — allocates a slot
-    // in the engine's single fixed-capacity material parameter storage
-    // buffer, copies `size` bytes (the caller's MaterialParams struct;
-    // the RHI deals only in raw bytes, per ADR-0003 — it does not know
-    // about `aurore::materials::MaterialParams`) into it, and returns
-    // the slot index (to be carried in the push constant's
-    // material_index field by the caller). Returns
-    // kInvalidBindlessIndex-style behavior is not defined here — a
-    // fixed-capacity allocator failure is a hard error (see
-    // implementation), not a silent invalid-slot return, since silently
-    // continuing with a wrong index would corrupt another material's
-    // data.
+    // Allocates a slot in the fixed-capacity material parameter buffer, copies `size` raw bytes
+    // into it (the RHI does not know the record's type, ADR-0003) and returns the slot index the
+    // caller passes to its shaders. Throws std::runtime_error when every slot is in use, rather
+    // than returning an index that would alias another material.
     [[nodiscard]] virtual std::uint32_t create_material(const void* data, std::size_t size) = 0;
     // Replaces an already-allocated material's parameters (same slot, no new allocation) - used
     // when a MaterialInstance's parameters change after creation. Like update_lights, the data is
     // queued and reaches the GPU at the start of the next render_frame() (ordered after every
-    // earlier frame's reads, 0022:T003a), so a frame still executing never reads a torn record;
+    // earlier frame's reads), so a frame still executing never reads a torn record;
     // the latest call before a frame wins.
     virtual void update_material(std::uint32_t material_index, const void* data,
                                  std::size_t size) = 0;
-    // Frees a material's slot (deferred, mirrors destroy_texture's
-    // deferred-deletion-queue pattern, R4) so it cannot be reallocated
-    // to a new material while an in-flight command buffer may still be
-    // reading the old data through that slot index.
+    // Frees a material's slot, deferred like destroy_texture so it is not reallocated while a
+    // frame in flight may still read the old record.
     virtual void destroy_material(std::uint32_t material_index) = 0;
 
     // The slots of the bindless texture table and of the material table that are still free
-    // (0023:T005a, ADR-0022 section 3): capacity minus the slots in use, where a slot whose
+    // (ADR-0022 section 3): capacity minus the slots in use, where a slot whose
     // texture or material was destroyed counts as in use until the deferred destruction frees it,
     // exactly as allocation sees it. Read-only and never throws; the asset layer uses them to
     // keep a reserve for the scene when it loads transient preview assets.
     [[nodiscard]] virtual std::uint32_t free_texture_slots() const noexcept = 0;
     [[nodiscard]] virtual std::uint32_t free_material_slots() const noexcept = 0;
 
-    // Scene light data (spec 0008, R1/R3) — overwrites the engine's
-    // fixed-capacity light data storage buffer with
-    // `light_count` LightData-sized entries (Vulkan-free per ADR-0003 —
-    // the RHI only ever sees raw bytes, never
-    // `aurore::lighting::LightData` directly). Lights are uploaded as
-    // one dense array each time (no per-light slot allocator/create-
-    // destroy pair — spec 0008 plan.md's "Light population": the *set*
-    // of active lights doesn't grow/shrink at runtime in this
-    // milestone, unlike M6's materials). The data is queued and reaches the
-    // GPU at the start of the next render_frame() (ordered after every
-    // earlier frame's reads, 0021:T001a), so a call made inside a
-    // render_frame() callback takes effect one frame later; the latest
-    // call before a frame wins.
+    // Replaces the scene's lights: `light_count` LightData-sized records as raw bytes (ADR-0003)
+    // in the fixed-capacity light buffer, uploaded as one dense array each time. The data is
+    // queued and reaches the GPU at the start of the next render_frame() (ordered after every
+    // earlier frame's reads), so a call made inside a render_frame() callback takes effect one
+    // frame later; the latest call before a frame wins.
     virtual void update_lights(const void* data, std::uint32_t light_count) = 0;
 
-    // Binds an already-created shadow map depth image array (spec 0009
-    // T007/T009 — ImageDesc::array_layers > 1, D32_SFLOAT) as the
-    // engine's single shadow map array descriptor
-    // (kShadowMapArrayDescriptorBinding), sampled via the dedicated
-    // hardware-PCF comparison sampler (not the bindless array's default
-    // sampler). Vulkan-free (ADR-0003) — takes an ImageHandle, not a
-    // VkImageView. The Vulkan backend calls this itself at device-init
-    // time on its own engine-owned shadow map image (spec 0009 T009,
-    // see shadow_map_image() below) — exposed publicly mainly so it
-    // remains independently testable/usable, not because callers need
-    // to invoke it in normal use.
+    // Binds a D32_SFLOAT depth array (ImageDesc::array_layers > 1) at
+    // kShadowMapArrayDescriptorBinding, sampled through the hardware-PCF comparison sampler. The
+    // device binds its own shadow_map_image() at creation; callers normally never call this.
     virtual void bind_shadow_map_array(ImageHandle image) = 0;
 
-    // The engine's single, permanently-allocated shadow map depth image
-    // array (spec 0009 T009) — created at device-init time
-    // (kCascadeCount layers, kShadowMapResolution x
-    // kShadowMapResolution, D32_SFLOAT) and already bound to
-    // kShadowMapArrayDescriptorBinding via bind_shadow_map_array()
-    // above. Callers (the shadow-casting render pass, spec 0009 T010)
-    // use this handle to render depth-only into one layer at a time via
-    // CommandList::begin_shadow_rendering().
+    // The device's shadow map: a D32_SFLOAT array of kCascadeCount layers of
+    // kShadowMapResolution squared, created with the device and bound at
+    // kShadowMapArrayDescriptorBinding. The shadow pass renders one layer at a time into it
+    // (CommandList::begin_shadow_rendering).
     [[nodiscard]] virtual ImageHandle shadow_map_image() const = 0;
 
-    // Per-cascade shadow view-projection data (spec 0009 T009) —
-    // overwrites the engine's fixed-capacity shadow cascade storage
-    // buffer with `cascade_count` ShadowCascadeData-sized
-    // entries (Vulkan-free per ADR-0003 — the RHI only ever sees raw
-    // bytes, never `aurore::shadows::ShadowCascadeData` directly).
-    // Mirrors update_lights()'s shape exactly. Recomputed and
-    // re-uploaded once per frame by the caller (the camera moves every
-    // frame — no caching, per spec.md's non-goals). Applied at the start
-    // of the next render_frame() exactly like update_lights().
+    // Replaces the per-cascade shadow records: `cascade_count` ShadowCascadeData-sized records as
+    // raw bytes (ADR-0003). The caller uploads them every frame; applied at the start of the next
+    // render_frame() exactly like update_lights().
     virtual void update_shadow_cascades(const void* data, std::uint32_t cascade_count) = 0;
 
-    // Creates a GPU image for sampling outside the bindless texture table (ADR-0023 section 4,
-    // 0024:T001): a 2D image, a 2D array or a cube (see SampledImageDesc), R16G16B16A16_SFLOAT with
+    // Creates a GPU image for sampling outside the bindless texture table (ADR-0023 section 4):
+    // a 2D image, a 2D array or a cube (see SampledImageDesc), R16G16B16A16_SFLOAT with
     // `desc.mip_levels` levels. It takes no bindless slot and no material slot. A non-empty `data`
     // must be exactly sampled_image_data_bytes(desc) (every level, mip-major then layer-major);
     // it is uploaded synchronously on the render thread and the image ends in the shader-read
@@ -236,7 +193,7 @@ public:
     virtual void update_environment(const void* data, std::size_t size) = 0;
 
     // Makes the environment record's diffuse coefficients come from a GPU buffer (ADR-0033 section
-    // 2 amendment, 0035:T002b): `buffer` (created with BufferUsage::StorageBuffer, typically
+    // 2 amendment): `buffer` (created with BufferUsage::StorageBuffer, typically
     // written by a compute job's storage_buffer output) holds kEnvironmentDiffuseShSize bytes at
     // `offset` in the layout of the record's first kEnvironmentDiffuseShSize bytes. While it is
     // bound, every frame copies that range over the record's coefficients on the GPU, after the
@@ -253,7 +210,7 @@ public:
     // owns the buffer.
     virtual void bind_environment_diffuse(BufferHandle buffer, std::size_t offset) = 0;
 
-    // Binds the device-global atmosphere lookups (ADR-0033 section 2, 0035:T001) at
+    // Binds the device-global atmosphere lookups (ADR-0033 section 2) at
     // kAtmosphereTransmittanceDescriptorBinding .. kAtmosphereAerialPerspectiveDescriptorBinding,
     // mirroring bind_environment exactly: every image comes from create_sampled_image with Sampled
     // usage (the first three single-layer non-cube 2D images, `aerial_perspective` a 3D image);
@@ -269,14 +226,14 @@ public:
     virtual void bind_atmosphere(const AtmosphereImages& images) = 0;
 
     // Replaces the atmosphere parameter record at kAtmosphereParamsDescriptorBinding
-    // (kAtmosphereParamsSize bytes, the layout fixed in descriptor.hpp; 0035:T001a), mirroring
+    // (kAtmosphereParamsSize bytes, the layout fixed in descriptor.hpp), mirroring
     // update_environment exactly: queued and applied at the start of the next render_frame()
     // like update_lights(), so a frame still executing never reads a record being rewritten; the
     // latest call before a frame wins. A size other than kAtmosphereParamsSize is a programming
     // error and throws std::runtime_error.
     virtual void update_atmosphere(const void* data, std::size_t size) = 0;
 
-    // Binds the device-global integrated fog volume (ADR-0034 section 6, 0036:T002) at
+    // Binds the device-global integrated fog volume (ADR-0034 section 6) at
     // kFogVolumeDescriptorBinding, mirroring bind_atmosphere exactly: `volume` comes from
     // create_sampled_image with Sampled usage and is a 3D image; a null handle restores the
     // placeholder; a non-null handle that is not usable makes the call a no-op that logs an
@@ -287,22 +244,22 @@ public:
     // owns and destroys the image.
     virtual void bind_fog(ImageHandle volume) = 0;
 
-    // Replaces the fog parameter record at kFogParamsDescriptorBinding (kFogParamsSize bytes,
-    // 0036:T002), mirroring update_atmosphere exactly. A size other than kFogParamsSize is a
-    // programming error and throws std::runtime_error.
+    // Replaces the fog parameter record at kFogParamsDescriptorBinding (kFogParamsSize bytes),
+    // mirroring update_atmosphere exactly. A size other than kFogParamsSize is a programming error
+    // and throws std::runtime_error.
     virtual void update_fog(const void* data, std::size_t size) = 0;
 
     // Replaces the terrain layer record at kTerrainParamsDescriptorBinding (kTerrainParamsSize
-    // bytes, 0037:T002a), mirroring update_fog exactly. A size other than kTerrainParamsSize is a
+    // bytes), mirroring update_fog exactly. A size other than kTerrainParamsSize is a
     // programming error and throws std::runtime_error.
     virtual void update_terrain(const void* data, std::size_t size) = 0;
 
     // Replaces the vegetation record at kVegetationParamsDescriptorBinding (kVegetationParamsSize
-    // bytes, 0038:T003), mirroring update_terrain exactly. A size other than kVegetationParamsSize
+    // bytes), mirroring update_terrain exactly. A size other than kVegetationParamsSize
     // is a programming error and throws std::runtime_error.
     virtual void update_vegetation(const void* data, std::size_t size) = 0;
 
-    // Runs one blocking compute submission (ADR-0023 section 4, 0024:T001a): makes the images of
+    // Runs one blocking compute submission (ADR-0023 section 4): makes the images of
     // `desc` visible to compute shaders through the dedicated set kComputeJobDescriptorSet (see
     // ComputeJobDesc), calls `record` once with a command list that accepts compute commands
     // (bind_pipeline of a compute pipeline, push_constants, dispatch, memory_barrier and the
@@ -320,7 +277,7 @@ public:
     // render_frame() or another job (render_frame() likewise returns false inside a job). An
     // exception thrown by `record` propagates after the job's private objects were released;
     // nothing was submitted.
-    // A `desc.storage_buffer` output (0035:T001) is bound at kComputeJobStorageBufferBinding; after
+    // A `desc.storage_buffer` output is bound at kComputeJobStorageBufferBinding; after
     // `record` returns the backend itself appends a memory barrier from compute-shader writes to
     // every later shader read/write, transfer read and host read, so the buffer is ready for any
     // later frame or job without a caller barrier. Inside `record`, bind_compute_resources throws

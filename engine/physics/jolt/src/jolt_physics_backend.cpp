@@ -1,5 +1,7 @@
 #include "jolt_physics_backend.hpp"
 
+#include <aurore/core/math.hpp>
+
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
@@ -25,8 +27,7 @@ namespace {
 
 constexpr double fixed_step_seconds = kFixedTickSeconds;
 constexpr float jolt_step_seconds = static_cast<float>(fixed_step_seconds);
-constexpr double max_frame_seconds = 0.25;
-constexpr int max_ticks_per_call = 15;
+
 constexpr JPH::uint max_bodies = 1024;
 // Every body may touch at once: equal to max_bodies, the pair and contact buffers overflowed with
 // about 1000 bodies resting on one floor (a Jolt assertion in Debug, 0029:T004). These are the
@@ -37,20 +38,15 @@ constexpr std::size_t temp_allocator_bytes = 10 * 1024 * 1024;
 // Jolt's finest height-field sample precision (its maximum), as fine as the terrain's own samples.
 constexpr JPH::uint32 height_field_bits_per_sample = 16;
 
-bool is_finite(const core::Vec3& value) noexcept {
-    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
 JPH::RVec3 jolt_position(const core::Vec3& position) {
-    if (!is_finite(position)) {
+    if (!core::is_finite(position)) {
         throw std::invalid_argument("Body position must be finite");
     }
     return {position.x, position.y, position.z};
 }
 
 JPH::Quat jolt_rotation(const glm::quat& rotation) {
-    if (!std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) ||
-        !std::isfinite(rotation.w)) {
+    if (!core::is_finite(rotation)) {
         throw std::invalid_argument("Body rotation must be finite and nonzero");
     }
     // Every finite float component can be squared and summed safely in double,
@@ -70,7 +66,8 @@ JPH::Quat jolt_rotation(const glm::quat& rotation) {
 void validate_shape(const Shape& shape) {
     if (const auto* box = std::get_if<BoxShape>(&shape)) {
         const auto& extents = box->half_extents;
-        if (!is_finite(extents) || extents.x <= 0.0F || extents.y <= 0.0F || extents.z <= 0.0F) {
+        if (!core::is_finite(extents) || extents.x <= 0.0F || extents.y <= 0.0F ||
+            extents.z <= 0.0F) {
             throw std::invalid_argument("Box half extents must be finite and positive");
         }
     } else if (const auto& sphere = std::get<SphereShape>(shape);
@@ -81,7 +78,7 @@ void validate_shape(const Shape& shape) {
 
 JPH::EMotionType validate_desc(const BodyDesc& desc) {
     validate_shape(desc.shape);
-    if (!is_finite(desc.shape_offset)) {
+    if (!core::is_finite(desc.shape_offset)) {
         throw std::invalid_argument("Body shape offset must be finite");
     }
     if (!std::isfinite(desc.friction) || desc.friction < 0.0F) {
@@ -146,7 +143,7 @@ JPH::ShapeRefC create_shape(const BodyDesc& desc) {
 }
 
 void validate_height_field_desc(const HeightFieldDesc& desc) {
-    if (!is_finite(desc.origin)) {
+    if (!core::is_finite(desc.origin)) {
         throw std::invalid_argument("Height field origin must be finite");
     }
     if (desc.sample_count < kMinHeightFieldSampleCount ||
@@ -213,7 +210,7 @@ BodyHandle next_body_handle() {
 }
 
 void validate_character_desc(const CharacterDesc& desc) {
-    if (!is_finite(desc.position)) {
+    if (!core::is_finite(desc.position)) {
         throw std::invalid_argument("Character position must be finite");
     }
     if (!std::isfinite(desc.radius) || desc.radius <= 0.0F) {
@@ -466,24 +463,6 @@ void JoltPhysicsBackend::set_driven_transform(BodyHandle body, const BodyTransfo
     }
 }
 
-void JoltPhysicsBackend::step(float frame_delta_seconds) {
-    if (!std::isfinite(frame_delta_seconds) || frame_delta_seconds < 0.0F) {
-        throw std::invalid_argument("Physics frame delta must be finite and nonnegative");
-    }
-    accumulated_seconds_ += std::min(static_cast<double>(frame_delta_seconds), max_frame_seconds);
-    // This tolerance only absorbs double arithmetic roundoff at the exact tick
-    // boundary; it is far below the spacing of float frame deltas near h.
-    constexpr double boundary_tolerance =
-        fixed_step_seconds * 8.0 * std::numeric_limits<double>::epsilon();
-    for (int tick = 0; tick < max_ticks_per_call &&
-                       accumulated_seconds_ + boundary_tolerance >= fixed_step_seconds;
-         ++tick) {
-        const auto error = run_tick();
-        accumulated_seconds_ = std::max(0.0, accumulated_seconds_ - fixed_step_seconds);
-        throw_on_update_error(error);
-    }
-}
-
 void JoltPhysicsBackend::step_one_tick() {
     throw_on_update_error(run_tick());
 }
@@ -565,7 +544,7 @@ void JoltPhysicsBackend::destroy_character(CharacterHandle character) {
 
 void JoltPhysicsBackend::set_character_velocity(CharacterHandle character, core::Vec3 velocity) {
     auto& record = character_record(character);
-    if (!is_finite(velocity)) {
+    if (!core::is_finite(velocity)) {
         throw std::invalid_argument("Character velocity must be finite");
     }
     record.desired_velocity = JPH::Vec3(velocity.x, velocity.y, velocity.z);
@@ -573,7 +552,7 @@ void JoltPhysicsBackend::set_character_velocity(CharacterHandle character, core:
 
 void JoltPhysicsBackend::set_character_position(CharacterHandle character, core::Vec3 position) {
     auto& record = character_record(character);
-    if (!is_finite(position)) {
+    if (!core::is_finite(position)) {
         throw std::invalid_argument("Character position must be finite");
     }
     record.character->SetPosition(jolt_position(position));
@@ -611,11 +590,11 @@ CharacterState JoltPhysicsBackend::get_character_state(CharacterHandle character
 }
 
 std::optional<SphereCastHit> JoltPhysicsBackend::cast_sphere(const SphereCast& cast) const {
-    if (!is_finite(cast.origin)) {
+    if (!core::is_finite(cast.origin)) {
         throw std::invalid_argument("Sphere cast origin must be finite");
     }
     const float direction_length = glm::length(cast.direction);
-    if (!is_finite(cast.direction) || !std::isfinite(direction_length) ||
+    if (!core::is_finite(cast.direction) || !std::isfinite(direction_length) ||
         !(direction_length > 0.0F)) {
         throw std::invalid_argument("Sphere cast direction must be finite and nonzero");
     }

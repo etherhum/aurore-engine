@@ -28,7 +28,6 @@ public:
     void rebuild_height_field(BodyHandle body, const HeightFieldDesc& desc) override;
     void destroy_body(BodyHandle body) override;
     void set_driven_transform(BodyHandle body, const BodyTransform& target) override;
-    void step(float frame_delta_seconds) override;
     void step_one_tick() override;
     [[nodiscard]] BodyTransform get_transform(BodyHandle body) const override;
 
@@ -67,7 +66,7 @@ private:
     const CharacterRecord& character_record(CharacterHandle character) const;
     // Moves every character by one tick, in creation order, before the bodies are simulated.
     void update_characters();
-    // One fixed tick shared by step() and step_one_tick(); returns Jolt's error flags.
+    // One fixed tick of step_one_tick(); returns Jolt's error flags.
     [[nodiscard]] JPH::EPhysicsUpdateError run_tick();
 
     // Reverse destruction: join workers, destroy solver/shapes, release workspace,
@@ -83,7 +82,6 @@ private:
     // Ordered by handle, which is creation order: characters update deterministically. Declared
     // after physics_system_ so every character is released before the system it queries.
     std::map<std::uint64_t, CharacterRecord> characters_;
-    double accumulated_seconds_ = 0.0;
 };
 
 } // namespace aurore::physics

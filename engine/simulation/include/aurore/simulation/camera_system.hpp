@@ -2,10 +2,10 @@
 
 #include <aurore/core/camera.hpp>
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
+#include <aurore/world/components.hpp>
 
 #include <optional>
 
@@ -55,8 +55,8 @@ struct CameraPose {
 //   3. follow(character): moves the pivot toward the character's feet plus pivot_height and fits
 //      the boom with a sphere cast so the camera never ends inside a body.
 //
-// The camera's settings are its entity's ecs::Camera, re-read every tick (an edit applies at
-// once). start() chooses the camera with scene::choose_play_camera; an entity that is destroyed or
+// The camera's settings are its entity's world::Camera, re-read every tick (an edit applies at
+// once). start() chooses the camera with world::choose_play_camera; an entity that is destroyed or
 // loses its eligibility loses the camera (one warning) and no other camera is chosen until the
 // next start().
 class CameraSystem final {
@@ -120,16 +120,16 @@ public:
 private:
     // The camera's settings if its entity still has an eligible one; otherwise logs once and
     // resets.
-    [[nodiscard]] const ecs::Camera* settings();
-    void clamp_pitch(const ecs::Camera& camera) noexcept;
-    void fit_boom(const ecs::Camera& camera, bool snap);
+    [[nodiscard]] const world::Camera* settings();
+    void clamp_pitch(const world::Camera& camera) noexcept;
+    void fit_boom(const world::Camera& camera, bool snap);
     [[nodiscard]] std::optional<core::Vec3> pivot_target(ecs::Entity character,
-                                                         const ecs::Camera& camera) const;
+                                                         const world::Camera& camera) const;
 
     ecs::Registry& registry_;
     const physics::PhysicsBackend& backend_;
     ecs::Entity camera_entity_ = ecs::kNullEntity;
-    ecs::Camera camera_{};
+    world::Camera camera_{};
     float yaw_ = 0.0F;
     float pitch_ = 0.0F;
     core::Vec3 pivot_{0.0F, 0.0F, 0.0F};

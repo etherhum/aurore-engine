@@ -1,7 +1,10 @@
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <spdlog/details/log_msg.h>
 #include <spdlog/sinks/base_sink.h>
@@ -14,6 +17,19 @@
 #include <vector>
 
 namespace aurore::core {
+
+// A category's spdlog logger; never destroyed before process exit (the registry keeps it).
+class LogCategory {
+public:
+    explicit LogCategory(std::shared_ptr<spdlog::logger> logger) : logger_(std::move(logger)) {}
+
+    [[nodiscard]] spdlog::logger& logger() const noexcept {
+        return *logger_;
+    }
+
+private:
+    std::shared_ptr<spdlog::logger> logger_;
+};
 
 namespace {
 
@@ -51,7 +67,7 @@ public:
     explicit PathFileSink(const std::filesystem::path& path)
         : file_(path, std::ios::binary | std::ios::trunc) {
         if (!file_) {
-            throw std::runtime_error("cannot open the log file " + path.string());
+            throw std::runtime_error("cannot open the log file " + core::to_utf8(path));
         }
     }
 
@@ -74,6 +90,8 @@ private:
 // the optional file.
 struct LogState {
     std::shared_ptr<spdlog::sinks::dist_sink_mt> sinks;
+    // Stable addresses: call sites keep references.
+    std::deque<LogCategory> categories;
     LogRing ring;
     std::mutex category_mutex;
     std::mutex file_mutex;
@@ -86,6 +104,26 @@ LogState& state() {
 }
 
 std::once_flag g_init_flag;
+
+spdlog::level::level_enum to_spdlog(LogLevel level) noexcept {
+    switch (level) {
+    case LogLevel::Trace:
+        return spdlog::level::trace;
+    case LogLevel::Debug:
+        return spdlog::level::debug;
+    case LogLevel::Info:
+        return spdlog::level::info;
+    case LogLevel::Warn:
+        return spdlog::level::warn;
+    case LogLevel::Error:
+        return spdlog::level::err;
+    case LogLevel::Fatal:
+        return spdlog::level::critical;
+    case LogLevel::Off:
+        return spdlog::level::off;
+    }
+    return spdlog::level::off;
+}
 
 void do_init() {
     spdlog::set_pattern(kPattern);
@@ -106,21 +144,58 @@ void Log::init() {
     std::call_once(g_init_flag, do_init);
 }
 
-std::shared_ptr<spdlog::logger> Log::category(const std::string& name) {
-    init();
-
-    if (auto existing = spdlog::get(name)) {
-        return existing;
+std::string_view to_string(LogLevel level) noexcept {
+    switch (level) {
+    case LogLevel::Trace:
+        return "trace";
+    case LogLevel::Debug:
+        return "debug";
+    case LogLevel::Info:
+        return "info";
+    case LogLevel::Warn:
+        return "warning";
+    case LogLevel::Error:
+        return "error";
+    case LogLevel::Fatal:
+        return "critical";
+    case LogLevel::Off:
+        return "off";
     }
+    return "off";
+}
+
+std::optional<LogLevel> parse_log_level(std::string_view text) noexcept {
+    for (const LogLevel level : {LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warn,
+                                 LogLevel::Error, LogLevel::Fatal, LogLevel::Off}) {
+        if (text == to_string(level)) {
+            return level;
+        }
+    }
+    if (text == "warn") {
+        return LogLevel::Warn;
+    }
+    if (text == "fatal") {
+        return LogLevel::Fatal;
+    }
+    return std::nullopt;
+}
+
+LogCategory& Log::category(std::string_view name) {
+    init();
     LogState& log = state();
     const std::scoped_lock lock(log.category_mutex);
-    if (auto existing = spdlog::get(name)) {
-        return existing;
+    for (LogCategory& category : log.categories) {
+        if (category.logger().name() == name) {
+            return category;
+        }
     }
-    auto logger = std::make_shared<spdlog::logger>(name, log.sinks);
+    auto logger = std::make_shared<spdlog::logger>(std::string(name), log.sinks);
     logger->set_level(spdlog::level::trace);
-    spdlog::register_logger(logger);
-    return logger;
+    return log.categories.emplace_back(std::move(logger));
+}
+
+void Log::write(LogCategory& category, LogLevel level, std::string_view message) {
+    category.logger().log(to_spdlog(level), spdlog::string_view_t(message.data(), message.size()));
 }
 
 void Log::add_file_sink(const std::filesystem::path& path) {

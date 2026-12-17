@@ -1,5 +1,7 @@
 #include "aurore/assets/environment_asset.hpp"
 
+#include <aurore/core/utf8.hpp>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -269,14 +271,14 @@ HdrImage decode_hdr_image(std::span<const std::byte> encoded) {
 HdrImage decode_hdr_image_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open()) {
-        throw HdrDecodeError("cannot open " + path.string());
+        throw HdrDecodeError("cannot open " + core::to_utf8(path));
     }
     const std::streamoff length = file.tellg();
     if (length < 0) {
-        throw HdrDecodeError("cannot determine the size of " + path.string());
+        throw HdrDecodeError("cannot determine the size of " + core::to_utf8(path));
     }
     if (length > static_cast<std::streamoff>(INT_MAX)) {
-        throw HdrDecodeError(path.string() + " is larger than 2 GiB");
+        throw HdrDecodeError(core::to_utf8(path) + " is larger than 2 GiB");
     }
     // The signature is checked on the first bytes before the whole file is allocated, so a huge
     // file that is not an environment image costs nothing.
@@ -292,7 +294,7 @@ HdrImage decode_hdr_image_file(const std::filesystem::path& path) {
     std::vector<std::byte> bytes(static_cast<std::size_t>(length));
     if (!bytes.empty() &&
         !file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(length))) {
-        throw HdrDecodeError("cannot read " + path.string());
+        throw HdrDecodeError("cannot read " + core::to_utf8(path));
     }
     return decode_hdr_image(bytes);
 }

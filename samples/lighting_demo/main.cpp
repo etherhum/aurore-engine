@@ -2,7 +2,7 @@
 // the clustered forward-shading light-culling compute pass by rendering
 // a grid of PBR objects lit by dozens of animated point lights plus the
 // always-on directional light, sharing the SAME BRDF fragment shader as
-// samples/pbr_demo (extended in T010 to read culled per-cluster light
+// the retired pbr_demo sample (extended in T010 to read culled per-cluster light
 // lists instead of a single hardcoded light).
 //
 // 0021:T001a (ADR-0020): the lit pipelines, light culling, cascade

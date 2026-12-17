@@ -6,9 +6,9 @@
 // and says why; none throws for a user-level problem. The Inspector (inspector_panel.cpp) draws
 // the widgets and calls these.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/material_asset.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 
@@ -36,10 +36,10 @@ class AssetMaterialApplier final : public MaterialApplier {
 public:
     explicit AssetMaterialApplier(assets::AssetManager& manager) noexcept : manager_(&manager) {}
 
-    [[nodiscard]] bool apply(const assets::AssetId& material,
+    [[nodiscard]] bool apply(const core::AssetId& material,
                              const assets::MaterialAsset& values) override;
     [[nodiscard]] std::optional<assets::MaterialAsset>
-    current(const assets::AssetId& material) const override;
+    current(const core::AssetId& material) const override;
 
 private:
     assets::AssetManager* manager_;
@@ -62,7 +62,7 @@ private:
 // assigning what the entity already has changes and records nothing.
 AuthoringResult assign_material(assets::AssetManager& manager, ecs::Registry& registry,
                                 EditHistory& history, ecs::Entity entity,
-                                const assets::AssetId& material);
+                                const core::AssetId& material);
 
 // "New Material": writes `Assets/Materials/<stem>.material.json` with new_material_defaults()
 // (an existing file is never overwritten), mints its sidecar, makes it resident and assigns it
@@ -75,23 +75,22 @@ AuthoringResult create_and_assign_material(assets::AssetManager& manager, ecs::R
 // Applies edited values to a resident material live (a slider drag) WITHOUT recording history:
 // the Inspector brackets a drag with EditHistory::begin_material_edit/end_material_edit. Atomic
 // (AssetManager::update_material): a refused edit leaves the material unchanged.
-AuthoringResult apply_material_values(assets::AssetManager& manager,
-                                      const assets::AssetId& material,
+AuthoringResult apply_material_values(assets::AssetManager& manager, const core::AssetId& material,
                                       const assets::MaterialAsset& values);
 
 // Sets (or, with the null id, clears) one texture slot of a resident material to a texture
 // asset of the catalog, as ONE history step. A texture that cannot be resolved (missing, wrong
 // kind, undecodable, a full texture table) changes nothing.
 AuthoringResult set_material_texture(assets::AssetManager& manager, EditHistory& history,
-                                     const assets::AssetId& material, assets::TextureSlot slot,
-                                     const assets::AssetId& texture);
+                                     const core::AssetId& material, assets::TextureSlot slot,
+                                     const core::AssetId& texture);
 
 // Registers the image file `file` as a texture asset and returns its id. A file already under
 // the project's Assets/ is used in place (its sidecar reused or minted); any other file is
 // copied to Assets/Textures/<file name> first, never overwriting an existing file. A failure
 // leaves the project exactly as it was and returns the cause in `error`.
 struct TextureImport {
-    assets::AssetId id = assets::AssetId::null();
+    core::AssetId id = core::AssetId::null();
     std::string error; // empty on success
 };
 [[nodiscard]] TextureImport import_texture_file(assets::AssetManager& manager,
@@ -101,14 +100,13 @@ struct TextureImport {
 // fails after the file was imported, the copied file and its sidecar stay (they are valid
 // project assets; the user can pick them from the list).
 AuthoringResult set_material_texture_from_file(assets::AssetManager& manager, EditHistory& history,
-                                               const assets::AssetId& material,
+                                               const core::AssetId& material,
                                                assets::TextureSlot slot,
                                                const std::filesystem::path& file);
 
 // The catalog path of an asset ("Materials/Rock051.material.json"), or its id when the catalog
 // does not know it. For labels.
-[[nodiscard]] std::string asset_label(const assets::AssetManager& manager,
-                                      const assets::AssetId& id);
+[[nodiscard]] std::string asset_label(const assets::AssetManager& manager, const core::AssetId& id);
 
 // File > Save for materials (ADR-0021 section 9): writes every dirty resident material
 // (AssetManager::save_material). A failure keeps that material's dirty flag and is reported;

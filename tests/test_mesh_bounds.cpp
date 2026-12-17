@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-#include "null_device.hpp"
+#include "fake_rhi.hpp"
 
 using aurore::assets::import_gltf_mesh;
 using aurore::test::NullDevice;

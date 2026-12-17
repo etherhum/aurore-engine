@@ -1,7 +1,7 @@
 #pragma once
 
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/sky_settings.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/sky_settings.hpp>
 
 #include <optional>
 
@@ -22,17 +22,17 @@ inline constexpr float kMaxAuthoredAerosolDensity = 10000.0F;
 
 // Writes `after` as the scene's exposure, its EV100 clamped to [core::kMinEv100,
 // core::kMaxEv100]. Nothing is recorded when it equals the current value or is not finite.
-void set_scene_exposure(scene::Scene& scene, EditHistory& history,
-                        const scene::ExposureSettings& after);
+void set_scene_exposure(scene_io::Scene& scene, EditHistory& history,
+                        const world::ExposureSettings& after);
 
 // Writes `after` (nullopt: no computed sky) as the scene's sky, the aerosol density clamped to
 // [0, kMaxAuthoredAerosolDensity] and each ground albedo channel to [0, 1]. Nothing is recorded
 // when it equals the current value or a value is not finite.
-void set_scene_sky(scene::Scene& scene, EditHistory& history,
-                   const std::optional<scene::SkySettings>& after);
+void set_scene_sky(scene_io::Scene& scene, EditHistory& history,
+                   const std::optional<world::SkySettings>& after);
 
-// Turns the computed sky on (with the Earth defaults, scene::SkySettings{}, when there is none;
+// Turns the computed sky on (with the Earth defaults, world::SkySettings{}, when there is none;
 // an existing sky is kept) or off.
-void enable_scene_sky(scene::Scene& scene, EditHistory& history, bool enabled);
+void enable_scene_sky(scene_io::Scene& scene, EditHistory& history, bool enabled);
 
 } // namespace aurore::editor

@@ -1,4 +1,5 @@
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/rhi/device.hpp>
 
@@ -29,8 +30,8 @@ constexpr Vertex kTriangleVertices[] = {
 std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
-        AURORE_LOG_FATAL("Sample", "Failed to open file: {}", path.string());
-        throw std::runtime_error("Failed to open file: " + path.string());
+        AURORE_LOG_FATAL("Sample", "Failed to open file: {}", aurore::core::to_utf8(path));
+        throw std::runtime_error("Failed to open file: " + aurore::core::to_utf8(path));
     }
 
     const auto file_size = static_cast<std::size_t>(file.tellg());
@@ -41,7 +42,7 @@ std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
 }
 
 std::filesystem::path find_shader_path(const std::string& filename) {
-    return std::filesystem::path(AURORE_SHADERS_DIR) / filename;
+    return aurore::core::path_from_utf8(AURORE_SHADERS_DIR) / filename;
 }
 
 } // namespace

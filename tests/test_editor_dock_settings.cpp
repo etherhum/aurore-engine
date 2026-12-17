@@ -1,4 +1,4 @@
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -13,7 +13,7 @@ namespace {
 struct ScopedIni {
     std::filesystem::path path =
         std::filesystem::temp_directory_path() /
-        ("aurore_dock_settings_" + aurore::assets::AssetId::generate().to_string() + ".ini");
+        ("aurore_dock_settings_" + aurore::core::AssetId::generate().to_string() + ".ini");
 
     ScopedIni() = default;
     ~ScopedIni() {

@@ -1,11 +1,11 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/material_asset.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -29,7 +29,7 @@ struct MaterialInspectorContext;
 // small, explicit std::function adapters - not a reflection/
 // introspection system (spec 0013 R1, research.md Question 2).
 // Structurally parallel to but a separate type from
-// engine/scene/component_serialization.hpp's ComponentTypeEntry - one
+// engine/scene_io/component_serialization.hpp's ComponentTypeEntry - one
 // renders JSON, this one renders ImGui widgets, and not every
 // serializable component necessarily wants the same UI treatment (or
 // vice versa).
@@ -58,7 +58,7 @@ struct ComponentInspectorEntry {
 // `texture_pick`, and `main` clears it once it has handled it. `status` is the last one-line
 // outcome of an authoring action (shown under the entry; red when !status_ok).
 struct TexturePickRequest {
-    assets::AssetId material;
+    core::AssetId material;
     assets::TextureSlot slot = assets::TextureSlot::BaseColor;
 };
 // A file the Terrain entry asks `main` to choose (0037:T003): a height map to import, or the
@@ -97,7 +97,7 @@ struct MaterialInspectorContext {
     PlantToolState* plant_tool = nullptr;
     // The scene the panel draws this frame (set by draw_inspector_panel): the Vegetation entry
     // edits the scene's wind (ADR-0037 section 5).
-    scene::Scene* scene = nullptr;
+    scene_io::Scene* scene = nullptr;
     void report(bool ok, std::string message) {
         status_ok = ok;
         status = std::move(message);
@@ -122,7 +122,7 @@ struct MaterialInspectorContext {
 // (activation to deactivation) and the material edits of `materials` (one entry per assignment,
 // per slot change and per value interaction), never one per frame. Call once per frame, between
 // `ImGui::NewFrame()` and `ImGui::Render()`.
-void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
+void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                           std::uint64_t scene_epoch, EditHistory& history,
                           MaterialInspectorContext& materials);
 

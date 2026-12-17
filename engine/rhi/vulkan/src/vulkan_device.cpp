@@ -1,5 +1,7 @@
 #include "vulkan_device.hpp"
 
+#include <aurore/core/utf8.hpp>
+
 #include <cstring>
 #include <limits>
 #include <stb_image.h>
@@ -464,7 +466,7 @@ void VulkanDevice::destroy_image(ImageHandle image) {
     // as destroy_buffer(). Not explicitly named in spec 0004's R1
     // (which calls out Texture/BufferHandle/PipelineHandle), but the
     // same in-flight-usage hazard applies identically to a plain
-    // ImageHandle (e.g. samples/textured_mesh_demo's depth buffer,
+    // ImageHandle (e.g. a sample's depth buffer,
     // recreated via destroy_image()+create_image() on window resize
     // while frames may still be in flight) — see report for rationale.
     resources_->retire_image(image);
@@ -749,9 +751,9 @@ Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path
     int height = 0;
     int source_channels = 0;
     stbi_uc* pixels =
-        stbi_load(path.string().c_str(), &width, &height, &source_channels, STBI_rgb_alpha);
+        stbi_load(core::to_utf8(path).c_str(), &width, &height, &source_channels, STBI_rgb_alpha);
     if (pixels == nullptr) {
-        AURORE_LOG_FATAL("RHI", "Failed to load texture '{}': {}", path.string(),
+        AURORE_LOG_FATAL("RHI", "Failed to load texture '{}': {}", core::to_utf8(path),
                          stbi_failure_reason());
         return Texture{};
     }
@@ -772,8 +774,8 @@ Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path
     stbi_image_free(pixels);
 
     if (texture.valid()) {
-        AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.", path.string(),
-                        width, height, texture.bindless_index);
+        AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.",
+                        core::to_utf8(path), width, height, texture.bindless_index);
     }
     return texture;
 }

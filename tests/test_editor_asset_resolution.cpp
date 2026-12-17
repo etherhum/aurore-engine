@@ -1,8 +1,8 @@
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -24,15 +24,12 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::ResolveStatus;
+using aurore::core::AssetId;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
-using aurore::ecs::Transform;
 using aurore::editor::attach_default_renderables;
 using aurore::editor::attach_demo_colors;
 using aurore::editor::builtin_cube_id;
@@ -43,9 +40,12 @@ using aurore::editor::prepare_editor_scene;
 using aurore::editor::resolve_material_references;
 using aurore::editor::resolve_mesh_references;
 using aurore::editor::SelectionState;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::Transform;
 
 namespace {
 
@@ -81,7 +81,7 @@ struct Session {
                                                 .bounds = {.min = {-0.5F, -0.5F, -0.5F},
                                                            .max = {0.5F, 0.5F, 0.5F},
                                                            .valid = true}});
-        manager.open_project(aurore::assets::load_project(project_root));
+        manager.open_project(aurore::assets::load_project(project_root).value());
     }
 };
 
@@ -211,7 +211,7 @@ TEST_CASE("A saved scene reloads in a fresh session with no preloading and keeps
         add_renderer(scene, builtin_cube_id());
         add_renderer(scene, kSphereId);
         add_renderer(scene, stale);
-        scene.save(scene_file);
+        REQUIRE(scene.save(scene_file));
     }
 
     Session fresh(project.dir.root); // a new process: nothing loaded yet
@@ -221,10 +221,10 @@ TEST_CASE("A saved scene reloads in a fresh session with no preloading and keeps
     EditHistory history;
 
     aurore::editor::SceneResolution resolution;
-    aurore::editor::load_scene_preserving_selection(
+    REQUIRE(aurore::editor::load_scene_preserving_selection(
         current, selection, history, scene_file, [&](Scene& loaded) {
             resolution = prepare_editor_scene(loaded.registry(), fresh.manager);
-        });
+        }));
 
     // The load succeeded although one reference cannot be resolved, and the others draw.
     CHECK(resolution.meshes.distinct_ids == 3);
@@ -237,7 +237,7 @@ TEST_CASE("A saved scene reloads in a fresh session with no preloading and keeps
 
     // Saving the loaded scene again keeps every reference, including the unresolved one.
     const std::filesystem::path resaved = files.root / "resaved.json";
-    current->save(resaved);
+    REQUIRE(current->save(resaved));
     auto ids = saved_mesh_ids(resaved);
     auto original = saved_mesh_ids(scene_file);
     std::sort(ids.begin(), ids.end());
@@ -255,7 +255,7 @@ TEST_CASE("A failed load leaves the scene, selection and history untouched",
     {
         Scene scene;
         add_renderer(scene, kSphereId);
-        scene.save(good_scene);
+        REQUIRE(scene.save(good_scene));
     }
 
     auto current = std::make_unique<Scene>();
@@ -276,7 +276,7 @@ TEST_CASE("A failed load leaves the scene, selection and history untouched",
 
     SECTION("the file cannot be read, so preparation never runs") {
         bool prepare_ran = false;
-        CHECK_THROWS(aurore::editor::load_scene_preserving_selection(
+        CHECK_FALSE(aurore::editor::load_scene_preserving_selection(
             current, selection, history, files.root / "missing.json", [&](Scene& loaded) {
                 prepare_ran = true;
                 static_cast<void>(prepare_editor_scene(loaded.registry(), session.manager));
@@ -285,13 +285,13 @@ TEST_CASE("A failed load leaves the scene, selection and history untouched",
         expect_untouched();
     }
     SECTION("preparation itself fails after the file loaded") {
-        CHECK_THROWS_AS(aurore::editor::load_scene_preserving_selection(
+        CHECK_THROWS_AS(static_cast<void>(aurore::editor::load_scene_preserving_selection(
                             current, selection, history, good_scene,
                             [&](Scene& loaded) {
                                 static_cast<void>(
                                     prepare_editor_scene(loaded.registry(), session.manager));
                                 throw std::runtime_error("preparation failed");
-                            }),
+                            })),
                         std::runtime_error);
         expect_untouched();
     }
@@ -401,7 +401,7 @@ TEST_CASE("A saved scene reloads its material references in a fresh session and 
         add_material_ref(scene, builtin_cube_id(), good);
         add_material_ref(scene, kSphereId, stale);
         add_renderer(scene, builtin_cube_id());
-        scene.save(scene_file);
+        REQUIRE(scene.save(scene_file));
     }
 
     Session fresh(project.dir.root); // a new process: no material resident yet
@@ -410,10 +410,10 @@ TEST_CASE("A saved scene reloads its material references in a fresh session and 
     SelectionState selection;
     EditHistory history;
     aurore::editor::SceneResolution resolution;
-    aurore::editor::load_scene_preserving_selection(
+    REQUIRE(aurore::editor::load_scene_preserving_selection(
         current, selection, history, scene_file, [&](Scene& loaded) {
             resolution = prepare_editor_scene(loaded.registry(), fresh.manager);
-        });
+        }));
 
     CHECK(resolution.materials.distinct_ids == 2);
     REQUIRE(resolution.materials.unresolved.size() == 1);
@@ -422,7 +422,7 @@ TEST_CASE("A saved scene reloads its material references in a fresh session and 
 
     // Saving the loaded scene again keeps both references, the unresolved one unchanged.
     const std::filesystem::path resaved = files.root / "resaved.json";
-    current->save(resaved);
+    REQUIRE(current->save(resaved));
     std::vector<std::string> ids;
     std::ifstream file(resaved);
     for (const auto& entity : nlohmann::json::parse(file).at("entities")) {
@@ -464,17 +464,17 @@ TEST_CASE("A vegetation's plant meshes and part materials resolve with the scene
     Session session(project.dir.root);
     Scene scene;
     add_renderer(scene, kSphereId); // shared with a plant type: still one resolve
-    aurore::ecs::Vegetation vegetation;
-    aurore::ecs::PlantType type;
+    aurore::world::Vegetation vegetation;
+    aurore::world::PlantType type;
     type.mesh = kSphereId;
-    aurore::ecs::PlantPart part;
+    aurore::world::PlantPart part;
     part.material = leaf;
     type.parts = {part, part};
-    aurore::ecs::PlantType missing;
+    aurore::world::PlantType missing;
     missing.mesh = AssetId::generate();
     vegetation.plant_types = {type, missing};
     const Entity holder = scene.registry().create();
-    scene.registry().emplace<aurore::ecs::Vegetation>(holder, vegetation);
+    scene.registry().emplace<aurore::world::Vegetation>(holder, vegetation);
 
     const auto meshes = resolve_mesh_references(scene.registry(), session.manager);
     CHECK(meshes.distinct_ids == 2);

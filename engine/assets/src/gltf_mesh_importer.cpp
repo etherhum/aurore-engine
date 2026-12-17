@@ -1,6 +1,7 @@
 #include "aurore/assets/gltf_mesh_importer.hpp"
 
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include "aurore/assets/tangent_generation.hpp"
 
@@ -59,21 +60,9 @@ std::string_view to_string(ImportErrorKind kind) noexcept {
 
 namespace {
 
-// Lossless UTF-8 form of a path (tinygltf treats every path string as UTF-8 and converts it to
-// UTF-16 on Windows; path::string() would be ANSI-lossy for non-ASCII names).
-std::string to_utf8(const std::filesystem::path& path) {
-    const std::u8string text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
-
-std::filesystem::path from_utf8(const std::string& text) {
-    return std::filesystem::path(
-        std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
-}
-
 std::string make_message(ImportErrorKind kind, const std::filesystem::path& path,
                          const std::string& detail) {
-    std::string message = to_utf8(path);
+    std::string message = core::to_utf8(path);
     message += ": ";
     message += to_string(kind);
     if (!detail.empty()) {
@@ -195,7 +184,8 @@ void check_external_buffers(const std::filesystem::path& path,
     const std::filesystem::path directory = path.parent_path();
     for (const std::string& text : external_buffer_uris(bytes)) {
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(directory / from_utf8(percent_decode(text)), ec)) {
+        if (!std::filesystem::is_regular_file(
+                directory / core::path_from_utf8(percent_decode(text)), ec)) {
             fail(ImportErrorKind::MissingBuffer, path,
                  "external buffer '" + text + "' does not exist next to the model");
         }
@@ -682,7 +672,7 @@ struct ParsedModel {
 
 void warn(ParsedModel& parsed, const std::filesystem::path& path, std::string message) {
     if (parsed.log_warnings) {
-        AURORE_LOG_WARN("Assets", "{}: {}", to_utf8(path), message);
+        AURORE_LOG_WARN("Assets", "{}: {}", core::to_utf8(path), message);
     }
     parsed.warnings.push_back(std::move(message));
 }
@@ -693,7 +683,7 @@ tinygltf::Model load_model(const std::filesystem::path& path,
     loader.SetImageLoader(&ignore_image, nullptr);
     tinygltf::Model model;
     std::string err;
-    const std::string base_dir = to_utf8(path.parent_path());
+    const std::string base_dir = core::to_utf8(path.parent_path());
     const bool loaded =
         is_glb(bytes)
             ? loader.LoadBinaryFromMemory(&model, &err, &tinygltf_warning, bytes.data(),
@@ -899,7 +889,7 @@ void collect_warnings(const std::filesystem::path& path, const tinygltf::Model& 
                            std::to_string(model.images.size()) +
                            " image(s) ignored; materials and textures are not imported yet";
         if (parsed.log_warnings) {
-            AURORE_LOG_INFO("Assets", "{}: {}", to_utf8(path), note);
+            AURORE_LOG_INFO("Assets", "{}: {}", core::to_utf8(path), note);
         }
         parsed.warnings.push_back(std::move(note));
     }
@@ -995,7 +985,7 @@ ImportedModel import_gltf_mesh(const std::filesystem::path& path, rhi::Device& d
     result.warnings = std::move(parsed.warnings);
 
     AURORE_LOG_INFO("Assets", "Imported {}: {} node(s), {} sub-mesh(es), {} vertices, {} indices",
-                    to_utf8(path), result.nodes.size(), result.mesh.sub_meshes.size(),
+                    core::to_utf8(path), result.nodes.size(), result.mesh.sub_meshes.size(),
                     geometry.positions.size(), geometry.indices.size());
     return result;
 }
@@ -1006,7 +996,7 @@ std::vector<std::filesystem::path> inspect_gltf_model(const std::filesystem::pat
 
     std::vector<std::filesystem::path> external_files;
     for (const std::string& uri : external_buffer_uris(bytes)) {
-        std::filesystem::path file = from_utf8(percent_decode(uri));
+        std::filesystem::path file = core::path_from_utf8(percent_decode(uri));
         if (std::ranges::find(external_files, file) == external_files.end()) {
             external_files.push_back(std::move(file));
         }

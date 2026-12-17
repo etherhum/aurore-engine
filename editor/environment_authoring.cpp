@@ -4,9 +4,9 @@
 
 namespace aurore::editor {
 
-void set_scene_environment(scene::Scene& scene, EditHistory& history,
-                           const std::optional<scene::EnvironmentSettings>& after) {
-    const std::optional<scene::EnvironmentSettings> before = scene.environment();
+void set_scene_environment(scene_io::Scene& scene, EditHistory& history,
+                           const std::optional<world::EnvironmentSettings>& after) {
+    const std::optional<world::EnvironmentSettings> before = scene.environment();
     if (before == after) {
         return;
     }
@@ -14,20 +14,20 @@ void set_scene_environment(scene::Scene& scene, EditHistory& history,
     history.record_environment(before, after);
 }
 
-void assign_scene_environment(scene::Scene& scene, EditHistory& history,
-                              const assets::AssetId& asset) {
-    scene::EnvironmentSettings settings =
-        scene.environment().value_or(scene::EnvironmentSettings{});
+void assign_scene_environment(scene_io::Scene& scene, EditHistory& history,
+                              const core::AssetId& asset) {
+    world::EnvironmentSettings settings =
+        scene.environment().value_or(world::EnvironmentSettings{});
     settings.asset = asset;
     set_scene_environment(scene, history, settings);
 }
 
-void clear_scene_environment(scene::Scene& scene, EditHistory& history) {
+void clear_scene_environment(scene_io::Scene& scene, EditHistory& history) {
     set_scene_environment(scene, history, std::nullopt);
 }
 
-AuthoringResult drop_environment(const assets::AssetCatalog& catalog, scene::Scene& scene,
-                                 EditHistory& history, const assets::AssetId& asset) {
+AuthoringResult drop_environment(const assets::AssetCatalog& catalog, scene_io::Scene& scene,
+                                 EditHistory& history, const core::AssetId& asset) {
     const assets::CatalogEntry* entry = catalog.find(asset);
     if (entry == nullptr) {
         return {.ok = false,
@@ -57,7 +57,7 @@ std::vector<EnvironmentChoice> environment_choices(const assets::AssetCatalog& c
 }
 
 std::string environment_asset_label(const assets::AssetCatalog& catalog,
-                                    const assets::AssetId& asset) {
+                                    const core::AssetId& asset) {
     if (const assets::CatalogEntry* entry = catalog.find(asset); entry != nullptr) {
         return asset_display_name(entry->relative_path, entry->kind);
     }

@@ -3,10 +3,11 @@
 // one stroke as one undo entry holding its dirty rectangle (undo and redo restore exactly), and the
 // tool's press/drag/release controller.
 
-#include <aurore/ecs/components.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -25,7 +26,7 @@
 using namespace aurore;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
-using aurore::ecs::Terrain;
+using aurore::world::Terrain;
 using Catch::Approx;
 using editor::SculptBrush;
 using editor::SculptSettings;
@@ -44,7 +45,7 @@ Terrain flat_terrain(std::uint16_t level = kMid) {
     settings.sample_count = kSide;
     settings.spacing = 1.0F;
     settings.height_scale = kScale;
-    Terrain terrain = scene::make_generated_terrain(settings);
+    Terrain terrain = procedural::make_generated_terrain(settings);
     terrain.heights.assign(static_cast<std::size_t>(kSide) * kSide, level);
     return terrain;
 }
@@ -57,9 +58,9 @@ float meters(std::uint16_t value) {
     return static_cast<float>(value) / 65535.0F * kScale;
 }
 
-Entity add_terrain(scene::Scene& scene, Vec3 translation, Terrain terrain) {
+Entity add_terrain(scene_io::Scene& scene, Vec3 translation, Terrain terrain) {
     const Entity entity = scene.registry().create();
-    scene.registry().emplace<ecs::Transform>(entity, ecs::Transform{.position = translation});
+    scene.registry().emplace<world::Transform>(entity, world::Transform{.position = translation});
     scene.registry().emplace<Terrain>(entity, std::move(terrain));
     return entity;
 }
@@ -260,7 +261,7 @@ TEST_CASE("a fast cursor move dabs continuously along its path", "[editor][terra
 
 TEST_CASE("a stroke is one undo entry of its dirty rectangle that undo and redo restore exactly",
           "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = add_terrain(scene, Vec3{0.0F}, flat_terrain());
@@ -296,7 +297,7 @@ TEST_CASE("a stroke is one undo entry of its dirty rectangle that undo and redo 
 }
 
 TEST_CASE("a heights entry is refused on a terrain of another size", "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = add_terrain(scene, Vec3{0.0F}, flat_terrain());
@@ -316,12 +317,12 @@ TEST_CASE("a heights entry is refused on a terrain of another size", "[editor][t
     // The terrain is replaced by a bigger one: the entry cannot be replayed.
     Terrain bigger{};
     bigger.sample_count = 129;
-    scene.registry().get<Terrain>(entity) = scene::make_generated_terrain(bigger);
+    scene.registry().get<Terrain>(entity) = procedural::make_generated_terrain(bigger);
     CHECK_FALSE(history.undo(scene, selection));
 }
 
 TEST_CASE("the tool sculpts from a press on the terrain to the release", "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     const Entity entity = add_terrain(scene, Vec3{10.0F, 0.0F, 0.0F}, flat_terrain());
     const std::vector<std::uint16_t> original = scene.registry().get<Terrain>(entity).heights;
@@ -384,7 +385,7 @@ TEST_CASE("the tool sculpts from a press on the terrain to the release", "[edito
     // Another scene drops the open stroke unrecorded without touching it.
     editor::update_terrain_tool(tool, scene, history, down_at(10.0F, -5.0F), true, true, 0.1F);
     REQUIRE(tool.stroke.has_value());
-    scene::Scene other;
+    scene_io::Scene other;
     frame = editor::update_terrain_tool(tool, other, history, std::nullopt, false, true, 0.1F);
     CHECK(frame.end.ended);
     CHECK_FALSE(frame.end.recorded);

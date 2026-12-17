@@ -14,7 +14,6 @@
 
 #include "counting_device.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::AssetMetadata;
@@ -26,6 +25,7 @@ using aurore::assets::ResolveStatus;
 using aurore::assets::serialize_material;
 using aurore::assets::TextureRole;
 using aurore::assets::TextureSlot;
+using aurore::core::AssetId;
 using aurore::test::CountingDevice;
 
 namespace {
@@ -59,7 +59,7 @@ constexpr PropFacts kProps[] = {
 TEST_CASE("the committed Sandbox content catalogs cleanly by kind", "[assets][content]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     CHECK(manager.catalog().diagnostics().empty());
     // sphere.glb, NormalTangentTest.gltf and the four Poly Haven props (0033:T001); 15 ambientCG
@@ -77,7 +77,7 @@ TEST_CASE("the committed Sandbox content catalogs cleanly by kind", "[assets][co
 TEST_CASE("every committed sidecar matches its file and every id is unique", "[assets][content]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     std::unordered_set<AssetId> ids;
     for (const AssetKind kind :
@@ -92,7 +92,7 @@ TEST_CASE("every committed sidecar matches its file and every id is unique", "[a
             CHECK(sidecar.id == entry.id);
             CHECK(sidecar.kind == kind);
             // The recorded hash is the file's current content: no committed asset was altered.
-            CHECK(sidecar.content_hash == compute_content_hash(source));
+            CHECK(sidecar.content_hash == compute_content_hash(source).value());
             CHECK(ids.insert(entry.id).second);
         }
     }
@@ -103,7 +103,7 @@ TEST_CASE("the three material sets resolve with five distinct textures each",
           "[assets][content][material]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     std::unordered_set<AssetId> all_textures;
     for (const char* set : kMaterialSets) {
@@ -153,7 +153,7 @@ TEST_CASE("the NormalTangentTest model and its PNG textures load from the projec
           "[assets][content]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     const std::filesystem::path folder = std::filesystem::path("Models") / "NormalTangentTest";
     const auto model = manager.resolve_path(folder / "NormalTangentTest.gltf");
@@ -202,7 +202,7 @@ TEST_CASE("the four Poly Haven props import in meters with their textured materi
           "[assets][content][material]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     for (const PropFacts& prop : kProps) {
         INFO(prop.id);

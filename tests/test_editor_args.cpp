@@ -272,3 +272,19 @@ TEST_CASE("A '..' spelling of the default scene folder is the same folder", "[ed
     CHECK(std::filesystem::is_directory(default_scene_folder(project)));
     CHECK_FALSE(std::filesystem::exists(dir.root / "Assets" / "Typo")); // never walked into
 }
+
+TEST_CASE("The log level flag takes a level name and refuses anything else", "[editor][args]") {
+    using aurore::core::LogLevel;
+    CHECK_FALSE(parse_editor_args(std::vector<std::string>{}).log_level.has_value());
+    CHECK(parse_editor_args(std::vector<std::string>{"--log-level", "debug"}).log_level ==
+          LogLevel::Debug);
+    CHECK(parse_editor_args(std::vector<std::string>{"--log-level=warning"}).log_level ==
+          LogLevel::Warn);
+    CHECK_THROWS_AS(parse_editor_args(std::vector<std::string>{"--log-level", "loud"}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(parse_editor_args(std::vector<std::string>{"--log-level"}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(
+        parse_editor_args(std::vector<std::string>{"--log-level=info", "--log-level=debug"}),
+        std::invalid_argument);
+}

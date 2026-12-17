@@ -8,6 +8,18 @@ trigger. Accepted architecture limits live in [known-issues](known-issues.md);
 planned product scope lives in [ROADMAP](../ROADMAP.md) / [FEATURES](../FEATURES.md).
 Capability/provenance gaps below are not reported as engine runtime bugs.
 
+### M42 audit disposition
+
+[ADR-0042](decisions/ADR-0042-layering-and-hygiene.md) decisions 6 and 10 resolve these
+[audit](audit/2026-12-codebase-audit.md) findings or assign them to [M43](../.specify/specs/0044-backend-neutral-rhi/tasks.md).
+
+| Finding | Disposition at 0043:T008 |
+|---|---|
+| ED-6 | Closed. Hierarchy Undo and Redo dispatch editor commands. Both actions finish the stroke and rebuild Play terrain. |
+| CORE-15 | Closed. [Sidecar layouts](../engine/scene_io/include/aurore/scene_io/sidecars.hpp) specify raw little-endian heights, RGBA8 weights and versioned little-endian instances. Revisit Jolt determinism at Metal parity. |
+| RHI-12, RHI-9 | Open in [KI-0018](known-issues.md#ki-0018--m19-renderereditor-residual-hazards-found-by-the-convergence-review). M43 T001 owns upload bounds, flush and frame count. T002 owns frame recovery. |
+| RHI-17 | M43 T003 unifies ShaderStage. The generation pool was dropped because 64-bit IDs are never reused. |
+
 ---
 
 ### TD-0001 — Render Graph vs RHI synchronization ownership undecided

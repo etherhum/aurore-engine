@@ -1,13 +1,13 @@
 // The Play camera component (0032:T001a, ADR-0029 section 1): its optional "Camera" scene entry
 // (exact round trip, tolerant loading with one warning, a whole-scene save/load) and the
-// eligibility rule the camera system and the Inspector share (scene::classify_camera,
-// scene::choose_play_camera).
+// eligibility rule the camera system and the Inspector share (world::classify_camera,
+// world::choose_play_camera).
 
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/camera_eligibility.hpp>
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/camera_eligibility.hpp>
+#include <aurore/world/components.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -18,20 +18,21 @@
 #include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
-#include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
 #include <string>
 #include <vector>
 
-using aurore::ecs::Camera;
+#include "log_capture.hpp"
+
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Registry;
-using aurore::ecs::Transform;
-using aurore::scene::CameraIneligibility;
-using aurore::scene::component_registry;
-using aurore::scene::ComponentTypeEntry;
-using aurore::scene::Scene;
+using aurore::scene_io::component_registry;
+using aurore::scene_io::ComponentTypeEntry;
+using aurore::scene_io::Scene;
+using aurore::world::Camera;
+using aurore::world::CameraIneligibility;
+using aurore::world::Transform;
 
 namespace {
 
@@ -75,35 +76,9 @@ bool same_bits(const Camera& a, const Camera& b) {
 }
 
 // Captures what the "Scene" logger writes while it lives.
-class SceneLogCapture {
+class SceneLogCapture : public aurore::test::LogCapture {
 public:
-    SceneLogCapture()
-        : logger_(aurore::core::Log::category("Scene")),
-          sink_(std::make_shared<spdlog::sinks::ostream_sink_mt>(stream_, true)) {
-        logger_->sinks().push_back(sink_);
-    }
-    ~SceneLogCapture() {
-        std::erase(logger_->sinks(), sink_);
-    }
-    SceneLogCapture(const SceneLogCapture&) = delete;
-    SceneLogCapture& operator=(const SceneLogCapture&) = delete;
-    SceneLogCapture(SceneLogCapture&&) = delete;
-    SceneLogCapture& operator=(SceneLogCapture&&) = delete;
-
-    [[nodiscard]] std::size_t count(const std::string& needle) const {
-        const std::string text = stream_.str();
-        std::size_t found = 0;
-        for (std::size_t at = text.find(needle); at != std::string::npos;
-             at = text.find(needle, at + needle.size())) {
-            ++found;
-        }
-        return found;
-    }
-
-private:
-    std::ostringstream stream_;
-    std::shared_ptr<spdlog::logger> logger_;
-    std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink_;
+    SceneLogCapture() : LogCapture("Scene") {}
 };
 
 std::filesystem::path temp_scene_path(const std::string& name) {
@@ -124,7 +99,7 @@ TEST_CASE("The Camera component's defaults are ADR-0029's and valid", "[scene][c
     CHECK(camera.sensitivity == 0.0025F);
     CHECK(camera.follow_damping == 0.1F);
     CHECK(camera.collision_radius == 0.2F);
-    CHECK(aurore::scene::valid_camera(camera));
+    CHECK(aurore::world::valid_camera(camera));
 }
 
 TEST_CASE("component_registry's Camera entry follows the character's and round-trips every value "
@@ -157,7 +132,7 @@ TEST_CASE("component_registry's Camera entry follows the character's and round-t
                .collision_radius = 1e-6F},
     };
     for (const Camera& original : originals) {
-        REQUIRE(aurore::scene::valid_camera(original));
+        REQUIRE(aurore::world::valid_camera(original));
         Registry registry;
         const Entity e = registry.create();
         registry.emplace<Camera>(e, original);
@@ -233,7 +208,7 @@ TEST_CASE("A Camera entry with an unusable value loads no component, warns once 
     };
     for (const nlohmann::json& value : hostile) {
         INFO(value.dump());
-        CHECK_FALSE(aurore::ecs::camera_from_json(value).has_value());
+        CHECK_FALSE(aurore::world::camera_from_json(value).has_value());
         const SceneLogCapture log;
         bool loaded = true;
         CHECK_NOTHROW(loaded = loads(value));
@@ -255,11 +230,11 @@ TEST_CASE("A scene with cameras saves and loads them, and a bad entry drops only
         const Entity other = registry.create();
         registry.emplace<Transform>(other, Transform{.position = {1.0F, 2.0F, 3.0F}});
         registry.emplace<Camera>(other);
-        scene.save(path);
+        REQUIRE(scene.save(path));
     }
     {
         Scene loaded;
-        loaded.load(path);
+        REQUIRE(loaded.load(path));
         std::vector<Camera> cameras;
         auto& registry = loaded.registry();
         for (const std::uint32_t index : registry.pool_for<Camera>().entities()) {
@@ -293,7 +268,7 @@ TEST_CASE("A scene with cameras saves and loads them, and a bad entry drops only
     {
         const SceneLogCapture log;
         Scene loaded;
-        loaded.load(path);
+        REQUIRE(loaded.load(path));
         CHECK(log.count("Ignoring unusable Camera") == 1);
         CHECK(loaded.registry().pool_for<Camera>().entities().size() == 1);
         CHECK(loaded.registry().pool_for<Transform>().entities().size() == 2);
@@ -306,13 +281,13 @@ TEST_CASE("classify_camera accepts a valid camera on a root entity and names eac
     Scene scene;
     auto& registry = scene.registry();
     const Entity plain = registry.create();
-    CHECK(aurore::scene::classify_camera(registry, plain).error() ==
+    CHECK(aurore::world::classify_camera(registry, plain).error() ==
           CameraIneligibility::MissingCamera);
 
     // No Transform is required: the follow camera is placed by the character, not by the entity.
     const Entity root = registry.create();
     registry.emplace<Camera>(root);
-    const auto classified = aurore::scene::classify_camera(registry, root);
+    const auto classified = aurore::world::classify_camera(registry, root);
     REQUIRE(classified.has_value());
     CHECK(*classified == &registry.get<Camera>(root));
 
@@ -322,10 +297,10 @@ TEST_CASE("classify_camera accepts a valid camera on a root entity and names eac
     registry.emplace<Transform>(child);
     registry.emplace<Camera>(child);
     scene.set_parent(child, parent);
-    CHECK(aurore::scene::classify_camera(registry, child).error() ==
+    CHECK(aurore::world::classify_camera(registry, child).error() ==
           CameraIneligibility::HasParent);
     scene.clear_parent(child);
-    CHECK(aurore::scene::classify_camera(registry, child).has_value());
+    CHECK(aurore::world::classify_camera(registry, child).has_value());
 
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const std::vector<Camera> invalid = {
@@ -349,14 +324,14 @@ TEST_CASE("classify_camera accepts a valid camera on a root entity and names eac
     };
     for (const Camera& camera : invalid) {
         registry.get<Camera>(root) = camera;
-        CHECK_FALSE(aurore::scene::valid_camera(camera));
-        CHECK(aurore::scene::classify_camera(registry, root).error() ==
+        CHECK_FALSE(aurore::world::valid_camera(camera));
+        CHECK(aurore::world::classify_camera(registry, root).error() ==
               CameraIneligibility::InvalidCamera);
     }
     for (const CameraIneligibility reason :
          {CameraIneligibility::MissingCamera, CameraIneligibility::HasParent,
           CameraIneligibility::InvalidCamera}) {
-        CHECK_FALSE(aurore::scene::camera_ineligibility_message(reason).empty());
+        CHECK_FALSE(aurore::world::camera_ineligibility_message(reason).empty());
     }
 }
 
@@ -365,7 +340,7 @@ TEST_CASE("choose_play_camera takes the first eligible camera by entity index an
     Scene scene;
     auto& registry = scene.registry();
     {
-        const auto none = aurore::scene::choose_play_camera(registry);
+        const auto none = aurore::world::choose_play_camera(registry);
         CHECK(none.chosen == kNullEntity);
         CHECK(none.ignored.empty());
     }
@@ -385,7 +360,7 @@ TEST_CASE("choose_play_camera takes the first eligible camera by entity index an
     scene.set_parent(e2, e0);
 
     const Camera before_e3 = registry.get<Camera>(e3);
-    const auto choice = aurore::scene::choose_play_camera(registry);
+    const auto choice = aurore::world::choose_play_camera(registry);
     CHECK(choice.chosen == e3);
     REQUIRE(choice.ignored.size() == 3);
     CHECK(choice.ignored[0].entity == e1);
@@ -398,9 +373,9 @@ TEST_CASE("choose_play_camera takes the first eligible camera by entity index an
 
     // The chosen camera's removal hands Play to the next eligible one.
     registry.remove<Camera>(e3);
-    CHECK(aurore::scene::choose_play_camera(registry).chosen == e4);
+    CHECK(aurore::world::choose_play_camera(registry).chosen == e4);
     registry.destroy(e4);
-    const auto last = aurore::scene::choose_play_camera(registry);
+    const auto last = aurore::world::choose_play_camera(registry);
     CHECK(last.chosen == kNullEntity);
     CHECK(last.ignored.size() == 2);
 }

@@ -3,58 +3,14 @@
 #include <aurore/core/math.hpp>
 #include <aurore/physics/body_handle.hpp>
 #include <aurore/physics/character.hpp>
+#include <aurore/physics/types.hpp>
 
 #include <cstdint>
-#include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <optional>
 #include <span>
-#include <variant>
 
 namespace aurore::physics {
-
-enum class MotionType { Static, Kinematic, Dynamic };
-
-// The fixed simulation tick (ADR-0013): every backend tick advances exactly this much time.
-inline constexpr double kFixedTickSeconds = 1.0 / 60.0;
-
-// The backend's gravity, along -Y (ADR-0028 section 5): bodies fall with it and character
-// movement rules integrate it themselves.
-inline constexpr float kGravityMetersPerSecondSquared = 9.81F;
-
-struct BodyTransform {
-    core::Vec3 position;
-    glm::quat rotation;
-};
-
-// Collision shapes in meters (ADR-0025). A body has exactly one shape; a new shape is a new
-// alternative of `Shape` plus its backend case.
-struct BoxShape {
-    core::Vec3 half_extents{0.5F, 0.5F, 0.5F};
-    friend bool operator==(const BoxShape&, const BoxShape&) = default;
-};
-
-struct SphereShape {
-    float radius = 0.5F;
-    friend bool operator==(const SphereShape&, const SphereShape&) = default;
-};
-
-using Shape = std::variant<BoxShape, SphereShape>;
-
-struct BodyDesc {
-    MotionType motion_type = MotionType::Static;
-    core::Vec3 position{0.0F, 0.0F, 0.0F};
-    glm::quat rotation{1.0F, 0.0F, 0.0F, 0.0F};
-    float mass = 1.0F;
-    float friction = 0.5F;
-    float restitution = 0.0F;
-    // Finite positive dimensions in meters.
-    Shape shape{BoxShape{}};
-    // The shape's centre in the body's local frame, in meters (finite). The body's pose stays
-    // the pose of its origin: `position`, `get_transform` and `set_driven_transform` never
-    // include the offset.
-    core::Vec3 shape_offset{0.0F, 0.0F, 0.0F};
-};
 
 // A static height field (ADR-0035 section 3): a terrain's collision, private to the terrain like
 // the character's capsule and not a `Shape` alternative. Sample (x, z) is the world point
@@ -126,20 +82,14 @@ public:
     // Invalid poses and dynamic bodies reject with std::invalid_argument.
     virtual void set_driven_transform(BodyHandle body, const BodyTransform& target) = 0;
 
-    // Accumulate 1/60-second ticks; retain remainder, clamp delta to 0.25 seconds.
-    // Negative/nonfinite delta rejects without mutation; discarded time is lost.
-    virtual void step(float frame_delta_seconds) = 0;
-
-    // Advances exactly one kFixedTickSeconds tick, for a caller that owns the fixed-step clock
-    // (ADR-0027 section 5, simulation::TickClock). The same tick as each tick of step(): N calls
-    // match a step() that runs N ticks. It neither reads nor changes step()'s retained remainder;
-    // a caller uses one of the two ways to advance a backend, not both.
+    // Advances exactly one kFixedTickSeconds tick. The caller owns the fixed-step clock
+    // (ADR-0027 section 5, simulation::TickClock, the one accumulator since 0043:T001).
     virtual void step_one_tick() = 0;
 
     [[nodiscard]] virtual BodyTransform get_transform(BodyHandle body) const = 0;
 
     // Characters (ADR-0028): player capsules moved by collide-and-slide that are not bodies.
-    // Every tick (each tick of step() and step_one_tick()) first moves each character, in
+    // Every tick (step_one_tick()) first moves each character, in
     // creation order, by its velocity against the bodies as they were after the previous tick,
     // then simulates the bodies. A character stops against static, kinematic and dynamic bodies,
     // slides along them, climbs steps up to its step height, keeps the floor when stepping down,

@@ -5,12 +5,12 @@
 // generation pass and indirect draw on the fakes.
 
 #include <aurore/core/camera.hpp>
-#include <aurore/ecs/terrain.hpp>
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/rhi/command_list.hpp>
-#include <aurore/scene/terrain.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "counting_device.hpp"
+#include "fake_rhi.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -58,8 +59,8 @@ struct TestTerrain {
         }
     }
 
-    [[nodiscard]] ecs::Terrain ecs_terrain() const {
-        ecs::Terrain terrain;
+    [[nodiscard]] world::Terrain ecs_terrain() const {
+        world::Terrain terrain;
         terrain.sample_count = n;
         terrain.spacing = spacing;
         terrain.height_scale = height_scale;
@@ -175,10 +176,10 @@ TEST_CASE("the grass grid covers the camera's draw-distance square within the te
     CHECK(grass_grid(input, cell, {NAN, 0.0F, 0.0F}).count_x == 0);
 }
 
-TEST_CASE("the grass reads the terrain as scene::terrain_surface_at does",
+TEST_CASE("the grass reads the terrain as world::terrain_surface_at does",
           "[scene_renderer][grass]") {
     const TestTerrain terrain;
-    const ecs::Terrain reference = terrain.ecs_terrain();
+    const world::Terrain reference = terrain.ecs_terrain();
     const GrassInput input = grass_of(terrain);
     const VegetationParams params =
         params_for(input, camera_at({0.0F, 30.0F, 0.0F}, {0.0F, 0.0F, -1.0F}));
@@ -187,7 +188,7 @@ TEST_CASE("the grass reads the terrain as scene::terrain_surface_at does",
         CAPTURE(x, z);
         const std::optional<GrassGround> ground =
             grass_ground(params, terrain.heights, terrain.weights, x, z);
-        const std::optional<scene::TerrainSurfacePoint> expected = scene::terrain_surface_at(
+        const std::optional<world::TerrainSurfacePoint> expected = world::terrain_surface_at(
             reference, x - terrain.translation.x, z - terrain.translation.z);
         REQUIRE(ground.has_value());
         REQUIRE(expected.has_value());
@@ -589,7 +590,7 @@ TEST_CASE("the grass shadow margin is the tallest blade's shadow length, bounded
 
 namespace {
 
-class GrassRecorder final : public rhi::CommandList {
+class GrassRecorder final : public aurore::test::FakeCommandListBase {
 public:
     std::vector<std::string> labels;
     void begin_label(std::string_view name) override {
@@ -609,39 +610,25 @@ public:
     rhi::PipelineHandle bound_pipeline{};
     std::uint64_t stream1_offset = 0;
 
-    void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
-    void begin_rendering(const float*, rhi::ImageHandle, float) override {}
-    void end_rendering() override {}
-    void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t, float) override {}
-    void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {}
     void bind_pipeline(rhi::PipelineHandle pipeline) override {
         bound_pipeline = pipeline;
     }
-    void bind_vertex_buffer(rhi::BufferHandle) override {}
     void bind_vertex_buffers(std::uint32_t first, std::span<const rhi::BufferHandle> buffers,
                              std::span<const std::uint64_t> offsets) override {
         if (first <= 1 && first + buffers.size() > 1) {
             stream1_offset = offsets[1 - first];
         }
     }
-    void bind_index_buffer(rhi::BufferHandle) override {}
-    void draw(std::uint32_t) override {}
-    void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {}
     void draw_indexed_indirect(rhi::BufferHandle buffer, std::uint64_t offset, std::uint32_t,
                                std::uint32_t) override {
         indirect.push_back({buffer, offset, bound_pipeline, stream1_offset});
     }
-    void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
-    void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
-    void transition_image(rhi::ImageHandle, const rhi::ImageSubresourceRange&, rhi::ResourceState,
-                          rhi::ResourceState) override {}
     void dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
         dispatches.push_back({x, y, z});
     }
     void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc& job) override {
         compute_binds.push_back(job);
     }
-    void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {}
     void memory_barrier(rhi::ResourceState before, rhi::ResourceState after) override {
         barriers.emplace_back(before, after);
     }

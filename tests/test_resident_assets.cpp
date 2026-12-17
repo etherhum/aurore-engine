@@ -18,7 +18,6 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::AssetMetadata;
@@ -28,6 +27,7 @@ using aurore::assets::MaterialAsset;
 using aurore::assets::ResolveStatus;
 using aurore::assets::TextureRole;
 using aurore::assets::TextureSlot;
+using aurore::core::AssetId;
 using aurore::materials::MaterialParams;
 using aurore::rhi::Format;
 using aurore::rhi::kInvalidBindlessIndex;
@@ -53,7 +53,7 @@ struct ResidentProject {
         return dir.root / "Assets";
     }
     [[nodiscard]] aurore::assets::Project open() const {
-        return aurore::assets::load_project(dir.root);
+        return aurore::assets::load_project(dir.root).value();
     }
     AssetId add_texture(const std::string& relative, const char* fixture = "rgba_4x2.png") const {
         const std::filesystem::path target = assets() / relative;
@@ -502,7 +502,7 @@ TEST_CASE("save_material writes the file atomically and survives a relaunch",
             nlohmann::json::parse(read_text(path.string() + ".meta.json")).get<AssetMetadata>();
         CHECK(sidecar.id == id);
         CHECK(sidecar.kind == AssetKind::Material);
-        CHECK(sidecar.content_hash == compute_content_hash(path));
+        CHECK(sidecar.content_hash == compute_content_hash(path).value());
         CHECK(sidecar.content_hash != old_hash);
 
         // A fresh manager (a relaunch) reads the edit back and nothing is dirty.
@@ -571,7 +571,7 @@ TEST_CASE("create_material_asset writes the file, mints the sidecar and survives
     CHECK(sidecar.id == id);
     CHECK(sidecar.kind == AssetKind::Material);
     CHECK(sidecar.importer_name == "material_json");
-    CHECK(sidecar.content_hash == compute_content_hash(file));
+    CHECK(sidecar.content_hash == compute_content_hash(file).value());
     REQUIRE(manager.catalog().find(id) != nullptr);
     CHECK(manager.catalog().find(id)->kind == AssetKind::Material);
     CHECK(manager.catalog().entries_of_kind(AssetKind::Material).size() == 1);
@@ -584,7 +584,7 @@ TEST_CASE("create_material_asset writes the file, mints the sidecar and survives
                               std::filesystem::copy_options::recursive);
         CountingDevice moved_device;
         AssetManager relocated(moved_device);
-        relocated.open_project(aurore::assets::load_project(moved.root / "Relocated"));
+        relocated.open_project(aurore::assets::load_project(moved.root / "Relocated").value());
 
         CHECK(relocated.resolve_material(id).ok());
         CHECK(relocated.find_material(id)->asset == material);

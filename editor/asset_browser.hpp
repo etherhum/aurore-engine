@@ -1,8 +1,8 @@
 #pragma once
 
 #include <aurore/assets/asset_catalog.hpp>
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_metadata.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -22,7 +22,7 @@ namespace aurore::editor {
 // the sidecars or the scene.
 
 struct AssetBrowserItem {
-    assets::AssetId id;
+    core::AssetId id;
     assets::AssetKind kind = assets::AssetKind::Mesh;
     // The file name without its extension (UTF-8); a material loses ".material.json" whole.
     std::string display_name;
@@ -84,11 +84,11 @@ public:
 
     // Selects `id` when it is listed (even if the current filter hides it) and returns true;
     // otherwise changes nothing and returns false.
-    bool select(assets::AssetId id);
+    bool select(core::AssetId id);
     void clear_selection() noexcept {
         selected_.reset();
     }
-    [[nodiscard]] const std::optional<assets::AssetId>& selected() const noexcept {
+    [[nodiscard]] const std::optional<core::AssetId>& selected() const noexcept {
         return selected_;
     }
     // The selected item, or nullptr when nothing (or nothing listed) is selected.
@@ -102,7 +102,7 @@ private:
     std::optional<std::uint64_t> listed_revision_;
     std::string search_text_;
     AssetKindFilter filter_;
-    std::optional<assets::AssetId> selected_;
+    std::optional<core::AssetId> selected_;
 };
 
 } // namespace aurore::editor

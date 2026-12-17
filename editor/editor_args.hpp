@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aurore/assets/project.hpp>
+#include <aurore/core/logging.hpp>
 
 #include <filesystem>
 #include <optional>
@@ -16,6 +17,7 @@ namespace aurore::editor {
 //   --project <dir>    opens that project; without it the committed default project is used;
 //   --scene <file>     opens that scene file at start instead of the demo scene;
 //   --log-file <file>  also writes every log line to that file (replaced at start).
+//   --log-level <level> skips lines below trace, debug, info (and so on, see parse_log_level).
 //   --automation or --no-automation enables (default) or disables the local endpoint.
 //   --fixed-step <seconds> replaces wall time with a frame delta (zero freezes time).
 //   --render-size <width>x<height> fixes the viewport render target in pixels.
@@ -23,6 +25,7 @@ struct EditorArgs {
     std::optional<std::filesystem::path> project_dir;
     std::optional<std::filesystem::path> scene;
     std::optional<std::filesystem::path> log_file;
+    std::optional<core::LogLevel> log_level;
     std::optional<std::filesystem::path> scenario;
     std::optional<std::filesystem::path> out;
     bool automation = true;

@@ -1,6 +1,6 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/environment_asset.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -20,11 +20,11 @@
 #include "project_test_support.hpp"
 
 using namespace aurore;
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
-using aurore::scene::EnvironmentSettings;
+using aurore::core::AssetId;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
+using aurore::world::EnvironmentSettings;
 using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
 
@@ -54,7 +54,7 @@ std::vector<std::byte> flat_hdr_6x3() {
 } // namespace
 
 TEST_CASE("an environment edit is one undo step and redo restores it", "[editor][environment]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const AssetId sky = AssetId::generate();
@@ -89,7 +89,7 @@ TEST_CASE("an environment edit is one undo step and redo restores it", "[editor]
 
 TEST_CASE("an unchanged environment records nothing and a new edit ends the redo branch",
           "[editor][environment]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const AssetId sky = AssetId::generate();
@@ -108,7 +108,7 @@ TEST_CASE("an unchanged environment records nothing and a new edit ends the redo
 
 TEST_CASE("a drag of the intensity is one undo step and a drag back leaves none",
           "[editor][environment]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const AssetId sky = AssetId::generate();
@@ -144,7 +144,7 @@ TEST_CASE("a drag of the intensity is one undo step and a drag back leaves none"
 }
 
 TEST_CASE("without a bracket every environment change is its own step", "[editor][environment]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     const AssetId sky = AssetId::generate();
     editor::assign_scene_environment(scene, history, sky);
@@ -155,20 +155,20 @@ TEST_CASE("without a bracket every environment change is its own step", "[editor
 
 TEST_CASE("another edit, another interaction or an undo ends the environment interaction",
           "[editor][environment]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const AssetId sky = AssetId::generate();
     editor::assign_scene_environment(scene, history, sky);
     const ecs::Entity entity = scene.registry().create();
-    scene.registry().emplace<ecs::Transform>(entity, ecs::Transform{});
+    scene.registry().emplace<world::Transform>(entity, world::Transform{});
 
     // Another recorded edit between two changes of one interaction splits it.
     history.begin_environment_edit(scene.registry());
     editor::set_scene_environment(scene, history, settings_for(sky, 2.0F));
-    ecs::Transform moved;
+    world::Transform moved;
     moved.position = {1.0F, 2.0F, 3.0F};
-    history.record_transform(entity, ecs::Transform{}, moved);
+    history.record_transform(entity, world::Transform{}, moved);
     editor::set_scene_environment(scene, history, settings_for(sky, 4.0F));
     history.end_environment_edit();
     CHECK(history.undo_count() == 4);
@@ -182,7 +182,7 @@ TEST_CASE("another edit, another interaction or an undo ends the environment int
     REQUIRE(history.undo(scene, selection));
     CHECK_FALSE(history.environment_edit_open());
     history.begin_environment_edit(scene.registry());
-    scene.registry().emplace<ecs::Light>(entity, ecs::Light{});
+    scene.registry().emplace<world::Light>(entity, world::Light{});
     history.begin_light_edit(scene.registry(), entity);
     CHECK_FALSE(history.environment_edit_open());
 }
@@ -232,7 +232,7 @@ TEST_CASE("dropping an environment sets it as one step, a non-environment change
     test::write_sidecar(texture, tex_id, AssetKind::Texture);
     const assets::AssetCatalog catalog = assets::AssetCatalog::scan(dir.root / "Assets");
 
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     scene.set_environment(settings_for(AssetId::generate(), 3.0F, 45.0F, true));
@@ -278,7 +278,7 @@ struct StateFixture {
         const std::filesystem::path wall = dir.root / "Assets" / "wall.png";
         test::write_text_file(wall, "x");
         test::write_sidecar(wall, texture, AssetKind::Texture);
-        manager.open_project(assets::load_project(dir.root));
+        manager.open_project(assets::load_project(dir.root).value());
     }
     void add_environment(const std::string& name, const AssetId& id) const {
         const std::filesystem::path path = dir.root / "Assets" / name;
@@ -297,7 +297,7 @@ TEST_CASE("the environment state builds on assignment, rebuilds only for another
           "releases on clear",
           "[editor][environment]") {
     StateFixture fixture;
-    scene::Scene scene;
+    scene_io::Scene scene;
     {
         editor::EnvironmentState state(fixture.device, fixture.manager);
         state.sync(scene);
@@ -347,7 +347,7 @@ TEST_CASE("the environment state builds on assignment, rebuilds only for another
 TEST_CASE("an environment that does not resolve is kept, reported once and renders the fallback",
           "[editor][environment]") {
     StateFixture fixture;
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EnvironmentState state(fixture.device, fixture.manager);
 
     // Unknown id, wrong kind and an unreadable file each fail with the constant ambient light.
@@ -393,7 +393,7 @@ TEST_CASE("an environment that does not resolve is kept, reported once and rende
 TEST_CASE("undo and redo of the environment drive the build through the scene",
           "[editor][environment]") {
     StateFixture fixture;
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     editor::EnvironmentState state(fixture.device, fixture.manager);
@@ -416,7 +416,7 @@ TEST_CASE("undo and redo of the environment drive the build through the scene",
 TEST_CASE("a build that cannot start is one failure with the cause and the scene keeps its value",
           "[editor][environment]") {
     StateFixture fixture;
-    scene::Scene scene;
+    scene_io::Scene scene;
     // A shader directory with no compiled shaders: the builder cannot be created.
     editor::EnvironmentState state(fixture.device, fixture.manager,
                                    fixture.dir.root / "no_such_shaders");
@@ -432,9 +432,9 @@ TEST_CASE("a build that cannot start is one failure with the cause and the scene
 
 TEST_CASE("the renderer's sky is the scene's sky entry", "[editor][environment][atmosphere]") {
     // 0035:T002: the editor feeds FrameInput::atmosphere from the scene's `sky` entry.
-    scene::Scene scene;
+    scene_io::Scene scene;
     CHECK_FALSE(editor::atmosphere_settings_for(scene).has_value());
-    scene.set_sky(scene::SkySettings{.aerosol_density = 2.5F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
+    scene.set_sky(world::SkySettings{.aerosol_density = 2.5F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
     const std::optional<lighting::AtmosphereSettings> settings =
         editor::atmosphere_settings_for(scene);
     REQUIRE(settings.has_value());

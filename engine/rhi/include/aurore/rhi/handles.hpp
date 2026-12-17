@@ -4,9 +4,8 @@
 
 namespace aurore::rhi {
 
-// Opaque, backend-agnostic resource handles. Per ADR-0003, no Vulkan (or
-// future backend) type may appear here. A handle is just an identifier;
-// all operations happen through Device methods.
+// Opaque, backend-agnostic resource handles (ADR-0003: no backend type appears here). A handle
+// is an identifier; 0 is invalid, and every operation goes through Device.
 template <typename Tag> struct Handle {
     std::uint64_t id = 0;
 

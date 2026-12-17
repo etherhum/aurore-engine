@@ -15,7 +15,6 @@
 
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::load_material_file;
 using aurore::assets::MaterialAsset;
 using aurore::assets::MaterialFileError;
@@ -27,6 +26,7 @@ using aurore::assets::TextureRole;
 using aurore::assets::TextureSlot;
 using aurore::assets::validate_material;
 using aurore::assets::write_material_file;
+using aurore::core::AssetId;
 using aurore::test::count_temporary_files;
 using aurore::test::TempDir;
 using aurore::test::write_text_file;

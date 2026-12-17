@@ -1,6 +1,7 @@
 #include "aurore/assets/asset_catalog.hpp"
 
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -42,8 +43,8 @@ AssetCatalog AssetCatalog::scan(const std::filesystem::path& assets_dir) {
     std::filesystem::recursive_directory_iterator it(
         assets_dir, std::filesystem::directory_options::skip_permission_denied, ec);
     if (ec) {
-        throw std::runtime_error("AssetCatalog::scan: cannot read " + assets_dir.string() + ": " +
-                                 ec.message());
+        throw std::runtime_error("AssetCatalog::scan: cannot read " + core::to_utf8(assets_dir) +
+                                 ": " + ec.message());
     }
     const std::filesystem::recursive_directory_iterator end;
     while (it != end) {
@@ -56,7 +57,7 @@ AssetCatalog AssetCatalog::scan(const std::filesystem::path& assets_dir) {
         it.increment(ec);
         if (ec) {
             throw std::runtime_error("AssetCatalog::scan: error while reading " +
-                                     assets_dir.string() + ": " + ec.message());
+                                     core::to_utf8(assets_dir) + ": " + ec.message());
         }
     }
     std::ranges::sort(sidecars, [](const std::filesystem::path& a, const std::filesystem::path& b) {
@@ -66,7 +67,7 @@ AssetCatalog AssetCatalog::scan(const std::filesystem::path& assets_dir) {
     AssetCatalog catalog;
     const auto reject = [&catalog](CatalogDiagnostic::Kind kind,
                                    const std::filesystem::path& sidecar, std::string detail) {
-        AURORE_LOG_WARN("Assets", "Catalog: {} ({})", sidecar.generic_string(), detail);
+        AURORE_LOG_WARN("Assets", "Catalog: {} ({})", core::to_generic_utf8(sidecar), detail);
         catalog.diagnostics_.push_back(
             {.kind = kind, .sidecar = sidecar, .detail = std::move(detail)});
     };
@@ -105,7 +106,7 @@ AssetCatalog AssetCatalog::scan(const std::filesystem::path& assets_dir) {
         if (existing != catalog.by_id_.end()) {
             reject(CatalogDiagnostic::Kind::DuplicateId, sidecar,
                    "id " + metadata.id.to_string() + " is already used by " +
-                       existing->second.relative_path.generic_string() +
+                       core::to_generic_utf8(existing->second.relative_path) +
                        "; this sidecar is ignored");
             continue;
         }
@@ -117,7 +118,7 @@ AssetCatalog AssetCatalog::scan(const std::filesystem::path& assets_dir) {
     return catalog;
 }
 
-const CatalogEntry* AssetCatalog::find(AssetId id) const noexcept {
+const CatalogEntry* AssetCatalog::find(core::AssetId id) const noexcept {
     const auto it = by_id_.find(id);
     return it != by_id_.end() ? &it->second : nullptr;
 }
@@ -152,7 +153,8 @@ std::vector<CatalogEntry> AssetCatalog::entries_of_kind(AssetKind kind) const {
     return result;
 }
 
-bool AssetCatalog::add(AssetId id, const std::filesystem::path& relative_path, AssetKind kind) {
+bool AssetCatalog::add(core::AssetId id, const std::filesystem::path& relative_path,
+                       AssetKind kind) {
     if (by_id_.contains(id) || !by_path_.emplace(path_key(relative_path), id).second) {
         return false;
     }

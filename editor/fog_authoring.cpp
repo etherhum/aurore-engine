@@ -18,15 +18,15 @@ bool clamp_finite(float& value, float low, float high) {
 }
 
 // Brings `fog` into the range the scene loader accepts; false when a value is not finite.
-bool clamp_fog(scene::FogSettings& fog) {
+bool clamp_fog(world::FogSettings& fog) {
     bool finite =
         clamp_finite(fog.density, 0.0F, kMaxAuthoredFogDensity) && std::isfinite(fog.base_height) &&
         clamp_finite(fog.height_falloff, 0.0F, kMaxAuthoredFogHeightFalloff) &&
-        clamp_finite(fog.anisotropy, -scene::kFogMaxAnisotropy, scene::kFogMaxAnisotropy) &&
+        clamp_finite(fog.anisotropy, -world::kFogMaxAnisotropy, world::kFogMaxAnisotropy) &&
         clamp_finite(fog.noise_strength, 0.0F, 1.0F) &&
         clamp_finite(fog.noise_scale, kMinAuthoredFogNoiseScale, kMaxAuthoredFogNoiseScale) &&
-        clamp_finite(fog.volumetric_distance, scene::kFogMinVolumetricDistance,
-                     scene::kFogMaxVolumetricDistance);
+        clamp_finite(fog.volumetric_distance, world::kFogMinVolumetricDistance,
+                     world::kFogMaxVolumetricDistance);
     for (float& channel : fog.albedo) {
         finite = finite && clamp_finite(channel, 0.0F, 1.0F);
     }
@@ -35,13 +35,13 @@ bool clamp_fog(scene::FogSettings& fog) {
 
 } // namespace
 
-void set_scene_fog(scene::Scene& scene, EditHistory& history,
-                   const std::optional<scene::FogSettings>& after) {
-    std::optional<scene::FogSettings> clamped = after;
+void set_scene_fog(scene_io::Scene& scene, EditHistory& history,
+                   const std::optional<world::FogSettings>& after) {
+    std::optional<world::FogSettings> clamped = after;
     if (clamped.has_value() && !clamp_fog(*clamped)) {
         return;
     }
-    const std::optional<scene::FogSettings> before = scene.fog();
+    const std::optional<world::FogSettings> before = scene.fog();
     if (before == clamped) {
         return;
     }
@@ -49,8 +49,9 @@ void set_scene_fog(scene::Scene& scene, EditHistory& history,
     history.record_fog(before, clamped);
 }
 
-void set_scene_wind(scene::Scene& scene, EditHistory& history, const scene::WindSettings& after) {
-    scene::WindSettings clamped = after;
+void set_scene_wind(scene_io::Scene& scene, EditHistory& history,
+                    const world::WindSettings& after) {
+    world::WindSettings clamped = after;
     if (!clamp_finite(clamped.gustiness, 0.0F, 1.0F)) {
         return;
     }
@@ -59,7 +60,7 @@ void set_scene_wind(scene::Scene& scene, EditHistory& history, const scene::Wind
             return;
         }
     }
-    const scene::WindSettings before = scene.wind();
+    const world::WindSettings before = scene.wind();
     if (before == clamped) {
         return;
     }
@@ -67,11 +68,11 @@ void set_scene_wind(scene::Scene& scene, EditHistory& history, const scene::Wind
     history.record_wind(before, clamped);
 }
 
-void enable_scene_fog(scene::Scene& scene, EditHistory& history, bool enabled) {
+void enable_scene_fog(scene_io::Scene& scene, EditHistory& history, bool enabled) {
     if (!enabled) {
         set_scene_fog(scene, history, std::nullopt);
     } else if (!scene.fog().has_value()) {
-        set_scene_fog(scene, history, scene::FogSettings{});
+        set_scene_fog(scene, history, world::FogSettings{});
     }
 }
 

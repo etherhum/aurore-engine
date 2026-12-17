@@ -1,7 +1,7 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_metadata.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <type_traits>
 
@@ -15,7 +15,7 @@ namespace aurore::editor {
 inline constexpr const char* kAssetPayloadType = "AURORE_ASSET";
 
 struct AssetPayload {
-    assets::AssetId id = assets::AssetId::null();
+    core::AssetId id = core::AssetId::null();
     assets::AssetKind kind = assets::AssetKind::Mesh;
 };
 static_assert(std::is_trivially_copyable_v<AssetPayload>);

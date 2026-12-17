@@ -21,7 +21,7 @@ TEST_CASE("load_project reads the descriptor and exposes absolute root and Asset
     const TempDir dir("aurore_project_ok_");
     write_project(dir.root, "My Game");
 
-    const auto project = load_project(dir.root);
+    const auto project = load_project(dir.root).value();
     CHECK(project.name == "My Game");
     CHECK(project.root.is_absolute());
     CHECK(project.assets_dir() == project.root / kProjectAssetsDirName);
@@ -33,9 +33,10 @@ TEST_CASE("load_project gives the same project with and without a trailing separ
     const TempDir dir("aurore_project_slash_");
     write_project(dir.root);
 
-    const auto plain = load_project(dir.root);
-    const auto with_slash = load_project(
-        dir.root.string() + std::string(1, std::filesystem::path::preferred_separator));
+    const auto plain = load_project(dir.root).value();
+    const auto with_slash =
+        load_project(dir.root.string() + std::string(1, std::filesystem::path::preferred_separator))
+            .value();
     CHECK(with_slash.root == plain.root);
     CHECK(with_slash.assets_dir() == plain.assets_dir());
 }
@@ -60,9 +61,10 @@ TEST_CASE("load_project rejects every invalid project with the folder and the ca
         const TempDir dir("aurore_project_bad_");
         std::filesystem::create_directories(dir.root / kProjectAssetsDirName);
         write_text_file(dir.root / kProjectDescriptorName, c.descriptor);
-        REQUIRE_THROWS_WITH(load_project(dir.root),
-                            ContainsSubstring(c.expected) &&
-                                ContainsSubstring(dir.root.filename().string()));
+        const auto result = load_project(dir.root);
+        REQUIRE_FALSE(result.has_value());
+        CHECK_THAT(result.error().message, ContainsSubstring(c.expected) &&
+                                               ContainsSubstring(dir.root.filename().string()));
     }
 }
 
@@ -73,23 +75,27 @@ TEST_CASE("load_project rejects a missing folder, descriptor or Assets directory
 
     SECTION("folder does not exist") {
         const auto missing = dir.root / "nope";
-        REQUIRE_THROWS_WITH(load_project(missing), ContainsSubstring("does not exist"));
+        REQUIRE_FALSE(load_project(missing).has_value());
+        CHECK_THAT(load_project(missing).error().message, ContainsSubstring("does not exist"));
         CHECK_FALSE(std::filesystem::exists(missing));
     }
     SECTION("folder is not a project") {
-        REQUIRE_THROWS_WITH(load_project(dir.root), ContainsSubstring("not an Aurore project"));
+        REQUIRE_FALSE(load_project(dir.root).has_value());
+        CHECK_THAT(load_project(dir.root).error().message,
+                   ContainsSubstring("not an Aurore project"));
         CHECK(std::filesystem::is_empty(dir.root));
     }
     SECTION("Assets directory is missing") {
         write_text_file(dir.root / kProjectDescriptorName, R"({"format_version": 1, "name": "x"})");
-        REQUIRE_THROWS_WITH(load_project(dir.root), ContainsSubstring("Assets/ directory"));
+        REQUIRE_FALSE(load_project(dir.root).has_value());
+        CHECK_THAT(load_project(dir.root).error().message, ContainsSubstring("Assets/ directory"));
         CHECK_FALSE(std::filesystem::exists(dir.root / kProjectAssetsDirName));
     }
 }
 
 TEST_CASE("The committed default Sandbox project is a valid project with its Assets folder",
           "[assets][project]") {
-    const auto project = load_project(AURORE_DEFAULT_PROJECT_DIR);
+    const auto project = load_project(AURORE_DEFAULT_PROJECT_DIR).value();
     CHECK(project.name == "Sandbox");
     CHECK(std::filesystem::is_regular_file(project.assets_dir() / "sphere.glb"));
 }

@@ -1,4 +1,4 @@
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -8,8 +8,8 @@
 
 #include "../editor/thumbnail_cache.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
+using aurore::core::AssetId;
 using aurore::editor::PreviewKey;
 using aurore::editor::PreviewKeyHash;
 using aurore::editor::ThumbnailCache;

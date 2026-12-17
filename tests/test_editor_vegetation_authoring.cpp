@@ -4,14 +4,14 @@
 // one undo step that restores exactly; values kept in the loader's ranges; save/load byte-identical
 // and Play/Stop restoring the vegetation.
 
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/ecs/vegetation.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
+#include <aurore/world/vegetation.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -38,22 +38,22 @@
 
 using namespace aurore;
 using aurore::ecs::Entity;
-using aurore::ecs::PlantInstance;
-using aurore::ecs::Vegetation;
 using aurore::test::TempDir;
+using aurore::world::PlantInstance;
+using aurore::world::Vegetation;
 
 namespace {
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
-Entity make_root(scene::Scene& scene, core::Vec3 position = core::Vec3{0.0F}) {
+Entity make_root(scene_io::Scene& scene, core::Vec3 position = core::Vec3{0.0F}) {
     const Entity entity = scene.registry().create();
-    scene.registry().emplace<ecs::Transform>(entity, ecs::Transform{.position = position});
+    scene.registry().emplace<world::Transform>(entity, world::Transform{.position = position});
     return entity;
 }
 
 // A root terrain of 65 samples (64 m wide, centred on the origin), the history cleared afterwards.
-Entity make_terrain(scene::Scene& scene, editor::EditHistory& history) {
+Entity make_terrain(scene_io::Scene& scene, editor::EditHistory& history) {
     const Entity entity = make_root(scene);
     REQUIRE(editor::add_terrain(scene.registry(), history, entity).ok);
     REQUIRE(editor::set_terrain_sample_count(scene.registry(), history, entity, 65).ok);
@@ -65,43 +65,43 @@ Entity make_terrain(scene::Scene& scene, editor::EditHistory& history) {
 // same mesh; a second mesh elsewhere in the subtree is not part of the plant.
 struct Model {
     Entity root;
-    assets::AssetId mesh;
-    assets::AssetId material;
+    core::AssetId mesh;
+    core::AssetId material;
 };
-Model make_model(scene::Scene& scene) {
+Model make_model(scene_io::Scene& scene) {
     ecs::Registry& registry = scene.registry();
     Model model{.root = make_root(scene, core::Vec3{40.0F, 0.0F, 0.0F}),
-                .mesh = assets::AssetId::generate(),
-                .material = assets::AssetId::generate()};
+                .mesh = core::AssetId::generate(),
+                .material = core::AssetId::generate()};
     registry.emplace<ecs::Name>(model.root, ecs::Name{.value = "Bush"});
     const Entity trunk = registry.create();
-    registry.emplace<ecs::Transform>(
-        trunk, ecs::Transform{.position = {0.0F, 1.0F, 0.0F},
-                              .rotation = glm::angleAxis(0.5F, core::Vec3{0.0F, 1.0F, 0.0F}),
-                              .scale = {2.0F, 2.0F, 2.0F}});
-    registry.emplace<ecs::MeshRenderer>(trunk,
-                                        ecs::MeshRenderer{.mesh = model.mesh, .first_index = 0});
-    registry.emplace<ecs::MaterialRef>(trunk, ecs::MaterialRef{.material = model.material});
+    registry.emplace<world::Transform>(
+        trunk, world::Transform{.position = {0.0F, 1.0F, 0.0F},
+                                .rotation = glm::angleAxis(0.5F, core::Vec3{0.0F, 1.0F, 0.0F}),
+                                .scale = {2.0F, 2.0F, 2.0F}});
+    registry.emplace<world::MeshRenderer>(
+        trunk, world::MeshRenderer{.mesh = model.mesh, .first_index = 0});
+    registry.emplace<world::MaterialRef>(trunk, world::MaterialRef{.material = model.material});
     scene.set_parent(trunk, model.root);
     const Entity leaves = registry.create();
-    registry.emplace<ecs::Transform>(leaves, ecs::Transform{.position = {0.0F, 0.5F, 0.0F}});
-    registry.emplace<ecs::MeshRenderer>(leaves,
-                                        ecs::MeshRenderer{.mesh = model.mesh, .first_index = 36});
+    registry.emplace<world::Transform>(leaves, world::Transform{.position = {0.0F, 0.5F, 0.0F}});
+    registry.emplace<world::MeshRenderer>(
+        leaves, world::MeshRenderer{.mesh = model.mesh, .first_index = 36});
     scene.set_parent(leaves, trunk);
     const Entity other = registry.create();
-    registry.emplace<ecs::Transform>(other, ecs::Transform{});
-    registry.emplace<ecs::MeshRenderer>(
-        other, ecs::MeshRenderer{.mesh = assets::AssetId::generate(), .first_index = 0});
+    registry.emplace<world::Transform>(other, world::Transform{});
+    registry.emplace<world::MeshRenderer>(
+        other, world::MeshRenderer{.mesh = core::AssetId::generate(), .first_index = 0});
     scene.set_parent(other, model.root);
     return model;
 }
 
 // A vegetation with the model's type, dense on every layer, the history cleared afterwards.
-Entity make_vegetation(scene::Scene& scene, editor::EditHistory& history, const Model& model) {
+Entity make_vegetation(scene_io::Scene& scene, editor::EditHistory& history, const Model& model) {
     const Entity entity = make_root(scene);
     REQUIRE(editor::add_vegetation(scene.registry(), history, entity).ok);
     REQUIRE(editor::add_plant_type(scene.registry(), history, entity, model.root).ok);
-    ecs::PlantType& type = scene.registry().get<Vegetation>(entity).plant_types[0];
+    world::PlantType& type = scene.registry().get<Vegetation>(entity).plant_types[0];
     type.scatter.layer_density = {20.0F, 20.0F, 20.0F, 20.0F};
     type.scatter.slope_max_degrees = 90.0F;
     type.scatter.min_spacing = 0.5F;
@@ -109,7 +109,7 @@ Entity make_vegetation(scene::Scene& scene, editor::EditHistory& history, const 
     return entity;
 }
 
-Vegetation& vegetation_of(scene::Scene& scene, Entity entity) {
+Vegetation& vegetation_of(scene_io::Scene& scene, Entity entity) {
     return scene.registry().get<Vegetation>(entity);
 }
 
@@ -123,19 +123,19 @@ std::vector<char> file_bytes(const std::filesystem::path& path) {
 }
 
 // Every plant over the terrain sits on its surface.
-void check_on_surface(scene::Scene& scene, Entity terrain_entity,
+void check_on_surface(scene_io::Scene& scene, Entity terrain_entity,
                       const std::vector<PlantInstance>& plants) {
-    const ecs::Terrain& terrain = scene.registry().get<ecs::Terrain>(terrain_entity);
+    const world::Terrain& terrain = scene.registry().get<world::Terrain>(terrain_entity);
     for (const PlantInstance& plant : plants) {
         // The terrain is centred on the origin: world and terrain-local XZ agree.
         const std::optional<float> height =
-            scene::terrain_height_at(terrain, plant.position[0], plant.position[2]);
+            world::terrain_height_at(terrain, plant.position[0], plant.position[2]);
         REQUIRE(height.has_value());
         CHECK(plant.position[1] == Catch::Approx(*height).margin(1e-3));
     }
 }
 
-void no_prepare(scene::Scene& /*scene*/) {}
+void no_prepare(scene_io::Scene& /*scene*/) {}
 
 } // namespace
 
@@ -143,7 +143,7 @@ TEST_CASE("clamped vegetation settings are valid and keep each range ordered",
           "[editor][vegetation]") {
     Vegetation vegetation;
     vegetation.plant_types.resize(1);
-    ecs::PlantType& type = vegetation.plant_types[0];
+    world::PlantType& type = vegetation.plant_types[0];
     type.draw_distance = kNaN;
     type.stiffness = 4.0F;
     type.trunk.shape = physics::BoxShape{.half_extents = {0.0F, kNaN, -1.0F}};
@@ -160,16 +160,16 @@ TEST_CASE("clamped vegetation settings are valid and keep each range ordered",
     vegetation.grass.color_variation = -2.0F;
     vegetation.grass.draw_distance = 1e6F;
     editor::clamp_vegetation_settings(vegetation);
-    CHECK(scene::validate_vegetation_settings(vegetation).has_value());
+    CHECK(world::validate_vegetation_settings(vegetation).has_value());
     CHECK(type.scatter.slope_min_degrees == 80.0F);
     CHECK(type.scatter.slope_max_degrees == 80.0F);
     CHECK(type.scatter.layer_density[3] == 5.0F);
-    CHECK(vegetation.grass.draw_distance == scene::kMaxGrassDrawDistance);
+    CHECK(vegetation.grass.draw_distance == world::kMaxGrassDrawDistance);
 }
 
 TEST_CASE("Create and Add Component make the scene's one vegetation as one undo step",
           "[editor][vegetation]") {
-    auto scene = std::make_unique<scene::Scene>();
+    auto scene = std::make_unique<scene_io::Scene>();
     editor::EditHistory history;
     editor::SelectionState selection;
 
@@ -185,7 +185,7 @@ TEST_CASE("Create and Add Component make the scene's one vegetation as one undo 
     const Entity other = make_root(*scene);
     CHECK_FALSE(editor::add_vegetation(scene->registry(), history, other).ok);
     REQUIRE(history.undo(*scene, selection));
-    CHECK_FALSE(scene::choose_vegetation(scene->registry()).found);
+    CHECK_FALSE(world::choose_vegetation(scene->registry()).found);
     REQUIRE(editor::add_vegetation(scene->registry(), history, other).ok);
     CHECK_FALSE(editor::add_vegetation(scene->registry(), history, other).ok);
     CHECK(scene->registry().get<Vegetation>(other) == Vegetation{});
@@ -204,7 +204,7 @@ TEST_CASE("Create and Add Component make the scene's one vegetation as one undo 
 
 TEST_CASE("a plant type is taken from a scene model's mesh parts and materials",
           "[editor][vegetation]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     const Model model = make_model(scene);
     const Entity terrain = make_terrain(scene, history);
@@ -216,13 +216,13 @@ TEST_CASE("a plant type is taken from a scene model's mesh parts and materials",
     CHECK(candidates[0].label == "Bush");
     static_cast<void>(terrain);
 
-    const std::optional<ecs::PlantType> type =
+    const std::optional<world::PlantType> type =
         editor::plant_type_from_model(scene.registry(), model.root);
     REQUIRE(type.has_value());
     CHECK(type->name == "Bush");
     CHECK(type->mesh == model.mesh);
     REQUIRE(type->parts.size() == 2);
-    const ecs::PlantPart& trunk = type->parts[0];
+    const world::PlantPart& trunk = type->parts[0];
     CHECK(trunk.first_index == 0);
     CHECK(trunk.material == model.material);
     CHECK(trunk.position.y == Catch::Approx(1.0F));
@@ -230,7 +230,7 @@ TEST_CASE("a plant type is taken from a scene model's mesh parts and materials",
     CHECK(std::abs(glm::dot(trunk.rotation, glm::angleAxis(0.5F, core::Vec3{0.0F, 1.0F, 0.0F}))) ==
           Catch::Approx(1.0F));
     // The grandchild inherits the trunk's scale: 0.5 m up becomes 1 m.
-    const ecs::PlantPart& leaves = type->parts[1];
+    const world::PlantPart& leaves = type->parts[1];
     CHECK(leaves.first_index == 36);
     CHECK(leaves.material.is_null());
     CHECK(leaves.position.y == Catch::Approx(2.0F));
@@ -240,7 +240,7 @@ TEST_CASE("a plant type is taken from a scene model's mesh parts and materials",
 }
 
 TEST_CASE("adding and removing a plant type are one undo step each", "[editor][vegetation]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Model model = make_model(scene);
@@ -266,7 +266,7 @@ TEST_CASE("adding and removing a plant type are one undo step each", "[editor][v
     CHECK(after.instances[0].plant_type == 0);
     CHECK(after.instances[0].position[0] == 2.0F);
     CHECK(after.instances[1].position[0] == 4.0F);
-    CHECK(scene::validate_vegetation(after).has_value());
+    CHECK(world::validate_vegetation(after).has_value());
     CHECK_FALSE(editor::remove_plant_type(scene.registry(), history, entity, 5).ok);
 
     REQUIRE(history.undo(scene, selection));
@@ -279,7 +279,7 @@ TEST_CASE("adding and removing a plant type are one undo step each", "[editor][v
 
 TEST_CASE("Scatter by rules fills the drawn terrain as one exact undo step",
           "[editor][vegetation]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Model model = make_model(scene);
@@ -327,7 +327,7 @@ TEST_CASE("Scatter by rules fills the drawn terrain as one exact undo step",
 
 TEST_CASE("an instances entry rebuilds removals and appends exactly, duplicates included",
           "[editor][vegetation]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = make_root(scene);
@@ -356,7 +356,7 @@ TEST_CASE("an instances entry rebuilds removals and appends exactly, duplicates 
 }
 
 TEST_CASE("a settings interaction is one entry that keeps the instances", "[editor][vegetation]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Model model = make_model(scene);
@@ -385,7 +385,7 @@ TEST_CASE("a settings interaction is one entry that keeps the instances", "[edit
 }
 
 TEST_CASE("an Add or Erase brush stroke is one undo step", "[editor][vegetation]") {
-    auto scene = std::make_unique<scene::Scene>();
+    auto scene = std::make_unique<scene_io::Scene>();
     editor::EditHistory history;
     editor::SelectionState selection;
     const Model model = make_model(*scene);
@@ -452,7 +452,7 @@ TEST_CASE("an Add or Erase brush stroke is one undo step", "[editor][vegetation]
     static_cast<void>(
         editor::update_plant_tool(tool, *scene, history, down_at(0.0F, 0.0F), true, true));
     REQUIRE(tool.stroke.has_value());
-    scene::Scene other;
+    scene_io::Scene other;
     frame = editor::update_plant_tool(tool, other, history, std::nullopt, false, true);
     CHECK(frame.end.ended);
     CHECK_FALSE(frame.end.recorded);
@@ -460,7 +460,7 @@ TEST_CASE("an Add or Erase brush stroke is one undo step", "[editor][vegetation]
 }
 
 TEST_CASE("terrain height edits re-snap the plants on the same undo step", "[editor][vegetation]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Model model = make_model(scene);
@@ -472,18 +472,18 @@ TEST_CASE("terrain height edits re-snap the plants on the same undo step", "[edi
         .instances.push_back(PlantInstance{.position = {100.0F, 7.0F, 100.0F}});
     history.clear();
     const Vegetation planted = vegetation_of(scene, entity);
-    const ecs::Terrain flat = scene.registry().get<ecs::Terrain>(terrain);
+    const world::Terrain flat = scene.registry().get<world::Terrain>(terrain);
 
     SECTION("Regenerate") {
-        scene.registry().get<ecs::Terrain>(terrain).generator.seed = 77;
+        scene.registry().get<world::Terrain>(terrain).generator.seed = 77;
         const std::uint64_t pushes = history.pushes();
         REQUIRE(editor::regenerate_terrain(scene.registry(), history, terrain).ok);
         CHECK(editor::resnap_plants(scene.registry(), history, pushes) > 0);
     }
     SECTION("a height scale change") {
-        const ecs::Terrain before = scene.registry().get<ecs::Terrain>(terrain);
+        const world::Terrain before = scene.registry().get<world::Terrain>(terrain);
         history.begin_terrain_edit(scene.registry(), terrain, before);
-        scene.registry().get<ecs::Terrain>(terrain).height_scale *= 2.0F;
+        scene.registry().get<world::Terrain>(terrain).height_scale *= 2.0F;
         const std::uint64_t pushes = history.pushes();
         history.end_terrain_edit(scene.registry());
         CHECK(editor::resnap_plants(scene.registry(), history, pushes) > 0);
@@ -507,21 +507,21 @@ TEST_CASE("terrain height edits re-snap the plants on the same undo step", "[edi
         scene, terrain,
         std::vector<PlantInstance>(snapped.instances.begin(), snapped.instances.end() - 1));
     CHECK(snapped.instances.back() == planted.instances.back());
-    const ecs::Terrain edited = scene.registry().get<ecs::Terrain>(terrain);
+    const world::Terrain edited = scene.registry().get<world::Terrain>(terrain);
 
     REQUIRE(history.undo(scene, selection));
     // The surface comes back (the Regenerate section changed the seed outside the history).
-    CHECK(scene.registry().get<ecs::Terrain>(terrain).heights == flat.heights);
-    CHECK(scene.registry().get<ecs::Terrain>(terrain).height_scale == flat.height_scale);
+    CHECK(scene.registry().get<world::Terrain>(terrain).heights == flat.heights);
+    CHECK(scene.registry().get<world::Terrain>(terrain).height_scale == flat.height_scale);
     CHECK(vegetation_of(scene, entity) == planted);
     REQUIRE(history.redo(scene, selection));
-    CHECK(scene.registry().get<ecs::Terrain>(terrain) == edited);
+    CHECK(scene.registry().get<world::Terrain>(terrain) == edited);
     CHECK(vegetation_of(scene, entity) == snapped);
 }
 
 TEST_CASE("a re-snap without a new entry moves the plants but attaches nothing",
           "[editor][vegetation]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Model model = make_model(scene);
@@ -530,8 +530,8 @@ TEST_CASE("a re-snap without a new entry moves the plants but attaches nothing",
     vegetation_of(scene, entity)
         .instances.push_back(PlantInstance{.position = {1.0F, 50.0F, 1.0F}});
     // The newest entry is a terrain entry, but the re-snap did not follow it.
-    const Entity terrain = scene::colliding_terrain(scene.registry()).value();
-    scene.registry().get<ecs::Terrain>(terrain).generator.seed = 9;
+    const Entity terrain = world::colliding_terrain(scene.registry()).value();
+    scene.registry().get<world::Terrain>(terrain).generator.seed = 9;
     REQUIRE(editor::regenerate_terrain(scene.registry(), history, terrain).ok);
     const std::uint64_t pushes = history.pushes();
     CHECK(editor::resnap_plants(scene.registry(), history, pushes) == 1);
@@ -542,7 +542,7 @@ TEST_CASE("a re-snap without a new entry moves the plants but attaches nothing",
 
 TEST_CASE("an authored vegetation saves byte-identically and survives Play/Stop",
           "[editor][vegetation]") {
-    auto scene = std::make_unique<scene::Scene>();
+    auto scene = std::make_unique<scene_io::Scene>();
     editor::EditHistory history;
     editor::SelectionState selection;
     const Model model = make_model(*scene);
@@ -550,13 +550,13 @@ TEST_CASE("an authored vegetation saves byte-identically and survives Play/Stop"
     static_cast<void>(make_terrain(*scene, history));
     REQUIRE(editor::scatter_by_rules(scene->registry(), history, entity, std::nullopt).ok);
     vegetation_of(*scene, entity).grass.height_max = 0.9F;
-    scene->set_wind(scene::WindSettings{.velocity = {3.0F, 0.0F, 1.0F}, .gustiness = 0.6F});
+    scene->set_wind(world::WindSettings{.velocity = {3.0F, 0.0F, 1.0F}, .gustiness = 0.6F});
     const Vegetation authored = vegetation_of(*scene, entity);
 
     const TempDir dir("aurore-editor-vegetation-save");
     // Save, load and save again to the same path: the scene and its `.veg` sidecar are unchanged.
     const std::filesystem::path path = dir.root / "authored.json";
-    scene->save(path);
+    REQUIRE(scene->save(path));
     const auto saved_files = [&] {
         std::vector<std::pair<std::string, std::string>> files;
         for (const auto& file : std::filesystem::directory_iterator(dir.root)) {
@@ -570,21 +570,21 @@ TEST_CASE("an authored vegetation saves byte-identically and survives Play/Stop"
     const auto first = saved_files();
     REQUIRE(std::ranges::count_if(
                 first, [](const auto& file) { return file.first.ends_with(".veg"); }) == 1);
-    scene::Scene loaded;
-    loaded.load(path);
-    const scene::VegetationChoice choice = scene::choose_vegetation(loaded.registry());
+    scene_io::Scene loaded;
+    REQUIRE(loaded.load(path));
+    const world::VegetationChoice choice = world::choose_vegetation(loaded.registry());
     REQUIRE(choice.found);
     CHECK(loaded.registry().get<Vegetation>(choice.entity) == authored);
-    loaded.save(path);
+    REQUIRE(loaded.save(path));
     CHECK((saved_files() == first));
 
     editor::PlaySession session;
     REQUIRE(session.play(scene, selection, no_prepare).status == editor::PlayStartStatus::Started);
-    const scene::VegetationChoice playing = scene::choose_vegetation(scene->registry());
+    const world::VegetationChoice playing = world::choose_vegetation(scene->registry());
     REQUIRE(playing.found);
     scene->registry().get<Vegetation>(playing.entity).instances.clear();
     REQUIRE(session.stop(scene, selection));
-    const scene::VegetationChoice restored = scene::choose_vegetation(scene->registry());
+    const world::VegetationChoice restored = world::choose_vegetation(scene->registry());
     REQUIRE(restored.found);
     CHECK(scene->registry().get<Vegetation>(restored.entity) == authored);
 }

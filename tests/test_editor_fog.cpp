@@ -2,8 +2,8 @@
 // window-free: one undo step per edit, drags merged into one step, values kept in the range the
 // scene loader accepts, and what is authored saves and loads unchanged.
 
-#include <aurore/scene/fog_settings.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/fog_settings.hpp>
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -17,8 +17,8 @@
 #include "project_test_support.hpp"
 
 using namespace aurore;
-using aurore::scene::FogSettings;
 using aurore::test::TempDir;
+using aurore::world::FogSettings;
 
 namespace {
 
@@ -33,7 +33,7 @@ constexpr float kInf = std::numeric_limits<float>::infinity();
 
 TEST_CASE("turning the fog on and off is one undo step each and keeps an existing fog",
           "[editor][fog]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     REQUIRE_FALSE(scene.fog().has_value());
@@ -70,7 +70,7 @@ TEST_CASE("turning the fog on and off is one undo step each and keeps an existin
 }
 
 TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::set_scene_fog(scene, history,
                           FogSettings{.density = -1.0F,
@@ -87,10 +87,10 @@ TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
     CHECK(low.base_height == -12.5F); // kept
     CHECK(low.height_falloff == editor::kMaxAuthoredFogHeightFalloff);
     CHECK(low.albedo == std::array<float, 3>{0.0F, 0.5F, 1.0F});
-    CHECK(low.anisotropy == scene::kFogMaxAnisotropy);
+    CHECK(low.anisotropy == world::kFogMaxAnisotropy);
     CHECK(low.noise_strength == 1.0F);
     CHECK(low.noise_scale == editor::kMinAuthoredFogNoiseScale);
-    CHECK(low.volumetric_distance == scene::kFogMinVolumetricDistance);
+    CHECK(low.volumetric_distance == world::kFogMinVolumetricDistance);
 
     editor::set_scene_fog(scene, history,
                           FogSettings{.density = 50.0F,
@@ -102,15 +102,15 @@ TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
     const FogSettings high = *scene.fog();
     CHECK(high.density == editor::kMaxAuthoredFogDensity);
     CHECK(high.height_falloff == 0.0F);
-    CHECK(high.anisotropy == -scene::kFogMaxAnisotropy);
+    CHECK(high.anisotropy == -world::kFogMaxAnisotropy);
     CHECK(high.noise_strength == 0.0F);
     CHECK(high.noise_scale == editor::kMaxAuthoredFogNoiseScale);
-    CHECK(high.volumetric_distance == scene::kFogMaxVolumetricDistance);
+    CHECK(high.volumetric_distance == world::kFogMaxVolumetricDistance);
     CHECK(history.undo_count() == 2);
 }
 
 TEST_CASE("a fog value that is not finite changes nothing", "[editor][fog]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::set_scene_fog(scene, history, fog_with(0.05F));
     const std::optional<FogSettings> kept = scene.fog();
@@ -137,7 +137,7 @@ TEST_CASE("a fog value that is not finite changes nothing", "[editor][fog]") {
 
 TEST_CASE("a drag of a fog value is one undo step and does not merge with a sky change",
           "[editor][fog]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     editor::enable_scene_fog(scene, history, true);
@@ -178,21 +178,21 @@ TEST_CASE("authored fog saves and loads unchanged", "[editor][fog]") {
                            .base_height = -3.25F,
                            .height_falloff = editor::kMaxAuthoredFogHeightFalloff,
                            .albedo = {0.0F, 0.37F, 1.0F},
-                           .anisotropy = -scene::kFogMaxAnisotropy,
+                           .anisotropy = -world::kFogMaxAnisotropy,
                            .noise_strength = 0.0F,
                            .noise_scale = editor::kMinAuthoredFogNoiseScale,
-                           .volumetric_distance = scene::kFogMaxVolumetricDistance};
+                           .volumetric_distance = world::kFogMaxVolumetricDistance};
     for (const std::optional<FogSettings>& fog :
          {std::optional<FogSettings>{}, std::optional<FogSettings>{FogSettings{}},
-          std::optional<FogSettings>{fog_with(0.0F, scene::kFogMaxAnisotropy)},
+          std::optional<FogSettings>{fog_with(0.0F, world::kFogMaxAnisotropy)},
           std::optional<FogSettings>{edge}}) {
-        scene::Scene scene;
+        scene_io::Scene scene;
         editor::EditHistory history;
         editor::set_scene_fog(scene, history, fog);
         const auto path = dir.root / "fog.json";
-        scene.save(path);
-        scene::Scene loaded;
-        loaded.load(path);
+        REQUIRE(scene.save(path));
+        scene_io::Scene loaded;
+        REQUIRE(loaded.load(path));
         CHECK(loaded.fog() == scene.fog());
     }
 }
@@ -200,23 +200,23 @@ TEST_CASE("authored fog saves and loads unchanged", "[editor][fog]") {
 // 0038:T002 (ADR-0037 section 5): the fog drifts with the scene's wind, authored on its own.
 TEST_CASE("the scene wind is one undo step, clamped, and refuses values that are not finite",
           "[editor][fog][wind]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
-    const scene::WindSettings original = scene.wind();
+    const world::WindSettings original = scene.wind();
 
     editor::set_scene_wind(scene, history,
-                           scene::WindSettings{.velocity = {2.0F, 0.0F, -3.0F}, .gustiness = 4.0F});
+                           world::WindSettings{.velocity = {2.0F, 0.0F, -3.0F}, .gustiness = 4.0F});
     CHECK(scene.wind().velocity == std::array<float, 3>{2.0F, 0.0F, -3.0F}); // kept
     CHECK(scene.wind().gustiness == 1.0F);                                   // clamped
-    const scene::WindSettings authored = scene.wind();
+    const world::WindSettings authored = scene.wind();
 
     // Equal values and non-finite values record nothing.
     editor::set_scene_wind(scene, history, authored);
     editor::set_scene_wind(scene, history,
-                           scene::WindSettings{.velocity = {kNaN, 0.0F, 0.0F}, .gustiness = 0.5F});
+                           world::WindSettings{.velocity = {kNaN, 0.0F, 0.0F}, .gustiness = 0.5F});
     editor::set_scene_wind(scene, history,
-                           scene::WindSettings{.velocity = {1.0F, 0.0F, 0.0F}, .gustiness = kInf});
+                           world::WindSettings{.velocity = {1.0F, 0.0F, 0.0F}, .gustiness = kInf});
     CHECK(scene.wind() == authored);
 
     REQUIRE(history.undo(scene, selection));
@@ -229,7 +229,7 @@ TEST_CASE("the scene wind is one undo step, clamped, and refuses values that are
     history.begin_environment_edit(scene.registry());
     for (const float x : {3.0F, 4.0F, 5.0F}) {
         editor::set_scene_wind(scene, history,
-                               scene::WindSettings{.velocity = {x, 0.0F, 0.0F}, .gustiness = 0.5F});
+                               world::WindSettings{.velocity = {x, 0.0F, 0.0F}, .gustiness = 0.5F});
     }
     history.end_environment_edit();
     CHECK(scene.wind().velocity[0] == 5.0F);

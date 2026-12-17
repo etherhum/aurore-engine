@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/platform/window.hpp>
 
 #include <mutex>
@@ -20,17 +21,6 @@ namespace {
 constexpr const wchar_t* kWindowClassName = L"AuroreWindowClass";
 constexpr USHORT kGenericDesktopPage = 0x01; // HID_USAGE_PAGE_GENERIC
 constexpr USHORT kMouseUsage = 0x02;         // HID_USAGE_GENERIC_MOUSE
-
-std::wstring to_wide(const std::string& utf8) {
-    if (utf8.empty()) {
-        return {};
-    }
-    const int size =
-        MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), nullptr, 0);
-    std::wstring wide(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), wide.data(), size);
-    return wide;
-}
 
 Key key_from_vk(WPARAM vk) {
     switch (vk) {
@@ -79,7 +69,7 @@ public:
         : input_(input), width_(desc.width), height_(desc.height) {
         register_class_once();
 
-        const std::wstring wide_title = to_wide(desc.title);
+        const std::wstring wide_title = core::utf8_to_wide(desc.title);
 
         hwnd_ = CreateWindowExW(0, kWindowClassName, wide_title.c_str(), WS_OVERLAPPEDWINDOW,
                                 CW_USEDEFAULT, CW_USEDEFAULT, desc.width, desc.height, nullptr,

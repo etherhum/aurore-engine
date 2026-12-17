@@ -9,8 +9,8 @@
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetCatalog;
-using aurore::assets::AssetId;
 using aurore::assets::CatalogDiagnostic;
+using aurore::core::AssetId;
 using aurore::test::TempDir;
 using aurore::test::write_sidecar;
 using aurore::test::write_text_file;

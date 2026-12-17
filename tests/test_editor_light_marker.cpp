@@ -1,8 +1,8 @@
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -16,16 +16,13 @@
 
 #include "../editor/builtin_assets.hpp"
 #include "../editor/light_marker.hpp"
-#include "null_device.hpp"
+#include "fake_rhi.hpp"
 
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::core::Mat4;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::Transform;
 using aurore::editor::append_light_marker_draws;
 using aurore::editor::directional_marker_geometry;
 using aurore::editor::DrawMaterial;
@@ -33,8 +30,11 @@ using aurore::editor::light_marker_model;
 using aurore::editor::MarkerGeometry;
 using aurore::editor::point_marker_geometry;
 using aurore::rhi::BufferHandle;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::scene_renderer::Draw;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::Transform;
 using Catch::Approx;
 
 namespace {
@@ -121,7 +121,7 @@ struct World {
         return entity;
     }
     void collect(const Vec3& camera = {0.0F, 0.0F, 10.0F}) {
-        aurore::scene::propagate_world_transforms(scene.registry());
+        aurore::world::propagate_world_transforms(scene.registry());
         draws.clear();
         append_light_marker_draws(scene.registry(), assets, camera, kMaterial, draws);
     }
@@ -217,9 +217,9 @@ TEST_CASE("Every light entity gets one unlit, shadowless draw carrying its id",
           "[editor][markers]") {
     World world;
     world.register_markers();
-    Light point = aurore::ecs::default_light(LightType::Point);
+    Light point = aurore::world::default_light(LightType::Point);
     point.color = {0.5F, 1.5F, 0.0F}; // above 1 and below the floor
-    const Entity sun = world.add_light(aurore::ecs::default_light(LightType::Directional));
+    const Entity sun = world.add_light(aurore::world::default_light(LightType::Directional));
     const Entity lamp = world.add_light(point, Transform{.position = {2.0F, 0.0F, 0.0F}});
     // An entity without a Light has no marker.
     const Entity plain = world.scene.registry().create();
@@ -267,7 +267,7 @@ TEST_CASE("Every light entity gets one unlit, shadowless draw carrying its id",
 TEST_CASE("append_light_marker_draws adds to the list and skips what it cannot draw",
           "[editor][markers]") {
     World world;
-    world.add_light(aurore::ecs::default_light(LightType::Point));
+    world.add_light(aurore::world::default_light(LightType::Point));
 
     // Marker meshes not registered: nothing is drawn and nothing fails.
     world.collect();
@@ -275,8 +275,8 @@ TEST_CASE("append_light_marker_draws adds to the list and skips what it cannot d
 
     world.register_markers();
     // A light created after the last propagation has no world transform: skipped.
-    aurore::scene::propagate_world_transforms(world.scene.registry());
-    world.add_light(aurore::ecs::default_light(LightType::Point));
+    aurore::world::propagate_world_transforms(world.scene.registry());
+    world.add_light(aurore::world::default_light(LightType::Point));
     Draw existing;
     existing.entity_index = 77;
     world.draws = {existing};
@@ -290,9 +290,9 @@ TEST_CASE("append_light_marker_draws adds to the list and skips what it cannot d
 TEST_CASE("A light with a non-finite transform draws no marker", "[editor][markers]") {
     World world;
     world.register_markers();
-    world.add_light(aurore::ecs::default_light(LightType::Point),
+    world.add_light(aurore::world::default_light(LightType::Point),
                     Transform{.position = {std::numeric_limits<float>::infinity(), 0.0F, 0.0F}});
-    const Entity fine = world.add_light(aurore::ecs::default_light(LightType::Point));
+    const Entity fine = world.add_light(aurore::world::default_light(LightType::Point));
 
     world.collect();
 

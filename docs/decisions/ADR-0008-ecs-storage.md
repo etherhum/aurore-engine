@@ -15,6 +15,14 @@ to build it locally or vendor an ECS dependency.
 
 ## Decision
 
+Amended 2026-12-17 by [ADR-0042](ADR-0042-layering-and-hygiene.md), Decisions 1–3.
+The ECS links core only. World owns the domain components and links the
+physics types (0043:T004). Sequential process-local component
+ids index separately owned sparse sets. Queries never create pools. `View` and
+`ConstView` cache pool pointers and filter the smallest pool without allocation.
+Structural changes to a participating pool invalidate a view. Revisit type
+identity before adding plugins or DLLs.
+
 - Build a small, from-scratch sparse-set-per-component ECS, not EnTT or
   archetype/table storage. Each typed pool has packed dense entity/component
   arrays and sparse entity-index indirection; removal uses swap-and-pop.
@@ -30,16 +38,14 @@ to build it locally or vendor an ECS dependency.
   retains the existing fence-gated deferred-deletion discipline.
 - Hierarchy and persistence live above ECS in [ADR-0009](ADR-0009-scene-serialization-hierarchy.md).
   The later approved mesh-identity dependency / component-shape change is
-  recorded in [ADR-0011](ADR-0011-asset-identity.md): today's `aurore_ecs`
-  links core, materials, and assets, with no direct RHI or render-graph
-  dependency. This is not a claim of transitive RHI-free linkage: assets
-  imports use RHI, while the ECS storage and `AssetId` value contract do not.
+  recorded in [ADR-0011](ADR-0011-asset-identity.md). ADR-0042 moved
+  `AssetId` to core and removed the transitive RHI dependency through assets.
 
 As-built sources: [`Entity`](../../engine/ecs/include/aurore/ecs/entity.hpp),
 [`SparseSet`](../../engine/ecs/include/aurore/ecs/sparse_set.hpp),
 [`Registry`](../../engine/ecs/include/aurore/ecs/registry.hpp),
 [`View`](../../engine/ecs/include/aurore/ecs/view.hpp),
-[`components`](../../engine/ecs/include/aurore/ecs/components.hpp), and
+[`components`](../../engine/world/include/aurore/world/components.hpp), and
 [module dependencies](../../engine/ecs/CMakeLists.txt).
 Implementation/evidence remain in [0010 tasks](../../.specify/specs/0010-ecs/tasks.md).
 

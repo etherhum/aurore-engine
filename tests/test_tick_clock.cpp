@@ -11,6 +11,7 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -111,26 +112,32 @@ TEST_CASE("TickClock counts the backend's fixed ticks, clamp and cap", "[simulat
     CHECK(clock.total_ticks() == 31);
 }
 
-TEST_CASE("TickClock with one-tick stepping simulates exactly what step does",
+TEST_CASE("A backend driven by the clock matches the same number of explicit ticks",
           "[simulation][tick_clock][physics]") {
-    auto stepped = PhysicsBackend::create();
+    // The clock is the only fixed-step accumulator (0043:T001, ADR-0042): the frames it grants are
+    // exactly its counted ticks, so a backend it drives matches one ticked that many times.
+    auto clocked = PhysicsBackend::create();
     auto ticked = PhysicsBackend::create();
-    const auto stepped_body = stepped->create_body(falling_box());
+    const auto clocked_body = clocked->create_body(falling_box());
     const auto ticked_body = ticked->create_body(falling_box());
     TickClock clock;
     // Binary-exact and inexact deltas, zero, half ticks, near-tick frames and clamped frames.
     const std::array deltas{0.25F,     1.0F,       kTick / 2.0F,  0.0F,   kTick / 2.0F, 0.03125F,
                             0.015625F, 0.0078125F, 0.0009765625F, 0.016F, 0.017F,       0.5F,
                             0.0333F,   0.1F,       kTick,         kTick,  0.25F};
+    std::uint64_t explicit_ticks = 0;
     for (const float delta : deltas) {
-        stepped->step(delta);
         static_cast<void>(clock.advance(delta, ActionState{},
-                                        [&](const ActionState&) { ticked->step_one_tick(); }));
-        const auto expected = stepped->get_transform(stepped_body);
-        const auto actual = ticked->get_transform(ticked_body);
+                                        [&](const ActionState&) { clocked->step_one_tick(); }));
+        for (; explicit_ticks < clock.total_ticks(); ++explicit_ticks) {
+            ticked->step_one_tick();
+        }
+        const auto expected = ticked->get_transform(ticked_body);
+        const auto actual = clocked->get_transform(clocked_body);
         CHECK(actual.position == expected.position);
         CHECK(actual.rotation == expected.rotation);
     }
+    CHECK(clock.total_ticks() > 0);
 }
 
 TEST_CASE("TickClock rejects an invalid delta without changing anything",

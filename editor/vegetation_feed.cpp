@@ -1,9 +1,9 @@
 #include "vegetation_feed.hpp"
 
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/vegetation.hpp>
 
 #include <algorithm>
 #include <array>
@@ -17,7 +17,7 @@ namespace aurore::editor {
 
 namespace {
 
-[[nodiscard]] core::Mat4 part_matrix(const ecs::PlantPart& part) {
+[[nodiscard]] core::Mat4 part_matrix(const world::PlantPart& part) {
     return glm::translate(core::Mat4{1.0F}, part.position) * glm::mat4_cast(part.rotation) *
            glm::scale(core::Mat4{1.0F}, part.scale);
 }
@@ -56,7 +56,7 @@ namespace {
 
 } // namespace
 
-float resolve_plant_type(const ecs::PlantType& type, const assets::AssetManager& assets,
+float resolve_plant_type(const world::PlantType& type, const assets::AssetManager& assets,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::VegetationDrawInput>& out) {
     const assets::MeshAsset* mesh = type.mesh.is_null() ? nullptr : assets.find(type.mesh);
@@ -65,7 +65,7 @@ float resolve_plant_type(const ecs::PlantType& type, const assets::AssetManager&
     }
     float radius = 0.0F;
     const auto add = [&](const assets::SubMesh& range, const core::Mat4& transform,
-                         const assets::AssetId& material_id) {
+                         const core::AssetId& material_id) {
         scene_renderer::VegetationDrawInput draw;
         draw.position_buffer = mesh->vertex_buffer;
         draw.attribute_buffer = mesh->attribute_buffer;
@@ -103,7 +103,7 @@ float resolve_plant_type(const ecs::PlantType& type, const assets::AssetManager&
         }
         return radius;
     }
-    for (const ecs::PlantPart& part : type.parts) {
+    for (const world::PlantPart& part : type.parts) {
         if (const std::optional<assets::SubMesh> range =
                 assets::find_sub_mesh(*mesh, part.first_index)) {
             add(*range, part_matrix(part), part.material);
@@ -115,8 +115,8 @@ float resolve_plant_type(const ecs::PlantType& type, const assets::AssetManager&
 const scene_renderer::VegetationInput*
 VegetationFeed::update(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
                        const DrawMaterial& default_material, const DrawMaterial& error_material,
-                       const scene::WindSettings& wind, const GrassFrame& grass) {
-    const scene::VegetationChoice choice = scene::choose_vegetation(registry);
+                       const world::WindSettings& wind, const GrassFrame& grass) {
+    const world::VegetationChoice choice = world::choose_vegetation(registry);
     if (choice.ignored != ignored_) {
         ignored_ = choice.ignored;
         if (ignored_ > 0) {
@@ -134,11 +134,11 @@ VegetationFeed::update(ecs::Registry& registry, const assets::AssetManager& asse
         }
         return nullptr;
     }
-    const ecs::Vegetation& vegetation = registry.get<ecs::Vegetation>(choice.entity);
+    const world::Vegetation& vegetation = registry.get<world::Vegetation>(choice.entity);
 
     next_types_.clear();
     next_draws_.clear();
-    for (const ecs::PlantType& type : vegetation.plant_types) {
+    for (const world::PlantType& type : vegetation.plant_types) {
         const auto first = static_cast<std::uint32_t>(next_draws_.size());
         const float radius =
             resolve_plant_type(type, assets, default_material, error_material, next_draws_);
@@ -162,7 +162,8 @@ VegetationFeed::update(ecs::Registry& registry, const assets::AssetManager& asse
         if (!same_instances) {
             source_instances_ = vegetation.instances;
             instances_.resize(source_instances_.size());
-            static_assert(sizeof(ecs::PlantInstance) == sizeof(scene_renderer::VegetationInstance));
+            static_assert(sizeof(world::PlantInstance) ==
+                          sizeof(scene_renderer::VegetationInstance));
             if (!source_instances_.empty()) {
                 std::memcpy(instances_.data(), source_instances_.data(),
                             instances_.size() * sizeof(scene_renderer::VegetationInstance));
@@ -186,18 +187,18 @@ VegetationFeed::update(ecs::Registry& registry, const assets::AssetManager& asse
     return &input_;
 }
 
-bool VegetationFeed::update_grass(ecs::Registry& registry, const ecs::GrassSettings& settings,
+bool VegetationFeed::update_grass(ecs::Registry& registry, const world::GrassSettings& settings,
                                   const GrassFrame& frame) {
     const std::optional<ecs::Entity> terrain_entity =
-        settings.enabled ? scene::colliding_terrain(registry) : std::nullopt;
+        settings.enabled ? world::colliding_terrain(registry) : std::nullopt;
     if (!terrain_entity) {
         grass_heights_.clear();
         grass_weights_.clear();
         grass_terrain_index_ = scene_renderer::kNoEntity;
         return false;
     }
-    const ecs::Terrain& terrain = registry.get<ecs::Terrain>(*terrain_entity);
-    const core::Vec3 translation = registry.get<ecs::Transform>(*terrain_entity).position;
+    const world::Terrain& terrain = registry.get<world::Terrain>(*terrain_entity);
+    const core::Vec3 translation = registry.get<world::Transform>(*terrain_entity).position;
     // A new revision whenever the data the grass buffer copies, or the terrain's placement, change.
     const bool same = grass_terrain_index_ == terrain_entity->index &&
                       grass_terrain_generation_ == terrain_entity->generation &&

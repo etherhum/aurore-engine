@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/platform/file_dialog.hpp>
 
 #include <shobjidl.h>
@@ -17,17 +18,6 @@ namespace aurore::platform {
 namespace {
 
 using Microsoft::WRL::ComPtr;
-
-std::wstring to_wide(std::string_view utf8) {
-    if (utf8.empty()) {
-        return {};
-    }
-    const int size =
-        MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
-    std::wstring wide(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), size);
-    return wide;
-}
 
 [[nodiscard]] unsigned long code(HRESULT hr) {
     return static_cast<unsigned long>(hr);
@@ -103,8 +93,8 @@ public:
         patterns_.reserve(filters.size());
         specs_.reserve(filters.size());
         for (const FileFilter& filter : filters) {
-            names_.push_back(to_wide(filter.name));
-            patterns_.push_back(to_wide(filter.pattern));
+            names_.push_back(core::utf8_to_wide(filter.name));
+            patterns_.push_back(core::utf8_to_wide(filter.pattern));
             specs_.push_back(
                 {.pszName = names_.back().c_str(), .pszSpec = patterns_.back().c_str()});
         }
@@ -212,12 +202,12 @@ std::optional<std::filesystem::path> run(const Window& parent, std::string_view 
                                          std::string_view default_name) {
     DialogArgs args;
     args.parent = static_cast<HWND>(parent.native_handle());
-    args.title = to_wide(title);
+    args.title = core::utf8_to_wide(title);
     args.filters = usable_filters(filters);
     args.initial_dir = initial_dir;
     args.save = save;
-    args.default_name = to_wide(leaf_file_name(default_name));
-    args.default_extension = to_wide(default_extension(filters));
+    args.default_name = core::utf8_to_wide(leaf_file_name(default_name));
+    args.default_extension = core::utf8_to_wide(default_extension(filters));
 
     const ComApartment apartment;
     if (!apartment.usable()) {

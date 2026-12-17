@@ -44,8 +44,8 @@ system or serializing process-local handles.
 
 As-built sources: [`Scene`](../../engine/scene/src/scene.cpp),
 [hierarchy API](../../engine/scene/include/aurore/scene/scene.hpp),
-[hierarchy components](../../engine/scene/include/aurore/scene/hierarchy_components.hpp),
-[transform propagation](../../engine/scene/src/world_transform.cpp), and
+[hierarchy components](../../engine/world/include/aurore/world/hierarchy_components.hpp),
+[transform propagation](../../engine/world/src/world_transform.cpp), and
 [serialization registry](../../engine/scene/src/component_serialization.cpp).
 Implementation/evidence remain in [0011 tasks](../../.specify/specs/0011-scene-system/tasks.md)
 and [0014 tasks T008](../../.specify/specs/0014-asset-pipeline-foundation/tasks.md).
@@ -135,3 +135,7 @@ Approved in [ADR-0037](ADR-0037-vegetation-gpu-driven-foliage.md) sections 5 and
 [ADR-0040](ADR-0040-agent-tooling.md) Decision 4 approved persistent 64-bit entity GUIDs on 2026-12-12. As implemented in 0042:T001, each saved entity has a required `guid` beside `id`, encoded as exactly 16 lowercase hexadecimal digits so JSON clients can preserve all 64 bits. Zero is reserved. The loader rejects missing, malformed, repeated or already live GUIDs before applying scene settings or creating entities. File-local `id` and `parent_ref`, Transform-based enumeration and sidecar naming are unchanged.
 
 The pure v5 to v6 migration replaces ignored `guid` keys with deterministic values in memory. Saving writes v6. Earlier binaries refuse v6. Undo, redo and Play copies preserve identities. Duplication and insertion allocate new ones for the whole subtree. The [implementation plan](../../.specify/specs/0042-editor-automation/plan.md) records generation and fixture rules.
+
+## Amendment (2026-12-17): crash-safe save commit and content-addressed sidecars
+
+[ADR-0042](ADR-0042-layering-and-hygiene.md) Decisions 4 to 6 (approved 2026-12-17, D1). As implemented in 0043:T005: `Scene::save` and `Scene::load` return `std::expected<void, core::Error>`. A sidecar is named `<scene stem>.<role>.<hash16><ext>` (roles `terrain` and `vegetation`, hash16 the FNV-1a64 of its bytes), so unchanged data keeps its name and is not rewritten. Save writes the new sidecars with `core::fs::write_atomic`, then replaces the scene file atomically, then removes the sidecars only the previous file referenced, if their names follow this scene's own pattern (`<stem>.terrain.<hash16>.r16|.splat`, `<stem>.vegetation.<hash16>.veg`, or the legacy `<stem>.terrain<id>` and `<stem>.vegetation<id>` names). An existing sidecar is reused only when its bytes match. Load refuses a self or cyclic `parent_ref` (`Invalid`). A failure at any step leaves the previous scene and its sidecars loadable; a failed load leaves the scene unchanged. The scene schema stays version 6: entries already held plain sidecar names, and a scene saved before keeps loading. Its first save renames its sidecars once. The `.r16`, `.splat` and `.veg` byte layouts are unchanged and documented in [sidecars.hpp](../../engine/scene_io/include/aurore/scene_io/sidecars.hpp).

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <filesystem>
 #include <string>
@@ -19,7 +19,7 @@ namespace aurore::editor {
 struct EnvironmentImportResult {
     bool ok = false;
     std::string message;
-    assets::AssetId id = assets::AssetId::null();
+    core::AssetId id = core::AssetId::null();
 };
 
 // Registers the Radiance `.hdr` file `source` as an environment asset of the manager's open

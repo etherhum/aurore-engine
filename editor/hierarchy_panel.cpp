@@ -1,8 +1,8 @@
 #include "hierarchy_panel.hpp"
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <imgui.h>
 #include <string>
@@ -21,15 +21,15 @@ namespace {
 // could dangle (ImGui itself copies the payload buffer verbatim).
 constexpr const char* kEntityDragDropPayloadType = "AURORE_HIERARCHY_ENTITY";
 
-void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Entity& to_delete,
+void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::Entity& to_delete,
                       SelectionState& selection, EditHistory& history, ecs::Entity& frame_selected,
                       HierarchyActions& actions) {
     ecs::Registry& registry = current_scene.registry();
 
     ImGui::PushID(static_cast<int>(entity.index));
 
-    const bool has_children = registry.has<scene::Children>(entity) &&
-                              !registry.get<scene::Children>(entity).children.empty();
+    const bool has_children = registry.has<world::Children>(entity) &&
+                              !registry.get<world::Children>(entity).children.empty();
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth |
                                ImGuiTreeNodeFlags_DefaultOpen;
@@ -94,7 +94,7 @@ void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Enti
         // own Children list mid-iteration (a child dragged onto a
         // sibling, or deleted via its own context menu this same
         // frame).
-        const std::vector<ecs::Entity> children = registry.get<scene::Children>(entity).children;
+        const std::vector<ecs::Entity> children = registry.get<world::Children>(entity).children;
         for (ecs::Entity child : children) {
             draw_entity_node(current_scene, child, to_delete, selection, history, frame_selected,
                              actions);
@@ -107,7 +107,7 @@ void draw_entity_node(scene::Scene& current_scene, ecs::Entity entity, ecs::Enti
 
 } // namespace
 
-HierarchyActions draw_hierarchy_panel(scene::Scene& current_scene, SelectionState& selection,
+HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionState& selection,
                                       EditHistory& history) {
     HierarchyActions actions;
     ImGui::Begin("Hierarchy");
@@ -146,16 +146,16 @@ HierarchyActions draw_hierarchy_panel(scene::Scene& current_scene, SelectionStat
     }
 
     // Root entities: candidates are anything with a Transform (mirrors
-    // scene::propagate_world_transforms's identical root-finding
+    // world::propagate_world_transforms's identical root-finding
     // convention - the same entity set that can meaningfully appear in
     // a scene hierarchy today), filtered to those without a Parent. A
     // copy for the same reason as draw_entity_node's Children copies -
     // a root-level create/delete/drag this frame must not corrupt an
     // in-progress ecs::View iteration.
     std::vector<ecs::Entity> roots;
-    for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
+    for (auto [entity, transform] : ecs::View<world::Transform>(registry)) {
         (void)transform;
-        if (!registry.has<scene::Parent>(entity)) {
+        if (!registry.has<world::Parent>(entity)) {
             roots.push_back(entity);
         }
     }

@@ -1,6 +1,6 @@
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/core/asset_id.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -13,18 +13,18 @@
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Registry;
-using aurore::ecs::Transform;
 using aurore::editor::EditHistory;
 using aurore::editor::load_scene_preserving_selection;
 using aurore::editor::replace_with_empty_scene;
 using aurore::editor::SelectionState;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Transform;
 
 namespace {
 struct ScopedSceneFile {
     std::filesystem::path path =
         std::filesystem::temp_directory_path() /
-        ("aurore_editor_selection_" + aurore::assets::AssetId::generate().to_string() + ".json");
+        ("aurore_editor_selection_" + aurore::core::AssetId::generate().to_string() + ".json");
 
     ScopedSceneFile() = default;
     ~ScopedSceneFile() {
@@ -202,7 +202,7 @@ TEST_CASE("Committed scene load clears selection and invalidates old requests wi
     ScopedSceneFile file;
     Scene saved;
     const Entity saved_entity = add_transform(saved, 17.0F);
-    saved.save(file.path);
+    REQUIRE(saved.save(file.path));
     auto current = std::make_unique<Scene>();
     const Entity original = add_transform(*current, -3.0F);
     REQUIRE(original == saved_entity);
@@ -213,10 +213,12 @@ TEST_CASE("Committed scene load clears selection and invalidates old requests wi
     history.record_transform(original, Transform{}, Transform{.position = {1.0F, 0.0F, 0.0F}});
     REQUIRE(history.can_undo());
 
-    load_scene_preserving_selection(current, selection, history, file.path, [&](Scene& candidate) {
-        REQUIRE(candidate.registry().get<Transform>(saved_entity).position.x == 17.0F);
-        candidate.registry().get<Transform>(saved_entity).scale = {2.0F, 3.0F, 4.0F};
-    });
+    const auto loaded = load_scene_preserving_selection(
+        current, selection, history, file.path, [&](Scene& candidate) {
+            REQUIRE(candidate.registry().get<Transform>(saved_entity).position.x == 17.0F);
+            candidate.registry().get<Transform>(saved_entity).scale = {2.0F, 3.0F, 4.0F};
+        });
+    REQUIRE(loaded);
     CHECK(current->registry().get<Transform>(saved_entity).position.x == 17.0F);
     CHECK(current->registry().get<Transform>(saved_entity).scale.x == 2.0F);
     CHECK(selection.selected(current->registry()) == kNullEntity);
@@ -262,10 +264,9 @@ TEST_CASE("Failed real scene load preserves the active scene, selection and requ
     EditHistory history;
     history.record_transform(entity, Transform{}, Transform{.position = {1.0F, 0.0F, 0.0F}});
 
-    CHECK_THROWS_AS(
-        load_scene_preserving_selection(current, selection, history, file.path,
-                                        [](Scene&) { FAIL("Invalid file was prepared"); }),
-        std::runtime_error);
+    const auto loaded = load_scene_preserving_selection(
+        current, selection, history, file.path, [](Scene&) { FAIL("Invalid file was prepared"); });
+    CHECK_FALSE(loaded);
     CHECK(current->registry().get<Transform>(entity).position.x == 23.0F);
     CHECK(selection.selected(current->registry()) == entity);
     CHECK(selection.apply_result(current->registry(), intent, entity));
@@ -277,7 +278,7 @@ TEST_CASE("Failed loaded-scene preparation cannot commit or clear the existing s
     ScopedSceneFile file;
     Scene saved;
     add_transform(saved, 11.0F);
-    saved.save(file.path);
+    REQUIRE(saved.save(file.path));
     auto current = std::make_unique<Scene>();
     const Entity entity = add_transform(*current, -9.0F);
     SelectionState selection;
@@ -286,9 +287,9 @@ TEST_CASE("Failed loaded-scene preparation cannot commit or clear the existing s
     EditHistory history;
     history.record_transform(entity, Transform{}, Transform{.position = {1.0F, 0.0F, 0.0F}});
 
-    CHECK_THROWS_AS(load_scene_preserving_selection(
+    CHECK_THROWS_AS(static_cast<void>(load_scene_preserving_selection(
                         current, selection, history, file.path,
-                        [](Scene&) { throw std::runtime_error("Candidate preparation failed"); }),
+                        [](Scene&) { throw std::runtime_error("Candidate preparation failed"); })),
                     std::runtime_error);
     CHECK(current->registry().get<Transform>(entity).position.x == -9.0F);
     CHECK(selection.selected(current->registry()) == entity);

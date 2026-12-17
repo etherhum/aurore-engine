@@ -18,7 +18,7 @@
 // SHADOW_DEPTH = 0: the lit stage. Its push constants are the lit mesh pipelines' (the first 96
 // bytes of textured_mesh.vert.slang's block: view_projection, the texture and material indices
 // the fragment stage reads, camera_position at offset 80) and its output is exactly
-// textured_mesh.vert.slang's INSTANCED_TRANSFORM VertexOutput, so textured_mesh.frag.slang shades
+// textured_mesh.vert.slang's VertexOutput, so textured_mesh.frag.slang shades
 // the terrain with the meshes' lighting, shadows, sky ambient and entity id.
 // SHADOW_DEPTH = 1: the cascade depth stage. Push constants: the cascade's view_projection, then
 // the camera position the morph uses (offset 64), so a caster has the same shape as the drawn

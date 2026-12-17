@@ -4,14 +4,14 @@
 // 0037:T002 and T002a): the GPU chunk meshes, the weight map and the layer textures of the one
 // terrain a scene draws, and the frame's scene_renderer::TerrainInput.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/texture_asset.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/terrain.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <array>
 #include <cstddef>
@@ -28,12 +28,12 @@ namespace aurore::editor {
 // scene_renderer::kNoTexture when it cannot (the editor's is AssetManager::resolve_texture then
 // find_texture). Never called with a null id.
 using TerrainTextureResolver =
-    std::function<std::uint32_t(assets::AssetId id, assets::TextureRole role)>;
+    std::function<std::uint32_t(core::AssetId id, assets::TextureRole role)>;
 
-// Owns the chunk meshes of the drawn terrain: scene::colliding_terrain, the same terrain Play
+// Owns the chunk meshes of the drawn terrain: world::colliding_terrain, the same terrain Play
 // collides with, so what is drawn is what the character stands on (a root entity with valid data;
 // the first terrain in entity order, ADR-0035 section 1). Every chunk at every level is built
-// (scene::build_terrain_chunk) and uploaded when the terrain appears or its geometry changes (its
+// (world::build_terrain_chunk) and uploaded when the terrain appears or its geometry changes (its
 // entity, sample count, spacing, height scale or heights); the meshes stay until then. A scene with
 // other terrains logs one warning naming how many are ignored, and a first terrain that is not
 // drawn (a child or invalid data) logs one, each time that situation begins. A build that fails (a
@@ -86,18 +86,18 @@ private:
     // Destroys the meshes; release() also forgets the terrain they were built from.
     void release_meshes() noexcept;
     void release() noexcept;
-    void build(const ecs::Terrain& terrain);
+    void build(const world::Terrain& terrain);
     // One chunk at every level; `with_indices` also makes the levels' shared index buffers.
-    [[nodiscard]] scene_renderer::TerrainChunk build_chunk(const ecs::Terrain& terrain,
+    [[nodiscard]] scene_renderer::TerrainChunk build_chunk(const world::Terrain& terrain,
                                                            std::uint32_t chunk_x,
                                                            std::uint32_t chunk_z,
                                                            bool with_indices);
     // After a change of heights alone: rebuilds the chunks whose samples or normals changed and
     // remembers the heights. False when the held meshes do not match the terrain's shape.
-    bool rebuild_changed_chunks(const ecs::Terrain& terrain);
+    bool rebuild_changed_chunks(const world::Terrain& terrain);
     // Uploads the weight map when the weights changed; resolves the layers when their ids changed.
-    void update_weights(const ecs::Terrain& terrain);
-    void update_layers(const ecs::Terrain& terrain, const TerrainTextureResolver& resolver);
+    void update_weights(const world::Terrain& terrain);
+    void update_layers(const world::Terrain& terrain, const TerrainTextureResolver& resolver);
     void release_material() noexcept;
     [[nodiscard]] rhi::BufferHandle upload(rhi::BufferUsage usage, const void* data,
                                            std::size_t size);
@@ -118,7 +118,7 @@ private:
     std::vector<std::uint8_t> weights_; // the weights the weight map was made from
     bool weights_known_ = false;
     rhi::Texture weight_texture_{};
-    std::array<ecs::TerrainLayer, ecs::kTerrainLayerCount> layers_{}; // last resolved
+    std::array<world::TerrainLayer, world::kTerrainLayerCount> layers_{}; // last resolved
     bool layers_known_ = false;
     scene_renderer::TerrainMaterial material_{};
     std::size_t warned_ignored_ = 0;

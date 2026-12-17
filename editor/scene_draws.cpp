@@ -1,8 +1,8 @@
 #include "scene_draws.hpp"
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include "demo_color.hpp"
 
@@ -26,9 +26,9 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
     out.clear();
     const std::uint32_t flags = instance_flags(mode);
     for (auto [entity, transform, mesh_renderer, color] :
-         ecs::View<ecs::Transform, ecs::MeshRenderer, DemoColor>(registry)) {
+         ecs::View<world::Transform, world::MeshRenderer, DemoColor>(registry)) {
         static_cast<void>(transform);
-        if (!registry.has<scene::WorldTransform>(entity)) {
+        if (!registry.has<world::WorldTransform>(entity)) {
             continue;
         }
         // A mesh id not loaded this session is a documented gap, not a crash: nothing is drawn.
@@ -52,7 +52,7 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
         draw.index_count = sub_mesh->index_count;
         const core::Mat4* display_matrix = display != nullptr ? display->find(entity) : nullptr;
         draw.model = display_matrix != nullptr ? *display_matrix
-                                               : registry.get<scene::WorldTransform>(entity).matrix;
+                                               : registry.get<world::WorldTransform>(entity).matrix;
         draw.color = {color.r, color.g, color.b, 1.0F};
         draw.entity_index = entity.index;
         draw.entity_generation = entity.generation;
@@ -65,8 +65,8 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
         // (instance colour white); an unresolved one draws the error material so the geometry
         // stays visible and pickable. A null id references nothing. Never logs: the scene load
         // reported each unresolved id once.
-        if (registry.has<ecs::MaterialRef>(entity)) {
-            const assets::AssetId material_id = registry.get<ecs::MaterialRef>(entity).material;
+        if (registry.has<world::MaterialRef>(entity)) {
+            const core::AssetId material_id = registry.get<world::MaterialRef>(entity).material;
             if (!material_id.is_null()) {
                 draw.color = {1.0F, 1.0F, 1.0F, 1.0F};
                 if (const assets::ResidentMaterial* resident = assets.find_material(material_id)) {

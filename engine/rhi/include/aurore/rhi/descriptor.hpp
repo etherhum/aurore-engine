@@ -12,53 +12,27 @@
 
 namespace aurore::rhi {
 
-// Sentinel bindless slot index meaning "no texture" / invalid. Shaders
-// never see this value — it is only used on the CPU side to detect
-// missing/failed texture registration.
+// Bindless slot index meaning "no texture": CPU-side only, shaders never see it.
 inline constexpr std::uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;
 
-// The (set, binding) the engine's single global bindless combined-
-// image/sampler array descriptor is created at (classic Descriptor
-// Indexing, spec 0003 Q2 — not VK_EXT_descriptor_heap). This is the
-// authoritative, single source of truth for that contract — the
-// Vulkan backend (vulkan_descriptors.cpp) uses these constants instead
-// of a hand-maintained `0` literal, and consumers of the shader system
-// (T015, spec 0005) can validate a compiled shader's own reflection
-// data against these same constants to catch a shader/RHI binding
-// mismatch at load time instead of silently mis-rendering (see
-// samples/textured_mesh_demo/main.cpp).
+// The (set, binding) of the global bindless combined image/sampler array (descriptor indexing).
+// These constants are the single source of the binding contract: the backend creates its
+// layout from them, and shader consumers check compiled reflection against them at load time.
 inline constexpr std::uint32_t kBindlessDescriptorSet = 0;
 inline constexpr std::uint32_t kBindlessDescriptorBinding = 0;
 
-// (set, binding) of the engine's single fixed-capacity material
-// parameter storage buffer (spec 0006 T005) — a second binding in the
-// same set 0 descriptor set layout as the bindless texture array
-// above. Materials are selected by an index into this buffer (carried
-// via the `material_index` push constant field, vulkan_pipeline.cpp),
-// not by a separate descriptor per material — see spec 0006 research.md
-// for why this differs from the texture array's one-descriptor-per-item
-// model.
+// (set, binding) of the fixed-capacity material parameter storage buffer. A material is an
+// index into it (carried in the `material_index` push constant), not a descriptor of its own.
 inline constexpr std::uint32_t kMaterialBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kMaterialBufferDescriptorBinding = 1;
 
-// (set, binding) of the engine's per-light data storage buffer (spec
-// 0008 T004 — replaces M7's single-instance LightParams uniform buffer
-// at this same binding, per spec 0008's "replace, not extend"
-// framing). A third binding in the same set 0 descriptor set layout,
-// holding up to kMaxLights (engine/lighting/cluster_config.hpp) light
-// entries, indexed by the light-culling compute pass and the fragment
-// shader's per-cluster light index list — not a single-instance UBO
-// like M7's LightParams was, since there can now be many lights (see
-// spec 0008 research.md for why this is a storage buffer, not a
-// uniform buffer).
+// (set, binding) of the light storage buffer: up to kMaxLights (engine/lighting) records,
+// indexed by the light-culling compute pass and through each cluster's light index list.
 inline constexpr std::uint32_t kLightBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kLightBufferDescriptorBinding = 2;
 
-// (set, binding) of the light-culling compute pass's two GPU-internal
-// output buffers (spec 0008 T004) — not author-facing/CPU-writable,
-// written only by the compute pass and read only by the fragment
-// shader. Fourth/fifth bindings in the same set 0 descriptor set
-// layout:
+// (set, binding) of the light-culling compute pass's two backend-owned output buffers, written
+// only by that pass and read only by fragment shaders:
 // - kClusterRangeBufferDescriptorBinding: one `ClusterLightRange`
 //   (offset, count) per cluster cell.
 // - kLightIndexListBufferDescriptorBinding: flat `uint32` array of
@@ -68,34 +42,20 @@ inline constexpr std::uint32_t kClusterRangeBufferDescriptorBinding = 3;
 inline constexpr std::uint32_t kLightIndexListBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kLightIndexListBufferDescriptorBinding = 4;
 
-// (set, binding) of the per-cascade shadow view-projection storage
-// buffer (spec 0009 T009) - a fixed-capacity array of `ShadowCascadeData`
-// entries (engine/shadows), re-uploaded once per frame (the camera
-// moves every frame, no caching - spec.md's non-goals). Fifth binding
-// in the same set 0 descriptor set layout, read by the fragment
-// shader's cascade-selection/light-space-transform logic
-// (`far_split_depth` comparison, `view_projection` matrix), mirrors
-// the light data storage buffer's shape exactly (kLightBufferDescriptorBinding).
+// (set, binding) of the per-cascade shadow storage buffer: a fixed-capacity array of
+// `ShadowCascadeData` records (engine/shadows) uploaded every frame, read by the fragment
+// shader's cascade selection (`far_split_depth`) and light-space transform (`view_projection`).
 inline constexpr std::uint32_t kShadowCascadeBufferDescriptorSet = 0;
 inline constexpr std::uint32_t kShadowCascadeBufferDescriptorBinding = 5;
 
-// (set, binding) of the shadow map depth image array (spec 0009 T007) -
-// a combined image/sampler binding, distinct from the bindless texture
-// array at kBindlessDescriptorBinding above: this binding always refers
-// to the one engine-wide shadow map array (a `texture2DArray` in the
-// shader, sampled with a dedicated hardware-PCF comparison sampler,
-// VK_COMPARE_OP_LESS + CLAMP_TO_BORDER with a max-depth border color -
-// not the bindless array's linear/repeat default sampler), not an
-// author-facing bindless slot. Seventh binding in the same set 0
-// descriptor set layout (after kShadowCascadeBufferDescriptorBinding
-// above). Populated at device-init time with the real shadow map image
-// array (spec 0009 T009) - see VulkanDevice::shadow_map_image().
+// (set, binding) of the device's shadow map array (Device::shadow_map_image), a combined
+// image/sampler outside the bindless table: a `texture2DArray` sampled with a hardware-PCF
+// comparison sampler (less-than, clamp to a white, maximum-depth border).
 inline constexpr std::uint32_t kShadowMapArrayDescriptorSet = 0;
 inline constexpr std::uint32_t kShadowMapArrayDescriptorBinding = 6;
 
-// (set, binding) of the device-global HDR environment (ADR-0023 section 4, 0024:T001). Eighth,
-// ninth and tenth bindings of the same set 0 layout, written like the shadow map (one engine-wide
-// resource, not a bindless slot):
+// (set, binding) of the device-global HDR environment (ADR-0023 section 4), written like the
+// shadow map (one engine-wide resource, not a bindless slot):
 // - kEnvironmentSpecularDescriptorBinding: a `samplerCube` over the prefiltered specular chain
 //   (the cube image handed to Device::bind_environment), sampled with a device-owned trilinear
 //   clamp-to-edge sampler.
@@ -118,15 +78,15 @@ inline constexpr std::uint32_t kEnvironmentParamsDescriptorBinding = 9;
 // (144 B), one `vec4` {intensity, yaw_cos, yaw_sin, mip_count} (16 B) and one `uvec4` whose first
 // word is the flags word with `has_environment` (16 B) = 176 B; 164 B of fields padded to 16 B
 // alignment. The C++ and Slang structs and their agreement test are `lighting::EnvironmentParams`,
-// `shaders/environment_params.slang` and `tests/test_shader_ports.cpp` (0024:T003).
+// `shaders/environment_params.slang` and `tests/test_shader_ports.cpp`.
 inline constexpr std::size_t kEnvironmentParamsSize = 176;
 
 // The leading bytes of the EnvironmentParams record that hold the nine diffuse coefficients (nine
 // `vec4`, offset 0): the range Device::bind_environment_diffuse copies from a GPU buffer (ADR-0033
-// section 2 amendment, 0035:T002b).
+// section 2 amendment).
 inline constexpr std::size_t kEnvironmentDiffuseShSize = 144;
 
-// (set, binding) of the device-global atmosphere lookups (ADR-0033 section 2, 0035:T001). Bindings
+// (set, binding) of the device-global atmosphere lookups (ADR-0033 section 2). Bindings
 // 10 to 13 of the same set 0 layout, written like the environment images (one engine-wide resource
 // each, not a bindless slot, update-after-bind, visible to compute and fragment shaders), all
 // combined image/samplers with the environment's clamp-to-edge trilinear sampler:
@@ -136,7 +96,7 @@ inline constexpr std::size_t kEnvironmentDiffuseShSize = 144;
 // - kAtmosphereAerialPerspectiveDescriptorBinding: the camera froxel volume (`Sampler3D`).
 // Until an atmosphere is bound (Device::bind_atmosphere) the device keeps always-valid black
 // placeholders in all four (three 1 x 1 2D images and one 1 x 1 x 2 3D image, the smallest
-// SampledImageDesc 3D shape). Binding 14 (kAtmosphereParamsDescriptorBinding, 0035:T001a) holds
+// SampledImageDesc 3D shape). Binding 14 (kAtmosphereParamsDescriptorBinding) holds
 // the AtmosphereParams record.
 inline constexpr std::uint32_t kAtmosphereTransmittanceDescriptorSet = 0;
 inline constexpr std::uint32_t kAtmosphereTransmittanceDescriptorBinding = 10;
@@ -147,7 +107,7 @@ inline constexpr std::uint32_t kAtmosphereSkyViewDescriptorBinding = 12;
 inline constexpr std::uint32_t kAtmosphereAerialPerspectiveDescriptorSet = 0;
 inline constexpr std::uint32_t kAtmosphereAerialPerspectiveDescriptorBinding = 13;
 
-// (set, binding) of the device-global AtmosphereParams record (ADR-0033 section 2, 0035:T001a):
+// (set, binding) of the device-global AtmosphereParams record (ADR-0033 section 2):
 // binding 14 of the same set 0 layout, a storage buffer of one AtmosphereParams record
 // (kAtmosphereParamsSize bytes) uploaded by Device::update_atmosphere, written like the
 // environment record (binding 9) but visible to compute and fragment shaders like bindings 10 to
@@ -163,7 +123,7 @@ inline constexpr std::uint32_t kAtmosphereParamsDescriptorBinding = 14;
 //   {ground_albedo xyz, flags (uint, bit 0 has_atmosphere)}, {sun_direction xyz, pad},
 //   {sun_illuminance xyz, pad}, {camera_position xyz, pad}.
 // The C++ and Slang structs and their agreement test are `lighting::AtmosphereParams`,
-// `shaders/atmosphere_params.slang` and `tests/test_shader_ports.cpp` (0035:T001a).
+// `shaders/atmosphere_params.slang` and `tests/test_shader_ports.cpp`.
 inline constexpr std::size_t kAtmosphereParamsSize = 144;
 
 // The images Device::bind_atmosphere makes the device-global atmosphere lookups. Each must come
@@ -177,7 +137,7 @@ struct AtmosphereImages {
     ImageHandle aerial_perspective{};
 };
 
-// (set, binding) of the device-global volumetric fog (ADR-0034 section 6, 0036:T002): bindings 15
+// (set, binding) of the device-global volumetric fog (ADR-0034 section 6): bindings 15
 // and 16 of the same set 0 layout, written like the atmosphere (update-after-bind, visible to
 // compute and fragment shaders).
 // - kFogVolumeDescriptorBinding: the integrated fog volume (`Sampler3D`, in-scattering rgb and
@@ -195,10 +155,10 @@ inline constexpr std::uint32_t kFogParamsDescriptorBinding = 16;
 // 16-byte rows = 64 B, {albedo xyz, density}, {base_height, height_falloff, anisotropy,
 // volumetric_distance}, {wind xyz, noise_strength}, {noise_scale, near_distance, slice_count
 // (uint), flags (uint, bit 0 has_fog)}. The C++ and Slang structs and their agreement test are
-// `lighting::FogParams`, `shaders/fog_params.slang` and `tests/test_shader_ports.cpp` (0036:T001a).
+// `lighting::FogParams`, `shaders/fog_params.slang` and `tests/test_shader_ports.cpp`.
 inline constexpr std::size_t kFogParamsSize = 64;
 
-// (set, binding) of the device-global terrain layer record (ADR-0035 sections 2 and 6, 0037:T002a):
+// (set, binding) of the device-global terrain layer record (ADR-0035 sections 2 and 6):
 // binding 17 of the same set 0 layout, a storage buffer of one TerrainParams record
 // (kTerrainParamsSize bytes) uploaded by Device::update_terrain, written like the fog record
 // (binding 16) and visible to compute and fragment shaders like it. Until updated the device keeps
@@ -210,14 +170,14 @@ inline constexpr std::uint32_t kTerrainParamsDescriptorBinding = 17;
 // ADR-0003): fourteen 16-byte rows = 224 B (per-layer texture indices, tiling, contrast, triplanar
 // flags and fallback colours, then the weight map and the tiling-breakup constants). The C++ and
 // Slang structs and their agreement test are `scene_renderer::TerrainParams`,
-// `shaders/terrain_params.slang` and `tests/test_shader_ports.cpp` (0037:T002a).
+// `shaders/terrain_params.slang` and `tests/test_shader_ports.cpp`.
 inline constexpr std::size_t kTerrainParamsSize = 224;
 
-// (set, binding) of the device-global vegetation record (ADR-0037 sections 3 and 8, 0038:T003):
+// (set, binding) of the device-global vegetation record (ADR-0037 sections 3 and 8):
 // binding 18 of the same set 0 layout, a storage buffer of one VegetationParams record
 // (kVegetationParamsSize bytes) uploaded by Device::update_vegetation, written like the terrain
 // record (binding 17) and visible to compute and fragment shaders like it, and to vertex shaders
-// (the plants' wind, 0038:T003a, and the grass blades, 0038:T003b). Until updated the device keeps
+// (the plants' wind and the grass blades). Until updated the device keeps
 // an all-zero record (no views, so the culling pass places nothing).
 inline constexpr std::uint32_t kVegetationParamsDescriptorSet = 0;
 inline constexpr std::uint32_t kVegetationParamsDescriptorBinding = 18;
@@ -225,22 +185,15 @@ inline constexpr std::uint32_t kVegetationParamsDescriptorBinding = 18;
 // Byte size of the VegetationParams record (raw bytes, ADR-0003): 41 16-byte rows = 656 B (the
 // culling view-projections of the main view and up to four sun cascades, the camera position and
 // fade fraction, the counts, the vegetation's entity, the byte offsets of the vegetation buffer's
-// tables, the wind clock and wind of 0038:T003a, and the procedural grass block of 0038:T003b:
-// densities, blade ranges, terrain placement, grid, grass-buffer offsets and the character's
-// pushers). The C++ and Slang structs and their agreement
-// test are `scene_renderer::VegetationParams`, `shaders/vegetation_params.slang` and
-// `tests/test_shader_ports.cpp` (0038:T003).
+// tables, the wind clock and wind, and the procedural grass block: densities, blade ranges, terrain
+// placement, grid, grass-buffer offsets and the character's pushers). The C++ and Slang structs and
+// their agreement test are `scene_renderer::VegetationParams`, `shaders/vegetation_params.slang`
+// and `tests/test_shader_ports.cpp`.
 inline constexpr std::size_t kVegetationParamsSize = 656;
 
-// A 2D texture registered into the engine's single global bindless
-// descriptor set (classic Descriptor Indexing, spec 0003 Q2 — not
-// VK_EXT_descriptor_heap). `bindless_index` is the slot this texture's
-// combined image/sampler was written to in the descriptor array at
-// kBindlessDescriptorBinding, kBindlessDescriptorSet; shaders receive
-// this index via a push constant and index the array with it (using
-// `nonuniformEXT`/`NonUniformResourceIndex`). Vulkan-free (ADR-0003) —
-// the backend is solely responsible for translating this into
-// `vkUpdateDescriptorSets` calls and `VkImageView`/`VkSampler` objects.
+// A 2D texture registered in the bindless table. `bindless_index` is its slot in the array at
+// (kBindlessDescriptorSet, kBindlessDescriptorBinding); shaders receive it through a push constant
+// or a material record and index the array with NonUniformResourceIndex.
 struct Texture {
     ImageHandle image;
     std::uint32_t bindless_index = kInvalidBindlessIndex;
@@ -302,15 +255,15 @@ inline constexpr std::uint32_t kCubeFaceCount = 6;
 inline constexpr std::size_t kSampledImageTexelBytes = 8;
 
 // Largest width, height and depth of a 3D sampled image (SampledImageDesc::depth > 1, ADR-0033
-// section 2). Raised from 256 to 2048 by 0036:T002c (KI-0021, ADR-0033 section 2 amendment) so a
-// view-sized froxel volume of 8-pixel tiles covers any render target (kMaxTextureExtent / 8 =
-// 1024). The Vulkan specification only guarantees 256 for maxImageDimension3D; desktop drivers
-// report 2048 or more, and the backend refuses an extent above the device's own limit.
+// section 2 amendment): a view-sized froxel volume of 8-pixel tiles covers any render target
+// (kMaxTextureExtent / 8 = 1024). The Vulkan specification only guarantees 256 for
+// maxImageDimension3D; desktop drivers report 2048 or more, and the backend refuses an extent above
+// the device's own limit.
 inline constexpr std::uint32_t kMaxVolumeExtent = 2048;
 
 // Describes a GPU image created from caller-supplied or later-written data for sampling (and, with
 // Storage usage, for writing by a compute job, Device::run_compute_job), outside the bindless
-// texture table (ADR-0023 section 4, 0024:T001): an environment cube, its BRDF lookup, or any HDR
+// texture table (ADR-0023 section 4): an environment cube, its BRDF lookup, or any HDR
 // 2D image. It takes no bindless slot and is released with Device::destroy_image.
 //  - `mip_levels` counts the levels the image holds (a chain is never generated: the caller
 //    supplies every level in `data`, or writes them later).
@@ -318,9 +271,9 @@ inline constexpr std::uint32_t kMaxVolumeExtent = 2048;
 //    layers, a square extent). A non-cube image with more than one layer is a 2D array.
 //  - `usage` must contain Sampled and may add Storage, TransferSrc and TransferDst; attachment
 //    usage is not supported. The backend adds TransferDst itself when `data` is supplied.
-//  - `depth` > 1 makes a 3D image (ADR-0033 section 2, 0035:T001): one layer, one mip level, not
+//  - `depth` > 1 makes a 3D image (ADR-0033 section 2): one layer, one mip level, not
 //    a cube, every edge at most kMaxVolumeExtent and the device's maxImageDimension3D (checked
-//    by the backend, 0036:T002c). It is sampled with trilinear filtering through
+//    by the backend). It is sampled with trilinear filtering through
 //    a 3D view (`Sampler3D` / `Texture3D`) and, with Storage usage, written as a 3D storage image
 //    (`RWTexture3D<float4>`). Its subresource range is always {mip 0, layer 0}. Depth 1 (the
 //    default) is every 2D image above.
@@ -421,13 +374,13 @@ sampled_image_data_bytes(const SampledImageDesc& desc) noexcept {
     return nullptr;
 }
 
-// (set, binding) of the compute-job bindings (ADR-0023 section 4, 0024:T001a; extended by
-// ADR-0033 section 2, 0035:T001). A blocking compute job (Device::run_compute_job) and an in-frame
-// compute dispatch (CommandList::bind_compute_resources) see their resources through a dedicated
-// second descriptor set, not through the update-after-bind set 0 (a storage-image binding there
-// would add the descriptorBindingStorageImageUpdateAfterBind device requirement). Every compute
-// pipeline layout is {set 0, this set}; the set is bound only while a job records or after a
-// frame's bind_compute_resources, so the light-culling pass, which declares no set-1 binding, is
+// (set, binding) of the compute-job bindings (ADR-0023 section 4, ADR-0033 section 2). A blocking
+// compute job (Device::run_compute_job) and an in-frame compute dispatch
+// (CommandList::bind_compute_resources) see their resources through a dedicated second descriptor
+// set, not through the update-after-bind set 0 (a storage-image binding there would add the
+// descriptorBindingStorageImageUpdateAfterBind device requirement). Every compute pipeline layout
+// is {set 0, this set}; the set is bound only while a job records or after a frame's
+// bind_compute_resources, so the light-culling pass, which declares no set-1 binding, is
 // unaffected. All bindings are compute-stage and partially bound: a slot the job does not name is
 // simply unwritten.
 // - kComputeJobSampledArrayBinding: a combined image/sampler over a 2D-array view (HLSL
@@ -655,12 +608,12 @@ template <typename ImageInfoOf, typename BufferInfoOf>
     return nullptr;
 }
 
-// (set, binding) of the pass inputs of a full-screen graphics pass (ADR-0034 sections 2 and 6,
-// 0036:T001): the images an earlier pass of the same frame rendered, read by a later pass's
-// fragment shader. Every graphics pipeline layout is {set 0, this set} (like the compute set of
-// compute pipelines), so binding it never disturbs set 0; a shader that declares nothing in set 1
-// is unaffected. Both bindings are fragment-stage combined image samplers (nearest, clamp-to-edge)
-// over the image's own whole view, partially bound, read with `Load` or sampled:
+// (set, binding) of the pass inputs of a full-screen graphics pass (ADR-0034 sections 2 and 6): the
+// images an earlier pass of the same frame rendered, read by a later pass's fragment shader. Every
+// graphics pipeline layout is {set 0, this set} (like the compute set of compute pipelines), so
+// binding it never disturbs set 0; a shader that declares nothing in set 1 is unaffected. Both
+// bindings are fragment-stage combined image samplers (nearest, clamp-to-edge) over the image's own
+// whole view, partially bound, read with `Load` or sampled:
 // - kPassInputColorBinding: a single-layer colour image made by Device::create_image with Sampled
 //   usage (`Sampler2D<float4>`), in ShaderReadOnly.
 // - kPassInputDepthBinding: a single-layer D32_SFLOAT image made by Device::create_image with

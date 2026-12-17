@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "counting_device.hpp"
+#include "fake_rhi.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -23,7 +24,7 @@ using Catch::Approx;
 namespace {
 
 // Counts what a renderer records; every call is otherwise a no-op.
-class RecordingCommandList final : public rhi::CommandList {
+class RecordingCommandList final : public aurore::test::FakeCommandListBase {
 public:
     std::uint32_t dispatches = 0;
     std::uint32_t pipelines_bound = 0;
@@ -45,18 +46,9 @@ public:
         label_open = false;
     }
 
-    void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
-    void begin_rendering(const float*, rhi::ImageHandle, float) override {}
-    void end_rendering() override {}
-    void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t, float) override {}
-    void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {}
     void bind_pipeline(rhi::PipelineHandle) override {
         ++pipelines_bound;
     }
-    void bind_vertex_buffer(rhi::BufferHandle) override {}
-    void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle>,
-                             std::span<const std::uint64_t>) override {}
-    void bind_index_buffer(rhi::BufferHandle) override {}
     void draw(std::uint32_t) override {
         order.push_back('b');
     }
@@ -70,13 +62,9 @@ public:
     void push_constants(rhi::PipelineHandle, const void*, std::uint32_t size) override {
         push_sizes.push_back(size);
     }
-    void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
-    void transition_image(rhi::ImageHandle, const rhi::ImageSubresourceRange&, rhi::ResourceState,
-                          rhi::ResourceState) override {}
     void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
         ++dispatches;
     }
-    void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc&) override {}
     void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {
         ++pass_input_binds;
     }

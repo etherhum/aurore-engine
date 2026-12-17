@@ -1,9 +1,10 @@
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
-using namespace aurore::scene;
+using namespace aurore::scene_io;
+using namespace aurore::world;
 using aurore::ecs::Entity;
 
 TEST_CASE("Scene::set_parent attaches child under parent, both consistent", "[scene]") {

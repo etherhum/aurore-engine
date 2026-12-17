@@ -1,10 +1,10 @@
 #pragma once
 
 #include <aurore/core/camera.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/rhi/device.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
+#include <aurore/world/components.hpp>
 
 #include <cstdint>
 #include <imgui.h>
@@ -42,7 +42,7 @@ struct ViewportFrame {
 // One browser asset released over the image (0023:T004): the payload's id and kind by value and
 // the screen position of the cursor at the release. Main handles it after the panels.
 struct AssetDropRequest {
-    assets::AssetId id = assets::AssetId::null();
+    core::AssetId id = core::AssetId::null();
     assets::AssetKind kind = assets::AssetKind::Mesh;
     ViewportPoint cursor{};
 };
@@ -98,7 +98,7 @@ public:
     // `show_all_colliders`. They are ImGui lines, so they never
     // change picking, selection or the entity-id target. Outside edit mode, `mode` draws the Play
     // indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
-    void draw_panel(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
+    void draw_panel(scene_io::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                     const core::Mat4& projection, EditHistory& history, bool show_all_colliders,
                     EditorMode mode, const TerrainToolView& terrain_tool);
 

@@ -4,7 +4,6 @@
 // edits while running, losing the camera, no scene mutation and determinism over recorded actions,
 // against the real Jolt backend, window- and ImGui-free.
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/input/actions.hpp>
@@ -12,6 +11,7 @@
 #include <aurore/simulation/camera_system.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/world/components.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -21,21 +21,17 @@
 #include <cstdint>
 #include <memory>
 #include <numbers>
-#include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
 #include <string>
 #include <vector>
 
+#include "log_capture.hpp"
+
 using aurore::core::Vec3;
-using aurore::ecs::Camera;
-using aurore::ecs::CharacterController;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::input::ActionState;
 using aurore::input::Axis2;
 using aurore::physics::BoxShape;
@@ -49,6 +45,11 @@ using aurore::simulation::kCameraInitialPitchDegrees;
 using aurore::simulation::kCameraReturnSeconds;
 using aurore::simulation::PhysicsSync;
 using aurore::simulation::planar_move_direction;
+using aurore::world::Camera;
+using aurore::world::CharacterController;
+using aurore::world::Collider;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
 
@@ -84,35 +85,9 @@ Entity add_box(Registry& registry, Vec3 center, Vec3 half_extents) {
 }
 
 // Captures what the "Simulation" logger writes while it lives.
-class SimulationLogCapture {
+class SimulationLogCapture : public aurore::test::LogCapture {
 public:
-    SimulationLogCapture()
-        : logger_(aurore::core::Log::category("Simulation")),
-          sink_(std::make_shared<spdlog::sinks::ostream_sink_mt>(stream_, true)) {
-        logger_->sinks().push_back(sink_);
-    }
-    ~SimulationLogCapture() {
-        std::erase(logger_->sinks(), sink_);
-    }
-    SimulationLogCapture(const SimulationLogCapture&) = delete;
-    SimulationLogCapture& operator=(const SimulationLogCapture&) = delete;
-    SimulationLogCapture(SimulationLogCapture&&) = delete;
-    SimulationLogCapture& operator=(SimulationLogCapture&&) = delete;
-
-    [[nodiscard]] std::size_t count(const std::string& needle) const {
-        const std::string text = stream_.str();
-        std::size_t found = 0;
-        for (std::size_t at = text.find(needle); at != std::string::npos;
-             at = text.find(needle, at + needle.size())) {
-            ++found;
-        }
-        return found;
-    }
-
-private:
-    std::ostringstream stream_;
-    std::shared_ptr<spdlog::logger> logger_;
-    std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink_;
+    SimulationLogCapture() : LogCapture("Simulation") {}
 };
 
 // The Play session's per-tick order over one registry/backend pair (ADR-0029 section 5): camera

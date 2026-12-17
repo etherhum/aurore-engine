@@ -1,9 +1,9 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "gizmo.hpp"
 
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 // clang-format off
 #include <imgui.h>
@@ -25,13 +25,13 @@ ImGuizmo::OPERATION g_operation = ImGuizmo::TRANSLATE;
 bool g_dragging = false;
 } // namespace
 
-bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
-                         const core::Mat4& projection, float rect_x, float rect_y, float rect_width,
-                         float rect_height, EditHistory& history) {
+bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
+                         const core::Mat4& view, const core::Mat4& projection, float rect_x,
+                         float rect_y, float rect_width, float rect_height, EditHistory& history) {
     ecs::Registry& registry = current_scene.registry();
 
-    if (!registry.valid(selected) || !registry.has<ecs::Transform>(selected) ||
-        !registry.has<scene::WorldTransform>(selected)) {
+    if (!registry.valid(selected) || !registry.has<world::Transform>(selected) ||
+        !registry.has<world::WorldTransform>(selected)) {
         if (g_dragging) { // the target vanished mid-drag: close the interaction
             history.end_transform_edit(registry);
             g_dragging = false;
@@ -69,7 +69,7 @@ bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, cons
     core::Mat4 gizmo_projection = projection;
     gizmo_projection[1][1] *= -1.0F;
 
-    core::Mat4 world_matrix = registry.get<scene::WorldTransform>(selected).matrix;
+    core::Mat4 world_matrix = registry.get<world::WorldTransform>(selected).matrix;
 
     ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(gizmo_projection), g_operation,
                          ImGuizmo::WORLD, glm::value_ptr(world_matrix));
@@ -93,10 +93,10 @@ bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, cons
     // relative local matrix (research.md Question 4) - a root entity's
     // local and world transforms coincide (no Parent to divide out).
     core::Mat4 local_matrix = world_matrix;
-    if (registry.has<scene::Parent>(selected)) {
-        const ecs::Entity parent = registry.get<scene::Parent>(selected).parent;
-        if (registry.valid(parent) && registry.has<scene::WorldTransform>(parent)) {
-            const core::Mat4& parent_world = registry.get<scene::WorldTransform>(parent).matrix;
+    if (registry.has<world::Parent>(selected)) {
+        const ecs::Entity parent = registry.get<world::Parent>(selected).parent;
+        if (registry.valid(parent) && registry.has<world::WorldTransform>(parent)) {
+            const core::Mat4& parent_world = registry.get<world::WorldTransform>(parent).matrix;
             local_matrix = glm::inverse(parent_world) * world_matrix;
         }
     }
@@ -111,7 +111,7 @@ bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected, cons
                              // write-back.
     }
 
-    ecs::Transform& transform = registry.get<ecs::Transform>(selected);
+    world::Transform& transform = registry.get<world::Transform>(selected);
     transform.position = translation;
     transform.rotation = rotation;
     transform.scale = scale;

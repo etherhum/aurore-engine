@@ -11,6 +11,9 @@
 // The descriptor only marks a folder as a project and names it; it never lists assets (the
 // catalog is derived from the `.meta.json` sidecars under Assets/).
 
+#include <aurore/core/error.hpp>
+
+#include <expected>
 #include <filesystem>
 #include <string>
 
@@ -30,10 +33,11 @@ struct Project {
     }
 };
 
-// Opens and validates the project at `root`. Throws std::runtime_error naming the folder and the
-// cause when the folder, the descriptor or the Assets/ directory is missing, the descriptor is not
-// a JSON object with an integer `format_version` equal to kProjectFormatVersion and a string
-// `name`. Nothing is created or modified on disk.
-[[nodiscard]] Project load_project(const std::filesystem::path& root);
+// Opens and validates the project at `root`. The error (ADR-0042 Decision 4) names the folder and
+// the cause: Io when the folder, the descriptor or the Assets/ directory is missing or unreadable,
+// Parse when the descriptor is not a JSON object, Invalid when `format_version` is not an integer
+// or `name` not a string, Unsupported for a `format_version` other than kProjectFormatVersion.
+// Nothing is created or modified on disk.
+[[nodiscard]] std::expected<Project, core::Error> load_project(const std::filesystem::path& root);
 
 } // namespace aurore::assets

@@ -1,8 +1,8 @@
 #include "display_world.hpp"
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -13,8 +13,8 @@ namespace aurore::editor {
 
 namespace {
 
-// The local matrix of scene::propagate_world_transforms (translate, rotate, scale).
-[[nodiscard]] core::Mat4 local_matrix(const ecs::Transform& transform) {
+// The local matrix of world::propagate_world_transforms (translate, rotate, scale).
+[[nodiscard]] core::Mat4 local_matrix(const world::Transform& transform) {
     core::Mat4 matrix{1.0F};
     matrix = glm::translate(matrix, transform.position);
     matrix *= glm::mat4_cast(transform.rotation);
@@ -22,7 +22,7 @@ namespace {
     return matrix;
 }
 
-[[nodiscard]] bool same_transform(const ecs::Transform& a, const ecs::Transform& b) noexcept {
+[[nodiscard]] bool same_transform(const world::Transform& a, const world::Transform& b) noexcept {
     return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale;
 }
 
@@ -44,11 +44,11 @@ void DisplayWorld::rebuild(ecs::Registry& registry, const simulation::DisplayPos
     if (poses.size() == 0) {
         return;
     }
-    for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
-        if (registry.has<scene::Parent>(entity)) {
+    for (auto [entity, transform] : ecs::View<world::Transform>(registry)) {
+        if (registry.has<world::Parent>(entity)) {
             continue; // only roots move in Play (ADR-0013); children follow below
         }
-        const ecs::Transform display = poses.transform(entity, transform, alpha);
+        const world::Transform display = poses.transform(entity, transform, alpha);
         if (same_transform(display, transform)) {
             continue;
         }
@@ -59,14 +59,14 @@ void DisplayWorld::rebuild(ecs::Registry& registry, const simulation::DisplayPos
 void DisplayWorld::add_subtree(ecs::Registry& registry, ecs::Entity entity,
                                const core::Mat4& world) {
     matrices_.insert_or_assign(entity, world);
-    if (!registry.has<scene::Children>(entity)) {
+    if (!registry.has<world::Children>(entity)) {
         return;
     }
-    for (const ecs::Entity child : registry.get<scene::Children>(entity).children) {
-        if (!registry.has<ecs::Transform>(child)) {
+    for (const ecs::Entity child : registry.get<world::Children>(entity).children) {
+        if (!registry.has<world::Transform>(child)) {
             continue; // as propagate_world_transforms: nothing to compose
         }
-        add_subtree(registry, child, world * local_matrix(registry.get<ecs::Transform>(child)));
+        add_subtree(registry, child, world * local_matrix(registry.get<world::Transform>(child)));
     }
 }
 

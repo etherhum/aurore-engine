@@ -1,7 +1,8 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-    Checks project formatting or runs clang-tidy against a Ninja clang-cl database.
+    Checks project formatting (and path-string conversions, check_path_strings.ps1) or runs
+    clang-tidy against a Ninja clang-cl database.
 .DESCRIPTION
     Run Tidy from an x64 Visual Studio developer shell after configuring and
     building clang-analysis. This script never fixes files or suppresses findings.
@@ -31,6 +32,8 @@ $sourceRoots = @('engine', 'editor', 'tools', 'runtime', 'game', 'tests', 'sampl
 $failures = 0
 
 if ($Check -eq 'Format') {
+    # Paths meet text only through the UTF-8 helpers (ADR-0042 Decision 7).
+    & (Join-Path $PSScriptRoot 'check_path_strings.ps1')
     $tool = (Get-Command clang-format -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $paths = @($sourceRoots | ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path $_ -PathType Container })
     $files = @(Get-ChildItem -LiteralPath $paths -Recurse -File |

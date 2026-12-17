@@ -1,7 +1,7 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
@@ -65,14 +65,14 @@ viewport_drop_point(const ViewportImageRegion& image, ViewportPoint point, const
 AuthoringResult assign_dropped_material(assets::AssetManager& manager, ecs::Registry& registry,
                                         EditHistory& history,
                                         std::optional<ecs::Entity> entity_under_drop,
-                                        const assets::AssetId& material);
+                                        const core::AssetId& material);
 
 // Reads the entity under `texel` with the selection's current scene epoch (the readback refuses
 // a frame rendered for another scene) and assigns the material to it.
 template <typename ReadPixel>
 AuthoringResult drop_material(assets::AssetManager& manager, ecs::Registry& registry,
                               EditHistory& history, const SelectionState& selection,
-                              ViewportTexel texel, const assets::AssetId& material,
+                              ViewportTexel texel, const core::AssetId& material,
                               ReadPixel&& read_pixel) {
     return assign_dropped_material(
         manager, registry, history,

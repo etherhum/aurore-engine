@@ -1,16 +1,18 @@
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/environment_settings.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/environment_settings.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <algorithm>
 #include <array>
@@ -33,21 +35,14 @@
 #include "../editor/entity_ops.hpp"
 #include "../editor/play_session.hpp"
 #include "../editor/selection_state.hpp"
+#include "physics_frames.hpp"
 
-using aurore::assets::AssetId;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
-using aurore::ecs::CharacterController;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::capture_entity;
 using aurore::editor::copy_scene_for_play;
 using aurore::editor::count_physics_bodies;
@@ -61,11 +56,19 @@ using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
 using aurore::physics::SphereShape;
-using aurore::scene::Children;
-using aurore::scene::EnvironmentSettings;
-using aurore::scene::Parent;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::simulation::PhysicsSync;
+using aurore::world::CharacterController;
+using aurore::world::Children;
+using aurore::world::Collider;
+using aurore::world::EnvironmentSettings;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::Parent;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 
 namespace {
 
@@ -130,35 +133,35 @@ Fixture make_fixture() {
     f.player = add(scene, Transform{.position = {2.5F, 0.0F, 2.5F}}, "Player");
     registry.emplace<CharacterController>(f.player, CharacterController{.walk_speed = 3.0F});
     // The Play camera's settings (ADR-0029 section 1), on the character's own entity.
-    registry.emplace<aurore::ecs::Camera>(f.player, aurore::ecs::Camera{.distance = 5.0F});
+    registry.emplace<aurore::world::Camera>(f.player, aurore::world::Camera{.distance = 5.0F});
     // A small generated terrain (ADR-0035, 0037:T001), its data carried by the copy too.
     const aurore::ecs::Entity ground =
         add(scene, Transform{.position = {0.0F, -40.0F, 0.0F}}, "Ground");
-    aurore::ecs::Terrain terrain_settings{};
+    aurore::world::Terrain terrain_settings{};
     terrain_settings.sample_count = 65;
     // It collides in Play (0037:T001a): low enough to stay under the floor and the character.
     terrain_settings.height_scale = 10.0F;
-    registry.emplace<aurore::ecs::Terrain>(ground,
-                                           aurore::scene::make_generated_terrain(terrain_settings));
+    registry.emplace<aurore::world::Terrain>(
+        ground, aurore::procedural::make_generated_terrain(terrain_settings));
     // The vegetation, on the terrain's entity (ADR-0037 section 7, 0038:T002).
-    aurore::ecs::Vegetation vegetation;
-    aurore::ecs::PlantType fern;
+    aurore::world::Vegetation vegetation;
+    aurore::world::PlantType fern;
     fern.name = "fern";
     vegetation.plant_types.push_back(fern);
-    vegetation.instances.push_back(aurore::ecs::PlantInstance{
+    vegetation.instances.push_back(aurore::world::PlantInstance{
         .plant_type = 0, .position = {1.0F, 2.0F, 3.0F}, .yaw = 0.5F, .scale = 1.2F});
-    registry.emplace<aurore::ecs::Vegetation>(ground, std::move(vegetation));
+    registry.emplace<aurore::world::Vegetation>(ground, std::move(vegetation));
 
     scene.set_environment(EnvironmentSettings{
         .asset = AssetId::generate(), .intensity = 1.25F, .yaw_degrees = 30.0F, .visible = true});
     // The exposure and the sky are scene data too (ADR-0033 section 6).
     scene.set_exposure({.ev100 = 13.5F});
     scene.set_sky(
-        aurore::scene::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
+        aurore::world::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.1F, 0.2F, 0.3F}});
     // The fog too (ADR-0034 section 7, 0036:T003).
-    scene.set_fog(aurore::scene::FogSettings{.density = 0.07F, .base_height = 1.5F});
+    scene.set_fog(aurore::world::FogSettings{.density = 0.07F, .base_height = 1.5F});
     // And the wind (ADR-0037 section 5, 0038:T002).
-    scene.set_wind(aurore::scene::WindSettings{.velocity = {0.5F, 0.0F, -2.0F}, .gustiness = 0.7F});
+    scene.set_wind(aurore::world::WindSettings{.velocity = {0.5F, 0.0F, -2.0F}, .gustiness = 0.7F});
     return f;
 }
 
@@ -220,9 +223,9 @@ std::string file_text(const std::filesystem::path& path) {
 // The terrain sidecar files a save of `path` wrote beside it (ADR-0035 section 5), sorted.
 std::vector<std::filesystem::path> sidecar_files(const std::filesystem::path& path) {
     std::vector<std::filesystem::path> files;
-    const std::string prefix = path.stem().string() + ".terrain";
+    const std::string prefix = aurore::core::to_utf8(path.stem()) + ".terrain";
     for (const auto& entry : std::filesystem::directory_iterator(path.parent_path())) {
-        if (entry.path().filename().string().starts_with(prefix)) {
+        if (aurore::core::to_utf8(entry.path().filename()).starts_with(prefix)) {
             files.push_back(entry.path());
         }
     }
@@ -235,12 +238,12 @@ std::vector<std::filesystem::path> sidecar_files(const std::filesystem::path& pa
 // is.
 std::string saved_scene_text(const std::filesystem::path& path) {
     std::string text = file_text(path);
-    const std::string stem = path.stem().string();
+    const std::string stem = aurore::core::to_utf8(path.stem());
     for (std::size_t at = text.find(stem); at != std::string::npos; at = text.find(stem, at)) {
         text.replace(at, stem.size(), "<scene>");
     }
     for (const std::filesystem::path& sidecar : sidecar_files(path)) {
-        text += "|" + sidecar.extension().string() + "|" + file_text(sidecar);
+        text += "|" + aurore::core::to_utf8(sidecar.extension()) + "|" + file_text(sidecar);
     }
     return text;
 }
@@ -292,7 +295,7 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
     Fixture f = make_fixture();
     auto& authored = f.scene->registry();
     // The fixture covers every registry entry, so a new serializable component is copied too.
-    for (const auto& entry : aurore::scene::component_registry()) {
+    for (const auto& entry : aurore::scene_io::component_registry()) {
         bool present = false;
         for (auto [entity, transform] : aurore::ecs::View<Transform>(authored)) {
             present = present || entry.has(authored, entity);
@@ -354,7 +357,7 @@ TEST_CASE("Stop puts back the identical authored scene after simulated frames", 
     const Scene* authored_object = f.scene.get();
     const auto before = record_scene(*f.scene);
     ScopedFile saved_before;
-    f.scene->save(saved_before.path);
+    REQUIRE(f.scene->save(saved_before.path));
 
     const auto started = session.play(f.scene, selection, no_prepare);
     REQUIRE(started.status == PlayStartStatus::Started);
@@ -377,7 +380,7 @@ TEST_CASE("Stop puts back the identical authored scene after simulated frames", 
     CHECK(f.scene->environment().has_value());
     // No simulated pose or runtime id reaches a save.
     ScopedFile saved_after;
-    f.scene->save(saved_after.path);
+    REQUIRE(f.scene->save(saved_after.path));
     CHECK(saved_scene_text(saved_after.path) == saved_scene_text(saved_before.path));
     CHECK(session.stats().frames == 8);
     CHECK(session.stats().ticks == 120);
@@ -419,7 +422,8 @@ TEST_CASE("Pause stops stepping and Step advances exactly one tick", "[editor][p
     auto reference = copy_scene_for_play(*f.scene);
     auto reference_backend = PhysicsBackend::create();
     PhysicsSync reference_sync(reference.scene->registry(), *reference_backend);
-    reference_sync.step(0.0F);
+    aurore::test::SyncFrames reference_sync_frames{reference_sync};
+    reference_sync_frames.step(0.0F);
     const Entity reference_box = named(reference.scene->registry(), "Box");
 
     REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
@@ -439,7 +443,7 @@ TEST_CASE("Pause stops stepping and Step advances exactly one tick", "[editor][p
 
     CHECK(session.step_once(f.scene, selection).stepped);
     CHECK(session.stats().ticks == 1);
-    reference_sync.step(kTick);
+    reference_sync_frames.step(kTick);
     CHECK(pose() == reference_pose());
     CHECK(pose() != paused_pose);
 
@@ -448,7 +452,7 @@ TEST_CASE("Pause stops stepping and Step advances exactly one tick", "[editor][p
     CHECK(session.advance(f.scene, selection, 0.25F).stepped);
     CHECK(session.stats().ticks == 16);
     for (int i = 0; i < 15; ++i) {
-        reference_sync.step(kTick);
+        reference_sync_frames.step(kTick);
     }
     CHECK(pose() == reference_pose());
     REQUIRE(session.stop(f.scene, selection));
@@ -511,10 +515,10 @@ TEST_CASE("A backend failure during Play stops it and restores the authored scen
 TEST_CASE("Play counts and creates the tree trunks and Stop restores the vegetation",
           "[editor][play][tree_collision]") {
     auto scene = std::make_unique<Scene>();
-    aurore::ecs::Vegetation vegetation;
-    aurore::ecs::PlantType fern;
+    aurore::world::Vegetation vegetation;
+    aurore::world::PlantType fern;
     fern.name = "fern";
-    aurore::ecs::PlantType tree;
+    aurore::world::PlantType tree;
     tree.name = "tree";
     tree.tree = true;
     tree.trunk = Collider{.center = {0.0F, 1.0F, 0.0F},
@@ -522,13 +526,13 @@ TEST_CASE("Play counts and creates the tree trunks and Stop restores the vegetat
     vegetation.plant_types = {fern, tree};
     for (int i = 0; i < 3; ++i) {
         const float x = static_cast<float>(i) * 3.0F;
-        vegetation.instances.push_back(aurore::ecs::PlantInstance{
+        vegetation.instances.push_back(aurore::world::PlantInstance{
             .plant_type = 1, .position = {x, 100.0F, 0.0F}, .yaw = 0.3F, .scale = 1.1F});
-        vegetation.instances.push_back(aurore::ecs::PlantInstance{
+        vegetation.instances.push_back(aurore::world::PlantInstance{
             .plant_type = 0, .position = {x, 100.0F, 1.0F}, .yaw = 0.0F, .scale = 1.0F});
     }
     const Entity holder = add(*scene, Transform{}, "Vegetation");
-    scene->registry().emplace<aurore::ecs::Vegetation>(holder, vegetation);
+    scene->registry().emplace<aurore::world::Vegetation>(holder, vegetation);
     add_static_boxes(*scene, 2);
     CHECK(count_physics_bodies(scene->registry()) == 2 + 3);
 
@@ -542,7 +546,7 @@ TEST_CASE("Play counts and creates the tree trunks and Stop restores the vegetat
     CHECK(session.advance(scene, selection, 0.25F).stepped);
     REQUIRE(session.stop(scene, selection));
     CHECK(scene.get() == authored_object);
-    CHECK(scene->registry().get<aurore::ecs::Vegetation>(holder) == vegetation);
+    CHECK(scene->registry().get<aurore::world::Vegetation>(holder) == vegetation);
 
     // The trunks count against the backend capacity: one tree too many refuses Play.
     add_static_boxes(*scene, kMaxPlayBodies - (2 + 3) + 1);
@@ -578,13 +582,13 @@ TEST_CASE("Play runs the prepare step on the copy only, and twice-Play is refuse
 TEST_CASE("Play after a scene load restores the loaded scene", "[editor][play]") {
     Fixture f = make_fixture();
     ScopedFile file;
-    f.scene->save(file.path);
+    REQUIRE(f.scene->save(file.path));
 
     auto slot = std::make_unique<Scene>();
     SelectionState selection;
     EditHistory history;
-    aurore::editor::load_scene_preserving_selection(slot, selection, history, file.path,
-                                                    no_prepare);
+    REQUIRE(aurore::editor::load_scene_preserving_selection(slot, selection, history, file.path,
+                                                            no_prepare));
     const Scene* loaded_object = slot.get();
     const auto before = record_scene(*slot);
 
@@ -695,7 +699,7 @@ TEST_CASE("Play moves the character per tick from the snapshot; Pause, Step and 
     PlaySession session;
     const auto before = record_scene(*f.scene);
     ScopedFile saved_before;
-    f.scene->save(saved_before.path);
+    REQUIRE(f.scene->save(saved_before.path));
     CHECK(session.character_entity() == kNullEntity);
 
     REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
@@ -731,7 +735,7 @@ TEST_CASE("Play moves the character per tick from the snapshot; Pause, Step and 
     CHECK(session.character_entity() == kNullEntity);
     check_same_records(before, record_scene(*f.scene));
     ScopedFile saved_after;
-    f.scene->save(saved_after.path);
+    REQUIRE(f.scene->save(saved_after.path));
     CHECK(saved_scene_text(saved_after.path) == saved_scene_text(saved_before.path));
     CHECK(file_text(saved_after.path).find("\"CharacterController\"") != std::string::npos);
 
@@ -811,9 +815,9 @@ TEST_CASE("A saved scene with a character loads it back and plays it",
           "[editor][play][character]") {
     Fixture f = make_fixture();
     ScopedFile file;
-    f.scene->save(file.path);
+    REQUIRE(f.scene->save(file.path));
     auto loaded = std::make_unique<Scene>();
-    loaded->load(file.path);
+    REQUIRE(loaded->load(file.path));
     const Entity player = named(loaded->registry(), "Player");
     REQUIRE(loaded->registry().has<CharacterController>(player));
     CHECK(loaded->registry().get<CharacterController>(player) ==
@@ -831,7 +835,7 @@ TEST_CASE("Play hands the camera yaw to the character each tick and follows afte
           "[editor][play][camera]") {
     Fixture f = make_fixture();
     // Follow at once, so the pivot sits exactly on this tick's written-back feet.
-    f.scene->registry().get<aurore::ecs::Camera>(f.player).follow_damping = 0.0F;
+    f.scene->registry().get<aurore::world::Camera>(f.player).follow_damping = 0.0F;
     SelectionState selection;
     PlaySession session;
     CHECK_FALSE(session.follow_camera(1.0F).has_value());
@@ -848,7 +852,7 @@ TEST_CASE("Play hands the camera yaw to the character each tick and follows afte
 
     // One tick turning and walking: the turn applies before the character's velocity, so this
     // tick already walks along the new yaw; the camera then follows the new feet.
-    const float sensitivity = aurore::ecs::Camera{}.sensitivity;
+    const float sensitivity = aurore::world::Camera{}.sensitivity;
     aurore::input::ActionState turn_and_walk;
     turn_and_walk.move = {.x = 0.0F, .y = 1.0F};
     turn_and_walk.look = {.x = 200.0F, .y = 0.0F};
@@ -887,7 +891,7 @@ TEST_CASE("Without a camera or a character Play keeps the editor camera and M28'
 
     // A character and no camera: no follow camera, and `look` never turns the walking direction.
     Fixture f = make_fixture();
-    f.scene->registry().remove<aurore::ecs::Camera>(f.player);
+    f.scene->registry().remove<aurore::world::Camera>(f.player);
     const float quarter = std::numbers::pi_v<float> / 2.0F;
     REQUIRE(session.play(f.scene, selection, no_prepare, quarter).status ==
             PlayStartStatus::Started);
@@ -922,7 +926,7 @@ TEST_CASE("A camera removed during Play hands the view back to the editor camera
     CHECK(session.advance(f.scene, selection, kTick).stepped);
     REQUIRE(session.follow_camera(1.0F).has_value());
     // A Play edit (discarded at Stop) removes the camera: the next tick drops it.
-    f.scene->registry().remove<aurore::ecs::Camera>(player);
+    f.scene->registry().remove<aurore::world::Camera>(player);
     CHECK(session.advance(f.scene, selection, kTick).stepped);
     CHECK_FALSE(session.follow_camera(1.0F).has_value());
     REQUIRE(session.stop(f.scene, selection));

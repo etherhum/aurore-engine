@@ -1,7 +1,11 @@
+find_package(nlohmann_json CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 
 add_library(aurore_core STATIC
+    src/asset_id.cpp
+    src/fs.cpp
+    src/utf8.cpp
     src/logging.cpp
     src/log_ring.cpp
     src/tracked_allocator.cpp
@@ -15,8 +19,11 @@ target_include_directories(aurore_core
 
 target_link_libraries(aurore_core
     PUBLIC
-        spdlog::spdlog
         glm::glm
+        nlohmann_json::nlohmann_json
+    PRIVATE
+        # Behind the logging facade only (ADR-0042 Decision 7): no public header includes it.
+        spdlog::spdlog
 )
 
 # Vulkan clip space uses a 0..1 depth range (not OpenGL's -1..1) and glm

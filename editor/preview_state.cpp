@@ -3,8 +3,8 @@
 namespace aurore::editor {
 
 void PreviewState::begin_frame(std::uint64_t catalog_revision,
-                               const std::function<bool(assets::AssetId)>& keep,
-                               std::span<const assets::AssetId> updated_materials) {
+                               const std::function<bool(core::AssetId)>& keep,
+                               std::span<const core::AssetId> updated_materials) {
     cache_.begin_frame();
 
     // Assets that left the catalog (a rescan) lose their previews.
@@ -21,7 +21,7 @@ void PreviewState::begin_frame(std::uint64_t catalog_revision,
         }
     }
     // A material edited through the material-authoring path (or its undo/redo) is stale.
-    for (const assets::AssetId id : updated_materials) {
+    for (const core::AssetId id : updated_materials) {
         cache_.invalidate(id);
         if (pane_.key && pane_.key->id == id) {
             pane_.state = ThumbnailState::Pending;

@@ -10,16 +10,15 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
-#include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "counting_device.hpp"
+#include "log_capture.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::MaterialAsset;
@@ -27,6 +26,7 @@ using aurore::assets::PreviewScope;
 using aurore::assets::PreviewStatus;
 using aurore::assets::TextureRole;
 using aurore::assets::TextureSlot;
+using aurore::core::AssetId;
 using aurore::materials::MaterialParams;
 using aurore::rhi::kInvalidBindlessIndex;
 using aurore::test::CountingDevice;
@@ -53,7 +53,7 @@ struct PreviewProject {
         return dir.root / "Assets";
     }
     [[nodiscard]] aurore::assets::Project open() const {
-        return aurore::assets::load_project(dir.root);
+        return aurore::assets::load_project(dir.root).value();
     }
     AssetId add_texture(const std::string& relative) const {
         const std::filesystem::path target = assets() / relative;
@@ -101,35 +101,9 @@ struct PreviewProject {
 };
 
 // Captures what the "Assets" logger writes while it lives.
-class AssetsLogCapture {
+class AssetsLogCapture : public aurore::test::LogCapture {
 public:
-    AssetsLogCapture()
-        : logger_(aurore::core::Log::category("Assets")),
-          sink_(std::make_shared<spdlog::sinks::ostream_sink_mt>(stream_, true)) {
-        logger_->sinks().push_back(sink_);
-    }
-    ~AssetsLogCapture() {
-        std::erase(logger_->sinks(), sink_);
-    }
-    AssetsLogCapture(const AssetsLogCapture&) = delete;
-    AssetsLogCapture& operator=(const AssetsLogCapture&) = delete;
-    AssetsLogCapture(AssetsLogCapture&&) = delete;
-    AssetsLogCapture& operator=(AssetsLogCapture&&) = delete;
-
-    [[nodiscard]] std::size_t count(const std::string& needle) const {
-        const std::string text = stream_.str();
-        std::size_t found = 0;
-        for (std::size_t at = text.find(needle); at != std::string::npos;
-             at = text.find(needle, at + needle.size())) {
-            ++found;
-        }
-        return found;
-    }
-
-private:
-    std::ostringstream stream_;
-    std::shared_ptr<spdlog::logger> logger_;
-    std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink_;
+    AssetsLogCapture() : LogCapture("Assets") {}
 };
 
 MaterialAsset five_map_material(const AssetId& color, const AssetId& normal, const AssetId& orm) {

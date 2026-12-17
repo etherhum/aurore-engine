@@ -17,17 +17,13 @@
 // textured_mesh.vert.slang's header comment for the full empirical
 // verification (T012, M5) this mirrors.
 
-// INSTANCED_TRANSFORM permutation (0021:T001a, ADR-0020 clarification): 0 (default) draws
-// world-space positions with no model matrix, as before. 1 reads the model matrix from the
+// Instance stream (0021:T001a, ADR-0020 clarification): the model matrix comes from the
 // per-instance stream (binding 2, locations 3-6: four column float4, the same layout as
-// textured_mesh.vert.slang's instance stream) so editor meshes with entity transforms can
-// cast shadows; the light view-projection stays the 64-byte push constant.
+// textured_mesh.vert.slang's instance stream) so meshes with entity transforms cast shadows; the
+// light view-projection stays the 64-byte push constant. The world-space permutation of the
+// retired legacy samples was removed by 0043:T001 (ADR-0042).
 
-#ifndef INSTANCED_TRANSFORM
-#define INSTANCED_TRANSFORM 0
-#endif
-
-// FOLIAGE (0038:T003a): 1 (with INSTANCED_TRANSFORM = 1 only; compiled as
+// FOLIAGE (0038:T003a): 1 (compiled as
 // foliage_shadow.vert.slang) bends a culled plant's vertices exactly as textured_mesh.vert.slang's
 // FOLIAGE permutation (wind.slang), reading the foliage word of the instance stream (location 9
 // y), so the plant's shadow follows it.
@@ -35,7 +31,7 @@
 #define FOLIAGE 0
 #endif
 
-#if INSTANCED_TRANSFORM && FOLIAGE
+#if FOLIAGE
 #include "vegetation_params.slang"
 #include "wind.slang"
 
@@ -50,7 +46,6 @@ struct PushConstants {
 [[vk::push_constant]]
 PushConstants pc;
 
-#if INSTANCED_TRANSFORM
 [shader("vertex")] float4 main(
     [[vk::location(0)]] float3 inPosition : POSITION,
     [[vk::location(3)]] float4 inModelColumn0 : INSTANCE0,
@@ -70,8 +65,3 @@ PushConstants pc;
 #endif
     return mul(float4(world_position, 1.0), pc.view_projection);
 }
-#else
-[shader("vertex")] float4 main(float3 inPosition : POSITION) : SV_Position {
-    return mul(float4(inPosition, 1.0), pc.view_projection);
-}
-#endif

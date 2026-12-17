@@ -29,7 +29,7 @@ public:
     // Recomputes the overrides: for every root entity (a Transform and no Parent) whose display
     // Transform at `alpha` differs from its live Transform, the root's display matrix and, through
     // Children, every descendant's (parent display matrix times the child's local Transform, the
-    // composition of scene::propagate_world_transforms). Nothing otherwise, so outside Play (empty
+    // composition of world::propagate_world_transforms). Nothing otherwise, so outside Play (empty
     // poses), while paused or after a Step (alpha 1) and on a snap every entity draws with its
     // WorldTransform. Only reads `registry` (non-const only because ecs::View needs it).
     void rebuild(ecs::Registry& registry, const simulation::DisplayPoses& poses, float alpha);

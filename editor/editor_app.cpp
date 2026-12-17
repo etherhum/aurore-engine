@@ -10,18 +10,19 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/camera.hpp>
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/materials/material_instance.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/platform/file_dialog.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/vegetation.hpp>
+#include <aurore/world/world_transform.hpp>
 
 // ImGuizmo.h requires imgui.h's types (ImDrawList, ImVec2, etc.) to
 // already be visible - clang-format's include-sorting would otherwise
@@ -111,7 +112,8 @@ using aurore::platform::WindowDesc;
 namespace rhi = aurore::rhi;
 namespace core = aurore::core;
 namespace ecs = aurore::ecs;
-namespace scene = aurore::scene;
+namespace world = aurore::world;
+namespace scene_io = aurore::scene_io;
 namespace editor = aurore::editor;
 namespace platform = aurore::platform;
 namespace assets = aurore::assets;
@@ -229,7 +231,7 @@ std::unique_ptr<scene_renderer::SceneRenderer> create_editor_renderer(rhi::Devic
 // The 1x1 white texture the entity's DemoColor tints (ADR-0020 section 4).
 rhi::Texture load_white_texture(rhi::Device& device) {
     const rhi::Texture white_texture =
-        device.create_texture_from_file(std::filesystem::path(AURORE_EDITOR_WHITE_TEXTURE));
+        device.create_texture_from_file(core::path_from_utf8(AURORE_EDITOR_WHITE_TEXTURE));
     if (!white_texture.valid()) {
         AURORE_LOG_ERROR("Editor", "Cannot load the default white texture {}",
                          AURORE_EDITOR_WHITE_TEXTURE);
@@ -318,10 +320,10 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
                                        builtin_cube_geometry().indices.data(),
                                        sizeof(builtin_cube_geometry().indices))),
       builtin_meshes_registered_(register_builtin_meshes()), sphere_mesh_(find_demo_sphere()),
-      editor_scene_(std::make_unique<scene::Scene>()), material_applier_(asset_manager_),
+      editor_scene_(std::make_unique<scene_io::Scene>()), material_applier_(asset_manager_),
       material_context_(asset_manager_), environment_state_(*device_, asset_manager_),
       scene_clock_(options.frames.fixed_step, std::move(options.now)), terrain_feed_(*device_),
-      terrain_textures_([this](assets::AssetId id, assets::TextureRole role) {
+      terrain_textures_([this](core::AssetId id, assets::TextureRole role) {
           const assets::ResolveResult resolved = asset_manager_.resolve_texture(id, role);
           if (!resolved.ok()) {
               AURORE_LOG_WARN("Editor", "A terrain layer texture does not resolve: {}",
@@ -378,7 +380,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // would not fit (never truncate inside a multi-byte sequence) falls back to the bare relative
     // file name.
     {
-        std::string default_path = editor::scene_path_to_text(editor::default_scene_path(project_));
+        std::string default_path = core::to_utf8(editor::default_scene_path(project_));
         if (default_path.size() >= sizeof(scene_path_buffer_)) {
             default_path = "editor_scene.json";
         }
@@ -398,7 +400,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     register_menu_commands(
         commands_, [this] { return current_menu_state(); }, make_menu_operations());
     register_entity_commands(
-        commands_, [this]() -> scene::Scene& { return *editor_scene_; },
+        commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
         [this]() -> EditHistory& { return active_history(); },
         [this] { return play_session_.playing(); },
         [this] { return terrain_tool_.stroke.has_value() || plant_tool_.stroke.has_value(); },
@@ -412,7 +414,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
             }
         });
     register_automation_commands(
-        commands_, [this]() -> scene::Scene& { return *editor_scene_; },
+        commands_, [this]() -> scene_io::Scene& { return *editor_scene_; },
         [this]() -> EditHistory& { return active_history(); }, selection_, orbit_state_,
         [this] { return frame_action(); },
         [this] {
@@ -524,7 +526,7 @@ rhi::BufferHandle EditorApp::create_cube_buffer(rhi::BufferUsage usage, const vo
     return buffer;
 }
 
-void EditorApp::register_marker_mesh(assets::AssetId id, const MarkerGeometry& geometry) {
+void EditorApp::register_marker_mesh(core::AssetId id, const MarkerGeometry& geometry) {
     const rhi::BufferHandle positions =
         create_cube_buffer(rhi::BufferUsage::VertexBuffer, geometry.positions.data(),
                            geometry.positions.size() * sizeof(geometry.positions[0]));
@@ -549,11 +551,11 @@ bool EditorApp::register_builtin_meshes() {
     // The cube's already-uploaded buffers are adopted as a BUILT-IN mesh asset under a
     // fixed, well-known id (AssetManager::register_builtin_mesh, ADR-0019 section 2; this cube
     // has no source glTF file to import from) so every entity can reference it the same way a
-    // real imported mesh is referenced (an assets::AssetId, ecs::MeshRenderer::mesh) and a saved
+    // real imported mesh is referenced (an core::AssetId, world::MeshRenderer::mesh) and a saved
     // scene's cube references resolve again after a relaunch.
     // Local bounds are the cube's vertex extents (+-0.5) so Frame Selected can fit a built-in
     // entity the same way it fits an imported one.
-    const assets::AssetId cube_mesh = editor::builtin_cube_id();
+    const core::AssetId cube_mesh = editor::builtin_cube_id();
     constexpr float kCubeHalf = editor::kBuiltinCubeHalfExtent;
     asset_manager_.register_builtin_mesh(
         cube_mesh, assets::MeshAsset{
@@ -578,13 +580,13 @@ bool EditorApp::register_builtin_meshes() {
     return true;
 }
 
-std::optional<assets::AssetId> EditorApp::find_demo_sphere() {
+std::optional<core::AssetId> EditorApp::find_demo_sphere() {
     // The demo scene's imported mesh: `sphere.glb` is committed in the default Sandbox project
     // (0020:T001 moved it from assets/ with the same AssetId) and found through the project's
     // catalog, not loaded by a hardcoded path. A project without it simply gets no sphere. It is
     // a CC0 sphere, deliberately visually distinct from every other entity in the demo scene (all
     // cubes), so a screenshot alone makes "this is a real imported mesh" legible.
-    std::optional<assets::AssetId> sphere = asset_manager_.resolve_path("sphere.glb");
+    std::optional<core::AssetId> sphere = asset_manager_.resolve_path("sphere.glb");
     if (!sphere.has_value()) {
         AURORE_LOG_INFO("Editor", "The project has no sphere.glb; the demo scene has no sphere");
     }
@@ -592,24 +594,24 @@ std::optional<assets::AssetId> EditorApp::find_demo_sphere() {
 }
 
 void EditorApp::build_demo_scene() {
-    const assets::AssetId cube_mesh = editor::builtin_cube_id();
+    const core::AssetId cube_mesh = editor::builtin_cube_id();
     // Hardcoded scene (T003 - the editor doesn't yet load a real scene
     // file; T005 adds load/save UI): a small parent/child hierarchy,
-    // mirroring samples/scene_demo's fixture so the viewport has
+    // mirroring the retired scene_demo sample's fixture so the viewport has
     // something non-trivial to render/hierarchy panel (T004) has
     // something non-trivial to display.
     ecs::Entity root = editor_scene_->registry().create();
-    editor_scene_->registry().emplace<ecs::Transform>(root,
-                                                      ecs::Transform{.scale = {1.2F, 1.2F, 1.2F}});
+    editor_scene_->registry().emplace<world::Transform>(
+        root, world::Transform{.scale = {1.2F, 1.2F, 1.2F}});
 
     ecs::Entity child_x = editor_scene_->registry().create();
-    editor_scene_->registry().emplace<ecs::Transform>(
-        child_x, ecs::Transform{.position = {2.0F, 0.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
+    editor_scene_->registry().emplace<world::Transform>(
+        child_x, world::Transform{.position = {2.0F, 0.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
     editor_scene_->set_parent(child_x, root);
 
     ecs::Entity child_y = editor_scene_->registry().create();
-    editor_scene_->registry().emplace<ecs::Transform>(
-        child_y, ecs::Transform{.position = {0.0F, 2.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
+    editor_scene_->registry().emplace<world::Transform>(
+        child_y, world::Transform{.position = {0.0F, 2.0F, 0.0F}, .scale = {0.5F, 0.5F, 0.5F}});
     editor_scene_->set_parent(child_y, root);
 
     // The real imported mesh - a root entity of its own, off to one side so it doesn't overlap
@@ -620,11 +622,11 @@ void EditorApp::build_demo_scene() {
     // the cube hierarchy.
     if (sphere_mesh_.has_value()) {
         const ecs::Entity sphere = editor_scene_->registry().create();
-        editor_scene_->registry().emplace<ecs::Transform>(
+        editor_scene_->registry().emplace<world::Transform>(
             sphere,
-            ecs::Transform{.position = {-3.0F, 0.0F, 0.0F}, .scale = {800.0F, 800.0F, 800.0F}});
-        editor_scene_->registry().emplace<ecs::MeshRenderer>(
-            sphere, ecs::MeshRenderer{.mesh = *sphere_mesh_, .first_index = 0});
+            world::Transform{.position = {-3.0F, 0.0F, 0.0F}, .scale = {800.0F, 800.0F, 800.0F}});
+        editor_scene_->registry().emplace<world::MeshRenderer>(
+            sphere, world::MeshRenderer{.mesh = *sphere_mesh_, .first_index = 0});
         editor_scene_->registry().emplace<editor::DemoColor>(
             sphere, editor::DemoColor{.r = 0.9F, .g = 0.7F, .b = 0.2F});
     }
@@ -760,14 +762,16 @@ CommandResult EditorApp::save_scene_to(const std::filesystem::path& path) {
         material_context_.report(true,
                                  "Saved " + std::to_string(saved_materials.saved) + " material(s)");
     }
-    const std::string text = editor::scene_path_to_text(path);
+    const std::string text = core::to_utf8(path);
     if (text.size() >= sizeof(scene_path_buffer_)) {
         return logged_failure(std::format("Scene save failed: path longer than {} bytes: {}",
                                           sizeof(scene_path_buffer_) - 1, text));
     }
     try {
         editor::ensure_default_scene_folder(project_, path);
-        editor_scene_->save(path);
+        if (auto saved = editor_scene_->save(path); !saved) {
+            return logged_failure("Scene save failed: " + saved.error().message);
+        }
         std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
         AURORE_LOG_INFO("Editor", "Scene saved to {}", text);
         return CommandResult::success("Scene saved to " + text, nlohmann::json{{"path", text}});
@@ -816,27 +820,29 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
         return CommandResult::refused(std::move(*refusal));
     }
     finish_stroke();
-    const std::string text = editor::scene_path_to_text(path);
+    const std::string text = core::to_utf8(path);
     if (text.size() >= sizeof(scene_path_buffer_)) {
         return logged_failure(std::format("Scene load failed: path longer than {} bytes: {}",
                                           sizeof(scene_path_buffer_) - 1, text));
     }
     // Scene::load() emplaces newly-created entities into the existing Registry rather
     // than replacing it (M11) - a fresh Scene is constructed and loaded into instead
-    // (mirrors samples/scene_demo's Key::K handling exactly). MeshRenderer and MaterialRef
+    // (as the retired scene_demo sample's Key::K handling did). MeshRenderer and MaterialRef
     // round-trip through Scene serialization; DemoColor remains session-local - re-attach
-    // so the reloaded hierarchy remains visible. Scene::load()
-    // already logs via AURORE_LOG_FATAL on failure (M11) and throws - caught here so a
-    // missing/malformed file logs and leaves the editor running rather than crashing it
+    // so the reloaded hierarchy remains visible. A load error (ADR-0042 Decision 4) or a
+    // preparation exception is reported and leaves the editor running on the current scene
     // (spec 0012 R4).
     try {
-        editor::load_scene_preserving_selection(
-            editor_scene_, selection_, edit_history_, path, [&](scene::Scene& reloaded) {
+        auto loaded = editor::load_scene_preserving_selection(
+            editor_scene_, selection_, edit_history_, path, [&](scene_io::Scene& reloaded) {
                 // A scene load never fails for unresolved meshes: they are logged once per
                 // id, keep their entities and references, and are counted in the Scene panel.
                 static_cast<void>(
                     editor::prepare_editor_scene(reloaded.registry(), asset_manager_));
             });
+        if (!loaded) {
+            return logged_failure("Scene load failed: " + loaded.error().message);
+        }
         environment_state_.scene_replaced();
         reset_fog_history_ = true;
         std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
@@ -855,7 +861,7 @@ CommandResult EditorApp::new_scene_action() {
         return CommandResult::refused(std::move(*refusal));
     }
     const std::string text =
-        editor::scene_path_to_text(editor::default_scene_folder(project_) / "untitled.json");
+        core::to_utf8(editor::default_scene_folder(project_) / "untitled.json");
     if (text.size() >= sizeof(scene_path_buffer_)) {
         return logged_failure(std::format("New scene failed: path longer than {} bytes: {}",
                                           sizeof(scene_path_buffer_) - 1, text));
@@ -910,10 +916,10 @@ CommandResult EditorApp::create_empty_action() {
                                                   selection_.selected(editor_scene_->registry())));
 }
 
-CommandResult EditorApp::create_light_action(ecs::LightType type) {
+CommandResult EditorApp::create_light_action(world::LightType type) {
     return created_result(
         editor_scene_->registry(),
-        type == ecs::LightType::Directional ? "directional light" : "point light",
+        type == world::LightType::Directional ? "directional light" : "point light",
         active_history().create_light(*editor_scene_, selection_,
                                       selection_.selected(editor_scene_->registry()), type));
 }
@@ -934,7 +940,8 @@ CommandResult EditorApp::create_terrain_action() {
         AURORE_LOG_WARN("Editor", "{}", kOneTerrain);
         return CommandResult::refused(std::string(kOneTerrain));
     }
-    const std::uint32_t samples = editor_scene_->registry().get<ecs::Terrain>(created).sample_count;
+    const std::uint32_t samples =
+        editor_scene_->registry().get<world::Terrain>(created).sample_count;
     AURORE_LOG_INFO("Editor", "Created terrain entity {}:{} ({} x {} samples)", created.index,
                     created.generation, samples, samples);
     resnap_after(pushes);
@@ -988,7 +995,7 @@ CommandResult EditorApp::frame_action() {
 }
 
 std::filesystem::path EditorApp::current_scene_path() const {
-    return editor::scene_path_from_text(scene_path_buffer_);
+    return core::path_from_utf8(scene_path_buffer_);
 }
 
 std::filesystem::path EditorApp::scene_dialog_folder() const {
@@ -1094,7 +1101,7 @@ CommandResult EditorApp::play_action() {
     // section 6). The editor view itself is not moved by Play.
     const editor::PlayStartResult started = play_session_.play(
         editor_scene_, selection_,
-        [&](scene::Scene& runtime) {
+        [&](scene_io::Scene& runtime) {
             static_cast<void>(editor::prepare_editor_scene(runtime.registry(), asset_manager_));
         },
         editor::reference_yaw_from_view(camera_.target - camera_.position));
@@ -1168,9 +1175,9 @@ MenuOperations EditorApp::make_menu_operations() {
             },
         .choose_scene_to_save =
             [this] {
-                return platform::save_file_dialog(
-                    app_.window(), "Save Scene As", scene_file_filters, scene_dialog_folder(),
-                    editor::scene_path_to_text(current_scene_path().filename()));
+                return platform::save_file_dialog(app_.window(), "Save Scene As",
+                                                  scene_file_filters, scene_dialog_folder(),
+                                                  core::to_utf8(current_scene_path().filename()));
             },
         .current_scene_path = [this] { return current_scene_path(); },
         .load_scene = [this](const std::filesystem::path& path) { return load_scene_from(path); },
@@ -1187,8 +1194,8 @@ MenuOperations EditorApp::make_menu_operations() {
         .frame_selected = [this] { return frame_action(); },
         .create_empty_entity = [this] { return create_empty_action(); },
         .create_directional_light =
-            [this] { return create_light_action(ecs::LightType::Directional); },
-        .create_point_light = [this] { return create_light_action(ecs::LightType::Point); },
+            [this] { return create_light_action(world::LightType::Directional); },
+        .create_point_light = [this] { return create_light_action(world::LightType::Point); },
         .create_terrain = [this] { return create_terrain_action(); },
         .create_vegetation = [this] { return create_vegetation_action(); },
         .toggle_assets_panel =
@@ -1268,7 +1275,7 @@ bool EditorApp::replay_frame(std::size_t index) {
         return true;
     }
     const auto path = scenario_->out / std::format("frame-{:05}.png", index);
-    return execute("capture_view", {{"path", scene_path_to_text(path)}});
+    return execute("capture_view", {{"path", core::to_utf8(path)}});
 }
 
 bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
@@ -1365,7 +1372,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         }
     }
 
-    scene::propagate_world_transforms(editor_scene_->registry());
+    world::propagate_world_transforms(editor_scene_->registry());
     // The scene's lights for this frame: the panel's count lines and the renderer both use
     // them (the renderer's ignored counts are those of the last rendered frame).
     editor::collect_light_feed(editor_scene_->registry(), light_feed_);
@@ -1469,12 +1476,12 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // The terrain tool (0037:T003a) is on while its switch is, the selection is the drawn
     // terrain and Play is not running (a click then captures the mouse, ADR-0027 section 3).
     const std::optional<ecs::Entity> drawn_terrain =
-        scene::colliding_terrain(editor_scene_->registry());
+        world::colliding_terrain(editor_scene_->registry());
     // The plant brush (0038:T004) is on while its switch is, the selection is the scene's
     // vegetation, a terrain is drawn and Play is off (vegetation data is not edited in Play).
     // It takes the views' pointer before the terrain tool when one entity has both.
-    const scene::VegetationChoice vegetation_choice =
-        scene::choose_vegetation(editor_scene_->registry());
+    const world::VegetationChoice vegetation_choice =
+        world::choose_vegetation(editor_scene_->registry());
     const bool plant_tool_on =
         plant_tool_.active && drawn_terrain.has_value() && vegetation_choice.found &&
         selection_.selected(editor_scene_->registry()) == vegetation_choice.entity &&
@@ -1574,12 +1581,12 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         terrain_brush_ring_.clear();
         const bool terrain_drawn = drawn_terrain &&
                                    editor_scene_->registry().valid(*drawn_terrain) &&
-                                   editor_scene_->registry().has<ecs::Terrain>(*drawn_terrain);
+                                   editor_scene_->registry().has<world::Terrain>(*drawn_terrain);
         if (terrain_drawn) {
-            const ecs::Terrain& terrain =
-                editor_scene_->registry().get<ecs::Terrain>(*drawn_terrain);
+            const world::Terrain& terrain =
+                editor_scene_->registry().get<world::Terrain>(*drawn_terrain);
             const core::Vec3 translation =
-                editor_scene_->registry().get<ecs::Transform>(*drawn_terrain).position;
+                editor_scene_->registry().get<world::Transform>(*drawn_terrain).position;
             if (terrain_tool_on && tool_frame.hover) {
                 terrain_brush_ring_ = editor::terrain_brush_ring(
                     terrain, translation, tool_frame.hover->local, terrain_tool_.settings.radius);
@@ -1807,13 +1814,13 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         // The grass parts around the character in Play (ADR-0037 section 6, 0038:T003b).
         const ecs::Entity character = play_session_.character_entity();
         if (play_session_.playing() && editor_scene_->registry().valid(character) &&
-            editor_scene_->registry().has<ecs::Transform>(character) &&
-            editor_scene_->registry().has<ecs::CharacterController>(character)) {
+            editor_scene_->registry().has<world::Transform>(character) &&
+            editor_scene_->registry().has<world::CharacterController>(character)) {
             const core::Vec3 feet =
-                editor_scene_->registry().get<ecs::Transform>(character).position;
+                editor_scene_->registry().get<world::Transform>(character).position;
             grass_trail_.record(
                 feet.x, feet.z,
-                editor_scene_->registry().get<ecs::CharacterController>(character).radius,
+                editor_scene_->registry().get<world::CharacterController>(character).radius,
                 scene_seconds);
         } else {
             grass_trail_.reset();

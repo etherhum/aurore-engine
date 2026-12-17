@@ -5,15 +5,15 @@
 // running, 1 while paused and after Step, the blended camera, nothing left after Stop).
 // Window-free and ImGui-free.
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/camera_system.hpp>
 #include <aurore/simulation/display_poses.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 #include <aurore/simulation/tick_clock.hpp>
+#include <aurore/world/components.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -29,12 +29,9 @@
 #include "../editor/selection_state.hpp"
 
 using aurore::core::Vec3;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
 using aurore::editor::SelectionState;
@@ -42,7 +39,7 @@ using aurore::input::ActionState;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::simulation::blend_camera_pose;
 using aurore::simulation::blend_pose;
 using aurore::simulation::BodyPose;
@@ -50,6 +47,9 @@ using aurore::simulation::CameraPose;
 using aurore::simulation::DisplayPoses;
 using aurore::simulation::PhysicsSync;
 using aurore::simulation::TickClock;
+using aurore::world::Collider;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 
 namespace {
 
@@ -237,7 +237,7 @@ std::filesystem::path course_path() {
 TEST_CASE("The Play session feeds the display poses for the character and the follow camera",
           "[editor][play][display]") {
     auto scene = std::make_unique<Scene>();
-    scene->load(course_path());
+    REQUIRE(scene->load(course_path()));
     SelectionState selection;
     PlaySession session;
     CHECK(session.display_alpha() == 1.0F); // not playing
@@ -312,7 +312,7 @@ TEST_CASE("The Play session's simulation time follows the displayed ticks, held 
     // 0038:T003a (ADR-0037 section 5): the editor animates the plants' wind on this clock in Play.
     constexpr double kTickSeconds = 1.0 / 60.0;
     auto scene = std::make_unique<Scene>();
-    scene->load(course_path());
+    REQUIRE(scene->load(course_path()));
     SelectionState selection;
     PlaySession session;
     CHECK(session.simulation_seconds() == 0.0); // not playing

@@ -1,7 +1,7 @@
 // Ported from textured_mesh.vert (GLSL) to Slang per M5 (ADR-0007).
 //
 // Push constant layout (see engine/rhi/vulkan/src/vulkan_pipeline.cpp
-// and samples/textured_mesh_demo/main.cpp for the authoritative C++
+// and the scene renderer's push constants for the authoritative C++
 // side): offset 0 = mat4 view_projection (column-major, matching
 // glm::mat4's default memory layout - hence -matrix-layout-row-major
 // on the slangc command line: Slang's "row-major" flag name produces
@@ -26,21 +26,16 @@
 // (column-vector convention), this file therefore calls
 // `mul(vector, matrix)`, which Slang compiles to `matrix * vector`.
 
-// INSTANCED_TRANSFORM permutation (0021:T001a, ADR-0020 section 3): 0 (default, every
-// pre-existing user) keeps the world-space vertex contract above. 1 reads a per-instance
-// stream (binding 2, locations 3-9: model matrix as four column float4, colour, entity id,
-// flags) and transforms the object-space position/normal/tangent itself; the normal matrix is
+// Instance stream (0021:T001a, ADR-0020 section 3): a per-instance stream (binding 2, locations
+// 3-9: model matrix as four column float4, colour, entity id, flags) gives the object transform;
+// the shader transforms the object-space position/normal/tangent itself. The normal matrix is
 // the cofactor of the upper 3x3 (correct for non-uniform scale), multiplied by sign(det) so
 // that a mirrored (negative-scale) model still yields an outward normal. Position, uv, normal
 // and the tangent (location 10, 0022:T003, ADR-0021 section 5: float4 xyz + handedness w, the
-// last 16 bytes of the 36 B attribute stream) stay in streams 0 and 1; the tangent exists only
-// in this permutation (the world-space permutation 0 keeps locations 0-2 and no tangent).
+// last 16 bytes of the 36 B attribute stream) stay in streams 0 and 1. The world-space
+// permutation of the retired legacy samples was removed by 0043:T001 (ADR-0042).
 
-#ifndef INSTANCED_TRANSFORM
-#define INSTANCED_TRANSFORM 0
-#endif
-
-// FOLIAGE (0038:T003a, ADR-0037 section 5): 1 (with INSTANCED_TRANSFORM = 1 only; compiled as
+// FOLIAGE (0038:T003a, ADR-0037 section 5): 1 (compiled as
 // foliage_mesh.vert.slang) bends every vertex of a culled plant in the scene's wind through
 // wind.slang, reading the wind from the VegetationParams record (set 0 binding 18) and the plant's
 // flexibility from its foliage word (InstanceData::reserved). The plant's origin is its model's
@@ -49,7 +44,7 @@
 #define FOLIAGE 0
 #endif
 
-#if INSTANCED_TRANSFORM && FOLIAGE
+#if FOLIAGE
 #include "vegetation_params.slang"
 #include "wind.slang"
 
@@ -73,22 +68,16 @@ PushConstants pc;
 struct VertexOutput {
     float4 position : SV_Position;
     float2 uv : TEXCOORD0;
-    // INSTANCED_TRANSFORM = 0: this mesh has no per-object model matrix (the
-    // vertex shader's input position IS the world-space position, and
-    // input normals are already world-space) - passed through unchanged.
     float3 world_position : TEXCOORD1;
     float3 world_normal : NORMAL0;
-#if INSTANCED_TRANSFORM
     float4 instance_color : COLOR0;
     nointerpolation uint2 instance_entity : TEXCOORD2;
     // x: InstanceData::flags, y: InstanceData::reserved (a plant's foliage word, 0038:T003a).
     nointerpolation uint2 instance_flags : TEXCOORD3;
     // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); 0 without a basis.
     float4 world_tangent : TANGENT0;
-#endif
 };
 
-#if INSTANCED_TRANSFORM
 [shader("vertex")] VertexOutput main(
     [[vk::location(0)]] float3 inPosition : POSITION, [[vk::location(1)]] float2 inUV : TEXCOORD0,
     [[vk::location(2)]] float3 inNormal : NORMAL0, [[vk::location(3)]] float4 inModelColumn0 : INSTANCE0,
@@ -130,14 +119,3 @@ struct VertexOutput {
     output.world_tangent = float4(world_tangent, inTangent.w * determinant_sign);
     return output;
 }
-#else
-[shader("vertex")] VertexOutput main(float3 inPosition : POSITION, float2 inUV : TEXCOORD0,
-                                     float3 inNormal : NORMAL0) {
-    VertexOutput output;
-    output.position = mul(float4(inPosition, 1.0), pc.view_projection);
-    output.uv = inUV;
-    output.world_position = inPosition;
-    output.world_normal = inNormal;
-    return output;
-}
-#endif

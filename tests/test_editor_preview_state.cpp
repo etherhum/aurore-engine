@@ -1,5 +1,5 @@
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_metadata.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
@@ -8,8 +8,8 @@
 
 #include "../editor/preview_state.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
+using aurore::core::AssetId;
 using aurore::editor::NextPreview;
 using aurore::editor::PreviewKey;
 using aurore::editor::PreviewState;

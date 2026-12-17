@@ -1,9 +1,9 @@
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/lighting/light_data.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -16,16 +16,16 @@
 #include "../editor/light_feed.hpp"
 
 using aurore::ecs::Entity;
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::Transform;
 using aurore::editor::clamp_light_values;
 using aurore::editor::collect_light_feed;
 using aurore::editor::light_count_text;
 using aurore::editor::light_warning_text;
 using aurore::editor::LightFeed;
 using aurore::editor::LightSummary;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::Transform;
 using Catch::Approx;
 
 namespace {
@@ -40,7 +40,7 @@ Entity add_light(Scene& scene, const Light& light, const Transform& transform = 
 }
 
 LightFeed feed_of(Scene& scene) {
-    aurore::scene::propagate_world_transforms(scene.registry());
+    aurore::world::propagate_world_transforms(scene.registry());
     LightFeed feed;
     collect_light_feed(scene.registry(), feed);
     return feed;
@@ -55,7 +55,7 @@ TEST_CASE("A directional light points along its world -Z axis whatever its scale
           "[editor][lights]") {
     Scene scene;
     // A quarter turn about +Y turns -Z into -X; the scale must not change the direction.
-    add_light(scene, aurore::ecs::default_light(LightType::Directional),
+    add_light(scene, aurore::world::default_light(LightType::Directional),
               Transform{.position = {5.0F, 6.0F, 7.0F},
                         .rotation = glm::angleAxis(kHalfPi, glm::vec3(0.0F, 1.0F, 0.0F)),
                         .scale = {3.0F, 3.0F, 3.0F}});
@@ -77,7 +77,7 @@ TEST_CASE("A point light sits at its world position under its parent and keeps c
     const Entity parent = scene.registry().create();
     scene.registry().emplace<Transform>(
         parent, Transform{.position = {10.0F, 0.0F, 0.0F}, .scale = {2.0F, 2.0F, 2.0F}});
-    Light point = aurore::ecs::default_light(LightType::Point);
+    Light point = aurore::world::default_light(LightType::Point);
     point.color = {0.25F, 0.5F, 0.75F};
     point.intensity = 4.5F;
     point.range = 7.0F;
@@ -103,7 +103,7 @@ TEST_CASE("A point light sits at its world position under its parent and keeps c
 
 TEST_CASE("Lights are fed in entity-index order whatever the storage order", "[editor][lights]") {
     Scene scene;
-    Light first = aurore::ecs::default_light(LightType::Point);
+    Light first = aurore::world::default_light(LightType::Point);
     first.intensity = 1.0F;
     Light second = first;
     second.intensity = 2.0F;
@@ -134,11 +134,11 @@ TEST_CASE("Lights are fed in entity-index order whatever the storage order", "[e
 TEST_CASE("The sun is the lowest-index directional light and the others are only counted",
           "[editor][lights]") {
     Scene scene;
-    Light unshadowed = aurore::ecs::default_light(LightType::Directional);
+    Light unshadowed = aurore::world::default_light(LightType::Directional);
     unshadowed.cast_shadows = false;
-    Light shadowed = aurore::ecs::default_light(LightType::Directional);
+    Light shadowed = aurore::world::default_light(LightType::Directional);
     shadowed.cast_shadows = true;
-    add_light(scene, aurore::ecs::default_light(LightType::Point));
+    add_light(scene, aurore::world::default_light(LightType::Point));
     add_light(scene, unshadowed);
     add_light(scene, shadowed);
 
@@ -167,7 +167,7 @@ TEST_CASE("A scene without lights feeds nothing", "[editor][lights]") {
 TEST_CASE("A light that has no world transform yet is left out without being called unusable",
           "[editor][lights]") {
     Scene scene;
-    add_light(scene, aurore::ecs::default_light(LightType::Point));
+    add_light(scene, aurore::world::default_light(LightType::Point));
     LightFeed feed;
     collect_light_feed(scene.registry(), feed); // before the first propagation
 
@@ -178,16 +178,16 @@ TEST_CASE("A light that has no world transform yet is left out without being cal
 TEST_CASE("A light with a corrupt value or a degenerate transform is skipped and counted",
           "[editor][lights]") {
     Scene scene;
-    Light infinite = aurore::ecs::default_light(LightType::Point);
+    Light infinite = aurore::world::default_light(LightType::Point);
     infinite.intensity = std::numeric_limits<float>::infinity();
-    Light negative = aurore::ecs::default_light(LightType::Point);
+    Light negative = aurore::world::default_light(LightType::Point);
     negative.color = {-1.0F, 0.0F, 0.0F};
     add_light(scene, infinite);
     add_light(scene, negative);
     // A zero scale has no -Z axis to point along.
-    add_light(scene, aurore::ecs::default_light(LightType::Directional),
+    add_light(scene, aurore::world::default_light(LightType::Directional),
               Transform{.scale = {0.0F, 0.0F, 0.0F}});
-    add_light(scene, aurore::ecs::default_light(LightType::Point));
+    add_light(scene, aurore::world::default_light(LightType::Point));
 
     const LightFeed feed = feed_of(scene);
 
@@ -222,7 +222,7 @@ TEST_CASE("The demo scene's Sun is a named directional light that points downwar
 
 TEST_CASE("clamp_light_values brings every field into the range the scene loader accepts",
           "[editor][lights]") {
-    Light light = aurore::ecs::default_light(LightType::Point);
+    Light light = aurore::world::default_light(LightType::Point);
     light.color = {-0.5F, std::numeric_limits<float>::quiet_NaN(), 2.5F};
     light.intensity = -3.0F;
     light.range = 0.0F;
@@ -239,7 +239,7 @@ TEST_CASE("clamp_light_values brings every field into the range the scene loader
     CHECK(light.range == 12.0F);
 
     // A directional light's range is ignored by the renderer but must stay finite.
-    Light sun = aurore::ecs::default_light(LightType::Directional);
+    Light sun = aurore::world::default_light(LightType::Directional);
     sun.range = std::numeric_limits<float>::infinity();
     clamp_light_values(sun);
     CHECK(sun.range == 0.0F);

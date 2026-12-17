@@ -30,7 +30,7 @@ struct MeshBounds {
 
 // One drawable range of a MeshAsset's shared index buffer (ADR-0019 section 3):
 // an imported glTF primitive. `first_index` is the value an entity stores in
-// ecs::MeshRenderer::first_index to select it, and its indices are absolute
+// world::MeshRenderer::first_index to select it, and its indices are absolute
 // vertex indices (the draw passes vertexOffset = 0).
 struct SubMesh {
     std::uint32_t first_index = 0;

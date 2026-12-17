@@ -10,16 +10,18 @@
 //   build\msvc-debug\tests\aurore_tests.exe "[terrain-scene-generate]"
 // The other cases load the committed files, so they test what File > Load opens in the editor.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/ecs/terrain.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/input/actions.hpp>
-#include <aurore/scene/fog_settings.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/fog_settings.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <algorithm>
 #include <array>
@@ -42,28 +44,28 @@
 #include "counting_device.hpp"
 #include "sandbox_entity.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::ResolveStatus;
 using aurore::assets::TextureRole;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
-using aurore::ecs::CharacterController;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::Terrain;
-using aurore::ecs::Transform;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
 using aurore::editor::SelectionState;
 using aurore::input::ActionState;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::test::CountingDevice;
+using aurore::world::CharacterController;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::Terrain;
+using aurore::world::Transform;
 
 namespace {
 
@@ -113,18 +115,18 @@ const AssetId kSteel = AssetId::from_string("3f87ed29-5970-4e9e-a866-3a89722eed4
 constexpr std::uint32_t kSampleCount = 257;
 constexpr float kSpacing = 0.5F;
 constexpr float kHeightScale = 30.0F;
-constexpr aurore::ecs::TerrainGenerator kGenerator{
+constexpr aurore::world::TerrainGenerator kGenerator{
     .seed = 7, .octaves = 6, .wavelength_meters = 96.0F, .persistence = 0.5F, .lacunarity = 2.0F};
 
 // Under the M32 sky like the sky scene, the sun lower (about 33 degrees up) in the north-west, so
 // the relief reads (-Z is north, +X east).
 constexpr Vec3 kSunDirection{0.45F, -0.55F, 0.7F}; // where the light travels
 constexpr float kSunIlluminance = 100000.0F;       // lux
-constexpr aurore::scene::SkySettings kSky{.aerosol_density = 1.0F,
+constexpr aurore::world::SkySettings kSky{.aerosol_density = 1.0F,
                                           .ground_albedo = {0.3F, 0.3F, 0.3F}};
 constexpr float kEv100 = 15.0F;
 // A thin height fog over the valleys (the M33 fog), its volume covering the near terrain.
-constexpr aurore::scene::FogSettings kFog{.density = 0.015F,
+constexpr aurore::world::FogSettings kFog{.density = 0.015F,
                                           .base_height = -6.0F,
                                           .height_falloff = 0.12F,
                                           .albedo = {1.0F, 1.0F, 1.0F},
@@ -133,7 +135,7 @@ constexpr aurore::scene::FogSettings kFog{.density = 0.015F,
                                           .noise_scale = 16.0F,
                                           .volumetric_distance = 96.0F};
 // The fog's drift, the scene wind since scene format version 5 (ADR-0037 section 5), steady.
-constexpr aurore::scene::WindSettings kWind{.velocity = {1.0F, 0.0F, 0.5F}, .gustiness = 0.0F};
+constexpr aurore::world::WindSettings kWind{.velocity = {1.0F, 0.0F, 0.5F}, .gustiness = 0.0F};
 
 // The starter scene's player body (0034:T001, ADR-0031): three built-in cubes inside the capsule.
 struct BodyPart {
@@ -183,16 +185,16 @@ Entity named(Registry& registry, const std::string& name) {
     return kNullEntity;
 }
 
-aurore::ecs::TerrainLayer layer(const LayerTexture& color, const LayerTexture& normal,
-                                const LayerTexture& roughness, const LayerTexture& height,
-                                float tiling, float contrast, bool triplanar) {
-    return aurore::ecs::TerrainLayer{.base_color = color.id,
-                                     .normal = normal.id,
-                                     .roughness = roughness.id,
-                                     .height = height.id,
-                                     .tiling_meters = tiling,
-                                     .blend_contrast = contrast,
-                                     .triplanar = triplanar};
+aurore::world::TerrainLayer layer(const LayerTexture& color, const LayerTexture& normal,
+                                  const LayerTexture& roughness, const LayerTexture& height,
+                                  float tiling, float contrast, bool triplanar) {
+    return aurore::world::TerrainLayer{.base_color = color.id,
+                                       .normal = normal.id,
+                                       .roughness = roughness.id,
+                                       .height = height.id,
+                                       .tiling_meters = tiling,
+                                       .blend_contrast = contrast,
+                                       .triplanar = triplanar};
 }
 
 // The generated terrain with its rule weights.
@@ -202,14 +204,14 @@ Terrain make_scene_terrain() {
     settings.spacing = kSpacing;
     settings.height_scale = kHeightScale;
     settings.generator = kGenerator;
-    settings.layers[aurore::ecs::kTerrainDirtLayer] =
+    settings.layers[aurore::world::kTerrainDirtLayer] =
         layer(kDirtColor, kDirtNormal, kDirtRoughness, kDirtHeight, 2.5F, 0.6F, false);
-    settings.layers[aurore::ecs::kTerrainGrassLayer] =
+    settings.layers[aurore::world::kTerrainGrassLayer] =
         layer(kGrassColor, kGrassNormal, kNoMap, kGrassHeight, 2.0F, 0.4F, false);
-    settings.layers[aurore::ecs::kTerrainRockLayer] =
+    settings.layers[aurore::world::kTerrainRockLayer] =
         layer(kRockColor, kRockNormal, kRockRoughness, kRockHeight, 6.0F, 0.8F, true);
-    Terrain terrain = aurore::scene::make_generated_terrain(settings);
-    aurore::scene::apply_terrain_rules(terrain);
+    Terrain terrain = aurore::procedural::make_generated_terrain(settings);
+    aurore::world::apply_terrain_rules(terrain);
     return terrain;
 }
 
@@ -219,7 +221,7 @@ void build_terrain_scene(Scene& scene) {
     Registry& registry = scene.registry();
     const Terrain terrain = make_scene_terrain();
     // The terrain's centre sample sits at the origin's height, so the player starts at y = 0.
-    const float centre_height = aurore::scene::terrain_sample_height(terrain, kCentre, kCentre);
+    const float centre_height = aurore::world::terrain_sample_height(terrain, kCentre, kCentre);
     const Entity ground =
         add_named(scene, "Terrain", Transform{.position = {0.0F, -centre_height, 0.0F}});
     registry.emplace<Terrain>(ground, terrain);
@@ -229,7 +231,7 @@ void build_terrain_scene(Scene& scene) {
                   Transform{.position = {0.0F, 20.0F, 0.0F},
                             .rotation = glm::quatLookAt(glm::normalize(kSunDirection),
                                                         Vec3{0.0F, 1.0F, 0.0F})});
-    Light light = aurore::ecs::default_light(LightType::Directional);
+    Light light = aurore::world::default_light(LightType::Directional);
     light.color = {1.0F, 1.0F, 1.0F};
     light.intensity = kSunIlluminance;
     registry.emplace<Light>(sun, light);
@@ -249,7 +251,7 @@ void build_terrain_scene(Scene& scene) {
     }
     const Entity camera =
         add_named(scene, "Follow Camera", Transform{.position = {0.0F, 3.0F, 5.0F}});
-    registry.emplace<aurore::ecs::Camera>(camera, aurore::ecs::Camera{});
+    registry.emplace<aurore::world::Camera>(camera, aurore::world::Camera{});
 
     scene.set_environment(std::nullopt);
     scene.set_sky(kSky);
@@ -272,9 +274,9 @@ std::string file_bytes(const std::filesystem::path& path, bool text) {
 // The scene's sidecar data files beside `scene_path`, by name.
 std::vector<std::filesystem::path> sidecars(const std::filesystem::path& scene_path) {
     std::vector<std::filesystem::path> found;
-    const std::string prefix = scene_path.stem().string() + ".terrain";
+    const std::string prefix = aurore::core::to_utf8(scene_path.stem()) + ".terrain";
     for (const auto& entry : std::filesystem::directory_iterator(scene_path.parent_path())) {
-        if (entry.path().filename().string().starts_with(prefix)) {
+        if (aurore::core::to_utf8(entry.path().filename()).starts_with(prefix)) {
             found.push_back(entry.path().filename());
         }
     }
@@ -287,7 +289,7 @@ float ground_height(Registry& registry, float x, float z) {
     const Entity entity = named(registry, "Terrain");
     const Terrain& terrain = registry.get<Terrain>(entity);
     const Vec3 origin =
-        aurore::scene::terrain_origin(terrain, registry.get<Transform>(entity).position);
+        aurore::world::terrain_origin(terrain, registry.get<Transform>(entity).position);
     const float u = (x - origin.x) / terrain.spacing;
     const float v = (z - origin.z) / terrain.spacing;
     const auto last = static_cast<float>(terrain.sample_count - 1);
@@ -300,7 +302,7 @@ float ground_height(Registry& registry, float x, float z) {
     const float fx = u - static_cast<float>(x0);
     const float fz = v - static_cast<float>(z0);
     const auto h = [&](std::uint32_t sx, std::uint32_t sz) {
-        return aurore::scene::terrain_sample_height(terrain, sx, sz);
+        return aurore::world::terrain_sample_height(terrain, sx, sz);
     };
     const float top = h(x0, z0) + ((h(x0 + 1, z0) - h(x0, z0)) * fx);
     const float bottom = h(x0, z0 + 1) + ((h(x0 + 1, z0 + 1) - h(x0, z0 + 1)) * fx);
@@ -334,7 +336,7 @@ TEST_CASE("Write the terrain scene", "[.][terrain-scene-generate]") {
     // Registering the textures writes their sidecars on the first run and reuses them after.
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const LayerTexture* texture : kLayerTextures) {
         const AssetId id = manager.import_project_texture(project_dir() / "Assets" / texture->file);
         INFO(texture->file << " is " << id.to_string());
@@ -343,7 +345,7 @@ TEST_CASE("Write the terrain scene", "[.][terrain-scene-generate]") {
     Scene scene;
     build_terrain_scene(scene);
     std::filesystem::create_directories(terrain_scene_path().parent_path());
-    scene.save(terrain_scene_path());
+    REQUIRE(scene.save(terrain_scene_path()));
     SUCCEED("wrote " + terrain_scene_path().string());
 }
 
@@ -356,7 +358,7 @@ TEST_CASE("The terrain scene is reproducible byte for byte (line endings aside)"
     const std::filesystem::path generated = directory / terrain_scene_path().filename();
     Scene scene;
     build_terrain_scene(scene);
-    scene.save(generated);
+    REQUIRE(scene.save(generated));
 
     CHECK(file_bytes(generated, true) == file_bytes(terrain_scene_path(), true));
     const std::vector<std::filesystem::path> files = sidecars(generated);
@@ -374,15 +376,15 @@ TEST_CASE("The terrain scene is reproducible byte for byte (line endings aside)"
 TEST_CASE("The committed terrain scene holds a valid terrain under the sky and the fog",
           "[terrain][terrain-scene]") {
     Scene scene;
-    scene.load(terrain_scene_path());
+    REQUIRE(scene.load(terrain_scene_path()));
     Registry& registry = scene.registry();
     const Entity entity = named(registry, "Terrain");
     REQUIRE(entity != kNullEntity);
-    CHECK(aurore::scene::colliding_terrain(registry) == entity);
+    CHECK(aurore::world::colliding_terrain(registry) == entity);
     const Terrain& terrain = registry.get<Terrain>(entity);
-    REQUIRE(aurore::scene::validate_terrain(terrain).has_value());
+    REQUIRE(aurore::world::validate_terrain(terrain).has_value());
     CHECK(terrain.sample_count == kSampleCount);
-    CHECK(terrain.layers[aurore::ecs::kTerrainRockLayer].triplanar);
+    CHECK(terrain.layers[aurore::world::kTerrainRockLayer].triplanar);
     CHECK(scene.sky() == kSky);
     CHECK(scene.fog() == kFog);
     CHECK(scene.wind() == kWind);
@@ -408,12 +410,12 @@ TEST_CASE("The terrain scene's layer textures resolve from the project",
           "[terrain][terrain-scene]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     Scene scene;
-    scene.load(terrain_scene_path());
+    REQUIRE(scene.load(terrain_scene_path()));
     const Terrain& terrain = scene.registry().get<Terrain>(named(scene.registry(), "Terrain"));
     for (std::uint32_t i = 0; i < 3; ++i) {
-        const aurore::ecs::TerrainLayer& layer = terrain.layers[i];
+        const aurore::world::TerrainLayer& layer = terrain.layers[i];
         INFO("layer " << i);
         CHECK(manager.resolve_texture(layer.base_color, TextureRole::Color).status ==
               ResolveStatus::Loaded);
@@ -424,13 +426,13 @@ TEST_CASE("The terrain scene's layer textures resolve from the project",
             }
         }
     }
-    CHECK(terrain.layers[aurore::ecs::kTerrainGrassLayer].roughness.is_null());
+    CHECK(terrain.layers[aurore::world::kTerrainGrassLayer].roughness.is_null());
 }
 
 TEST_CASE("In Play the character stands and walks on the terrain scene's ground",
           "[terrain][terrain-scene][character]") {
     auto scene = std::make_unique<Scene>();
-    scene->load(terrain_scene_path());
+    REQUIRE(scene->load(terrain_scene_path()));
     SelectionState selection;
     PlaySession session;
     REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);

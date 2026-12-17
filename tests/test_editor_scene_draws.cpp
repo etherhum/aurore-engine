@@ -1,9 +1,9 @@
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/simulation/display_poses.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -16,14 +16,11 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::SubMesh;
+using aurore::core::AssetId;
 using aurore::ecs::Entity;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
-using aurore::ecs::Transform;
 using aurore::editor::choose_rendered_view;
 using aurore::editor::collect_scene_draws;
 using aurore::editor::DemoColor;
@@ -31,9 +28,12 @@ using aurore::editor::DrawMaterial;
 using aurore::editor::ViewMode;
 using aurore::editor::ViewState;
 using aurore::rhi::BufferHandle;
-using aurore::scene::Scene;
-using aurore::scene::WorldTransform;
+using aurore::scene_io::Scene;
 using aurore::scene_renderer::Draw;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::Transform;
+using aurore::world::WorldTransform;
 using Catch::Approx;
 
 namespace {
@@ -75,7 +75,7 @@ struct World {
         return entity;
     }
     void collect(ViewMode mode) {
-        aurore::scene::propagate_world_transforms(scene.registry());
+        aurore::world::propagate_world_transforms(scene.registry());
         collect_scene_draws(scene.registry(), assets, mode, kMaterial, kErrorMaterial, draws);
     }
 };
@@ -191,7 +191,7 @@ TEST_CASE("entities without a color, mesh or world transform are not drawn", "[e
     CHECK(world.draws.empty());
 
     static_cast<void>(no_world);
-    aurore::scene::propagate_world_transforms(world.scene.registry());
+    aurore::world::propagate_world_transforms(world.scene.registry());
     collect_scene_draws(world.scene.registry(), world.assets, ViewMode::Lit, kMaterial,
                         kErrorMaterial, world.draws);
     REQUIRE(world.draws.size() == 1);
@@ -256,7 +256,7 @@ struct MaterialWorld : World {
         std::filesystem::create_directories(file.parent_path());
         aurore::assets::write_material_file(file, aurore::assets::MaterialAsset{});
         aurore::test::write_sidecar(file, material, aurore::assets::AssetKind::Material);
-        assets.open_project(aurore::assets::load_project(project_dir.root));
+        assets.open_project(aurore::assets::load_project(project_dir.root).value());
     }
 
     void reference(Entity entity, AssetId id) {
@@ -371,7 +371,7 @@ TEST_CASE("collect_scene_draws draws Play's moved roots at their display matrice
         registry.get<Transform>(moved).position.y -= 1.0F;
         poses.after_tick(registry, moved, nullptr);
     }
-    aurore::scene::propagate_world_transforms(registry);
+    aurore::world::propagate_world_transforms(registry);
     aurore::editor::DisplayWorld display;
     display.rebuild(registry, poses, 0.5F);
     REQUIRE(display.size() == 1);

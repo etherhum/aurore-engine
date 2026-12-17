@@ -1,10 +1,9 @@
 # Shared sample assets
 
-Files here are copied next to the sample executables (`lighting_demo`, `pbr_demo`,
-`textured_mesh_demo`) by their CMake `POST_BUILD` steps; `textures/debug_uv.png` is the only
-file they use. It is a 256x256 8x8 checker grid with one base colour per quadrant, generated
-procedurally by this project with a throwaway PowerShell script (`System.Drawing.Bitmap`,
-spec 0003 plan.md); no third-party content, dedicated to the public domain under CC0 1.0 (the
+Files here are copied next to the `lighting_demo` sample executable by its CMake `POST_BUILD`
+step; `textures/debug_uv.png` is the only file it uses. It is a 256x256 8x8 checker grid with
+one base colour per quadrant, generated procedurally by this project with a throwaway
+PowerShell script (`System.Drawing.Bitmap`, spec 0003 plan.md); no third-party content, dedicated to the public domain under CC0 1.0 (the
 record ADR-0021 section 10 asked for). Do not add a new asset without recording its license here.
 
 `sphere.glb` and its identity sidecar `sphere.glb.meta.json` moved on 2026-10-15 (0020:T001)

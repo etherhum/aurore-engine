@@ -10,15 +10,15 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M41
-- Feature: 0042-editor-automation
-- Task: 0042:T009
+- Milestone: M42
+- Feature: 0043-architecture-layering
+- Task: 0043:T008
 - Phase: publication
-- Branch: feature/0042-convergence
-- Integration base: 82347afc212dfe6490039320508fa546cb5b8ce6
+- Branch: feature/0043-convergence
+- Integration base: 8f2842cd5b823d5d5c398ae6730e561f994c4c66
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0042:T009's open PR with `scripts/deliver.ps1` (branch `feature/0042-convergence`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+- Resume: Run `/next`: deliver 0043:T008's open PR with `scripts/deliver.ps1` (branch `feature/0043-convergence`); once it is MERGED, M43 opens with 0044:T001 (Report device capabilities and make CPU-visible uploads safe).
 
 ## Program and pending decisions
 
@@ -39,4 +39,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0042:T009's open PR with `scripts/deliver.ps1` (branch `feature/0042-convergence`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+**Only allowed action:** `/next` — deliver 0043:T008's open PR with `scripts/deliver.ps1` (branch `feature/0043-convergence`); once it is MERGED, M43 opens with 0044:T001 (Report device capabilities and make CPU-visible uploads safe).

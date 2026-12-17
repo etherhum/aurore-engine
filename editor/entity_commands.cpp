@@ -1,7 +1,7 @@
 #include "entity_commands.hpp"
 
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -38,7 +38,7 @@ CommandResult get_components(const ecs::Registry& registry, const json& argument
         return CommandResult::invalid_arguments("Unknown or invalid entity GUID");
     }
     json components = json::object();
-    for (const auto& entry : scene::component_registry()) {
+    for (const auto& entry : scene_io::component_registry()) {
         if (entry.has(registry, entity)) {
             components[entry.name] = entry.save(registry, entity);
         }
@@ -107,33 +107,33 @@ bool represented(const json& input, const json& saved) {
 // entity remapping if a later delete is undone.
 void commit(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
             ecs::Registry& scratch, ecs::Entity parsed) {
-    if (scratch.has<ecs::Transform>(parsed)) {
-        auto& current = registry.get<ecs::Transform>(entity);
-        const auto& next = scratch.get<ecs::Transform>(parsed);
+    if (scratch.has<world::Transform>(parsed)) {
+        auto& current = registry.get<world::Transform>(entity);
+        const auto& next = scratch.get<world::Transform>(parsed);
         history.record_exact_transform(entity, current, next);
         current = next;
-    } else if (scratch.has<ecs::MeshRenderer>(parsed)) {
-        auto& current = registry.get<ecs::MeshRenderer>(entity);
-        const auto& next = scratch.get<ecs::MeshRenderer>(parsed);
+    } else if (scratch.has<world::MeshRenderer>(parsed)) {
+        auto& current = registry.get<world::MeshRenderer>(entity);
+        const auto& next = scratch.get<world::MeshRenderer>(parsed);
         history.record_mesh_renderer(entity, current, next);
         current = next;
     } else if (scratch.has<ecs::Name>(parsed)) {
         const auto& name = scratch.get<ecs::Name>(parsed).value;
         history.record_name(entity, registry.get<ecs::Name>(entity).value, name);
         static_cast<void>(set_entity_name(registry, entity, name));
-    } else if (scratch.has<ecs::Light>(parsed)) {
-        auto& current = registry.get<ecs::Light>(entity);
-        const auto& next = scratch.get<ecs::Light>(parsed);
+    } else if (scratch.has<world::Light>(parsed)) {
+        auto& current = registry.get<world::Light>(entity);
+        const auto& next = scratch.get<world::Light>(parsed);
         history.record_light(entity, current, next);
         current = next;
-    } else if (scratch.has<ecs::MaterialRef>(parsed)) {
-        auto& current = registry.get<ecs::MaterialRef>(entity);
-        const auto& next = scratch.get<ecs::MaterialRef>(parsed);
+    } else if (scratch.has<world::MaterialRef>(parsed)) {
+        auto& current = registry.get<world::MaterialRef>(entity);
+        const auto& next = scratch.get<world::MaterialRef>(parsed);
         history.record_material_assignment(entity, current.material, next.material);
         current = next;
-    } else if (scratch.has<ecs::Terrain>(parsed)) {
-        auto& current = registry.get<ecs::Terrain>(entity);
-        auto& next = scratch.get<ecs::Terrain>(parsed);
+    } else if (scratch.has<world::Terrain>(parsed)) {
+        auto& current = registry.get<world::Terrain>(entity);
+        auto& next = scratch.get<world::Terrain>(parsed);
         const auto pushes = history.pushes();
         const bool surface = current.spacing != next.spacing ||
                              current.height_scale != next.height_scale ||
@@ -147,9 +147,9 @@ void commit(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
         if (surface) {
             resnap_plants(registry, history, pushes);
         }
-    } else if (scratch.has<ecs::Vegetation>(parsed)) {
-        auto& current = registry.get<ecs::Vegetation>(entity);
-        auto& next = scratch.get<ecs::Vegetation>(parsed);
+    } else if (scratch.has<world::Vegetation>(parsed)) {
+        auto& current = registry.get<world::Vegetation>(entity);
+        auto& next = scratch.get<world::Vegetation>(parsed);
         if (current.instances == next.instances) {
             history.record_vegetation_settings(entity, current, next);
         } else {
@@ -163,10 +163,10 @@ void commit(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                 registry.get<T>(entity) = scratch.get<T>(parsed);
             }
         };
-        replace.operator()<ecs::RigidBody>();
-        replace.operator()<ecs::Collider>();
-        replace.operator()<ecs::CharacterController>();
-        replace.operator()<ecs::Camera>();
+        replace.operator()<world::RigidBody>();
+        replace.operator()<world::Collider>();
+        replace.operator()<world::CharacterController>();
+        replace.operator()<world::Camera>();
         history.record_physics(entity, before, capture_physics(registry, entity));
     }
 }
@@ -182,8 +182,8 @@ struct EntityEdits {
             return CommandResult::invalid_arguments("Unknown or invalid entity GUID");
         }
         const auto& name = arguments.at("component").get_ref<const std::string&>();
-        const auto& types = scene::component_registry();
-        const auto entry = std::ranges::find(types, name, &scene::ComponentTypeEntry::name);
+        const auto& types = scene_io::component_registry();
+        const auto entry = std::ranges::find(types, name, &scene_io::ComponentTypeEntry::name);
         if (entry == types.end() || !entry->has(registry, entity)) {
             return CommandResult::invalid_arguments("Unknown or absent component: " + name);
         }
@@ -251,8 +251,8 @@ struct EntityEdits {
         if (!entry->has(scratch, parsed) || !represented(candidate, entry->save(scratch, parsed))) {
             return CommandResult::invalid_arguments("Invalid or unknown field in " + name);
         }
-        if (scratch.has<ecs::Transform>(parsed)) {
-            const auto& rotation = scratch.get<ecs::Transform>(parsed).rotation;
+        if (scratch.has<world::Transform>(parsed)) {
+            const auto& rotation = scratch.get<world::Transform>(parsed).rotation;
             if (std::abs(glm::dot(rotation, rotation) - 1.0F) > 1.0e-4F) {
                 return CommandResult::invalid_arguments(
                     "Transform rotation must be a unit quaternion");
@@ -273,7 +273,7 @@ struct EntityEdits {
 
 } // namespace
 
-void register_entity_commands(CommandRegistry& commands, std::function<scene::Scene&()> scene,
+void register_entity_commands(CommandRegistry& commands, std::function<scene_io::Scene&()> scene,
                               std::function<EditHistory&()> history, std::function<bool()> playing,
                               std::function<bool()> stroke_active,
                               std::function<void(std::string_view)> resolve_assets) {

@@ -1,9 +1,9 @@
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -25,26 +25,26 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::ModelNode;
 using aurore::assets::SubMesh;
+using aurore::core::AssetId;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
-using aurore::ecs::Transform;
 using aurore::editor::build_model_snapshot;
 using aurore::editor::DemoColor;
 using aurore::editor::EditHistory;
 using aurore::editor::import_model;
 using aurore::editor::SelectionState;
-using aurore::scene::Children;
-using aurore::scene::Parent;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
+using aurore::world::Children;
+using aurore::world::MeshRenderer;
+using aurore::world::Parent;
+using aurore::world::Transform;
 using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
 
@@ -64,7 +64,7 @@ struct Session {
 
     Session() {
         aurore::test::write_project(project_dir.root, "Import");
-        manager.open_project(aurore::assets::load_project(project_dir.root));
+        manager.open_project(aurore::assets::load_project(project_dir.root).value());
     }
 
     [[nodiscard]] std::filesystem::path assets() const {
@@ -368,7 +368,7 @@ TEST_CASE("A .gltf brings its external buffer along", "[editor][import]") {
     // The copy is self-sufficient: a fresh manager resolves and imports it from the project alone.
     CountingDevice other_device;
     AssetManager other(other_device);
-    other.open_project(aurore::assets::load_project(s.project_dir.root));
+    other.open_project(aurore::assets::load_project(s.project_dir.root).value());
     CHECK(other.resolve(result.id).ok());
 }
 

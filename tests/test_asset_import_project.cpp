@@ -16,12 +16,12 @@
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetCatalog;
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::ImportError;
 using aurore::assets::ImportErrorKind;
 using aurore::assets::inspect_gltf_model;
+using aurore::core::AssetId;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_project;
@@ -44,7 +44,7 @@ struct Fixture {
         std::filesystem::copy_file(kFixtures / name, file);
     }
     [[nodiscard]] aurore::assets::Project open() const {
-        return aurore::assets::load_project(dir.root);
+        return aurore::assets::load_project(dir.root).value();
     }
     [[nodiscard]] std::filesystem::path sidecar() const {
         return std::filesystem::path(file.string() + ".meta.json");

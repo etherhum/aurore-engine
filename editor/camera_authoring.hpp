@@ -5,9 +5,9 @@
 // entry of the entity's physics and Play components), and the "why Play does not use it" message.
 // ImGui-free so every rule is testable; the widgets live in inspector_panel.cpp.
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/world/components.hpp>
 
 #include <optional>
 #include <string>
@@ -17,8 +17,8 @@ namespace aurore::editor {
 class EditHistory;
 
 // The widget limits that ADR-0029 section 1 leaves open (0032:T001a; unmeasured initial
-// constants). The other limits are the component's ranges (ecs::kMinCameraFovDegrees and the
-// rest). Every value inside them is valid (scene::valid_camera) once clamp_camera has kept the
+// constants). The other limits are the component's ranges (world::kMinCameraFovDegrees and the
+// rest). Every value inside them is valid (world::valid_camera) once clamp_camera has kept the
 // far plane beyond the near plane and the pitch limits apart.
 inline constexpr float kMinCameraNearPlane = 0.01F; // meters
 inline constexpr float kMaxCameraNearPlane = 10.0F;
@@ -34,7 +34,7 @@ inline constexpr float kMinCameraCollisionRadius = 0.01F; // meters
 // kMinCameraPlaneGap) and the lower pitch limit over the upper one (the upper limit is raised to
 // min + kMinCameraPitchGapDegrees; the lower limit is at most 89 - that gap), as the character's
 // radius wins over its height.
-void clamp_camera(ecs::Camera& camera) noexcept;
+void clamp_camera(world::Camera& camera) noexcept;
 
 // Add Component > Camera (the component defaults) and its removal. Each records one PhysicsEdit;
 // it returns false and records nothing for an invalid entity or when the component is already
@@ -43,8 +43,8 @@ bool add_camera(ecs::Registry& registry, EditHistory& history, ecs::Entity entit
 bool remove_camera(ecs::Registry& registry, EditHistory& history, ecs::Entity entity);
 
 // Why the entity's camera is not used by Play, for the Inspector: the eligibility reason
-// (scene::camera_ineligibility_message), or, for an eligible camera, that Play uses another one
-// (the first eligible camera in ascending entity index order, scene::choose_play_camera). nullopt
+// (world::camera_ineligibility_message), or, for an eligible camera, that Play uses another one
+// (the first eligible camera in ascending entity index order, world::choose_play_camera). nullopt
 // for the camera Play uses and for an entity without a Camera.
 [[nodiscard]] std::optional<std::string> camera_status_message(const ecs::Registry& registry,
                                                                ecs::Entity entity);

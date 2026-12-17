@@ -2,7 +2,7 @@
 
 #include <aurore/ecs/view.hpp>
 #include <aurore/lighting/cluster_config.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -23,14 +23,14 @@ namespace {
 
 struct Source {
     std::uint32_t index = 0;
-    ecs::Light light;
+    world::Light light;
     core::Mat4 world{1.0F};
 };
 
 // The entry the shader reads, or false for a light whose values or world transform give no
 // finite direction/position (a corrupt scene value, a zero scale).
 [[nodiscard]] bool make_light_data(const Source& source, lighting::LightData& out) noexcept {
-    const ecs::Light& light = source.light;
+    const world::Light& light = source.light;
     if (!finite_non_negative(light.color[0]) || !finite_non_negative(light.color[1]) ||
         !finite_non_negative(light.color[2]) || !finite_non_negative(light.intensity) ||
         !std::isfinite(light.range)) {
@@ -38,7 +38,7 @@ struct Source {
     }
 
     core::Vec3 vector{};
-    if (light.type == ecs::LightType::Directional) {
+    if (light.type == world::LightType::Directional) {
         // -Z of the world matrix, scale ignored (ADR-0020 section 5).
         const core::Vec3 axis{source.world[2]};
         const float length = glm::length(axis);
@@ -57,12 +57,12 @@ struct Source {
     out.position_or_direction[0] = vector.x;
     out.position_or_direction[1] = vector.y;
     out.position_or_direction[2] = vector.z;
-    out.range = light.type == ecs::LightType::Point ? light.range : 0.0F;
+    out.range = light.type == world::LightType::Point ? light.range : 0.0F;
     out.color[0] = light.color[0];
     out.color[1] = light.color[1];
     out.color[2] = light.color[2];
     out.intensity = light.intensity;
-    out.type = static_cast<std::uint32_t>(light.type == ecs::LightType::Point
+    out.type = static_cast<std::uint32_t>(light.type == world::LightType::Point
                                               ? lighting::LightType::Point
                                               : lighting::LightType::Directional);
     return true;
@@ -74,15 +74,15 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
     out = LightFeed{};
 
     std::vector<Source> sources;
-    for (auto [entity, transform, light] : ecs::View<ecs::Transform, ecs::Light>(registry)) {
+    for (auto [entity, transform, light] : ecs::View<world::Transform, world::Light>(registry)) {
         static_cast<void>(transform);
         // A light created this frame has no world transform until the next propagation.
-        if (!registry.has<scene::WorldTransform>(entity)) {
+        if (!registry.has<world::WorldTransform>(entity)) {
             continue;
         }
         sources.push_back(Source{.index = entity.index,
                                  .light = light,
-                                 .world = registry.get<scene::WorldTransform>(entity).matrix});
+                                 .world = registry.get<world::WorldTransform>(entity).matrix});
     }
     // The View's order is storage order, not creation order: the sun must not change when
     // unrelated components are added or removed.
@@ -95,7 +95,7 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
             ++out.unusable;
             continue;
         }
-        if (source.light.type == ecs::LightType::Directional) {
+        if (source.light.type == world::LightType::Directional) {
             if (out.directional == 0) {
                 out.sun_casts_shadows = source.light.cast_shadows;
             }
@@ -107,12 +107,12 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
     }
 }
 
-void clamp_light_values(ecs::Light& light) noexcept {
+void clamp_light_values(world::Light& light) noexcept {
     for (float& channel : light.color) {
         channel = to_non_negative(channel);
     }
     light.intensity = to_non_negative(light.intensity);
-    const float minimum = light.type == ecs::LightType::Point ? kMinPointLightRange : 0.0F;
+    const float minimum = light.type == world::LightType::Point ? kMinPointLightRange : 0.0F;
     light.range = std::isfinite(light.range) ? std::max(light.range, minimum) : minimum;
 }
 

@@ -58,7 +58,7 @@ As-built sources: [identity value](../../engine/assets/include/aurore/assets/ass
 [sidecar handling](../../engine/assets/src/asset_metadata.cpp),
 [importer](../../engine/assets/src/gltf_mesh_importer.cpp),
 [cache contract](../../engine/assets/include/aurore/assets/asset_manager.hpp),
-[component](../../engine/ecs/include/aurore/ecs/components.hpp),
+[component](../../engine/world/include/aurore/world/components.hpp),
 [serializer](../../engine/scene/src/component_serialization.cpp), and
 [ECS dependencies](../../engine/ecs/CMakeLists.txt).
 

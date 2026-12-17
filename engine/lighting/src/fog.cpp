@@ -1,3 +1,4 @@
+#include <aurore/core/math.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/lighting/fog.hpp>
 
@@ -14,17 +15,9 @@ namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 
-[[nodiscard]] bool finite(float value) noexcept {
-    return std::isfinite(value);
-}
-
-[[nodiscard]] bool finite(const glm::vec3& value) noexcept {
-    return finite(value.x) && finite(value.y) && finite(value.z);
-}
-
 // `value` clamped into [low, high], or `fallback` when it is not finite.
 [[nodiscard]] float sanitize(float value, float low, float high, float fallback) noexcept {
-    return finite(value) ? std::clamp(value, low, high) : fallback;
+    return core::is_finite(value) ? std::clamp(value, low, high) : fallback;
 }
 
 // (1 - exp(-x)) / x for x >= 0, 1 at 0: the mean of exp(-f * h) over a piece of height span h
@@ -53,34 +46,35 @@ constexpr float kPi = std::numbers::pi_v<float>;
 } // namespace
 
 const char* fog_settings_error(const FogSettings& settings) noexcept {
-    if (!finite(settings.density) || settings.density < 0.0F) {
+    if (!core::is_finite(settings.density) || settings.density < 0.0F) {
         return "the fog density is not a finite number >= 0";
     }
-    if (!finite(settings.base_height)) {
+    if (!core::is_finite(settings.base_height)) {
         return "the fog base height is not finite";
     }
-    if (!finite(settings.height_falloff) || settings.height_falloff < 0.0F) {
+    if (!core::is_finite(settings.height_falloff) || settings.height_falloff < 0.0F) {
         return "the fog height falloff is not a finite number >= 0";
     }
-    if (!finite(settings.albedo) || settings.albedo.x < 0.0F || settings.albedo.y < 0.0F ||
+    if (!core::is_finite(settings.albedo) || settings.albedo.x < 0.0F || settings.albedo.y < 0.0F ||
         settings.albedo.z < 0.0F || settings.albedo.x > 1.0F || settings.albedo.y > 1.0F ||
         settings.albedo.z > 1.0F) {
         return "the fog albedo has a channel outside [0, 1]";
     }
-    if (!finite(settings.anisotropy) || std::abs(settings.anisotropy) > kFogMaxAnisotropy) {
+    if (!core::is_finite(settings.anisotropy) ||
+        std::abs(settings.anisotropy) > kFogMaxAnisotropy) {
         return "the fog anisotropy is outside [-0.99, 0.99]";
     }
-    if (!finite(settings.noise_strength) || settings.noise_strength < 0.0F ||
+    if (!core::is_finite(settings.noise_strength) || settings.noise_strength < 0.0F ||
         settings.noise_strength > 1.0F) {
         return "the fog noise strength is outside [0, 1]";
     }
-    if (!finite(settings.noise_scale) || settings.noise_scale <= 0.0F) {
+    if (!core::is_finite(settings.noise_scale) || settings.noise_scale <= 0.0F) {
         return "the fog noise scale is not a finite number > 0";
     }
-    if (!finite(settings.wind)) {
+    if (!core::is_finite(settings.wind)) {
         return "the fog wind is not finite";
     }
-    if (!finite(settings.volumetric_distance) ||
+    if (!core::is_finite(settings.volumetric_distance) ||
         settings.volumetric_distance < kFogMinVolumetricDistance ||
         settings.volumetric_distance > kFogMaxVolumetricDistance) {
         return "the fog volumetric distance is outside [1, 1000] m";
@@ -107,7 +101,7 @@ FogParams make_fog_params(const FogSettings& settings) noexcept {
     params.wind[1] = sanitize(settings.wind.y, -kLargest, kLargest, defaults.wind.y);
     params.wind[2] = sanitize(settings.wind.z, -kLargest, kLargest, defaults.wind.z);
     params.noise_strength = sanitize(settings.noise_strength, 0.0F, 1.0F, defaults.noise_strength);
-    params.noise_scale = finite(settings.noise_scale) && settings.noise_scale > 0.0F
+    params.noise_scale = core::is_finite(settings.noise_scale) && settings.noise_scale > 0.0F
                              ? std::min(settings.noise_scale, kLargest)
                              : defaults.noise_scale;
     params.near_distance = kFogVolumeNearDistance;
@@ -162,7 +156,7 @@ float fog_slice_distance(const FogParams& params, float w) noexcept {
     if (!(far > near) || !(near > 0.0F)) {
         return near;
     }
-    const float wc = finite(w) ? std::clamp(w, 0.0F, 1.0F) : 0.0F;
+    const float wc = core::is_finite(w) ? std::clamp(w, 0.0F, 1.0F) : 0.0F;
     return near * std::pow(far / near, wc);
 }
 
@@ -197,7 +191,7 @@ float fog_froxel_distance(const FogParams& params, std::uint32_t z) noexcept {
 
 float fog_froxel_distance(const FogParams& params, std::uint32_t z, float jitter) noexcept {
     const float count = static_cast<float>(std::max(params.slice_count, 1U));
-    const float offset = finite(jitter) ? std::clamp(jitter, 0.0F, 1.0F) : 0.5F;
+    const float offset = core::is_finite(jitter) ? std::clamp(jitter, 0.0F, 1.0F) : 0.5F;
     return fog_slice_distance(params, (static_cast<float>(z) + offset) / count);
 }
 
@@ -240,7 +234,7 @@ glm::vec3 fog_column_direction(const FogViewRays& rays, const glm::vec2& uv) noe
 glm::mat3 fog_reprojection_matrix(const FogViewRays& rays) noexcept {
     const glm::mat3 basis(rays.right, rays.up, rays.centre);
     const float determinant = glm::determinant(basis);
-    if (!finite(determinant) || std::abs(determinant) < 1e-20F) {
+    if (!core::is_finite(determinant) || std::abs(determinant) < 1e-20F) {
         return glm::mat3(1.0F);
     }
     return glm::inverse(basis);
@@ -265,7 +259,7 @@ std::optional<glm::vec3> fog_reproject(const FogParams& params, const glm::mat3&
 
 glm::vec4 fog_temporal_blend(const glm::vec4& history, const glm::vec4& current,
                              float weight) noexcept {
-    const float w = finite(weight) ? std::clamp(weight, 0.0F, 1.0F) : 1.0F;
+    const float w = core::is_finite(weight) ? std::clamp(weight, 0.0F, 1.0F) : 1.0F;
     return glm::mix(history, current, w);
 }
 
@@ -308,7 +302,7 @@ namespace {
 } // namespace
 
 float fog_noise(const glm::vec3& p) noexcept {
-    if (!finite(p)) {
+    if (!core::is_finite(p)) {
         return 0.5F;
     }
     const glm::vec3 cell = glm::floor(p);

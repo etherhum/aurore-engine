@@ -4,6 +4,7 @@
 // of this module that create pipelines.
 
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -17,8 +18,8 @@ namespace aurore::scene_renderer::detail {
 inline std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
-        AURORE_LOG_FATAL("SceneRenderer", "Failed to open file: {}", path.string());
-        throw std::runtime_error("scene_renderer: failed to open " + path.string());
+        AURORE_LOG_FATAL("SceneRenderer", "Failed to open file: {}", core::to_utf8(path));
+        throw std::runtime_error("scene_renderer: failed to open " + core::to_utf8(path));
     }
     const auto file_size = static_cast<std::size_t>(file.tellg());
     std::vector<std::uint8_t> buffer(file_size);

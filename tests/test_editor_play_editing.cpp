@@ -1,13 +1,13 @@
 // Editing on the Play copy and the Play refusals (0029:T002a, ADR-0026 section 3).
 
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/environment_settings.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/environment_settings.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -25,18 +25,11 @@
 #include "../editor/play_session.hpp"
 #include "../editor/selection_state.hpp"
 
-using aurore::assets::AssetId;
-using aurore::ecs::Collider;
+using aurore::core::AssetId;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::capture_entity;
 using aurore::editor::capture_physics;
 using aurore::editor::EditHistory;
@@ -49,10 +42,17 @@ using aurore::editor::SelectionState;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::SphereShape;
-using aurore::scene::Children;
-using aurore::scene::EnvironmentSettings;
-using aurore::scene::Parent;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Children;
+using aurore::world::Collider;
+using aurore::world::EnvironmentSettings;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::Parent;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 
 namespace {
 
@@ -88,9 +88,9 @@ std::unique_ptr<Scene> make_scene() {
     // The exposure and the computed sky are scene data too (ADR-0033 section 6).
     scene->set_exposure({.ev100 = 13.5F});
     scene->set_sky(
-        aurore::scene::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.2F, 0.3F, 0.4F}});
+        aurore::world::SkySettings{.aerosol_density = 2.0F, .ground_albedo = {0.2F, 0.3F, 0.4F}});
     // The fog too (ADR-0034 section 7, 0036:T003).
-    scene->set_fog(aurore::scene::FogSettings{.density = 0.07F, .anisotropy = 0.6F});
+    scene->set_fog(aurore::world::FogSettings{.density = 0.07F, .anisotropy = 0.6F});
     return scene;
 }
 
@@ -225,7 +225,7 @@ TEST_CASE("Edits in Play change only the copy and are discarded at Stop", "[edit
     const Scene* authored_object = scene.get();
     const auto before = record_scene(*scene);
     ScopedFile saved_before;
-    scene->save(saved_before.path);
+    REQUIRE(scene->save(saved_before.path));
 
     PlaySession session;
     CHECK(session.play_history() == nullptr);
@@ -261,7 +261,7 @@ TEST_CASE("Edits in Play change only the copy and are discarded at Stop", "[edit
     REQUIRE(scene->fog().has_value());
     CHECK(scene->fog()->density == 0.07F);
     ScopedFile saved_after;
-    scene->save(saved_after.path);
+    REQUIRE(scene->save(saved_after.path));
     CHECK(file_text(saved_after.path) == file_text(saved_before.path));
 
     // The authored history is the same and works on the authored scene.
@@ -354,7 +354,7 @@ TEST_CASE("Save, Load, Import, material asset, terrain and vegetation data editi
         if (refuse_while_playing(session, PlayGuardedAction::SaveScene).has_value()) {
             return false;
         }
-        scene->save(target.path);
+        REQUIRE(scene->save(target.path));
         return true;
     };
     CHECK_FALSE(guarded_save());

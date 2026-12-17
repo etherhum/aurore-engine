@@ -3,7 +3,7 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +28,8 @@ std::string describe(const ecs::Registry& registry, ecs::Entity entity) {
     return text;
 }
 
-bool same_capsule(const ecs::CharacterController& a, const ecs::CharacterController& b) noexcept {
+bool same_capsule(const world::CharacterController& a,
+                  const world::CharacterController& b) noexcept {
     return a.radius == b.radius && a.height == b.height &&
            a.max_slope_degrees == b.max_slope_degrees && a.step_height == b.step_height;
 }
@@ -76,7 +77,7 @@ core::Vec3 planar_move_direction(input::Axis2 move, float reference_yaw_radians)
 
 core::Vec3 character_velocity(const physics::CharacterState& previous,
                               const input::ActionState& actions,
-                              const ecs::CharacterController& controller,
+                              const world::CharacterController& controller,
                               float reference_yaw_radians) noexcept {
     constexpr float gravity = physics::kGravityMetersPerSecondSquared;
     const core::Vec3 wanted =
@@ -103,8 +104,8 @@ CharacterSystem::~CharacterSystem() {
     reset();
 }
 
-void CharacterSystem::create(ecs::Entity entity, const ecs::Transform& transform,
-                             const ecs::CharacterController& controller) {
+void CharacterSystem::create(ecs::Entity entity, const world::Transform& transform,
+                             const world::CharacterController& controller) {
     const physics::CharacterDesc desc{
         .position = transform.position,
         .radius = controller.radius,
@@ -122,7 +123,8 @@ void CharacterSystem::create(ecs::Entity entity, const ecs::Transform& transform
 void CharacterSystem::spawn() {
     reset();
 
-    std::vector<std::uint32_t> indices = registry_.pool_for<ecs::CharacterController>().entities();
+    std::vector<std::uint32_t> indices =
+        registry_.pool_for<world::CharacterController>().entities();
     std::ranges::sort(indices);
     std::vector<ecs::Entity> candidates;
     candidates.reserve(indices.size());
@@ -131,16 +133,16 @@ void CharacterSystem::spawn() {
     }
 
     const auto chosen = std::ranges::find_if(candidates, [&](ecs::Entity entity) {
-        return scene::classify_character(registry_, entity).has_value();
+        return world::classify_character(registry_, entity).has_value();
     });
     for (const ecs::Entity entity : candidates) {
         if (chosen != candidates.end() && entity == *chosen) {
             continue;
         }
-        if (const auto classified = scene::classify_character(registry_, entity); !classified) {
+        if (const auto classified = world::classify_character(registry_, entity); !classified) {
             AURORE_LOG_WARN("Simulation", "Ignoring the character of {}: {}",
                             describe(registry_, entity),
-                            scene::character_ineligibility_message(classified.error()));
+                            world::character_ineligibility_message(classified.error()));
         } else {
             AURORE_LOG_WARN("Simulation",
                             "Ignoring the character of {}: Play accepts one character and uses {}",
@@ -152,13 +154,13 @@ void CharacterSystem::spawn() {
     }
 
     const ecs::Entity entity = *chosen;
-    if (registry_.has<ecs::RigidBody>(entity) || registry_.has<ecs::Collider>(entity)) {
+    if (registry_.has<world::RigidBody>(entity) || registry_.has<world::Collider>(entity)) {
         AURORE_LOG_WARN("Simulation",
                         "The character of {} also has a Rigid Body or Collider: it moves as a "
                         "character and is not a physics body",
                         describe(registry_, entity));
     }
-    const auto components = *scene::classify_character(registry_, entity);
+    const auto components = *world::classify_character(registry_, entity);
     create(entity, *components.transform, *components.controller);
 }
 
@@ -166,17 +168,17 @@ void CharacterSystem::before_tick(const input::ActionState& tick_actions) {
     if (entity_ == ecs::kNullEntity) {
         return;
     }
-    const auto classified = scene::classify_character(registry_, entity_);
+    const auto classified = world::classify_character(registry_, entity_);
     if (!classified) {
         AURORE_LOG_WARN(
             "Simulation", "{} is no longer the character: {}", describe(registry_, entity_),
-            registry_.valid(entity_) ? scene::character_ineligibility_message(classified.error())
+            registry_.valid(entity_) ? world::character_ineligibility_message(classified.error())
                                      : std::string_view("the entity was deleted."));
         reset();
         return;
     }
-    const ecs::Transform& transform = *classified->transform;
-    const ecs::CharacterController& controller = *classified->controller;
+    const world::Transform& transform = *classified->transform;
+    const world::CharacterController& controller = *classified->controller;
 
     if (!same_capsule(controller_, controller)) {
         const ecs::Entity entity = entity_;
@@ -197,11 +199,11 @@ void CharacterSystem::before_tick(const input::ActionState& tick_actions) {
 }
 
 void CharacterSystem::after_tick() {
-    if (entity_ == ecs::kNullEntity || !registry_.has<ecs::Transform>(entity_)) {
+    if (entity_ == ecs::kNullEntity || !registry_.has<world::Transform>(entity_)) {
         return;
     }
     const core::Vec3 feet = backend_.get_character_state(character_).position;
-    ecs::Transform& transform = registry_.get<ecs::Transform>(entity_);
+    world::Transform& transform = registry_.get<world::Transform>(entity_);
     transform.position = feet;
     written_position_ = feet;
     constexpr float max_step = kCharacterTurnRateDegreesPerSecond * (kPi / 180.0F) * kTickSeconds;

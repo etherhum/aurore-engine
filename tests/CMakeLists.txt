@@ -65,11 +65,13 @@ add_executable(aurore_tests
     test_sparse_set.cpp
     test_registry.cpp
     test_view.cpp
+    test_ecs_benchmark.cpp
     test_components.cpp
     test_scene_hierarchy.cpp
     test_world_transform.cpp
     test_component_serialization.cpp
     test_scene_save_load.cpp
+    test_scene_save_commit.cpp
     test_scene_migration.cpp
     test_terrain.cpp
     test_terrain_collision.cpp
@@ -77,6 +79,8 @@ add_executable(aurore_tests
     test_vegetation_drawing.cpp
     test_grass.cpp
     test_asset_id.cpp
+    test_core_fs.cpp
+    test_core_utf8.cpp
     test_asset_metadata.cpp
     test_project.cpp
     test_asset_catalog.cpp
@@ -188,6 +192,7 @@ target_link_libraries(aurore_tests
 
 include(CTest)
 include(Catch)
+include(layering.cmake)
 
 catch_discover_tests(aurore_tests)
 

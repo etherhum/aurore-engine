@@ -1,3 +1,4 @@
+#include <aurore/core/math.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 
 #include <algorithm>
@@ -10,17 +11,13 @@ namespace aurore::scene_renderer {
 namespace {
 
 constexpr float kMaxSample = 65535.0F;
-// The largest density a grass input may ask for (scene::kMaxGrassDensity, blades per m²).
+// The largest density a grass input may ask for (world::kMaxGrassDensity, blades per m²).
 constexpr float kMaxDensity = 400.0F;
 // Terrains larger than this many samples per side are refused (the buffer's 32-bit offsets).
 constexpr std::uint32_t kMaxSampleCount = 8193;
 constexpr std::uint32_t kAlignment = 256;
 // World cell indices stay within +-2^30 (the shader's int range with room to add counts).
 constexpr float kCellLimit = 1073741824.0F;
-
-bool finite(core::Vec3 v) noexcept {
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
 
 bool positive(float value) noexcept {
     return std::isfinite(value) && value > 0.0F;
@@ -90,7 +87,8 @@ std::string grass_input_error(const GrassInput& input) {
     if (!input.weights.empty() && input.weights.size() != samples * 4) {
         return "the terrain's weights do not match its sample count";
     }
-    if (!positive(input.spacing) || !positive(input.height_scale) || !finite(input.translation)) {
+    if (!positive(input.spacing) || !positive(input.height_scale) ||
+        !core::is_finite(input.translation)) {
         return "the terrain's spacing, height scale or position is not usable";
     }
     float largest = 0.0F;
@@ -130,7 +128,7 @@ float grass_cell_size(const GrassInput& input) noexcept {
 GrassGrid grass_grid(const GrassInput& input, float cell_size,
                      core::Vec3 camera_position) noexcept {
     GrassGrid grid{};
-    if (!positive(cell_size) || !finite(camera_position)) {
+    if (!positive(cell_size) || !core::is_finite(camera_position)) {
         return grid;
     }
     const float half = static_cast<float>(input.sample_count - 1) * input.spacing * 0.5F;

@@ -32,31 +32,33 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Module | Direct links | Files | Lines | Tokens |
 |---|---|---|---|---|
-| `assets` | core, rhi, materials, nlohmann_json; private: mikktspace | 24 | 5129 | 63k |
-| `core` | spdlog, glm | 12 | 801 | 8k |
-| `ecs` | core, assets, physics | 11 | 1023 | 12k |
+| `assets` | core, rhi, materials, nlohmann_json; private: mikktspace | 22 | 4985 | 62k |
+| `core` | glm, nlohmann_json; private: spdlog | 21 | 1628 | 16k |
+| `ecs` | core | 7 | 644 | 7k |
 | `input` | core, platform | 2 | 247 | 3k |
-| `lighting` | core, rhi, render_graph | 9 | 2189 | 31k |
+| `lighting` | core, rhi, render_graph | 9 | 2181 | 31k |
 | `materials` | core, rhi, shader_system, render_graph | 4 | 211 | 3k |
-| `physics` | core; private: Jolt | 8 | 1159 | 15k |
-| `platform` | core; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1375 | 14k |
+| `physics` | core, physics_types; private: Jolt | 9 | 1139 | 14k |
+| `platform` | core; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1355 | 14k |
+| `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 4 | 412 | 5k |
-| `rhi` | core, Vulkan; private: VulkanMemoryAllocator | 43 | 9568 | 128k |
-| `scene` | core, ecs, nlohmann_json | 31 | 5108 | 64k |
-| `scene_renderer` | core, rhi, lighting, shadows; private: shader_system | 11 | 5962 | 86k |
-| `shader_system` | core; private: nlohmann_json | 14 | 1113 | 12k |
+| `rhi` | core, Vulkan; private: VulkanMemoryAllocator | 43 | 9373 | 125k |
+| `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
+| `scene_renderer` | core, rhi, lighting, shadows; private: shader_system | 11 | 5951 | 86k |
+| `shader_system` | core; private: nlohmann_json | 14 | 1108 | 12k |
 | `shadows` | core, rhi, render_graph | 3 | 213 | 3k |
-| `simulation` | ecs, scene, physics, input | 10 | 1439 | 17k |
+| `simulation` | ecs, world, physics, input | 10 | 1426 | 17k |
+| `world` | core, ecs, physics_types | 19 | 1865 | 24k |
 
 ### Other trees
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 129 | 21244 | 266k |
-| `tools/` | 15 | 1458 | 16k |
-| `samples/` | 9 | 3858 | 52k |
-| `tests/` | 149 | 51288 | 650k |
-| `shaders/` | 52 | 4773 | 62k |
+| `editor/` | 129 | 21261 | 267k |
+| `tools/` | 15 | 1472 | 16k |
+| `samples/` | 5 | 1824 | 26k |
+| `tests/` | 155 | 52055 | 659k |
+| `shaders/` | 50 | 4624 | 60k |
 
 ### Most-included project headers
 
@@ -64,18 +66,18 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/ecs/components.hpp` | 87 |
-| `aurore/scene/scene.hpp` | 69 |
-| `aurore/assets/asset_id.hpp` | 54 |
-| `aurore/ecs/registry.hpp` | 54 |
-| `aurore/core/logging.hpp` | 48 |
+| `aurore/world/components.hpp` | 86 |
+| `aurore/scene_io/scene.hpp` | 69 |
+| `aurore/core/asset_id.hpp` | 55 |
+| `aurore/ecs/registry.hpp` | 53 |
+| `aurore/core/math.hpp` | 49 |
 | `editor/edit_history.hpp` | 47 |
-| `aurore/assets/asset_manager.hpp` | 44 |
+| `aurore/core/logging.hpp` | 46 |
 | `editor/selection_state.hpp` | 43 |
+| `aurore/assets/asset_manager.hpp` | 41 |
+| `aurore/core/utf8.hpp` | 41 |
 | `aurore/ecs/view.hpp` | 41 |
-| `aurore/ecs/entity.hpp` | 34 |
 | `aurore/ecs/name.hpp` | 34 |
-| `aurore/core/math.hpp` | 33 |
 
 ### Largest source files
 
@@ -84,17 +86,17 @@ Read these in ranges.
 | File | Lines |
 |---|---|
 | `engine/scene_renderer/src/scene_renderer.cpp` | 2416 |
-| `editor/editor_app.cpp` | 1937 |
-| `editor/inspector_panel.cpp` | 1535 |
-| `editor/edit_history.cpp` | 1279 |
-| `engine/rhi/vulkan/src/vulkan_descriptors.cpp` | 1180 |
+| `editor/editor_app.cpp` | 1944 |
+| `editor/inspector_panel.cpp` | 1537 |
+| `editor/edit_history.cpp` | 1280 |
+| `engine/rhi/vulkan/src/vulkan_descriptors.cpp` | 1178 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
-| `engine/assets/src/gltf_mesh_importer.cpp` | 1017 |
-| `engine/rhi/vulkan/src/vulkan_device.cpp` | 1008 |
-| `engine/assets/src/asset_manager.cpp` | 834 |
-| `samples/atmosphere_check/main.cpp` | 767 |
-| `engine/scene/src/component_serialization.cpp` | 765 |
-| `engine/rhi/include/aurore/rhi/descriptor.hpp` | 747 |
+| `engine/rhi/vulkan/src/vulkan_device.cpp` | 1010 |
+| `engine/assets/src/gltf_mesh_importer.cpp` | 1007 |
+| `engine/assets/src/asset_manager.cpp` | 866 |
+| `samples/atmosphere_check/main.cpp` | 768 |
+| `engine/scene_io/src/scene.cpp` | 718 |
+| `engine/rhi/include/aurore/rhi/descriptor.hpp` | 700 |
 
 <!-- code-map:generated:end -->
 
@@ -159,7 +161,7 @@ splits its reading with read-only subagents and keeps one integrating owner.
 |---|---|
 | Vulkan backend | `engine/rhi` (`rhi/vulkan/src` is the backend) |
 | Render graph, materials, lighting, shadows, shaders | `engine/render_graph`, `materials`, `lighting`, `shadows`, `scene_renderer`, `shaders/` |
-| Scene data | `engine/ecs`, `engine/scene` |
+| Scene data and generation | `engine/ecs`, `engine/world`, `engine/procedural`, `engine/scene_io` |
 | Assets | `engine/assets`, `tests/test_gltf_import.cpp`, `test_asset_*` |
 | Physics and simulation | `engine/physics`, `engine/simulation`, `engine/input`, `tests/test_physics_*` |
 | Editor | `editor/`, `tests/test_editor_*` |

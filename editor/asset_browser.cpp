@@ -146,7 +146,7 @@ void AssetBrowser::set_kind_enabled(assets::AssetKind kind, bool enabled) {
     rebuild_visible();
 }
 
-bool AssetBrowser::select(assets::AssetId id) {
+bool AssetBrowser::select(core::AssetId id) {
     const bool listed =
         std::ranges::any_of(items_, [&id](const AssetBrowserItem& item) { return item.id == id; });
     if (!listed) {

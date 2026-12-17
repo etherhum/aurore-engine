@@ -50,25 +50,15 @@
 // push constant is already at its 128-byte maximum, see T010, so a
 // push-constant flag wasn't an option). Defaults to 1 (enabled) if
 // compiled without a -D flag at all (e.g. ad hoc manual slangc
-// invocations) - matches this shader's behavior immediately after
-// T012 landed, before this toggle existed. samples/textured_mesh_demo/
-// samples/pbr_demo (which never call update_shadow_cascades(), per
-// plan.md's "not extended with shadows") load the ENABLE_SHADOWS=0
-// variant instead, compiling the shadow-sampling code out entirely -
-// not just relying on T012's identity-matrix fallback, a stronger
-// "not extended with shadows" guarantee.
+// invocations). ENABLE_SHADOWS=0 compiles the shadow-sampling code out
+// entirely.
 #ifndef ENABLE_SHADOWS
 #define ENABLE_SHADOWS 1
 #endif
 
-// 0021:T001a (ADR-0020 section 1): permutation keys of the scene renderer. Both default to 0 so
-// every pre-existing permutation (pbr_demo, textured_mesh_demo, lighting_demo) keeps its
-// behavior. INSTANCED_TRANSFORM = 1 must match textured_mesh.vert.slang's key (it adds the
-// instance-colour/entity-id/flags varyings); ENTITY_ID_OUTPUT = 1 adds the id target.
-#ifndef INSTANCED_TRANSFORM
-#define INSTANCED_TRANSFORM 0
-#endif
-
+// 0021:T001a (ADR-0020 section 1): ENTITY_ID_OUTPUT = 1 adds the id target; it defaults to 0. The
+// instance-colour/entity-id/flags varyings come from textured_mesh.vert.slang's instance stream
+// (the world-space permutation of the retired legacy samples was removed by 0043:T001, ADR-0042).
 #ifndef ENTITY_ID_OUTPUT
 #define ENTITY_ID_OUTPUT 0
 #endif
@@ -91,16 +81,13 @@ struct FragmentInput {
     float2 uv : TEXCOORD0;
     float3 world_position : TEXCOORD1;
     float3 world_normal : NORMAL0;
-#if INSTANCED_TRANSFORM
     float4 instance_color : COLOR0;
     nointerpolation uint2 instance_entity : TEXCOORD2;
     // x: InstanceData::flags, y: InstanceData::reserved (a plant's distance fade, 0038:T003).
     nointerpolation uint2 instance_flags : TEXCOORD3;
-    // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); zero without a basis.
-    // Only the instanced permutation has a tangent (0022:T003): the world-space permutation of
-    // pbr_demo/textured_mesh_demo ignores the normal map.
+    // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); zero without a basis
+    // (0022:T003).
     float4 world_tangent : TANGENT0;
-#endif
     float4 frag_coord : SV_Position;
     // A double-sided material (flag bit 1, drawn without culling) lights its back faces with the
     // flipped normal (0038:T001, ADR-0037 section 2).
@@ -122,7 +109,6 @@ float4 sample_map(uint texture_index, float2 uv, float4 neutral) {
 // vertex has a basis. The basis is orthonormalized against the interpolated normal and the
 // bitangent is cross(N, T) * w, the glTF definition the importer's tangents follow.
 float3 shading_normal(MaterialParams material, FragmentInput input, float3 N) {
-#if INSTANCED_TRANSFORM
     if (material.normal_texture != kInvalidBindlessIndex) {
         // Sampled before any per-pixel test: the implicit derivatives need uniform control flow,
         // and the tangent test below can differ inside a 2x2 quad.
@@ -139,7 +125,6 @@ float3 shading_normal(MaterialParams material, FragmentInput input, float3 N) {
             return normalize(T * tangent_normal.x + B * tangent_normal.y + N * tangent_normal.z);
         }
     }
-#endif
     return N;
 }
 
@@ -154,14 +139,9 @@ float4 shade(FragmentInput input) {
                                    ? material.base_color_texture
                                    : pc.bindless_texture_index;
     const float4 sampled = textures[NonUniformResourceIndex(texture_index)].Sample(fragUV);
-#if INSTANCED_TRANSFORM
     // The instance colour tints the material albedo (the editor's per-entity colour).
     const float3 albedo = sampled.rgb * material.albedo.rgb * input.instance_color.rgb;
     const float alpha = sampled.a * material.albedo.a * input.instance_color.a;
-#else
-    const float3 albedo = sampled.rgb * material.albedo.rgb;
-    const float alpha = sampled.a * material.albedo.a;
-#endif
     // ADR-0021 section 2: base-colour alpha is ignored by opaque materials. It only feeds the alpha
     // test of masked ones (ADR-0037 section 2); the written alpha is the pixel kind
     // (kDisplayReferredAlpha), and the alpha that reaches the viewport target, composited by ImGui
@@ -170,7 +150,6 @@ float4 shade(FragmentInput input) {
     if (!passes_alpha_test(material, alpha, texture_index, fragUV)) {
         discard;
     }
-#if INSTANCED_TRANSFORM
     // A culled plant (InstanceData flag bit 2, ADR-0037 section 3) fades out over the last part of
     // its draw distance: its fade (the low unorm16 of the foliage word in reserved,
     // scene_renderer::foliage_fade, 0038:T003a) is dithered against a 4x4 Bayer threshold. Only
@@ -181,13 +160,10 @@ float4 shade(FragmentInput input) {
         discard;
     }
 #endif
-#endif
-#if INSTANCED_TRANSFORM
     // Unlit instance flag (bit 0): output the albedo directly, no lighting.
     if ((input.instance_flags.x & 1u) != 0u) {
         return float4(albedo, kDisplayReferredAlpha);
     }
-#endif
 
     // The geometric normal drives the shadow offset and bias (a bumpy normal would make them
     // noisy); the normal-mapped shading normal drives the lighting.
@@ -210,7 +186,6 @@ float4 shade(FragmentInput input) {
         1.0 + material.occlusion_strength *
                   (sample_map(material.occlusion_texture, fragUV, kOne).r - 1.0);
 
-#if INSTANCED_TRANSFORM
     // Preview-rig instance flag (bit 1): fixed lights, no sun/cluster/shadow read below.
     if ((input.instance_flags.x & 2u) != 0u) {
         const float3 V = normalize(pc.camera_position - worldPosition);
@@ -218,7 +193,6 @@ float4 shade(FragmentInput input) {
                                         metallic, occlusion),
                       kDisplayReferredAlpha);
     }
-#endif
 
     LitSurface surface;
     surface.world_position = worldPosition;
@@ -234,8 +208,8 @@ float4 shade(FragmentInput input) {
 }
 
 // ENTITY_ID_OUTPUT = 1 adds the R32G32_UINT full-handle id target (SV_Target1, ADR-0017) for
-// pipelines created with an auxiliary attachment: the instance's entity id under
-// INSTANCED_TRANSFORM = 1, the null id otherwise. 0 (default) keeps the single colour output.
+// pipelines created with an auxiliary attachment: the instance's entity id. 0 (default) keeps the
+// single colour output.
 #if ENTITY_ID_OUTPUT
 struct FragmentOutput {
     float4 color : SV_Target0;
@@ -245,11 +219,7 @@ struct FragmentOutput {
 [shader("fragment")] FragmentOutput main(FragmentInput input) {
     FragmentOutput output;
     output.color = shade(input);
-#if INSTANCED_TRANSFORM
     output.entity = input.instance_entity;
-#else
-    output.entity = uint2(0xFFFFFFFFu, 0xFFFFFFFFu);
-#endif
     return output;
 }
 #else

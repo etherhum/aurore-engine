@@ -2,12 +2,12 @@
 #include <aurore/assets/asset_metadata.hpp>
 #include <aurore/assets/material_asset.hpp>
 #include <aurore/core/camera.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -32,18 +32,15 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::MaterialAsset;
+using aurore::core::AssetId;
 using aurore::core::Mat4;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
-using aurore::ecs::Transform;
 using aurore::editor::assign_dropped_material;
 using aurore::editor::cursor_ray;
 using aurore::editor::DemoColor;
@@ -60,6 +57,9 @@ using aurore::editor::ViewportPoint;
 using aurore::editor::ViewportTexel;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::Transform;
 using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
 
@@ -277,7 +277,7 @@ struct Session {
     TempDir dir{"aurore_placement_"};
     CountingDevice device;
     AssetManager manager{device};
-    aurore::scene::Scene scene;
+    aurore::scene_io::Scene scene;
     SelectionState selection;
     EditHistory history;
     aurore::editor::AssetMaterialApplier applier{manager};
@@ -285,13 +285,13 @@ struct Session {
     Session() {
         aurore::test::write_project(dir.root, "Placement");
         history.set_material_applier(&applier);
-        manager.open_project(aurore::assets::load_project(dir.root));
+        manager.open_project(aurore::assets::load_project(dir.root).value());
     }
     [[nodiscard]] std::filesystem::path assets() const {
         return dir.root / "Assets";
     }
     void reopen() {
-        manager.open_project(aurore::assets::load_project(dir.root));
+        manager.open_project(aurore::assets::load_project(dir.root).value());
     }
     // Copies the glTF fixture into the project, mints its sidecar through a separate manager
     // (so nothing is resident here) and rescans.
@@ -302,7 +302,7 @@ struct Session {
                                    target);
         CountingDevice importer_device;
         AssetManager importer(importer_device);
-        importer.open_project(aurore::assets::load_project(dir.root));
+        importer.open_project(aurore::assets::load_project(dir.root).value());
         const AssetId id = importer.import_project_mesh(target).id;
         reopen();
         return id;
@@ -367,7 +367,7 @@ TEST_CASE("A cataloged mesh is placed at the drop point as one selected, undoabl
     CHECK(result.root == root);
     CHECK(result.id == id);
     CHECK(s.selection.selected(s.registry()) == root);
-    CHECK_FALSE(s.registry().has<aurore::scene::Parent>(root));
+    CHECK_FALSE(s.registry().has<aurore::world::Parent>(root));
     CHECK(s.entity_count() == 5); // `other` plus Root, Arm, Hand, Mirror
 
     // The root's translation is the drop point (not added to the model's own (1, 2, 3)); the
@@ -384,11 +384,11 @@ TEST_CASE("A cataloged mesh is placed at the drop point as one selected, undoabl
     CHECK_FALSE(s.registry().has<MaterialRef>(hand));
 
     // The new subtree has no WorldTransform until the next propagation; that then composes.
-    CHECK_FALSE(s.registry().has<aurore::scene::WorldTransform>(root));
-    aurore::scene::propagate_world_transforms(s.registry());
-    REQUIRE(s.registry().has<aurore::scene::WorldTransform>(root));
-    CHECK(s.registry().get<aurore::scene::WorldTransform>(root).matrix[3][0] == Approx(10.0F));
-    CHECK(s.registry().get<aurore::scene::WorldTransform>(root).matrix[3][2] == Approx(-4.0F));
+    CHECK_FALSE(s.registry().has<aurore::world::WorldTransform>(root));
+    aurore::world::propagate_world_transforms(s.registry());
+    REQUIRE(s.registry().has<aurore::world::WorldTransform>(root));
+    CHECK(s.registry().get<aurore::world::WorldTransform>(root).matrix[3][0] == Approx(10.0F));
+    CHECK(s.registry().get<aurore::world::WorldTransform>(root).matrix[3][2] == Approx(-4.0F));
 
     SECTION("one undo removes the whole subtree and restores the selection, redo brings it back") {
         REQUIRE(s.history.undo_count() == 1);

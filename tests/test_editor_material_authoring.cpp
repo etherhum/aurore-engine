@@ -1,9 +1,9 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/asset_metadata.hpp>
 #include <aurore/assets/material_asset.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/materials/material_params.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -19,14 +19,12 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::MaterialAsset;
 using aurore::assets::TextureSlot;
+using aurore::core::AssetId;
 using aurore::ecs::Entity;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::editor::AssetMaterialApplier;
 using aurore::editor::assign_material;
 using aurore::editor::create_and_assign_material;
@@ -35,6 +33,8 @@ using aurore::editor::material_file_stem;
 using aurore::editor::SelectionState;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {
@@ -45,7 +45,7 @@ struct Session {
     TempDir dir{"aurore_material_authoring_"};
     CountingDevice device;
     AssetManager manager{device};
-    aurore::scene::Scene scene;
+    aurore::scene_io::Scene scene;
     SelectionState selection;
     EditHistory history;
     AssetMaterialApplier applier{manager};
@@ -56,7 +56,7 @@ struct Session {
         history.set_material_applier(&applier);
         entity = scene.registry().create();
         scene.registry().emplace<MeshRenderer>(entity, MeshRenderer{});
-        manager.open_project(aurore::assets::load_project(dir.root));
+        manager.open_project(aurore::assets::load_project(dir.root).value());
     }
     [[nodiscard]] std::filesystem::path assets() const {
         return dir.root / "Assets";
@@ -84,7 +84,7 @@ struct Session {
         return id;
     }
     void reopen() {
-        manager.open_project(aurore::assets::load_project(dir.root));
+        manager.open_project(aurore::assets::load_project(dir.root).value());
     }
     [[nodiscard]] AssetId assigned() {
         return registry().has<MaterialRef>(entity) ? registry().get<MaterialRef>(entity).material

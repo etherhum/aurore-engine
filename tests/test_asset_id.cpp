@@ -1,10 +1,10 @@
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 #include <unordered_set>
 
-using aurore::assets::AssetId;
+using aurore::core::AssetId;
 
 TEST_CASE("AssetId::generate() produces non-null, distinct ids", "[assets]") {
     const AssetId a = AssetId::generate();
@@ -55,12 +55,12 @@ TEST_CASE("AssetId JSON round-trip via to_json/from_json", "[assets]") {
     const AssetId original = AssetId::generate();
 
     nlohmann::json j;
-    aurore::assets::to_json(j, original);
+    aurore::core::to_json(j, original);
     CHECK(j.is_string());
     CHECK(j.get<std::string>() == original.to_string());
 
     AssetId parsed{};
-    aurore::assets::from_json(j, parsed);
+    aurore::core::from_json(j, parsed);
     CHECK(parsed == original);
 }
 

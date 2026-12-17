@@ -2,7 +2,7 @@
 
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 namespace aurore::editor {
 
@@ -33,7 +33,7 @@ class EditHistory;
 // end (or the selection becoming invalid mid-drag) records it.
 // Returns whether the pointer belongs to the gizmo after this call's submission
 // (hovering a handle or manipulating), so viewport picking can exclude it.
-[[nodiscard]] bool draw_viewport_gizmo(scene::Scene& current_scene, ecs::Entity selected,
+[[nodiscard]] bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
                                        const core::Mat4& view, const core::Mat4& projection,
                                        float rect_x, float rect_y, float rect_width,
                                        float rect_height, EditHistory& history);

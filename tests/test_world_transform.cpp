@@ -1,15 +1,16 @@
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <glm/gtc/epsilon.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-using namespace aurore::scene;
+using namespace aurore::scene_io;
+using namespace aurore::world;
 using aurore::ecs::Entity;
-using aurore::ecs::Transform;
+using aurore::world::Transform;
 
 namespace {
 [[nodiscard]] bool mat4_approx_equal(const aurore::core::Mat4& a, const aurore::core::Mat4& b) {

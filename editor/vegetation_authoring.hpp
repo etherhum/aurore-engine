@@ -10,8 +10,8 @@
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/vegetation.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -30,7 +30,7 @@ class SelectionState;
 inline constexpr std::string_view kVegetationEntityName = "Vegetation";
 
 // The widget limits for authored values (unmeasured initial constants inside the loader's ranges,
-// scene::validate_vegetation_settings).
+// world::validate_vegetation_settings).
 inline constexpr float kMinAuthoredPlantDrawDistance = 1.0F; // m
 inline constexpr float kMinAuthoredGrassDrawDistance = 1.0F; // m
 inline constexpr float kMinAuthoredGrassBladeSize = 0.005F;  // m
@@ -44,14 +44,14 @@ struct VegetationAuthoringResult {
 };
 
 // Brings every setting inside the loader's ranges, so what is authored saves and loads unchanged:
-// a non-finite value takes the default (ecs::PlantType{} / ecs::GrassSettings{}) before clamping,
-// in a range the min wins (the max is raised to it). Instances and parts are untouched.
-void clamp_vegetation_settings(ecs::Vegetation& vegetation) noexcept;
+// a non-finite value takes the default (world::PlantType{} / world::GrassSettings{}) before
+// clamping, in a range the min wins (the max is raised to it). Instances and parts are untouched.
+void clamp_vegetation_settings(world::Vegetation& vegetation) noexcept;
 
 // Create > Vegetation: a new root entity named kVegetationEntityName at the origin with an empty
 // vegetation (default grass, no plant types), selected and recorded as ONE entry. Refused
 // (kNullEntity, nothing recorded) when the scene already has one (ADR-0037 section 7).
-[[nodiscard]] ecs::Entity create_vegetation_entity(scene::Scene& current_scene,
+[[nodiscard]] ecs::Entity create_vegetation_entity(scene_io::Scene& current_scene,
                                                    EditHistory& history, SelectionState& selection);
 
 // Add Component > Vegetation: an empty vegetation. Refused for an invalid entity, one that has it,
@@ -74,12 +74,12 @@ struct PlantModelCandidate {
 // MaterialRef (null when it has none) and its transform relative to the model (the model's own
 // transform is not part of the plant; the instance places it). Named after the model, with the
 // component defaults for everything else. nullopt for no such entity or more than
-// scene::kMaxPlantParts.
-[[nodiscard]] std::optional<ecs::PlantType> plant_type_from_model(const ecs::Registry& registry,
-                                                                  ecs::Entity model);
+// world::kMaxPlantParts.
+[[nodiscard]] std::optional<world::PlantType> plant_type_from_model(const ecs::Registry& registry,
+                                                                    ecs::Entity model);
 
 // "Add Plant Type": appends plant_type_from_model(model) as one settings entry. Refused for a
-// missing vegetation, an unusable model or scene::kMaxPlantTypes types.
+// missing vegetation, an unusable model or world::kMaxPlantTypes types.
 VegetationAuthoringResult add_plant_type(ecs::Registry& registry, EditHistory& history,
                                          ecs::Entity vegetation, ecs::Entity model);
 
@@ -88,8 +88,8 @@ VegetationAuthoringResult add_plant_type(ecs::Registry& registry, EditHistory& h
 VegetationAuthoringResult remove_plant_type(ecs::Registry& registry, EditHistory& history,
                                             ecs::Entity vegetation, std::uint32_t plant_type);
 
-// "Scatter by Rules": fills the whole drawn terrain (scene::colliding_terrain) with `plant_type`,
-// or every type when nullopt, by their rules (scene::scatter_vegetation): one instances entry.
+// "Scatter by Rules": fills the whole drawn terrain (world::colliding_terrain) with `plant_type`,
+// or every type when nullopt, by their rules (procedural::scatter_vegetation): one instances entry.
 // Refused without a drawn terrain, with no type, for invalid settings or data, and while the
 // vegetation is not the scene's (another one is).
 VegetationAuthoringResult scatter_by_rules(ecs::Registry& registry, EditHistory& history,
@@ -98,8 +98,8 @@ VegetationAuthoringResult scatter_by_rules(ecs::Registry& registry, EditHistory&
 
 // After an action that may have moved the drawn terrain's surface (a sculpt stroke, Regenerate,
 // Import, a new sample count, a height scale or spacing change, an undo-free terrain add): puts the
-// scene's plants back on it (scene::resnap_vegetation) and attaches their old and new heights to
-// the history's newest entry when that action recorded one (`pushes_before` is
+// scene's plants back on it (procedural::resnap_vegetation) and attaches their old and new heights
+// to the history's newest entry when that action recorded one (`pushes_before` is
 // EditHistory::pushes() before it), so undo restores both. Returns the plants moved. Without a
 // drawn terrain or a vegetation nothing moves.
 std::size_t resnap_plants(ecs::Registry& registry, EditHistory& history,
@@ -132,7 +132,7 @@ struct PlantBrushSettings {
 // replaces the scene, stops Play or replays the history).
 struct PlantStroke {
     ecs::Entity vegetation = ecs::kNullEntity;
-    std::vector<ecs::PlantInstance> before;
+    std::vector<world::PlantInstance> before;
     core::Vec3 last_dab{0.0F};
     std::uint32_t dabs = 0;
 };
@@ -140,7 +140,7 @@ struct PlantToolState {
     bool active = false;
     PlantBrushSettings settings;
     std::optional<PlantStroke> stroke;
-    scene::Scene* stroke_scene = nullptr;
+    scene_io::Scene* stroke_scene = nullptr;
     EditHistory* stroke_history = nullptr;
     std::uint32_t next_seed = 1; // each dab draws anew
 };
@@ -165,13 +165,14 @@ struct PlantToolFrame {
 // it started with (nothing when none is open, nothing changed or the vegetation is gone).
 PlantStrokeEnd finish_plant_stroke(PlantToolState& state);
 
-// Runs one frame of the tool on the scene's vegetation (scene::choose_vegetation) over its drawn
+// Runs one frame of the tool on the scene's vegetation (world::choose_vegetation) over its drawn
 // terrain, like update_terrain_tool: a fresh press that hits the terrain while `state.active`
 // starts a stroke with a dab there; while held, a dab every kPlantDabSpacing x radius of cursor
-// travel (Add: scene::add_plants; Erase: scene::erase_plants); a release, the tool turning off or
-// the vegetation going away ends it. Another scene or history than the stroke's drops it
-// unrecorded without touching them. A refused dab changes nothing.
-PlantToolFrame update_plant_tool(PlantToolState& state, scene::Scene& scene, EditHistory& history,
-                                 const std::optional<CursorRay>& ray, bool pressed, bool down);
+// travel (Add: procedural::add_plants; Erase: procedural::erase_plants); a release, the tool
+// turning off or the vegetation going away ends it. Another scene or history than the stroke's
+// drops it unrecorded without touching them. A refused dab changes nothing.
+PlantToolFrame update_plant_tool(PlantToolState& state, scene_io::Scene& scene,
+                                 EditHistory& history, const std::optional<CursorRay>& ray,
+                                 bool pressed, bool down);
 
 } // namespace aurore::editor

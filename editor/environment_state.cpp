@@ -17,14 +17,14 @@ EnvironmentState::~EnvironmentState() {
 
 void EnvironmentState::release() noexcept {
     map_.reset();
-    built_asset_ = assets::AssetId::null();
+    built_asset_ = core::AssetId::null();
 }
 
 void EnvironmentState::scene_replaced() noexcept {
-    failed_asset_ = assets::AssetId::null();
+    failed_asset_ = core::AssetId::null();
 }
 
-void EnvironmentState::fail(const assets::AssetId& asset, std::string cause) {
+void EnvironmentState::fail(const core::AssetId& asset, std::string cause) {
     failed_asset_ = asset;
     status_ = {.state = EnvironmentStatus::State::Failed, .message = cause};
     AURORE_LOG_WARN("Editor",
@@ -33,11 +33,11 @@ void EnvironmentState::fail(const assets::AssetId& asset, std::string cause) {
                     asset.to_string(), cause);
 }
 
-void EnvironmentState::sync(const scene::Scene& scene) {
-    const std::optional<scene::EnvironmentSettings>& wanted = scene.environment();
+void EnvironmentState::sync(const scene_io::Scene& scene) {
+    const std::optional<world::EnvironmentSettings>& wanted = scene.environment();
     if (!wanted.has_value()) {
         release();
-        failed_asset_ = assets::AssetId::null();
+        failed_asset_ = core::AssetId::null();
         status_ = {};
         return;
     }
@@ -76,7 +76,7 @@ void EnvironmentState::sync(const scene::Scene& scene) {
         }
         map_ = std::move(built.map);
         built_asset_ = wanted->asset;
-        failed_asset_ = assets::AssetId::null();
+        failed_asset_ = core::AssetId::null();
         status_ = {.state = EnvironmentStatus::State::Ready, .message = {}};
         AURORE_LOG_INFO("Editor",
                         "Scene environment {} built: {} compute jobs, {:.1f} ms, source cube {} px",
@@ -88,9 +88,9 @@ void EnvironmentState::sync(const scene::Scene& scene) {
     }
 }
 
-scene_renderer::EnvironmentFrame EnvironmentState::frame(const scene::Scene& scene) const {
+scene_renderer::EnvironmentFrame EnvironmentState::frame(const scene_io::Scene& scene) const {
     scene_renderer::EnvironmentFrame frame;
-    const std::optional<scene::EnvironmentSettings>& wanted = scene.environment();
+    const std::optional<world::EnvironmentSettings>& wanted = scene.environment();
     if (wanted.has_value() && map_.has_value() && built_asset_ == wanted->asset &&
         builder_ != nullptr) {
         frame.map = &*map_;
@@ -103,8 +103,8 @@ scene_renderer::EnvironmentFrame EnvironmentState::frame(const scene::Scene& sce
 }
 
 std::optional<lighting::AtmosphereSettings>
-atmosphere_settings_for(const scene::Scene& scene) noexcept {
-    const std::optional<scene::SkySettings>& sky = scene.sky();
+atmosphere_settings_for(const scene_io::Scene& scene) noexcept {
+    const std::optional<world::SkySettings>& sky = scene.sky();
     if (!sky.has_value()) {
         return std::nullopt;
     }
@@ -113,8 +113,8 @@ atmosphere_settings_for(const scene::Scene& scene) noexcept {
         .ground_albedo = {sky->ground_albedo[0], sky->ground_albedo[1], sky->ground_albedo[2]}};
 }
 
-std::optional<lighting::FogSettings> fog_settings_for(const scene::Scene& scene) noexcept {
-    const std::optional<scene::FogSettings>& fog = scene.fog();
+std::optional<lighting::FogSettings> fog_settings_for(const scene_io::Scene& scene) noexcept {
+    const std::optional<world::FogSettings>& fog = scene.fog();
     if (!fog.has_value()) {
         return std::nullopt;
     }

@@ -1,6 +1,7 @@
 #include "session_commands.hpp"
 
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include <cstdint>
 #include <utility>
@@ -80,7 +81,7 @@ void register_capture_command(CommandRegistry& commands, CaptureView capture) {
         .execute =
             [capture = std::move(capture)](const json& args) {
                 const auto& text = args.at("path").get_ref<const std::string&>();
-                const auto path = scene_path_from_text(text);
+                const auto path = core::path_from_utf8(text);
                 if (!valid_view_png_path(path)) {
                     return CommandResult::invalid_arguments("Expected a .png output path");
                 }

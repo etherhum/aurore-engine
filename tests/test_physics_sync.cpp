@@ -1,11 +1,11 @@
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <algorithm>
 #include <array>
@@ -23,12 +23,11 @@
 #include <unordered_map>
 #include <vector>
 
+#include "physics_frames.hpp"
+
 using aurore::core::Vec3;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::physics::BodyDesc;
 using aurore::physics::BodyHandle;
 using aurore::physics::BodyTransform;
@@ -37,6 +36,9 @@ using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
 using aurore::physics::SphereShape;
 using aurore::simulation::PhysicsSync;
+using aurore::world::Collider;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 using Catch::Matchers::WithinAbs;
 
 namespace {
@@ -72,15 +74,18 @@ BodyDesc probe_desc(Vec3 position) {
     return desc;
 }
 
+// Runs `quarters` quarter-second frames of fixed ticks (15 ticks each).
 void advance(PhysicsSync& sync, int quarters = 12) {
+    aurore::test::SyncFrames frames{sync};
     for (int i = 0; i < quarters; ++i) {
-        sync.step(0.25F);
+        frames.step(0.25F);
     }
 }
 
 void advance(PhysicsBackend& backend, int quarters = 12) {
+    aurore::test::BackendFrames frames{backend};
     for (int i = 0; i < quarters; ++i) {
-        backend.step(0.25F);
+        frames.step(0.25F);
     }
 }
 
@@ -97,11 +102,12 @@ TEST_CASE("PhysicsSync dynamic roots read back pose while render scale stays ind
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     add_floor(registry);
     const auto body = add_box(registry, {0.0F, 4.0F, 0.0F});
     // A null Parent is also a root; the independent floor has no Parent component.
-    registry.emplace<aurore::scene::Parent>(
-        body, aurore::scene::Parent{.parent = aurore::ecs::kNullEntity});
+    registry.emplace<aurore::world::Parent>(
+        body, aurore::world::Parent{.parent = aurore::ecs::kNullEntity});
     SECTION("box dimensions") {}
     SECTION("sphere dimensions") {
         registry.get<Collider>(body).shape = SphereShape{.radius = 0.5F};
@@ -109,10 +115,12 @@ TEST_CASE("PhysicsSync dynamic roots read back pose while render scale stays ind
     const Vec3 initial_scale{4.0F, 2.0F, 3.0F};
     registry.get<Transform>(body).scale = initial_scale;
     registry.get<Transform>(body).rotation = glm::quat{2.0F, 0.0F, 0.0F, 0.0F};
-    sync.step(0.0F);
+    // A frame without a tick creates the body; poses are written back by the next tick (as in the
+    // editor's Play session), which reads back the normalized rotation.
+    sync_frames.step(0.0F);
+    sync_frames.step(0.25F);
     CHECK_THAT(glm::length(registry.get<Transform>(body).rotation),
                WithinAbs(1.0F, pose_tolerance));
-    sync.step(0.25F);
     CHECK(registry.get<Transform>(body).position.y < 3.9F);
     CHECK(registry.get<Transform>(body).scale == initial_scale);
     advance(sync);
@@ -131,7 +139,7 @@ TEST_CASE("PhysicsSync dynamic roots read back pose while render scale stays ind
     } else {
         std::get<SphereShape>(registry.get<Collider>(body).shape).radius = 1.0F;
     }
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     REQUIRE_THAT(registry.get<Transform>(body).position.y, WithinAbs(4.0F, pose_tolerance));
     advance(sync);
     CHECK_THAT(registry.get<Transform>(body).position.y, WithinAbs(1.0F, resting_tolerance));
@@ -142,21 +150,24 @@ TEST_CASE("PhysicsSync existing dynamic poses are simulation authoritative",
           "[physics][physics_sync]") {
     auto backend = PhysicsBackend::create();
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto body = add_box(registry, {0.0F, 10.0F, 0.0F});
     const auto reference_body = reference->create_body(probe_desc({0.0F, 10.0F, 0.0F}));
-    sync.step(0.25F);
-    reference->step(0.25F);
+    sync_frames.step(0.25F);
+    reference_frames.step(0.25F);
     registry.get<Transform>(body).position = {8.0F, 20.0F, 0.0F};
     registry.get<Transform>(body).rotation =
         glm::angleAxis(glm::radians(90.0F), Vec3{0.0F, 0.0F, 1.0F});
     registry.get<Transform>(body).scale = {2.0F, 3.0F, 4.0F};
-    sync.step(tick / 2.0F);
-    reference->step(tick / 2.0F);
-    check_pose(registry.get<Transform>(body), reference->get_transform(reference_body));
-    sync.step(tick / 2.0F);
-    reference->step(tick / 2.0F);
+    sync_frames.step(tick / 2.0F);
+    reference_frames.step(tick / 2.0F);
+    // No tick ran, so nothing was written back yet; the next tick discards the ECS edit.
+    CHECK(registry.get<Transform>(body).position == Vec3{8.0F, 20.0F, 0.0F});
+    sync_frames.step(tick / 2.0F);
+    reference_frames.step(tick / 2.0F);
     check_pose(registry.get<Transform>(body), reference->get_transform(reference_body));
     CHECK(registry.get<Transform>(body).scale == Vec3(2.0F, 3.0F, 4.0F));
 }
@@ -164,9 +175,10 @@ TEST_CASE("PhysicsSync existing dynamic poses are simulation authoritative",
 TEST_CASE("PhysicsSync excludes children and removes reparented root colliders",
           "[physics][physics_sync]") {
     auto backend = PhysicsBackend::create();
-    aurore::scene::Scene scene;
+    aurore::scene_io::Scene scene;
     auto& registry = scene.registry();
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto parent = registry.create();
     const auto child = add_box(registry, {0.0F, 10.0F, 0.0F});
     scene.set_parent(child, parent);
@@ -176,7 +188,7 @@ TEST_CASE("PhysicsSync excludes children and removes reparented root colliders",
     CHECK_THAT(registry.get<Transform>(child).position.y, WithinAbs(10.0F, pose_tolerance));
 
     const auto floor = add_floor(registry, 12.0F);
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     scene.set_parent(floor, parent);
     const auto excluded_probe = backend->create_body(probe_desc({0.0F, 13.0F, 0.0F}));
     const auto reparented_probe = backend->create_body(probe_desc({12.0F, 3.0F, 0.0F}));
@@ -272,8 +284,9 @@ TEST_CASE("PhysicsSync recycled generations never inherit an old dynamic associa
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto old = add_box(registry, {0.0F, 10.0F, 0.0F});
-    sync.step(0.25F);
+    sync_frames.step(0.25F);
     registry.destroy(old);
     const auto replacement = registry.create();
     REQUIRE(replacement.index == old.index);
@@ -288,7 +301,7 @@ TEST_CASE("PhysicsSync recycled generations never inherit an old dynamic associa
         registry.emplace<RigidBody>(replacement, RigidBody{.motion_type = MotionType::Dynamic});
         registry.emplace<Collider>(replacement);
     }
-    sync.step(0.25F);
+    sync_frames.step(0.25F);
     CHECK_THAT(registry.get<Transform>(replacement).position.x, WithinAbs(8.0F, pose_tolerance));
     if (eligible) {
         CHECK(registry.get<Transform>(replacement).position.y < 19.9F);
@@ -305,9 +318,10 @@ TEST_CASE("PhysicsSync reset precedes same-address registry replacement with rep
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto old = add_floor(registry);
     add_floor(registry, 12.0F, MotionType::Kinematic);
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     sync.reset();
     sync.reset();
     registry = Registry{};
@@ -333,7 +347,8 @@ TEST_CASE("PhysicsSync destruction leaves no colliding body behind", "[physics][
     add_floor(registry, 12.0F, MotionType::Kinematic);
     {
         PhysicsSync sync(registry, *backend);
-        sync.step(0.0F);
+        aurore::test::SyncFrames sync_frames{sync};
+        sync_frames.step(0.0F);
     }
     const auto probe = backend->create_body(probe_desc({0.0F, 3.0F, 0.0F}));
     const auto other_probe = backend->create_body(probe_desc({12.0F, 3.0F, 0.0F}));
@@ -410,8 +425,9 @@ TEST_CASE("PhysicsSync invalidating a mapped pose or collider removes its old co
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto floor = add_floor(registry);
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     SECTION("nonfinite position") {
         registry.get<Transform>(floor).position.x = nan_value;
     }
@@ -450,15 +466,16 @@ TEST_CASE("PhysicsSync static edits change contact even when its frame has no ti
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto floor = add_floor(registry);
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     const auto old_probe = backend->create_body(probe_desc({0.0F, 3.0F, 0.0F}));
     const auto new_probe = backend->create_body(probe_desc({8.0F, 3.0F, 0.0F}));
     const Transform target{.position = {8.0F, 0.5F, 0.0F},
                            .rotation = {1.0e30F, 0.0F, 0.0F, 0.0F},
                            .scale = {7.0F, 8.0F, 9.0F}};
     registry.get<Transform>(floor) = target;
-    sync.step(tick / 2.0F);
+    sync_frames.step(tick / 2.0F);
     CHECK_THAT(backend->get_transform(new_probe).position.y, WithinAbs(3.0F, pose_tolerance));
     CHECK(registry.get<Transform>(floor).position == target.position);
     CHECK(registry.get<Transform>(floor).rotation == target.rotation);
@@ -474,13 +491,14 @@ TEST_CASE("PhysicsSync retains the latest no-tick kinematic target and launches 
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto floor = add_floor(registry, 0.0F, MotionType::Kinematic);
     const auto passenger = backend->create_body(probe_desc({0.0F, 3.0F, 0.0F}));
     advance(sync);
     REQUIRE_THAT(backend->get_transform(passenger).position.y, WithinAbs(0.5F, resting_tolerance));
     const auto settled = backend->get_transform(passenger);
     registry.get<Transform>(floor).position.y = -0.1F;
-    sync.step(tick / 4.0F);
+    sync_frames.step(tick / 4.0F);
     CHECK_THAT(backend->get_transform(passenger).position.y,
                WithinAbs(settled.position.y, pose_tolerance));
     CHECK_THAT(registry.get<Transform>(floor).position.y, WithinAbs(-0.1F, pose_tolerance));
@@ -488,13 +506,16 @@ TEST_CASE("PhysicsSync retains the latest no-tick kinematic target and launches 
                            .rotation = {1.0e30F, 0.0F, 0.0F, 0.0F},
                            .scale = {3.0F, 4.0F, 5.0F}};
     registry.get<Transform>(floor) = latest;
-    sync.step(tick / 4.0F);
+    sync_frames.step(tick / 4.0F);
     CHECK_THAT(backend->get_transform(passenger).position.y,
                WithinAbs(settled.position.y, pose_tolerance));
     CHECK(registry.get<Transform>(floor).position == latest.position);
     CHECK(registry.get<Transform>(floor).rotation == latest.rotation);
-    backend->step(tick / 2.0F);
-    backend->step(0.125F);
+    // The backend alone runs the next 8 ticks (half a tick waits in the frames' clock, so a further
+    // half tick and 0.125 s of frames would complete 1 + 7).
+    for (int tick_index = 0; tick_index < 8; ++tick_index) {
+        backend->step_one_tick();
+    }
     // The latest target rises 20 cm over one tick; a teleport would not launch this high.
     CHECK(backend->get_transform(passenger).position.y > 1.0F);
     advance(sync, 16);
@@ -508,8 +529,10 @@ TEST_CASE("PhysicsSync body configuration edits recreate at current pose with fr
           "[physics][physics_sync]") {
     auto backend = PhysicsBackend::create();
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto body = add_box(registry, {0.0F, 10.0F, 0.0F});
     enum class Edit { Mass, Friction, Restitution, BoxSize, SphereSize, Shape, Static, Kinematic };
     Edit edit = Edit::Mass;
@@ -536,7 +559,7 @@ TEST_CASE("PhysicsSync body configuration edits recreate at current pose with fr
     SECTION("motion becomes kinematic") {
         edit = Edit::Kinematic;
     }
-    sync.step(0.25F);
+    sync_frames.step(0.25F);
     REQUIRE(registry.get<Transform>(body).position.y < 9.9F);
     registry.get<Transform>(body).position = {8.0F, 20.0F, 0.0F};
     switch (edit) {
@@ -573,10 +596,10 @@ TEST_CASE("PhysicsSync body configuration edits recreate at current pose with fr
     fresh.restitution = rigid_body.restitution;
     fresh.shape = registry.get<Collider>(body).shape;
     const auto reference_body = reference->create_body(fresh);
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     check_pose(registry.get<Transform>(body), reference->get_transform(reference_body));
-    sync.step(0.125F);
-    reference->step(0.125F);
+    sync_frames.step(0.125F);
+    reference_frames.step(0.125F);
     check_pose(registry.get<Transform>(body), reference->get_transform(reference_body));
 }
 
@@ -584,10 +607,12 @@ TEST_CASE("PhysicsSync restored dynamic eligibility starts without its old falli
           "[physics][physics_sync]") {
     auto backend = PhysicsBackend::create();
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto body = add_box(registry, {0.0F, 10.0F, 0.0F});
-    sync.step(0.25F);
+    sync_frames.step(0.25F);
     REQUIRE(registry.get<Transform>(body).position.y < 9.9F);
     enum class Missing { Transform, RigidBody, Collider, ValidMass };
     Missing missing = Missing::Transform;
@@ -606,7 +631,7 @@ TEST_CASE("PhysicsSync restored dynamic eligibility starts without its old falli
         missing = Missing::ValidMass;
         registry.get<RigidBody>(body).mass = 0.0F;
     }
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     switch (missing) {
     case Missing::Transform:
         registry.emplace<Transform>(body);
@@ -623,8 +648,8 @@ TEST_CASE("PhysicsSync restored dynamic eligibility starts without its old falli
     }
     registry.get<Transform>(body).position = {8.0F, 20.0F, 0.0F};
     const auto fresh = reference->create_body(probe_desc({8.0F, 20.0F, 0.0F}));
-    sync.step(0.125F);
-    reference->step(0.125F);
+    sync_frames.step(0.125F);
+    reference_frames.step(0.125F);
     check_pose(registry.get<Transform>(body), reference->get_transform(fresh));
 }
 
@@ -633,6 +658,7 @@ TEST_CASE("PhysicsSync excludes invalid material and dynamic mass boundaries unt
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     std::vector<Entity> invalid_entities;
     const auto candidate = [&]() {
         const auto body =
@@ -664,7 +690,7 @@ TEST_CASE("PhysicsSync excludes invalid material and dynamic mass boundaries unt
                                                   .friction = 0.0F,
                                                   .restitution = 1.0F};
     }
-    sync.step(0.25F);
+    sync_frames.step(0.25F);
     for (const auto body : invalid_entities) {
         CAPTURE(body.index);
         CHECK(registry.get<Transform>(body).position.y < 9.9F);
@@ -703,6 +729,7 @@ TEST_CASE("PhysicsSync accepts finite nonzero quaternion norms across float magn
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     constexpr std::array magnitudes{2.0F, 1.0e30F, 1.0e-30F};
     std::array<Entity, magnitudes.size()> bodies{};
     const auto expected_rotation = glm::angleAxis(glm::radians(90.0F), Vec3{0.0F, 1.0F, 0.0F});
@@ -710,13 +737,17 @@ TEST_CASE("PhysicsSync accepts finite nonzero quaternion norms across float magn
         bodies[i] = add_box(registry, {static_cast<float>(i) * 8.0F, 10.0F, 0.0F});
         registry.get<Transform>(bodies[i]).rotation = expected_rotation * magnitudes[i];
     }
-    sync.step(0.0F);
+    // One tick writes back the normalized rotation (free fall adds no spin) and a fallen position.
+    sync_frames.step(tick);
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         CAPTURE(magnitudes[i]);
-        check_pose(registry.get<Transform>(bodies[i]),
-                   {{static_cast<float>(i) * 8.0F, 10.0F, 0.0F}, expected_rotation});
+        const auto& transform = registry.get<Transform>(bodies[i]);
+        CHECK(std::min(glm::length(transform.rotation - expected_rotation),
+                       glm::length(transform.rotation + expected_rotation)) <= pose_tolerance);
+        CHECK(transform.position.x == static_cast<float>(i) * 8.0F);
+        CHECK(transform.position.y < 10.0F);
     }
-    sync.step(0.25F);
+    sync_frames.step(0.25F);
     for (const auto body : bodies) {
         CHECK(registry.get<Transform>(body).position.y < 9.9F);
     }
@@ -727,10 +758,11 @@ TEST_CASE("PhysicsSync rejects invalid frame time before creating removing drivi
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     const auto driven_floor = add_floor(registry);
     const auto removed_floor = add_floor(registry, 16.0F);
     const auto dynamic = add_box(registry, {40.0F, 10.0F, 0.0F});
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     registry.get<Transform>(driven_floor).position.x = 8.0F;
     registry.remove<Collider>(removed_floor);
     add_floor(registry, 24.0F);
@@ -742,7 +774,7 @@ TEST_CASE("PhysicsSync rejects invalid frame time before creating removing drivi
     }
     for (const float invalid : {-0.01F, nan_value, infinity, -infinity}) {
         CAPTURE(invalid);
-        REQUIRE_THROWS_AS(sync.step(invalid), std::invalid_argument);
+        REQUIRE_THROWS_AS(sync_frames.step(invalid), std::invalid_argument);
         CHECK_THAT(registry.get<Transform>(dynamic).position.y, WithinAbs(20.0F, pose_tolerance));
     }
     advance(*backend);
@@ -757,6 +789,7 @@ TEST_CASE("PhysicsSync places the collider at its centre and recreates the body 
     auto backend = PhysicsBackend::create();
     Registry registry;
     PhysicsSync sync(registry, *backend);
+    aurore::test::SyncFrames sync_frames{sync};
     add_floor(registry); // its top face is at y = 0
     const auto body = add_box(registry, {0.0F, 4.0F, 0.0F});
     registry.get<Collider>(body).center = {0.0F, 0.5F, 0.0F};
@@ -768,7 +801,7 @@ TEST_CASE("PhysicsSync places the collider at its centre and recreates the body 
     // Editing the centre recreates the body at the edited ECS pose.
     registry.get<Transform>(body).position.y = 4.0F;
     registry.get<Collider>(body).center = {0.0F, -0.25F, 0.0F};
-    sync.step(0.0F);
+    sync_frames.step(0.0F);
     REQUIRE_THAT(registry.get<Transform>(body).position.y, WithinAbs(4.0F, pose_tolerance));
     advance(sync);
     CHECK_THAT(registry.get<Transform>(body).position.y, WithinAbs(0.75F, resting_tolerance));
@@ -821,8 +854,8 @@ TEST_CASE("PhysicsSync simulates a loaded scene's authored bodies and only those
         std::ofstream out(path);
         out << file.dump(2);
     }
-    aurore::scene::Scene scene;
-    REQUIRE_NOTHROW(scene.load(path));
+    aurore::scene_io::Scene scene;
+    REQUIRE(scene.load(path));
     std::filesystem::remove(path);
 
     Registry& registry = scene.registry();
@@ -839,16 +872,17 @@ TEST_CASE("PhysicsSync simulates a loaded scene's authored bodies and only those
     REQUIRE(registry.has<Collider>(crate));
     CHECK(registry.get<Collider>(crate).center == Vec3{0.0F, 0.5F, 0.0F});
     REQUIRE_FALSE(registry.has<Collider>(broken)); // the unusable collider was dropped on load
-    CHECK(aurore::scene::classify_physics_body(registry, child).error() ==
-          aurore::scene::PhysicsIneligibility::HasParent);
-    CHECK(aurore::scene::classify_physics_body(registry, broken).error() ==
-          aurore::scene::PhysicsIneligibility::MissingCollider);
-    CHECK(aurore::scene::classify_physics_body(registry, no_physics).error() ==
-          aurore::scene::PhysicsIneligibility::MissingRigidBody);
+    CHECK(aurore::world::classify_physics_body(registry, child).error() ==
+          aurore::world::PhysicsIneligibility::HasParent);
+    CHECK(aurore::world::classify_physics_body(registry, broken).error() ==
+          aurore::world::PhysicsIneligibility::MissingCollider);
+    CHECK(aurore::world::classify_physics_body(registry, no_physics).error() ==
+          aurore::world::PhysicsIneligibility::MissingRigidBody);
 
     auto backend = PhysicsBackend::create();
     PhysicsSync sync(registry, *backend);
-    sync.step(0.25F);
+    aurore::test::SyncFrames sync_frames{sync};
+    sync_frames.step(0.25F);
     CHECK(registry.get<Transform>(crate).position.y < 4.0F); // falling
     CHECK(registry.get<Transform>(ball).position.y < 3.0F);
     advance(sync, 16);
@@ -893,11 +927,13 @@ TEST_CASE("PhysicsSync simulates identical authored worlds to identical poses bi
     const auto first_movers = author(first);
     const auto second_movers = author(second);
     PhysicsSync first_sync(first, *first_backend);
+    aurore::test::SyncFrames first_sync_frames{first_sync};
     PhysicsSync second_sync(second, *second_backend);
+    aurore::test::SyncFrames second_sync_frames{second_sync};
     for (int frame = 0; frame < 120; ++frame) {
         const float delta = deltas.at(static_cast<std::size_t>(frame) % deltas.size());
-        first_sync.step(delta);
-        second_sync.step(delta);
+        first_sync_frames.step(delta);
+        second_sync_frames.step(delta);
     }
 
     REQUIRE(first_movers.size() == second_movers.size());
@@ -937,11 +973,12 @@ TEST_CASE("PhysicsSync at the backend body capacity throws without leaking and t
     }
     {
         PhysicsSync sync(registry, *backend);
-        CHECK_THROWS_AS(sync.step(0.0F), std::runtime_error);
+        aurore::test::SyncFrames sync_frames{sync};
+        CHECK_THROWS_AS(sync_frames.step(0.0F), std::runtime_error);
         CHECK_THROWS_AS(backend->create_body(probe_desc({0.0F, 100.0F, 0.0F})), std::runtime_error);
 
         registry.destroy(entities.front());
-        sync.step(0.0F);
+        sync_frames.step(0.0F);
         CHECK_THROWS_AS(backend->create_body(probe_desc({0.0F, 100.0F, 0.0F})), std::runtime_error);
     }
     // Destroying the owner released every slot it held.
@@ -957,8 +994,9 @@ TEST_CASE("PhysicsSync at the backend body capacity throws without leaking and t
     }
 }
 
-// 0030:T001a (ADR-0027 section 5): tick() is step()'s tick; reconcile() applies edits without one.
-TEST_CASE("PhysicsSync tick-by-tick simulation matches frame stepping bit for bit",
+// 0030:T001a (ADR-0027 section 5): a clock's frames are the same ticks as explicit tick() calls;
+// reconcile() applies edits without one.
+TEST_CASE("PhysicsSync tick-by-tick simulation matches clock frames bit for bit",
           "[physics][physics_sync][tick_clock]") {
     auto backend = PhysicsBackend::create();
     auto reference_backend = PhysicsBackend::create();
@@ -970,9 +1008,10 @@ TEST_CASE("PhysicsSync tick-by-tick simulation matches frame stepping bit for bi
     const auto reference_box = add_box(reference_registry, {0.0F, 3.0F, 0.0F});
     PhysicsSync sync(registry, *backend);
     PhysicsSync reference(reference_registry, *reference_backend);
+    aurore::test::SyncFrames reference_frames{reference};
 
     for (int frame = 0; frame < 12; ++frame) {
-        reference.step(0.25F);
+        reference_frames.step(0.25F);
         for (int tick_index = 0; tick_index < 15; ++tick_index) {
             sync.tick();
         }

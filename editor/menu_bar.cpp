@@ -1,5 +1,7 @@
 #include "menu_bar.hpp"
 
+#include <aurore/core/utf8.hpp>
+
 #include <array>
 #include <filesystem>
 #include <functional>
@@ -48,7 +50,7 @@ std::optional<std::filesystem::path>
 chosen_path(const nlohmann::json& arguments,
             const std::function<std::optional<std::filesystem::path>()>& dialog) {
     if (const auto path = arguments.find("path"); path != arguments.end()) {
-        return scene_path_from_text(path->get<std::string>());
+        return core::path_from_utf8(path->get<std::string>());
     }
     return dialog();
 }
@@ -432,15 +434,6 @@ MenuCommand play_toggle_command(const MenuState& state) noexcept {
 
 MenuCommand escape_command(const MenuState& state) noexcept {
     return state.playing ? MenuCommand::Stop : MenuCommand::Quit;
-}
-
-std::filesystem::path scene_path_from_text(std::string_view utf8) {
-    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
-}
-
-std::string scene_path_to_text(const std::filesystem::path& path) {
-    const std::u8string text = path.u8string();
-    return std::string(text.begin(), text.end());
 }
 
 } // namespace aurore::editor

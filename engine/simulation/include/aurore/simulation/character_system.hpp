@@ -1,10 +1,10 @@
 #pragma once
 
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
+#include <aurore/world/components.hpp>
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -49,7 +49,7 @@ inline constexpr float kCharacterTurnRateDegreesPerSecond = 720.0F;
 // g is physics::kGravityMetersPerSecondSquared and the tick physics::kFixedTickSeconds.
 [[nodiscard]] core::Vec3 character_velocity(const physics::CharacterState& previous,
                                             const input::ActionState& actions,
-                                            const ecs::CharacterController& controller,
+                                            const world::CharacterController& controller,
                                             float reference_yaw_radians) noexcept;
 
 // The owner of the Play character (ADR-0028 sections 3 and 4): the entity-to-character mapping and
@@ -62,7 +62,7 @@ inline constexpr float kCharacterTurnRateDegreesPerSecond = 720.0F;
 // keeps the rotation, so the character keeps its facing at rest and in the air, and an authored
 // rotation stays until the first input. The scale is never written.
 //
-// One character: spawn() takes the first eligible entity (scene::classify_character) in ascending
+// One character: spawn() takes the first eligible entity (world::classify_character) in ascending
 // entity index order. Edits while it runs: a changed capsule (radius, height, slope, step)
 // recreates it where the entity is (its velocity restarts from rest, so a jump in progress ends), a
 // moved Transform teleports it, and an entity that is destroyed
@@ -109,14 +109,14 @@ public:
     }
 
 private:
-    void create(ecs::Entity entity, const ecs::Transform& transform,
-                const ecs::CharacterController& controller);
+    void create(ecs::Entity entity, const world::Transform& transform,
+                const world::CharacterController& controller);
 
     ecs::Registry& registry_;
     physics::PhysicsBackend& backend_;
     ecs::Entity entity_ = ecs::kNullEntity;
     physics::CharacterHandle character_{};
-    ecs::CharacterController controller_{};
+    world::CharacterController controller_{};
     core::Vec3 written_position_{0.0F, 0.0F, 0.0F};
     core::Vec3 move_direction_{0.0F, 0.0F, 0.0F}; // this tick's, for after_tick's facing
     float reference_yaw_ = 0.0F;

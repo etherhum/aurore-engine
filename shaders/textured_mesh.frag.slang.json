@@ -3,7 +3,6 @@
     "DEBUG_HEATMAP": ["0", "1"],
     "ENABLE_SHADOWS": ["0", "1"],
     "ENTITY_ID_OUTPUT": ["0", "1"],
-    "INSTANCED_TRANSFORM": ["0", "1"],
     "USE_ALPHA_TEST": ["0", "1"]
   }
 }

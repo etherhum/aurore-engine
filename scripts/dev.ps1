@@ -16,7 +16,8 @@ know vcvarsall.bat, VCPKG_ROOT or the Visual Studio Installer path.
              (or on -ChangedPathsFile)
   editor     the msvc-debug editor on a fresh temporary copy of projects/Sandbox, with --log-file;
              -Scene names a scene inside the copy (for example Assets/Scenes/sky_scene.json)
-             -FixedStep specifies seconds per frame (0 freezes time), -RenderSize sets WIDTHxHEIGHT
+             -FixedStep specifies seconds per frame (0 freezes time), -RenderSize sets WIDTHxHEIGHT,
+             -LogLevel sets --log-level (trace, debug, info, warning, error, critical, off)
   shell      prints the environment it would use and exits (a quick self-check)
 
 VCPKG_ROOT: AURORE_VCPKG_ROOT when set, else the VCPKG_ROOT the caller had before vcvars, else
@@ -41,6 +42,9 @@ param(
     [double]$FixedStep,
     [ValidatePattern('^[0-9]+x[0-9]+$')]
     [string]$RenderSize,
+    # editor: the runtime log level (--log-level).
+    [ValidateSet('trace', 'debug', 'info', 'warning', 'error', 'critical', 'off')]
+    [string]$LogLevel,
     [string]$ChangedPathsFile,
     [switch]$Fresh,
     # editor: return at once with the process id instead of waiting for the editor to close.
@@ -160,6 +164,7 @@ switch ($Command) {
             $arguments += @('--fixed-step', $FixedStep.ToString('R', [Globalization.CultureInfo]::InvariantCulture))
         }
         if ($RenderSize) { $arguments += @('--render-size', $RenderSize) }
+        if ($LogLevel) { $arguments += @('--log-level', $LogLevel.ToLowerInvariant()) }
         "work=$work"
         "log=$log"
         if ($Detach) {

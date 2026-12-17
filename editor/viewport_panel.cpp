@@ -2,8 +2,8 @@
 
 #include <aurore/ecs/view.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/world/physics_eligibility.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -158,15 +158,15 @@ constexpr float kColliderLineThickness = 1.5F;
 void draw_collider_outline(ImDrawList& draw_list, ecs::Registry& registry, ecs::Entity entity,
                            const core::Mat4& view, const core::Mat4& projection,
                            const OutlineRect& rect) {
-    if (!registry.valid(entity) || !registry.has<ecs::Collider>(entity) ||
-        !registry.has<scene::WorldTransform>(entity)) {
+    if (!registry.valid(entity) || !registry.has<world::Collider>(entity) ||
+        !registry.has<world::WorldTransform>(entity)) {
         return;
     }
-    const ColliderPose pose = collider_pose(registry.get<scene::WorldTransform>(entity).matrix);
+    const ColliderPose pose = collider_pose(registry.get<world::WorldTransform>(entity).matrix);
     const ImU32 color =
-        scene::classify_physics_body(registry, entity) ? kColliderEligible : kColliderIneligible;
+        world::classify_physics_body(registry, entity) ? kColliderEligible : kColliderIneligible;
     for (const WorldSegment& segment :
-         collider_outline_segments(registry.get<ecs::Collider>(entity), pose)) {
+         collider_outline_segments(registry.get<world::Collider>(entity), pose)) {
         if (const auto line = project_outline_segment(segment, view, projection, rect)) {
             draw_list.AddLine(ImVec2(line->ax, line->ay), ImVec2(line->bx, line->by), color,
                               kColliderLineThickness);
@@ -180,16 +180,16 @@ void draw_collider_outline(ImDrawList& draw_list, ecs::Registry& registry, ecs::
 void draw_character_outline(ImDrawList& draw_list, ecs::Registry& registry, ecs::Entity entity,
                             const core::Mat4& view, const core::Mat4& projection,
                             const OutlineRect& rect) {
-    if (!registry.valid(entity) || !registry.has<ecs::CharacterController>(entity) ||
-        !registry.has<scene::WorldTransform>(entity)) {
+    if (!registry.valid(entity) || !registry.has<world::CharacterController>(entity) ||
+        !registry.has<world::WorldTransform>(entity)) {
         return;
     }
     const core::Vec3 feet =
-        collider_pose(registry.get<scene::WorldTransform>(entity).matrix).position;
+        collider_pose(registry.get<world::WorldTransform>(entity).matrix).position;
     const ImU32 color = character_status_message(registry, entity).has_value() ? kColliderIneligible
                                                                                : kColliderEligible;
     for (const WorldSegment& segment :
-         character_outline_segments(registry.get<ecs::CharacterController>(entity), feet)) {
+         character_outline_segments(registry.get<world::CharacterController>(entity), feet)) {
         if (const auto line = project_outline_segment(segment, view, projection, rect)) {
             draw_list.AddLine(ImVec2(line->ax, line->ay), ImVec2(line->bx, line->by), color,
                               kColliderLineThickness);
@@ -237,7 +237,7 @@ void ViewportPanel::handle_asset_drop() {
     ImGui::EndDragDropTarget();
 }
 
-void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected,
+void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                                const core::Mat4& view, const core::Mat4& projection,
                                EditHistory& history, bool show_all_colliders, EditorMode mode,
                                const TerrainToolView& terrain_tool) {
@@ -334,12 +334,12 @@ void ViewportPanel::draw_panel(scene::Scene& current_scene, ecs::Entity selected
                                    ImVec2(image.max.x, image.max.y), true);
             ecs::Registry& registry = current_scene.registry();
             if (show_all_colliders) {
-                for (const auto& [entity, collider] : ecs::View<ecs::Collider>(registry)) {
+                for (const auto& [entity, collider] : ecs::View<world::Collider>(registry)) {
                     static_cast<void>(collider);
                     draw_collider_outline(draw_list, registry, entity, view, projection, rect);
                 }
                 for (const auto& [entity, controller] :
-                     ecs::View<ecs::CharacterController>(registry)) {
+                     ecs::View<world::CharacterController>(registry)) {
                     static_cast<void>(controller);
                     draw_character_outline(draw_list, registry, entity, view, projection, rect);
                 }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -56,9 +56,8 @@ public:
     // previews, and the pane, of assets `keep` rejects and puts every failed preview back to
     // pending (a rescan is also the user's way to say a file was fixed); each of
     // `updated_materials` (edited since the last frame) goes back to pending, pane included.
-    void begin_frame(std::uint64_t catalog_revision,
-                     const std::function<bool(assets::AssetId)>& keep,
-                     std::span<const assets::AssetId> updated_materials);
+    void begin_frame(std::uint64_t catalog_revision, const std::function<bool(core::AssetId)>& keep,
+                     std::span<const core::AssetId> updated_materials);
 
     // The pane shows `key` (nullopt: nothing). A changed key starts pending, the same key keeps
     // its state.

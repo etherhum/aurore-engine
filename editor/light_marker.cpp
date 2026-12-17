@@ -1,7 +1,7 @@
 #include "light_marker.hpp"
 
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -208,13 +208,13 @@ const MarkerGeometry& directional_marker_geometry() {
     return geometry;
 }
 
-core::Mat4 light_marker_model(ecs::LightType type, const core::Mat4& world,
+core::Mat4 light_marker_model(world::LightType type, const core::Mat4& world,
                               const core::Vec3& camera_position) {
     const Vec3 position{world[3]};
     const float scale =
         std::max(glm::length(position - camera_position) * kMarkerSizePerMeter, kMinMarkerScale);
     core::Mat4 model = glm::translate(core::Mat4{1.0F}, position);
-    if (type == ecs::LightType::Directional) {
+    if (type == world::LightType::Directional) {
         model *= marker_rotation(world);
     }
     return glm::scale(model, Vec3{scale});
@@ -225,17 +225,17 @@ void append_light_marker_draws(ecs::Registry& registry, const assets::AssetManag
                                std::vector<scene_renderer::Draw>& out) {
     const assets::MeshAsset* point_mesh = assets.find(builtin_point_marker_id());
     const assets::MeshAsset* directional_mesh = assets.find(builtin_directional_marker_id());
-    for (auto [entity, transform, light] : ecs::View<ecs::Transform, ecs::Light>(registry)) {
+    for (auto [entity, transform, light] : ecs::View<world::Transform, world::Light>(registry)) {
         static_cast<void>(transform);
-        if (!registry.has<scene::WorldTransform>(entity)) {
+        if (!registry.has<world::WorldTransform>(entity)) {
             continue;
         }
         const assets::MeshAsset* mesh =
-            light.type == ecs::LightType::Point ? point_mesh : directional_mesh;
+            light.type == world::LightType::Point ? point_mesh : directional_mesh;
         if (mesh == nullptr) {
             continue;
         }
-        const core::Mat4& world = registry.get<scene::WorldTransform>(entity).matrix;
+        const core::Mat4& world = registry.get<world::WorldTransform>(entity).matrix;
         const core::Mat4 model = light_marker_model(light.type, world, camera_position);
         // A non-finite world transform (a corrupt scene value) draws nothing rather than poison
         // the instance buffer.

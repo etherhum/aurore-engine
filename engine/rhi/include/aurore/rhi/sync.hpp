@@ -4,12 +4,9 @@
 
 namespace aurore::rhi {
 
-// The abstract usage/state a resource is in. This is a thin, faithful
-// mapping onto Vulkan Synchronization2 stage/access/layout concepts (see
-// ADR-0006): the RHI only exposes these raw transition primitives, it
-// does not decide *when* to use them — that is the Render Graph's job
-// (Phase 3). Intentionally minimal: only the states needed to render the
-// M2 triangle exist here; more are added as later milestones need them.
+// The abstract usage/state a resource is in, a thin mapping onto Synchronization2 stage, access
+// and layout (ADR-0006). The RHI exposes the raw transition primitives only; the render graph
+// decides when to use them. A state exists only when a pass needs it.
 enum class ResourceState {
     Undefined,
     TransferSrc,
@@ -17,27 +14,21 @@ enum class ResourceState {
     VertexBufferRead,
     ColorAttachmentWrite,
     PresentSrc,
-    // Sampled in a fragment shader via the bindless descriptor set (M3,
-    // R3/R4). Added alongside 2D texture upload support.
+    // Sampled in a fragment shader (the bindless table or a pass input).
     ShaderReadOnly,
-    // Written by depth/stencil tests during a dynamic-rendering pass (M3,
-    // render graph transient depth resource, R2/R6). Added alongside the
-    // render graph's depth+color pass.
+    // Written by depth tests during a dynamic-rendering pass.
     DepthAttachmentWrite,
-    // Written by a compute shader via a storage buffer/image binding
-    // (spec 0008, light-culling compute pass). Paired with
-    // ShaderReadOnly (above) via CommandList::memory_barrier() to
-    // express a compute-write -> fragment-read hazard for GPU-internal
-    // buffers that are not represented as RHI-managed
-    // BufferHandle/ImageHandle objects (see memory_barrier's comment).
+    // Written by a compute shader through a storage buffer or image binding. Paired with
+    // ShaderReadOnly through CommandList::memory_barrier() for a compute-write ->
+    // fragment-read hazard on memory that is not an RHI handle (see memory_barrier).
     ComputeWrite,
-    // Sampled (a texture / combined image sampler binding) by a compute shader (0024:T001a,
-    // ADR-0023 section 4): the compute-stage twin of ShaderReadOnly, in the same shader-read-only
+    // Sampled (a combined image sampler binding) by a compute shader (ADR-0023 section 4): the
+    // compute-stage twin of ShaderReadOnly, in the same shader-read-only
     // image layout. A compute pass that reads what an earlier compute dispatch wrote (the
     // environment's mip chain) transitions ComputeWrite -> ComputeShaderReadOnly between the two
     // dispatches.
     ComputeShaderReadOnly,
-    // Read as indirect draw arguments (ADR-0037 section 3, 0038:T003): a compute pass that writes
+    // Read as indirect draw arguments (ADR-0037 section 3): a compute pass that writes
     // CommandList::draw_indexed_indirect's arguments orders them with
     // memory_barrier(ComputeWrite, IndirectArgumentRead), and the next frame's rewrite with
     // memory_barrier(IndirectArgumentRead, ComputeWrite).
@@ -45,7 +36,7 @@ enum class ResourceState {
 };
 
 // A contiguous range of mip levels and array layers of one image (the colour aspect), the
-// addressing unit of the subresource-range CommandList::transition_image overload (0024:T001a).
+// addressing unit of the subresource-range CommandList::transition_image overload.
 struct ImageSubresourceRange {
     std::uint32_t base_mip = 0;
     std::uint32_t mip_count = 1;
@@ -77,10 +68,8 @@ struct BufferBarrier {
     ResourceState after = ResourceState::Undefined;
 };
 
-// Image barriers in M2 only apply to the swapchain's own images, which
-// the backend manages internally (there is no generic ImageHandle yet —
-// texture support is a later milestone). Exposed here only so
-// CommandList::transition_swapchain_image() has a typed description.
+// A transition of the current swapchain image, which the backend owns and no ImageHandle names
+// (CommandList::transition_swapchain_image).
 struct SwapchainImageBarrier {
     ResourceState before = ResourceState::Undefined;
     ResourceState after = ResourceState::Undefined;

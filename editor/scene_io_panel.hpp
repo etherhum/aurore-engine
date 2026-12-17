@@ -9,7 +9,7 @@ namespace aurore::editor {
 // what "load" means for its own Scene ownership (spec.md's "Open
 // questions": Scene::load merges into the existing Registry rather
 // than replacing it, so replacing the whole Scene object on load -
-// mirrors samples/scene_demo's Key::K handling - is the caller's
+// as the retired scene_demo sample's Key::K did - is the caller's
 // responsibility, not this panel's).
 struct SceneIoAction {
     bool save_clicked = false;

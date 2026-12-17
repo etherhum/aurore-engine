@@ -8,7 +8,7 @@
 // through meshes (a known limitation of the approved design).
 
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/world/components.hpp>
 
 #include <glm/gtc/quaternion.hpp>
 #include <optional>
@@ -44,7 +44,7 @@ inline constexpr int kBoxEdgeCount = 12;
 // kSphereCircleSegments segments each. The collider centre is offset in the entity's rotated
 // frame. A collider with a non-finite or non-positive dimension, or a non-finite centre or pose,
 // yields no segments.
-[[nodiscard]] std::vector<WorldSegment> collider_outline_segments(const ecs::Collider& collider,
+[[nodiscard]] std::vector<WorldSegment> collider_outline_segments(const world::Collider& collider,
                                                                   const ColliderPose& pose);
 
 // The character's capsule (ADR-0028 section 4, 0031:T002a). The character never tilts, so the
@@ -58,7 +58,7 @@ inline constexpr int kCapsuleArcSegments = kSphereCircleSegments / 2;
 inline constexpr int kCapsuleSegmentCount =
     (2 * kSphereCircleSegments) + 4 + (4 * kCapsuleArcSegments);
 [[nodiscard]] std::vector<WorldSegment>
-character_outline_segments(const ecs::CharacterController& controller, const core::Vec3& feet);
+character_outline_segments(const world::CharacterController& controller, const core::Vec3& feet);
 
 // The target rectangle in screen pixels (the viewport image).
 struct OutlineRect {

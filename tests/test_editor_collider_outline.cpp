@@ -1,4 +1,4 @@
-#include <aurore/ecs/components.hpp>
+#include <aurore/world/components.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -15,7 +15,6 @@
 
 using aurore::core::Mat4;
 using aurore::core::Vec3;
-using aurore::ecs::Collider;
 using aurore::editor::collider_outline_segments;
 using aurore::editor::collider_pose;
 using aurore::editor::ColliderPose;
@@ -27,6 +26,7 @@ using aurore::editor::project_outline_segment;
 using aurore::editor::WorldSegment;
 using aurore::physics::BoxShape;
 using aurore::physics::SphereShape;
+using aurore::world::Collider;
 using Catch::Approx;
 
 namespace {

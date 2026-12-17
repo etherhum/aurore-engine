@@ -1,8 +1,8 @@
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/world_transform.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -13,21 +13,21 @@
 #include <limits>
 
 #include "../editor/frame_selection.hpp"
-#include "null_device.hpp"
+#include "fake_rhi.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
-using aurore::ecs::MeshRenderer;
-using aurore::ecs::Transform;
 using aurore::editor::frame_entity;
 using aurore::editor::FrameCamera;
 using aurore::editor::kFrameFallbackRadius;
 using aurore::editor::kFrameMargin;
-using aurore::scene::Scene;
-using aurore::scene::WorldTransform;
+using aurore::scene_io::Scene;
+using aurore::world::MeshRenderer;
+using aurore::world::Transform;
+using aurore::world::WorldTransform;
 using Catch::Approx;
 
 namespace {
@@ -72,7 +72,7 @@ struct World {
         return entity;
     }
     void propagate() {
-        aurore::scene::propagate_world_transforms(scene.registry());
+        aurore::world::propagate_world_transforms(scene.registry());
     }
     [[nodiscard]] auto frame(Entity entity, const FrameCamera& cam = make_camera()) const {
         return frame_entity(scene.registry(), assets, entity, cam);
@@ -338,13 +338,13 @@ TEST_CASE("frame_entity terminates on a parent cycle", "[editor][frame]") {
 TEST_CASE("A point light is framed by its range and a directional light by the fallback radius",
           "[editor][frame]") {
     World world;
-    aurore::ecs::Light point = aurore::ecs::default_light(aurore::ecs::LightType::Point);
+    aurore::world::Light point = aurore::world::default_light(aurore::world::LightType::Point);
     point.range = 6.0F;
     const Entity lamp = world.make_entity(Transform{.position = {4.0F, 5.0F, 6.0F}});
-    world.scene.registry().emplace<aurore::ecs::Light>(lamp, point);
+    world.scene.registry().emplace<aurore::world::Light>(lamp, point);
     const Entity sun = world.make_entity(Transform{.position = {-1.0F, 2.0F, 0.0F}});
-    world.scene.registry().emplace<aurore::ecs::Light>(
-        sun, aurore::ecs::default_light(aurore::ecs::LightType::Directional));
+    world.scene.registry().emplace<aurore::world::Light>(
+        sun, aurore::world::default_light(aurore::world::LightType::Directional));
     world.propagate();
 
     const auto lamp_fit = world.frame(lamp);
@@ -363,16 +363,16 @@ TEST_CASE("A point light is framed by its range and a directional light by the f
 TEST_CASE("A light with an unusable range keeps the fallback radius and a mesh still wins",
           "[editor][frame]") {
     World world;
-    aurore::ecs::Light bad = aurore::ecs::default_light(aurore::ecs::LightType::Point);
+    aurore::world::Light bad = aurore::world::default_light(aurore::world::LightType::Point);
     bad.range = std::numeric_limits<float>::quiet_NaN();
     const Entity lamp = world.make_entity(Transform{});
-    world.scene.registry().emplace<aurore::ecs::Light>(lamp, bad);
+    world.scene.registry().emplace<aurore::world::Light>(lamp, bad);
 
     // A light entity that also draws a mesh is framed by the mesh bounds, not its range.
-    aurore::ecs::Light wide = aurore::ecs::default_light(aurore::ecs::LightType::Point);
+    aurore::world::Light wide = aurore::world::default_light(aurore::world::LightType::Point);
     wide.range = 50.0F;
     const Entity lit_cube = world.make_cube(Transform{});
-    world.scene.registry().emplace<aurore::ecs::Light>(lit_cube, wide);
+    world.scene.registry().emplace<aurore::world::Light>(lit_cube, wide);
     world.propagate();
 
     const auto lamp_fit = world.frame(lamp);

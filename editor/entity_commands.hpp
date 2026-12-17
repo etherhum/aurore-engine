@@ -9,7 +9,7 @@ class Registry;
 struct Entity;
 } // namespace aurore::ecs
 
-namespace aurore::scene {
+namespace aurore::scene_io {
 class Scene;
 }
 
@@ -24,7 +24,7 @@ class EditHistory;
 
 // Resolve both references at dispatch time: Load, New Scene and Play can replace them.
 // The hooks let EditorApp guard brush interactions and resolve assets without UI dependencies here.
-void register_entity_commands(CommandRegistry& commands, std::function<scene::Scene&()> scene,
+void register_entity_commands(CommandRegistry& commands, std::function<scene_io::Scene&()> scene,
                               std::function<EditHistory&()> history,
                               std::function<bool()> playing = {},
                               std::function<bool()> stroke_active = {},

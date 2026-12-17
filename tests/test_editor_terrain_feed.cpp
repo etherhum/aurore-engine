@@ -1,14 +1,15 @@
 // The editor's terrain feed (0037:T002 and T002a): which terrain it draws, when it rebuilds the
 // chunk meshes, the weight map and the layer textures, and what it hands the renderer.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/texture_asset.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
@@ -23,12 +24,13 @@
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
 using aurore::ecs::Registry;
-using aurore::ecs::Terrain;
-using aurore::ecs::Transform;
+using aurore::world::Terrain;
+using aurore::world::Transform;
 
 using aurore::editor::TerrainFeed;
 using aurore::editor::ViewMode;
-namespace scene = aurore::scene;
+namespace procedural = aurore::procedural;
+namespace world = aurore::world;
 namespace scene_renderer = aurore::scene_renderer;
 
 namespace {
@@ -42,7 +44,7 @@ Terrain small_terrain() {
     settings.generator.seed = 3;
     settings.generator.octaves = 3;
     settings.generator.wavelength_meters = 32.0F;
-    return scene::make_generated_terrain(settings);
+    return procedural::make_generated_terrain(settings);
 }
 
 Entity add_terrain(Registry& registry, Vec3 translation, Terrain terrain) {
@@ -89,10 +91,10 @@ TEST_CASE("the terrain feed builds every chunk at every level and describes the 
     CHECK(input->casts_shadow);
     CHECK(feed.input(ViewMode::Unlit)->flags == aurore::editor::instance_flags(ViewMode::Unlit));
 
-    // Chunk (1, 0) at level 1 matches scene::build_terrain_chunk: 16 B vertices of position and
+    // Chunk (1, 0) at level 1 matches world::build_terrain_chunk: 16 B vertices of position and
     // morph height, the 36 B attribute stream, the level's shared indices and bounds covering
     // every level.
-    const scene::TerrainChunkMesh mesh = scene::build_terrain_chunk(terrain, 1, 0, 1);
+    const world::TerrainChunkMesh mesh = world::build_terrain_chunk(terrain, 1, 0, 1);
     const scene_renderer::TerrainChunk& chunk = input->chunks[1];
     const std::vector<float> vertices = device.read_as<float>(chunk.lods[1].vertex_buffer);
     const std::size_t vertex_count = mesh.morph_heights.size();
@@ -107,7 +109,7 @@ TEST_CASE("the terrain feed builds every chunk at every level and describes the 
     CHECK(device.read_as<std::uint32_t>(input->index_buffers[1]) == mesh.indices);
     CHECK(input->index_counts[1] == mesh.indices.size());
     for (std::uint32_t lod = 0; lod < scene_renderer::kTerrainLodLevels; ++lod) {
-        const scene::TerrainChunkMesh level = scene::build_terrain_chunk(terrain, 1, 0, lod);
+        const world::TerrainChunkMesh level = world::build_terrain_chunk(terrain, 1, 0, lod);
         CHECK(chunk.bounds_min.x <= level.bounds_min.x);
         CHECK(chunk.bounds_min.y <= level.bounds_min.y);
         CHECK(chunk.bounds_max.y >= level.bounds_max.y);
@@ -153,8 +155,8 @@ TEST_CASE("the terrain feed rebuilds only when the terrain's geometry changes",
     const scene_renderer::TerrainInput* sculpted = feed.input(ViewMode::Lit);
     CHECK(sculpted->chunks[0].lods[0].vertex_buffer == kept_vertices);
     CHECK(sculpted->chunks[1].lods[0].vertex_buffer != old_vertices);
-    const scene::TerrainChunkMesh rebuilt =
-        scene::build_terrain_chunk(registry.get<Terrain>(entity), 1, 0, 0);
+    const world::TerrainChunkMesh rebuilt =
+        world::build_terrain_chunk(registry.get<Terrain>(entity), 1, 0, 0);
     CHECK(device.read_as<float>(sculpted->chunks[1].lods[0].attribute_buffer) ==
           rebuilt.attributes);
     // A height on the shared edge of four chunks (sample (64, 64)) rebuilds all four.
@@ -196,10 +198,10 @@ TEST_CASE("the terrain feed draws the colliding terrain only", "[editor][terrain
         TerrainFeed feed(device);
         const Entity entity = add_terrain(registry, Vec3{0.0F}, small_terrain());
         const Entity parent = registry.create();
-        registry.emplace<scene::Parent>(entity, scene::Parent{.parent = parent});
+        registry.emplace<world::Parent>(entity, world::Parent{.parent = parent});
         feed.update(registry, {});
         CHECK(feed.input(ViewMode::Lit) == nullptr);
-        registry.remove<scene::Parent>(entity);
+        registry.remove<world::Parent>(entity);
         registry.get<Terrain>(entity).heights.pop_back();
         feed.update(registry, {});
         CHECK(feed.input(ViewMode::Lit) == nullptr);
@@ -318,8 +320,8 @@ TEST_CASE("a throwing weight map upload leaves no destroyed handle behind", "[ed
 
 TEST_CASE("the terrain feed resolves the layers' textures when their assets change",
           "[editor][terrain]") {
-    using aurore::assets::AssetId;
     using aurore::assets::TextureRole;
+    using aurore::core::AssetId;
     aurore::test::CountingDevice device;
     Registry registry;
     TerrainFeed feed(device);
@@ -343,11 +345,11 @@ TEST_CASE("the terrain feed resolves the layers' textures when their assets chan
     Terrain terrain = small_terrain();
     const AssetId rock_color = AssetId::generate();
     const AssetId rock_normal = AssetId::generate();
-    terrain.layers[aurore::ecs::kTerrainRockLayer].base_color = rock_color;
-    terrain.layers[aurore::ecs::kTerrainRockLayer].normal = rock_normal;
-    terrain.layers[aurore::ecs::kTerrainRockLayer].tiling_meters = 6.0F;
-    terrain.layers[aurore::ecs::kTerrainRockLayer].blend_contrast = 0.8F;
-    terrain.layers[aurore::ecs::kTerrainRockLayer].triplanar = true;
+    terrain.layers[aurore::world::kTerrainRockLayer].base_color = rock_color;
+    terrain.layers[aurore::world::kTerrainRockLayer].normal = rock_normal;
+    terrain.layers[aurore::world::kTerrainRockLayer].tiling_meters = 6.0F;
+    terrain.layers[aurore::world::kTerrainRockLayer].blend_contrast = 0.8F;
+    terrain.layers[aurore::world::kTerrainRockLayer].triplanar = true;
     const Entity entity = add_terrain(registry, Vec3{0.0F}, terrain);
     feed.update(registry, resolver);
 
@@ -356,7 +358,7 @@ TEST_CASE("the terrain feed resolves the layers' textures when their assets chan
     CHECK(resolved.contains({rock_color.to_string(), TextureRole::Color}));
     CHECK(resolved.contains({rock_normal.to_string(), TextureRole::Data}));
     const scene_renderer::TerrainLayerInput& rock =
-        feed.material().layers[aurore::ecs::kTerrainRockLayer];
+        feed.material().layers[aurore::world::kTerrainRockLayer];
     CHECK(rock.base_color_texture == resolved.at({rock_color.to_string(), TextureRole::Color}));
     CHECK(rock.normal_texture == resolved.at({rock_normal.to_string(), TextureRole::Data}));
     CHECK(rock.roughness_texture == scene_renderer::kNoTexture);
@@ -365,7 +367,7 @@ TEST_CASE("the terrain feed resolves the layers' textures when their assets chan
     CHECK(rock.blend_contrast == 0.8F);
     CHECK(rock.triplanar);
     const scene_renderer::TerrainLayerInput& dirt =
-        feed.material().layers[aurore::ecs::kTerrainDirtLayer];
+        feed.material().layers[aurore::world::kTerrainDirtLayer];
     CHECK(dirt.base_color_texture == scene_renderer::kNoTexture);
     CHECK_FALSE(dirt.triplanar);
 
@@ -376,15 +378,15 @@ TEST_CASE("the terrain feed resolves the layers' textures when their assets chan
     CHECK(calls == 2);
 
     // A layer edit resolves the layers again; a map that does not resolve keeps its neutral value.
-    registry.get<Terrain>(entity).layers[aurore::ecs::kTerrainGrassLayer].height =
+    registry.get<Terrain>(entity).layers[aurore::world::kTerrainGrassLayer].height =
         AssetId::generate();
     feed.update(registry, [&](AssetId id, TextureRole role) {
         return role == TextureRole::Data && id != rock_normal ? scene_renderer::kNoTexture
                                                               : resolver(id, role);
     });
-    CHECK(feed.material().layers[aurore::ecs::kTerrainGrassLayer].height_texture ==
+    CHECK(feed.material().layers[aurore::world::kTerrainGrassLayer].height_texture ==
           scene_renderer::kNoTexture);
-    CHECK(
-        feed.input(ViewMode::Lit)->material.layers[aurore::ecs::kTerrainRockLayer].normal_texture ==
-        rock.normal_texture);
+    CHECK(feed.input(ViewMode::Lit)
+              ->material.layers[aurore::world::kTerrainRockLayer]
+              .normal_texture == rock.normal_texture);
 }

@@ -1,12 +1,12 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/material_asset.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/vegetation.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -28,11 +28,11 @@ public:
     virtual ~MaterialApplier() = default;
     // Replaces the material's values; false when it cannot (not resident, a texture that cannot
     // be resolved, a full device table). A false result leaves the material unchanged.
-    [[nodiscard]] virtual bool apply(const assets::AssetId& material,
+    [[nodiscard]] virtual bool apply(const core::AssetId& material,
                                      const assets::MaterialAsset& values) = 0;
     // The material's current values, nullopt when it is not resident.
     [[nodiscard]] virtual std::optional<assets::MaterialAsset>
-    current(const assets::AssetId& material) const = 0;
+    current(const core::AssetId& material) const = 0;
 };
 
 class SelectionState;
@@ -43,10 +43,10 @@ class SelectionState;
 // PhysicsEdit holds this state before and after an edit, so adding, removing, a shape change and
 // a value edit are all the same kind of entry.
 struct PhysicsState {
-    std::optional<ecs::RigidBody> rigid_body;
-    std::optional<ecs::Collider> collider;
-    std::optional<ecs::CharacterController> character_controller;
-    std::optional<ecs::Camera> camera;
+    std::optional<world::RigidBody> rigid_body;
+    std::optional<world::Collider> collider;
+    std::optional<world::CharacterController> character_controller;
+    std::optional<world::Camera> camera;
 };
 
 // The entity's current RigidBody, Collider, CharacterController and Camera (all nullopt for an
@@ -61,11 +61,11 @@ void apply_physics(ecs::Registry& registry, ecs::Entity entity, const PhysicsSta
 
 // A terrain's settings as the history sees them (ADR-0035 section 4, 0037:T003): the component with
 // empty heights and weights, so a settings edit costs no data.
-[[nodiscard]] ecs::Terrain terrain_settings(const ecs::Terrain& terrain);
+[[nodiscard]] world::Terrain terrain_settings(const world::Terrain& terrain);
 
 // Writes every setting of `settings` onto `target` except the sample count, which is bound to the
 // size of the data `target` keeps (heights and weights are untouched).
-void apply_terrain_settings(ecs::Terrain& target, const ecs::Terrain& settings);
+void apply_terrain_settings(world::Terrain& target, const world::Terrain& settings);
 
 // A rectangle of terrain samples (ADR-0035 section 4, 0037:T003a): `width` x `depth` samples from
 // sample (x, z); empty when either side is 0.
@@ -86,11 +86,11 @@ struct TerrainSampleRect {
 
 // The vegetation's settings as the history sees them (ADR-0037 section 7, 0038:T004): the component
 // without its instances, so a settings edit costs no instance data.
-[[nodiscard]] ecs::Vegetation vegetation_settings(const ecs::Vegetation& vegetation);
+[[nodiscard]] world::Vegetation vegetation_settings(const world::Vegetation& vegetation);
 
 // Writes the plant types and the grass settings of `settings` onto `target`; its instances are
 // untouched.
-void apply_vegetation_settings(ecs::Vegetation& target, const ecs::Vegetation& settings);
+void apply_vegetation_settings(world::Vegetation& target, const world::Vegetation& settings);
 
 // The height of one stored plant before and after a terrain height edit re-snapped it (ADR-0037
 // section 4): only the height moves, so only it is held.
@@ -128,13 +128,13 @@ public:
 
     // Value entries: the edit is already applied. An edit whose before and after are equal
     // records nothing. Every recorded edit clears the redo stack.
-    void record_transform(ecs::Entity entity, const ecs::Transform& before,
-                          const ecs::Transform& after);
+    void record_transform(ecs::Entity entity, const world::Transform& before,
+                          const world::Transform& after);
     // Explicit JSON edits retain even changes inside the gizmo's tolerance.
-    void record_exact_transform(ecs::Entity entity, const ecs::Transform& before,
-                                const ecs::Transform& after);
-    void record_mesh_renderer(ecs::Entity entity, const ecs::MeshRenderer& before,
-                              const ecs::MeshRenderer& after);
+    void record_exact_transform(ecs::Entity entity, const world::Transform& before,
+                                const world::Transform& after);
+    void record_mesh_renderer(ecs::Entity entity, const world::MeshRenderer& before,
+                              const world::MeshRenderer& after);
     // A name is its normalized text; nullopt means unnamed.
     void record_name(ecs::Entity entity, std::optional<std::string> before,
                      std::optional<std::string> after);
@@ -152,7 +152,7 @@ public:
     // These take plain values, no ImGui.
     void begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity);
     void begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity,
-                              const ecs::Transform& before);
+                              const world::Transform& before);
     void end_transform_edit(const ecs::Registry& registry);
     void cancel_transform_edit() noexcept;
     [[nodiscard]] bool transform_edit_open() const noexcept;
@@ -161,10 +161,10 @@ public:
     // Inspector drag or typed value is one entry holding the Light before and after. At most one
     // interaction of either kind is open: beginning one first ends the other, and an undo/redo
     // ends whichever is open. Values only, no ImGui.
-    void record_light(ecs::Entity entity, const ecs::Light& before, const ecs::Light& after);
+    void record_light(ecs::Entity entity, const world::Light& before, const world::Light& after);
     void begin_light_edit(const ecs::Registry& registry, ecs::Entity entity);
     void begin_light_edit(const ecs::Registry& registry, ecs::Entity entity,
-                          const ecs::Light& before);
+                          const world::Light& before);
     void end_light_edit(const ecs::Registry& registry);
     void cancel_light_edit() noexcept;
     [[nodiscard]] bool light_edit_open() const noexcept;
@@ -190,12 +190,12 @@ public:
     // onto the entity's existing terrain (apply_terrain_settings), keeping its data. The same
     // interaction coalescing as the Light component: begin captures the settings, end records one
     // settings edit if they changed; at most one interaction of any kind is open.
-    void record_terrain(ecs::Entity entity, std::optional<ecs::Terrain> before,
-                        std::optional<ecs::Terrain> after);
-    void record_terrain_settings(ecs::Entity entity, const ecs::Terrain& before,
-                                 const ecs::Terrain& after);
+    void record_terrain(ecs::Entity entity, std::optional<world::Terrain> before,
+                        std::optional<world::Terrain> after);
+    void record_terrain_settings(ecs::Entity entity, const world::Terrain& before,
+                                 const world::Terrain& after);
     void begin_terrain_edit(const ecs::Registry& registry, ecs::Entity entity,
-                            const ecs::Terrain& before);
+                            const world::Terrain& before);
     void end_terrain_edit(const ecs::Registry& registry);
     void cancel_terrain_edit() noexcept;
     [[nodiscard]] bool terrain_edit_open() const noexcept;
@@ -208,7 +208,7 @@ public:
                                 TerrainSampleRect rect, std::vector<std::uint16_t> before,
                                 std::vector<std::uint16_t> after);
     // One paint stroke (0037:T003b): the same for the layer weights, four bytes per sample
-    // (rect.samples() x ecs::kTerrainLayerCount each), replayed onto a terrain of that sample
+    // (rect.samples() x world::kTerrainLayerCount each), replayed onto a terrain of that sample
     // count.
     void record_terrain_weights(ecs::Entity entity, std::uint32_t sample_count,
                                 TerrainSampleRect rect, std::vector<std::uint8_t> before,
@@ -227,12 +227,12 @@ public:
     // A settings edit holds only vegetation_settings() and replays them onto the existing
     // component, keeping its instances; the same interaction coalescing as the Terrain (begin
     // captures, end records one entry if they changed; at most one interaction of any kind open).
-    void record_vegetation(ecs::Entity entity, std::optional<ecs::Vegetation> before,
-                           std::optional<ecs::Vegetation> after);
-    void record_vegetation_settings(ecs::Entity entity, const ecs::Vegetation& before,
-                                    const ecs::Vegetation& after);
+    void record_vegetation(ecs::Entity entity, std::optional<world::Vegetation> before,
+                           std::optional<world::Vegetation> after);
+    void record_vegetation_settings(ecs::Entity entity, const world::Vegetation& before,
+                                    const world::Vegetation& after);
     void begin_vegetation_edit(const ecs::Registry& registry, ecs::Entity entity,
-                               const ecs::Vegetation& before);
+                               const world::Vegetation& before);
     void end_vegetation_edit(const ecs::Registry& registry);
     void cancel_vegetation_edit() noexcept;
     [[nodiscard]] bool vegetation_edit_open() const noexcept;
@@ -241,8 +241,8 @@ public:
     // changed. `after` is read as the instances of `before` that it keeps, in their order, then new
     // ones; undo and redo rebuild each list exactly. Nothing is recorded for equal lists.
     void record_vegetation_instances(ecs::Entity entity,
-                                     const std::vector<ecs::PlantInstance>& before,
-                                     const std::vector<ecs::PlantInstance>& after);
+                                     const std::vector<world::PlantInstance>& before,
+                                     const std::vector<world::PlantInstance>& after);
 
     // Material edits (ADR-0021 section 9). Replaying a MaterialEdit needs the resident material
     // store, which the history does not know: `main` sets a MaterialApplier (not owned; it must
@@ -250,19 +250,19 @@ public:
     // failed apply (the history is cleared with an error, like any precondition failure).
     void set_material_applier(MaterialApplier* applier) noexcept;
     // An assignment (the entity's MaterialRef id, null = no reference) that was already applied.
-    void record_material_assignment(ecs::Entity entity, const assets::AssetId& before,
-                                    const assets::AssetId& after);
+    void record_material_assignment(ecs::Entity entity, const core::AssetId& before,
+                                    const core::AssetId& after);
     // A change of a material's values that was already applied (a texture slot change is one
     // such step). An edit whose before and after are equal records nothing.
-    void record_material(const assets::AssetId& material, const assets::MaterialAsset& before,
+    void record_material(const core::AssetId& material, const assets::MaterialAsset& before,
                          const assets::MaterialAsset& after);
     // The same interaction coalescing as the Light component (one factor drag or typed value is
     // one entry), at most one interaction of any kind open: beginning one first ends the others,
     // and an undo/redo ends whichever is open. begin captures the applier's current values (or
     // the given ones); end records one entry if the values changed since, and nothing otherwise
     // (also without an applier or when the material is no longer resident).
-    void begin_material_edit(const ecs::Registry& registry, const assets::AssetId& material);
-    void begin_material_edit(const ecs::Registry& registry, const assets::AssetId& material,
+    void begin_material_edit(const ecs::Registry& registry, const core::AssetId& material);
+    void begin_material_edit(const ecs::Registry& registry, const core::AssetId& material,
                              const assets::MaterialAsset& before);
     void end_material_edit();
     void cancel_material_edit() noexcept;
@@ -276,8 +276,8 @@ public:
     // where it started leaves no entry. At most one interaction of any kind is open: beginning
     // one first ends the others and any undo/redo ends this one; another recorded edit does not
     // close the bracket but splits it (the next change then starts a new entry).
-    void record_environment(const std::optional<scene::EnvironmentSettings>& before,
-                            const std::optional<scene::EnvironmentSettings>& after);
+    void record_environment(const std::optional<world::EnvironmentSettings>& before,
+                            const std::optional<world::EnvironmentSettings>& after);
     void begin_environment_edit(const ecs::Registry& registry);
     void end_environment_edit() noexcept;
     [[nodiscard]] bool environment_edit_open() const noexcept;
@@ -286,38 +286,39 @@ public:
     // undo step per change, and share the environment interaction: a drag of the EV100, the
     // aerosol density or the ground albedo is bracketed by begin/end_environment_edit and merges
     // into one entry. A sky of nullopt is "no computed sky".
-    void record_exposure(const scene::ExposureSettings& before,
-                         const scene::ExposureSettings& after);
-    void record_sky(const std::optional<scene::SkySettings>& before,
-                    const std::optional<scene::SkySettings>& after);
+    void record_exposure(const world::ExposureSettings& before,
+                         const world::ExposureSettings& after);
+    void record_sky(const std::optional<world::SkySettings>& before,
+                    const std::optional<world::SkySettings>& after);
     // The scene's volumetric fog (ADR-0034 section 7, 0036:T003), recorded and merged the same
     // way. A fog of nullopt is "no fog".
-    void record_fog(const std::optional<scene::FogSettings>& before,
-                    const std::optional<scene::FogSettings>& after);
+    void record_fog(const std::optional<world::FogSettings>& before,
+                    const std::optional<world::FogSettings>& after);
     // The scene's wind (ADR-0037 section 5, 0038:T002), recorded and merged the same way.
-    void record_wind(const scene::WindSettings& before, const scene::WindSettings& after);
+    void record_wind(const world::WindSettings& before, const world::WindSettings& after);
 
     // Structural entries: performed through entity_ops, recorded, and the shared selection
     // follows (created/duplicated entity selected). Return the same results as the entity_ops
     // function they wrap; nothing is recorded when they do nothing.
-    ecs::Entity create(scene::Scene& current_scene, SelectionState& selection, ecs::Entity parent);
+    ecs::Entity create(scene_io::Scene& current_scene, SelectionState& selection,
+                       ecs::Entity parent);
     // A new light under `parent` (entity_ops::create_light), selected and recorded as ONE entry
     // like create. Returns the new entity.
-    ecs::Entity create_light(scene::Scene& current_scene, SelectionState& selection,
-                             ecs::Entity parent, ecs::LightType type);
-    bool erase(scene::Scene& current_scene, SelectionState& selection, ecs::Entity entity);
+    ecs::Entity create_light(scene_io::Scene& current_scene, SelectionState& selection,
+                             ecs::Entity parent, world::LightType type);
+    bool erase(scene_io::Scene& current_scene, SelectionState& selection, ecs::Entity entity);
     // Moves `entity` to be the last child of `new_parent` (kNullEntity: a root) and records
     // it. Refused (false, nothing changed or recorded) for an invalid entity or parent, the
     // entity itself, or one of its descendants (KI-0016): that would build a Parent cycle.
-    bool reparent(scene::Scene& current_scene, ecs::Entity entity, ecs::Entity new_parent);
-    ecs::Entity duplicate(scene::Scene& current_scene, SelectionState& selection,
+    bool reparent(scene_io::Scene& current_scene, ecs::Entity entity, ecs::Entity new_parent);
+    ecs::Entity duplicate(scene_io::Scene& current_scene, SelectionState& selection,
                           ecs::Entity source);
     // Instantiates `snapshot` (entity_ops::instantiate_subtree) as the last child of `parent`
     // (kNullEntity or an invalid entity: a root), selects its root and records the whole subtree
     // as ONE entry, so a single undo removes it all and a redo recreates it (an imported model,
     // ADR-0019 section 5). Returns the new root, or kNullEntity (nothing created or recorded)
     // for an empty snapshot.
-    ecs::Entity insert_subtree(scene::Scene& current_scene, SelectionState& selection,
+    ecs::Entity insert_subtree(scene_io::Scene& current_scene, SelectionState& selection,
                                const EntitySnapshot& snapshot, ecs::Entity parent);
 
     // Replays the newest undo entry backwards / the newest redo entry forwards and moves it to
@@ -328,8 +329,8 @@ public:
     // interaction return false). Returns false when there is nothing to replay, or when an
     // entry's entities are no longer valid: that is an invariant violation under linear
     // history, so it is logged, nothing is mutated and the whole history is cleared.
-    bool undo(scene::Scene& current_scene, SelectionState& selection);
-    bool redo(scene::Scene& current_scene, SelectionState& selection);
+    bool undo(scene_io::Scene& current_scene, SelectionState& selection);
+    bool redo(scene_io::Scene& current_scene, SelectionState& selection);
 
     void clear() noexcept;
 
@@ -358,13 +359,13 @@ public:
 private:
     struct TransformEdit {
         ecs::Entity entity;
-        ecs::Transform before;
-        ecs::Transform after;
+        world::Transform before;
+        world::Transform after;
     };
     struct MeshRendererEdit {
         ecs::Entity entity;
-        ecs::MeshRenderer before;
-        ecs::MeshRenderer after;
+        world::MeshRenderer before;
+        world::MeshRenderer after;
     };
     struct NameEdit {
         ecs::Entity entity;
@@ -393,45 +394,45 @@ private:
     };
     struct LightEdit {
         ecs::Entity entity;
-        ecs::Light before;
-        ecs::Light after;
+        world::Light before;
+        world::Light after;
     };
     // The MaterialRef of an entity: a null id means the component is absent (ADR-0021 section 9).
     struct MaterialAssignmentEdit {
         ecs::Entity entity;
-        assets::AssetId before;
-        assets::AssetId after;
+        core::AssetId before;
+        core::AssetId after;
     };
     // The values of one material asset. No entity handle: the material is identified by its id,
     // and replay goes through the MaterialApplier.
     struct MaterialEdit {
-        assets::AssetId material;
+        core::AssetId material;
         assets::MaterialAsset before;
         assets::MaterialAsset after;
     };
     // The scene's environment (ADR-0023 section 6): nullopt is "no environment". No entity
     // handle and no asset reference to resolve: replay writes the value into the Scene.
     struct EnvironmentEdit {
-        std::optional<scene::EnvironmentSettings> before;
-        std::optional<scene::EnvironmentSettings> after;
+        std::optional<world::EnvironmentSettings> before;
+        std::optional<world::EnvironmentSettings> after;
     };
     // The scene's exposure and sky (ADR-0033 section 6): written into the Scene like the
     // environment.
     struct ExposureEdit {
-        scene::ExposureSettings before;
-        scene::ExposureSettings after;
+        world::ExposureSettings before;
+        world::ExposureSettings after;
     };
     struct SkyEdit {
-        std::optional<scene::SkySettings> before;
-        std::optional<scene::SkySettings> after;
+        std::optional<world::SkySettings> before;
+        std::optional<world::SkySettings> after;
     };
     struct FogEdit {
-        std::optional<scene::FogSettings> before;
-        std::optional<scene::FogSettings> after;
+        std::optional<world::FogSettings> before;
+        std::optional<world::FogSettings> after;
     };
     struct WindEdit {
-        scene::WindSettings before;
-        scene::WindSettings after;
+        world::WindSettings before;
+        world::WindSettings after;
     };
     // The RigidBody, Collider and CharacterController of one entity (ADR-0025 section 7).
     struct PhysicsEdit {
@@ -448,8 +449,8 @@ private:
     // (`settings_only`, data empty) replayed onto the existing terrain.
     struct TerrainEdit {
         ecs::Entity entity;
-        std::optional<ecs::Terrain> before;
-        std::optional<ecs::Terrain> after;
+        std::optional<world::Terrain> before;
+        std::optional<world::Terrain> after;
         bool settings_only = false;
         PlantHeights plants;
     };
@@ -466,8 +467,8 @@ private:
     // instances empty) replayed onto the existing one.
     struct VegetationEdit {
         ecs::Entity entity;
-        std::optional<ecs::Vegetation> before;
-        std::optional<ecs::Vegetation> after;
+        std::optional<world::Vegetation> before;
+        std::optional<world::Vegetation> after;
         bool settings_only = false;
     };
     // One fill or stroke (record_vegetation_instances): `before_count` instances before it; the
@@ -477,8 +478,8 @@ private:
         ecs::Entity entity;
         std::size_t before_count = 0;
         std::vector<std::uint32_t> removed_indices;
-        std::vector<ecs::PlantInstance> removed;
-        std::vector<ecs::PlantInstance> added;
+        std::vector<world::PlantInstance> removed;
+        std::vector<world::PlantInstance> added;
     };
     // The layer weights of one paint stroke's dirty rectangle (record_terrain_weights).
     struct TerrainWeightsEdit {
@@ -504,7 +505,7 @@ private:
     // open environment interaction's entry while it is the newest.
     template <typename Edit, typename Value>
     void record_scene_setting(const Value& before, const Value& after);
-    bool replay(scene::Scene& current_scene, SelectionState& selection, bool undoing);
+    bool replay(scene_io::Scene& current_scene, SelectionState& selection, bool undoing);
     void rewrite_handles(const std::vector<HandleRemap>& remap);
 
     EditHistoryLimits limits_;
@@ -515,12 +516,12 @@ private:
 
     struct OpenTransformEdit {
         ecs::Entity entity;
-        ecs::Transform before;
+        world::Transform before;
     };
     std::optional<OpenTransformEdit> open_edit_;
     struct OpenLightEdit {
         ecs::Entity entity;
-        ecs::Light before;
+        world::Light before;
     };
     std::optional<OpenLightEdit> open_light_edit_;
     struct OpenPhysicsEdit {
@@ -530,16 +531,16 @@ private:
     std::optional<OpenPhysicsEdit> open_physics_edit_;
     struct OpenTerrainEdit {
         ecs::Entity entity;
-        ecs::Terrain before; // settings only
+        world::Terrain before; // settings only
     };
     std::optional<OpenTerrainEdit> open_terrain_edit_;
     struct OpenVegetationEdit {
         ecs::Entity entity;
-        ecs::Vegetation before; // settings only
+        world::Vegetation before; // settings only
     };
     std::optional<OpenVegetationEdit> open_vegetation_edit_;
     struct OpenMaterialEdit {
-        assets::AssetId material;
+        core::AssetId material;
         assets::MaterialAsset before;
     };
     std::optional<OpenMaterialEdit> open_material_edit_;

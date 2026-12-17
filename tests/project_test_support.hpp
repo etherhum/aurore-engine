@@ -1,8 +1,8 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_metadata.hpp>
 #include <aurore/assets/project.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -19,7 +19,7 @@ struct TempDir {
 
     explicit TempDir(const std::string& prefix)
         : root(std::filesystem::temp_directory_path() /
-               (prefix + assets::AssetId::generate().to_string())) {
+               (prefix + core::AssetId::generate().to_string())) {
         std::filesystem::create_directories(root);
     }
     ~TempDir() {
@@ -56,7 +56,7 @@ inline void write_project(const std::filesystem::path& root, const std::string& 
 
 // Writes `<source>.meta.json` with the given id in the sidecar format (the source file itself is
 // not touched or required). The importer name follows the kind like the engine's own sidecars.
-inline void write_sidecar(const std::filesystem::path& source, assets::AssetId id,
+inline void write_sidecar(const std::filesystem::path& source, core::AssetId id,
                           assets::AssetKind kind = assets::AssetKind::Mesh) {
     std::filesystem::path sidecar = source;
     sidecar += ".meta.json";

@@ -1,9 +1,9 @@
 #pragma once
 
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/simulation/camera_system.hpp>
+#include <aurore/world/components.hpp>
 
 #include <cstddef>
 #include <glm/gtc/quaternion.hpp>
@@ -41,7 +41,7 @@ struct BodyPose {
 // determinism and the saved scene are unaffected.
 //
 // Moved roots are the entities Play moves: the character's entity and every dynamic physics body
-// (scene::classify_physics_body, MotionType::Dynamic); only roots move in Play, children follow
+// (world::classify_physics_body, MotionType::Dynamic); only roots move in Play, children follow
 // through world-transform propagation. Per tick the owner calls before_tick(), runs the tick and
 // calls after_tick() with the same arguments. An entity has a previous pose only when it was a
 // moved root after the last tick and its Transform still holds that recorded pose before this one;
@@ -61,8 +61,8 @@ public:
     // The Transform to draw `entity` with at `alpha`: its blended pose with `live`'s scale when it
     // has a previous pose and `live` still holds the recorded current one; `live` otherwise (not a
     // moved root, a snap, or edited since the tick).
-    [[nodiscard]] ecs::Transform transform(ecs::Entity entity, const ecs::Transform& live,
-                                           float alpha) const;
+    [[nodiscard]] world::Transform transform(ecs::Entity entity, const world::Transform& live,
+                                             float alpha) const;
 
     // The follow camera's state to render with at `alpha`; nullopt while the camera was inactive
     // after the last tick (the caller then uses the camera system's own state, if any).

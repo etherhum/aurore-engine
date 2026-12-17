@@ -6,23 +6,10 @@
 #include <cstdint>
 #include <vulkan/vulkan.h>
 
-// Narrow escape hatch for tool code (spec 0012-editor-shell) that must
-// integrate with a third-party library requiring raw Vulkan handles
-// (Dear ImGui's Vulkan backend). ADR-0003 ("no gameplay/engine code may
-// call Vulkan directly") still applies to engine/gameplay code - this
-// header exists specifically so a *tool* consuming the engine (the
-// editor, not engine/gameplay code) can bridge to a library with no
-// backend-agnostic integration story of its own. Deliberately kept
-// separate from engine/rhi's backend-agnostic public headers
-// (device.hpp, handles.hpp, etc., none of which include this or any
-// Vulkan header) - this is additive surface on the concrete Vulkan
-// backend only, not a change to the abstract RHI interface.
-//
-// Only the Vulkan backend implements native_handles()/
-// command_buffer_handle() - both throw std::bad_cast if `device`/`cmd`
-// were not created by the Vulkan backend. Currently the only backend
-// exists, so this is always safe in practice; documented since
-// ADR-0003 permits multiple backends in principle.
+// Narrow escape hatch for tool code (the editor) that bridges to a library needing raw Vulkan
+// handles (Dear ImGui's Vulkan backend). Engine and gameplay code never use it (ADR-0003), and no
+// backend-agnostic RHI header includes it. Every function throws std::bad_cast when `device` or
+// `cmd` was not created by the Vulkan backend.
 namespace aurore::rhi::vulkan {
 
 struct NativeHandles {
@@ -37,15 +24,11 @@ struct NativeHandles {
 
 [[nodiscard]] NativeHandles native_handles(Device& device);
 
-// The raw VkImageView backing `image` (spec 0012-editor-shell T003 -
-// the editor's viewport panel registers this with Dear ImGui's Vulkan
-// backend via ImGui_ImplVulkan_AddTexture). `image` must have been
-// created via this Device (any ImageHandle from Device::create_image).
+// The raw VkImageView backing `image`, which must come from this device's create_image (the
+// editor viewport registers it with ImGui_ImplVulkan_AddTexture).
 [[nodiscard]] VkImageView image_view_handle(Device& device, ImageHandle image);
 
-// The raw VkCommandBuffer currently being recorded by `cmd` (valid only
-// during a Device::render_frame() callback, mirrors CommandList's own
-// usage contract).
+// The raw VkCommandBuffer `cmd` records into; valid only during a Device::render_frame callback.
 [[nodiscard]] VkCommandBuffer command_buffer_handle(CommandList& cmd);
 
 } // namespace aurore::rhi::vulkan

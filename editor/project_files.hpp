@@ -4,6 +4,8 @@
 // Mesh... and the material texture slots): the inside-Assets test and a ledger that puts the
 // project back exactly as it was when a copy fails midway.
 
+#include <aurore/core/utf8.hpp>
+
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -42,7 +44,7 @@ public:
         }
         std::filesystem::create_directories(directory, ec);
         if (ec) {
-            throw std::runtime_error("cannot create " + scene_path_to_text(directory) + ": " +
+            throw std::runtime_error("cannot create " + core::to_utf8(directory) + ": " +
                                      ec.message());
         }
     }
@@ -52,8 +54,8 @@ public:
         // checked absent, so removing it on rollback never touches anything that was not ours.
         files_.push_back(to);
         if (!std::filesystem::copy_file(from, to, std::filesystem::copy_options::none, ec)) {
-            throw std::runtime_error("cannot copy " + scene_path_to_text(from) + " to " +
-                                     scene_path_to_text(to) +
+            throw std::runtime_error("cannot copy " + core::to_utf8(from) + " to " +
+                                     core::to_utf8(to) +
                                      (ec ? ": " + ec.message() : ": the destination exists"));
         }
     }

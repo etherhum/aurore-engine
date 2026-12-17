@@ -1,5 +1,5 @@
 // Alpha-tested shadow caster, vertex stage (0038:T001, ADR-0037 section 2). The same transform as
-// shadow_depth.vert.slang's INSTANCED_TRANSFORM = 1 permutation (stream 0 position, stream 2's
+// shadow_depth.vert.slang (stream 0 position, stream 2's
 // model columns at locations 3-6), plus the UV of stream 1 (location 1) for the fragment stage's
 // alpha test. The push constant starts with the cascade's light view-projection, like
 // shadow_depth.vert.slang; the material and texture indices after it are read by

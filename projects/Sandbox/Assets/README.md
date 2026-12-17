@@ -238,7 +238,8 @@ terrain, sky, sun, fog, wind, player and follow camera, unchanged) plus a `Veget
 A-C and the small tree, the firs and the tree colliding in Play) scattered over the whole terrain
 by their rules (about 2,200 plants, 13 trees and 48 firs), and the default procedural grass. The
 generator in `tests/test_vegetation_scene.cpp` rebuilds it byte for byte with its sidecar files
-(`vegetation_scene.terrain0.r16`, `.terrain0.splat` and `vegetation_scene.vegetation7.veg`).
+(`vegetation_scene.terrain.<hash16>.r16`, `.splat` and `vegetation_scene.vegetation.<hash16>.veg`,
+named after their content since 0043:T005).
 
 ## Environments (0024:T002, ADR-0023 sections 1 and 2)
 

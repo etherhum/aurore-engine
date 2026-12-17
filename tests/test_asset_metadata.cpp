@@ -38,18 +38,18 @@ TEST_CASE("compute_content_hash() is deterministic and content-sensitive", "[ass
     ScopedTestFile file{"hash_test.txt"};
     write_file(file.source, "hello world");
 
-    const std::string hash_a = compute_content_hash(file.source);
-    const std::string hash_b = compute_content_hash(file.source);
+    const std::string hash_a = compute_content_hash(file.source).value();
+    const std::string hash_b = compute_content_hash(file.source).value();
     CHECK(hash_a == hash_b);
     CHECK(hash_a.size() == 16); // 64-bit FNV-1a64 hex digest.
 
     write_file(file.source, "different contents");
-    const std::string hash_c = compute_content_hash(file.source);
+    const std::string hash_c = compute_content_hash(file.source).value();
     CHECK(hash_c != hash_a);
 }
 
-TEST_CASE("compute_content_hash() throws for a missing file", "[assets]") {
-    CHECK_THROWS(compute_content_hash(temp_source_path("does_not_exist.txt")));
+TEST_CASE("compute_content_hash() fails for a missing file", "[assets]") {
+    CHECK_FALSE(compute_content_hash(temp_source_path("does_not_exist.txt")).has_value());
 }
 
 TEST_CASE("load_or_create_sidecar() mints and persists a new AssetId for a fresh source",
@@ -57,11 +57,11 @@ TEST_CASE("load_or_create_sidecar() mints and persists a new AssetId for a fresh
     ScopedTestFile file{"fresh_source.txt"};
     write_file(file.source, "some content");
 
-    const AssetMetadata metadata = load_or_create_sidecar(file.source, "test_importer", 1);
+    const AssetMetadata metadata = load_or_create_sidecar(file.source, "test_importer", 1).value();
     CHECK_FALSE(metadata.id.is_null());
     CHECK(metadata.importer_name == "test_importer");
     CHECK(metadata.importer_version == 1);
-    CHECK(metadata.content_hash == compute_content_hash(file.source));
+    CHECK(metadata.content_hash == compute_content_hash(file.source).value());
 
     std::filesystem::path sidecar = file.source;
     sidecar += ".meta.json";
@@ -72,30 +72,32 @@ TEST_CASE("load_or_create_sidecar() reads an existing sidecar rather than re-min
     ScopedTestFile file{"existing_sidecar.txt"};
     write_file(file.source, "some content");
 
-    const AssetMetadata first = load_or_create_sidecar(file.source, "test_importer", 1);
-    const AssetMetadata second = load_or_create_sidecar(file.source, "test_importer", 1);
+    const AssetMetadata first = load_or_create_sidecar(file.source, "test_importer", 1).value();
+    const AssetMetadata second = load_or_create_sidecar(file.source, "test_importer", 1).value();
 
     CHECK(first.id == second.id); // NOT re-minted on the second call.
     CHECK(first == second);
 }
 
-TEST_CASE("load_or_create_sidecar() throws for a missing source file", "[assets]") {
-    CHECK_THROWS(
-        load_or_create_sidecar(temp_source_path("does_not_exist.txt"), "test_importer", 1));
+TEST_CASE("load_or_create_sidecar() fails for a missing source file", "[assets]") {
+    const auto result =
+        load_or_create_sidecar(temp_source_path("does_not_exist.txt"), "test_importer", 1);
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == aurore::core::ErrorCode::Io);
 }
 
 TEST_CASE("A changed source file is detected as stale via content_hash comparison", "[assets]") {
     ScopedTestFile file{"stale_detection.txt"};
     write_file(file.source, "original content");
 
-    const AssetMetadata metadata = load_or_create_sidecar(file.source, "test_importer", 1);
+    const AssetMetadata metadata = load_or_create_sidecar(file.source, "test_importer", 1).value();
 
     // Modify the source file after the sidecar was written - spec.md's
     // non-goals: no automatic reimport, but the mismatch itself must be
     // detectable via a plain comparison (Phase 12b will act on this;
     // this milestone only proves the signal exists and is correct).
     write_file(file.source, "modified content");
-    const std::string current_hash = compute_content_hash(file.source);
+    const std::string current_hash = compute_content_hash(file.source).value();
 
     CHECK(current_hash != metadata.content_hash);
 }

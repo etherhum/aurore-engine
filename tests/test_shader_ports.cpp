@@ -96,8 +96,8 @@ TEST_CASE("textured_mesh.vert.slang compiles with the expected push constant lay
     // 4 padding + camera_forward (12) + screen_width/height (8) +
     // near_plane/far_plane (8, spec 0008 T010) + 4 padding = 128 bytes
     // (the guaranteed Vulkan minimum) - matches sizeof(PushConstants)
-    // in engine/rhi/vulkan/src/vulkan_pipeline.cpp and
-    // samples/textured_mesh_demo/main.cpp. The vertex shader's own
+    // in engine/rhi/vulkan/src/vulkan_pipeline.cpp and the scene
+    // renderer's push constants. The vertex shader's own
     // struct only declares the fields it actually reads (a prefix of
     // the full 128-byte range), but slangc's reflection still reports
     // the full pipeline-layout-range size here.
@@ -169,57 +169,33 @@ CompiledShader compile_with(const char* file_name, ShaderStage stage, const char
 
 } // namespace
 
-TEST_CASE("scene renderer permutation keys default to the pre-existing shaders",
+TEST_CASE("scene renderer permutation keys default to the colour-only shaders",
           "[shader_system][shader_ports][scene_renderer]") {
-    // INSTANCED_TRANSFORM / ENTITY_ID_OUTPUT (0021:T001a) must not change any pre-existing
-    // permutation: leaving them undefined compiles exactly like defining them as 0.
-    const auto vert_default =
-        compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "tm_vert_default", {});
-    const auto vert_zero = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex,
-                                        "tm_vert_zero", {{"INSTANCED_TRANSFORM", "0"}});
-    REQUIRE_FALSE(vert_default.spirv.empty());
-    CHECK(vert_default.spirv == vert_zero.spirv);
-
+    // ENTITY_ID_OUTPUT (0021:T001a) defaults to 0: leaving it undefined compiles exactly like
+    // defining it as 0.
     const auto frag_default =
         compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "tm_frag_default", {});
-    const auto frag_zero =
-        compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "tm_frag_zero",
-                     {{"INSTANCED_TRANSFORM", "0"}, {"ENTITY_ID_OUTPUT", "0"}});
+    const auto frag_zero = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
+                                        "tm_frag_zero", {{"ENTITY_ID_OUTPUT", "0"}});
     REQUIRE_FALSE(frag_default.spirv.empty());
     CHECK(frag_default.spirv == frag_zero.spirv);
-
-    const auto shadow_default =
-        compile_with("shadow_depth.vert.slang", ShaderStage::Vertex, "sd_default", {});
-    const auto shadow_zero = compile_with("shadow_depth.vert.slang", ShaderStage::Vertex, "sd_zero",
-                                          {{"INSTANCED_TRANSFORM", "0"}});
-    REQUIRE_FALSE(shadow_default.spirv.empty());
-    CHECK(shadow_default.spirv == shadow_zero.spirv);
 }
 
 TEST_CASE("scene renderer permutations compile and keep the pipeline-layout contract",
           "[shader_system][shader_ports][scene_renderer]") {
-    const auto vert_base =
+    const auto vert =
         compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "tm_vert_default", {});
-    const auto vert_inst = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex,
-                                        "tm_vert_inst", {{"INSTANCED_TRANSFORM", "1"}});
-    REQUIRE_FALSE(vert_inst.spirv.empty());
-    CHECK(vert_inst.spirv != vert_base.spirv);
-    const ShaderParameter* vert_pc = find_by_name(vert_inst.reflection, "pc");
+    REQUIRE_FALSE(vert.spirv.empty());
+    const ShaderParameter* vert_pc = find_by_name(vert.reflection, "pc");
     REQUIRE(vert_pc != nullptr);
     CHECK(vert_pc->push_constant_size == 128); // the instance stream adds no push constants
 
     const auto frag_base =
         compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "tm_frag_default", {});
-    const auto frag_inst = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
-                                        "tm_frag_inst", {{"INSTANCED_TRANSFORM", "1"}});
-    const auto frag_id =
-        compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "tm_frag_inst_id",
-                     {{"INSTANCED_TRANSFORM", "1"}, {"ENTITY_ID_OUTPUT", "1"}});
-    const auto frag_id_only = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
-                                           "tm_frag_id", {{"ENTITY_ID_OUTPUT", "1"}});
-    for (const CompiledShader* shader : {&frag_inst, &frag_id, &frag_id_only}) {
+    const auto frag_id = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
+                                      "tm_frag_id", {{"ENTITY_ID_OUTPUT", "1"}});
+    for (const CompiledShader* shader : {&frag_base, &frag_id}) {
         REQUIRE_FALSE(shader->spirv.empty());
-        CHECK(shader->spirv != frag_base.spirv);
         const ShaderParameter* textures = find_by_name(shader->reflection, "textures");
         REQUIRE(textures != nullptr);
         CHECK(textures->set == 0);
@@ -228,16 +204,12 @@ TEST_CASE("scene renderer permutations compile and keep the pipeline-layout cont
         REQUIRE(pc != nullptr);
         CHECK(pc->push_constant_size == 128);
     }
-    CHECK(frag_id.spirv != frag_inst.spirv);
-    CHECK(frag_id.spirv != frag_id_only.spirv);
+    CHECK(frag_id.spirv != frag_base.spirv);
 
-    const auto shadow_base =
+    const auto shadow =
         compile_with("shadow_depth.vert.slang", ShaderStage::Vertex, "sd_default", {});
-    const auto shadow_inst = compile_with("shadow_depth.vert.slang", ShaderStage::Vertex, "sd_inst",
-                                          {{"INSTANCED_TRANSFORM", "1"}});
-    REQUIRE_FALSE(shadow_inst.spirv.empty());
-    CHECK(shadow_inst.spirv != shadow_base.spirv);
-    const ShaderParameter* shadow_pc = find_by_name(shadow_inst.reflection, "pc");
+    REQUIRE_FALSE(shadow.spirv.empty());
+    const ShaderParameter* shadow_pc = find_by_name(shadow.reflection, "pc");
     REQUIRE(shadow_pc != nullptr);
     CHECK(shadow_pc->push_constant_size == 64); // the light view-projection stays the only constant
 }
@@ -353,19 +325,16 @@ TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struc
         {"alpha_cutoff", offsetof(MaterialParams, alpha_cutoff)},
         {"translucency", offsetof(MaterialParams, translucency)},
     };
-    // The lit stage with and without the instance stream and the alpha test, and the alpha-tested
-    // shadow caster (0038:T001), all read the same record.
+    // The lit stage with and without the alpha test, and the alpha-tested shadow caster
+    // (0038:T001), all read the same record.
     struct Variant {
         const char* source;
         const char* scratch;
         std::vector<std::pair<std::string, std::string>> defines;
     };
     const std::vector<Variant> variants = {
-        {"textured_mesh.frag.slang", "mp_frag_0", {{"INSTANCED_TRANSFORM", "0"}}},
-        {"textured_mesh.frag.slang", "mp_frag_1", {{"INSTANCED_TRANSFORM", "1"}}},
-        {"textured_mesh.frag.slang",
-         "mp_frag_alpha",
-         {{"INSTANCED_TRANSFORM", "1"}, {"USE_ALPHA_TEST", "1"}}},
+        {"textured_mesh.frag.slang", "mp_frag", {}},
+        {"textured_mesh.frag.slang", "mp_frag_alpha", {{"USE_ALPHA_TEST", "1"}}},
         {"shadow_alpha.frag.slang", "mp_shadow_alpha", {}},
     };
     for (const Variant& variant : variants) {
@@ -423,10 +392,10 @@ std::vector<std::uint32_t> interface_locations(const std::vector<std::uint32_t>&
 
 TEST_CASE("the instanced vertex shader reads the tangent at location 10 and passes it on",
           "[shader_system][shader_ports][scene_renderer][tangent]") {
-    const auto vert_inst = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex,
-                                        "tg_vert_inst", {{"INSTANCED_TRANSFORM", "1"}});
-    const auto frag_inst = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
-                                        "tg_frag_inst", {{"INSTANCED_TRANSFORM", "1"}});
+    const auto vert_inst =
+        compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "tg_vert_inst", {});
+    const auto frag_inst =
+        compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "tg_frag_inst", {});
     REQUIRE_FALSE(vert_inst.spirv.empty());
     REQUIRE_FALSE(frag_inst.spirv.empty());
 
@@ -447,19 +416,6 @@ TEST_CASE("the instanced vertex shader reads the tangent at location 10 and pass
     }
     // The fragment stage now consumes the world tangent (location 6, the last varying).
     CHECK(std::ranges::find(fragment_inputs, 6U) != fragment_inputs.end());
-}
-
-TEST_CASE("the world-space vertex permutation has no tangent",
-          "[shader_system][shader_ports][tangent]") {
-    const auto vert = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "tg_vert_world",
-                                   {{"INSTANCED_TRANSFORM", "0"}});
-    const auto frag = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
-                                   "tg_frag_world", {{"INSTANCED_TRANSFORM", "0"}});
-    REQUIRE_FALSE(vert.spirv.empty());
-    CHECK(interface_locations(vert.spirv, 1) == std::vector<std::uint32_t>{0, 1, 2});
-    const std::vector<std::uint32_t> outputs = interface_locations(vert.spirv, 3);
-    CHECK(outputs.size() == 3);
-    CHECK(outputs == interface_locations(frag.spirv, 1));
 }
 
 TEST_CASE("the alpha-tested shadow caster reads the UV stream and passes it to its fragment stage",
@@ -877,8 +833,8 @@ TEST_CASE("the grass passes read the vegetation record at set 0 binding 18, the 
     REQUIRE(blade_record != nullptr);
     CHECK(blade_record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
     CHECK(interface_locations(blades.spirv, 1) == std::vector<std::uint32_t>{0, 1, 2, 3});
-    const auto lit = compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "grass_lit_vert",
-                                  {{"INSTANCED_TRANSFORM", "1"}});
+    const auto lit =
+        compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "grass_lit_vert", {});
     REQUIRE_FALSE(lit.spirv.empty());
     CHECK(interface_locations(blades.spirv, 3) == interface_locations(lit.spirv, 3));
 
@@ -1058,9 +1014,9 @@ TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 s
     };
     const Permutation permutations[] = {
         {"envfrag_default", {}, true},
-        {"envfrag_instanced", {{"INSTANCED_TRANSFORM", "1"}, {"ENABLE_SHADOWS", "1"}}, true},
-        {"envfrag_sample", {{"INSTANCED_TRANSFORM", "0"}, {"ENABLE_SHADOWS", "0"}}, true},
-        {"envfrag_heatmap", {{"INSTANCED_TRANSFORM", "1"}, {"DEBUG_HEATMAP", "1"}}, false},
+        {"envfrag_shadows", {{"ENABLE_SHADOWS", "1"}}, true},
+        {"envfrag_no_shadows", {{"ENABLE_SHADOWS", "0"}}, true},
+        {"envfrag_heatmap", {{"DEBUG_HEATMAP", "1"}}, false},
     };
     for (const Permutation& permutation : permutations) {
         CAPTURE(permutation.scratch);

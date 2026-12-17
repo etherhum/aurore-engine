@@ -1,7 +1,7 @@
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -249,7 +249,7 @@ TEST_CASE("NameEditSession never overflows its buffer for an over-long stored na
 
 TEST_CASE("A committed name edit is one undo entry that restores the previous text or unnamed",
           "[editor][name][history]") {
-    aurore::scene::Scene scene;
+    aurore::scene_io::Scene scene;
     SelectionState selection;
     EditHistory history;
     const Entity entity = scene.registry().create();

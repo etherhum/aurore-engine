@@ -3,9 +3,9 @@
 
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/rhi/command_list.hpp>
-#include <aurore/scene/terrain.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
+#include <aurore/world/terrain.hpp>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "counting_device.hpp"
+#include "fake_rhi.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -96,9 +97,9 @@ core::Camera camera_at(core::Vec3 position, core::Vec3 target) {
 } // namespace
 
 TEST_CASE("the renderer's terrain constants match the scene's chunk meshes", "[terrain][render]") {
-    STATIC_REQUIRE(kTerrainLodLevels == scene::kTerrainLodCount);
+    STATIC_REQUIRE(kTerrainLodLevels == world::kTerrainLodCount);
     STATIC_REQUIRE(kTerrainVertexStride == 4 * sizeof(float));
-    STATIC_REQUIRE(scene::kTerrainAttributeFloats * sizeof(float) == kAttributeStride);
+    STATIC_REQUIRE(world::kTerrainAttributeFloats * sizeof(float) == kAttributeStride);
     STATIC_REQUIRE(kTerrainMorphStart < kTerrainMorphEnd);
     STATIC_REQUIRE(kTerrainMorphEnd < 1.0F);
 }
@@ -308,24 +309,15 @@ TEST_CASE("plan_terrain gives every chunk an instance and culls per view and per
 namespace {
 
 // Records the draws of a pass: 'm' an indexed draw, 'b' a non-indexed one.
-class TerrainRecorder final : public rhi::CommandList {
+class TerrainRecorder final : public aurore::test::FakeCommandListBase {
 public:
     std::string order;
     std::vector<rhi::PipelineHandle> pipelines;
     std::vector<std::uint32_t> first_instances;
 
-    void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
-    void begin_rendering(const float*, rhi::ImageHandle, float) override {}
-    void end_rendering() override {}
-    void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t, float) override {}
-    void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {}
     void bind_pipeline(rhi::PipelineHandle pipeline) override {
         pipelines.push_back(pipeline);
     }
-    void bind_vertex_buffer(rhi::BufferHandle) override {}
-    void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle>,
-                             std::span<const std::uint64_t>) override {}
-    void bind_index_buffer(rhi::BufferHandle) override {}
     void draw(std::uint32_t) override {
         order.push_back('b');
     }
@@ -338,14 +330,6 @@ public:
                                std::uint32_t) override {
         order.push_back('v');
     }
-    void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
-    void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
-    void transition_image(rhi::ImageHandle, const rhi::ImageSubresourceRange&, rhi::ResourceState,
-                          rhi::ResourceState) override {}
-    void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {}
-    void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc&) override {}
-    void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {}
-    void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
 };
 
 lighting::LightData sun() {

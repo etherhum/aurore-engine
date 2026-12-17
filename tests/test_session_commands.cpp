@@ -1,4 +1,5 @@
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,7 +13,7 @@ TEST_CASE("capture_view only publishes a successfully written submitted image",
     using namespace aurore::editor;
     aurore::test::TempDir dir{"aurore_capture_"};
     const auto path = dir.root / "view.png";
-    const nlohmann::json args = {{"path", scene_path_to_text(path)}};
+    const nlohmann::json args = {{"path", aurore::core::to_utf8(path)}};
     CommandRegistry commands;
     int reads = 0;
     std::optional<CapturedView> frame;

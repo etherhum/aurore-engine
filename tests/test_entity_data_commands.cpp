@@ -1,5 +1,6 @@
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/terrain.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,20 +13,20 @@ TEST_CASE("Terrain and vegetation accept their text JSON and reject damaged bina
           "[editor][commands][entity]") {
     using namespace aurore;
     using nlohmann::json;
-    scene::Scene world;
+    scene_io::Scene world;
     auto& registry = world.registry();
     const auto entity = registry.create(ecs::EntityGuid{1});
-    registry.emplace<ecs::Transform>(entity);
-    ecs::Terrain settings;
-    settings.sample_count = scene::kMinTerrainSampleCount;
-    registry.emplace<ecs::Terrain>(entity, scene::make_generated_terrain(settings));
-    registry.emplace<ecs::Vegetation>(entity);
+    registry.emplace<world::Transform>(entity);
+    world::Terrain settings;
+    settings.sample_count = world::kMinTerrainSampleCount;
+    registry.emplace<world::Terrain>(entity, procedural::make_generated_terrain(settings));
+    registry.emplace<world::Vegetation>(entity);
     editor::EditHistory history;
     editor::SelectionState selection;
     editor::CommandRegistry commands;
     bool playing = false;
     editor::register_entity_commands(
-        commands, [&]() -> scene::Scene& { return world; },
+        commands, [&]() -> scene_io::Scene& { return world; },
         [&]() -> editor::EditHistory& { return history; }, [&] { return playing; });
     const std::string guid = "0000000000000001";
     const auto get = [&] {

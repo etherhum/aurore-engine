@@ -7,10 +7,10 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/mesh_asset.hpp>
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/physics/physics_backend.hpp>
+#include <aurore/world/components.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -33,7 +33,7 @@ inline constexpr float kMaxMass = 100000.0F;
 // The size of a collider that has nothing to fit to (ADR-0025 section 5).
 inline constexpr float kDefaultColliderSize = 0.5F;
 // The character widget limits (ADR-0028 section 4; unmeasured initial constants, 0031:T002a).
-// Every value inside them is valid (scene::valid_character_controller) once clamp_character
+// Every value inside them is valid (world::valid_character_controller) once clamp_character
 // has raised the height to at least twice the radius.
 inline constexpr float kMinCharacterRadius = 0.05F; // meters
 inline constexpr float kMaxCharacterRadius = 5.0F;
@@ -45,18 +45,18 @@ inline constexpr float kMaxCharacterStepHeight = 2.0F;
 
 enum class ColliderShapeKind : std::uint8_t { Box, Sphere };
 
-[[nodiscard]] ColliderShapeKind collider_shape_kind(const ecs::Collider& collider) noexcept;
+[[nodiscard]] ColliderShapeKind collider_shape_kind(const world::Collider& collider) noexcept;
 
 // Brings the values inside the limits above. A non-finite value takes the component default
 // (mass 1, friction 0.5, restitution 0) before clamping.
-void clamp_rigid_body(ecs::RigidBody& rigid_body) noexcept;
+void clamp_rigid_body(world::RigidBody& rigid_body) noexcept;
 // A non-finite centre axis becomes 0 and a non-finite dimension kDefaultColliderSize before
 // clamping.
-void clamp_collider(ecs::Collider& collider) noexcept;
+void clamp_collider(world::Collider& collider) noexcept;
 // A non-finite value takes the component default before clamping; the walking speed is clamped
-// to [0, ecs::kMaxCharacterWalkSpeed] and the height, after its own limits, is raised to twice
+// to [0, world::kMaxCharacterWalkSpeed] and the height, after its own limits, is raised to twice
 // the radius when it is below it (the radius wins, so dragging the radius up grows the height).
-void clamp_character(ecs::CharacterController& controller) noexcept;
+void clamp_character(world::CharacterController& controller) noexcept;
 
 // The bounds of the sub-mesh the entity's MeshRenderer draws, in the mesh's local space; nullopt
 // when the entity has no MeshRenderer, the asset is not loaded, the sub-mesh does not exist or
@@ -70,13 +70,14 @@ entity_mesh_bounds(const ecs::Registry& registry, const assets::AssetManager& as
 // half extent. Half extents use the absolute scale; the centre uses the signed scale, so it sits
 // where the (possibly mirrored) mesh is drawn. Without usable bounds or with a non-finite scale
 // the collider is centred at 0 with kDefaultColliderSize. The result is clamped to the limits.
-[[nodiscard]] ecs::Collider fit_collider(const std::optional<assets::MeshBounds>& bounds,
-                                         const core::Vec3& scale, ColliderShapeKind kind);
+[[nodiscard]] world::Collider fit_collider(const std::optional<assets::MeshBounds>& bounds,
+                                           const core::Vec3& scale, ColliderShapeKind kind);
 
 // `collider` with a shape of `kind`, keeping the centre: a box becomes a sphere whose radius is
 // its largest half extent, a sphere a cube whose half extents are its radius. The same kind
 // returns the collider unchanged.
-[[nodiscard]] ecs::Collider with_shape_kind(const ecs::Collider& collider, ColliderShapeKind kind);
+[[nodiscard]] world::Collider with_shape_kind(const world::Collider& collider,
+                                              ColliderShapeKind kind);
 
 // The operations of the Inspector. Each applies its change and records exactly one PhysicsEdit;
 // it returns false and records nothing when there is nothing to do (an invalid entity, the
@@ -104,14 +105,14 @@ bool add_character_controller(ecs::Registry& registry, EditHistory& history, ecs
 bool remove_character_controller(ecs::Registry& registry, EditHistory& history, ecs::Entity entity);
 
 // Why the entity's character is not used by Play, for the Inspector: the eligibility reason
-// (scene::character_ineligibility_message), or, for an eligible entity, that Play uses another
+// (world::character_ineligibility_message), or, for an eligible entity, that Play uses another
 // one (it takes the first eligible entity in ascending entity index order, as
 // simulation::CharacterSystem::spawn does). nullopt for the character Play uses and for an
 // entity without a CharacterController.
 [[nodiscard]] std::optional<std::string> character_status_message(const ecs::Registry& registry,
                                                                   ecs::Entity entity);
 
-// Why the entity does not become a physics body (scene::physics_ineligibility_message), for the
+// Why the entity does not become a physics body (world::physics_ineligibility_message), for the
 // Inspector; nullopt for an eligible entity and for one with neither a RigidBody nor a Collider.
 [[nodiscard]] std::optional<std::string_view> physics_status_message(const ecs::Registry& registry,
                                                                      ecs::Entity entity);

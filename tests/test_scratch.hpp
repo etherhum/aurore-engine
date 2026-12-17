@@ -1,6 +1,6 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <filesystem>
 #include <string>
@@ -14,7 +14,7 @@ namespace aurore::test {
 inline const std::filesystem::path& process_scratch_root() {
     struct Root {
         std::filesystem::path path = std::filesystem::temp_directory_path() /
-                                     ("aurore_tests_" + assets::AssetId::generate().to_string());
+                                     ("aurore_tests_" + core::AssetId::generate().to_string());
         Root() = default;
         Root(const Root&) = delete;
         Root& operator=(const Root&) = delete;

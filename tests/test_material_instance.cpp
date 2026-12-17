@@ -4,60 +4,17 @@
 #include <cstring>
 #include <vector>
 
+#include "fake_rhi.hpp"
+
 using namespace aurore::materials;
 using namespace aurore::rhi;
 
 namespace {
 
-// GPU-independent fake Device (spec 0006 T006, consistent with
-// docs/known-issues.md KI-0001 — no real Vulkan device available in
-// CI). Only the material_* methods are exercised by these tests; every
-// other Device method is a harmless no-op/default return, since
-// MaterialInstance never calls them.
-class FakeDevice final : public Device {
+// Observes the material_* calls MaterialInstance makes; every other Device call is the shared
+// no-op (KI-0001: no Vulkan device in CI).
+class FakeDevice final : public aurore::test::FakeDeviceBase {
 public:
-    void wait_idle() override {}
-    void resize_swapchain(int, int) override {}
-
-    BufferHandle create_buffer(const BufferDesc&) override {
-        return {};
-    }
-    void destroy_buffer(BufferHandle) override {}
-
-    ImageHandle create_image(const ImageDesc&) override {
-        return {};
-    }
-    void destroy_image(ImageHandle) override {}
-
-    std::optional<std::array<std::uint32_t, 2>>
-    read_image_pixel_uint2_sync(ImageHandle, std::uint32_t, std::uint32_t) override {
-        return std::nullopt;
-    }
-
-    std::optional<std::vector<std::uint8_t>> read_image_rgba8_sync(ImageHandle, std::uint32_t,
-                                                                   std::uint32_t, std::uint32_t,
-                                                                   std::uint32_t) override {
-        return std::nullopt;
-    }
-
-    PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc&) override {
-        return {};
-    }
-    PipelineHandle create_compute_pipeline(const ComputePipelineDesc&) override {
-        return {};
-    }
-    void destroy_pipeline(PipelineHandle) override {}
-
-    void upload_buffer_data(BufferHandle, std::size_t, const void*, std::size_t) override {}
-
-    Texture create_texture_from_file(const std::filesystem::path&) override {
-        return {};
-    }
-    [[nodiscard]] Texture create_texture(const TextureDesc&, std::span<const std::byte>) override {
-        return {};
-    }
-    void destroy_texture(Texture) override {}
-
     std::uint32_t create_material(const void* data, std::size_t size) override {
         const std::uint32_t slot = next_slot_++;
         write(slot, data, size);
@@ -73,43 +30,6 @@ public:
 
     void destroy_material(std::uint32_t material_index) override {
         destroy_calls.push_back(material_index);
-    }
-    [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override {
-        return 1024;
-    }
-    [[nodiscard]] std::uint32_t free_material_slots() const noexcept override {
-        return 256;
-    }
-
-    void update_lights(const void*, std::uint32_t) override {}
-
-    void bind_shadow_map_array(ImageHandle) override {}
-
-    [[nodiscard]] ImageHandle shadow_map_image() const override {
-        return ImageHandle{};
-    }
-
-    void update_shadow_cascades(const void*, std::uint32_t) override {}
-
-    [[nodiscard]] ImageHandle create_sampled_image(const SampledImageDesc&,
-                                                   std::span<const std::byte>) override {
-        return {};
-    }
-    void bind_environment(ImageHandle, ImageHandle) override {}
-    void update_environment(const void*, std::size_t) override {}
-    void bind_environment_diffuse(BufferHandle, std::size_t) override {}
-    void bind_atmosphere(const AtmosphereImages&) override {}
-    void update_atmosphere(const void*, std::size_t) override {}
-    void bind_fog(ImageHandle) override {}
-    void update_fog(const void*, std::size_t) override {}
-    void update_terrain(const void*, std::size_t) override {}
-    void update_vegetation(const void*, std::size_t) override {}
-    bool run_compute_job(const ComputeJobDesc&, const std::function<void(CommandList&)>&) override {
-        return false;
-    }
-
-    bool render_frame(const std::function<void(CommandList&)>&) override {
-        return false;
     }
 
     // Test observation hooks.

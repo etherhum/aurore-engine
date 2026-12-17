@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "physics_frames.hpp"
+
 using namespace aurore::physics;
 using aurore::core::Vec3;
 using Catch::Matchers::WithinAbs;
@@ -35,9 +37,11 @@ BodyDesc floor_desc(MotionType motion = MotionType::Static) {
     return desc;
 }
 
+// Runs `count` quarter-second frames of fixed ticks (15 ticks each).
 void advance_quarters(PhysicsBackend& backend, int count = 12) {
+    aurore::test::BackendFrames frames{backend};
     for (int i = 0; i < count; ++i) {
-        backend.step(0.25F);
+        frames.step(0.25F);
     }
 }
 
@@ -51,6 +55,7 @@ void check_pose(const BodyTransform& actual, const BodyTransform& expected) {
 
 TEST_CASE("PhysicsBackend box and sphere fall and settle on a real floor", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     backend->create_body(floor_desc());
     auto desc = box_desc({0.0F, 4.0F, 0.0F});
     SECTION("box") {}
@@ -58,7 +63,7 @@ TEST_CASE("PhysicsBackend box and sphere fall and settle on a real floor", "[phy
         desc.shape = SphereShape{.radius = 0.5F};
     }
     const auto body = backend->create_body(desc);
-    backend->step(0.25F);
+    backend_frames.step(0.25F);
     CHECK(backend->get_transform(body).position.y < 3.9F);
     advance_quarters(*backend);
     const auto settled = backend->get_transform(body);
@@ -69,48 +74,52 @@ TEST_CASE("PhysicsBackend box and sphere fall and settle on a real floor", "[phy
 
 TEST_CASE("PhysicsBackend half ticks do not expose unfinished simulation", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     const auto body = backend->create_body(box_desc({0.0F, 10.0F, 0.0F}));
     const auto reference_body = reference->create_body(box_desc({0.0F, 10.0F, 0.0F}));
     const auto initial = backend->get_transform(body);
-    backend->step(tick / 2.0F);
+    backend_frames.step(tick / 2.0F);
     check_pose(backend->get_transform(body), initial);
-    backend->step(0.0F);
+    backend_frames.step(0.0F);
     check_pose(backend->get_transform(body), initial);
-    backend->step(tick / 2.0F);
-    reference->step(tick);
+    backend_frames.step(tick / 2.0F);
+    reference_frames.step(tick);
     CHECK(backend->get_transform(body).position.y < initial.position.y - 0.001F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
 }
 
 TEST_CASE("PhysicsBackend elapsed partitions retain fractional time across frames", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     backend->create_body(floor_desc());
     reference->create_body(floor_desc());
     const auto body = backend->create_body(box_desc({0.0F, 4.0F, 0.0F}));
     const auto reference_body = reference->create_body(box_desc({0.0F, 4.0F, 0.0F}));
     // Binary-exact frame deltas total 0.375 s: 22 ticks plus half a tick.
     for (int i = 0; i < 8; ++i) {
-        backend->step(0.03125F);
-        backend->step(0.015625F);
+        backend_frames.step(0.03125F);
+        backend_frames.step(0.015625F);
     }
-    reference->step(0.25F);
-    reference->step(0.125F);
+    reference_frames.step(0.25F);
+    reference_frames.step(0.125F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
     const auto before = backend->get_transform(body);
-    backend->step(0.0078125F);
-    reference->step(0.0078125F);
+    backend_frames.step(0.0078125F);
+    reference_frames.step(0.0078125F);
     check_pose(backend->get_transform(body), before);
-    backend->step(0.0009765625F);
-    reference->step(0.0009765625F);
+    backend_frames.step(0.0009765625F);
+    reference_frames.step(0.0009765625F);
     CHECK(backend->get_transform(body).position.y < before.position.y - 0.01F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
     // Continue through contact with different accepted-time partitions.
     for (int i = 0; i < 12; ++i) {
-        backend->step(0.125F);
-        backend->step(0.125F);
-        reference->step(0.25F);
+        backend_frames.step(0.125F);
+        backend_frames.step(0.125F);
+        reference_frames.step(0.25F);
     }
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
     CHECK_THAT(backend->get_transform(body).position.y, WithinAbs(0.5F, resting_tolerance));
@@ -118,27 +127,29 @@ TEST_CASE("PhysicsBackend elapsed partitions retain fractional time across frame
 
 TEST_CASE("PhysicsBackend clamps long frames to fifteen ticks without catchup debt", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     const auto body = backend->create_body(box_desc({0.0F, 10.0F, 0.0F}));
     const auto reference_body = reference->create_body(box_desc({0.0F, 10.0F, 0.0F}));
     SECTION("without prior remainder") {
-        backend->step(1.0F);
-        reference->step(0.25F);
+        backend_frames.step(1.0F);
+        reference_frames.step(0.25F);
     }
     SECTION("prior fractional time is retained without a sixteenth tick") {
-        backend->step(0.015625F);
-        reference->step(0.015625F);
-        backend->step(1.0F);
+        backend_frames.step(0.015625F);
+        reference_frames.step(0.015625F);
+        backend_frames.step(1.0F);
         for (int i = 0; i < 15; ++i) {
-            reference->step(tick);
+            reference_frames.step(tick);
         }
     }
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
     const auto capped = backend->get_transform(body);
-    backend->step(0.0F);
+    backend_frames.step(0.0F);
     check_pose(backend->get_transform(body), capped);
-    backend->step(0.001953125F);
-    reference->step(0.001953125F);
+    backend_frames.step(0.001953125F);
+    reference_frames.step(0.001953125F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
 }
 
@@ -157,26 +168,30 @@ TEST_CASE("PhysicsBackend invalid deltas preserve both pose and accumulated time
         invalid = -infinity;
     }
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     const auto body = backend->create_body(box_desc({0.0F, 10.0F, 0.0F}));
     const auto reference_body = reference->create_body(box_desc({0.0F, 10.0F, 0.0F}));
-    backend->step(0.015625F);
-    reference->step(0.015625F);
+    backend_frames.step(0.015625F);
+    reference_frames.step(0.015625F);
     const auto before = backend->get_transform(body);
-    REQUIRE_THROWS_AS(backend->step(invalid), std::invalid_argument);
+    REQUIRE_THROWS_AS(backend_frames.step(invalid), std::invalid_argument);
     check_pose(backend->get_transform(body), before);
-    backend->step(0.001953125F);
-    reference->step(0.001953125F);
+    backend_frames.step(0.001953125F);
+    reference_frames.step(0.001953125F);
     CHECK(backend->get_transform(body).position.y < before.position.y - 0.001F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
-    backend->step(0.125F);
-    reference->step(0.125F);
+    backend_frames.step(0.125F);
+    reference_frames.step(0.125F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
 }
 
 TEST_CASE("PhysicsBackend invalid descriptors cannot mutate an existing world", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     backend->create_body(floor_desc());
     reference->create_body(floor_desc());
     const auto body = backend->create_body(box_desc({0.0F, 3.0F, 0.0F}));
@@ -255,8 +270,8 @@ TEST_CASE("PhysicsBackend invalid descriptors cannot mutate an existing world", 
             reject(invalid);
         }
     }
-    backend->step(0.25F);
-    reference->step(0.25F);
+    backend_frames.step(0.25F);
+    reference_frames.step(0.25F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
     advance_quarters(*backend);
     advance_quarters(*reference);
@@ -318,6 +333,7 @@ TEST_CASE("PhysicsBackend ignores unused static and kinematic mass during real c
 
 TEST_CASE("PhysicsBackend static edits immediately relocate the floor contact", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto floor = floor_desc();
     floor.shape = BoxShape{.half_extents = Vec3{2.0F, 0.5F, 2.0F}};
     const auto platform = backend->create_body(floor);
@@ -328,7 +344,7 @@ TEST_CASE("PhysicsBackend static edits immediately relocate the floor contact", 
         backend->set_driven_transform(platform, target);
         const BodyTransform normalized_target{target.position, floor.rotation};
         check_pose(backend->get_transform(platform), normalized_target);
-        backend->step(tick / 2.0F);
+        backend_frames.step(tick / 2.0F);
         check_pose(backend->get_transform(platform), normalized_target);
         CHECK_THAT(backend->get_transform(new_probe).position.y, WithinAbs(3.0F, pose_tolerance));
         advance_quarters(*backend);
@@ -351,22 +367,23 @@ TEST_CASE("PhysicsBackend static edits immediately relocate the floor contact", 
 TEST_CASE("PhysicsBackend keeps the latest kinematic target and moves it velocity-aware",
           "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     const auto platform = backend->create_body(floor_desc(MotionType::Kinematic));
     const auto body = backend->create_body(box_desc({0.0F, 3.0F, 0.0F}));
     advance_quarters(*backend);
     REQUIRE_THAT(backend->get_transform(body).position.y, WithinAbs(0.5F, resting_tolerance));
     const auto initial_platform = backend->get_transform(platform);
     backend->set_driven_transform(platform, {{0.0F, -0.1F, 0.0F}, initial_platform.rotation});
-    backend->step(tick / 4.0F);
+    backend_frames.step(tick / 4.0F);
     check_pose(backend->get_transform(platform), initial_platform);
     const BodyTransform latest{{0.0F, -0.3F, 0.0F}, {1.0e30F, 0.0F, 0.0F, 0.0F}};
     backend->set_driven_transform(platform, latest);
-    backend->step(tick / 4.0F);
+    backend_frames.step(tick / 4.0F);
     check_pose(backend->get_transform(platform), initial_platform);
-    backend->step(tick / 2.0F);
+    backend_frames.step(tick / 2.0F);
     const BodyTransform normalized_latest{latest.position, initial_platform.rotation};
     check_pose(backend->get_transform(platform), normalized_latest);
-    backend->step(0.125F);
+    backend_frames.step(0.125F);
     check_pose(backend->get_transform(platform), normalized_latest);
     // A 20 cm rise over h gives upward contact velocity, unlike a teleport.
     // Only require a clear launch above the new 70 cm resting height.
@@ -384,11 +401,12 @@ TEST_CASE("PhysicsBackend invalid driven poses preserve the current or pending f
         motion = MotionType::Kinematic;
     }
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     const auto platform = backend->create_body(floor_desc(motion));
     const auto body = backend->create_body(box_desc({0.0F, 3.0F, 0.0F}));
     const BodyTransform target{{0.0F, 0.5F, 0.0F}, {1.0F, 0.0F, 0.0F, 0.0F}};
     backend->set_driven_transform(platform, target);
-    backend->step(0.015625F);
+    backend_frames.step(0.015625F);
     const auto before = backend->get_transform(platform);
     const auto reject = [&](const BodyTransform& invalid) {
         REQUIRE_THROWS_AS(backend->set_driven_transform(platform, invalid), std::invalid_argument);
@@ -407,7 +425,7 @@ TEST_CASE("PhysicsBackend invalid driven poses preserve the current or pending f
         }
     }
     reject({target.position, {0.0F, 0.0F, 0.0F, 0.0F}});
-    backend->step(0.001953125F);
+    backend_frames.step(0.001953125F);
     check_pose(backend->get_transform(platform), target);
     advance_quarters(*backend);
     CHECK_THAT(backend->get_transform(body).position.y, WithinAbs(1.5F, resting_tolerance));
@@ -415,18 +433,20 @@ TEST_CASE("PhysicsBackend invalid driven poses preserve the current or pending f
 
 TEST_CASE("PhysicsBackend dynamic driving rejects without changing simulated motion", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     backend->create_body(floor_desc());
     reference->create_body(floor_desc());
     const auto body = backend->create_body(box_desc({0.0F, 3.0F, 0.0F}));
     const auto reference_body = reference->create_body(box_desc({0.0F, 3.0F, 0.0F}));
-    backend->step(0.125F);
-    reference->step(0.125F);
+    backend_frames.step(0.125F);
+    reference_frames.step(0.125F);
     const BodyTransform target{{20.0F, 8.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 0.0F}};
     REQUIRE_THROWS_AS(backend->set_driven_transform(body, target), std::invalid_argument);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
-    backend->step(0.25F);
-    reference->step(0.25F);
+    backend_frames.step(0.25F);
+    reference_frames.step(0.25F);
     check_pose(backend->get_transform(body), reference->get_transform(reference_body));
     advance_quarters(*backend);
     advance_quarters(*reference);
@@ -436,12 +456,14 @@ TEST_CASE("PhysicsBackend dynamic driving rejects without changing simulated mot
 
 TEST_CASE("PhysicsBackend destroying a floor leaves no ghost collision", "[physics]") {
     auto backend = PhysicsBackend::create();
+    aurore::test::BackendFrames backend_frames{*backend};
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     const auto floor = backend->create_body(floor_desc());
     const auto body = backend->create_body(box_desc({0.0F, 3.0F, 0.0F}));
     const auto reference_body = reference->create_body(box_desc({0.0F, 3.0F, 0.0F}));
-    backend->step(0.25F);
-    reference->step(0.25F);
+    backend_frames.step(0.25F);
+    reference_frames.step(0.25F);
     backend->destroy_body(floor);
     advance_quarters(*backend, 6);
     advance_quarters(*reference, 6);
@@ -452,7 +474,9 @@ TEST_CASE("PhysicsBackend destroying a floor leaves no ghost collision", "[physi
 TEST_CASE("PhysicsBackend body identities and simultaneous backend lifetimes remain isolated",
           "[physics]") {
     auto first = PhysicsBackend::create();
+    aurore::test::BackendFrames first_frames{*first};
     auto second = PhysicsBackend::create();
+    aurore::test::BackendFrames second_frames{*second};
     first->create_body(floor_desc());
     second->create_body(floor_desc());
     auto first_body = first->create_body(box_desc({0.0F, 3.0F, 0.0F}));
@@ -478,9 +502,9 @@ TEST_CASE("PhysicsBackend body identities and simultaneous backend lifetimes rem
     }
     SECTION("tearing down either backend leaves the other operational") {
         const auto untouched = second->get_transform(second_body);
-        first->step(0.125F);
+        first_frames.step(0.125F);
         check_pose(second->get_transform(second_body), untouched);
-        second->step(0.125F);
+        second_frames.step(0.125F);
         check_pose(first->get_transform(first_body), second->get_transform(second_body));
         PhysicsBackend* survivor = nullptr;
         BodyHandle survivor_body;
@@ -497,11 +521,12 @@ TEST_CASE("PhysicsBackend body identities and simultaneous backend lifetimes rem
         // Acquire/release another world while the surviving old shapes still exist.
         {
             auto temporary = PhysicsBackend::create();
+            aurore::test::BackendFrames temporary_frames{*temporary};
             auto sphere = box_desc({3.0F, 3.0F, 0.0F});
             sphere.shape = SphereShape{.radius = 0.5F};
             const auto probe = survivor->create_body(sphere);
             const auto temporary_body = temporary->create_body(box_desc({0.0F, 3.0F, 0.0F}));
-            temporary->step(tick);
+            temporary_frames.step(tick);
             CHECK(temporary->get_transform(temporary_body).position.y < 2.999F);
             advance_quarters(*survivor);
             CHECK_THAT(survivor->get_transform(probe).position.y,
@@ -513,10 +538,11 @@ TEST_CASE("PhysicsBackend body identities and simultaneous backend lifetimes rem
         first.reset();
         second.reset();
         auto restarted = PhysicsBackend::create();
+        aurore::test::BackendFrames restarted_frames{*restarted};
         const auto body = restarted->create_body(box_desc({0.0F, 3.0F, 0.0F}));
         REQUIRE_THROWS_AS(restarted->get_transform(first_body), std::invalid_argument);
         REQUIRE_THROWS_AS(restarted->get_transform(second_body), std::invalid_argument);
-        restarted->step(tick);
+        restarted_frames.step(tick);
         CHECK(restarted->get_transform(body).position.y < 2.999F);
     }
 }
@@ -631,11 +657,12 @@ TEST_CASE("PhysicsBackend a full world of bodies resting on one floor steps and 
     }
 }
 
-// 0030:T001a (ADR-0027 section 5): the additive one-tick call is the same tick as step()'s.
-TEST_CASE("PhysicsBackend one-tick stepping matches step through contact, bit for bit",
+// 0030:T001a (ADR-0027 section 5): a clock's frames are the same ticks as explicit ones.
+TEST_CASE("PhysicsBackend clock frames match explicit ticks through contact, bit for bit",
           "[physics][tick_clock]") {
     auto backend = PhysicsBackend::create();
     auto reference = PhysicsBackend::create();
+    aurore::test::BackendFrames reference_frames{*reference};
     backend->create_body(floor_desc());
     reference->create_body(floor_desc());
     const auto body = backend->create_body(box_desc({0.0F, 4.0F, 0.0F}));
@@ -650,7 +677,7 @@ TEST_CASE("PhysicsBackend one-tick stepping matches step through contact, bit fo
 
     // 12 quarters (180 ticks) bring the box down onto the floor and to rest.
     for (int frame = 0; frame < 12; ++frame) {
-        reference->step(0.25F);
+        reference_frames.step(0.25F);
         for (int tick_index = 0; tick_index < 15; ++tick_index) {
             backend->step_one_tick();
         }
@@ -662,20 +689,4 @@ TEST_CASE("PhysicsBackend one-tick stepping matches step through contact, bit fo
               reference->get_transform(reference_kinematic).position);
     }
     CHECK_THAT(backend->get_transform(body).position.y, WithinAbs(0.5F, resting_tolerance));
-}
-
-TEST_CASE("PhysicsBackend one-tick stepping leaves step's retained remainder alone",
-          "[physics][tick_clock]") {
-    auto backend = PhysicsBackend::create();
-    auto reference = PhysicsBackend::create();
-    const auto body = backend->create_body(box_desc({0.0F, 10.0F, 0.0F}));
-    const auto reference_body = reference->create_body(box_desc({0.0F, 10.0F, 0.0F}));
-    // Half a tick waits in step()'s accumulator; one explicit tick neither uses nor clears it.
-    backend->step(tick / 2.0F);
-    backend->step_one_tick();
-    reference->step_one_tick();
-    check_pose(backend->get_transform(body), reference->get_transform(reference_body));
-    backend->step(tick / 2.0F);
-    reference->step_one_tick();
-    check_pose(backend->get_transform(body), reference->get_transform(reference_body));
 }

@@ -1,3 +1,4 @@
+#include <aurore/core/math.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
 
 #include <algorithm>
@@ -17,17 +18,6 @@ constexpr std::uint64_t kTableAlignment = 256;
 
 [[nodiscard]] std::uint64_t align_up(std::uint64_t value) noexcept {
     return (value + kTableAlignment - 1) / kTableAlignment * kTableAlignment;
-}
-
-[[nodiscard]] bool finite(const core::Mat4& matrix) noexcept {
-    for (int column = 0; column < 4; ++column) {
-        for (int row = 0; row < 4; ++row) {
-            if (!std::isfinite(matrix[column][row])) {
-                return false;
-            }
-        }
-    }
-    return true;
 }
 
 template <class T>
@@ -97,7 +87,7 @@ std::string vegetation_input_error(const VegetationInput& input) {
     }
     for (std::size_t d = 0; d < input.draws.size(); ++d) {
         const VegetationDrawInput& draw = input.draws[d];
-        if (draw.index_count == 0 || !finite(draw.part_transform)) {
+        if (draw.index_count == 0 || !core::is_finite(draw.part_transform)) {
             return "plant draw " + std::to_string(d) + " has no indices or a non-finite transform";
         }
         if (!draw.position_buffer.valid() || !draw.attribute_buffer.valid() ||

@@ -4,9 +4,9 @@
 // (ADR-0020 sections 5 and 7, 0021:T004): the per-frame light list, the Light value rules the
 // editor keeps, and the text of the Scene panel's light lines.
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/lighting/light_data.hpp>
+#include <aurore/world/components.hpp>
 
 #include <cstdint>
 #include <string>
@@ -32,7 +32,7 @@ struct LightFeed {
 // Replaces `out` with the lights of `registry`: every entity with Transform, Light and a
 // WorldTransform. A directional light's direction is its world transform's -Z axis (scale
 // ignored, ADR-0020 section 5) and a point light's position the world translation. Call after
-// scene::propagate_world_transforms().
+// world::propagate_world_transforms().
 void collect_light_feed(ecs::Registry& registry, LightFeed& out);
 
 // The smallest point-light range the editor stores (the scene loader rejects a non-positive one).
@@ -42,7 +42,7 @@ inline constexpr float kMinPointLightRange = 0.01F;
 // intensity finite and non-negative, a point light's range finite and at least
 // kMinPointLightRange, a directional light's range finite and non-negative. Every Inspector edit
 // passes through this, so a saved scene never holds a value its own loader would reject.
-void clamp_light_values(ecs::Light& light) noexcept;
+void clamp_light_values(world::Light& light) noexcept;
 
 // What the Scene panel says about the lights: the counts, with the renderer's own limits
 // (one sun, kMaxLights in all) reported as ignored lights.

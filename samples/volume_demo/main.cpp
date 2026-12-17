@@ -12,6 +12,7 @@
 // Validation is on. `--frames N` exits cleanly after N rendered frames (0 or absent: until the
 // window is closed or Escape is pressed).
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/rhi/device.hpp>
 
@@ -56,8 +57,8 @@ static_assert(sizeof(PresentPushConstants) == 16);
 std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
-        AURORE_LOG_FATAL("Sample", "Failed to open file: {}", path.string());
-        throw std::runtime_error("Failed to open file: " + path.string());
+        AURORE_LOG_FATAL("Sample", "Failed to open file: {}", aurore::core::to_utf8(path));
+        throw std::runtime_error("Failed to open file: " + aurore::core::to_utf8(path));
     }
     const auto file_size = static_cast<std::size_t>(file.tellg());
     std::vector<std::uint8_t> buffer(file_size);
@@ -67,7 +68,7 @@ std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
 }
 
 std::vector<std::uint8_t> load_shader(const std::string& filename) {
-    return read_binary_file(std::filesystem::path(AURORE_SHADERS_DIR) / filename);
+    return read_binary_file(aurore::core::path_from_utf8(AURORE_SHADERS_DIR) / filename);
 }
 
 // `--frames N` (N >= 0); anything else is an error.

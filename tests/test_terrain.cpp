@@ -2,15 +2,17 @@
 // the fBm generator, height-image import (16-bit PNG and .r16), normals, the slope/height rules,
 // the chunk meshes with their continuous-LOD morph heights, the in-memory JSON form, the sidecar
 // files of Scene::save/load, the version 3 to 4 migration and the one-terrain choice.
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/height_image.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/scene_migration.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/scene_io/scene_migration.hpp>
+#include <aurore/scene_io/sidecars.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
 
 #include <algorithm>
 #include <array>
@@ -27,14 +29,17 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
-using aurore::assets::AssetId;
-using aurore::assets::HeightImage;
-using aurore::ecs::Terrain;
-using aurore::ecs::Transform;
+using aurore::core::AssetId;
+using aurore::core::HeightImage;
+using aurore::world::Terrain;
+using aurore::world::Transform;
 using Catch::Approx;
-namespace scene = aurore::scene;
+namespace scene_io = aurore::scene_io;
+namespace procedural = aurore::procedural;
+namespace world = aurore::world;
 namespace assets = aurore::assets;
 namespace ecs = aurore::ecs;
 namespace core = aurore::core;
@@ -53,7 +58,7 @@ Terrain generated(std::uint32_t samples = 129, std::uint32_t seed = 7) {
     Terrain settings = small_settings(samples);
     settings.generator.seed = seed;
     settings.generator.wavelength_meters = 64.0F;
-    return scene::make_generated_terrain(settings);
+    return procedural::make_generated_terrain(settings);
 }
 
 // A terrain whose height is the plane h = a * x_local + b * z_local + c (in meters), as exactly as
@@ -61,7 +66,7 @@ Terrain generated(std::uint32_t samples = 129, std::uint32_t seed = 7) {
 Terrain planar(float a, float b, std::uint32_t samples = 65) {
     Terrain terrain = small_settings(samples);
     terrain.height_scale = 400.0F;
-    const float half = scene::terrain_extent(terrain) * 0.5F;
+    const float half = world::terrain_extent(terrain) * 0.5F;
     terrain.heights.resize(static_cast<std::size_t>(samples) * samples);
     for (std::uint32_t z = 0; z < samples; ++z) {
         for (std::uint32_t x = 0; x < samples; ++x) {
@@ -72,7 +77,7 @@ Terrain planar(float a, float b, std::uint32_t samples = 65) {
                 static_cast<std::uint16_t>(std::lround(meters / 400.0F * 65535.0F));
         }
     }
-    scene::apply_terrain_rules(terrain);
+    world::apply_terrain_rules(terrain);
     return terrain;
 }
 
@@ -193,7 +198,7 @@ std::vector<std::uint16_t> ramp_samples(std::uint32_t side) {
 
 // The height of a chunk's mesh surface at local (x, z), from its positions: the quad's triangle
 // split along its (x0, z0)-(x1, z1) diagonal, interpolated linearly.
-float mesh_height_at(const scene::TerrainChunkMesh& mesh, std::uint32_t side, float x, float z) {
+float mesh_height_at(const world::TerrainChunkMesh& mesh, std::uint32_t side, float x, float z) {
     const float x0 = mesh.positions[0];
     const float z0 = mesh.positions[2];
     const float step = mesh.positions[3] - x0;
@@ -221,20 +226,20 @@ float mesh_height_at(const scene::TerrainChunkMesh& mesh, std::uint32_t side, fl
 TEST_CASE("terrain sample counts are 2^k + 1 between 65 and 2049", "[terrain]") {
     for (const std::uint32_t valid : {65U, 129U, 257U, 513U, 1025U, 2049U}) {
         CAPTURE(valid);
-        CHECK(scene::valid_terrain_sample_count(valid));
+        CHECK(world::valid_terrain_sample_count(valid));
     }
     for (const std::uint32_t invalid : {0U, 1U, 2U, 33U, 64U, 66U, 100U, 513U + 64U, 4097U}) {
         CAPTURE(invalid);
-        CHECK_FALSE(scene::valid_terrain_sample_count(invalid));
+        CHECK_FALSE(world::valid_terrain_sample_count(invalid));
     }
 }
 
 TEST_CASE("terrain settings validation names the first unusable value", "[terrain]") {
-    CHECK(scene::validate_terrain_settings(Terrain{}));
+    CHECK(world::validate_terrain_settings(Terrain{}));
     const auto refused = [](auto mutate) {
         Terrain terrain{};
         mutate(terrain);
-        const auto result = scene::validate_terrain_settings(terrain);
+        const auto result = world::validate_terrain_settings(terrain);
         CHECK_FALSE(result);
         if (!result) {
             CHECK_FALSE(result.error().empty());
@@ -257,11 +262,11 @@ TEST_CASE("terrain settings validation names the first unusable value", "[terrai
     refused([](Terrain& t) { t.generator.wavelength_meters = 0.5F; });
 
     // validate_terrain also checks the data sizes.
-    CHECK_FALSE(scene::validate_terrain(Terrain{}));
+    CHECK_FALSE(world::validate_terrain(Terrain{}));
     Terrain terrain = generated(65);
-    CHECK(scene::validate_terrain(terrain));
+    CHECK(world::validate_terrain(terrain));
     terrain.weights.pop_back();
-    CHECK_FALSE(scene::validate_terrain(terrain));
+    CHECK_FALSE(world::validate_terrain(terrain));
 }
 
 TEST_CASE("the generator is deterministic per seed and spans the full 16-bit range", "[terrain]") {
@@ -287,7 +292,7 @@ TEST_CASE("normals follow the slope of a planar height field", "[terrain]") {
     for (const auto& [x, z] :
          {std::pair{0U, 0U}, std::pair{32U, 32U}, std::pair{64U, 10U}, std::pair{5U, 64U}}) {
         CAPTURE(x, z);
-        const core::Vec3 normal = scene::terrain_sample_normal(terrain, x, z);
+        const core::Vec3 normal = world::terrain_sample_normal(terrain, x, z);
         // 16-bit heights over 400 m are 6 mm steps: a one-sided border difference over 2 m is
         // within a few thousandths.
         CHECK(normal.x == Approx(expected.x).margin(5e-3));
@@ -295,40 +300,40 @@ TEST_CASE("normals follow the slope of a planar height field", "[terrain]") {
         CHECK(normal.z == Approx(expected.z).margin(5e-3));
     }
     // Positions are centred on the entity.
-    const core::Vec3 corner = scene::terrain_sample_position(terrain, 0, 0);
+    const core::Vec3 corner = world::terrain_sample_position(terrain, 0, 0);
     CHECK(corner.x == Approx(-64.0F));
     CHECK(corner.z == Approx(-64.0F));
-    const core::Vec3 centre = scene::terrain_sample_position(terrain, 32, 32);
+    const core::Vec3 centre = world::terrain_sample_position(terrain, 32, 32);
     CHECK(centre.x == Approx(0.0F));
     CHECK(centre.y == Approx(200.0F).margin(0.01));
 }
 
 TEST_CASE("the rules give rock on steep slopes, grass low and gentle, dirt high", "[terrain]") {
-    const ecs::TerrainRules rules{};
+    const world::TerrainRules rules{};
     const auto sum = [](const auto& w) { return std::accumulate(w.begin(), w.end(), 0); };
-    const auto flat_low = scene::terrain_rule_weights(rules, 0.0F, 0.1F);
-    CHECK(flat_low[ecs::kTerrainGrassLayer] == 255);
-    const auto steep = scene::terrain_rule_weights(rules, 60.0F, 0.1F);
-    CHECK(steep[ecs::kTerrainRockLayer] == 255);
-    const auto flat_high = scene::terrain_rule_weights(rules, 0.0F, 0.95F);
-    CHECK(flat_high[ecs::kTerrainDirtLayer] == 255);
-    const auto moderate = scene::terrain_rule_weights(rules, 20.0F, 0.1F); // grass fading to dirt
-    CHECK(moderate[ecs::kTerrainGrassLayer] > 0);
-    CHECK(moderate[ecs::kTerrainDirtLayer] > 0);
+    const auto flat_low = world::terrain_rule_weights(rules, 0.0F, 0.1F);
+    CHECK(flat_low[world::kTerrainGrassLayer] == 255);
+    const auto steep = world::terrain_rule_weights(rules, 60.0F, 0.1F);
+    CHECK(steep[world::kTerrainRockLayer] == 255);
+    const auto flat_high = world::terrain_rule_weights(rules, 0.0F, 0.95F);
+    CHECK(flat_high[world::kTerrainDirtLayer] == 255);
+    const auto moderate = world::terrain_rule_weights(rules, 20.0F, 0.1F); // grass fading to dirt
+    CHECK(moderate[world::kTerrainGrassLayer] > 0);
+    CHECK(moderate[world::kTerrainDirtLayer] > 0);
     CHECK(moderate[3] == 0);
     for (int slope_step = 0; slope_step <= 25; ++slope_step) {
         for (int height_step = 0; height_step <= 14; ++height_step) {
             const float slope = static_cast<float>(slope_step) * 3.6F;
             const float height = static_cast<float>(height_step) / 14.0F;
             CAPTURE(slope, height);
-            CHECK(sum(scene::terrain_rule_weights(rules, slope, height)) == 255);
+            CHECK(sum(world::terrain_rule_weights(rules, slope, height)) == 255);
         }
     }
 
     // A planar 45 degree slope is rock everywhere; a flat low field is grass.
     const Terrain cliff = planar(1.0F, 0.0F);
     for (std::size_t i = 0; i < cliff.weights.size(); i += 4) {
-        CHECK(cliff.weights[i + ecs::kTerrainRockLayer] == 255);
+        CHECK(cliff.weights[i + world::kTerrainRockLayer] == 255);
     }
     const Terrain terrain = generated(65);
     for (std::size_t i = 0; i < terrain.weights.size(); i += 4) {
@@ -388,38 +393,38 @@ TEST_CASE("height images decode from 16-bit PNG and .r16 and refuse bad input", 
 
 TEST_CASE("an imported height image becomes a terrain of its size", "[terrain]") {
     const HeightImage image{.width = 129, .height = 129, .samples = ramp_samples(129)};
-    const auto terrain = scene::make_imported_terrain(small_settings(65), image);
+    const auto terrain = world::make_imported_terrain(small_settings(65), image);
     REQUIRE(terrain);
     CHECK(terrain->sample_count == 129);
     CHECK(terrain->heights == image.samples);
-    CHECK(scene::validate_terrain(*terrain));
+    CHECK(world::validate_terrain(*terrain));
 
-    CHECK_FALSE(scene::make_imported_terrain(
+    CHECK_FALSE(world::make_imported_terrain(
         small_settings(), HeightImage{.width = 129,
                                       .height = 65,
                                       .samples = std::vector<std::uint16_t>(129U * 65U)}));
-    CHECK_FALSE(scene::make_imported_terrain(
+    CHECK_FALSE(world::make_imported_terrain(
         small_settings(), HeightImage{.width = 100,
                                       .height = 100,
                                       .samples = std::vector<std::uint16_t>(100U * 100U)}));
     Terrain bad_settings = small_settings();
     bad_settings.spacing = -1.0F;
-    CHECK_FALSE(scene::make_imported_terrain(bad_settings, image));
+    CHECK_FALSE(world::make_imported_terrain(bad_settings, image));
 }
 
 TEST_CASE("chunk meshes have the documented sizes, face up and match their neighbours",
           "[terrain]") {
     const Terrain terrain = generated(129);
-    REQUIRE(scene::terrain_chunks_per_side(terrain) == 2);
-    for (std::uint32_t lod = 0; lod < scene::kTerrainLodCount; ++lod) {
+    REQUIRE(world::terrain_chunks_per_side(terrain) == 2);
+    for (std::uint32_t lod = 0; lod < world::kTerrainLodCount; ++lod) {
         CAPTURE(lod);
-        const std::uint32_t side = (scene::kTerrainChunkQuads >> lod) + 1;
+        const std::uint32_t side = (world::kTerrainChunkQuads >> lod) + 1;
         const std::size_t vertices = static_cast<std::size_t>(side) * side;
-        const scene::TerrainChunkMesh a = scene::build_terrain_chunk(terrain, 0, 0, lod);
-        const scene::TerrainChunkMesh b = scene::build_terrain_chunk(terrain, 1, 0, lod);
-        const scene::TerrainChunkMesh c = scene::build_terrain_chunk(terrain, 0, 1, lod);
+        const world::TerrainChunkMesh a = world::build_terrain_chunk(terrain, 0, 0, lod);
+        const world::TerrainChunkMesh b = world::build_terrain_chunk(terrain, 1, 0, lod);
+        const world::TerrainChunkMesh c = world::build_terrain_chunk(terrain, 0, 1, lod);
         REQUIRE(a.positions.size() == vertices * 3);
-        REQUIRE(a.attributes.size() == vertices * scene::kTerrainAttributeFloats);
+        REQUIRE(a.attributes.size() == vertices * world::kTerrainAttributeFloats);
         REQUIRE(a.morph_heights.size() == vertices);
         REQUIRE(a.indices.size() == static_cast<std::size_t>(side - 1) * (side - 1) * 6);
 
@@ -458,20 +463,20 @@ TEST_CASE("chunk meshes have the documented sizes, face up and match their neigh
             REQUIRE(a.morph_heights[a_bottom] == c.morph_heights[c_top]);
         }
         // uv spans the whole terrain: chunk (1, 0)'s last vertex of its first row is u = 1.
-        CHECK(b.attributes[((side - 1) * scene::kTerrainAttributeFloats) + 3] == Approx(1.0F));
+        CHECK(b.attributes[((side - 1) * world::kTerrainAttributeFloats) + 3] == Approx(1.0F));
         CHECK(a.attributes[3] == Approx(0.0F));
     }
 }
 
 TEST_CASE("a fully morphed level lies on the next coarser level's surface", "[terrain]") {
     const Terrain terrain = generated(129, 3);
-    for (std::uint32_t lod = 0; lod + 1 < scene::kTerrainLodCount; ++lod) {
+    for (std::uint32_t lod = 0; lod + 1 < world::kTerrainLodCount; ++lod) {
         CAPTURE(lod);
-        const std::uint32_t coarse_side = (scene::kTerrainChunkQuads >> (lod + 1)) + 1;
+        const std::uint32_t coarse_side = (world::kTerrainChunkQuads >> (lod + 1)) + 1;
         for (const auto& [cx, cz] : {std::pair{0U, 0U}, std::pair{1U, 1U}}) {
-            const scene::TerrainChunkMesh fine = scene::build_terrain_chunk(terrain, cx, cz, lod);
-            const scene::TerrainChunkMesh coarse =
-                scene::build_terrain_chunk(terrain, cx, cz, lod + 1);
+            const world::TerrainChunkMesh fine = world::build_terrain_chunk(terrain, cx, cz, lod);
+            const world::TerrainChunkMesh coarse =
+                world::build_terrain_chunk(terrain, cx, cz, lod + 1);
             for (std::size_t v = 0; v < fine.morph_heights.size(); ++v) {
                 const float expected = mesh_height_at(coarse, coarse_side, fine.positions[v * 3],
                                                       fine.positions[(v * 3) + 2]);
@@ -480,8 +485,8 @@ TEST_CASE("a fully morphed level lies on the next coarser level's surface", "[te
         }
     }
     // The coarsest level morphs to itself.
-    const scene::TerrainChunkMesh coarsest =
-        scene::build_terrain_chunk(terrain, 0, 0, scene::kTerrainLodCount - 1);
+    const world::TerrainChunkMesh coarsest =
+        world::build_terrain_chunk(terrain, 0, 0, world::kTerrainLodCount - 1);
     for (std::size_t v = 0; v < coarsest.morph_heights.size(); ++v) {
         REQUIRE(coarsest.morph_heights[v] == coarsest.positions[(v * 3) + 1]);
     }
@@ -496,21 +501,21 @@ TEST_CASE("the Terrain JSON form round-trips and refuses unusable entries", "[te
     original.rules.grass_height_max = 0.7F;
     original.generator.octaves = 5;
     nlohmann::json j;
-    ecs::to_json(j, original);
+    world::to_json(j, original);
     CHECK(j.at("heights").is_binary());
     CHECK(j.at("weights").is_binary());
     CHECK_FALSE(j.at("layers").at(1).contains("base_color")); // null ids are not written
-    const auto parsed = ecs::terrain_from_json(j);
+    const auto parsed = world::terrain_from_json(j);
     REQUIRE(parsed);
     CHECK(*parsed == original);
 
     const auto refused = [&](auto mutate) {
         nlohmann::json bad = j;
         mutate(bad);
-        const auto result = ecs::terrain_from_json(bad);
+        const auto result = world::terrain_from_json(bad);
         CHECK_FALSE(result);
     };
-    CHECK_FALSE(ecs::terrain_from_json(nlohmann::json::array()));
+    CHECK_FALSE(world::terrain_from_json(nlohmann::json::array()));
     refused([](nlohmann::json& b) { b.erase("heights"); });
     refused([](nlohmann::json& b) { b["weights"] = "not binary"; });
     refused([](nlohmann::json& b) { b["sample_count"] = 129; }); // data of the wrong size
@@ -527,7 +532,7 @@ TEST_CASE("the Terrain JSON form round-trips and refuses unusable entries", "[te
                               {"weights", j.at("weights")},
                               {"sample_count", 65},
                               {"future", true}};
-    const auto defaults = ecs::terrain_from_json(minimal);
+    const auto defaults = world::terrain_from_json(minimal);
     REQUIRE(defaults);
     CHECK(defaults->spacing == Terrain{}.spacing);
     CHECK(defaults->layers == Terrain{}.layers);
@@ -540,32 +545,41 @@ TEST_CASE("Scene::save writes the terrain's sidecar files and load reads them ba
     Terrain terrain = generated(65);
     terrain.layers[2].base_color = AssetId::generate();
     {
-        scene::Scene scene;
+        scene_io::Scene scene;
         auto& registry = scene.registry();
         const ecs::Entity other = registry.create();
         registry.emplace<Transform>(other, Transform{.position = {1.0F, 2.0F, 3.0F}});
         const ecs::Entity ground = registry.create();
         registry.emplace<Transform>(ground, Transform{.position = {0.0F, -5.0F, 0.0F}});
         registry.emplace<Terrain>(ground, terrain);
-        scene.save(path);
+        REQUIRE(scene.save(path));
     }
     const nlohmann::json root = read_json(path);
-    CHECK(root.at("version") == aurore::scene::kSceneFileVersion);
+    CHECK(root.at("version") == aurore::scene_io::kSceneFileVersion);
     const nlohmann::json& entry = root.at("entities").at(1).at("components").at("Terrain");
-    CHECK(entry.at("heights_file") == "valley.terrain1.r16");
-    CHECK(entry.at("weights_file") == "valley.terrain1.splat");
+    // The names are content-addressed (ADR-0042 Decision 5): "<stem>.terrain.<hash16>.<ext>".
+    const auto bytes = scene_io::encode_terrain_data(terrain);
+    REQUIRE(bytes);
+    const std::string heights_name =
+        scene_io::content_addressed_name("valley", "terrain", bytes->heights, ".r16");
+    const std::string weights_name =
+        scene_io::content_addressed_name("valley", "terrain", bytes->weights, ".splat");
+    CHECK(heights_name.size() == std::string_view("valley.terrain.").size() + 16 + 4);
+    CHECK(heights_name.starts_with("valley.terrain."));
+    CHECK(entry.at("heights_file") == heights_name);
+    CHECK(entry.at("weights_file") == weights_name);
     CHECK_FALSE(entry.contains("heights"));
     CHECK_FALSE(entry.contains("weights"));
-    REQUIRE(std::filesystem::exists(dir / "valley.terrain1.r16"));
-    CHECK(std::filesystem::file_size(dir / "valley.terrain1.r16") == 65U * 65U * 2U);
-    CHECK(std::filesystem::file_size(dir / "valley.terrain1.splat") == 65U * 65U * 4U);
+    REQUIRE(std::filesystem::exists(dir / heights_name));
+    CHECK(std::filesystem::file_size(dir / heights_name) == 65U * 65U * 2U);
+    CHECK(std::filesystem::file_size(dir / weights_name) == 65U * 65U * 4U);
     // The .r16 is little-endian.
-    const std::vector<char> raw = read_bytes(dir / "valley.terrain1.r16");
+    const std::vector<char> raw = read_bytes(dir / heights_name);
     CHECK(static_cast<std::uint8_t>(raw[0]) == (terrain.heights[0] & 0xFFU));
     CHECK(static_cast<std::uint8_t>(raw[1]) == (terrain.heights[0] >> 8U));
 
-    scene::Scene loaded;
-    loaded.load(path);
+    scene_io::Scene loaded;
+    REQUIRE(loaded.load(path));
     std::vector<Terrain> found;
     for (auto [entity, t] : ecs::View<Terrain>(loaded.registry())) {
         (void)entity;
@@ -574,10 +588,11 @@ TEST_CASE("Scene::save writes the terrain's sidecar files and load reads them ba
     REQUIRE(found.size() == 1);
     CHECK(found[0] == terrain);
 
-    // Saving again reproduces the same files.
-    const std::vector<char> before = read_bytes(dir / "valley.terrain1.splat");
-    loaded.save(path);
-    CHECK(read_bytes(dir / "valley.terrain1.splat") == before);
+    // Saving again reproduces the same files under the same names.
+    const std::vector<char> before = read_bytes(dir / weights_name);
+    REQUIRE(loaded.save(path));
+    CHECK(read_bytes(dir / weights_name) == before);
+    CHECK(read_json(path) == root);
     std::filesystem::remove_all(dir);
 }
 
@@ -586,11 +601,11 @@ TEST_CASE("a terrain whose sidecar files are missing, wrong or outside the folde
     const std::filesystem::path dir = temp_dir("bad");
     const std::filesystem::path path = dir / "scene.json";
     {
-        scene::Scene scene;
+        scene_io::Scene scene;
         const ecs::Entity ground = scene.registry().create();
         scene.registry().emplace<Transform>(ground, Transform{.position = {4.0F, 0.0F, 0.0F}});
         scene.registry().emplace<Terrain>(ground, generated(65));
-        scene.save(path);
+        REQUIRE(scene.save(path));
     }
     const nlohmann::json saved = read_json(path);
     const auto load_with = [&](auto mutate) {
@@ -600,8 +615,8 @@ TEST_CASE("a terrain whose sidecar files are missing, wrong or outside the folde
             std::ofstream file(path);
             file << document.dump(2);
         }
-        scene::Scene loaded;
-        REQUIRE_NOTHROW(loaded.load(path));
+        scene_io::Scene loaded;
+        REQUIRE(loaded.load(path));
         std::size_t transforms = 0;
         std::size_t terrains = 0;
         for (auto [entity, transform] : ecs::View<Transform>(loaded.registry())) {
@@ -618,12 +633,16 @@ TEST_CASE("a terrain whose sidecar files are missing, wrong or outside the folde
     };
     CHECK(load_with([&](nlohmann::json& d) { terrain_key(d)["heights_file"] = "none.r16"; }) == 0);
     CHECK(load_with([&](nlohmann::json& d) { terrain_key(d).erase("weights_file"); }) == 0);
+    const std::string heights_name =
+        saved.at("entities").at(0).at("components").at("Terrain").at("heights_file");
+    const std::string weights_name =
+        saved.at("entities").at(0).at("components").at("Terrain").at("weights_file");
     CHECK(load_with([&](nlohmann::json& d) {
-              terrain_key(d)["heights_file"] = "../scene.terrain0.r16";
+              terrain_key(d)["heights_file"] = "../" + heights_name;
           }) == 0);
     CHECK(load_with([&](nlohmann::json& d) { terrain_key(d)["sample_count"] = 129; }) == 0);
     // A truncated sidecar is refused too.
-    std::filesystem::resize_file(dir / "scene.terrain0.splat", 10);
+    std::filesystem::resize_file(dir / weights_name, 10);
     CHECK(load_with([](nlohmann::json&) {}) == 0);
     std::filesystem::remove_all(dir);
 }
@@ -641,22 +660,23 @@ TEST_CASE("the version 3 to 4 migration only bumps the version and drops a stray
     nlohmann::json expected = v3;
     expected["version"] = 4;
     expected["entities"][0]["components"].erase("Terrain");
-    CHECK(scene::migrate_scene_v3_to_v4(v3) == expected);
+    CHECK(scene_io::migrate_scene_v3_to_v4(v3) == expected);
     // The remaining steps add the scene wind and persistent entity identities.
-    CHECK(scene::migrate_scene_document(v3) ==
-          scene::migrate_scene_v5_to_v6(scene::migrate_scene_v4_to_v5(expected)));
-    CHECK_THROWS_AS(scene::migrate_scene_v3_to_v4(expected), std::invalid_argument);
-    CHECK_THROWS_AS(scene::migrate_scene_v3_to_v4(nlohmann::json::object()), std::invalid_argument);
+    CHECK(scene_io::migrate_scene_document(v3) ==
+          scene_io::migrate_scene_v5_to_v6(scene_io::migrate_scene_v4_to_v5(expected)));
+    CHECK_THROWS_AS(scene_io::migrate_scene_v3_to_v4(expected), std::invalid_argument);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v3_to_v4(nlohmann::json::object()),
+                    std::invalid_argument);
 }
 
 TEST_CASE("one terrain per scene: the first is chosen and the others counted", "[terrain]") {
     ecs::Registry registry;
-    CHECK_FALSE(scene::choose_terrain(registry).found);
+    CHECK_FALSE(world::choose_terrain(registry).found);
     const ecs::Entity first = registry.create();
     registry.emplace<Terrain>(first, Terrain{});
     const ecs::Entity second = registry.create();
     registry.emplace<Terrain>(second, Terrain{});
-    const scene::TerrainChoice choice = scene::choose_terrain(registry);
+    const world::TerrainChoice choice = world::choose_terrain(registry);
     CHECK(choice.found);
     CHECK(choice.entity == first);
     CHECK(choice.ignored == 1);

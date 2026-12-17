@@ -1,6 +1,6 @@
 #include <aurore/lighting/fog.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -32,9 +32,9 @@ struct Sample {
 };
 
 std::vector<Sample> sequence(double step, float wall_delta, editor::ViewportPoint panel) {
-    aurore::scene::Scene scene;
-    scene.load(std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) /
-               "Assets/Scenes/vegetation_scene.json");
+    aurore::scene_io::Scene scene;
+    REQUIRE(scene.load(std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) /
+                       "Assets/Scenes/vegetation_scene.json"));
     REQUIRE(scene.sky().has_value());
     const auto settings = editor::fog_settings_for(scene);
     REQUIRE(settings.has_value());
@@ -97,7 +97,7 @@ TEST_CASE("The interactive clock samples once per frame and preserves platform d
 
 TEST_CASE("Fixed deltas drive Play ticks and respect pause, step and stop",
           "[editor][scene_clock]") {
-    auto scene = std::make_unique<aurore::scene::Scene>();
+    auto scene = std::make_unique<aurore::scene_io::Scene>();
     editor::PlaySession play;
     editor::SelectionState selection;
     SceneClock clock(0.125);
@@ -122,7 +122,7 @@ TEST_CASE("Fixed deltas drive Play ticks and respect pause, step and stop",
 }
 
 TEST_CASE("Five 10 ms frames reach the third Play tick", "[editor][scene_clock]") {
-    auto scene = std::make_unique<aurore::scene::Scene>();
+    auto scene = std::make_unique<aurore::scene_io::Scene>();
     editor::PlaySession play;
     editor::SelectionState selection;
     SceneClock clock(0.01);

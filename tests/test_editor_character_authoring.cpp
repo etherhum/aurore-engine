@@ -4,9 +4,9 @@
 // ImGui-free code the Inspector and the viewport call.
 
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -23,22 +23,22 @@
 #include "../editor/entity_ops.hpp"
 #include "../editor/physics_authoring.hpp"
 #include "../editor/selection_state.hpp"
-#include "null_device.hpp"
+#include "fake_rhi.hpp"
 
 using aurore::assets::AssetManager;
 using aurore::core::Vec3;
-using aurore::ecs::CharacterController;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::ColliderShapeKind;
 using aurore::editor::EditHistory;
 using aurore::editor::PhysicsState;
 using aurore::editor::SelectionState;
 using aurore::editor::WorldSegment;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::CharacterController;
+using aurore::world::Collider;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 using Catch::Approx;
 
 namespace editor = aurore::editor;
@@ -97,11 +97,11 @@ TEST_CASE("clamp_character keeps every value valid for the scene loader", "[edit
     editor::clamp_character(controller);
     CHECK(controller.radius == editor::kMinCharacterRadius);
     CHECK(controller.height == editor::kMaxCharacterHeight);
-    CHECK(controller.walk_speed == aurore::ecs::kMaxCharacterWalkSpeed);
+    CHECK(controller.walk_speed == aurore::world::kMaxCharacterWalkSpeed);
     CHECK(controller.jump_height == 0.0F);
     CHECK(controller.max_slope_degrees == editor::kMaxCharacterSlopeDegrees);
     CHECK(controller.step_height == editor::kMaxCharacterStepHeight);
-    CHECK(aurore::scene::valid_character_controller(controller));
+    CHECK(aurore::world::valid_character_controller(controller));
 
     // A non-finite value takes the default; a slope of 0 is raised to the minimum.
     CharacterController broken{.radius = kNaN,
@@ -118,7 +118,7 @@ TEST_CASE("clamp_character keeps every value valid for the scene loader", "[edit
     CHECK(broken.jump_height == defaults.jump_height);
     CHECK(broken.max_slope_degrees == editor::kMinCharacterSlopeDegrees);
     CHECK(broken.step_height == defaults.step_height);
-    CHECK(aurore::scene::valid_character_controller(broken));
+    CHECK(aurore::world::valid_character_controller(broken));
 
     // The height follows a radius dragged past half of it; the defaults are unchanged.
     CharacterController wide{};
@@ -126,7 +126,7 @@ TEST_CASE("clamp_character keeps every value valid for the scene loader", "[edit
     editor::clamp_character(wide);
     CHECK(wide.radius == 1.5F);
     CHECK(wide.height == 3.0F);
-    CHECK(aurore::scene::valid_character_controller(wide));
+    CHECK(aurore::world::valid_character_controller(wide));
     CharacterController unchanged{};
     editor::clamp_character(unchanged);
     CHECK(unchanged == CharacterController{});
@@ -189,7 +189,7 @@ TEST_CASE("One character value interaction is one entry and keeps the other comp
     world.history.end_physics_edit(world.registry());
     CHECK(world.history.undo_count() == 4);
     CHECK(world.registry().get<CharacterController>(entity).walk_speed ==
-          aurore::ecs::kMaxCharacterWalkSpeed);
+          aurore::world::kMaxCharacterWalkSpeed);
 
     // A drag that returns to where it started records nothing.
     const PhysicsState dragged = world.state(entity);
@@ -241,8 +241,8 @@ TEST_CASE("A character entry follows its entity through a delete and its undo",
 
 TEST_CASE("character_status_message says why Play does not use a character",
           "[editor][character][eligibility]") {
-    using aurore::scene::character_ineligibility_message;
-    using aurore::scene::CharacterIneligibility;
+    using aurore::world::character_ineligibility_message;
+    using aurore::world::CharacterIneligibility;
     World world;
     const auto status = [&](Entity entity) {
         return editor::character_status_message(world.registry(), entity);
@@ -281,8 +281,8 @@ TEST_CASE("character_status_message says why Play does not use a character",
                                  ColliderShapeKind::Box));
     CHECK_FALSE(status(second).has_value());
     CHECK(editor::physics_status_message(world.registry(), second) ==
-          aurore::scene::physics_ineligibility_message(
-              aurore::scene::PhysicsIneligibility::HasCharacterController));
+          aurore::world::physics_ineligibility_message(
+              aurore::world::PhysicsIneligibility::HasCharacterController));
 }
 
 TEST_CASE("the character outline is an upright capsule on the feet",

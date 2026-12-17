@@ -7,6 +7,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "cli.hpp"
@@ -15,9 +16,11 @@
 // The standalone CLI does not link the engine or the editor.
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_PNG
+#define STBI_WINDOWS_UTF8 // stbi_info and stbi_load take a UTF-8 file name
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #define STB_IMAGE_WRITE_STATIC
+#define STBIW_WINDOWS_UTF8 // stbi_write_png takes a UTF-8 file name
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
@@ -25,13 +28,24 @@ namespace aurore::cli {
 namespace {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
+// The UTF-8 form of a path; the CLI does not link aurore::core (its to_utf8 does the same).
+std::string utf8(const fs::path& path) {
+    const std::u8string text = path.u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+std::string generic_utf8(const fs::path& path) {
+    const std::u8string text = path.generic_u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
 constexpr int kWidth = 1920;
 constexpr int kHeight = 1080;
 constexpr int kPixels = kWidth * kHeight;
 const fs::path kSuite = "tests/golden";
 
 std::vector<std::uint8_t> read_png(const fs::path& path) {
-    const auto filename = path.string();
+    const auto filename = utf8(path);
     int width = 0;
     int height = 0;
     int channels = 0;
@@ -77,7 +91,7 @@ void capture(const fs::path& project, const fs::path& out, const Json& fixture) 
         launch_editor(L"--scenario " + quoted_path(script.native()) + L" --project " +
                       quoted_path(project.native()) + L" --scene " + quoted_path(source.native()) +
                       L" --out " + quoted_path(out.native())) != 0) {
-        throw std::runtime_error("replay failed, see " + (out / "editor.log").string());
+        throw std::runtime_error("replay failed, see " + utf8(out / "editor.log"));
     }
 }
 
@@ -102,7 +116,7 @@ int golden(std::span<const std::string> args) {
         if (!fs::create_directories(work)) {
             throw std::runtime_error("golden output already exists");
         }
-        report["output"] = work.generic_string();
+        report["output"] = generic_utf8(work);
         const auto project = work / "Sandbox";
         fs::copy("projects/Sandbox", project, fs::copy_options::recursive);
         bool passed = true;
@@ -128,7 +142,7 @@ int golden(std::span<const std::string> args) {
                                       {"mean_error", diff.mean}};
             if (!ok) {
                 passed = false;
-                const auto map = (out / "difference.png").string();
+                const auto map = utf8(out / "difference.png");
                 if (diff.map.size() != kPixels * 3 ||
                     !stbi_write_png(map.c_str(), kWidth, kHeight, 3, diff.map.data(), kWidth * 3)) {
                     throw std::runtime_error("cannot write " + map);

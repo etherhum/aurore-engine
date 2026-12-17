@@ -15,9 +15,9 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
+using aurore::core::AssetId;
 using aurore::editor::import_environment;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
@@ -56,7 +56,7 @@ struct Session {
 
     Session() {
         aurore::test::write_project(project_dir.root, "EnvImport");
-        manager.open_project(aurore::assets::load_project(project_dir.root));
+        manager.open_project(aurore::assets::load_project(project_dir.root).value());
     }
     [[nodiscard]] fs::path environments() const {
         return project_dir.root / "Assets" / "Environments";

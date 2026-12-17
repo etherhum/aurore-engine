@@ -16,7 +16,6 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::clamp_radiance_to_half_range;
@@ -28,6 +27,7 @@ using aurore::assets::HdrImage;
 using aurore::assets::kHalfFloatMax;
 using aurore::assets::PreviewStatus;
 using aurore::assets::ResolveStatus;
+using aurore::core::AssetId;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_project;
@@ -473,7 +473,7 @@ struct EnvironmentProject {
         return id;
     }
     void open() {
-        manager.open_project(aurore::assets::load_project(dir.root));
+        manager.open_project(aurore::assets::load_project(dir.root).value());
     }
 };
 

@@ -67,7 +67,7 @@ struct FrameFit {
 // Returns nullopt, never a garbage camera, for a stale/null entity, an entity that
 // has no WorldTransform, a non-finite result, or unusable camera facts. Reads current
 // values only and retains no Registry/component/asset observer. Call after
-// scene::propagate_world_transforms(), on the frame being framed.
+// world::propagate_world_transforms(), on the frame being framed.
 [[nodiscard]] std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
                                                    const assets::AssetManager& asset_manager,
                                                    ecs::Entity entity, const FrameCamera& camera);

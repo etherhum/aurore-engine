@@ -1,8 +1,8 @@
 #include "terrain_feed.hpp"
 
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -62,14 +62,14 @@ rhi::BufferHandle TerrainFeed::upload(rhi::BufferUsage usage, const void* data, 
     return buffer;
 }
 
-scene_renderer::TerrainChunk TerrainFeed::build_chunk(const ecs::Terrain& terrain,
+scene_renderer::TerrainChunk TerrainFeed::build_chunk(const world::Terrain& terrain,
                                                       std::uint32_t chunk_x, std::uint32_t chunk_z,
                                                       bool with_indices) {
     scene_renderer::TerrainChunk chunk{};
     std::vector<float> vertices;
     for (std::uint32_t lod = 0; lod < scene_renderer::kTerrainLodLevels; ++lod) {
-        const scene::TerrainChunkMesh mesh =
-            scene::build_terrain_chunk(terrain, chunk_x, chunk_z, lod);
+        const world::TerrainChunkMesh mesh =
+            world::build_terrain_chunk(terrain, chunk_x, chunk_z, lod);
         const std::size_t vertex_count = mesh.morph_heights.size();
         // Stream 0: local xyz, then the height on the next coarser level (16 B).
         vertices.resize(vertex_count * 4);
@@ -101,8 +101,8 @@ scene_renderer::TerrainChunk TerrainFeed::build_chunk(const ecs::Terrain& terrai
     return chunk;
 }
 
-void TerrainFeed::build(const ecs::Terrain& terrain) {
-    const std::uint32_t per_side = scene::terrain_chunks_per_side(terrain);
+void TerrainFeed::build(const world::Terrain& terrain) {
+    const std::uint32_t per_side = world::terrain_chunks_per_side(terrain);
     chunks_.assign(static_cast<std::size_t>(per_side) * per_side, scene_renderer::TerrainChunk{});
     // Every buffer is recorded right after its creation; reserved here so recording cannot throw
     // and leak it.
@@ -117,9 +117,9 @@ void TerrainFeed::build(const ecs::Terrain& terrain) {
     ++builds_;
 }
 
-bool TerrainFeed::rebuild_changed_chunks(const ecs::Terrain& terrain) {
+bool TerrainFeed::rebuild_changed_chunks(const world::Terrain& terrain) {
     const std::size_t n = terrain.sample_count;
-    const std::uint32_t per_side = scene::terrain_chunks_per_side(terrain);
+    const std::uint32_t per_side = world::terrain_chunks_per_side(terrain);
     if (chunks_.size() != std::size_t{per_side} * per_side || heights_.size() != n * n ||
         terrain.heights.size() != n * n) {
         return false;
@@ -147,7 +147,7 @@ bool TerrainFeed::rebuild_changed_chunks(const ecs::Terrain& terrain) {
     x1 = std::min(x1 + 1, n - 1);
     z1 = std::min(z1 + 1, n - 1);
     // Chunk c covers samples [c * quads, (c + 1) * quads], so a shared edge sample is in both.
-    constexpr std::size_t quads = scene::kTerrainChunkQuads;
+    constexpr std::size_t quads = world::kTerrainChunkQuads;
     const auto first = [](std::size_t sample) { return sample > 0 ? (sample - 1) / quads : 0; };
     const auto last = [per_side](std::size_t sample) {
         return std::min<std::size_t>(sample / quads, per_side - 1);
@@ -177,7 +177,7 @@ bool TerrainFeed::rebuild_changed_chunks(const ecs::Terrain& terrain) {
     return true;
 }
 
-void TerrainFeed::update_weights(const ecs::Terrain& terrain) {
+void TerrainFeed::update_weights(const world::Terrain& terrain) {
     if (weights_known_ && terrain.weights == weights_) {
         return;
     }
@@ -210,18 +210,18 @@ void TerrainFeed::update_weights(const ecs::Terrain& terrain) {
     material_.sample_count = terrain.sample_count;
 }
 
-void TerrainFeed::update_layers(const ecs::Terrain& terrain,
+void TerrainFeed::update_layers(const world::Terrain& terrain,
                                 const TerrainTextureResolver& resolver) {
     if (layers_known_ && terrain.layers == layers_) {
         return;
     }
     layers_ = terrain.layers;
     layers_known_ = true;
-    const auto resolve = [&resolver](assets::AssetId id, assets::TextureRole role) {
+    const auto resolve = [&resolver](core::AssetId id, assets::TextureRole role) {
         return id.is_null() || !resolver ? scene_renderer::kNoTexture : resolver(id, role);
     };
-    for (std::size_t i = 0; i < ecs::kTerrainLayerCount; ++i) {
-        const ecs::TerrainLayer& layer = terrain.layers[i];
+    for (std::size_t i = 0; i < world::kTerrainLayerCount; ++i) {
+        const world::TerrainLayer& layer = terrain.layers[i];
         material_.layers[i] = scene_renderer::TerrainLayerInput{
             .base_color_texture = resolve(layer.base_color, assets::TextureRole::Color),
             .normal_texture = resolve(layer.normal, assets::TextureRole::Data),
@@ -235,7 +235,7 @@ void TerrainFeed::update_layers(const ecs::Terrain& terrain,
 }
 
 void TerrainFeed::update(ecs::Registry& registry, const TerrainTextureResolver& resolver) {
-    const scene::TerrainChoice choice = scene::choose_terrain(registry);
+    const world::TerrainChoice choice = world::choose_terrain(registry);
     if (choice.ignored != warned_ignored_) {
         if (choice.ignored > 0) {
             AURORE_LOG_WARN("Editor",
@@ -246,7 +246,7 @@ void TerrainFeed::update(ecs::Registry& registry, const TerrainTextureResolver& 
         warned_ignored_ = choice.ignored;
     }
 
-    const std::optional<ecs::Entity> drawn = scene::colliding_terrain(registry);
+    const std::optional<ecs::Entity> drawn = world::colliding_terrain(registry);
     const bool undrawn = choice.found && !drawn;
     if (undrawn && !warned_undrawn_) {
         AURORE_LOG_WARN("Editor",
@@ -260,8 +260,8 @@ void TerrainFeed::update(ecs::Registry& registry, const TerrainTextureResolver& 
         return;
     }
 
-    const ecs::Terrain& terrain = registry.get<ecs::Terrain>(*drawn);
-    translation_ = registry.get<ecs::Transform>(*drawn).position;
+    const world::Terrain& terrain = registry.get<world::Terrain>(*drawn);
+    translation_ = registry.get<world::Transform>(*drawn).position;
     const bool same_shape = *drawn == entity_ && terrain.sample_count == sample_count_ &&
                             terrain.spacing == spacing_ && terrain.height_scale == height_scale_;
     if (same_shape && terrain.heights == heights_) {

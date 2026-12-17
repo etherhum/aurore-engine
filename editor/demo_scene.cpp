@@ -1,7 +1,7 @@
 #include "demo_scene.hpp"
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
+#include <aurore/world/components.hpp>
 
 #include <vector>
 
@@ -25,13 +25,13 @@ template <typename Component> std::vector<ecs::Entity> entities_with(ecs::Regist
 
 } // namespace
 
-void attach_default_renderables(ecs::Registry& registry, assets::AssetId cube_mesh) {
-    for (const ecs::Entity entity : entities_with<ecs::Transform>(registry)) {
-        if (!registry.has<ecs::MeshRenderer>(entity)) {
-            registry.emplace<ecs::MeshRenderer>(entity, ecs::MeshRenderer{
-                                                            .mesh = cube_mesh,
-                                                            .first_index = 0,
-                                                        });
+void attach_default_renderables(ecs::Registry& registry, core::AssetId cube_mesh) {
+    for (const ecs::Entity entity : entities_with<world::Transform>(registry)) {
+        if (!registry.has<world::MeshRenderer>(entity)) {
+            registry.emplace<world::MeshRenderer>(entity, world::MeshRenderer{
+                                                              .mesh = cube_mesh,
+                                                              .first_index = 0,
+                                                          });
         }
         if (!registry.has<DemoColor>(entity)) {
             registry.emplace<DemoColor>(entity, kDefaultDemoColor);
@@ -40,19 +40,19 @@ void attach_default_renderables(ecs::Registry& registry, assets::AssetId cube_me
 }
 
 void attach_demo_colors(ecs::Registry& registry) {
-    for (const ecs::Entity entity : entities_with<ecs::MeshRenderer>(registry)) {
+    for (const ecs::Entity entity : entities_with<world::MeshRenderer>(registry)) {
         if (!registry.has<DemoColor>(entity)) {
             registry.emplace<DemoColor>(entity, kDefaultDemoColor);
         }
     }
 }
 
-ecs::Entity create_demo_sun(scene::Scene& current_scene) {
+ecs::Entity create_demo_sun(scene_io::Scene& current_scene) {
     ecs::Registry& registry = current_scene.registry();
     const ecs::Entity sun =
-        create_light(current_scene, ecs::kNullEntity, ecs::LightType::Directional);
+        create_light(current_scene, ecs::kNullEntity, world::LightType::Directional);
     static_cast<void>(set_entity_name(registry, sun, "Sun"));
-    registry.get<ecs::Light>(sun).intensity = kDemoSunIntensity;
+    registry.get<world::Light>(sun).intensity = kDemoSunIntensity;
     return sun;
 }
 

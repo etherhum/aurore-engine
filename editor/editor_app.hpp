@@ -4,16 +4,16 @@
 // held as locals and lambdas. Members are declared in the order main() created them, so they are
 // built and destroyed in the same order; run() drives the frame loop and the explicit teardown.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/core/camera.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/materials/material_instance.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
+#include <aurore/world/components.hpp>
 
 #include <array>
 #include <cstdint>
@@ -95,9 +95,9 @@ private:
     bool initialize_imgui();
     rhi::BufferHandle create_cube_buffer(rhi::BufferUsage usage, const void* data,
                                          std::size_t size);
-    void register_marker_mesh(assets::AssetId id, const MarkerGeometry& geometry);
+    void register_marker_mesh(core::AssetId id, const MarkerGeometry& geometry);
     bool register_builtin_meshes();
-    std::optional<assets::AssetId> find_demo_sphere();
+    std::optional<core::AssetId> find_demo_sphere();
     void build_demo_scene();
     MenuOperations make_menu_operations();
 
@@ -128,7 +128,7 @@ private:
     CommandResult redo_action();
     CommandResult duplicate_action();
     CommandResult create_empty_action();
-    CommandResult create_light_action(ecs::LightType type);
+    CommandResult create_light_action(world::LightType type);
     CommandResult create_terrain_action();
     CommandResult create_vegetation_action();
     CommandResult frame_action();
@@ -173,9 +173,9 @@ private:
     rhi::BufferHandle index_buffer_;
     std::vector<rhi::BufferHandle> marker_buffers_;
     bool builtin_meshes_registered_;
-    std::optional<assets::AssetId> sphere_mesh_;
+    std::optional<core::AssetId> sphere_mesh_;
     // The scene, its selection, its history and the authoring state.
-    std::unique_ptr<scene::Scene> editor_scene_;
+    std::unique_ptr<scene_io::Scene> editor_scene_;
     SelectionState selection_;
     EditHistory edit_history_;
     AssetMaterialApplier material_applier_;

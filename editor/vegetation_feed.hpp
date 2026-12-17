@@ -2,14 +2,14 @@
 
 // ImGui-free editor-to-renderer translation of the scene's stored plants (ADR-0037 section 3,
 // 0038:T003): the frame's scene_renderer::VegetationInput of the one vegetation a scene draws
-// (scene::choose_vegetation), with each plant type's parts resolved to mesh ranges and materials.
+// (world::choose_vegetation), with each plant type's parts resolved to mesh ranges and materials.
 
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/vegetation.hpp>
-#include <aurore/scene/wind_settings.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
+#include <aurore/world/vegetation_data.hpp>
+#include <aurore/world/wind_settings.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +27,7 @@ namespace aurore::editor {
 // every primitive of its mesh with the default material. A mesh that is not loaded gives no draw.
 // The radius bounds every drawn part's box around the plant's origin (1 m for a part without
 // bounds). Returns the radius.
-float resolve_plant_type(const ecs::PlantType& type, const assets::AssetManager& assets,
+float resolve_plant_type(const world::PlantType& type, const assets::AssetManager& assets,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::VegetationDrawInput>& out);
 
@@ -42,7 +42,7 @@ struct GrassFrame {
 // types' resolved draws or stiffness, or its instances change, so the renderer rebuilds its buffer
 // only then (comparing the instances costs one pass over them per frame). The procedural grass
 // (0038:T003b) is drawn when the vegetation's grass is enabled and the scene has a drawn terrain
-// (scene::colliding_terrain): its terrain revision changes whenever that terrain's entity, shape,
+// (world::colliding_terrain): its terrain revision changes whenever that terrain's entity, shape,
 // position, heights or weights change. A scene with more than
 // one vegetation logs one warning naming how many are ignored each time that number changes.
 class VegetationFeed {
@@ -53,7 +53,7 @@ public:
     [[nodiscard]] const scene_renderer::VegetationInput*
     update(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
            const DrawMaterial& default_material, const DrawMaterial& error_material,
-           const scene::WindSettings& wind = {}, const GrassFrame& grass = {});
+           const world::WindSettings& wind = {}, const GrassFrame& grass = {});
 
     [[nodiscard]] std::uint64_t revision() const noexcept {
         return input_.revision;
@@ -61,13 +61,13 @@ public:
 
 private:
     // Fills the grass input from the drawn terrain; false when there is no grass to draw.
-    bool update_grass(ecs::Registry& registry, const ecs::GrassSettings& settings,
+    bool update_grass(ecs::Registry& registry, const world::GrassSettings& settings,
                       const GrassFrame& frame);
 
     std::vector<scene_renderer::VegetationTypeInput> types_;
     std::vector<scene_renderer::VegetationDrawInput> draws_;
     std::vector<scene_renderer::VegetationInstance> instances_;
-    std::vector<ecs::PlantInstance> source_instances_;
+    std::vector<world::PlantInstance> source_instances_;
     // The grass's copy of the drawn terrain (compared every frame for its revision).
     scene_renderer::GrassInput grass_input_{};
     std::vector<std::uint16_t> grass_heights_;

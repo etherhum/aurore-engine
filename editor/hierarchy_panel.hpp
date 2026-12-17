@@ -1,6 +1,6 @@
 #pragma once
 
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 #include <optional>
 
@@ -24,7 +24,7 @@ struct HierarchyActions {
 // Draws the docked "Hierarchy" ImGui panel (spec 0012-editor-shell T004,
 // R3; extended by spec 0013-editor-inspector-gizmos T005, R3/R4/R5):
 // walks `current_scene`'s root entities (those with no `Parent`
-// component - M11's `scene::Parent`/`scene::Children`) and recursively
+// component - M11's `world::Parent`/`world::Children`) and recursively
 // renders each entity's `Children` as `ImGui::TreeNode`s, with
 // selection/highlight, a "Create Entity" button (root, or child of the
 // current selection) plus a per-node right-click "Create Child Entity"/
@@ -34,7 +34,7 @@ struct HierarchyActions {
 // Every structural edit made here (create, create child, duplicate, delete, reparent) goes
 // through `history`, and a header row offers Undo/Redo (disabled when unavailable).
 // Call once per frame, between `ImGui::NewFrame()` and `ImGui::Render()`.
-HierarchyActions draw_hierarchy_panel(scene::Scene& current_scene, SelectionState& selection,
+HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionState& selection,
                                       EditHistory& history);
 
 } // namespace aurore::editor

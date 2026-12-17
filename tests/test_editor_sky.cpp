@@ -3,8 +3,8 @@
 // scene loader accepts, and what is authored saves and loads unchanged.
 
 #include <aurore/core/light_units.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/sky_settings.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/sky_settings.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <limits>
@@ -17,9 +17,9 @@
 #include "project_test_support.hpp"
 
 using namespace aurore;
-using aurore::scene::ExposureSettings;
-using aurore::scene::SkySettings;
 using aurore::test::TempDir;
+using aurore::world::ExposureSettings;
+using aurore::world::SkySettings;
 
 namespace {
 
@@ -30,7 +30,7 @@ SkySettings sky_with(float aerosol, float albedo = 0.3F) {
 } // namespace
 
 TEST_CASE("an exposure edit is one undo step and redo restores it", "[editor][sky]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     REQUIRE(scene.exposure().ev100 == core::kDefaultEv100);
@@ -49,7 +49,7 @@ TEST_CASE("an exposure edit is one undo step and redo restores it", "[editor][sk
 
 TEST_CASE("the exposure is clamped to the loader's range and a NaN changes nothing",
           "[editor][sky]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::set_scene_exposure(scene, history, {.ev100 = 1000.0F});
     CHECK(scene.exposure().ev100 == core::kMaxEv100);
@@ -63,7 +63,7 @@ TEST_CASE("the exposure is clamped to the loader's range and a NaN changes nothi
 
 TEST_CASE("turning the sky on and off is one undo step each and keeps an existing sky",
           "[editor][sky]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
 
@@ -96,7 +96,7 @@ TEST_CASE("turning the sky on and off is one undo step each and keeps an existin
 
 TEST_CASE("sky values are clamped to the loader's range and a NaN changes nothing",
           "[editor][sky]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::set_scene_sky(
         scene, history,
@@ -117,7 +117,7 @@ TEST_CASE("sky values are clamped to the loader's range and a NaN changes nothin
 
 TEST_CASE("a drag of a sky or exposure value is one undo step and a drag back leaves none",
           "[editor][sky]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     editor::enable_scene_sky(scene, history, true);
@@ -159,15 +159,15 @@ TEST_CASE("a drag of a sky or exposure value is one undo step and a drag back le
 
 TEST_CASE("an exposure change inside an environment drag does not merge into its entry",
           "[editor][sky]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
-    const assets::AssetId image = assets::AssetId::generate();
+    const core::AssetId image = core::AssetId::generate();
     editor::assign_scene_environment(scene, history, image);
 
     history.begin_environment_edit(scene.registry());
     editor::set_scene_environment(scene, history,
-                                  scene::EnvironmentSettings{.asset = image, .intensity = 2.0F});
+                                  world::EnvironmentSettings{.asset = image, .intensity = 2.0F});
     editor::set_scene_exposure(scene, history, {.ev100 = 9.0F});
     history.end_environment_edit();
     CHECK(history.undo_count() == 3);
@@ -184,14 +184,14 @@ TEST_CASE("authored sky and exposure save and load unchanged", "[editor][sky]") 
           std::optional<SkySettings>{
               SkySettings{.aerosol_density = 0.0F, .ground_albedo = {0.1F, 0.25F, 0.0F}}}}) {
         for (const float ev100 : {core::kMinEv100, 9.25F, core::kMaxEv100}) {
-            scene::Scene scene;
+            scene_io::Scene scene;
             editor::EditHistory history;
             editor::set_scene_sky(scene, history, sky);
             editor::set_scene_exposure(scene, history, {.ev100 = ev100});
             const auto path = dir.root / "sky.json";
-            scene.save(path);
-            scene::Scene loaded;
-            loaded.load(path);
+            REQUIRE(scene.save(path));
+            scene_io::Scene loaded;
+            REQUIRE(loaded.load(path));
             CHECK(loaded.sky() == scene.sky());
             CHECK(loaded.exposure() == scene.exposure());
         }

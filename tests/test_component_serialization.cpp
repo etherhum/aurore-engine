@@ -1,6 +1,6 @@
-#include <aurore/assets/asset_id.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/scene/component_serialization.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
 
 #include <array>
 #include <bit>
@@ -12,9 +12,10 @@
 #include <string>
 #include <vector>
 
-using namespace aurore::scene;
-using aurore::ecs::MeshRenderer;
-using aurore::ecs::Transform;
+using namespace aurore::scene_io;
+using namespace aurore::world;
+using aurore::world::MeshRenderer;
+using aurore::world::Transform;
 
 TEST_CASE("Transform to_json/from_json round-trip preserves values", "[scene]") {
     Transform original{};
@@ -23,10 +24,10 @@ TEST_CASE("Transform to_json/from_json round-trip preserves values", "[scene]") 
     original.scale = {2.0F, 1.0F, 0.5F};
 
     nlohmann::json j;
-    aurore::ecs::to_json(j, original);
+    aurore::world::to_json(j, original);
 
     Transform round_tripped{};
-    aurore::ecs::from_json(j, round_tripped);
+    aurore::world::from_json(j, round_tripped);
 
     CHECK(round_tripped.position.x == original.position.x);
     CHECK(round_tripped.position.y == original.position.y);
@@ -44,16 +45,16 @@ TEST_CASE("Transform to_json/from_json round-trip preserves values", "[scene]") 
 // previously-documented gap: MeshRenderer now IS serializable.
 TEST_CASE("MeshRenderer to_json/from_json round-trip preserves mesh and first_index", "[scene]") {
     MeshRenderer original{};
-    original.mesh = aurore::assets::AssetId::generate();
+    original.mesh = aurore::core::AssetId::generate();
     original.first_index = 12;
 
     nlohmann::json j;
-    aurore::ecs::to_json(j, original);
+    aurore::world::to_json(j, original);
     // Only the two documented keys: no runtime pointer or material of any kind is written.
     CHECK(j.size() == 2);
 
     MeshRenderer round_tripped{};
-    aurore::ecs::from_json(j, round_tripped);
+    aurore::world::from_json(j, round_tripped);
 
     CHECK(round_tripped.mesh == original.mesh);
     CHECK(round_tripped.first_index == original.first_index);
@@ -100,7 +101,7 @@ TEST_CASE("component_registry's MeshRenderer save/load round-trips through a liv
     aurore::ecs::Registry registry;
     aurore::ecs::Entity e = registry.create();
     MeshRenderer mr{};
-    mr.mesh = aurore::assets::AssetId::generate();
+    mr.mesh = aurore::core::AssetId::generate();
     mr.first_index = 6;
     registry.emplace<MeshRenderer>(e, mr);
 
@@ -190,15 +191,15 @@ const ComponentTypeEntry& light_entry() {
 }
 
 // Loads `value` through the registry entry and reports whether the entity got a Light.
-bool loads_a_light(const nlohmann::json& value, aurore::ecs::Light* out = nullptr) {
+bool loads_a_light(const nlohmann::json& value, aurore::world::Light* out = nullptr) {
     aurore::ecs::Registry registry;
     const aurore::ecs::Entity e = registry.create();
     light_entry().load(registry, e, value);
-    if (!registry.has<aurore::ecs::Light>(e)) {
+    if (!registry.has<aurore::world::Light>(e)) {
         return false;
     }
     if (out != nullptr) {
-        *out = registry.get<aurore::ecs::Light>(e);
+        *out = registry.get<aurore::world::Light>(e);
     }
     return true;
 }
@@ -206,8 +207,8 @@ bool loads_a_light(const nlohmann::json& value, aurore::ecs::Light* out = nullpt
 
 TEST_CASE("component_registry's Light save/load round-trips every parameter exactly",
           "[scene][light]") {
-    using aurore::ecs::Light;
-    using aurore::ecs::LightType;
+    using aurore::world::Light;
+    using aurore::world::LightType;
 
     const Light sun{.type = LightType::Directional,
                     .color = {0.25F, 0.5F, 1.5F},
@@ -242,9 +243,9 @@ TEST_CASE("component_registry's Light save/load round-trips every parameter exac
 }
 
 TEST_CASE("a Light entry with missing keys takes the type's defaults", "[scene][light]") {
-    using aurore::ecs::default_light;
-    using aurore::ecs::Light;
-    using aurore::ecs::LightType;
+    using aurore::world::default_light;
+    using aurore::world::Light;
+    using aurore::world::LightType;
 
     Light loaded;
     REQUIRE(loads_a_light(nlohmann::json::object(), &loaded));
@@ -302,13 +303,13 @@ TEST_CASE("a Light entry with an unusable value loads no component and never thr
         INFO(value.dump());
         CHECK_NOTHROW(loads_a_light(value));
         CHECK_FALSE(loads_a_light(value));
-        CHECK_FALSE(aurore::ecs::light_from_json(value).has_value());
-        CHECK_FALSE(aurore::ecs::light_from_json(value).error().empty());
+        CHECK_FALSE(aurore::world::light_from_json(value).has_value());
+        CHECK_FALSE(aurore::world::light_from_json(value).error().empty());
     }
 }
 
 TEST_CASE("a Light entry accepts its boundary values", "[scene][light]") {
-    aurore::ecs::Light loaded;
+    aurore::world::Light loaded;
     // Zero intensity and black are valid (an off light); a directional light's range is ignored
     // and may be zero.
     REQUIRE(loads_a_light(nlohmann::json{{"color", {0, 0, 0}}, {"intensity", 0}, {"range", 0}},
@@ -327,15 +328,15 @@ const ComponentTypeEntry& material_ref_entry() {
 }
 
 // Loads `value` through the registry entry and reports whether the entity got a MaterialRef.
-bool loads_a_material_ref(const nlohmann::json& value, aurore::ecs::MaterialRef* out = nullptr) {
+bool loads_a_material_ref(const nlohmann::json& value, aurore::world::MaterialRef* out = nullptr) {
     aurore::ecs::Registry registry;
     const aurore::ecs::Entity e = registry.create();
     material_ref_entry().load(registry, e, value);
-    if (!registry.has<aurore::ecs::MaterialRef>(e)) {
+    if (!registry.has<aurore::world::MaterialRef>(e)) {
         return false;
     }
     if (out != nullptr) {
-        *out = registry.get<aurore::ecs::MaterialRef>(e);
+        *out = registry.get<aurore::world::MaterialRef>(e);
     }
     return true;
 }
@@ -343,11 +344,11 @@ bool loads_a_material_ref(const nlohmann::json& value, aurore::ecs::MaterialRef*
 
 TEST_CASE("component_registry's MaterialRef save/load round-trips the identical id",
           "[scene][material]") {
-    using aurore::ecs::MaterialRef;
+    using aurore::world::MaterialRef;
 
     aurore::ecs::Registry registry;
     const aurore::ecs::Entity e = registry.create();
-    const MaterialRef original{.material = aurore::assets::AssetId::generate()};
+    const MaterialRef original{.material = aurore::core::AssetId::generate()};
     registry.emplace<MaterialRef>(e, original);
     REQUIRE(material_ref_entry().has(registry, e));
 
@@ -365,7 +366,7 @@ TEST_CASE("component_registry's MaterialRef save/load round-trips the identical 
 
 TEST_CASE("a MaterialRef entry with an unusable value loads no component and never throws",
           "[scene][material]") {
-    const std::string valid = aurore::assets::AssetId::generate().to_string();
+    const std::string valid = aurore::core::AssetId::generate().to_string();
     const std::vector<nlohmann::json> hostile = {
         nlohmann::json(7),
         nlohmann::json(nullptr),
@@ -382,20 +383,20 @@ TEST_CASE("a MaterialRef entry with an unusable value loads no component and nev
         nlohmann::json{{"material", valid.substr(1)}},
         nlohmann::json{{"material", valid + "0"}},
         nlohmann::json{{"material", "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"}},
-        nlohmann::json{{"material", aurore::assets::AssetId::null().to_string()}},
+        nlohmann::json{{"material", aurore::core::AssetId::null().to_string()}},
     };
     for (const nlohmann::json& value : hostile) {
         INFO(value.dump());
         CHECK_NOTHROW(loads_a_material_ref(value));
         CHECK_FALSE(loads_a_material_ref(value));
-        CHECK_FALSE(aurore::ecs::material_ref_from_json(value).has_value());
-        CHECK_FALSE(aurore::ecs::material_ref_from_json(value).error().empty());
+        CHECK_FALSE(aurore::world::material_ref_from_json(value).has_value());
+        CHECK_FALSE(aurore::world::material_ref_from_json(value).error().empty());
     }
 }
 
 TEST_CASE("a MaterialRef entry ignores unknown keys", "[scene][material]") {
-    const aurore::assets::AssetId id = aurore::assets::AssetId::generate();
-    aurore::ecs::MaterialRef loaded;
+    const aurore::core::AssetId id = aurore::core::AssetId::generate();
+    aurore::world::MaterialRef loaded;
     // Forward-compatible additive entry: a later version's extra keys do not reject the id.
     REQUIRE(loads_a_material_ref(
         nlohmann::json{{"material", id.to_string()}, {"future_key", {1, 2}}}, &loaded));
@@ -404,11 +405,11 @@ TEST_CASE("a MaterialRef entry ignores unknown keys", "[scene][material]") {
 
 // ADR-0025 section 2 (0026:T002a): the optional "RigidBody" and "Collider" entries.
 namespace {
-using aurore::ecs::Collider;
-using aurore::ecs::RigidBody;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::SphereShape;
+using aurore::world::Collider;
+using aurore::world::RigidBody;
 
 const ComponentTypeEntry& rigid_body_entry() {
     return component_registry()[5];
@@ -593,8 +594,8 @@ TEST_CASE("a RigidBody entry with an unusable value loads no component and never
         INFO(value.dump());
         CHECK_NOTHROW(loads<RigidBody>(rigid_body_entry(), value));
         CHECK_FALSE(loads<RigidBody>(rigid_body_entry(), value));
-        CHECK_FALSE(aurore::ecs::rigid_body_from_json(value).has_value());
-        CHECK_FALSE(aurore::ecs::rigid_body_from_json(value).error().empty());
+        CHECK_FALSE(aurore::world::rigid_body_from_json(value).has_value());
+        CHECK_FALSE(aurore::world::rigid_body_from_json(value).error().empty());
     }
 }
 
@@ -637,8 +638,8 @@ TEST_CASE("a Collider entry with an unusable value loads no component and never 
         INFO(value.dump());
         CHECK_NOTHROW(loads<Collider>(collider_entry(), value));
         CHECK_FALSE(loads<Collider>(collider_entry(), value));
-        CHECK_FALSE(aurore::ecs::collider_from_json(value).has_value());
-        CHECK_FALSE(aurore::ecs::collider_from_json(value).error().empty());
+        CHECK_FALSE(aurore::world::collider_from_json(value).has_value());
+        CHECK_FALSE(aurore::world::collider_from_json(value).error().empty());
     }
 }
 
@@ -671,7 +672,7 @@ TEST_CASE("RigidBody and Collider entries ignore unknown keys and the other shap
 
 // ADR-0028 section 4 (0031:T002): the optional "CharacterController" entry.
 namespace {
-using aurore::ecs::CharacterController;
+using aurore::world::CharacterController;
 
 const ComponentTypeEntry& character_entry() {
     return component_registry()[7];
@@ -761,6 +762,6 @@ TEST_CASE("a CharacterController entry with an unusable value loads no component
         INFO(value.dump());
         CHECK_NOTHROW(static_cast<void>(loads<CharacterController>(character_entry(), value)));
         CHECK_FALSE(loads<CharacterController>(character_entry(), value));
-        CHECK_FALSE(aurore::ecs::character_controller_from_json(value).has_value());
+        CHECK_FALSE(aurore::world::character_controller_from_json(value).has_value());
     }
 }

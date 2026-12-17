@@ -18,10 +18,12 @@ add_subdirectory(shadows)
 add_subdirectory(scene_renderer)
 add_subdirectory(assets)
 add_subdirectory(ecs)
-add_subdirectory(scene)
+add_subdirectory(world)
+add_subdirectory(procedural)
+add_subdirectory(scene_io)
 add_subdirectory(simulation)
 
 # Umbrella target so downstream code (tests, samples) can depend on "the
 # engine" without listing every module individually.
 add_library(aurore_engine INTERFACE)
-target_link_libraries(aurore_engine INTERFACE aurore_core aurore_physics aurore_platform aurore_input aurore_rhi aurore_render_graph aurore_shader_system aurore_materials aurore_lighting aurore_shadows aurore_scene_renderer aurore_ecs aurore_scene aurore_simulation aurore_assets)
+target_link_libraries(aurore_engine INTERFACE aurore_core aurore_physics aurore_platform aurore_input aurore_rhi aurore_render_graph aurore_shader_system aurore_materials aurore_lighting aurore_shadows aurore_scene_renderer aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation aurore_assets)

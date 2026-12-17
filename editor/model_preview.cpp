@@ -1,5 +1,7 @@
 #include "model_preview.hpp"
 
+#include <aurore/core/math.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
@@ -14,14 +16,10 @@ struct Box {
     bool any = false;
 };
 
-[[nodiscard]] bool finite(const core::Vec3& v) {
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
-
 // Grows `box` by the eight corners of `bounds` through `model`; skipped when the
 // bounds are invalid or any transformed corner is non-finite.
 void grow(Box& box, const assets::MeshBounds& bounds, const core::Mat4& model) {
-    if (!bounds.valid || !finite(bounds.min) || !finite(bounds.max)) {
+    if (!bounds.valid || !core::is_finite(bounds.min) || !core::is_finite(bounds.max)) {
         return;
     }
     core::Vec3 lo{0.0F};
@@ -31,7 +29,7 @@ void grow(Box& box, const assets::MeshBounds& bounds, const core::Mat4& model) {
                                (i & 2) != 0 ? bounds.max.y : bounds.min.y,
                                (i & 4) != 0 ? bounds.max.z : bounds.min.z};
         const core::Vec3 p{model * glm::vec4(local, 1.0F)};
-        if (!finite(p)) {
+        if (!core::is_finite(p)) {
             return;
         }
         lo = i == 0 ? p : glm::min(lo, p);
@@ -98,7 +96,7 @@ std::optional<ModelPreview> plan_model_preview(const assets::MeshAsset& mesh,
     }
     plan.center = (box.min + box.max) * 0.5F;
     plan.radius = glm::length(box.max - box.min) * 0.5F;
-    if (!finite(plan.center) || !std::isfinite(plan.radius)) {
+    if (!core::is_finite(plan.center) || !std::isfinite(plan.radius)) {
         return std::nullopt;
     }
     return plan;

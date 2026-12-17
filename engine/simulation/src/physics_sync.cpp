@@ -1,9 +1,9 @@
 #include "aurore/simulation/physics_sync.hpp"
 
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
+#include <aurore/world/physics_eligibility.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/vegetation.hpp>
 
 #include <bit>
 #include <cmath>
@@ -27,7 +27,7 @@ std::size_t PhysicsSync::EntityHash::operator()(ecs::Entity entity) const noexce
 }
 
 std::optional<PhysicsSync::Components> PhysicsSync::eligible_components(ecs::Entity entity) const {
-    const auto classified = scene::classify_physics_body(registry_, entity);
+    const auto classified = world::classify_physics_body(registry_, entity);
     if (!classified) {
         return std::nullopt;
     }
@@ -85,16 +85,6 @@ void PhysicsSync::drive_body(const BodyRecord& record, const Components& compone
     }
 }
 
-void PhysicsSync::step(float frame_delta_seconds) {
-    // Backend rejection alone would happen too late: reconciliation changes bodies.
-    if (!std::isfinite(frame_delta_seconds) || frame_delta_seconds < 0.0F) {
-        throw std::invalid_argument("Physics frame delta must be finite and nonnegative");
-    }
-    reconcile();
-    backend_.step(frame_delta_seconds);
-    write_back();
-}
-
 void PhysicsSync::tick() {
     reconcile();
     backend_.step_one_tick();
@@ -126,8 +116,8 @@ void PhysicsSync::reconcile() {
 
     // View snapshots allocate candidates each frame. Iterate the smaller existing
     // sparse pool directly; this helper never mutates registry component storage.
-    const auto& transforms = registry_.pool_for<ecs::Transform>();
-    const auto& rigid_bodies = registry_.pool_for<ecs::RigidBody>();
+    const auto& transforms = registry_.pool_for<world::Transform>();
+    const auto& rigid_bodies = registry_.pool_for<world::RigidBody>();
     const auto& candidates =
         transforms.size() < rigid_bodies.size() ? transforms.entities() : rigid_bodies.entities();
     for (const std::uint32_t index : candidates) {
@@ -146,11 +136,11 @@ void PhysicsSync::write_back() {
     // knows nothing about ECS. Keep a generation/component guard at the write site.
     for (const auto& [entity, record] : bodies_) {
         if (record.rigid_body.motion_type != physics::MotionType::Dynamic ||
-            !registry_.has<ecs::Transform>(entity)) {
+            !registry_.has<world::Transform>(entity)) {
             continue;
         }
         const auto simulated = backend_.get_transform(record.body);
-        auto& transform = registry_.get<ecs::Transform>(entity);
+        auto& transform = registry_.get<world::Transform>(entity);
         transform.position = simulated.position;
         transform.rotation = simulated.rotation;
     }
@@ -158,7 +148,7 @@ void PhysicsSync::write_back() {
 
 namespace {
 
-physics::HeightFieldDesc height_field_desc(const ecs::Terrain& terrain, core::Vec3 origin) {
+physics::HeightFieldDesc height_field_desc(const world::Terrain& terrain, core::Vec3 origin) {
     return physics::HeightFieldDesc{
         .origin = origin,
         .sample_count = terrain.sample_count,
@@ -171,15 +161,15 @@ physics::HeightFieldDesc height_field_desc(const ecs::Terrain& terrain, core::Ve
 } // namespace
 
 std::optional<PhysicsSync::TerrainCollision> PhysicsSync::terrain_collision() {
-    const auto entity = scene::colliding_terrain(registry_);
+    const auto entity = world::colliding_terrain(registry_);
     if (!entity) {
         return std::nullopt;
     }
-    const auto& terrain = registry_.get<ecs::Terrain>(*entity);
-    return TerrainCollision{
-        .entity = *entity,
-        .terrain = &terrain,
-        .origin = scene::terrain_origin(terrain, registry_.get<ecs::Transform>(*entity).position)};
+    const auto& terrain = registry_.get<world::Terrain>(*entity);
+    return TerrainCollision{.entity = *entity,
+                            .terrain = &terrain,
+                            .origin = world::terrain_origin(
+                                terrain, registry_.get<world::Transform>(*entity).position)};
 }
 
 void PhysicsSync::reconcile_terrain() {
@@ -188,7 +178,7 @@ void PhysicsSync::reconcile_terrain() {
         destroy_terrain();
         return;
     }
-    const ecs::Terrain& terrain = *wanted->terrain;
+    const world::Terrain& terrain = *wanted->terrain;
     if (!terrain_ || terrain_->entity != wanted->entity) {
         destroy_terrain();
         const auto body = backend_.create_height_field(height_field_desc(terrain, wanted->origin));
@@ -239,7 +229,7 @@ void PhysicsSync::destroy_terrain() {
 
 std::size_t PhysicsSync::create_tree_trunks() {
     destroy_tree_trunks();
-    const std::vector<physics::BodyDesc> descs = scene::tree_trunk_bodies(registry_);
+    const std::vector<physics::BodyDesc> descs = world::tree_trunk_bodies(registry_);
     tree_trunks_.reserve(descs.size());
     // No half-built forest: if a creation throws, the trunks created so far go with the failure.
     // A scope guard rather than a catch-and-rethrow (TD-0005: Windows clang-cl ASan fast-fails on

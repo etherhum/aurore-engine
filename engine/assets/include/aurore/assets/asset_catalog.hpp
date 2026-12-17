@@ -8,8 +8,8 @@
 // the source path relative to a project's Assets/ folder. Nothing is written by scanning, no
 // catalog file exists, and scene files keep storing only AssetIds.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_metadata.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -20,9 +20,9 @@
 namespace aurore::assets {
 
 struct CatalogEntry {
-    AssetId id;
+    core::AssetId id;
     // Source file path relative to the scanned Assets/ folder (generic '/' separators when
-    // rendered with generic_string()). The sidecar is this path plus ".meta.json".
+    // rendered with core::to_generic_utf8()). The sidecar is this path plus ".meta.json".
     std::filesystem::path relative_path;
     // The sidecar's `kind` (absent in the sidecar = Mesh).
     AssetKind kind = AssetKind::Mesh;
@@ -58,7 +58,7 @@ public:
     // reported at resolution time. Throws std::runtime_error if `assets_dir` cannot be iterated.
     [[nodiscard]] static AssetCatalog scan(const std::filesystem::path& assets_dir);
 
-    [[nodiscard]] const CatalogEntry* find(AssetId id) const noexcept;
+    [[nodiscard]] const CatalogEntry* find(core::AssetId id) const noexcept;
     // Exact match (after lexical normalization) of a source path relative to Assets/.
     [[nodiscard]] const CatalogEntry* find_path(const std::filesystem::path& relative_path) const;
     // Every entry of `kind`, ordered by relative path (generic UTF-8 form), so a listing is
@@ -80,7 +80,7 @@ public:
     // Adds the entry of a source file that was imported at runtime (its sidecar already exists
     // beside it), so the catalog stays equal to what a rescan would produce. Returns false and
     // changes nothing when `id` or `relative_path` is already in the catalog.
-    bool add(AssetId id, const std::filesystem::path& relative_path, AssetKind kind);
+    bool add(core::AssetId id, const std::filesystem::path& relative_path, AssetKind kind);
 
     // Replaces the whole content (entries and diagnostics) with `fresh`, typically the result of
     // a new scan, and advances the revision past this catalog's own: a replacement must never
@@ -95,9 +95,9 @@ public:
     }
 
 private:
-    std::unordered_map<AssetId, CatalogEntry> by_id_;
+    std::unordered_map<core::AssetId, CatalogEntry> by_id_;
     // Lossless UTF-8 generic form of the normalized relative source path.
-    std::unordered_map<std::u8string, AssetId> by_path_;
+    std::unordered_map<std::u8string, core::AssetId> by_path_;
     std::vector<CatalogDiagnostic> diagnostics_;
     std::uint64_t revision_ = 0;
     // The lazily built entries() view; `sorted_valid_` is cleared by every mutation.

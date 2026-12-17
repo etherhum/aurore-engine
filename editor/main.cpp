@@ -7,8 +7,10 @@
 
 #include <aurore/assets/project.hpp>
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <shellapi.h>
 #include <stdexcept>
@@ -38,7 +40,7 @@ std::vector<std::string> command_line_arguments() {
         throw std::runtime_error("the command line could not be read");
     }
     for (int i = 1; i < count; ++i) {
-        args.push_back(editor::scene_path_to_text(std::filesystem::path(wide[i])));
+        args.push_back(aurore::core::to_utf8(std::filesystem::path(wide[i])));
     }
     LocalFree(wide);
     return args;
@@ -59,6 +61,9 @@ int main() {
         AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", ex.what());
         return 1;
     }
+    if (parsed.log_level.has_value()) {
+        aurore::core::Log::set_level(*parsed.log_level);
+    }
     if (parsed.log_file.has_value()) {
         try {
             if (parsed.out) {
@@ -74,19 +79,15 @@ int main() {
 
     // The project (ADR-0019 section 1): `--project <dir>` or the committed default. A bad
     // argument or project is a clear error before any window or GPU work exists.
-    assets::Project project;
-    try {
-        project = assets::load_project(
-            parsed.project_dir.value_or(std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR)));
-    } catch (const std::invalid_argument& ex) {
-        AURORE_LOG_ERROR("Editor", "{}; {}", ex.what(), editor::editor_usage());
-        return 2;
-    } catch (const std::exception& ex) {
-        AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", ex.what());
+    std::expected<assets::Project, aurore::core::Error> opened = assets::load_project(
+        parsed.project_dir.value_or(aurore::core::path_from_utf8(AURORE_DEFAULT_PROJECT_DIR)));
+    if (!opened) {
+        AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", opened.error().message);
         return 1;
     }
+    assets::Project project = std::move(*opened);
     AURORE_LOG_INFO("Editor", "Project '{}' at {}", project.name,
-                    editor::scene_path_to_text(project.root));
+                    aurore::core::to_utf8(project.root));
 
     // A relative --scene is relative to the working directory, as a shell user expects.
     editor::EditorOptions options;

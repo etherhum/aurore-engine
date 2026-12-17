@@ -1,15 +1,15 @@
 // Behavioural tests of the character system (ADR-0028 sections 3-5 and 8): the movement rules
 // from recorded per-tick action snapshots, the one-character and root-only rules, the body skip
 // rule, edits while running and determinism, against the real Jolt backend, window- and ImGui-free.
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/display_poses.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -23,14 +23,10 @@
 #include <vector>
 
 using aurore::core::Vec3;
-using aurore::ecs::CharacterController;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::input::ActionState;
 using aurore::input::Axis2;
 using aurore::physics::BoxShape;
@@ -44,6 +40,10 @@ using aurore::simulation::CharacterSystem;
 using aurore::simulation::DisplayPoses;
 using aurore::simulation::kCharacterAirControl;
 using aurore::simulation::kCharacterTurnRateDegreesPerSecond;
+using aurore::world::CharacterController;
+using aurore::world::Collider;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 using Quat = glm::quat;
 using aurore::simulation::PhysicsSync;
 using aurore::simulation::planar_move_direction;
@@ -498,8 +498,8 @@ TEST_CASE("Play takes one root character in entity order and a character is neve
         const Entity child_parent = world.registry.create();
         world.registry.emplace<Transform>(child_parent);
         const Entity child = add_character(world.registry, {0.0F, 0.0F, 3.0F}, "Child");
-        world.registry.emplace<aurore::scene::Parent>(
-            child, aurore::scene::Parent{.parent = child_parent});
+        world.registry.emplace<aurore::world::Parent>(
+            child, aurore::world::Parent{.parent = child_parent});
         const Entity invalid = add_character(world.registry, {0.0F, 0.0F, 4.0F}, "Invalid",
                                              CharacterController{.radius = -1.0F});
         const Entity first = add_character(world.registry, {0.0F, 0.0F, 0.0F}, "First");
@@ -606,8 +606,8 @@ TEST_CASE("A recorded action sequence gives bit-equal positions and facings in t
             bits.push_back(std::bit_cast<std::uint32_t>(feet.y));
             bits.push_back(std::bit_cast<std::uint32_t>(feet.z));
             const Quat facing = world.registry.get<Transform>(player).rotation;
-            for (int component = 0; component < 4; ++component) {
-                bits.push_back(std::bit_cast<std::uint32_t>(facing[component]));
+            for (const float component : {facing.x, facing.y, facing.z, facing.w}) {
+                bits.push_back(std::bit_cast<std::uint32_t>(component));
             }
         }
         return bits;

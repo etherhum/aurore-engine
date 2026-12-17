@@ -1,7 +1,7 @@
 #pragma once
 
 #include <aurore/assets/asset_catalog.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 #include "edit_history.hpp"
 #include "environment_state.hpp"
@@ -14,7 +14,7 @@ namespace aurore::editor {
 // (one undo step each; a drag or a typed value is one step). Call once per frame after
 // draw_scene_io_panel, between ImGui::NewFrame() and ImGui::Render(); it appends to the same
 // window.
-void draw_environment_section(scene::Scene& scene, EditHistory& history,
+void draw_environment_section(scene_io::Scene& scene, EditHistory& history,
                               const assets::AssetCatalog& catalog, const EnvironmentStatus& status);
 
 } // namespace aurore::editor

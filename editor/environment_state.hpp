@@ -1,12 +1,12 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/rhi/device.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 
@@ -29,7 +29,7 @@ struct EnvironmentStatus {
     std::string message; // the cause when Failed
 };
 
-// Ties the scene's environment (scene::EnvironmentSettings, data only) to the GPU: resolves the
+// Ties the scene's environment (world::EnvironmentSettings, data only) to the GPU: resolves the
 // asset, runs the compute build on assignment and on load, keeps the resulting EnvironmentMap and
 // the shared BRDF lookup, and releases them when the environment is cleared or the owner goes
 // (ADR-0023 sections 6 and 8, 0024:T004). An asset that cannot be resolved or built is reported by
@@ -49,11 +49,11 @@ public:
     EnvironmentState& operator=(const EnvironmentState&) = delete;
 
     // Reconciles the built environment with `scene.environment()`.
-    void sync(const scene::Scene& scene);
+    void sync(const scene_io::Scene& scene);
 
     // The renderer input for this frame: the built map with the scene's intensity and yaw, or no
     // environment (a null map) when there is none or it did not build.
-    [[nodiscard]] scene_renderer::EnvironmentFrame frame(const scene::Scene& scene) const;
+    [[nodiscard]] scene_renderer::EnvironmentFrame frame(const scene_io::Scene& scene) const;
 
     // A different scene was loaded: the next sync reports a failure again, once.
     void scene_replaced() noexcept;
@@ -66,15 +66,15 @@ public:
     }
 
 private:
-    void fail(const assets::AssetId& asset, std::string cause);
+    void fail(const core::AssetId& asset, std::string cause);
 
     rhi::Device& device_;
     assets::AssetManager& assets_;
     std::filesystem::path shader_directory_;
     std::unique_ptr<scene_renderer::EnvironmentBuilder> builder_; // created on first use
     std::optional<lighting::EnvironmentMap> map_;
-    assets::AssetId built_asset_ = assets::AssetId::null();
-    assets::AssetId failed_asset_ = assets::AssetId::null();
+    core::AssetId built_asset_ = core::AssetId::null();
+    core::AssetId failed_asset_ = core::AssetId::null();
     EnvironmentStatus status_;
 };
 
@@ -82,12 +82,12 @@ private:
 // 0035:T002): the scene's `sky` entry, or none when the scene has no sky. Pass a pointer to the
 // value as FrameInput::atmosphere.
 [[nodiscard]] std::optional<lighting::AtmosphereSettings>
-atmosphere_settings_for(const scene::Scene& scene) noexcept;
+atmosphere_settings_for(const scene_io::Scene& scene) noexcept;
 
 // The renderer's fog settings for the scene's volumetric height fog (ADR-0034 sections 3 and 7,
 // 0036:T002): the scene's `fog` entry member for member, or none when the scene has no fog. Pass a
 // pointer to the value as FrameInput::fog.
 [[nodiscard]] std::optional<lighting::FogSettings>
-fog_settings_for(const scene::Scene& scene) noexcept;
+fog_settings_for(const scene_io::Scene& scene) noexcept;
 
 } // namespace aurore::editor

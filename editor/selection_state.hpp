@@ -2,9 +2,10 @@
 
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -58,27 +59,32 @@ private:
 
 // Main keeps all three owners. CPU coverage uses this same load/prepare/commit path,
 // not a copy of the caller. The callback is borrowed synchronously, without a
-// std::function allocation; any load/preparation failure leaves scene, selection and
-// history untouched. A successful swap clears the history at the same commit point that
-// advances the selection epoch: its entries name entities of the replaced Scene, and a
-// numerically equal handle in the new one would be a different entity (ADR-0018 section 3).
+// std::function allocation; a load error is returned and a preparation exception propagates, and
+// either leaves scene, selection and history untouched. A successful swap clears the history at the
+// same commit point that advances the selection epoch: its entries name entities of the replaced
+// Scene, and a numerically equal handle in the new one would be a different entity (ADR-0018
+// section 3).
 template <typename PrepareScene>
-void load_scene_preserving_selection(std::unique_ptr<scene::Scene>& current_scene,
-                                     SelectionState& selection, EditHistory& history,
-                                     const std::filesystem::path& path, PrepareScene&& prepare) {
-    auto candidate = std::make_unique<scene::Scene>();
-    candidate->load(path);
+[[nodiscard]] std::expected<void, core::Error>
+load_scene_preserving_selection(std::unique_ptr<scene_io::Scene>& current_scene,
+                                SelectionState& selection, EditHistory& history,
+                                const std::filesystem::path& path, PrepareScene&& prepare) {
+    auto candidate = std::make_unique<scene_io::Scene>();
+    if (auto loaded = candidate->load(path); !loaded) {
+        return loaded;
+    }
     std::forward<PrepareScene>(prepare)(*candidate);
     current_scene = std::move(candidate);
     selection.scene_replaced();
     history.clear();
+    return {};
 }
 
 // File > New Scene (0041:T004): replaces the scene with an empty one at the same commit point a
 // load uses (the selection epoch advances, the history is cleared).
-inline void replace_with_empty_scene(std::unique_ptr<scene::Scene>& current_scene,
+inline void replace_with_empty_scene(std::unique_ptr<scene_io::Scene>& current_scene,
                                      SelectionState& selection, EditHistory& history) {
-    current_scene = std::make_unique<scene::Scene>();
+    current_scene = std::make_unique<scene_io::Scene>();
     selection.scene_replaced();
     history.clear();
 }

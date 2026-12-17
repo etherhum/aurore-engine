@@ -10,8 +10,8 @@
 #include "../editor/asset_browser.hpp"
 
 using aurore::assets::AssetCatalog;
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
+using aurore::core::AssetId;
 using aurore::editor::asset_display_name;
 using aurore::editor::AssetBrowser;
 using aurore::editor::search_matches;

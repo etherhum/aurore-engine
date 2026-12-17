@@ -1,9 +1,9 @@
 #include "entity_ops.hpp"
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -30,7 +30,7 @@ EntitySnapshot capture_node_only(const ecs::Registry& registry, ecs::Entity enti
     EntitySnapshot snapshot;
     snapshot.origin = entity;
     snapshot.guid = registry.get<ecs::EntityGuid>(entity);
-    for (const scene::ComponentTypeEntry& entry : scene::component_registry()) {
+    for (const scene_io::ComponentTypeEntry& entry : scene_io::component_registry()) {
         if (entry.has(registry, entity)) {
             snapshot.components[entry.name] = entry.save(registry, entity);
         }
@@ -44,8 +44,8 @@ EntitySnapshot capture_node_only(const ecs::Registry& registry, ecs::Entity enti
 EntitySnapshot capture_node(const ecs::Registry& registry, ecs::Entity entity,
                             std::unordered_set<std::uint64_t>& seen) {
     EntitySnapshot snapshot = capture_node_only(registry, entity);
-    if (registry.has<scene::Children>(entity)) {
-        for (const ecs::Entity child : registry.get<scene::Children>(entity).children) {
+    if (registry.has<world::Children>(entity)) {
+        for (const ecs::Entity child : registry.get<world::Children>(entity).children) {
             if (registry.valid(child) && seen.insert(entity_key(child)).second) {
                 snapshot.children.push_back(capture_node(registry, child, seen));
             }
@@ -73,7 +73,7 @@ EntitySnapshot capture_entity(const ecs::Registry& registry, ecs::Entity entity)
 
 namespace {
 
-ecs::Entity instantiate_node(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+ecs::Entity instantiate_node(scene_io::Scene& current_scene, const EntitySnapshot& snapshot,
                              ecs::Entity parent, std::vector<HandleRemap>* remap) {
     ecs::Registry& registry = current_scene.registry();
     const ecs::Entity entity =
@@ -81,7 +81,7 @@ ecs::Entity instantiate_node(scene::Scene& current_scene, const EntitySnapshot& 
     if (remap != nullptr) {
         remap->push_back(HandleRemap{.from = snapshot.origin, .to = entity});
     }
-    for (const scene::ComponentTypeEntry& entry : scene::component_registry()) {
+    for (const scene_io::ComponentTypeEntry& entry : scene_io::component_registry()) {
         if (const auto saved = snapshot.components.find(entry.name);
             saved != snapshot.components.end()) {
             entry.load(registry, entity, *saved);
@@ -103,25 +103,25 @@ ecs::Entity instantiate_node(scene::Scene& current_scene, const EntitySnapshot& 
 
 } // namespace
 
-ecs::Entity instantiate_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+ecs::Entity instantiate_subtree(scene_io::Scene& current_scene, const EntitySnapshot& snapshot,
                                 ecs::Entity parent) {
     return instantiate_node(current_scene, snapshot, parent, nullptr);
 }
 
-ecs::Entity restore_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+ecs::Entity restore_subtree(scene_io::Scene& current_scene, const EntitySnapshot& snapshot,
                             std::vector<HandleRemap>& remap) {
     return instantiate_node(current_scene, snapshot, ecs::kNullEntity, &remap);
 }
 
 ParentSlot parent_slot(const ecs::Registry& registry, ecs::Entity entity) {
-    if (!registry.has<scene::Parent>(entity)) {
+    if (!registry.has<world::Parent>(entity)) {
         return {};
     }
-    const ecs::Entity parent = registry.get<scene::Parent>(entity).parent;
-    if (!registry.has<scene::Children>(parent)) {
+    const ecs::Entity parent = registry.get<world::Parent>(entity).parent;
+    if (!registry.has<world::Children>(parent)) {
         return {};
     }
-    const auto& siblings = registry.get<scene::Children>(parent).children;
+    const auto& siblings = registry.get<world::Children>(parent).children;
     const auto found = std::find(siblings.begin(), siblings.end(), entity);
     if (found == siblings.end()) {
         return {};
@@ -130,7 +130,7 @@ ParentSlot parent_slot(const ecs::Registry& registry, ecs::Entity entity) {
                       .index = static_cast<std::uint32_t>(found - siblings.begin())};
 }
 
-void place_child(scene::Scene& current_scene, ecs::Entity entity, const ParentSlot& slot) {
+void place_child(scene_io::Scene& current_scene, ecs::Entity entity, const ParentSlot& slot) {
     ecs::Registry& registry = current_scene.registry();
     if (!registry.valid(entity) || entity == slot.parent) {
         return;
@@ -143,7 +143,7 @@ void place_child(scene::Scene& current_scene, ecs::Entity entity, const ParentSl
     // [others..., entity]. Re-appending the others that belong after it, in order, leaves
     // the entity at slot.index without touching Children directly.
     current_scene.set_parent(entity, slot.parent);
-    const auto& children = registry.get<scene::Children>(slot.parent).children;
+    const auto& children = registry.get<world::Children>(slot.parent).children;
     std::vector<ecs::Entity> later;
     for (std::size_t i = slot.index; i + 1 < children.size(); ++i) {
         later.push_back(children[i]);
@@ -153,7 +153,7 @@ void place_child(scene::Scene& current_scene, ecs::Entity entity, const ParentSl
     }
 }
 
-bool destroy_subtree(scene::Scene& current_scene, ecs::Entity root) {
+bool destroy_subtree(scene_io::Scene& current_scene, ecs::Entity root) {
     ecs::Registry& registry = current_scene.registry();
     if (!registry.valid(root)) {
         return false;
@@ -165,8 +165,8 @@ bool destroy_subtree(scene::Scene& current_scene, ecs::Entity root) {
         const ecs::Entity entity = pending.back();
         pending.pop_back();
         doomed.push_back(entity);
-        if (registry.has<scene::Children>(entity)) {
-            for (const ecs::Entity child : registry.get<scene::Children>(entity).children) {
+        if (registry.has<world::Children>(entity)) {
+            for (const ecs::Entity child : registry.get<world::Children>(entity).children) {
                 if (registry.valid(child) && seen.insert(entity_key(child)).second) {
                     pending.push_back(child);
                 }
@@ -180,58 +180,59 @@ bool destroy_subtree(scene::Scene& current_scene, ecs::Entity root) {
     return true;
 }
 
-ecs::Entity create_entity(scene::Scene& current_scene, ecs::Entity parent) {
+ecs::Entity create_entity(scene_io::Scene& current_scene, ecs::Entity parent) {
     ecs::Registry& registry = current_scene.registry();
     const ecs::Entity created = registry.create();
-    registry.emplace<ecs::Transform>(created);
+    registry.emplace<world::Transform>(created);
     if (registry.valid(parent)) {
         current_scene.set_parent(created, parent);
     }
     return created;
 }
 
-ecs::Transform default_light_transform(ecs::LightType type) {
-    if (type == ecs::LightType::Point) {
-        return ecs::Transform{.position = {1.5F, 2.0F, 1.5F}};
+world::Transform default_light_transform(world::LightType type) {
+    if (type == world::LightType::Point) {
+        return world::Transform{.position = {1.5F, 2.0F, 1.5F}};
     }
     // lighting_demo's sun direction (-0.3, -0.8, -0.4): the world -Z axis is the light direction.
-    return ecs::Transform{.position = {-1.5F, 2.0F, 1.0F},
-                          .rotation =
-                              glm::quatLookAt(glm::normalize(glm::vec3(-0.3F, -0.8F, -0.4F)),
-                                              glm::vec3(0.0F, 1.0F, 0.0F))};
+    return world::Transform{.position = {-1.5F, 2.0F, 1.0F},
+                            .rotation =
+                                glm::quatLookAt(glm::normalize(glm::vec3(-0.3F, -0.8F, -0.4F)),
+                                                glm::vec3(0.0F, 1.0F, 0.0F))};
 }
 
-std::string_view default_light_name(ecs::LightType type) noexcept {
-    return type == ecs::LightType::Point ? "Point Light" : "Directional Light";
+std::string_view default_light_name(world::LightType type) noexcept {
+    return type == world::LightType::Point ? "Point Light" : "Directional Light";
 }
 
-ecs::Entity create_light(scene::Scene& current_scene, ecs::Entity parent, ecs::LightType type) {
+ecs::Entity create_light(scene_io::Scene& current_scene, ecs::Entity parent,
+                         world::LightType type) {
     ecs::Registry& registry = current_scene.registry();
     const ecs::Entity created = registry.create();
-    registry.emplace<ecs::Transform>(created, default_light_transform(type));
+    registry.emplace<world::Transform>(created, default_light_transform(type));
     static_cast<void>(set_entity_name(registry, created, default_light_name(type)));
-    registry.emplace<ecs::Light>(created, ecs::default_light(type));
+    registry.emplace<world::Light>(created, world::default_light(type));
     if (registry.valid(parent)) {
         current_scene.set_parent(created, parent);
     }
     return created;
 }
 
-bool delete_entity(scene::Scene& current_scene, ecs::Entity entity) {
+bool delete_entity(scene_io::Scene& current_scene, ecs::Entity entity) {
     ecs::Registry& registry = current_scene.registry();
     if (!registry.valid(entity)) {
         return false;
     }
 
-    const ecs::Entity grandparent = registry.has<scene::Parent>(entity)
-                                        ? registry.get<scene::Parent>(entity).parent
+    const ecs::Entity grandparent = registry.has<world::Parent>(entity)
+                                        ? registry.get<world::Parent>(entity).parent
                                         : ecs::kNullEntity;
 
-    if (registry.has<scene::Children>(entity)) {
+    if (registry.has<world::Children>(entity)) {
         // A copy, not a live reference - set_parent/clear_parent below mutate the same
         // Children list mid-iteration otherwise (both this entity's own list via reparenting
         // away, and the new parent's list via appending).
-        const std::vector<ecs::Entity> children = registry.get<scene::Children>(entity).children;
+        const std::vector<ecs::Entity> children = registry.get<world::Children>(entity).children;
         for (const ecs::Entity child : children) {
             if (registry.valid(grandparent)) {
                 current_scene.set_parent(child, grandparent);
@@ -246,7 +247,7 @@ bool delete_entity(scene::Scene& current_scene, ecs::Entity entity) {
     return true;
 }
 
-ecs::Entity duplicate_entity(scene::Scene& current_scene, SelectionState& selection,
+ecs::Entity duplicate_entity(scene_io::Scene& current_scene, SelectionState& selection,
                              ecs::Entity source) {
     ecs::Registry& registry = current_scene.registry();
     if (!registry.valid(source)) {
@@ -261,8 +262,8 @@ ecs::Entity duplicate_entity(scene::Scene& current_scene, SelectionState& select
         *name = ecs::normalize_name(name->get<std::string>() + std::string(kCopyNameSuffix));
     }
 
-    const ecs::Entity parent = registry.has<scene::Parent>(source)
-                                   ? registry.get<scene::Parent>(source).parent
+    const ecs::Entity parent = registry.has<world::Parent>(source)
+                                   ? registry.get<world::Parent>(source).parent
                                    : ecs::kNullEntity;
     const ecs::Entity copy = instantiate_subtree(current_scene, snapshot, parent);
     selection.select(registry, copy);

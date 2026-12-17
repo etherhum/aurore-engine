@@ -248,6 +248,8 @@ libraries. A successful build does not execute the editor or GPU demos.
 ./scripts/verify_quality.ps1 -Check Format
 ```
 
+It first runs [check_path_strings.ps1](../../scripts/check_path_strings.ps1), which rejects
+`path.string()` and `generic_string()` in product code (use `core::to_utf8`, ADR-0042 Decision 7).
 Every invocation of `clang-format --dry-run --Werror` is checked. Engine,
 editor, tools, runtime/game if present, tests, samples and benchmarks are included;
 empty input and enumeration errors fail. The script does not rewrite files.

@@ -237,8 +237,8 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     CHECK(third.transitions[0].before == State::ComputeShaderReadOnly);
 
     // The volumes are 8-pixel tiles of the render size by the slice count.
-    const auto info = device.sampled_image_info(integrated);
-    REQUIRE(info.has_value());
+    const auto* info = device.sampled_image_desc(integrated);
+    REQUIRE(info != nullptr);
     CHECK(info->width == 8);
     CHECK(info->height == 5);
     CHECK(info->depth == lighting::kFogVolumeSliceCount);
@@ -263,9 +263,9 @@ TEST_CASE("a new render size recreates the fog volumes and falls back to the ana
     REQUIRE(resized.compute_binds.size() == 2);
     const rhi::ImageHandle new_volume = resized.compute_binds[1].resources.storage_volume.image;
     CHECK_FALSE(new_volume == old_volume);
-    CHECK_FALSE(device.sampled_image_info(old_volume).has_value()); // retired
-    const auto info = device.sampled_image_info(new_volume);
-    REQUIRE(info.has_value());
+    CHECK(device.sampled_image_desc(old_volume) == nullptr); // retired
+    const auto* info = device.sampled_image_desc(new_volume);
+    REQUIRE(info != nullptr);
     CHECK(info->width == 16);
     CHECK(info->height == 9);
 
@@ -284,8 +284,8 @@ TEST_CASE("the fog volumes follow a view wider than 2048 pixels", "[scene_render
     const auto& first = run_frame(device, renderer, fog_frame(&settings, 3840, 2160));
     REQUIRE(first.compute_binds.size() == 2);
     const rhi::ImageHandle volume = first.compute_binds[1].resources.storage_volume.image;
-    const auto info = device.sampled_image_info(volume);
-    REQUIRE(info.has_value());
+    const auto* info = device.sampled_image_desc(volume);
+    REQUIRE(info != nullptr);
     CHECK(info->width == 480);
     CHECK(info->height == 270);
     CHECK(info->depth == lighting::kFogVolumeSliceCount);

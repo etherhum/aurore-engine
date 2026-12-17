@@ -4,9 +4,9 @@
 // all through the ImGui-free code the Inspector calls.
 
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/camera_eligibility.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/camera_eligibility.hpp>
+#include <aurore/world/components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -20,18 +20,18 @@
 #include "../editor/entity_ops.hpp"
 #include "../editor/physics_authoring.hpp"
 #include "../editor/selection_state.hpp"
-#include "null_device.hpp"
+#include "fake_rhi.hpp"
 
 using aurore::assets::AssetManager;
-using aurore::ecs::Camera;
-using aurore::ecs::CharacterController;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::Transform;
 using aurore::editor::EditHistory;
 using aurore::editor::PhysicsState;
 using aurore::editor::SelectionState;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Camera;
+using aurore::world::CharacterController;
+using aurore::world::Transform;
 
 namespace editor = aurore::editor;
 
@@ -83,17 +83,17 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
                     .follow_damping = -3.0F,
                     .collision_radius = 7.0F};
     editor::clamp_camera(camera);
-    CHECK(camera.fov_degrees == aurore::ecs::kMaxCameraFovDegrees);
+    CHECK(camera.fov_degrees == aurore::world::kMaxCameraFovDegrees);
     CHECK(camera.near_plane == editor::kMinCameraNearPlane);
     CHECK(camera.far_plane == editor::kMaxCameraFarPlane);
-    CHECK(camera.distance == aurore::ecs::kMinCameraDistance);
-    CHECK(camera.pivot_height == aurore::ecs::kMaxCameraPivotHeight);
-    CHECK(camera.min_pitch_degrees == -aurore::ecs::kMaxCameraPitchDegrees);
-    CHECK(camera.max_pitch_degrees == aurore::ecs::kMaxCameraPitchDegrees);
-    CHECK(camera.sensitivity == aurore::ecs::kMaxCameraSensitivity);
+    CHECK(camera.distance == aurore::world::kMinCameraDistance);
+    CHECK(camera.pivot_height == aurore::world::kMaxCameraPivotHeight);
+    CHECK(camera.min_pitch_degrees == -aurore::world::kMaxCameraPitchDegrees);
+    CHECK(camera.max_pitch_degrees == aurore::world::kMaxCameraPitchDegrees);
+    CHECK(camera.sensitivity == aurore::world::kMaxCameraSensitivity);
     CHECK(camera.follow_damping == 0.0F);
-    CHECK(camera.collision_radius == aurore::ecs::kMaxCameraCollisionRadius);
-    CHECK(aurore::scene::valid_camera(camera));
+    CHECK(camera.collision_radius == aurore::world::kMaxCameraCollisionRadius);
+    CHECK(aurore::world::valid_camera(camera));
 
     // A non-finite value takes the default.
     camera = Camera{.fov_degrees = kNaN,
@@ -113,7 +113,7 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
     CHECK(camera.distance == Camera{}.distance);
     CHECK(camera.min_pitch_degrees == Camera{}.min_pitch_degrees);
     CHECK(camera.collision_radius == Camera{}.collision_radius);
-    CHECK(aurore::scene::valid_camera(camera));
+    CHECK(aurore::world::valid_camera(camera));
 
     // The near plane wins over the far plane, the lower pitch limit over the upper one.
     camera = Camera{.near_plane = 5.0F, .far_plane = 1.0F};
@@ -123,9 +123,9 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
     camera = Camera{.min_pitch_degrees = 89.0F, .max_pitch_degrees = -89.0F};
     editor::clamp_camera(camera);
     CHECK(camera.min_pitch_degrees ==
-          aurore::ecs::kMaxCameraPitchDegrees - editor::kMinCameraPitchGapDegrees);
-    CHECK(camera.max_pitch_degrees == aurore::ecs::kMaxCameraPitchDegrees);
-    CHECK(aurore::scene::valid_camera(camera));
+          aurore::world::kMaxCameraPitchDegrees - editor::kMinCameraPitchGapDegrees);
+    CHECK(camera.max_pitch_degrees == aurore::world::kMaxCameraPitchDegrees);
+    CHECK(aurore::world::valid_camera(camera));
 
     // Every corner of the limits is valid.
     for (const float near_plane : {editor::kMinCameraNearPlane, editor::kMaxCameraNearPlane}) {
@@ -138,7 +138,7 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
                           .collision_radius = 0.0F};
             editor::clamp_camera(corner);
             INFO(near_plane << " " << pitch);
-            CHECK(aurore::scene::valid_camera(corner));
+            CHECK(aurore::world::valid_camera(corner));
         }
     }
 }
@@ -196,7 +196,7 @@ TEST_CASE("One camera value interaction is one entry and keeps the character",
     }
     world.history.end_physics_edit(world.registry());
     CHECK(world.history.undo_count() == 3);
-    CHECK(world.registry().get<Camera>(entity).distance == aurore::ecs::kMaxCameraDistance);
+    CHECK(world.registry().get<Camera>(entity).distance == aurore::world::kMaxCameraDistance);
 
     // A drag that returns to where it started records nothing.
     const PhysicsState dragged = world.state(entity);
@@ -242,9 +242,9 @@ TEST_CASE("A camera follows its entity through a delete, its undo and a save/loa
     // The edited scene saves and loads the camera exactly.
     const std::filesystem::path path =
         std::filesystem::temp_directory_path() / "aurore_editor_camera_authoring.json";
-    world.scene.save(path);
+    REQUIRE(world.scene.save(path));
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
     const auto loaded_cameras = loaded.registry().pool_for<Camera>().entities();
     REQUIRE(loaded_cameras.size() == 1);
@@ -263,8 +263,8 @@ TEST_CASE("A camera follows its entity through a delete, its undo and a save/loa
 
 TEST_CASE("camera_status_message says why Play does not use a camera",
           "[editor][camera][eligibility]") {
-    using aurore::scene::camera_ineligibility_message;
-    using aurore::scene::CameraIneligibility;
+    using aurore::world::camera_ineligibility_message;
+    using aurore::world::CameraIneligibility;
     World world;
     const Entity plain = world.make();
     CHECK_FALSE(editor::camera_status_message(world.registry(), plain).has_value());
@@ -292,5 +292,5 @@ TEST_CASE("camera_status_message says why Play does not use a camera",
     CHECK(editor::camera_status_message(world.registry(), first) ==
           std::string(camera_ineligibility_message(CameraIneligibility::InvalidCamera)));
     CHECK_FALSE(editor::camera_status_message(world.registry(), second).has_value());
-    CHECK(aurore::scene::choose_play_camera(world.registry()).chosen == second);
+    CHECK(aurore::world::choose_play_camera(world.registry()).chosen == second);
 }

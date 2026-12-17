@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "physics_frames.hpp"
+
 using namespace aurore::physics;
 using aurore::core::Vec3;
 using Catch::Matchers::WithinAbs;
@@ -445,6 +447,7 @@ TEST_CASE("Character motion is deterministic and the same through step and step_
     // A recorded sequence: push a crate, walk back, walk with a jump and up a ramp, stop.
     const auto run = [](bool use_step) {
         auto backend = PhysicsBackend::create();
+        aurore::test::BackendFrames backend_frames{*backend};
         backend->create_body(floor_desc());
         backend->create_body(ramp_desc(30.0F));
         BodyDesc crate;
@@ -463,7 +466,7 @@ TEST_CASE("Character motion is deterministic and the same through step and step_
             vertical = i == 130 ? 4.0F : vertical - gravity * tick;
             backend->set_character_velocity(character, {horizontal.x, vertical, horizontal.z});
             if (use_step) {
-                backend->step(tick);
+                backend_frames.step(tick);
             } else {
                 backend->step_one_tick();
             }

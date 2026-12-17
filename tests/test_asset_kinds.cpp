@@ -14,13 +14,13 @@
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetCatalog;
-using aurore::assets::AssetId;
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
 using aurore::assets::AssetMetadata;
 using aurore::assets::CatalogDiagnostic;
 using aurore::assets::load_or_create_sidecar;
 using aurore::assets::ResolveStatus;
+using aurore::core::AssetId;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_project;
@@ -66,10 +66,12 @@ TEST_CASE("a sidecar records its kind: texture and material write it, mesh omits
     write_text_file(dir.root / "c.glb", "x");
 
     const AssetMetadata texture =
-        load_or_create_sidecar(dir.root / "a.png", "texture_image", 1, AssetKind::Texture);
+        load_or_create_sidecar(dir.root / "a.png", "texture_image", 1, AssetKind::Texture).value();
     const AssetMetadata material = load_or_create_sidecar(dir.root / "b.material.json",
-                                                          "material_json", 1, AssetKind::Material);
-    const AssetMetadata mesh = load_or_create_sidecar(dir.root / "c.glb", "gltf_mesh_importer", 1);
+                                                          "material_json", 1, AssetKind::Material)
+                                       .value();
+    const AssetMetadata mesh =
+        load_or_create_sidecar(dir.root / "c.glb", "gltf_mesh_importer", 1).value();
 
     CHECK(texture.kind == AssetKind::Texture);
     CHECK(material.kind == AssetKind::Material);
@@ -81,7 +83,7 @@ TEST_CASE("a sidecar records its kind: texture and material write it, mesh omits
 
     // An existing sidecar is returned as stored, whatever kind the caller asks for.
     const AssetMetadata again =
-        load_or_create_sidecar(dir.root / "a.png", "texture_image", 1, AssetKind::Mesh);
+        load_or_create_sidecar(dir.root / "a.png", "texture_image", 1, AssetKind::Mesh).value();
     CHECK(again == texture);
 }
 
@@ -165,7 +167,7 @@ TEST_CASE("an asset of another kind is a specific failure, never a mesh import",
 
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(dir.root));
+    manager.open_project(aurore::assets::load_project(dir.root).value());
 
     const auto as_mesh = manager.resolve(texture);
     CHECK(as_mesh.status == ResolveStatus::WrongKind);

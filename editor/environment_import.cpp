@@ -2,6 +2,7 @@
 
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include <exception>
 #include <optional>
@@ -17,7 +18,7 @@ EnvironmentImportResult import_environment(assets::AssetManager& manager,
                                            const std::filesystem::path& source) {
     EnvironmentImportResult result;
     CopyLedger ledger;
-    const std::string file_text = scene_path_to_text(source.filename());
+    const std::string file_text = core::to_utf8(source.filename());
     try {
         const std::optional<assets::Project>& project = manager.project();
         if (!project.has_value()) {
@@ -25,7 +26,7 @@ EnvironmentImportResult import_environment(assets::AssetManager& manager,
         }
         std::error_code ec;
         if (!std::filesystem::is_regular_file(source, ec)) {
-            throw std::runtime_error(scene_path_to_text(source) + " is not a file");
+            throw std::runtime_error(core::to_utf8(source) + " is not a file");
         }
 
         // In place, or copied into the project. The destination is checked before anything is
@@ -35,7 +36,7 @@ EnvironmentImportResult import_environment(assets::AssetManager& manager,
             const std::filesystem::path destination =
                 project->assets_dir() / "Environments" / source.filename();
             if (std::filesystem::exists(destination, ec)) {
-                throw std::runtime_error(scene_path_to_text(destination) +
+                throw std::runtime_error(core::to_utf8(destination) +
                                          " already exists; nothing was overwritten or imported");
             }
             ledger.make_directories(destination.parent_path());
@@ -44,7 +45,7 @@ EnvironmentImportResult import_environment(assets::AssetManager& manager,
         }
 
         // Decode (every refusal), sidecar and catalog entry; a refused file gets no sidecar.
-        const assets::AssetId id = manager.import_project_environment(environment_file);
+        const core::AssetId id = manager.import_project_environment(environment_file);
         ledger.release();
         result.ok = true;
         result.id = id;
@@ -52,7 +53,7 @@ EnvironmentImportResult import_environment(assets::AssetManager& manager,
     } catch (const std::exception& ex) {
         ledger.rollback();
         result.ok = false;
-        result.id = assets::AssetId::null();
+        result.id = core::AssetId::null();
         result.message = "Environment import failed: " + std::string(ex.what());
     }
 

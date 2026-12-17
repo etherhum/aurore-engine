@@ -22,7 +22,7 @@ bool leaves_reserve(std::uint32_t free_slots, std::uint32_t needed,
 
 } // namespace
 
-void AssetManager::report_preview_failure(AssetId id, std::string_view detail) {
+void AssetManager::report_preview_failure(core::AssetId id, std::string_view detail) {
     if (reported_previews_.insert(id).second) {
         AURORE_LOG_WARN("Assets", "Cannot preview asset {}: {}", id.to_string(), detail);
     }
@@ -72,7 +72,7 @@ bool PreviewScope::take_load_budget() noexcept {
     return true;
 }
 
-PreviewTexture PreviewScope::texture(AssetId id) {
+PreviewTexture PreviewScope::texture(core::AssetId id) {
     const TextureKey key{.id = id, .role = TextureRole::Color};
     if (const rhi::Texture* resident = manager_->find_texture(id, key.role)) {
         return {.status = PreviewStatus::Ready, .detail = {}, .texture = *resident};
@@ -105,7 +105,7 @@ PreviewTexture PreviewScope::texture(AssetId id) {
     return {.status = PreviewStatus::Ready, .detail = {}, .texture = load.texture};
 }
 
-PreviewTexture PreviewScope::environment(AssetId id) {
+PreviewTexture PreviewScope::environment(core::AssetId id) {
     // Keyed like a colour texture: an id is never both an environment and a texture.
     const TextureKey key{.id = id, .role = TextureRole::Color};
     if (const auto it = textures_.find(key); it != textures_.end()) {
@@ -136,8 +136,8 @@ PreviewTexture PreviewScope::environment(AssetId id) {
     return {.status = PreviewStatus::Ready, .detail = {}, .texture = load.texture};
 }
 
-std::uint32_t PreviewScope::slot_texture_index(AssetId material, TextureSlot slot,
-                                               AssetId texture) {
+std::uint32_t PreviewScope::slot_texture_index(core::AssetId material, TextureSlot slot,
+                                               core::AssetId texture) {
     if (texture.is_null()) {
         return rhi::kInvalidBindlessIndex;
     }
@@ -163,7 +163,7 @@ std::uint32_t PreviewScope::slot_texture_index(AssetId material, TextureSlot slo
     return load.texture.bindless_index;
 }
 
-PreviewMaterial PreviewScope::material(AssetId id) {
+PreviewMaterial PreviewScope::material(core::AssetId id) {
     if (const ResidentMaterial* resident = manager_->find_material(id)) {
         return {.status = PreviewStatus::Ready,
                 .detail = {},
@@ -200,7 +200,7 @@ PreviewMaterial PreviewScope::material(AssetId id) {
     }
 
     AssetManager::MaterialLoad load =
-        manager_->load_material(id, [this, id](TextureSlot slot, AssetId texture) {
+        manager_->load_material(id, [this, id](TextureSlot slot, core::AssetId texture) {
             return slot_texture_index(id, slot, texture);
         });
     if (!load.material) {
@@ -221,7 +221,7 @@ PreviewMaterial PreviewScope::material(AssetId id) {
             .double_sided = double_sided};
 }
 
-PreviewMesh PreviewScope::mesh(AssetId id) {
+PreviewMesh PreviewScope::mesh(core::AssetId id) {
     if (const MeshAsset* resident = manager_->find(id)) {
         return {.status = PreviewStatus::Ready,
                 .detail = {},

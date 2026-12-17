@@ -1,14 +1,14 @@
 // Tree collision in Play (ADR-0037 section 6, 0038:T004a): the trunk body rule of
-// scene::tree_trunk_bodies and the static trunk bodies PhysicsSync creates from it, against the
+// world::tree_trunk_bodies and the static trunk bodies PhysicsSync creates from it, against the
 // real Jolt backend. Grass and the other plant types never collide.
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/vegetation.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/vegetation.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/vegetation.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -22,14 +22,8 @@
 #include <vector>
 
 using aurore::core::Vec3;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
-using aurore::ecs::PlantInstance;
-using aurore::ecs::PlantType;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
-using aurore::ecs::Vegetation;
 using aurore::physics::BodyDesc;
 using aurore::physics::BodyHandle;
 using aurore::physics::BoxShape;
@@ -40,9 +34,15 @@ using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
 using aurore::physics::SphereCast;
 using aurore::physics::SphereShape;
-using aurore::scene::tree_trunk_bodies;
-using aurore::scene::tree_trunk_body;
 using aurore::simulation::PhysicsSync;
+using aurore::world::Collider;
+using aurore::world::PlantInstance;
+using aurore::world::PlantType;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
+using aurore::world::tree_trunk_bodies;
+using aurore::world::tree_trunk_body;
+using aurore::world::Vegetation;
 using Catch::Matchers::WithinAbs;
 
 namespace {
@@ -165,7 +165,7 @@ TEST_CASE("Only the stored instances of tree types of the scene's valid vegetati
     CHECK(bodies[0].position == Vec3{5.0F, 1.0F, 0.0F}); // instance order
     CHECK(bodies[1].position == Vec3{-5.0F, 2.0F, 3.0F});
 
-    // A second vegetation is not the scene's (scene::choose_vegetation): its trees do not collide.
+    // A second vegetation is not the scene's (world::choose_vegetation): its trees do not collide.
     Vegetation other;
     other.plant_types = {tree_type()};
     other.instances = {plant(0, {9.0F, 0.0F, 9.0F})};

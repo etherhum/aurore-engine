@@ -1,7 +1,7 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_metadata.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +18,7 @@ namespace aurore::editor {
 // rendered next (the owner renders at most one request per frame).
 
 struct PreviewKey {
-    assets::AssetId id;
+    core::AssetId id;
     assets::AssetKind kind = assets::AssetKind::Mesh;
 
     friend bool operator==(const PreviewKey&, const PreviewKey&) noexcept = default;
@@ -76,7 +76,7 @@ public:
 
     // Every entry of `id` (any kind) goes back to Pending, keeping its slot; entries that were
     // not Pending are re-queued at the back.
-    void invalidate(assets::AssetId id);
+    void invalidate(core::AssetId id);
     // As invalidate, for every entry.
     void invalidate_all();
     // Every Failed entry goes back to Pending (re-queued at the back); Ready and Pending entries
@@ -84,7 +84,7 @@ public:
     void retry_failed();
 
     // Drops the entries whose id `keep` rejects; their slots become free.
-    void retain(const std::function<bool(assets::AssetId)>& keep);
+    void retain(const std::function<bool(core::AssetId)>& keep);
     // Drops every entry.
     void clear();
 

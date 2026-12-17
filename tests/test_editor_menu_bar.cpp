@@ -1,7 +1,8 @@
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <algorithm>
 #include <array>
@@ -22,7 +23,6 @@
 
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::Transform;
 using aurore::editor::command_enabled;
 using aurore::editor::command_name;
 using aurore::editor::CommandRegistry;
@@ -40,7 +40,8 @@ using aurore::editor::play_toggle_command;
 using aurore::editor::PlaySession;
 using aurore::editor::register_menu_commands;
 using aurore::editor::SelectionState;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Transform;
 
 namespace {
 
@@ -443,9 +444,9 @@ TEST_CASE("Create commands add one undoable light or entity under the selection"
     SelectionState selection;
     EditHistory history;
 
-    const auto count_lights = [&](aurore::ecs::LightType type) {
+    const auto count_lights = [&](aurore::world::LightType type) {
         std::size_t count = 0;
-        for (auto [entity, light] : aurore::ecs::View<aurore::ecs::Light>(scene.registry())) {
+        for (auto [entity, light] : aurore::ecs::View<aurore::world::Light>(scene.registry())) {
             static_cast<void>(entity);
             count += light.type == type ? 1U : 0U;
         }
@@ -473,12 +474,13 @@ TEST_CASE("Create commands add one undoable light or entity under the selection"
     ops.create_directional_light = [&] {
         static_cast<void>(history.create_light(scene, selection,
                                                selection.selected(scene.registry()),
-                                               aurore::ecs::LightType::Directional));
+                                               aurore::world::LightType::Directional));
         return CommandResult::success();
     };
     ops.create_point_light = [&] {
-        static_cast<void>(history.create_light(
-            scene, selection, selection.selected(scene.registry()), aurore::ecs::LightType::Point));
+        static_cast<void>(history.create_light(scene, selection,
+                                               selection.selected(scene.registry()),
+                                               aurore::world::LightType::Point));
         return CommandResult::success();
     };
 
@@ -490,33 +492,33 @@ TEST_CASE("Create commands add one undoable light or entity under the selection"
     CHECK(execute_menu_command(MenuCommand::CreatePointLight, state(), ops));
     const Entity point = selection.selected(scene.registry());
     REQUIRE(point != group);
-    REQUIRE(scene.registry().has<aurore::scene::Parent>(point));
-    CHECK(scene.registry().get<aurore::scene::Parent>(point).parent == group);
-    CHECK(count_lights(aurore::ecs::LightType::Point) == 1);
+    REQUIRE(scene.registry().has<aurore::world::Parent>(point));
+    CHECK(scene.registry().get<aurore::world::Parent>(point).parent == group);
+    CHECK(count_lights(aurore::world::LightType::Point) == 1);
 
     CHECK(execute_menu_command(MenuCommand::CreateDirectionalLight, state(), ops));
-    CHECK(count_lights(aurore::ecs::LightType::Directional) == 1);
+    CHECK(count_lights(aurore::world::LightType::Directional) == 1);
 
     // One undo per creation, newest first.
     CHECK(execute_menu_command(MenuCommand::Undo, state(), ops));
-    CHECK(count_lights(aurore::ecs::LightType::Directional) == 0);
-    CHECK(count_lights(aurore::ecs::LightType::Point) == 1);
+    CHECK(count_lights(aurore::world::LightType::Directional) == 0);
+    CHECK(count_lights(aurore::world::LightType::Point) == 1);
     CHECK(execute_menu_command(MenuCommand::Undo, state(), ops));
-    CHECK(count_lights(aurore::ecs::LightType::Point) == 0);
+    CHECK(count_lights(aurore::world::LightType::Point) == 0);
     CHECK(execute_menu_command(MenuCommand::Redo, state(), ops));
-    CHECK(count_lights(aurore::ecs::LightType::Point) == 1);
+    CHECK(count_lights(aurore::world::LightType::Point) == 1);
 }
 
 TEST_CASE("Scene path text round-trips non-ASCII names losslessly", "[editor][menu]") {
     const std::filesystem::path original =
         std::filesystem::path(u8"projects") / u8"\u30b7\u30fc\u30f3" / u8"caf\u00e9.json";
 
-    const std::string text = aurore::editor::scene_path_to_text(original);
+    const std::string text = aurore::core::to_utf8(original);
     CHECK(text.find("caf\xc3\xa9") != std::string::npos);
-    CHECK(aurore::editor::scene_path_from_text(text) == original);
+    CHECK(aurore::core::path_from_utf8(text) == original);
 
-    CHECK(aurore::editor::scene_path_from_text("").empty());
-    CHECK(aurore::editor::scene_path_to_text(std::filesystem::path{}).empty());
+    CHECK(aurore::core::path_from_utf8("").empty());
+    CHECK(aurore::core::to_utf8(std::filesystem::path{}).empty());
 }
 
 TEST_CASE("The Play commands follow the Play state", "[editor][menu][play]") {
@@ -592,17 +594,17 @@ TEST_CASE("The Play controls drive the real Play session", "[editor][menu][play]
     auto& registry = scene->registry();
     const Entity floor = registry.create();
     registry.emplace<Transform>(floor, Transform{.position = {0.0F, -0.5F, 0.0F}});
-    registry.emplace<aurore::ecs::RigidBody>(
-        floor, aurore::ecs::RigidBody{.motion_type = aurore::physics::MotionType::Static});
-    registry.emplace<aurore::ecs::Collider>(
-        floor, aurore::ecs::Collider{
+    registry.emplace<aurore::world::RigidBody>(
+        floor, aurore::world::RigidBody{.motion_type = aurore::physics::MotionType::Static});
+    registry.emplace<aurore::world::Collider>(
+        floor, aurore::world::Collider{
                    .shape = aurore::physics::BoxShape{.half_extents = {4.0F, 0.5F, 4.0F}}});
     const Entity box = registry.create();
     registry.emplace<Transform>(box, Transform{.position = {0.0F, 3.0F, 0.0F}});
-    registry.emplace<aurore::ecs::RigidBody>(
-        box, aurore::ecs::RigidBody{.motion_type = aurore::physics::MotionType::Dynamic});
-    registry.emplace<aurore::ecs::Collider>(
-        box, aurore::ecs::Collider{.shape = aurore::physics::SphereShape{.radius = 0.5F}});
+    registry.emplace<aurore::world::RigidBody>(
+        box, aurore::world::RigidBody{.motion_type = aurore::physics::MotionType::Dynamic});
+    registry.emplace<aurore::world::Collider>(
+        box, aurore::world::Collider{.shape = aurore::physics::SphereShape{.radius = 0.5F}});
     const Scene* authored = scene.get();
 
     SelectionState selection;

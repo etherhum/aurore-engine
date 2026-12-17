@@ -1,9 +1,9 @@
 #include "asset_resolution.hpp"
 
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <algorithm>
 #include <unordered_set>
@@ -16,19 +16,19 @@ namespace aurore::editor {
 namespace {
 
 // Distinct non-null mesh ids in first-seen (View) order.
-std::vector<assets::AssetId> distinct_mesh_ids(ecs::Registry& registry) {
-    std::vector<assets::AssetId> ids;
-    std::unordered_set<assets::AssetId> seen;
-    for (const auto& [entity, renderer] : ecs::View<ecs::MeshRenderer>(registry)) {
+std::vector<core::AssetId> distinct_mesh_ids(ecs::Registry& registry) {
+    std::vector<core::AssetId> ids;
+    std::unordered_set<core::AssetId> seen;
+    for (const auto& [entity, renderer] : ecs::View<world::MeshRenderer>(registry)) {
         static_cast<void>(entity);
         if (!renderer.mesh.is_null() && seen.insert(renderer.mesh).second) {
             ids.push_back(renderer.mesh);
         }
     }
     // The plant types' models (0038:T003): a stored plant draws its type's mesh.
-    for (const auto& [entity, vegetation] : ecs::View<ecs::Vegetation>(registry)) {
+    for (const auto& [entity, vegetation] : ecs::View<world::Vegetation>(registry)) {
         static_cast<void>(entity);
-        for (const ecs::PlantType& type : vegetation.plant_types) {
+        for (const world::PlantType& type : vegetation.plant_types) {
             if (!type.mesh.is_null() && seen.insert(type.mesh).second) {
                 ids.push_back(type.mesh);
             }
@@ -41,9 +41,9 @@ std::vector<assets::AssetId> distinct_mesh_ids(ecs::Registry& registry) {
 
 MeshResolution resolve_mesh_references(ecs::Registry& registry, assets::AssetManager& assets) {
     MeshResolution resolution;
-    const std::vector<assets::AssetId> ids = distinct_mesh_ids(registry);
+    const std::vector<core::AssetId> ids = distinct_mesh_ids(registry);
     resolution.distinct_ids = ids.size();
-    for (const assets::AssetId id : ids) {
+    for (const core::AssetId id : ids) {
         assets::ResolveResult result = assets.resolve(id);
         if (result.ok()) {
             continue;
@@ -61,8 +61,8 @@ MeshResolution resolve_mesh_references(ecs::Registry& registry, assets::AssetMan
 std::size_t count_unresolved_meshes(ecs::Registry& registry, const assets::AssetManager& assets) {
     // Runs every frame for the Scene panel: only ids that are NOT loaded are remembered, so the
     // common all-resolved case allocates nothing.
-    std::vector<assets::AssetId> unresolved;
-    for (const auto& [entity, renderer] : ecs::View<ecs::MeshRenderer>(registry)) {
+    std::vector<core::AssetId> unresolved;
+    for (const auto& [entity, renderer] : ecs::View<world::MeshRenderer>(registry)) {
         static_cast<void>(entity);
         if (renderer.mesh.is_null() || assets.find(renderer.mesh) != nullptr) {
             continue;
@@ -77,19 +77,19 @@ std::size_t count_unresolved_meshes(ecs::Registry& registry, const assets::Asset
 MaterialResolution resolve_material_references(ecs::Registry& registry,
                                                assets::AssetManager& assets) {
     MaterialResolution resolution;
-    std::vector<assets::AssetId> ids;
-    std::unordered_set<assets::AssetId> seen;
-    for (const auto& [entity, ref] : ecs::View<ecs::MaterialRef>(registry)) {
+    std::vector<core::AssetId> ids;
+    std::unordered_set<core::AssetId> seen;
+    for (const auto& [entity, ref] : ecs::View<world::MaterialRef>(registry)) {
         static_cast<void>(entity);
         if (!ref.material.is_null() && seen.insert(ref.material).second) {
             ids.push_back(ref.material);
         }
     }
     // The plant parts' materials (0038:T003).
-    for (const auto& [entity, vegetation] : ecs::View<ecs::Vegetation>(registry)) {
+    for (const auto& [entity, vegetation] : ecs::View<world::Vegetation>(registry)) {
         static_cast<void>(entity);
-        for (const ecs::PlantType& type : vegetation.plant_types) {
-            for (const ecs::PlantPart& part : type.parts) {
+        for (const world::PlantType& type : vegetation.plant_types) {
+            for (const world::PlantPart& part : type.parts) {
                 if (!part.material.is_null() && seen.insert(part.material).second) {
                     ids.push_back(part.material);
                 }
@@ -97,7 +97,7 @@ MaterialResolution resolve_material_references(ecs::Registry& registry,
         }
     }
     resolution.distinct_ids = ids.size();
-    for (const assets::AssetId id : ids) {
+    for (const core::AssetId id : ids) {
         assets::ResolveResult result = assets.resolve_material(id);
         if (result.ok()) {
             continue;

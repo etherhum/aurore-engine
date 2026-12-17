@@ -1,5 +1,7 @@
 #include "aurore/assets/texture_asset.hpp"
 
+#include <aurore/core/utf8.hpp>
+
 #include <array>
 #include <climits>
 #include <cstring>
@@ -104,14 +106,14 @@ DecodedImage decode_image(std::span<const std::byte> encoded) {
 DecodedImage decode_image_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open()) {
-        throw ImageDecodeError("cannot open " + path.string());
+        throw ImageDecodeError("cannot open " + core::to_utf8(path));
     }
     const std::streamoff length = file.tellg();
     if (length < 0) {
-        throw ImageDecodeError("cannot determine the size of " + path.string());
+        throw ImageDecodeError("cannot determine the size of " + core::to_utf8(path));
     }
     if (length > static_cast<std::streamoff>(INT_MAX)) {
-        throw ImageDecodeError(path.string() + " is larger than 2 GiB");
+        throw ImageDecodeError(core::to_utf8(path) + " is larger than 2 GiB");
     }
     // The signature is checked on the first bytes before the whole file is allocated, so a huge
     // file that is not an image costs nothing.
@@ -128,7 +130,7 @@ DecodedImage decode_image_file(const std::filesystem::path& path) {
     std::vector<std::byte> bytes(static_cast<std::size_t>(length));
     if (!bytes.empty() &&
         !file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(length))) {
-        throw ImageDecodeError("cannot read " + path.string());
+        throw ImageDecodeError("cannot read " + core::to_utf8(path));
     }
     return decode_image(bytes);
 }

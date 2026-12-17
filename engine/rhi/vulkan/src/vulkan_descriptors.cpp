@@ -19,8 +19,8 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     // update-after-bind + partially-bound so unused slots don't need to
     // be written before use. Binding index is kBindlessDescriptorBinding
     // (descriptor.hpp) — the single source of truth shaders must match
-    // (see samples/textured_mesh_demo/main.cpp's reflection-based
-    // validation, spec 0005 T015).
+    // (the scene renderer's reflection-based validation, spec 0005
+    // T015).
     //
     // Not VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT (removed
     // by spec 0006 T005, which added binding 1 below): Vulkan requires
@@ -383,9 +383,8 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     // Initialize every cascade slot to an identity view_projection with
     // an effectively-infinite far_split_depth (spec 0009 T012 finding,
     // mirrors T009's cluster/light-index buffer zero-init precedent) -
-    // NOT a zeroed buffer. Samples that never call
-    // update_shadow_cascades() (textured_mesh_demo, pbr_demo,
-    // triangle_demo - only lighting_demo does) still share this same
+    // NOT a zeroed buffer. Callers that never call
+    // update_shadow_cascades() (triangle_demo, for example) still share this same
     // fragment shader, which now unconditionally samples this buffer;
     // an all-zero view_projection is a singular matrix, producing a
     // divide-by-zero (NaN) light-space transform that would corrupt
@@ -586,9 +585,8 @@ VulkanBindlessDescriptors::VulkanBindlessDescriptors(VkDevice device, VmaAllocat
     // Cluster range + light index list buffers (spec 0008 T007):
     // written by the light-culling compute pass, read by the fragment
     // shader. Made host-visible/mapped and zero-initialized at creation
-    // (spec 0008 T009 finding) rather than device-local-only: samples
-    // that never dispatch the culling compute pass (textured_mesh_demo,
-    // pbr_demo - only lighting_demo does) would otherwise leave these
+    // (spec 0008 T009 finding) rather than device-local-only: callers
+    // that never dispatch the culling compute pass would otherwise leave these
     // buffers with undefined contents, which the fragment shader reads
     // as arbitrary (offset, count) pairs - a real correctness hazard,
     // not just a cosmetic one. Zeroed content reads as "zero point

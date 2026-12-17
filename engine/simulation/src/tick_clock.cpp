@@ -11,7 +11,7 @@ int TickClock::consume_due_ticks(double frame_delta_seconds) {
     if (!std::isfinite(frame_delta_seconds) || frame_delta_seconds < 0.0F) {
         throw std::invalid_argument("Simulation frame delta must be finite and nonnegative");
     }
-    // The same arithmetic as JoltPhysicsBackend::step (ADR-0013), so tick counts match it.
+    // The fixed-step arithmetic of ADR-0013: clamp the frame, then take whole ticks.
     accumulated_seconds_ += std::min(frame_delta_seconds, kMaxFrameSeconds);
     // Only absorbs double roundoff at the exact tick boundary.
     constexpr double boundary_tolerance =

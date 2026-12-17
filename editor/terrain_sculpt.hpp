@@ -8,9 +8,9 @@
 
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <array>
 #include <cstdint>
@@ -54,8 +54,8 @@ struct SculptSettings {
     float radius = 8.0F;
     float strength = 0.5F;
     float falloff = 0.5F; // 0: hard edge, 1: smooth from the centre
-    // The layer Paint raises (0 to ecs::kTerrainLayerCount - 1); the sculpt brushes ignore it.
-    std::uint32_t layer = ecs::kTerrainGrassLayer;
+    // The layer Paint raises (0 to world::kTerrainLayerCount - 1); the sculpt brushes ignore it.
+    std::uint32_t layer = world::kTerrainGrassLayer;
 
     bool operator==(const SculptSettings&) const = default;
 };
@@ -65,17 +65,17 @@ struct SculptSettings {
 [[nodiscard]] SculptSettings clamp_sculpt_settings(SculptSettings settings) noexcept;
 
 // The weights of one sample as layer shares (0037:T003b).
-using TerrainLayerShares = std::array<double, ecs::kTerrainLayerCount>;
+using TerrainLayerShares = std::array<double, world::kTerrainLayerCount>;
 
 // A sample's bytes as shares summing to 1: each byte over their sum (all-zero bytes, which the
 // loader never produces, read as the first layer alone).
 [[nodiscard]] TerrainLayerShares
-terrain_layer_shares(const std::array<std::uint8_t, ecs::kTerrainLayerCount>& bytes) noexcept;
+terrain_layer_shares(const std::array<std::uint8_t, world::kTerrainLayerCount>& bytes) noexcept;
 
 // Renormalises shares into weight bytes summing to 255 (negative or non-finite shares count as 0;
 // all-zero shares give the first layer alone): each share over their sum x 255, floored, and the
 // missing units given to the largest remainders (lowest layer first on a tie).
-[[nodiscard]] std::array<std::uint8_t, ecs::kTerrainLayerCount>
+[[nodiscard]] std::array<std::uint8_t, world::kTerrainLayerCount>
 quantize_terrain_weights(const TerrainLayerShares& shares) noexcept;
 
 // One paint step on a sample's shares: every share is scaled by (1 - amount) and the painted layer
@@ -88,7 +88,7 @@ void paint_layer_shares(TerrainLayerShares& shares, std::uint32_t layer, double 
 
 // The surface height in meters at a terrain-local (x, z), shared with the vegetation re-snap: it
 // lives in the scene module since 0038:T002a.
-using scene::terrain_height_at;
+using world::terrain_height_at;
 
 struct TerrainHit {
     core::Vec3 world{0.0F};
@@ -100,7 +100,7 @@ struct TerrainHit {
 // at `translation`, within `max_distance`: a march of half-sample steps through the terrain's
 // bounds, then a bisection. A ray that starts under the surface hits where it comes back down
 // through it. nullopt for a miss, invalid data or a non-finite ray.
-[[nodiscard]] std::optional<TerrainHit> raycast_terrain(const ecs::Terrain& terrain,
+[[nodiscard]] std::optional<TerrainHit> raycast_terrain(const world::Terrain& terrain,
                                                         core::Vec3 translation, core::Vec3 origin,
                                                         core::Vec3 direction,
                                                         float max_distance) noexcept;
@@ -113,17 +113,17 @@ class TerrainSculptStroke {
 public:
     // Precondition: `terrain` has valid data. Flatten levels to the height at `start` (local x, z).
     // Only the edited data is copied: the heights for a sculpt brush, the weights for Paint.
-    TerrainSculptStroke(ecs::Entity entity, const ecs::Terrain& terrain, SculptSettings settings,
+    TerrainSculptStroke(ecs::Entity entity, const world::Terrain& terrain, SculptSettings settings,
                         TerrainPoint start);
 
     // Dabs from the last position to `local` (the first call dabs at `local` only), spaced by
     // kSculptDabSpacing x radius, sharing `seconds` (clamped to kMaxSculptDabSeconds). Returns the
     // samples this call changed (empty when none).
-    TerrainSampleRect stroke_to(ecs::Terrain& terrain, TerrainPoint local, float seconds);
+    TerrainSampleRect stroke_to(world::Terrain& terrain, TerrainPoint local, float seconds);
 
     // Records the stroke into `history` (record_terrain_heights, or record_terrain_weights for
     // Paint) when it changed a sample; returns whether it did. The stroke is spent afterwards.
-    bool finish(const ecs::Terrain& terrain, EditHistory& history);
+    bool finish(const world::Terrain& terrain, EditHistory& history);
 
     [[nodiscard]] ecs::Entity entity() const noexcept {
         return entity_;
@@ -137,12 +137,12 @@ public:
     }
 
 private:
-    TerrainSampleRect dab(ecs::Terrain& terrain, TerrainPoint local, float seconds);
+    TerrainSampleRect dab(world::Terrain& terrain, TerrainPoint local, float seconds);
     // Paint's dab over the samples [x0, x1] x [z0, z1] around the sample-space centre (cx, cz).
-    TerrainSampleRect paint_dab(ecs::Terrain& terrain, float cx, float cz, std::uint32_t x0,
+    TerrainSampleRect paint_dab(world::Terrain& terrain, float cx, float cz, std::uint32_t x0,
                                 std::uint32_t z0, std::uint32_t x1, std::uint32_t z1,
                                 float seconds);
-    [[nodiscard]] bool matches(const ecs::Terrain& terrain) const noexcept;
+    [[nodiscard]] bool matches(const world::Terrain& terrain) const noexcept;
     [[nodiscard]] bool painting() const noexcept {
         return settings_.brush == SculptBrush::Paint;
     }
@@ -171,7 +171,7 @@ private:
 // following the surface slightly above it and clamped to the terrain's edge. Empty for invalid
 // data or fewer than 3 segments.
 inline constexpr int kTerrainBrushRingSegments = 48;
-[[nodiscard]] std::vector<core::Vec3> terrain_brush_ring(const ecs::Terrain& terrain,
+[[nodiscard]] std::vector<core::Vec3> terrain_brush_ring(const world::Terrain& terrain,
                                                          core::Vec3 translation,
                                                          TerrainPoint center, float radius,
                                                          int segments = kTerrainBrushRingSegments);
@@ -186,7 +186,7 @@ struct TerrainToolState {
     bool active = false;
     SculptSettings settings;
     std::optional<TerrainSculptStroke> stroke;
-    scene::Scene* stroke_scene = nullptr;
+    scene_io::Scene* stroke_scene = nullptr;
     EditHistory* stroke_history = nullptr;
 };
 
@@ -215,14 +215,14 @@ struct TerrainToolFrame {
 // or its terrain is gone or resized).
 TerrainStrokeEnd finish_terrain_stroke(TerrainToolState& state);
 
-// Runs one frame of the tool on the scene's drawn terrain (scene::colliding_terrain): `ray` is the
+// Runs one frame of the tool on the scene's drawn terrain (world::colliding_terrain): `ray` is the
 // cursor ray over a view (nullopt off the image), `pressed` a fresh left press on the image,
 // `down` the button still held since it. A press that hits the terrain while `state.active` starts
 // a stroke on `scene` and `history`; every frame while it is held, the stroke dabs at the hit
 // (`seconds` of brush time); a release, the tool turning off or the terrain going away ends it
 // (finish_terrain_stroke). Another scene or history than the stroke's drops it unrecorded without
 // touching them (they may be gone). A press that misses does nothing.
-TerrainToolFrame update_terrain_tool(TerrainToolState& state, scene::Scene& scene,
+TerrainToolFrame update_terrain_tool(TerrainToolState& state, scene_io::Scene& scene,
                                      EditHistory& history, const std::optional<CursorRay>& ray,
                                      bool pressed, bool down, float seconds);
 

@@ -494,7 +494,7 @@ TEST_CASE("find_sub_mesh selects by exact first_index and never a different rang
     CHECK_FALSE(find_sub_mesh(imported, 4).has_value());
 
     // A procedural/legacy asset (empty table) keeps today's meaning: the whole index_count
-    // starting at the entity's first_index (the pbr_demo slice pattern).
+    // starting at the entity's first_index (the retired pbr_demo sample's slice pattern).
     MeshAsset legacy;
     legacy.index_count = 36;
     legacy.bounds = {.min = {-0.5F, -0.5F, -0.5F}, .max = {0.5F, 0.5F, 0.5F}, .valid = true};

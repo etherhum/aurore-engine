@@ -10,16 +10,16 @@
 //   build\msvc-debug\tests\aurore_tests.exe "[course-generate]"
 // The other cases load the committed file, so they test what the editor opens.
 
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/camera_eligibility.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/camera_system.hpp>
+#include <aurore/world/camera_eligibility.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -37,28 +37,28 @@
 #include "../editor/selection_state.hpp"
 #include "sandbox_entity.hpp"
 
-using aurore::assets::AssetId;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
 using Quat = glm::quat;
-using aurore::ecs::CharacterController;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
 using aurore::editor::SelectionState;
 using aurore::input::ActionState;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::CharacterController;
+using aurore::world::Collider;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 
 namespace {
 
@@ -180,7 +180,7 @@ void build_course(Scene& scene) {
                        .rotation = glm::quatLookAt(glm::normalize(Vec3{-0.3F, -0.8F, -0.4F}),
                                                    Vec3{0.0F, 1.0F, 0.0F})});
     registry.emplace<Name>(sun, Name{.value = "Sun"});
-    registry.emplace<Light>(sun, aurore::ecs::default_light(LightType::Directional));
+    registry.emplace<Light>(sun, aurore::world::default_light(LightType::Directional));
 
     // The player: the component's defaults.
     const Entity player =
@@ -213,7 +213,7 @@ void build_course(Scene& scene) {
         aurore::test::add_sandbox_entity(registry, aurore::test::SandboxFamily::Course);
     registry.emplace<Transform>(camera, Transform{.position = {0.0F, 3.0F, 7.0F}});
     registry.emplace<Name>(camera, Name{.value = "Follow Camera"});
-    registry.emplace<aurore::ecs::Camera>(camera, aurore::ecs::Camera{});
+    registry.emplace<aurore::world::Camera>(camera, aurore::world::Camera{});
 }
 
 std::filesystem::path course_path() {
@@ -240,7 +240,7 @@ struct CoursePlay {
     Entity player = kNullEntity;
 
     CoursePlay() {
-        scene->load(course_path());
+        REQUIRE(scene->load(course_path()));
         REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
         player = session.character_entity();
         REQUIRE(player != kNullEntity);
@@ -279,21 +279,21 @@ TEST_CASE("Write the character course scene", "[.][course-generate]") {
     Scene scene;
     build_course(scene);
     std::filesystem::create_directories(course_path().parent_path());
-    scene.save(course_path());
+    REQUIRE(scene.save(course_path()));
     SUCCEED("wrote " + course_path().string());
 }
 
 TEST_CASE("The committed course loads with one usable character and static boxes",
           "[character][course]") {
     Scene scene;
-    scene.load(course_path());
+    REQUIRE(scene.load(course_path()));
     Registry& registry = scene.registry();
 
     const Entity player = named(registry, "Player");
     REQUIRE(player != kNullEntity);
     CHECK(registry.get<CharacterController>(player) == CharacterController{});
     CHECK(registry.get<Transform>(player).position == kPlayerStart);
-    CHECK(aurore::scene::classify_character(registry, player).has_value()); // eligible
+    CHECK(aurore::world::classify_character(registry, player).has_value()); // eligible
 
     std::size_t characters = 0;
     for (auto [entity, controller] : aurore::ecs::View<CharacterController>(registry)) {
@@ -306,7 +306,7 @@ TEST_CASE("The committed course loads with one usable character and static boxes
     std::size_t boxes = 0;
     for (auto [entity, renderer] : aurore::ecs::View<MeshRenderer>(registry)) {
         CHECK(renderer.mesh == aurore::editor::builtin_cube_id());
-        CHECK(aurore::scene::classify_physics_body(registry, entity).has_value());
+        CHECK(aurore::world::classify_physics_body(registry, entity).has_value());
         const bool crate = entity == named(registry, "Crate");
         CHECK((registry.get<RigidBody>(entity).motion_type == MotionType::Dynamic) == crate);
         ++boxes;
@@ -316,8 +316,8 @@ TEST_CASE("The committed course loads with one usable character and static boxes
     // The one follow camera (0032), with the component's defaults, chosen by Play.
     const Entity camera = named(registry, "Follow Camera");
     REQUIRE(camera != kNullEntity);
-    CHECK(registry.get<aurore::ecs::Camera>(camera) == aurore::ecs::Camera{});
-    const aurore::scene::PlayCameraChoice choice = aurore::scene::choose_play_camera(registry);
+    CHECK(registry.get<aurore::world::Camera>(camera) == aurore::world::Camera{});
+    const aurore::world::PlayCameraChoice choice = aurore::world::choose_play_camera(registry);
     CHECK(choice.chosen == camera);
     CHECK(choice.ignored.empty());
 }
@@ -398,7 +398,7 @@ TEST_CASE("On the course the character pushes the crate", "[character][course]")
 TEST_CASE("The view's yaw at Play start turns the course's walking direction",
           "[character][course]") {
     auto scene = std::make_unique<Scene>();
-    scene->load(course_path());
+    REQUIRE(scene->load(course_path()));
     SelectionState selection;
     PlaySession session;
     // A view looking along +X (from the -X side) makes forward +X.
@@ -448,7 +448,7 @@ TEST_CASE("On the course Play renders through the follow camera behind the playe
     CHECK(view->position.z > play.feet().z + 3.0F);
     CHECK(view->position.y > play.feet().y + 1.6F);
     CHECK(std::abs(view->position.x - play.feet().x) < 1e-4F);
-    CHECK(camera_of(play).boom() == aurore::ecs::Camera{}.distance);
+    CHECK(camera_of(play).boom() == aurore::world::Camera{}.distance);
     CHECK((view->target - view->position).z < 0.0F);
 
     // Walking forward the camera follows, staying behind.
@@ -462,7 +462,7 @@ TEST_CASE("On the course Play renders through the follow camera behind the playe
 TEST_CASE("On the course `look` turns the camera and forward walks away from it",
           "[character][course][camera]") {
     CoursePlay play;
-    const float sensitivity = aurore::ecs::Camera{}.sensitivity;
+    const float sensitivity = aurore::world::Camera{}.sensitivity;
     // A quarter turn right in mouse counts: forward becomes +X.
     ActionState look;
     look.look = {.x = (std::numbers::pi_v<float> / 2.0F) / sensitivity, .y = 0.0F};
@@ -483,7 +483,7 @@ TEST_CASE("On the course `look` turns the camera and forward walks away from it"
 TEST_CASE("On the course the tunnel's ceiling pulls the camera in and it returns outside",
           "[character][course][camera]") {
     CoursePlay play;
-    const float distance = aurore::ecs::Camera{}.distance;
+    const float distance = aurore::world::Camera{}.distance;
     play.place({kTunnelX, 0.0F, (kTunnelNearZ + kTunnelFarZ) / 2.0F});
     play.run(60, ActionState{});
     CHECK(std::abs(play.feet().y) < 0.05F); // the character fits under the ceiling
@@ -530,14 +530,14 @@ TEST_CASE("On the course the pillar between the player and the camera pulls it i
 TEST_CASE("On the course Pause freezes the camera with the player and Stop restores the scene",
           "[character][course][camera]") {
     auto scene = std::make_unique<Scene>();
-    scene->load(course_path());
+    REQUIRE(scene->load(course_path()));
     const std::filesystem::path before_path =
         std::filesystem::temp_directory_path() /
         ("aurore_course_before_" + AssetId::generate().to_string() + ".json");
     const std::filesystem::path after_path =
         std::filesystem::temp_directory_path() /
         ("aurore_course_after_" + AssetId::generate().to_string() + ".json");
-    scene->save(before_path);
+    REQUIRE(scene->save(before_path));
     SelectionState selection;
     PlaySession session;
     REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
@@ -557,14 +557,14 @@ TEST_CASE("On the course Pause freezes the camera with the player and Stop resto
     const float yaw = session.camera_system()->yaw();
     REQUIRE(session.step_once(scene, selection, walk_and_look).stepped);
     CHECK(std::abs(session.camera_system()->yaw() -
-                   (yaw - (40.0F * aurore::ecs::Camera{}.sensitivity))) < 1e-6F);
+                   (yaw - (40.0F * aurore::world::Camera{}.sensitivity))) < 1e-6F);
     CHECK(session.follow_camera(1.0F)->position != paused.position);
     session.resume();
 
     REQUIRE(session.stop(scene, selection));
     CHECK_FALSE(session.follow_camera(1.0F).has_value());
     CHECK(session.camera_system() == nullptr);
-    scene->save(after_path);
+    REQUIRE(scene->save(after_path));
     const auto text = [](const std::filesystem::path& path) {
         std::ifstream in(path, std::ios::binary);
         return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};

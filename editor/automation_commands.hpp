@@ -4,7 +4,7 @@
 
 #include <functional>
 
-namespace aurore::scene {
+namespace aurore::scene_io {
 class Scene;
 }
 
@@ -30,7 +30,8 @@ struct OrbitCameraState {
 };
 
 // Load, New and Play can replace both scene and history. Resolve them at dispatch.
-void register_automation_commands(CommandRegistry& commands, std::function<scene::Scene&()> scene,
+void register_automation_commands(CommandRegistry& commands,
+                                  std::function<scene_io::Scene&()> scene,
                                   std::function<EditHistory&()> history, SelectionState& selection,
                                   OrbitCameraState& orbit,
                                   std::function<CommandResult()> frame_selected,

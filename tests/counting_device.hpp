@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "fake_rhi.hpp"
+
 namespace aurore::test {
 
 // GPU-independent Device that RECORDS buffer traffic (NullDevice records nothing and returns the
@@ -25,8 +27,8 @@ namespace aurore::test {
 // again). Every created buffer gets a distinct valid handle; tests read the counters and the bytes
 // uploaded to each live buffer (a destroyed buffer's data is dropped). Failure injection makes the
 // Nth buffer creation or upload throw, to prove an importer cleans up. Everything else is a
-// harmless no-op like NullDevice.
-class CountingDevice final : public rhi::Device {
+// harmless no-op inherited from FakeDeviceBase.
+class CountingDevice final : public FakeDeviceBase {
 public:
     [[nodiscard]] std::size_t buffers_created() const {
         return buffers_created_;
@@ -76,9 +78,6 @@ public:
         std::memcpy(values.data(), raw.data(), values.size() * sizeof(T));
         return values;
     }
-
-    void wait_idle() override {}
-    void resize_swapchain(int, int) override {}
 
     rhi::BufferHandle create_buffer(const rhi::BufferDesc& desc) override {
         if (++creation_attempts_ == fail_creation_at_) {
@@ -150,17 +149,6 @@ public:
         }
     }
 
-    std::optional<std::array<std::uint32_t, 2>>
-    read_image_pixel_uint2_sync(rhi::ImageHandle, std::uint32_t, std::uint32_t) override {
-        return std::nullopt;
-    }
-
-    std::optional<std::vector<std::uint8_t>> read_image_rgba8_sync(rhi::ImageHandle, std::uint32_t,
-                                                                   std::uint32_t, std::uint32_t,
-                                                                   std::uint32_t) override {
-        return std::nullopt;
-    }
-
     rhi::PipelineHandle create_graphics_pipeline(const rhi::GraphicsPipelineDesc& desc) override {
         ++graphics_pipelines_created_;
         const rhi::PipelineHandle handle{.id = next_id_++};
@@ -180,7 +168,6 @@ public:
         compute_pipeline_ids_.insert(handle.id);
         return handle;
     }
-    void destroy_pipeline(rhi::PipelineHandle) override {}
 
     // The depth state of every graphics pipeline created, in creation order (0037:T003d).
     struct GraphicsPipelineDepth {
@@ -227,9 +214,6 @@ public:
         }
     }
 
-    rhi::Texture create_texture_from_file(const std::filesystem::path&) override {
-        return {};
-    }
     // Mirrors the real backend's contract (ADR-0021 section 3): an invalid desc/span or an
     // exhausted capacity returns an invalid Texture; every created texture gets a distinct valid
     // image handle and a bindless slot below the capacity; destroy_texture releases the slot.
@@ -241,18 +225,13 @@ public:
         if (throw_texture_creation_) {
             throw std::runtime_error("CountingDevice: injected create_texture failure");
         }
-        std::uint32_t slot = rhi::kInvalidBindlessIndex;
-        if (!free_texture_slots_.empty()) {
-            slot = free_texture_slots_.back();
-            free_texture_slots_.pop_back();
-        } else if (next_texture_slot_ < texture_capacity_) {
-            slot = next_texture_slot_++;
-        } else {
+        const std::optional<std::uint32_t> slot = texture_slots_.acquire();
+        if (!slot) {
             return {};
         }
         ++textures_created_;
         const rhi::Texture texture{.image = rhi::ImageHandle{.id = next_id_++},
-                                   .bindless_index = slot};
+                                   .bindless_index = *slot};
         textures_[texture.image.id] = desc;
         return texture;
     }
@@ -262,7 +241,7 @@ public:
             return;
         }
         ++textures_destroyed_;
-        free_texture_slots_.push_back(texture.bindless_index);
+        texture_slots_.release(texture.bindless_index);
     }
 
     [[nodiscard]] std::size_t textures_created() const {
@@ -280,24 +259,19 @@ public:
         return it != textures_.end() ? &it->second : nullptr;
     }
     void set_texture_capacity(std::uint32_t capacity) {
-        texture_capacity_ = capacity;
+        texture_slots_.capacity = capacity;
     }
 
     // Mirrors the real backend's contract: a distinct slot below the capacity per live material
     // (a freed slot is reused) and a std::runtime_error when the capacity is exhausted.
     std::uint32_t create_material(const void* data, std::size_t size) override {
-        std::uint32_t slot = 0;
-        if (!free_material_slots_.empty()) {
-            slot = free_material_slots_.back();
-            free_material_slots_.pop_back();
-        } else if (next_material_slot_ < material_capacity_) {
-            slot = next_material_slot_++;
-        } else {
+        const std::optional<std::uint32_t> slot = material_slots_.acquire();
+        if (!slot) {
             throw std::runtime_error("CountingDevice: material capacity exhausted");
         }
         ++materials_created_;
-        store_material(slot, data, size);
-        return slot;
+        store_material(*slot, data, size);
+        return *slot;
     }
     void update_material(std::uint32_t slot, const void* data, std::size_t size) override {
         ++material_updates_;
@@ -309,16 +283,14 @@ public:
             return;
         }
         ++materials_destroyed_;
-        free_material_slots_.push_back(slot);
+        material_slots_.release(slot);
     }
     // The slots still free: the capacity minus the slots in use (this fake frees at once).
     [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override {
-        return texture_capacity_ -
-               (next_texture_slot_ - static_cast<std::uint32_t>(free_texture_slots_.size()));
+        return texture_slots_.free_count();
     }
     [[nodiscard]] std::uint32_t free_material_slots() const noexcept override {
-        return material_capacity_ -
-               (next_material_slot_ - static_cast<std::uint32_t>(free_material_slots_.size()));
+        return material_slots_.free_count();
     }
 
     [[nodiscard]] std::size_t materials_created() const {
@@ -340,17 +312,11 @@ public:
         return it != materials_.end() ? it->second : kNone;
     }
     void set_material_capacity(std::uint32_t capacity) {
-        material_capacity_ = capacity;
+        material_slots_.capacity = capacity;
     }
 
     void update_lights(const void*, std::uint32_t) override {
         ++light_uploads_;
-    }
-
-    void bind_shadow_map_array(rhi::ImageHandle) override {}
-
-    [[nodiscard]] rhi::ImageHandle shadow_map_image() const override {
-        return {};
     }
 
     void update_shadow_cascades(const void*, std::uint32_t) override {
@@ -404,12 +370,7 @@ public:
         bound_environment_brdf_ = brdf_lookup;
     }
     void update_environment(const void* data, std::size_t size) override {
-        if (size != rhi::kEnvironmentParamsSize) {
-            throw std::runtime_error("CountingDevice: update_environment size mismatch");
-        }
-        ++environment_uploads_;
-        environment_bytes_.resize(size);
-        std::memcpy(environment_bytes_.data(), data, size);
+        environment_.store("update_environment", rhi::kEnvironmentParamsSize, data, size);
     }
 
     [[nodiscard]] std::size_t sampled_images_created() const {
@@ -440,7 +401,7 @@ public:
         return rejected_environment_binds_;
     }
     [[nodiscard]] std::size_t environment_uploads() const {
-        return environment_uploads_;
+        return environment_.uploads;
     }
     [[nodiscard]] rhi::ImageHandle bound_environment_cube() const {
         return bound_environment_cube_;
@@ -449,7 +410,7 @@ public:
         return bound_environment_brdf_;
     }
     [[nodiscard]] const std::vector<std::uint8_t>& environment_bytes() const {
-        return environment_bytes_;
+        return environment_.bytes;
     }
 
     // Mirrors Device::bind_environment_diffuse (ADR-0033 section 2 amendment, 0035:T002b): a null
@@ -519,31 +480,14 @@ public:
     [[nodiscard]] const rhi::AtmosphereImages& bound_atmosphere() const {
         return bound_atmosphere_;
     }
-    // Mirrors Device::update_atmosphere (0035:T001a) like update_environment: a size other than
-    // kAtmosphereParamsSize throws; otherwise counts the call and keeps the last record's bytes.
     void update_atmosphere(const void* data, std::size_t size) override {
-        if (size != rhi::kAtmosphereParamsSize) {
-            throw std::runtime_error("CountingDevice: update_atmosphere size mismatch");
-        }
-        ++atmosphere_uploads_;
-        atmosphere_bytes_.resize(size);
-        std::memcpy(atmosphere_bytes_.data(), data, size);
+        atmosphere_.store("update_atmosphere", rhi::kAtmosphereParamsSize, data, size);
     }
     [[nodiscard]] std::size_t atmosphere_uploads() const {
-        return atmosphere_uploads_;
+        return atmosphere_.uploads;
     }
     [[nodiscard]] const std::vector<std::uint8_t>& atmosphere_bytes() const {
-        return atmosphere_bytes_;
-    }
-
-    // The description a live sampled image was created with (empty once destroyed, 0036:T002).
-    [[nodiscard]] std::optional<rhi::SampledImageDesc>
-    sampled_image_info(rhi::ImageHandle image) const {
-        const auto it = sampled_images_.find(image.id);
-        if (it == sampled_images_.end()) {
-            return std::nullopt;
-        }
-        return it->second;
+        return atmosphere_.bytes;
     }
 
     // Mirrors Device::bind_fog (ADR-0034 section 6, 0036:T002) like bind_atmosphere: a non-null
@@ -570,50 +514,32 @@ public:
     [[nodiscard]] rhi::ImageHandle bound_fog() const {
         return bound_fog_;
     }
-    // Mirrors Device::update_fog (0036:T002) like update_atmosphere.
     void update_fog(const void* data, std::size_t size) override {
-        if (size != rhi::kFogParamsSize) {
-            throw std::runtime_error("CountingDevice: update_fog size mismatch");
-        }
-        ++fog_uploads_;
-        fog_bytes_.resize(size);
-        std::memcpy(fog_bytes_.data(), data, size);
+        fog_.store("update_fog", rhi::kFogParamsSize, data, size);
     }
     [[nodiscard]] std::size_t fog_uploads() const {
-        return fog_uploads_;
+        return fog_.uploads;
     }
     [[nodiscard]] const std::vector<std::uint8_t>& fog_bytes() const {
-        return fog_bytes_;
+        return fog_.bytes;
     }
-    // Mirrors Device::update_terrain (0037:T002a) like update_fog.
     void update_terrain(const void* data, std::size_t size) override {
-        if (size != rhi::kTerrainParamsSize) {
-            throw std::runtime_error("CountingDevice: update_terrain size mismatch");
-        }
-        ++terrain_uploads_;
-        terrain_bytes_.resize(size);
-        std::memcpy(terrain_bytes_.data(), data, size);
-    }
-    // Mirrors Device::update_vegetation (0038:T003) like update_terrain.
-    void update_vegetation(const void* data, std::size_t size) override {
-        if (size != rhi::kVegetationParamsSize) {
-            throw std::runtime_error("CountingDevice: update_vegetation size mismatch");
-        }
-        ++vegetation_uploads_;
-        vegetation_bytes_.resize(size);
-        std::memcpy(vegetation_bytes_.data(), data, size);
-    }
-    [[nodiscard]] std::size_t vegetation_uploads() const {
-        return vegetation_uploads_;
-    }
-    [[nodiscard]] const std::vector<std::uint8_t>& vegetation_bytes() const {
-        return vegetation_bytes_;
+        terrain_.store("update_terrain", rhi::kTerrainParamsSize, data, size);
     }
     [[nodiscard]] std::size_t terrain_uploads() const {
-        return terrain_uploads_;
+        return terrain_.uploads;
     }
     [[nodiscard]] const std::vector<std::uint8_t>& terrain_bytes() const {
-        return terrain_bytes_;
+        return terrain_.bytes;
+    }
+    void update_vegetation(const void* data, std::size_t size) override {
+        vegetation_.store("update_vegetation", rhi::kVegetationParamsSize, data, size);
+    }
+    [[nodiscard]] std::size_t vegetation_uploads() const {
+        return vegetation_.uploads;
+    }
+    [[nodiscard]] const std::vector<std::uint8_t>& vegetation_bytes() const {
+        return vegetation_.bytes;
     }
 
     // compute_job_desc_error against this fake's live sampled images and buffers, as the backend.
@@ -726,6 +652,24 @@ public:
         return job_log_;
     }
 
+    // A subresource transition validated like the backend: std::invalid_argument for an image
+    // that is not a live sampled image or a range outside it.
+    static RecordedTransition
+    checked_transition(const std::unordered_map<std::uint64_t, rhi::SampledImageDesc>& images,
+                       rhi::ImageHandle image, const rhi::ImageSubresourceRange& range,
+                       rhi::ResourceState before, rhi::ResourceState after) {
+        const auto it = images.find(image.id);
+        if (it == images.end()) {
+            throw std::invalid_argument("CountingDevice: transition_image: the image is not live");
+        }
+        if (const char* error = rhi::image_subresource_range_error(range, it->second.mip_levels,
+                                                                   it->second.array_layers);
+            error != nullptr) {
+            throw std::invalid_argument(std::string("CountingDevice: transition_image: ") + error);
+        }
+        return {.image = image, .range = range, .before = before, .after = after};
+    }
+
     // render_frame returns false and records nothing unless frames are enabled (the default keeps
     // every renderer test on its no-frame path); with frames enabled it calls the callback once
     // with a FrameCommandList and returns true.
@@ -758,7 +702,7 @@ public:
 
     // The command list a compute job records into. Every graphics command is a no-op: only
     // transitions and dispatches are observable.
-    class JobCommandList final : public rhi::CommandList {
+    class JobCommandList final : public FakeCommandListBase {
     public:
         JobCommandList(const std::unordered_map<std::uint64_t, rhi::SampledImageDesc>& images,
                        const std::unordered_set<std::uint64_t>& compute_pipelines)
@@ -814,23 +758,9 @@ public:
                                    std::uint32_t) override {
             reject("draw_indexed_indirect");
         }
-        void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
-        void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
         void transition_image(rhi::ImageHandle image, const rhi::ImageSubresourceRange& range,
                               rhi::ResourceState before, rhi::ResourceState after) override {
-            const auto it = images_.find(image.id);
-            if (it == images_.end()) {
-                throw std::invalid_argument(
-                    "CountingDevice: transition_image: the image is not live");
-            }
-            if (const char* error = rhi::image_subresource_range_error(range, it->second.mip_levels,
-                                                                       it->second.array_layers);
-                error != nullptr) {
-                throw std::invalid_argument(std::string("CountingDevice: transition_image: ") +
-                                            error);
-            }
-            transitions.push_back(
-                {.image = image, .range = range, .before = before, .after = after});
+            transitions.push_back(checked_transition(images_, image, range, before, after));
         }
         void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
             ++dispatches;
@@ -842,7 +772,6 @@ public:
         void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {
             reject("bind_pass_inputs");
         }
-        void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
 
     private:
         static void reject(const char* command) {
@@ -898,7 +827,7 @@ public:
     // (std::invalid_argument for an invalid desc or a pipeline that is not compute,
     // std::runtime_error past kMaxComputeBindsPerFrame binds in one frame) and recorded; the
     // subresource transitions and dispatches are recorded; every graphics command is a no-op.
-    class FrameCommandList final : public rhi::CommandList {
+    class FrameCommandList final : public FakeCommandListBase {
     public:
         explicit FrameCommandList(const CountingDevice& device) : device_(device) {}
 
@@ -955,13 +884,9 @@ public:
             memory_barriers.clear();
         }
 
-        void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
-        void begin_rendering(const float*, rhi::ImageHandle, float) override {}
         void end_rendering() override {
             events.push_back(FrameEvent::EndRendering);
         }
-        void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t,
-                                    float) override {}
         void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc& desc) override {
             offscreen_renderings.push_back(desc);
             events.push_back(FrameEvent::BeginOffscreen);
@@ -970,10 +895,6 @@ public:
             bound_pipelines.push_back(pipeline);
             events.push_back(FrameEvent::BindPipeline);
         }
-        void bind_vertex_buffer(rhi::BufferHandle) override {}
-        void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle>,
-                                 std::span<const std::uint64_t>) override {}
-        void bind_index_buffer(rhi::BufferHandle) override {}
         void draw(std::uint32_t) override {
             ++draws;
             events.push_back(FrameEvent::Draw);
@@ -999,19 +920,8 @@ public:
         }
         void transition_image(rhi::ImageHandle image, const rhi::ImageSubresourceRange& range,
                               rhi::ResourceState before, rhi::ResourceState after) override {
-            const auto it = device_.sampled_images_.find(image.id);
-            if (it == device_.sampled_images_.end()) {
-                throw std::invalid_argument(
-                    "CountingDevice: transition_image: the image is not live");
-            }
-            if (const char* error = rhi::image_subresource_range_error(range, it->second.mip_levels,
-                                                                       it->second.array_layers);
-                error != nullptr) {
-                throw std::invalid_argument(std::string("CountingDevice: transition_image: ") +
-                                            error);
-            }
             transitions.push_back(
-                {.image = image, .range = range, .before = before, .after = after});
+                checked_transition(device_.sampled_images_, image, range, before, after));
         }
         void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
             ++dispatches;
@@ -1060,9 +970,48 @@ public:
     }
 
 private:
+    // Bindless slots below a capacity: a freed slot is reused first.
+    struct SlotPool {
+        explicit SlotPool(std::uint32_t initial_capacity) : capacity(initial_capacity) {}
+        std::uint32_t capacity = 0;
+        std::uint32_t next = 0;
+        std::vector<std::uint32_t> freed;
+        std::optional<std::uint32_t> acquire() {
+            if (!freed.empty()) {
+                const std::uint32_t slot = freed.back();
+                freed.pop_back();
+                return slot;
+            }
+            if (next < capacity) {
+                return next++;
+            }
+            return std::nullopt;
+        }
+        void release(std::uint32_t slot) {
+            freed.push_back(slot);
+        }
+        [[nodiscard]] std::uint32_t free_count() const noexcept {
+            return capacity - (next - static_cast<std::uint32_t>(freed.size()));
+        }
+    };
     struct Buffer {
         rhi::BufferUsage usage = rhi::BufferUsage::None;
         std::vector<std::uint8_t> bytes;
+    };
+    // A fixed-size parameter record (update_environment, _atmosphere, _fog, _terrain,
+    // _vegetation): a size other than the backend's throws like the backend; otherwise the call
+    // is counted and the last record's bytes kept.
+    struct ParamsRecord {
+        std::size_t uploads = 0;
+        std::vector<std::uint8_t> bytes;
+        void store(const char* call, std::size_t expected, const void* data, std::size_t size) {
+            if (size != expected) {
+                throw std::runtime_error(std::string("CountingDevice: ") + call + " size mismatch");
+            }
+            ++uploads;
+            bytes.assign(static_cast<const std::uint8_t*>(data),
+                         static_cast<const std::uint8_t*>(data) + size);
+        }
     };
 
     void store_material(std::uint32_t slot, const void* data, std::size_t size) {
@@ -1075,9 +1024,7 @@ private:
 
     std::unordered_map<std::uint64_t, Buffer> buffers_;
     std::unordered_map<std::uint64_t, rhi::TextureDesc> textures_;
-    std::vector<std::uint32_t> free_texture_slots_;
-    std::uint32_t next_texture_slot_ = 0;
-    std::uint32_t texture_capacity_ = 1024;
+    SlotPool texture_slots_{1024};
     std::size_t textures_created_ = 0;
     std::size_t textures_destroyed_ = 0;
     std::size_t creation_attempts_ = 0;
@@ -1090,9 +1037,7 @@ private:
     std::size_t uploads_ = 0;
     std::uint64_t next_id_ = 1;
     std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> materials_;
-    std::vector<std::uint32_t> free_material_slots_;
-    std::uint32_t next_material_slot_ = 0;
-    std::uint32_t material_capacity_ = 256;
+    SlotPool material_slots_{256};
     std::size_t materials_created_ = 0;
     std::size_t materials_destroyed_ = 0;
     std::size_t invalid_destroys_ = 0;
@@ -1110,10 +1055,8 @@ private:
     std::size_t sampled_images_destroyed_ = 0;
     std::size_t environment_binds_ = 0;
     std::size_t rejected_environment_binds_ = 0;
-    std::size_t environment_uploads_ = 0;
     rhi::ImageHandle bound_environment_cube_{};
     rhi::ImageHandle bound_environment_brdf_{};
-    std::vector<std::uint8_t> environment_bytes_;
     std::size_t environment_diffuse_binds_ = 0;
     std::size_t rejected_environment_diffuse_binds_ = 0;
     rhi::BufferHandle bound_environment_diffuse_{};
@@ -1133,17 +1076,14 @@ private:
     std::size_t atmosphere_binds_ = 0;
     std::size_t rejected_atmosphere_binds_ = 0;
     rhi::AtmosphereImages bound_atmosphere_{};
-    std::size_t atmosphere_uploads_ = 0;
-    std::vector<std::uint8_t> atmosphere_bytes_;
     std::size_t fog_binds_ = 0;
     std::size_t rejected_fog_binds_ = 0;
     rhi::ImageHandle bound_fog_{};
-    std::size_t fog_uploads_ = 0;
-    std::vector<std::uint8_t> fog_bytes_;
-    std::size_t terrain_uploads_ = 0;
-    std::vector<std::uint8_t> terrain_bytes_;
-    std::size_t vegetation_uploads_ = 0;
-    std::vector<std::uint8_t> vegetation_bytes_;
+    ParamsRecord environment_;
+    ParamsRecord atmosphere_;
+    ParamsRecord fog_;
+    ParamsRecord terrain_;
+    ParamsRecord vegetation_;
     bool frames_enabled_ = false;
     std::size_t frames_rendered_ = 0;
     FrameCommandList frame_commands_{*this};

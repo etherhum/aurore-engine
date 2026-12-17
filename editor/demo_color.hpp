@@ -3,7 +3,7 @@
 namespace aurore::editor {
 
 // Local-only, not-registered-for-serialization render color (mirrors
-// samples/scene_demo's identical DemoColor - deliberately duplicated
+// the retired scene_demo sample's DemoColor - deliberately duplicated
 // rather than shared, neither module links against the other and this
 // is a ~5-line struct, not worth a shared sample-utility dependency,
 // same reasoning M5/M6's samples already documented for their own

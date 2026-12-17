@@ -19,7 +19,7 @@ constexpr float kMaxYawDegrees = 360.0F;
 // Applies one widget's result: a drag or a typed value brackets a history interaction so it is
 // one undo step; `apply` runs after the interaction was opened.
 template <typename Apply>
-void drag_edit(scene::Scene& scene, EditHistory& history, bool changed, Apply&& apply) {
+void drag_edit(scene_io::Scene& scene, EditHistory& history, bool changed, Apply&& apply) {
     if (ImGui::IsItemActivated()) {
         history.begin_environment_edit(scene.registry());
     }
@@ -33,12 +33,12 @@ void drag_edit(scene::Scene& scene, EditHistory& history, bool changed, Apply&& 
 
 } // namespace
 
-void draw_environment_section(scene::Scene& scene, EditHistory& history,
+void draw_environment_section(scene_io::Scene& scene, EditHistory& history,
                               const assets::AssetCatalog& catalog,
                               const EnvironmentStatus& status) {
     ImGui::Begin("Scene");
     if (ImGui::CollapsingHeader("Environment", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const std::optional<scene::EnvironmentSettings> current = scene.environment();
+        const std::optional<world::EnvironmentSettings> current = scene.environment();
         const std::string preview =
             current.has_value() ? environment_asset_label(catalog, current->asset) : "None";
         if (ImGui::BeginCombo("Asset##environment", preview.c_str())) {
@@ -55,7 +55,7 @@ void draw_environment_section(scene::Scene& scene, EditHistory& history,
         }
 
         if (current.has_value()) {
-            scene::EnvironmentSettings edited = *current;
+            world::EnvironmentSettings edited = *current;
 
             float intensity = edited.intensity;
             const bool intensity_changed =

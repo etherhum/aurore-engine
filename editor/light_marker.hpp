@@ -10,9 +10,9 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/mesh_asset.hpp>
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/world/components.hpp>
 
 #include <array>
 #include <cstdint>
@@ -45,7 +45,7 @@ inline constexpr float kMinMarkerScale = 0.02F;
 // The marker's model matrix: at the light's world position, scaled by its distance from the
 // camera; a directional marker is also turned so its -Z follows the light's world -Z axis (the
 // world scale is ignored, so a scaled or mirrored light entity never mirrors its marker).
-[[nodiscard]] core::Mat4 light_marker_model(ecs::LightType type, const core::Mat4& world,
+[[nodiscard]] core::Mat4 light_marker_model(world::LightType type, const core::Mat4& world,
                                             const core::Vec3& camera_position);
 
 // The least channel value of a marker's color, so a black light still shows a marker.

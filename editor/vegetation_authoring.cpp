@@ -1,14 +1,14 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "vegetation_authoring.hpp"
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/ecs/terrain.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
-#include <aurore/scene/vegetation_scatter.hpp>
+#include <aurore/procedural/vegetation_scatter.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
+#include <aurore/world/vegetation.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -48,12 +48,12 @@ VegetationAuthoringResult done(std::string message) {
 }
 
 bool has_vegetation(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.valid(entity) && registry.has<ecs::Vegetation>(entity);
+    return registry.valid(entity) && registry.has<world::Vegetation>(entity);
 }
 
 // The entity that has a vegetation other than `except`, if any (one per scene).
 std::optional<ecs::Entity> other_vegetation(ecs::Registry& registry, ecs::Entity except) {
-    for (auto [entity, vegetation] : ecs::View<ecs::Vegetation>(registry)) {
+    for (auto [entity, vegetation] : ecs::View<world::Vegetation>(registry)) {
         (void)vegetation;
         if (entity != except) {
             return entity;
@@ -67,8 +67,8 @@ std::string one_per_scene(ecs::Entity holder) {
            " already has the scene's vegetation (one vegetation per scene)";
 }
 
-// The local matrix of scene::propagate_world_transforms (translate, rotate, scale).
-core::Mat4 local_matrix(const ecs::Transform& transform) {
+// The local matrix of world::propagate_world_transforms (translate, rotate, scale).
+core::Mat4 local_matrix(const world::Transform& transform) {
     core::Mat4 matrix{1.0F};
     matrix = glm::translate(matrix, transform.position);
     matrix *= glm::mat4_cast(transform.rotation);
@@ -81,11 +81,11 @@ bool subtree_has_mesh(const ecs::Registry& registry, ecs::Entity entity, int dep
     if (depth > kMaxDepth || !registry.valid(entity)) {
         return false;
     }
-    if (registry.has<ecs::MeshRenderer>(entity)) {
+    if (registry.has<world::MeshRenderer>(entity)) {
         return true;
     }
-    if (registry.has<scene::Children>(entity)) {
-        for (const ecs::Entity child : registry.get<scene::Children>(entity).children) {
+    if (registry.has<world::Children>(entity)) {
+        for (const ecs::Entity child : registry.get<world::Children>(entity).children) {
             if (subtree_has_mesh(registry, child, depth + 1)) {
                 return true;
             }
@@ -98,18 +98,18 @@ bool subtree_has_mesh(const ecs::Registry& registry, ecs::Entity entity, int dep
 // `mesh` (the first one found sets it), `relative` being the entity's transform relative to the
 // model. False once more than kMaxPlantParts parts were found.
 bool collect_parts(const ecs::Registry& registry, ecs::Entity entity, const core::Mat4& relative,
-                   assets::AssetId& mesh, std::vector<ecs::PlantPart>& parts, int depth) {
+                   core::AssetId& mesh, std::vector<world::PlantPart>& parts, int depth) {
     constexpr int kMaxDepth = 64;
     if (depth > kMaxDepth || !registry.valid(entity)) {
         return true;
     }
-    if (registry.has<ecs::MeshRenderer>(entity)) {
-        const ecs::MeshRenderer& renderer = registry.get<ecs::MeshRenderer>(entity);
+    if (registry.has<world::MeshRenderer>(entity)) {
+        const world::MeshRenderer& renderer = registry.get<world::MeshRenderer>(entity);
         if (mesh.is_null()) {
             mesh = renderer.mesh;
         }
         if (renderer.mesh == mesh && !mesh.is_null()) {
-            if (parts.size() >= scene::kMaxPlantParts) {
+            if (parts.size() >= world::kMaxPlantParts) {
                 return false;
             }
             glm::vec3 scale{1.0F};
@@ -123,22 +123,22 @@ bool collect_parts(const ecs::Registry& registry, ecs::Entity entity, const core
                 translation = glm::vec3{relative[3]};
             }
             parts.push_back(
-                ecs::PlantPart{.first_index = renderer.first_index,
-                               .material = registry.has<ecs::MaterialRef>(entity)
-                                               ? registry.get<ecs::MaterialRef>(entity).material
-                                               : assets::AssetId::null(),
-                               .position = translation,
-                               .rotation = glm::normalize(rotation),
-                               .scale = scale});
+                world::PlantPart{.first_index = renderer.first_index,
+                                 .material = registry.has<world::MaterialRef>(entity)
+                                                 ? registry.get<world::MaterialRef>(entity).material
+                                                 : core::AssetId::null(),
+                                 .position = translation,
+                                 .rotation = glm::normalize(rotation),
+                                 .scale = scale});
         }
     }
-    if (registry.has<scene::Children>(entity)) {
-        for (const ecs::Entity child : registry.get<scene::Children>(entity).children) {
-            if (!registry.valid(child) || !registry.has<ecs::Transform>(child)) {
+    if (registry.has<world::Children>(entity)) {
+        for (const ecs::Entity child : registry.get<world::Children>(entity).children) {
+            if (!registry.valid(child) || !registry.has<world::Transform>(child)) {
                 continue;
             }
             const core::Mat4 child_relative =
-                relative * local_matrix(registry.get<ecs::Transform>(child));
+                relative * local_matrix(registry.get<world::Transform>(child));
             if (!collect_parts(registry, child, child_relative, mesh, parts, depth + 1)) {
                 return false;
             }
@@ -148,28 +148,28 @@ bool collect_parts(const ecs::Registry& registry, ecs::Entity entity, const core
 }
 
 // The drawn terrain's world XZ rectangle, nullopt without one.
-std::optional<scene::ScatterArea> terrain_area(const ecs::Terrain& terrain,
-                                               core::Vec3 translation) {
-    const core::Vec3 origin = scene::terrain_origin(terrain, translation);
-    const float extent = scene::terrain_extent(terrain);
+std::optional<procedural::ScatterArea> terrain_area(const world::Terrain& terrain,
+                                                    core::Vec3 translation) {
+    const core::Vec3 origin = world::terrain_origin(terrain, translation);
+    const float extent = world::terrain_extent(terrain);
     if (!std::isfinite(origin.x) || !std::isfinite(origin.z) || !std::isfinite(extent)) {
         return std::nullopt;
     }
     // Plants exactly on the far edge stay inside (the area excludes its max).
     const float margin = std::max(1e-3F, extent * 1e-6F);
-    return scene::ScatterArea{.min_x = origin.x,
-                              .min_z = origin.z,
-                              .max_x = origin.x + extent + margin,
-                              .max_z = origin.z + extent + margin};
+    return procedural::ScatterArea{.min_x = origin.x,
+                                   .min_z = origin.z,
+                                   .max_x = origin.x + extent + margin,
+                                   .max_z = origin.z + extent + margin};
 }
 
 } // namespace
 
-void clamp_vegetation_settings(ecs::Vegetation& vegetation) noexcept {
-    const ecs::PlantType type_defaults;
-    for (ecs::PlantType& type : vegetation.plant_types) {
+void clamp_vegetation_settings(world::Vegetation& vegetation) noexcept {
+    const world::PlantType type_defaults;
+    for (world::PlantType& type : vegetation.plant_types) {
         type.draw_distance = clamp_or(type.draw_distance, type_defaults.draw_distance,
-                                      kMinAuthoredPlantDrawDistance, scene::kMaxPlantDrawDistance);
+                                      kMinAuthoredPlantDrawDistance, world::kMaxPlantDrawDistance);
         type.stiffness = clamp_or(type.stiffness, type_defaults.stiffness, 0.0F, 1.0F);
         for (int axis = 0; axis < 3; ++axis) {
             type.trunk.center[axis] = clamp_or(type.trunk.center[axis], 0.0F,
@@ -185,47 +185,47 @@ void clamp_vegetation_settings(ecs::Vegetation& vegetation) noexcept {
             sphere->radius =
                 clamp_or(sphere->radius, 0.5F, kMinAuthoredTrunkSize, kMaxAuthoredTrunkSize);
         }
-        ecs::PlantScatterRules& rules = type.scatter;
-        const ecs::PlantScatterRules& rule_defaults = type_defaults.scatter;
+        world::PlantScatterRules& rules = type.scatter;
+        const world::PlantScatterRules& rule_defaults = type_defaults.scatter;
         for (float& density : rules.layer_density) {
-            density = clamp_or(density, 0.0F, 0.0F, scene::kMaxPlantDensity);
+            density = clamp_or(density, 0.0F, 0.0F, world::kMaxPlantDensity);
         }
         clamp_range(rules.slope_min_degrees, rules.slope_max_degrees,
                     rule_defaults.slope_min_degrees, rule_defaults.slope_max_degrees, 0.0F, 90.0F);
         clamp_range(rules.height_min, rules.height_max, rule_defaults.height_min,
                     rule_defaults.height_max, 0.0F, 1.0F);
         clamp_range(rules.scale_min, rules.scale_max, rule_defaults.scale_min,
-                    rule_defaults.scale_max, scene::kMinPlantScale, scene::kMaxPlantScale);
+                    rule_defaults.scale_max, world::kMinPlantScale, world::kMaxPlantScale);
         rules.min_spacing =
-            clamp_or(rules.min_spacing, rule_defaults.min_spacing, 0.0F, scene::kMaxPlantSpacing);
+            clamp_or(rules.min_spacing, rule_defaults.min_spacing, 0.0F, world::kMaxPlantSpacing);
     }
-    ecs::GrassSettings& grass = vegetation.grass;
-    const ecs::GrassSettings grass_defaults;
+    world::GrassSettings& grass = vegetation.grass;
+    const world::GrassSettings grass_defaults;
     for (float& density : grass.layer_density) {
-        density = clamp_or(density, 0.0F, 0.0F, scene::kMaxGrassDensity);
+        density = clamp_or(density, 0.0F, 0.0F, world::kMaxGrassDensity);
     }
     clamp_range(grass.height_min, grass.height_max, grass_defaults.height_min,
-                grass_defaults.height_max, kMinAuthoredGrassBladeSize, scene::kMaxGrassBladeSize);
+                grass_defaults.height_max, kMinAuthoredGrassBladeSize, world::kMaxGrassBladeSize);
     clamp_range(grass.width_min, grass.width_max, grass_defaults.width_min,
-                grass_defaults.width_max, kMinAuthoredGrassBladeSize, scene::kMaxGrassBladeSize);
+                grass_defaults.width_max, kMinAuthoredGrassBladeSize, world::kMaxGrassBladeSize);
     grass.color_variation =
         clamp_or(grass.color_variation, grass_defaults.color_variation, 0.0F, 1.0F);
     grass.draw_distance = clamp_or(grass.draw_distance, grass_defaults.draw_distance,
-                                   kMinAuthoredGrassDrawDistance, scene::kMaxGrassDrawDistance);
+                                   kMinAuthoredGrassDrawDistance, world::kMaxGrassDrawDistance);
 }
 
-ecs::Entity create_vegetation_entity(scene::Scene& current_scene, EditHistory& history,
+ecs::Entity create_vegetation_entity(scene_io::Scene& current_scene, EditHistory& history,
                                      SelectionState& selection) {
     if (other_vegetation(current_scene.registry(), ecs::kNullEntity).has_value()) {
         return ecs::kNullEntity;
     }
     // Built in a scratch scene and inserted as one snapshot, so the creation is one undo entry.
-    scene::Scene scratch;
+    scene_io::Scene scratch;
     ecs::Registry& scratch_registry = scratch.registry();
     const ecs::Entity built = scratch_registry.create();
-    scratch_registry.emplace<ecs::Transform>(built, ecs::Transform{});
+    scratch_registry.emplace<world::Transform>(built, world::Transform{});
     static_cast<void>(set_entity_name(scratch_registry, built, kVegetationEntityName));
-    scratch_registry.emplace<ecs::Vegetation>(built, ecs::Vegetation{});
+    scratch_registry.emplace<world::Vegetation>(built, world::Vegetation{});
     return history.insert_subtree(current_scene, selection, capture_entity(scratch_registry, built),
                                   ecs::kNullEntity);
 }
@@ -235,14 +235,14 @@ VegetationAuthoringResult add_vegetation(ecs::Registry& registry, EditHistory& h
     if (!registry.valid(entity)) {
         return refused("Refused: no entity selected");
     }
-    if (registry.has<ecs::Vegetation>(entity)) {
+    if (registry.has<world::Vegetation>(entity)) {
         return refused("Refused: the entity already has a vegetation");
     }
     if (const std::optional<ecs::Entity> holder = other_vegetation(registry, entity)) {
         return refused(one_per_scene(*holder));
     }
-    registry.emplace<ecs::Vegetation>(entity, ecs::Vegetation{});
-    history.record_vegetation(entity, std::nullopt, ecs::Vegetation{});
+    registry.emplace<world::Vegetation>(entity, world::Vegetation{});
+    history.record_vegetation(entity, std::nullopt, world::Vegetation{});
     return done("Vegetation added");
 }
 
@@ -251,18 +251,18 @@ VegetationAuthoringResult remove_vegetation(ecs::Registry& registry, EditHistory
     if (!has_vegetation(registry, entity)) {
         return refused("Refused: the entity has no vegetation");
     }
-    ecs::Vegetation before = std::move(registry.get<ecs::Vegetation>(entity));
-    registry.remove<ecs::Vegetation>(entity);
+    world::Vegetation before = std::move(registry.get<world::Vegetation>(entity));
+    registry.remove<world::Vegetation>(entity);
     history.record_vegetation(entity, std::move(before), std::nullopt);
     return done("Vegetation removed");
 }
 
 std::vector<PlantModelCandidate> plant_model_candidates(ecs::Registry& registry) {
     std::vector<PlantModelCandidate> candidates;
-    for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
+    for (auto [entity, transform] : ecs::View<world::Transform>(registry)) {
         (void)transform;
-        if (registry.has<scene::Parent>(entity) || registry.has<ecs::Terrain>(entity) ||
-            registry.has<ecs::Vegetation>(entity) || !subtree_has_mesh(registry, entity, 0)) {
+        if (registry.has<world::Parent>(entity) || registry.has<world::Terrain>(entity) ||
+            registry.has<world::Vegetation>(entity) || !subtree_has_mesh(registry, entity, 0)) {
             continue;
         }
         candidates.push_back(
@@ -271,12 +271,12 @@ std::vector<PlantModelCandidate> plant_model_candidates(ecs::Registry& registry)
     return candidates;
 }
 
-std::optional<ecs::PlantType> plant_type_from_model(const ecs::Registry& registry,
-                                                    ecs::Entity model) {
+std::optional<world::PlantType> plant_type_from_model(const ecs::Registry& registry,
+                                                      ecs::Entity model) {
     if (!registry.valid(model)) {
         return std::nullopt;
     }
-    ecs::PlantType type;
+    world::PlantType type;
     if (!collect_parts(registry, model, core::Mat4{1.0F}, type.mesh, type.parts, 0) ||
         type.parts.empty()) {
         return std::nullopt;
@@ -294,17 +294,17 @@ VegetationAuthoringResult add_plant_type(ecs::Registry& registry, EditHistory& h
     if (!has_vegetation(registry, vegetation)) {
         return refused("Refused: the entity has no vegetation");
     }
-    ecs::Vegetation& current = registry.get<ecs::Vegetation>(vegetation);
-    if (current.plant_types.size() >= scene::kMaxPlantTypes) {
+    world::Vegetation& current = registry.get<world::Vegetation>(vegetation);
+    if (current.plant_types.size() >= world::kMaxPlantTypes) {
         return refused("Refused: the vegetation already has " +
-                       std::to_string(scene::kMaxPlantTypes) + " plant types");
+                       std::to_string(world::kMaxPlantTypes) + " plant types");
     }
-    std::optional<ecs::PlantType> type = plant_type_from_model(registry, model);
+    std::optional<world::PlantType> type = plant_type_from_model(registry, model);
     if (!type.has_value()) {
         return refused("Refused: the model has no mesh to draw, or more than " +
-                       std::to_string(scene::kMaxPlantParts) + " parts");
+                       std::to_string(world::kMaxPlantParts) + " parts");
     }
-    const ecs::Vegetation before = vegetation_settings(current);
+    const world::Vegetation before = vegetation_settings(current);
     const std::string name = type->name;
     const std::size_t parts = type->parts.size();
     current.plant_types.push_back(std::move(*type));
@@ -317,17 +317,17 @@ VegetationAuthoringResult remove_plant_type(ecs::Registry& registry, EditHistory
     if (!has_vegetation(registry, vegetation)) {
         return refused("Refused: the entity has no vegetation");
     }
-    ecs::Vegetation& current = registry.get<ecs::Vegetation>(vegetation);
+    world::Vegetation& current = registry.get<world::Vegetation>(vegetation);
     if (plant_type >= current.plant_types.size()) {
         return refused("Refused: no plant type " + std::to_string(plant_type));
     }
-    ecs::Vegetation after = current;
+    world::Vegetation after = current;
     const std::string name = after.plant_types[plant_type].name;
     after.plant_types.erase(after.plant_types.begin() + plant_type);
     std::size_t removed = 0;
-    std::vector<ecs::PlantInstance> kept;
+    std::vector<world::PlantInstance> kept;
     kept.reserve(after.instances.size());
-    for (ecs::PlantInstance instance : after.instances) {
+    for (world::PlantInstance instance : after.instances) {
         if (instance.plant_type == plant_type) {
             ++removed;
             continue;
@@ -338,7 +338,7 @@ VegetationAuthoringResult remove_plant_type(ecs::Registry& registry, EditHistory
         kept.push_back(instance);
     }
     after.instances = std::move(kept);
-    ecs::Vegetation before = std::move(current);
+    world::Vegetation before = std::move(current);
     current = after;
     history.record_vegetation(vegetation, std::move(before), std::move(after));
     return done("Plant type \"" + name + "\" removed with its " + std::to_string(removed) +
@@ -351,15 +351,15 @@ VegetationAuthoringResult scatter_by_rules(ecs::Registry& registry, EditHistory&
     if (!has_vegetation(registry, vegetation)) {
         return refused("Refused: the entity has no vegetation");
     }
-    if (const scene::VegetationChoice choice = scene::choose_vegetation(registry);
+    if (const world::VegetationChoice choice = world::choose_vegetation(registry);
         choice.entity != vegetation) {
         return refused("Refused: another entity has the scene's vegetation");
     }
-    const std::optional<ecs::Entity> terrain_entity = scene::colliding_terrain(registry);
+    const std::optional<ecs::Entity> terrain_entity = world::colliding_terrain(registry);
     if (!terrain_entity.has_value()) {
         return refused("Refused: the scene has no drawn terrain to scatter on");
     }
-    ecs::Vegetation& current = registry.get<ecs::Vegetation>(vegetation);
+    world::Vegetation& current = registry.get<world::Vegetation>(vegetation);
     std::vector<std::uint32_t> types;
     if (plant_type.has_value()) {
         if (*plant_type >= current.plant_types.size()) {
@@ -374,15 +374,16 @@ VegetationAuthoringResult scatter_by_rules(ecs::Registry& registry, EditHistory&
     if (types.empty()) {
         return refused("Refused: the vegetation has no plant type to scatter");
     }
-    const ecs::Terrain& terrain = registry.get<ecs::Terrain>(*terrain_entity);
-    const core::Vec3 translation = registry.get<ecs::Transform>(*terrain_entity).position;
-    const std::optional<scene::ScatterArea> area = terrain_area(terrain, translation);
+    const world::Terrain& terrain = registry.get<world::Terrain>(*terrain_entity);
+    const core::Vec3 translation = registry.get<world::Transform>(*terrain_entity).position;
+    const std::optional<procedural::ScatterArea> area = terrain_area(terrain, translation);
     if (!area.has_value()) {
         return refused("Refused: the terrain has no usable extent");
     }
-    const std::vector<ecs::PlantInstance> before = current.instances;
-    const std::expected<scene::VegetationEdit, std::string> edit = scene::scatter_vegetation(
-        current, terrain, translation, *area, std::span<const std::uint32_t>(types));
+    const std::vector<world::PlantInstance> before = current.instances;
+    const std::expected<procedural::VegetationEdit, std::string> edit =
+        procedural::scatter_vegetation(current, terrain, translation, *area,
+                                       std::span<const std::uint32_t>(types));
     if (!edit) {
         return refused("Refused: " + edit.error());
     }
@@ -393,21 +394,22 @@ VegetationAuthoringResult scatter_by_rules(ecs::Registry& registry, EditHistory&
 
 std::size_t resnap_plants(ecs::Registry& registry, EditHistory& history,
                           std::uint64_t pushes_before) {
-    const std::optional<ecs::Entity> terrain_entity = scene::colliding_terrain(registry);
-    const scene::VegetationChoice choice = scene::choose_vegetation(registry);
+    const std::optional<ecs::Entity> terrain_entity = world::colliding_terrain(registry);
+    const world::VegetationChoice choice = world::choose_vegetation(registry);
     if (!terrain_entity.has_value() || !choice.found) {
         return 0;
     }
-    std::vector<ecs::PlantInstance>& instances =
-        registry.get<ecs::Vegetation>(choice.entity).instances;
+    std::vector<world::PlantInstance>& instances =
+        registry.get<world::Vegetation>(choice.entity).instances;
     std::vector<float> heights;
     heights.reserve(instances.size());
-    for (const ecs::PlantInstance& instance : instances) {
+    for (const world::PlantInstance& instance : instances) {
         heights.push_back(instance.position[1]);
     }
-    const std::size_t moved = scene::resnap_vegetation(
-        registry.get<ecs::Vegetation>(choice.entity), registry.get<ecs::Terrain>(*terrain_entity),
-        registry.get<ecs::Transform>(*terrain_entity).position);
+    const std::size_t moved =
+        procedural::resnap_vegetation(registry.get<world::Vegetation>(choice.entity),
+                                      registry.get<world::Terrain>(*terrain_entity),
+                                      registry.get<world::Transform>(*terrain_entity).position);
     if (moved == 0) {
         return 0;
     }
@@ -430,7 +432,7 @@ PlantBrushSettings clamp_plant_brush(PlantBrushSettings settings) noexcept {
     const PlantBrushSettings defaults;
     settings.radius =
         clamp_or(settings.radius, defaults.radius, kMinPlantBrushRadius, kMaxPlantBrushRadius);
-    settings.density = clamp_or(settings.density, defaults.density, 0.01F, scene::kMaxPlantDensity);
+    settings.density = clamp_or(settings.density, defaults.density, 0.01F, world::kMaxPlantDensity);
     if (settings.mode != PlantBrushMode::Add && settings.mode != PlantBrushMode::Erase) {
         settings.mode = PlantBrushMode::Add;
     }
@@ -444,7 +446,7 @@ PlantStrokeEnd finish_plant_stroke(PlantToolState& state) {
     }
     end.ended = true;
     const PlantStroke stroke = std::move(*state.stroke);
-    scene::Scene* scene = state.stroke_scene;
+    scene_io::Scene* scene = state.stroke_scene;
     EditHistory* history = state.stroke_history;
     state.stroke.reset();
     state.stroke_scene = nullptr;
@@ -453,14 +455,14 @@ PlantStrokeEnd finish_plant_stroke(PlantToolState& state) {
         !has_vegetation(scene->registry(), stroke.vegetation)) {
         return end;
     }
-    const std::vector<ecs::PlantInstance>& after =
-        scene->registry().get<ecs::Vegetation>(stroke.vegetation).instances;
+    const std::vector<world::PlantInstance>& after =
+        scene->registry().get<world::Vegetation>(stroke.vegetation).instances;
     if (after == stroke.before) {
         return end;
     }
     // Brush strokes only remove plants and append new ones, so the counts are exact.
     std::size_t kept = 0;
-    for (const ecs::PlantInstance& instance : stroke.before) {
+    for (const world::PlantInstance& instance : stroke.before) {
         if (kept < after.size() && instance == after[kept]) {
             ++kept;
         }
@@ -473,20 +475,21 @@ PlantStrokeEnd finish_plant_stroke(PlantToolState& state) {
     return end;
 }
 
-PlantToolFrame update_plant_tool(PlantToolState& state, scene::Scene& scene, EditHistory& history,
-                                 const std::optional<CursorRay>& ray, bool pressed, bool down) {
+PlantToolFrame update_plant_tool(PlantToolState& state, scene_io::Scene& scene,
+                                 EditHistory& history, const std::optional<CursorRay>& ray,
+                                 bool pressed, bool down) {
     PlantToolFrame frame{};
     ecs::Registry& registry = scene.registry();
-    const std::optional<ecs::Entity> terrain_entity = scene::colliding_terrain(registry);
+    const std::optional<ecs::Entity> terrain_entity = world::colliding_terrain(registry);
     if (terrain_entity.has_value() && ray.has_value()) {
         if (const std::optional<TerrainHit> hit =
-                raycast_terrain(registry.get<ecs::Terrain>(*terrain_entity),
-                                registry.get<ecs::Transform>(*terrain_entity).position, ray->origin,
-                                ray->direction, kTerrainToolRayRange)) {
+                raycast_terrain(registry.get<world::Terrain>(*terrain_entity),
+                                registry.get<world::Transform>(*terrain_entity).position,
+                                ray->origin, ray->direction, kTerrainToolRayRange)) {
             frame.hover = hit->world;
         }
     }
-    const scene::VegetationChoice choice = scene::choose_vegetation(registry);
+    const world::VegetationChoice choice = world::choose_vegetation(registry);
 
     if (state.stroke.has_value()) {
         // The stroke's scene or history may be gone (Play stopped by a failure): it is dropped
@@ -509,10 +512,11 @@ PlantToolFrame update_plant_tool(PlantToolState& state, scene::Scene& scene, Edi
               terrain_entity.has_value())) {
             return frame;
         }
-        state.stroke = PlantStroke{.vegetation = choice.entity,
-                                   .before = registry.get<ecs::Vegetation>(choice.entity).instances,
-                                   .last_dab = *frame.hover,
-                                   .dabs = 0};
+        state.stroke =
+            PlantStroke{.vegetation = choice.entity,
+                        .before = registry.get<world::Vegetation>(choice.entity).instances,
+                        .last_dab = *frame.hover,
+                        .dabs = 0};
         state.stroke_scene = &scene;
         state.stroke_history = &history;
     }
@@ -528,24 +532,24 @@ PlantToolFrame update_plant_tool(PlantToolState& state, scene::Scene& scene, Edi
     }
     stroke.last_dab = *frame.hover;
     ++stroke.dabs;
-    ecs::Vegetation& vegetation = registry.get<ecs::Vegetation>(stroke.vegetation);
+    world::Vegetation& vegetation = registry.get<world::Vegetation>(stroke.vegetation);
     if (state.settings.mode == PlantBrushMode::Add) {
-        const std::expected<scene::VegetationEdit, std::string> edit =
-            scene::add_plants(vegetation, registry.get<ecs::Terrain>(*terrain_entity),
-                              registry.get<ecs::Transform>(*terrain_entity).position,
-                              scene::PlantBrush{.center_x = frame.hover->x,
-                                                .center_z = frame.hover->z,
-                                                .radius = state.settings.radius,
-                                                .density = state.settings.density,
-                                                .plant_type = state.settings.plant_type,
-                                                .seed = state.next_seed++});
+        const std::expected<procedural::VegetationEdit, std::string> edit =
+            procedural::add_plants(vegetation, registry.get<world::Terrain>(*terrain_entity),
+                                   registry.get<world::Transform>(*terrain_entity).position,
+                                   procedural::PlantBrush{.center_x = frame.hover->x,
+                                                          .center_z = frame.hover->z,
+                                                          .radius = state.settings.radius,
+                                                          .density = state.settings.density,
+                                                          .plant_type = state.settings.plant_type,
+                                                          .seed = state.next_seed++});
         frame.changed = edit.has_value() && edit->added > 0;
     } else {
-        const scene::VegetationEdit edit =
-            scene::erase_plants(vegetation, frame.hover->x, frame.hover->z, state.settings.radius,
-                                state.settings.erase_all_types
-                                    ? std::nullopt
-                                    : std::optional<std::uint32_t>(state.settings.plant_type));
+        const procedural::VegetationEdit edit = procedural::erase_plants(
+            vegetation, frame.hover->x, frame.hover->z, state.settings.radius,
+            state.settings.erase_all_types
+                ? std::nullopt
+                : std::optional<std::uint32_t>(state.settings.plant_type));
         frame.changed = edit.removed > 0;
     }
     return frame;

@@ -14,19 +14,19 @@
 //   build\msvc-debug\tests\aurore_tests.exe "[starter-generate]"
 // The other cases load the committed file, so they test what File > Load opens in the editor.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/camera_eligibility.hpp>
-#include <aurore/scene/environment_settings.hpp>
-#include <aurore/scene/fog_settings.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/camera_eligibility.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/environment_settings.hpp>
+#include <aurore/world/fog_settings.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <algorithm>
 #include <array>
@@ -50,24 +50,16 @@
 #include "counting_device.hpp"
 #include "sandbox_entity.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshBounds;
 using aurore::assets::ResolveStatus;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
 using Quat = glm::quat;
-using aurore::ecs::CharacterController;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
 using aurore::editor::SelectionState;
@@ -75,9 +67,17 @@ using aurore::input::ActionState;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::SphereShape;
-using aurore::scene::EnvironmentSettings;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::test::CountingDevice;
+using aurore::world::CharacterController;
+using aurore::world::Collider;
+using aurore::world::EnvironmentSettings;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 
 namespace {
 
@@ -231,7 +231,7 @@ struct ImportedFacts {
 ImportedFacts read_imported_facts() {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     const auto first_bounds = [&](AssetId id) {
         REQUIRE(manager.resolve(id).status == ResolveStatus::Loaded);
         const aurore::assets::MeshAsset* mesh = manager.find(id);
@@ -416,7 +416,7 @@ void build_starter(Scene& scene, const ImportedFacts& facts) {
                   Transform{.position = {-2.0F, 6.0F, 2.0F},
                             .rotation = glm::quatLookAt(glm::normalize(Vec3{-0.4F, -0.8F, -0.45F}),
                                                         Vec3{0.0F, 1.0F, 0.0F})});
-    registry.emplace<Light>(sun, aurore::ecs::default_light(LightType::Directional));
+    registry.emplace<Light>(sun, aurore::world::default_light(LightType::Directional));
 
     // The player and the follow camera: the components' defaults.
     const Entity player = add_named(scene, "Player", Transform{.position = kPlayerStart});
@@ -434,7 +434,7 @@ void build_starter(Scene& scene, const ImportedFacts& facts) {
     }
     const Entity camera = add_named(scene, "Follow Camera",
                                     Transform{.position = kPlayerStart + Vec3{0.0F, 3.0F, 5.0F}});
-    registry.emplace<aurore::ecs::Camera>(camera, aurore::ecs::Camera{});
+    registry.emplace<aurore::world::Camera>(camera, aurore::world::Camera{});
 }
 
 std::filesystem::path starter_path() {
@@ -455,7 +455,7 @@ Entity named(Registry& registry, const std::string& name) {
 // up) with a white top-of-atmosphere illuminance (the atmosphere colours what reaches the
 // scene), Earth's atmosphere over a grey ground, at the sunny-day exposure.
 constexpr float kSkySunIlluminance = 100000.0F; // lux
-constexpr aurore::scene::SkySettings kSkySceneSky{.aerosol_density = 1.0F,
+constexpr aurore::world::SkySettings kSkySceneSky{.aerosol_density = 1.0F,
                                                   .ground_albedo = {0.3F, 0.3F, 0.3F}};
 constexpr float kSkySceneEv100 = 15.0F;
 
@@ -481,7 +481,7 @@ std::filesystem::path sky_scene_path() {
 // exposure for the low sun.
 constexpr Vec3 kFogSunDirection{-0.25F, -0.22F, -0.94F}; // where the light travels (about 13 deg)
 constexpr float kFogSceneEv100 = 12.0F;
-constexpr aurore::scene::FogSettings kFogSceneFog{.density = 0.04F,
+constexpr aurore::world::FogSettings kFogSceneFog{.density = 0.04F,
                                                   .base_height = 0.0F,
                                                   .height_falloff = 0.15F,
                                                   .albedo = {1.0F, 1.0F, 1.0F},
@@ -491,7 +491,7 @@ constexpr aurore::scene::FogSettings kFogSceneFog{.density = 0.04F,
                                                   .volumetric_distance = 128.0F};
 // The fog's drift, the scene wind since scene format version 5 (ADR-0037 section 5): steady, as the
 // version 4 to 5 migration gives the version 4 file.
-constexpr aurore::scene::WindSettings kFogSceneWind{.velocity = {1.0F, 0.0F, 0.5F},
+constexpr aurore::world::WindSettings kFogSceneWind{.velocity = {1.0F, 0.0F, 0.5F},
                                                     .gustiness = 0.0F};
 struct FogLamp {
     const char* name;
@@ -515,7 +515,7 @@ void build_fog_scene(Scene& scene, const ImportedFacts& facts) {
         glm::quatLookAt(glm::normalize(kFogSunDirection), Vec3{0.0F, 1.0F, 0.0F});
     for (const FogLamp& lamp : kFogLamps) {
         const Entity entity = add_named(scene, lamp.name, Transform{.position = lamp.position});
-        Light light = aurore::ecs::default_light(LightType::Point);
+        Light light = aurore::world::default_light(LightType::Point);
         light.color = lamp.color;
         light.intensity = kFogLampIntensity;
         light.range = kFogLampRange;
@@ -548,7 +548,7 @@ struct StarterPlay {
     Entity player = kNullEntity;
 
     StarterPlay() {
-        scene->load(starter_path());
+        REQUIRE(scene->load(starter_path()));
         REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
         player = session.character_entity();
         REQUIRE(player != kNullEntity);
@@ -594,7 +594,7 @@ TEST_CASE("Write the starter scene", "[.][starter-generate]") {
     Scene scene;
     build_starter(scene, facts);
     std::filesystem::create_directories(starter_path().parent_path());
-    scene.save(starter_path());
+    REQUIRE(scene.save(starter_path()));
     SUCCEED("wrote " + starter_path().string());
 }
 
@@ -603,7 +603,7 @@ TEST_CASE("Write the sky scene", "[.][sky-scene-generate]") {
     Scene scene;
     build_sky_scene(scene, facts);
     std::filesystem::create_directories(sky_scene_path().parent_path());
-    scene.save(sky_scene_path());
+    REQUIRE(scene.save(sky_scene_path()));
     SUCCEED("wrote " + sky_scene_path().string());
 }
 
@@ -612,16 +612,16 @@ TEST_CASE("Write the fog scene", "[.][fog-scene-generate]") {
     Scene scene;
     build_fog_scene(scene, facts);
     std::filesystem::create_directories(fog_scene_path().parent_path());
-    scene.save(fog_scene_path());
+    REQUIRE(scene.save(fog_scene_path()));
     SUCCEED("wrote " + fog_scene_path().string());
 }
 
 TEST_CASE("The committed sky scene is the starter layout under the computed sky",
           "[starter][sky]") {
     Scene sky;
-    sky.load(sky_scene_path());
+    REQUIRE(sky.load(sky_scene_path()));
     Scene starter;
-    starter.load(starter_path());
+    REQUIRE(starter.load(starter_path()));
 
     CHECK_FALSE(sky.environment().has_value());
     CHECK(sky.sky() == kSkySceneSky);
@@ -655,7 +655,7 @@ TEST_CASE("The sky scene is reproducible byte for byte (line endings aside)", "[
     Scene scene;
     build_sky_scene(scene, facts);
     const auto path = std::filesystem::temp_directory_path() / "aurore-sky-scene-check.json";
-    scene.save(path);
+    REQUIRE(scene.save(path));
     const std::string generated = file_bytes(path);
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
@@ -666,9 +666,9 @@ TEST_CASE("The sky scene is reproducible byte for byte (line endings aside)", "[
 TEST_CASE("The committed fog scene is the sky scene in fog with a low sun and two lamps",
           "[starter][fog]") {
     Scene fog;
-    fog.load(fog_scene_path());
+    REQUIRE(fog.load(fog_scene_path()));
     Scene sky;
-    sky.load(sky_scene_path());
+    REQUIRE(sky.load(sky_scene_path()));
 
     CHECK(fog.fog() == kFogSceneFog);
     CHECK(fog.wind() == kFogSceneWind);
@@ -723,7 +723,7 @@ TEST_CASE("The fog scene is reproducible byte for byte (line endings aside)", "[
     Scene scene;
     build_fog_scene(scene, facts);
     const auto path = std::filesystem::temp_directory_path() / "aurore-fog-scene-check.json";
-    scene.save(path);
+    REQUIRE(scene.save(path));
     const std::string generated = file_bytes(path);
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
@@ -734,7 +734,7 @@ TEST_CASE("The fog scene is reproducible byte for byte (line endings aside)", "[
 TEST_CASE("The committed starter scene loads with its sky, bodies, character and camera",
           "[character][starter]") {
     Scene scene;
-    scene.load(starter_path());
+    REQUIRE(scene.load(starter_path()));
     Registry& registry = scene.registry();
 
     // The Kloppenheim sky, shown as the background.
@@ -746,7 +746,7 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
     REQUIRE(player != kNullEntity);
     CHECK(registry.get<CharacterController>(player) == CharacterController{});
     CHECK(registry.get<Transform>(player).position == kPlayerStart);
-    CHECK(aurore::scene::classify_character(registry, player).has_value());
+    CHECK(aurore::world::classify_character(registry, player).has_value());
     std::size_t characters = 0;
     for (auto [entity, controller] : aurore::ecs::View<CharacterController>(registry)) {
         static_cast<void>(entity);
@@ -761,7 +761,7 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
     for (auto [entity, collider] : aurore::ecs::View<Collider>(registry)) {
         static_cast<void>(collider);
         INFO(registry.get<Name>(entity).value);
-        CHECK(aurore::scene::classify_physics_body(registry, entity).has_value());
+        CHECK(aurore::world::classify_physics_body(registry, entity).has_value());
         if (registry.get<RigidBody>(entity).motion_type == MotionType::Dynamic) {
             CHECK(registry.get<Name>(entity).value.starts_with("Crate "));
             ++dynamic;
@@ -789,7 +789,7 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
         CHECK(meshes.contains(renderer.mesh));
         const std::string& name = registry.get<Name>(entity).value;
         CHECK(registry.has<MaterialRef>(entity) == (name != "Torso" && name != "Head"));
-        CHECK((registry.has<aurore::scene::Parent>(entity) || registry.has<Collider>(entity)));
+        CHECK((registry.has<aurore::world::Parent>(entity) || registry.has<Collider>(entity)));
         ++drawn;
     }
     // The 28 bodies but the plaque root, the three lids, the plaque's mesh and the player's three
@@ -799,8 +799,8 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
     CHECK(named(registry, "Sun") != kNullEntity);
     const Entity camera = named(registry, "Follow Camera");
     REQUIRE(camera != kNullEntity);
-    CHECK(registry.get<aurore::ecs::Camera>(camera) == aurore::ecs::Camera{});
-    const aurore::scene::PlayCameraChoice choice = aurore::scene::choose_play_camera(registry);
+    CHECK(registry.get<aurore::world::Camera>(camera) == aurore::world::Camera{});
+    const aurore::world::PlayCameraChoice choice = aurore::world::choose_play_camera(registry);
     CHECK(choice.chosen == camera);
     CHECK(choice.ignored.empty());
 }
@@ -808,7 +808,7 @@ TEST_CASE("The committed starter scene loads with its sky, bodies, character and
 TEST_CASE("The starter scene's player has a blocky body inside its capsule, facing -Z",
           "[character][starter]") {
     Scene scene;
-    scene.load(starter_path());
+    REQUIRE(scene.load(starter_path()));
     Registry& registry = scene.registry();
     const Entity player = named(registry, "Player");
     REQUIRE(player != kNullEntity);
@@ -816,8 +816,8 @@ TEST_CASE("The starter scene's player has a blocky body inside its capsule, faci
 
     // Exactly the three body boxes are the player's children, drawn by the built-in cube, with
     // no collider or body (the camera's cast and the character never see them).
-    REQUIRE(registry.has<aurore::scene::Children>(player));
-    const auto& children = registry.get<aurore::scene::Children>(player).children;
+    REQUIRE(registry.has<aurore::world::Children>(player));
+    const auto& children = registry.get<aurore::world::Children>(player).children;
     REQUIRE(children.size() == std::size(kBodyParts));
     float head_front_z = 0.0F;
     float visor_back_z = 0.0F;
@@ -827,7 +827,7 @@ TEST_CASE("The starter scene's player has a blocky body inside its capsule, faci
         const Entity box = named(registry, part.name);
         REQUIRE(box != kNullEntity);
         CHECK(std::ranges::find(children, box) != children.end());
-        CHECK(registry.get<aurore::scene::Parent>(box).parent == player);
+        CHECK(registry.get<aurore::world::Parent>(box).parent == player);
         CHECK(registry.get<MeshRenderer>(box).mesh == aurore::editor::builtin_cube_id());
         CHECK_FALSE(registry.has<Collider>(box));
         CHECK_FALSE(registry.has<RigidBody>(box));
@@ -866,12 +866,12 @@ TEST_CASE("The starter scene's player has a blocky body inside its capsule, faci
 
 TEST_CASE("The starter scene's player body survives a save and a load", "[character][starter]") {
     Scene scene;
-    scene.load(starter_path());
+    REQUIRE(scene.load(starter_path()));
     const std::filesystem::path copy =
         std::filesystem::temp_directory_path() / "aurore_starter_body_roundtrip.json";
-    scene.save(copy);
+    REQUIRE(scene.save(copy));
     Scene reloaded;
-    reloaded.load(copy);
+    REQUIRE(reloaded.load(copy));
     std::filesystem::remove(copy);
     Registry& before = scene.registry();
     Registry& after = reloaded.registry();
@@ -883,7 +883,7 @@ TEST_CASE("The starter scene's player body survives a save and a load", "[charac
         const Entity box = named(after, part.name);
         REQUIRE(original != kNullEntity);
         REQUIRE(box != kNullEntity);
-        CHECK(after.get<aurore::scene::Parent>(box).parent == player);
+        CHECK(after.get<aurore::world::Parent>(box).parent == player);
         const Transform& a = before.get<Transform>(original);
         const Transform& b = after.get<Transform>(box);
         CHECK(a.position == b.position);
@@ -901,11 +901,11 @@ TEST_CASE("The starter scene's player body survives a save and a load", "[charac
 TEST_CASE("The starter scene's meshes, materials and sky resolve from the project",
           "[assets][starter]") {
     Scene scene;
-    scene.load(starter_path());
+    REQUIRE(scene.load(starter_path()));
     Registry& registry = scene.registry();
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     std::unordered_set<AssetId> materials;
     for (auto [entity, material] : aurore::ecs::View<MaterialRef>(registry)) {

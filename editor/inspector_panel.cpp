@@ -3,11 +3,12 @@
 
 #include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/rhi/descriptor.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/vegetation.hpp>
 
 #include <algorithm>
 #include <array>
@@ -36,7 +37,7 @@ namespace aurore::editor {
 namespace {
 
 bool has_transform(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::Transform>(entity);
+    return registry.has<world::Transform>(entity);
 }
 
 // Position/scale are edited directly; rotation is edited as Euler
@@ -54,7 +55,7 @@ int g_open_widget = kNoWidget;
 // deactivation; a drag or a typed value) is one history entry; `before_widget` is the
 // Transform as it was before the widget could change it this frame.
 void track_transform_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
-                            int widget, const ecs::Transform& before_widget) {
+                            int widget, const world::Transform& before_widget) {
     if (ImGui::IsItemActivated()) {
         history.begin_transform_edit(registry, entity, before_widget);
         g_open_widget = widget;
@@ -67,10 +68,10 @@ void track_transform_widget(ecs::Registry& registry, ecs::Entity entity, EditHis
 
 bool draw_transform_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                               MaterialInspectorContext& /*materials*/) {
-    ecs::Transform& transform = registry.get<ecs::Transform>(entity);
+    world::Transform& transform = registry.get<world::Transform>(entity);
     bool changed = false;
 
-    ecs::Transform before = transform;
+    world::Transform before = transform;
     changed |= ImGui::DragFloat3("Position", &transform.position.x, 0.05F);
     track_transform_widget(registry, entity, history, 0, before);
 
@@ -90,7 +91,7 @@ bool draw_transform_inspector(ecs::Registry& registry, ecs::Entity entity, EditH
 }
 
 bool has_light(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::Light>(entity);
+    return registry.has<world::Light>(entity);
 }
 
 // The Light widgets' ids in g_open_widget (the transform widgets use 0-2). Same rule as the
@@ -104,7 +105,7 @@ constexpr int kLightShadowWidget = 13;
 constexpr float kMaxLightIntensity = 1000.0F * core::kRelativeIntensityScale;
 
 void track_light_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
-                        int widget, const ecs::Light& before_widget) {
+                        int widget, const world::Light& before_widget) {
     if (ImGui::IsItemActivated()) {
         history.begin_light_edit(registry, entity, before_widget);
         g_open_widget = widget;
@@ -117,13 +118,14 @@ void track_light_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory
 
 bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                           MaterialInspectorContext& /*materials*/) {
-    ecs::Light& light = registry.get<ecs::Light>(entity);
+    world::Light& light = registry.get<world::Light>(entity);
     bool changed = false;
 
     // The type is fixed at creation (ADR-0020 section 7).
-    ImGui::TextDisabled("Type: %s", light.type == ecs::LightType::Point ? "Point" : "Directional");
+    ImGui::TextDisabled("Type: %s",
+                        light.type == world::LightType::Point ? "Point" : "Directional");
 
-    ecs::Light before = light;
+    world::Light before = light;
     const bool color_edited = ImGui::ColorEdit3(
         "Color", light.color.data(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
     if (color_edited) {
@@ -145,8 +147,8 @@ bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHisto
     // Physical units (ADR-0033 section 5): lux for a directional light, candela for a point light.
     // The values are large, so the drag speed follows the value.
     const bool intensity_edited = ImGui::DragFloat(
-        light.type == ecs::LightType::Point ? "Intensity (cd)###LightIntensity"
-                                            : "Intensity (lux)###LightIntensity",
+        light.type == world::LightType::Point ? "Intensity (cd)###LightIntensity"
+                                              : "Intensity (lux)###LightIntensity",
         &light.intensity, std::max(1.0F, light.intensity * 0.005F), 0.0F, kMaxLightIntensity,
         "%.0f", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat);
     if (intensity_edited) {
@@ -155,7 +157,7 @@ bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHisto
     changed |= intensity_edited;
     track_light_widget(registry, entity, history, kLightIntensityWidget, before);
 
-    if (light.type == ecs::LightType::Point) {
+    if (light.type == world::LightType::Point) {
         before = light;
         const bool range_edited =
             ImGui::DragFloat("Range", &light.range, 0.05F, kMinPointLightRange, 1000.0F, "%.2f m",
@@ -174,7 +176,7 @@ bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHisto
 }
 
 bool has_material_target(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::MeshRenderer>(entity);
+    return registry.has<world::MeshRenderer>(entity);
 }
 
 // The Material widgets' ids in g_open_widget (transform 0-2, light 10-13). One interaction (a
@@ -198,7 +200,7 @@ constexpr ImVec4 kErrorColor{1.0F, 0.35F, 0.3F, 1.0F};
 // Called right after a material value widget is submitted. The edit is applied to the resident
 // material immediately (live feedback) and one history entry spans activation to deactivation.
 void finish_material_widget(MaterialInspectorContext& context, EditHistory& history,
-                            const ecs::Registry& registry, const assets::AssetId& material,
+                            const ecs::Registry& registry, const core::AssetId& material,
                             int widget, bool edited, bool picker_popup,
                             const assets::MaterialAsset& before,
                             const assets::MaterialAsset& values) {
@@ -229,13 +231,13 @@ void finish_material_widget(MaterialInspectorContext& context, EditHistory& hist
 // The texture slot rows: the current texture, a catalog list and a "Browse..." request (the OS
 // dialog runs in `main`, after the panels).
 void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
-                        const assets::AssetId& material, const assets::ResidentMaterial& resident) {
+                        const core::AssetId& material, const assets::ResidentMaterial& resident) {
     static constexpr std::array<const char*, assets::kTextureSlotCount> kSlotLabels = {
         "Base Color (sRGB)", "Normal (data)", "Roughness (data)", "Metallic (data)",
         "Occlusion (data)"};
     for (std::size_t i = 0; i < assets::kTextureSlotCount; ++i) {
         const auto slot = static_cast<assets::TextureSlot>(i);
-        const assets::AssetId texture = resident.asset.textures[i];
+        const core::AssetId texture = resident.asset.textures[i];
         std::string current = "(none)";
         if (!texture.is_null()) {
             current = asset_label(context.assets, texture);
@@ -249,12 +251,12 @@ void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
         if (ImGui::BeginCombo("##texture", current.c_str())) {
             if (ImGui::Selectable("(none)", texture.is_null())) {
                 const AuthoringResult result = set_material_texture(
-                    context.assets, history, material, slot, assets::AssetId::null());
+                    context.assets, history, material, slot, core::AssetId::null());
                 context.report(result.ok, result.message);
             }
             for (const assets::CatalogEntry& entry :
                  context.assets.catalog().entries_of_kind(assets::AssetKind::Texture)) {
-                const std::string label = entry.relative_path.generic_string();
+                const std::string label = core::to_generic_utf8(entry.relative_path);
                 if (ImGui::Selectable(label.c_str(), entry.id == texture)) {
                     const AuthoringResult result =
                         set_material_texture(context.assets, history, material, slot, entry.id);
@@ -274,9 +276,9 @@ void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
 bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                              MaterialInspectorContext& context) {
     assets::AssetManager& manager = context.assets;
-    const assets::AssetId assigned = registry.has<ecs::MaterialRef>(entity)
-                                         ? registry.get<ecs::MaterialRef>(entity).material
-                                         : assets::AssetId::null();
+    const core::AssetId assigned = registry.has<world::MaterialRef>(entity)
+                                       ? registry.get<world::MaterialRef>(entity).material
+                                       : core::AssetId::null();
     const assets::ResidentMaterial* resident =
         assigned.is_null() ? nullptr : manager.find_material(assigned);
 
@@ -288,13 +290,13 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
     if (ImGui::BeginCombo("Asset##material", label.c_str())) {
         if (ImGui::Selectable("(none)", assigned.is_null())) {
             const AuthoringResult result =
-                assign_material(manager, registry, history, entity, assets::AssetId::null());
+                assign_material(manager, registry, history, entity, core::AssetId::null());
             context.report(result.ok, result.message);
             changed = true;
         }
         for (const assets::CatalogEntry& entry :
              manager.catalog().entries_of_kind(assets::AssetKind::Material)) {
-            const std::string entry_label = entry.relative_path.generic_string();
+            const std::string entry_label = core::to_generic_utf8(entry.relative_path);
             if (ImGui::Selectable(entry_label.c_str(), entry.id == assigned)) {
                 const AuthoringResult result =
                     assign_material(manager, registry, history, entity, entry.id);
@@ -416,27 +418,27 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
 }
 
 bool has_rigid_body(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::RigidBody>(entity);
+    return registry.has<world::RigidBody>(entity);
 }
 
 bool has_collider(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::Collider>(entity);
+    return registry.has<world::Collider>(entity);
 }
 
 bool has_character_controller(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::CharacterController>(entity);
+    return registry.has<world::CharacterController>(entity);
 }
 
 bool has_camera(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::Camera>(entity);
+    return registry.has<world::Camera>(entity);
 }
 
 bool has_terrain_component(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::Terrain>(entity);
+    return registry.has<world::Terrain>(entity);
 }
 
 bool has_vegetation_component(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.has<ecs::Vegetation>(entity);
+    return registry.has<world::Vegetation>(entity);
 }
 
 // The physics widgets' ids in g_open_widget (transform 0-2, light 10-13, material 20-24). One
@@ -497,7 +499,7 @@ bool draw_rigid_body_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
     static constexpr std::array<const char*, 3> kMotionLabels = {"Static", "Kinematic", "Dynamic"};
     static constexpr std::array<physics::MotionType, 3> kMotionTypes = {
         physics::MotionType::Static, physics::MotionType::Kinematic, physics::MotionType::Dynamic};
-    const physics::MotionType current = registry.get<ecs::RigidBody>(entity).motion_type;
+    const physics::MotionType current = registry.get<world::RigidBody>(entity).motion_type;
     const char* current_label = kMotionLabels[0];
     for (std::size_t i = 0; i < kMotionTypes.size(); ++i) {
         if (kMotionTypes[i] == current) {
@@ -513,7 +515,7 @@ bool draw_rigid_body_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
         ImGui::EndCombo();
     }
 
-    ecs::RigidBody& body = registry.get<ecs::RigidBody>(entity);
+    world::RigidBody& body = registry.get<world::RigidBody>(entity);
     const auto value_widget = [&](const char* label, float* value, float low, float high,
                                   const char* format, ImGuiSliderFlags extra, int widget) {
         const PhysicsState before = capture_physics(registry, entity);
@@ -543,7 +545,7 @@ bool draw_collider_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
     draw_physics_status(registry, entity);
     bool changed = false;
 
-    const ColliderShapeKind kind = collider_shape_kind(registry.get<ecs::Collider>(entity));
+    const ColliderShapeKind kind = collider_shape_kind(registry.get<world::Collider>(entity));
     if (ImGui::BeginCombo("Shape", kind == ColliderShapeKind::Box ? "Box" : "Sphere")) {
         if (ImGui::Selectable("Box", kind == ColliderShapeKind::Box)) {
             changed |= set_collider_shape(registry, history, entity, ColliderShapeKind::Box);
@@ -555,7 +557,7 @@ bool draw_collider_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
     }
 
     // Fetched after the shape selector, which may have replaced the shape alternative.
-    ecs::Collider& collider = registry.get<ecs::Collider>(entity);
+    world::Collider& collider = registry.get<world::Collider>(entity);
     PhysicsState before = capture_physics(registry, entity);
     bool edited =
         ImGui::DragFloat3("Center (m)", &collider.center.x, kPhysicsDragSpeed, -kMaxColliderCenter,
@@ -586,7 +588,7 @@ bool draw_collider_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
     }
     changed |= edited;
 
-    if (registry.has<ecs::MeshRenderer>(entity)) {
+    if (registry.has<world::MeshRenderer>(entity)) {
         if (ImGui::Button("Fit to Mesh")) {
             changed |= fit_collider_to_mesh(registry, context.assets, history, entity);
         }
@@ -609,7 +611,7 @@ bool draw_character_controller_inspector(ecs::Registry& registry, ecs::Entity en
         ImGui::PopStyleColor();
     }
     bool changed = false;
-    ecs::CharacterController& controller = registry.get<ecs::CharacterController>(entity);
+    world::CharacterController& controller = registry.get<world::CharacterController>(entity);
     const auto value_widget = [&](const char* label, float* value, float low, float high,
                                   const char* format, int widget) {
         const PhysicsState before = capture_physics(registry, entity);
@@ -625,7 +627,7 @@ bool draw_character_controller_inspector(ecs::Registry& registry, ecs::Entity en
                  kCharacterRadiusWidget);
     value_widget("Height (m)", &controller.height, 2.0F * controller.radius, kMaxCharacterHeight,
                  "%.3f", kCharacterHeightWidget);
-    value_widget("Walk Speed (m/s)", &controller.walk_speed, 0.0F, ecs::kMaxCharacterWalkSpeed,
+    value_widget("Walk Speed (m/s)", &controller.walk_speed, 0.0F, world::kMaxCharacterWalkSpeed,
                  "%.2f", kCharacterWalkSpeedWidget);
     value_widget("Jump Height (m)", &controller.jump_height, 0.0F, kMaxCharacterJumpHeight, "%.3f",
                  kCharacterJumpHeightWidget);
@@ -653,7 +655,7 @@ bool draw_camera_inspector(ecs::Registry& registry, ecs::Entity entity, EditHist
     }
     ImGui::TextDisabled("Play follows the character with it; its Transform is not used.");
     bool changed = false;
-    ecs::Camera& camera = registry.get<ecs::Camera>(entity);
+    world::Camera& camera = registry.get<world::Camera>(entity);
     const auto value_widget = [&](const char* label, float* value, float speed, float low,
                                   float high, const char* format, int widget) {
         const PhysicsState before = capture_physics(registry, entity);
@@ -665,28 +667,28 @@ bool draw_camera_inspector(ecs::Registry& registry, ecs::Entity entity, EditHist
         track_physics_widget(registry, entity, history, widget, before);
         changed |= edited;
     };
-    value_widget("Field of View (deg)", &camera.fov_degrees, 0.1F, ecs::kMinCameraFovDegrees,
-                 ecs::kMaxCameraFovDegrees, "%.1f", kCameraFovWidget);
+    value_widget("Field of View (deg)", &camera.fov_degrees, 0.1F, world::kMinCameraFovDegrees,
+                 world::kMaxCameraFovDegrees, "%.1f", kCameraFovWidget);
     value_widget("Near (m)", &camera.near_plane, 0.001F, kMinCameraNearPlane, kMaxCameraNearPlane,
                  "%.3f", kCameraNearWidget);
     value_widget("Far (m)", &camera.far_plane, 0.5F, camera.near_plane + kMinCameraPlaneGap,
                  kMaxCameraFarPlane, "%.1f", kCameraFarWidget);
-    value_widget("Distance (m)", &camera.distance, kPhysicsDragSpeed, ecs::kMinCameraDistance,
-                 ecs::kMaxCameraDistance, "%.2f", kCameraDistanceWidget);
+    value_widget("Distance (m)", &camera.distance, kPhysicsDragSpeed, world::kMinCameraDistance,
+                 world::kMaxCameraDistance, "%.2f", kCameraDistanceWidget);
     value_widget("Pivot Height (m)", &camera.pivot_height, kPhysicsDragSpeed, 0.0F,
-                 ecs::kMaxCameraPivotHeight, "%.2f", kCameraPivotHeightWidget);
-    value_widget("Min Pitch (deg)", &camera.min_pitch_degrees, 0.1F, -ecs::kMaxCameraPitchDegrees,
+                 world::kMaxCameraPivotHeight, "%.2f", kCameraPivotHeightWidget);
+    value_widget("Min Pitch (deg)", &camera.min_pitch_degrees, 0.1F, -world::kMaxCameraPitchDegrees,
                  camera.max_pitch_degrees - kMinCameraPitchGapDegrees, "%.1f",
                  kCameraMinPitchWidget);
     value_widget("Max Pitch (deg)", &camera.max_pitch_degrees, 0.1F,
-                 camera.min_pitch_degrees + kMinCameraPitchGapDegrees, ecs::kMaxCameraPitchDegrees,
-                 "%.1f", kCameraMaxPitchWidget);
+                 camera.min_pitch_degrees + kMinCameraPitchGapDegrees,
+                 world::kMaxCameraPitchDegrees, "%.1f", kCameraMaxPitchWidget);
     value_widget("Sensitivity (rad/count)", &camera.sensitivity, 0.0001F, kMinCameraSensitivity,
-                 ecs::kMaxCameraSensitivity, "%.4f", kCameraSensitivityWidget);
+                 world::kMaxCameraSensitivity, "%.4f", kCameraSensitivityWidget);
     value_widget("Follow Damping (s)", &camera.follow_damping, kPhysicsDragSpeed, 0.0F,
-                 ecs::kMaxCameraFollowDamping, "%.2f", kCameraFollowDampingWidget);
+                 world::kMaxCameraFollowDamping, "%.2f", kCameraFollowDampingWidget);
     value_widget("Collision Radius (m)", &camera.collision_radius, 0.001F,
-                 kMinCameraCollisionRadius, ecs::kMaxCameraCollisionRadius, "%.3f",
+                 kMinCameraCollisionRadius, world::kMaxCameraCollisionRadius, "%.3f",
                  kCameraCollisionRadiusWidget);
 
     if (ImGui::Button("Remove Camera")) {
@@ -712,8 +714,8 @@ constexpr int kTerrainGrassSlopeMaxWidget = 70;
 constexpr int kTerrainGrassHeightMinWidget = 71;
 constexpr int kTerrainGrassHeightMaxWidget = 72;
 constexpr int kTerrainLayerWidgetBase = 80; // + 2 * layer: tiling, + 1: contrast
-constexpr std::array<const char*, ecs::kTerrainLayerCount> kTerrainLayerNames = {"Dirt", "Grass",
-                                                                                 "Rock", "Spare"};
+constexpr std::array<const char*, world::kTerrainLayerCount> kTerrainLayerNames = {"Dirt", "Grass",
+                                                                                   "Rock", "Spare"};
 constexpr std::array<TerrainLayerMap, 4> kTerrainMaps = {
     TerrainLayerMap::BaseColor, TerrainLayerMap::Normal, TerrainLayerMap::Roughness,
     TerrainLayerMap::Height};
@@ -731,7 +733,7 @@ void log_terrain_result(const TerrainAuthoringResult& result) {
 // A height scale or spacing change moves the surface: the plants follow it on the same entry
 // (0038:T004).
 void track_terrain_widget(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
-                          int widget, const ecs::Terrain& before_widget) {
+                          int widget, const world::Terrain& before_widget) {
     if (ImGui::IsItemActivated()) {
         history.begin_terrain_edit(registry, entity, before_widget);
         g_open_widget = widget;
@@ -768,11 +770,11 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
     const bool data_locked = context.terrain_refusal.has_value();
     bool changed = false;
     TerrainActionRequest action;
-    ecs::Terrain& terrain = registry.get<ecs::Terrain>(entity);
+    world::Terrain& terrain = registry.get<world::Terrain>(entity);
 
     const auto float_widget = [&](const char* label, float* value, float speed, float low,
                                   float high, const char* format, int widget) {
-        const ecs::Terrain before = terrain_settings(terrain);
+        const world::Terrain before = terrain_settings(terrain);
         const bool edited =
             ImGui::DragFloat(label, value, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp);
         if (edited) {
@@ -783,7 +785,7 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
     };
 
     ImGui::Text("%u x %u samples, %.1f m wide", terrain.sample_count, terrain.sample_count,
-                static_cast<double>(scene::terrain_extent(terrain)));
+                static_cast<double>(world::terrain_extent(terrain)));
     ImGui::BeginDisabled(data_locked);
     const std::string current_count = std::to_string(terrain.sample_count);
     if (ImGui::BeginCombo("Samples", current_count.c_str())) {
@@ -796,10 +798,10 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
         ImGui::EndCombo();
     }
     ImGui::EndDisabled();
-    float_widget("Spacing (m)", &terrain.spacing, 0.01F, scene::kMinTerrainSpacing,
-                 scene::kMaxTerrainSpacing, "%.2f", kTerrainSpacingWidget);
+    float_widget("Spacing (m)", &terrain.spacing, 0.01F, world::kMinTerrainSpacing,
+                 world::kMaxTerrainSpacing, "%.2f", kTerrainSpacingWidget);
     float_widget("Height Scale (m)", &terrain.height_scale, 0.1F, kMinAuthoredTerrainHeightScale,
-                 scene::kMaxTerrainHeightScale, "%.1f", kTerrainHeightScaleWidget);
+                 world::kMaxTerrainHeightScale, "%.1f", kTerrainHeightScaleWidget);
 
     // The tool mode and its brush (0037:T003a, Paint 0037:T003b): editor state, not scene data, so
     // not undoable.
@@ -838,16 +840,16 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
         ImGui::TreePop();
     }
     if (ImGui::TreeNodeEx("Generator", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ecs::TerrainGenerator& generator = terrain.generator;
+        world::TerrainGenerator& generator = terrain.generator;
         {
-            const ecs::Terrain before = terrain_settings(terrain);
+            const world::Terrain before = terrain_settings(terrain);
             changed |= ImGui::InputScalar("Seed", ImGuiDataType_U32, &generator.seed);
             track_terrain_widget(registry, entity, history, kTerrainSeedWidget, before);
         }
         {
-            const ecs::Terrain before = terrain_settings(terrain);
+            const world::Terrain before = terrain_settings(terrain);
             const std::uint32_t min_octaves = 1;
-            const std::uint32_t max_octaves = scene::kMaxTerrainOctaves;
+            const std::uint32_t max_octaves = world::kMaxTerrainOctaves;
             const bool edited =
                 ImGui::SliderScalar("Octaves", ImGuiDataType_U32, &generator.octaves, &min_octaves,
                                     &max_octaves, "%u", ImGuiSliderFlags_AlwaysClamp);
@@ -878,7 +880,7 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
     }
 
     if (ImGui::TreeNodeEx("Layer Rules", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ecs::TerrainRules& rules = terrain.rules;
+        world::TerrainRules& rules = terrain.rules;
         float_widget("Rock Slope Min (deg)", &rules.rock_slope_min_degrees, 0.1F, 0.0F,
                      90.0F - kMinTerrainSlopeGapDegrees, "%.1f", kTerrainRockSlopeMinWidget);
         float_widget("Rock Slope Max (deg)", &rules.rock_slope_max_degrees, 0.1F,
@@ -903,13 +905,13 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
         ImGui::TreePop();
     }
 
-    for (std::uint32_t layer_index = 0; layer_index < ecs::kTerrainLayerCount; ++layer_index) {
+    for (std::uint32_t layer_index = 0; layer_index < world::kTerrainLayerCount; ++layer_index) {
         ImGui::PushID(static_cast<int>(layer_index));
         if (ImGui::TreeNode(kTerrainLayerNames.at(layer_index))) {
-            ecs::TerrainLayer& layer = terrain.layers.at(layer_index);
+            world::TerrainLayer& layer = terrain.layers.at(layer_index);
             for (std::size_t map_index = 0; map_index < kTerrainMaps.size(); ++map_index) {
                 const TerrainLayerMap map = kTerrainMaps.at(map_index);
-                const assets::AssetId& texture = terrain_layer_map(layer, map);
+                const core::AssetId& texture = terrain_layer_map(layer, map);
                 ImGui::PushID(static_cast<int>(map_index));
                 const std::string label =
                     texture.is_null() ? std::string("None") : asset_label(context.assets, texture);
@@ -935,7 +937,7 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
                          kMaxAuthoredTerrainTiling, "%.2f", widget_base);
             float_widget("Blend Contrast", &layer.blend_contrast, 0.005F, 0.0F, 1.0F, "%.3f",
                          widget_base + 1);
-            const ecs::Terrain before = terrain_settings(terrain);
+            const world::Terrain before = terrain_settings(terrain);
             if (ImGui::Checkbox("Triplanar", &layer.triplanar)) {
                 history.record_terrain_settings(entity, before, terrain);
                 changed = true;
@@ -969,7 +971,7 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
         break;
     case TerrainActionRequest::Kind::ClearMap:
         result = set_terrain_layer_texture(registry, history, entity, action.layer, action.map,
-                                           assets::AssetId::null());
+                                           core::AssetId::null());
         break;
     case TerrainActionRequest::Kind::Remove:
         result = remove_terrain(registry, history, entity);
@@ -986,7 +988,7 @@ bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHis
             static_cast<void>(resnap_plants(registry, history, pushes));
         }
     }
-    if (!context.terrain_status.empty() && registry.has<ecs::Terrain>(entity)) {
+    if (!context.terrain_status.empty() && registry.has<world::Terrain>(entity)) {
         ImGui::PushStyleColor(ImGuiCol_Text, context.terrain_status_ok
                                                  ? ImGui::GetStyleColorVec4(ImGuiCol_Text)
                                                  : kWarningColor);
@@ -1014,7 +1016,7 @@ enum PlantTypeWidget : std::uint8_t {
     kPlantTrunkSize,
     kPlantTrunkCenter,
     kPlantDensityBase, // + layer (4)
-    kPlantSlopeMin = kPlantDensityBase + ecs::kTerrainLayerCount,
+    kPlantSlopeMin = kPlantDensityBase + world::kTerrainLayerCount,
     kPlantSlopeMax,
     kPlantHeightMin,
     kPlantHeightMax,
@@ -1033,7 +1035,7 @@ void log_vegetation_result(const VegetationAuthoringResult& result) {
 }
 
 void track_vegetation_widget(const ecs::Registry& registry, ecs::Entity entity,
-                             EditHistory& history, int widget, const ecs::Vegetation& before) {
+                             EditHistory& history, int widget, const world::Vegetation& before) {
     if (ImGui::IsItemActivated()) {
         history.begin_vegetation_edit(registry, entity, before);
         g_open_widget = widget;
@@ -1054,8 +1056,8 @@ struct VegetationActionRequest {
 };
 
 // The scene's wind (ADR-0037 section 5), shared with the fog: one drag is one entry.
-void draw_wind_widgets(scene::Scene& scene, EditHistory& history) {
-    scene::WindSettings wind = scene.wind();
+void draw_wind_widgets(scene_io::Scene& scene, EditHistory& history) {
+    world::WindSettings wind = scene.wind();
     const auto coalesce = [&](bool changed) {
         if (ImGui::IsItemActivated()) {
             history.begin_environment_edit(scene.registry());
@@ -1078,7 +1080,7 @@ void draw_wind_widgets(scene::Scene& scene, EditHistory& history) {
 // The data actions are disabled with the Play refusal while playing.
 bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                                MaterialInspectorContext& context) {
-    if (const scene::VegetationChoice choice = scene::choose_vegetation(registry);
+    if (const world::VegetationChoice choice = world::choose_vegetation(registry);
         choice.entity != entity) {
         ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
         ImGui::TextWrapped("Entity %u has the scene's vegetation (one per scene): this one is not "
@@ -1089,11 +1091,11 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
     const bool data_locked = context.vegetation_refusal.has_value();
     bool changed = false;
     VegetationActionRequest action;
-    ecs::Vegetation& vegetation = registry.get<ecs::Vegetation>(entity);
+    world::Vegetation& vegetation = registry.get<world::Vegetation>(entity);
 
     const auto float_widget = [&](const char* label, float* value, float speed, float low,
                                   float high, const char* format, int widget) {
-        const ecs::Vegetation before = vegetation_settings(vegetation);
+        const world::Vegetation before = vegetation_settings(vegetation);
         const bool edited =
             ImGui::DragFloat(label, value, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp);
         if (edited) {
@@ -1103,7 +1105,7 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
         changed |= edited;
     };
     const auto checkbox = [&](const char* label, bool* value) {
-        const ecs::Vegetation before = vegetation_settings(vegetation);
+        const world::Vegetation before = vegetation_settings(vegetation);
         if (ImGui::Checkbox(label, value)) {
             history.record_vegetation_settings(entity, before, vegetation);
             changed = true;
@@ -1119,27 +1121,27 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
     }
 
     if (ImGui::TreeNodeEx("Grass", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ecs::GrassSettings& grass = vegetation.grass;
+        world::GrassSettings& grass = vegetation.grass;
         checkbox("Enabled##grass", &grass.enabled);
-        for (std::uint32_t layer = 0; layer < ecs::kTerrainLayerCount; ++layer) {
+        for (std::uint32_t layer = 0; layer < world::kTerrainLayerCount; ++layer) {
             const std::string label =
                 std::string(kTerrainLayerNames.at(layer)) + " (blades/m²)##grass";
             float_widget(label.c_str(), &grass.layer_density.at(layer), 0.5F, 0.0F,
-                         scene::kMaxGrassDensity, "%.1f",
+                         world::kMaxGrassDensity, "%.1f",
                          kGrassDensityWidgetBase + static_cast<int>(layer));
         }
         float_widget("Height Min (m)##grass", &grass.height_min, 0.005F, kMinAuthoredGrassBladeSize,
-                     scene::kMaxGrassBladeSize, "%.3f", kGrassHeightMinWidget);
+                     world::kMaxGrassBladeSize, "%.3f", kGrassHeightMinWidget);
         float_widget("Height Max (m)##grass", &grass.height_max, 0.005F, grass.height_min,
-                     scene::kMaxGrassBladeSize, "%.3f", kGrassHeightMaxWidget);
+                     world::kMaxGrassBladeSize, "%.3f", kGrassHeightMaxWidget);
         float_widget("Width Min (m)##grass", &grass.width_min, 0.001F, kMinAuthoredGrassBladeSize,
-                     scene::kMaxGrassBladeSize, "%.3f", kGrassWidthMinWidget);
+                     world::kMaxGrassBladeSize, "%.3f", kGrassWidthMinWidget);
         float_widget("Width Max (m)##grass", &grass.width_max, 0.001F, grass.width_min,
-                     scene::kMaxGrassBladeSize, "%.3f", kGrassWidthMaxWidget);
+                     world::kMaxGrassBladeSize, "%.3f", kGrassWidthMaxWidget);
         float_widget("Colour Variation##grass", &grass.color_variation, 0.005F, 0.0F, 1.0F, "%.2f",
                      kGrassColorVariationWidget);
         float_widget("Draw Distance (m)##grass", &grass.draw_distance, 0.5F,
-                     kMinAuthoredGrassDrawDistance, scene::kMaxGrassDrawDistance, "%.1f",
+                     kMinAuthoredGrassDrawDistance, world::kMaxGrassDrawDistance, "%.1f",
                      kGrassDrawDistanceWidget);
         ImGui::TextDisabled("The grass grows from the terrain's layers; paint them to move it.");
         ImGui::TreePop();
@@ -1187,7 +1189,7 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
                          ImGuiSliderFlags_AlwaysClamp);
         if (tool.settings.mode == PlantBrushMode::Add) {
             ImGui::DragFloat("Density (per 100 m²)##plants", &tool.settings.density, 0.1F, 0.01F,
-                             scene::kMaxPlantDensity, "%.2f",
+                             world::kMaxPlantDensity, "%.2f",
                              ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
         }
         tool.settings = clamp_plant_brush(tool.settings);
@@ -1198,17 +1200,17 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
 
     if (ImGui::TreeNodeEx("Plant Types", ImGuiTreeNodeFlags_DefaultOpen)) {
         for (std::uint32_t i = 0; i < vegetation.plant_types.size(); ++i) {
-            ecs::PlantType& type = vegetation.plant_types[i];
+            world::PlantType& type = vegetation.plant_types[i];
             const int base = kPlantTypeWidgetBase + (kPlantTypeWidgetStride * static_cast<int>(i));
             ImGui::PushID(static_cast<int>(i));
             const std::size_t count = static_cast<std::size_t>(std::ranges::count_if(
                 vegetation.instances,
-                [i](const ecs::PlantInstance& instance) { return instance.plant_type == i; }));
+                [i](const world::PlantInstance& instance) { return instance.plant_type == i; }));
             const std::string node = type.name + " (" + std::to_string(count) + " plants)###type";
             if (ImGui::TreeNode(node.c_str())) {
                 ImGui::TextDisabled("%zu parts", type.parts.size());
                 float_widget("Draw Distance (m)", &type.draw_distance, 0.5F,
-                             kMinAuthoredPlantDrawDistance, scene::kMaxPlantDrawDistance, "%.1f",
+                             kMinAuthoredPlantDrawDistance, world::kMaxPlantDrawDistance, "%.1f",
                              base + kPlantDrawDistance);
                 checkbox("Cast Shadows", &type.cast_shadows);
                 float_widget("Stiffness", &type.stiffness, 0.005F, 0.0F, 1.0F, "%.2f",
@@ -1216,7 +1218,7 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
                 checkbox("Tree (trunk collides in Play)", &type.tree);
                 if (type.tree) {
                     if (auto* box = std::get_if<physics::BoxShape>(&type.trunk.shape)) {
-                        const ecs::Vegetation before = vegetation_settings(vegetation);
+                        const world::Vegetation before = vegetation_settings(vegetation);
                         const bool edited =
                             ImGui::DragFloat3("Trunk Half Extents (m)", &box->half_extents.x, 0.01F,
                                               kMinAuthoredTrunkSize, kMaxAuthoredTrunkSize, "%.2f",
@@ -1233,7 +1235,7 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
                                      kMinAuthoredTrunkSize, kMaxAuthoredTrunkSize, "%.2f",
                                      base + kPlantTrunkSize);
                     }
-                    const ecs::Vegetation before = vegetation_settings(vegetation);
+                    const world::Vegetation before = vegetation_settings(vegetation);
                     const bool edited = ImGui::DragFloat3(
                         "Trunk Centre (m)", &type.trunk.center.x, 0.01F, -kMaxAuthoredTrunkSize,
                         kMaxAuthoredTrunkSize, "%.2f", ImGuiSliderFlags_AlwaysClamp);
@@ -1245,12 +1247,12 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
                     changed |= edited;
                 }
                 if (ImGui::TreeNodeEx("Scatter Rules", ImGuiTreeNodeFlags_DefaultOpen)) {
-                    ecs::PlantScatterRules& rules = type.scatter;
-                    for (std::uint32_t layer = 0; layer < ecs::kTerrainLayerCount; ++layer) {
+                    world::PlantScatterRules& rules = type.scatter;
+                    for (std::uint32_t layer = 0; layer < world::kTerrainLayerCount; ++layer) {
                         const std::string label =
                             std::string(kTerrainLayerNames.at(layer)) + " (per 100 m²)";
                         float_widget(label.c_str(), &rules.layer_density.at(layer), 0.1F, 0.0F,
-                                     scene::kMaxPlantDensity, "%.2f",
+                                     world::kMaxPlantDensity, "%.2f",
                                      base + kPlantDensityBase + static_cast<int>(layer));
                     }
                     float_widget("Slope Min (deg)", &rules.slope_min_degrees, 0.1F, 0.0F, 90.0F,
@@ -1261,14 +1263,14 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
                                  base + kPlantHeightMin);
                     float_widget("Height Max", &rules.height_max, 0.002F, rules.height_min, 1.0F,
                                  "%.3f", base + kPlantHeightMax);
-                    float_widget("Scale Min", &rules.scale_min, 0.005F, scene::kMinPlantScale,
-                                 scene::kMaxPlantScale, "%.2f", base + kPlantScaleMin);
+                    float_widget("Scale Min", &rules.scale_min, 0.005F, world::kMinPlantScale,
+                                 world::kMaxPlantScale, "%.2f", base + kPlantScaleMin);
                     float_widget("Scale Max", &rules.scale_max, 0.005F, rules.scale_min,
-                                 scene::kMaxPlantScale, "%.2f", base + kPlantScaleMax);
+                                 world::kMaxPlantScale, "%.2f", base + kPlantScaleMax);
                     float_widget("Min Spacing (m)", &rules.min_spacing, 0.05F, 0.0F,
-                                 scene::kMaxPlantSpacing, "%.2f", base + kPlantSpacing);
+                                 world::kMaxPlantSpacing, "%.2f", base + kPlantSpacing);
                     {
-                        const ecs::Vegetation before = vegetation_settings(vegetation);
+                        const world::Vegetation before = vegetation_settings(vegetation);
                         changed |= ImGui::InputScalar("Seed", ImGuiDataType_U32, &rules.seed);
                         track_vegetation_widget(registry, entity, history, base + kPlantSeed,
                                                 before);
@@ -1342,7 +1344,7 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
         context.report_vegetation(result->ok, result->message);
         changed |= result->ok;
     }
-    if (!context.vegetation_status.empty() && registry.has<ecs::Vegetation>(entity)) {
+    if (!context.vegetation_status.empty() && registry.has<world::Vegetation>(entity)) {
         ImGui::PushStyleColor(ImGuiCol_Text, context.vegetation_status_ok
                                                  ? ImGui::GetStyleColorVec4(ImGuiCol_Text)
                                                  : kWarningColor);
@@ -1364,10 +1366,10 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
     if (!ImGui::BeginPopup("AddComponent")) {
         return;
     }
-    if (ImGui::MenuItem("Rigid Body", nullptr, false, !registry.has<ecs::RigidBody>(entity))) {
+    if (ImGui::MenuItem("Rigid Body", nullptr, false, !registry.has<world::RigidBody>(entity))) {
         static_cast<void>(add_rigid_body(registry, history, entity));
     }
-    if (ImGui::BeginMenu("Collider", !registry.has<ecs::Collider>(entity))) {
+    if (ImGui::BeginMenu("Collider", !registry.has<world::Collider>(entity))) {
         if (ImGui::MenuItem("Box")) {
             static_cast<void>(
                 add_collider(registry, context.assets, history, entity, ColliderShapeKind::Box));
@@ -1379,14 +1381,14 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
         ImGui::EndMenu();
     }
     if (ImGui::MenuItem("Character Controller", nullptr, false,
-                        !registry.has<ecs::CharacterController>(entity))) {
+                        !registry.has<world::CharacterController>(entity))) {
         static_cast<void>(add_character_controller(registry, history, entity));
     }
-    if (ImGui::MenuItem("Camera", nullptr, false, !registry.has<ecs::Camera>(entity))) {
+    if (ImGui::MenuItem("Camera", nullptr, false, !registry.has<world::Camera>(entity))) {
         static_cast<void>(add_camera(registry, history, entity));
     }
     if (ImGui::MenuItem("Terrain", nullptr, false,
-                        !scene::choose_terrain(registry).found &&
+                        !world::choose_terrain(registry).found &&
                             !context.terrain_refusal.has_value())) {
         const std::uint64_t pushes = history.pushes();
         const TerrainAuthoringResult result = add_terrain(registry, history, entity);
@@ -1397,7 +1399,7 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
         }
     }
     if (ImGui::MenuItem("Vegetation", nullptr, false,
-                        !scene::choose_vegetation(registry).found &&
+                        !world::choose_vegetation(registry).found &&
                             !context.vegetation_refusal.has_value())) {
         const VegetationAuthoringResult result = add_vegetation(registry, history, entity);
         log_vegetation_result(result);
@@ -1483,7 +1485,7 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
     return registry;
 }
 
-void draw_inspector_panel(scene::Scene& current_scene, ecs::Entity selected,
+void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                           std::uint64_t scene_epoch, EditHistory& history,
                           MaterialInspectorContext& materials) {
     // A widget that was active and then not submitted (the selection moved on mid-drag) never

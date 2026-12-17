@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "counting_device.hpp"
+#include "fake_rhi.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -308,7 +309,7 @@ TEST_CASE("the vegetation record carries the views, the counts and the buffer la
 
 namespace {
 
-class VegetationRecorder final : public rhi::CommandList {
+class VegetationRecorder final : public aurore::test::FakeCommandListBase {
 public:
     std::vector<std::string> labels;
     void begin_label(std::string_view name) override {
@@ -328,24 +329,15 @@ public:
     rhi::PipelineHandle bound_pipeline{};
     std::vector<rhi::PipelineHandle> indirect_pipelines; // the pipeline of each indirect draw
 
-    void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
-    void begin_rendering(const float*, rhi::ImageHandle, float) override {}
-    void end_rendering() override {}
-    void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t, float) override {}
-    void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {}
     void bind_pipeline(rhi::PipelineHandle pipeline) override {
         bound_pipeline = pipeline;
     }
-    void bind_vertex_buffer(rhi::BufferHandle) override {}
     void bind_vertex_buffers(std::uint32_t first, std::span<const rhi::BufferHandle> buffers,
                              std::span<const std::uint64_t> offsets) override {
         if (first <= 2 && first + buffers.size() > 2) {
             bound_instance_offset = offsets[2 - first];
         }
     }
-    void bind_index_buffer(rhi::BufferHandle) override {}
-    void draw(std::uint32_t) override {}
-    void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {}
     void draw_indexed_indirect(rhi::BufferHandle buffer, std::uint64_t offset,
                                std::uint32_t draw_count, std::uint32_t stride) override {
         CHECK(draw_count == 1);
@@ -354,17 +346,12 @@ public:
         instance_offsets.push_back(bound_instance_offset);
         indirect_pipelines.push_back(bound_pipeline);
     }
-    void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
-    void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
-    void transition_image(rhi::ImageHandle, const rhi::ImageSubresourceRange&, rhi::ResourceState,
-                          rhi::ResourceState) override {}
     void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
         ++dispatches;
     }
     void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc& job) override {
         compute_binds.push_back(job);
     }
-    void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {}
     void memory_barrier(rhi::ResourceState before, rhi::ResourceState after) override {
         barriers.emplace_back(before, after);
     }

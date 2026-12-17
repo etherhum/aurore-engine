@@ -1,6 +1,6 @@
 // grass.vert.slang - ADR-0037 sections 1, 5 and 6 (0038:T003b): the procedural grass blades'
 // vertex stage, paired with the lit fragment stage (textured_mesh.frag.slang with
-// INSTANCED_TRANSFORM = 1, opaque) like the plants. Stream 0 is the blade strip (location 0: the
+// opaque) like the plants. Stream 0 is the blade strip (location 0: the
 // height fraction t and the side, scene_renderer::grass_blade_vertices), stream 1 per instance the
 // generated blades of the grass buffer (scene_renderer::GrassBlade, 32 B: location 1 the base and
 // height, 2 the width and yaw, 3 the normal and variation words).
@@ -33,7 +33,7 @@ struct PushConstants {
 [[vk::push_constant]]
 PushConstants pc;
 
-// textured_mesh.vert.slang's INSTANCED_TRANSFORM = 1 output.
+// textured_mesh.vert.slang's output.
 struct VertexOutput {
     float4 position : SV_Position;
     float2 uv : TEXCOORD0;

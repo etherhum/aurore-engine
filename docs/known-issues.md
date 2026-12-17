@@ -188,7 +188,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Classification / status / severity:** accepted performance limitation; ACCEPTED; low.
 - **Owner:** [ADR-0009](decisions/ADR-0009-scene-serialization-hierarchy.md),
   [0011 scene](../.specify/specs/0011-scene-system/spec.md),
-  [propagation source](../engine/scene/src/world_transform.cpp).
+  [propagation source](../engine/world/src/world_transform.cpp).
 - Root/child traversal fully recomputes reachable Transform-bearing
   entities' WorldTransforms; there is no dirty/change-detection scheme.
 - **Revisit:** profiling identifies propagation as a real scene workload
@@ -198,13 +198,19 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 - **Classification / status / severity:** accepted persistence limitations; ACCEPTED; medium.
 - **Owner:** [ADR-0009](decisions/ADR-0009-scene-serialization-hierarchy.md),
-  [save/load source](../engine/scene/src/scene.cpp).
+  [save/load source](../engine/scene_io/src/scene.cpp).
 - Since 0042:T001 the format is version `6` and versions `1` to `5` are migrated in memory by
   chained pure, tested functions (ADR-0009's amendments; ADR-0033 section 6, ADR-0034 section 7,
   ADR-0035 section 5, ADR-0037 section 7, ADR-0040 Decision 4). Save as v6 to persist the generated
   GUIDs before editing the legacy JSON externally. A later schema change
   appends one more step; an older binary refuses a newer file rather than reading it. Terrain data
-  (`.r16`/`.splat`) and vegetation instances (`.veg`) live in sidecar files beside the scene.
+  (`.r16`/`.splat`) and vegetation instances (`.veg`) live in content-addressed sidecar files beside
+  the scene, committed sidecars first and the scene file last (ADR-0009's 2026-12-17 amendment), so
+  a failed or interrupted save leaves the previous scene loadable. A crash during a save may leave an
+  unreferenced sidecar or a `<name>.<random>.tmp` file beside the scene; nothing removes such
+  leftovers automatically. A scene file copied outside the editor shares the original's sidecars
+  until it is saved under its own name: a later save of the original that changes that data
+  removes the shared files, and the copy then loads without them (one warning).
 - Save enumerates entities with `Transform`, not every entity in the
   Registry. Non-Transform/component-less entities are omitted; references
   to an omitted parent become roots. Adding a component serializer alone
@@ -451,6 +457,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0018 — M19 renderer/editor residual hazards found by the convergence review
 
+- **M42 follow-up (0043:T008):** [M43](../.specify/specs/0044-backend-neutral-rhi/tasks.md) owns the first two hazards (T001, RHI-12) and the failed frame (T002, RHI-9). All three remain open.
 - **Classification / status / severity:** source-derived limitations and latent hazards, none reproduced live (the live matrix never hit them); ACCEPTED pending a later task that touches the same code; low.
 - **Owner:** [0021:T007](../.specify/specs/0021-editor-lit-scene-rendering/tasks.md#atomic-tasks) (found by its independent convergence review, 2026-11-02); the code belongs to `engine/scene_renderer`, `engine/rhi/vulkan` and `editor/`.
 - **Hazards (each verified in source on 2026-11-02):**
@@ -511,7 +518,8 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0023 — Project paths outside the Windows code page
 
-- **Status:** open, editor project loading. Observed during [0041:T008](../.specify/specs/0041-agent-harness/tasks.md) on Windows, MSVC Debug bf2c642.
+- **Status:** RESOLVED (2026-12-17, [0043:T006](../.specify/specs/0043-architecture-layering/tasks.md)). Observed during [0041:T008](../.specify/specs/0041-agent-harness/tasks.md) on Windows, MSVC Debug bf2c642.
 - **Reproduction:** open a temporary Sandbox manifest with an empty Assets directory under a folder named with 150 copies of U+754C. On the test system the editor stopped at project opening with "No mapping for the Unicode character exists in the target multi-byte code page." The same setup with 150 euro signs reached the editor.
 - **Workaround:** use a project path representable in the active code page. Keep scene paths within the separate 511-byte UTF-8 field limit.
 - **Exit:** verify opening projects with names outside the active code page and exercise scene loading and saving within the field limit.
+- **Resolution:** product code converts paths to and from text only through `core::to_utf8`, `to_generic_utf8` and `path_from_utf8` ([utf8.hpp](../engine/core/include/aurore/core/utf8.hpp)); stb_image and stb_image_write take UTF-8 file names (`STBI_WINDOWS_UTF8`); MSVC and clang-cl build with `/utf-8`; [check_path_strings.ps1](../scripts/check_path_strings.ps1), run by the Format check, rejects new `path.string()` and `generic_string()` calls outside tests; text becomes a path through `path_from_utf8` (scene sidecar names, shader intermediates, CMake directory macros). Verified live: the reproduction above opens its project, and a Sandbox copy under `%TEMP%\aurore-界面テスト` loads `vegetation_scene`, saves it as `copie-é界.json` with its three sidecars named `copie-é界.terrain.<hash>.r16`/`.splat` and `copie-é界.vegetation.<hash>.veg` on disk, reloads with an identical capture and imports a mesh; `[scene][save]` covers the same round trip. The 511-byte UTF-8 scene path field limit stays: the 150-character reproduction folder exceeds it, so scene files there are refused with that message.

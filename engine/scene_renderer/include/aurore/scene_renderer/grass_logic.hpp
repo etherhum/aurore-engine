@@ -85,7 +85,7 @@ struct GrassPusher {
 
 // The scene's grass for one frame: the drawn terrain's data (spans not retained past begin_frame;
 // the caller bumps `terrain_revision` whenever the heights, the weights or the terrain's shape or
-// position change), the grass settings (ecs::GrassSettings), the material the blades shade with
+// position change), the grass settings (world::GrassSettings), the material the blades shade with
 // and the character's pushers (empty outside Play).
 struct GrassInput {
     std::span<const std::uint16_t> heights; // sample_count^2, row-major (z then x)
@@ -93,7 +93,7 @@ struct GrassInput {
     std::uint32_t sample_count = 0;
     float spacing = 0.0F;
     float height_scale = 0.0F;
-    core::Vec3 translation{0.0F}; // the terrain's centre (ecs::Terrain is centred on it)
+    core::Vec3 translation{0.0F}; // the terrain's centre (world::Terrain is centred on it)
     std::uint64_t terrain_revision = 0;
     std::array<float, 4> layer_density{0.0F, 0.0F, 0.0F, 0.0F}; // blades per m²
     float height_min = 0.25F;
@@ -173,7 +173,7 @@ void fill_grass_params(VegetationParams& params, const GrassInput& input,
 [[nodiscard]] float grass_thinning(float distance, float draw_distance) noexcept;
 
 // The terrain under a world (x, z), read from the record's placement and the buffer's data as the
-// shader does (the triangle-split height and plane normal of scene::terrain_surface_at, the
+// shader does (the triangle-split height and plane normal of world::terrain_surface_at, the
 // bilinear weights in [0, 1]); nullopt outside the terrain.
 struct GrassGround {
     float height = 0.0F; // world height

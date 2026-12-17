@@ -1,4 +1,5 @@
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
@@ -258,8 +259,9 @@ void validate_descriptor_binding(const std::filesystem::path& reflection_json_pa
     std::ifstream stream(reflection_json_path);
     if (!stream.is_open()) {
         AURORE_LOG_FATAL("SceneRenderer", "Failed to open shader reflection JSON: {}",
-                         reflection_json_path.string());
-        throw std::runtime_error("scene_renderer: failed to open " + reflection_json_path.string());
+                         core::to_utf8(reflection_json_path));
+        throw std::runtime_error("scene_renderer: failed to open " +
+                                 core::to_utf8(reflection_json_path));
     }
     std::ostringstream buffer;
     buffer << stream.rdbuf();
@@ -274,15 +276,15 @@ void validate_descriptor_binding(const std::filesystem::path& reflection_json_pa
     }
     if (param == nullptr) {
         AURORE_LOG_FATAL("SceneRenderer", "Shader reflection for '{}' has no parameter named '{}'.",
-                         reflection_json_path.string(), parameter_name);
+                         core::to_utf8(reflection_json_path), parameter_name);
         throw std::runtime_error("scene_renderer: shader reflection missing " + parameter_name);
     }
     if (param->set != expected_set || param->binding != expected_binding) {
         AURORE_LOG_FATAL("SceneRenderer",
                          "Shader '{}' parameter '{}' is bound at set={}, binding={}, but the RHI "
                          "expects set={}, binding={}.",
-                         reflection_json_path.string(), parameter_name, param->set, param->binding,
-                         expected_set, expected_binding);
+                         core::to_utf8(reflection_json_path), parameter_name, param->set,
+                         param->binding, expected_set, expected_binding);
         throw std::runtime_error("scene_renderer: descriptor binding mismatch for " +
                                  parameter_name);
     }
@@ -292,10 +294,10 @@ std::string frag_permutation(bool heatmap, bool shadows, bool entity_id, bool al
     return std::string("textured_mesh.frag.slang.DEBUG_HEATMAP=") + (heatmap ? "1" : "0") +
            ",ENABLE_SHADOWS=" + (shadows ? "1" : "0") +
            ",ENTITY_ID_OUTPUT=" + (entity_id ? "1" : "0") +
-           ",INSTANCED_TRANSFORM=1,USE_ALPHA_TEST=" + (alpha_test ? "1" : "0");
+           ",USE_ALPHA_TEST=" + (alpha_test ? "1" : "0");
 }
 
-// The terrain fragment stage's permutation (0037:T002a); INSTANCED_TRANSFORM is always 1 there.
+// The terrain fragment stage's permutation (0037:T002a).
 std::string terrain_frag_permutation(bool heatmap, bool shadows, bool entity_id) {
     return std::string("terrain.frag.slang.DEBUG_HEATMAP=") + (heatmap ? "1" : "0") +
            ",ENABLE_SHADOWS=" + (shadows ? "1" : "0") +
@@ -311,7 +313,7 @@ rhi::VertexAttribute attribute(std::uint32_t location, std::uint32_t binding, rh
 } // namespace
 
 std::filesystem::path default_shader_directory() {
-    return std::filesystem::path(AURORE_SCENE_RENDERER_SHADERS_DIR);
+    return core::path_from_utf8(AURORE_SCENE_RENDERER_SHADERS_DIR);
 }
 
 SceneRenderer::SceneRenderer(rhi::Device& device, const SceneRendererDesc& desc) : device_(device) {
@@ -378,11 +380,9 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
                                 rhi::kPassInputDepthBinding);
     entity_id_output_ = desc.entity_id_output;
 
-    const auto vert_spv =
-        read_binary_file(directory / "textured_mesh.vert.slang.INSTANCED_TRANSFORM=1.spv");
+    const auto vert_spv = read_binary_file(directory / "textured_mesh.vert.slang.spv");
     const auto culling_spv = read_binary_file(directory / "light_culling.comp.slang.spv");
-    const auto shadow_vert_spv =
-        read_binary_file(directory / "shadow_depth.vert.slang.INSTANCED_TRANSFORM=1.spv");
+    const auto shadow_vert_spv = read_binary_file(directory / "shadow_depth.vert.slang.spv");
     const auto shadow_alpha_vert_spv = read_binary_file(directory / "shadow_alpha.vert.slang.spv");
     const auto shadow_alpha_frag_spv = read_binary_file(directory / "shadow_alpha.frag.slang.spv");
     // The culled plants' FOLIAGE vertex stages (0038:T003a), only with the vegetation culling pass.

@@ -1,9 +1,9 @@
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -17,16 +17,11 @@
 #include "../editor/entity_ops.hpp"
 #include "../editor/selection_state.hpp"
 
-using aurore::assets::AssetId;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::MaterialRef;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::capture_subtree;
 using aurore::editor::create_entity;
 using aurore::editor::delete_entity;
@@ -34,9 +29,14 @@ using aurore::editor::DemoColor;
 using aurore::editor::duplicate_entity;
 using aurore::editor::instantiate_subtree;
 using aurore::editor::SelectionState;
-using aurore::scene::Children;
-using aurore::scene::Parent;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Children;
+using aurore::world::Collider;
+using aurore::world::MaterialRef;
+using aurore::world::MeshRenderer;
+using aurore::world::Parent;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 
 namespace {
 
@@ -396,10 +396,10 @@ TEST_CASE("A saved scene with duplicates reloads with the same hierarchy and nam
     const Entity copy = duplicate_entity(scene, selection, parent);
     REQUIRE(copy != kNullEntity);
     ScopedFile file;
-    scene.save(file.path);
+    REQUIRE(scene.save(file.path));
 
     Scene reloaded;
-    reloaded.load(file.path);
+    REQUIRE(reloaded.load(file.path));
 
     CHECK(transform_count(reloaded) == 4);
     std::vector<std::string> names;
@@ -425,22 +425,23 @@ TEST_CASE("create_light makes a named light with its type's defaults, a root or 
     const Entity parent = create_entity(scene, kNullEntity);
 
     const Entity sun =
-        aurore::editor::create_light(scene, kNullEntity, aurore::ecs::LightType::Directional);
-    const Entity lamp = aurore::editor::create_light(scene, parent, aurore::ecs::LightType::Point);
+        aurore::editor::create_light(scene, kNullEntity, aurore::world::LightType::Directional);
+    const Entity lamp =
+        aurore::editor::create_light(scene, parent, aurore::world::LightType::Point);
 
     auto& registry = scene.registry();
-    REQUIRE(registry.has<aurore::ecs::Light>(sun));
-    REQUIRE(registry.has<aurore::ecs::Light>(lamp));
+    REQUIRE(registry.has<aurore::world::Light>(sun));
+    REQUIRE(registry.has<aurore::world::Light>(lamp));
     CHECK(registry.get<Name>(sun).value == "Directional Light");
     CHECK(registry.get<Name>(lamp).value == "Point Light");
-    const auto& sun_light = registry.get<aurore::ecs::Light>(sun);
-    const auto& lamp_light = registry.get<aurore::ecs::Light>(lamp);
-    const auto sun_default = aurore::ecs::default_light(aurore::ecs::LightType::Directional);
-    const auto lamp_default = aurore::ecs::default_light(aurore::ecs::LightType::Point);
-    CHECK(sun_light.type == aurore::ecs::LightType::Directional);
+    const auto& sun_light = registry.get<aurore::world::Light>(sun);
+    const auto& lamp_light = registry.get<aurore::world::Light>(lamp);
+    const auto sun_default = aurore::world::default_light(aurore::world::LightType::Directional);
+    const auto lamp_default = aurore::world::default_light(aurore::world::LightType::Point);
+    CHECK(sun_light.type == aurore::world::LightType::Directional);
     CHECK(sun_light.intensity == sun_default.intensity);
     CHECK(sun_light.cast_shadows == sun_default.cast_shadows);
-    CHECK(lamp_light.type == aurore::ecs::LightType::Point);
+    CHECK(lamp_light.type == aurore::world::LightType::Point);
     CHECK(lamp_light.range == lamp_default.range);
     CHECK(lamp_light.intensity == lamp_default.intensity);
 
@@ -457,7 +458,7 @@ TEST_CASE("create_light makes a named light with its type's defaults, a root or 
     CHECK(registry.get<Transform>(lamp).position.y > 0.0F);
     registry.destroy(parent);
     const Entity orphan =
-        aurore::editor::create_light(scene, parent, aurore::ecs::LightType::Point);
+        aurore::editor::create_light(scene, parent, aurore::world::LightType::Point);
     CHECK_FALSE(registry.has<Parent>(orphan));
 }
 
@@ -465,16 +466,16 @@ TEST_CASE("a light is captured and duplicated with its Light component", "[edito
     Scene scene;
     SelectionState selection;
     const Entity lamp =
-        aurore::editor::create_light(scene, kNullEntity, aurore::ecs::LightType::Point);
-    scene.registry().get<aurore::ecs::Light>(lamp).intensity = 9.0F;
-    scene.registry().get<aurore::ecs::Light>(lamp).color = {0.1F, 0.2F, 0.3F};
+        aurore::editor::create_light(scene, kNullEntity, aurore::world::LightType::Point);
+    scene.registry().get<aurore::world::Light>(lamp).intensity = 9.0F;
+    scene.registry().get<aurore::world::Light>(lamp).color = {0.1F, 0.2F, 0.3F};
 
     const Entity copy = duplicate_entity(scene, selection, lamp);
 
     REQUIRE(copy != kNullEntity);
-    REQUIRE(scene.registry().has<aurore::ecs::Light>(copy));
-    const auto& light = scene.registry().get<aurore::ecs::Light>(copy);
-    CHECK(light.type == aurore::ecs::LightType::Point);
+    REQUIRE(scene.registry().has<aurore::world::Light>(copy));
+    const auto& light = scene.registry().get<aurore::world::Light>(copy);
+    CHECK(light.type == aurore::world::LightType::Point);
     CHECK(light.intensity == 9.0F);
     CHECK(light.color == std::array<float, 3>{0.1F, 0.2F, 0.3F});
     CHECK(scene.registry().get<Name>(copy).value == "Point Light (Copy)");

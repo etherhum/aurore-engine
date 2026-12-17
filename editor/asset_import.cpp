@@ -2,9 +2,10 @@
 
 #include <aurore/assets/gltf_mesh_importer.hpp>
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/scene/component_serialization.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/world/components.hpp>
 
 #include <cmath>
 #include <cstddef>
@@ -32,15 +33,15 @@ namespace {
 
 nlohmann::json transform_json(const assets::ModelNode& node) {
     nlohmann::json json;
-    ecs::to_json(json, ecs::Transform{.position = node.translation,
-                                      .rotation = node.rotation,
-                                      .scale = node.scale});
+    world::to_json(json, world::Transform{.position = node.translation,
+                                          .rotation = node.rotation,
+                                          .scale = node.scale});
     return json;
 }
 
-nlohmann::json mesh_renderer_json(assets::AssetId id, std::uint32_t first_index) {
+nlohmann::json mesh_renderer_json(core::AssetId id, std::uint32_t first_index) {
     nlohmann::json json;
-    ecs::to_json(json, ecs::MeshRenderer{.mesh = id, .first_index = first_index});
+    world::to_json(json, world::MeshRenderer{.mesh = id, .first_index = first_index});
     return json;
 }
 
@@ -56,7 +57,7 @@ void set_name(EntitySnapshot& snapshot, std::string_view raw) {
 EntitySnapshot build_node(const assets::MeshAsset& mesh,
                           const std::vector<assets::ModelNode>& nodes,
                           const std::vector<std::vector<std::size_t>>& children_of,
-                          assets::AssetId id, std::size_t index) {
+                          core::AssetId id, std::size_t index) {
     const assets::ModelNode& node = nodes[index];
     EntitySnapshot snapshot;
     snapshot.components["Transform"] = transform_json(node);
@@ -117,7 +118,7 @@ std::filesystem::path copy_model(const std::filesystem::path& source,
     for (const std::filesystem::path& relative : external_files) {
         if (!copyable_relative(relative)) {
             throw std::runtime_error(
-                "the buffer '" + scene_path_to_text(relative) +
+                "the buffer '" + core::to_utf8(relative) +
                 "' lies outside the model's folder and cannot be copied; place the model and "
                 "its buffers together or import it from inside the project");
         }
@@ -127,7 +128,7 @@ std::filesystem::path copy_model(const std::filesystem::path& source,
     std::error_code ec;
     for (const auto& file : files) {
         if (std::filesystem::exists(file.second, ec)) {
-            throw std::runtime_error(scene_path_to_text(file.second) +
+            throw std::runtime_error(core::to_utf8(file.second) +
                                      " already exists; nothing was overwritten or imported");
         }
     }
@@ -141,7 +142,7 @@ std::filesystem::path copy_model(const std::filesystem::path& source,
 } // namespace
 
 EntitySnapshot build_model_snapshot(const assets::MeshAsset& mesh,
-                                    const std::vector<assets::ModelNode>& nodes, assets::AssetId id,
+                                    const std::vector<assets::ModelNode>& nodes, core::AssetId id,
                                     std::string_view file_stem) {
     std::vector<std::vector<std::size_t>> children_of(nodes.size());
     std::vector<std::size_t> roots;
@@ -172,7 +173,7 @@ EntitySnapshot build_model_snapshot(const assets::MeshAsset& mesh,
     return group;
 }
 
-EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager, assets::AssetId id,
+EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager, core::AssetId id,
                                      std::string_view file_stem) {
     const assets::MeshAsset* mesh = manager.find(id);
     const std::vector<assets::ModelNode>* nodes = manager.find_nodes(id);
@@ -186,12 +187,12 @@ EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager, assets
     return snapshot;
 }
 
-ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_scene,
+ImportResult import_model(assets::AssetManager& manager, scene_io::Scene& current_scene,
                           SelectionState& selection, EditHistory& history,
                           const std::filesystem::path& source) {
     ImportResult result;
     CopyLedger ledger;
-    const std::string file_text = scene_path_to_text(source.filename());
+    const std::string file_text = core::to_utf8(source.filename());
     try {
         const std::optional<assets::Project>& project = manager.project();
         if (!project.has_value()) {
@@ -213,7 +214,7 @@ ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_s
         // Everything that can still fail short of the placement itself is done before the copy is
         // released, so a failure here still removes the files this call created.
         const EntitySnapshot snapshot =
-            loaded_model_snapshot(manager, imported.id, scene_path_to_text(model_file.stem()));
+            loaded_model_snapshot(manager, imported.id, core::to_utf8(model_file.stem()));
         const assets::MeshAsset* mesh = manager.find(imported.id);
         std::string message = "Imported " + file_text + ": " +
                               std::to_string(count_entities(snapshot)) + " entities, " +
@@ -235,7 +236,7 @@ ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_s
     } catch (const std::exception& ex) {
         ledger.rollback();
         result.ok = false;
-        result.id = assets::AssetId::null();
+        result.id = core::AssetId::null();
         result.root = ecs::kNullEntity;
         result.message = "Import failed: " + std::string(ex.what());
     }
@@ -248,16 +249,16 @@ ImportResult import_model(assets::AssetManager& manager, scene::Scene& current_s
     return result;
 }
 
-ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene::Scene& current_scene,
-                                  SelectionState& selection, EditHistory& history,
-                                  assets::AssetId id, const core::Vec3& position) {
+ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene_io::Scene& current_scene,
+                                  SelectionState& selection, EditHistory& history, core::AssetId id,
+                                  const core::Vec3& position) {
     ImportResult result;
     std::string label = id.to_string();
     try {
         std::string stem;
         if (const assets::CatalogEntry* entry = manager.catalog().find(id)) {
-            label = entry->relative_path.generic_string();
-            stem = scene_path_to_text(entry->relative_path.stem());
+            label = core::to_generic_utf8(entry->relative_path);
+            stem = core::to_utf8(entry->relative_path.stem());
         }
         if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
             !std::isfinite(position.z)) {
@@ -270,9 +271,9 @@ ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene::Scene& c
                                      resolved.detail);
         }
         EntitySnapshot snapshot = loaded_model_snapshot(manager, id, stem);
-        ecs::Transform transform = snapshot.components.at("Transform").get<ecs::Transform>();
+        world::Transform transform = snapshot.components.at("Transform").get<world::Transform>();
         transform.position = position;
-        ecs::to_json(snapshot.components["Transform"], transform);
+        world::to_json(snapshot.components["Transform"], transform);
 
         result.root = history.insert_subtree(current_scene, selection, snapshot, ecs::kNullEntity);
         result.id = id;
@@ -281,7 +282,7 @@ ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene::Scene& c
                                      position.y, position.z);
     } catch (const std::exception& ex) {
         result.ok = false;
-        result.id = assets::AssetId::null();
+        result.id = core::AssetId::null();
         result.root = ecs::kNullEntity;
         result.message = "Not placed: " + label + ": " + ex.what();
     }

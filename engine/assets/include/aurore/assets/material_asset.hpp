@@ -7,8 +7,8 @@
 // `format_version` 1. Texture references are texture asset ids only: no runtime slot, bindless
 // index, pointer or path is ever stored.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/texture_asset.hpp>
+#include <aurore/core/asset_id.hpp>
 
 #include <array>
 #include <cstddef>
@@ -65,7 +65,7 @@ struct MaterialAsset {
     float metallic_factor = 1.0F;
     float normal_scale = 1.0F;
     float occlusion_strength = 1.0F;
-    std::array<AssetId, kTextureSlotCount> textures{};
+    std::array<core::AssetId, kTextureSlotCount> textures{};
     // The foliage keys (ADR-0037, 0038:T001), all optional in the file with format_version 1.
     AlphaMode alpha_mode = AlphaMode::Opaque;
     float alpha_cutoff = 0.5F; // [0, 1]; used when alpha_mode is Mask
@@ -75,10 +75,10 @@ struct MaterialAsset {
 
     friend bool operator==(const MaterialAsset&, const MaterialAsset&) = default;
 
-    [[nodiscard]] AssetId& texture(TextureSlot slot) noexcept {
+    [[nodiscard]] core::AssetId& texture(TextureSlot slot) noexcept {
         return textures[static_cast<std::size_t>(slot)];
     }
-    [[nodiscard]] const AssetId& texture(TextureSlot slot) const noexcept {
+    [[nodiscard]] const core::AssetId& texture(TextureSlot slot) const noexcept {
         return textures[static_cast<std::size_t>(slot)];
     }
 };
@@ -110,8 +110,8 @@ void validate_material(const MaterialAsset& material);
 // earlier build wrote. Validates first; throws MaterialFileError.
 [[nodiscard]] std::string serialize_material(const MaterialAsset& material);
 
-// Writes `serialize_material(material)` to `path` through a temporary file in the same folder
-// plus a rename, so a failure never leaves a half-written material. Throws MaterialFileError for
+// Writes `serialize_material(material)` to `path` with core::fs::write_atomic, so a failure never
+// leaves a half-written material. Throws MaterialFileError for
 // an invalid material and std::runtime_error when the file cannot be written.
 void write_material_file(const std::filesystem::path& path, const MaterialAsset& material);
 

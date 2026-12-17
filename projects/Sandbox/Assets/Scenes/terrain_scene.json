@@ -12,7 +12,7 @@
             "wavelength_meters": 96.0
           },
           "height_scale": 30.0,
-          "heights_file": "terrain_scene.terrain0.r16",
+          "heights_file": "terrain_scene.terrain.5543b3ff648f397a.r16",
           "layers": [
             {
               "base_color": "d43569f1-df0b-492c-80f3-424b47d71a1d",
@@ -56,7 +56,7 @@
           },
           "sample_count": 257,
           "spacing": 0.5,
-          "weights_file": "terrain_scene.terrain0.splat"
+          "weights_file": "terrain_scene.terrain.7f50dd2ce31fc966.splat"
         },
         "Transform": {
           "position": [

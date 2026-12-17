@@ -2,16 +2,16 @@
 // culling radius, and a revision that changes only with the data; 0038:T003b: the grass input from
 // the drawn terrain, its revision, its material and its pushers.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/mesh_asset.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/ecs/vegetation.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain_data.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -22,16 +22,17 @@
 #include "../editor/vegetation_feed.hpp"
 #include "counting_device.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::MeshAsset;
 using aurore::assets::MeshBounds;
 using aurore::assets::SubMesh;
+using aurore::core::AssetId;
 using aurore::editor::DrawMaterial;
 using aurore::editor::VegetationFeed;
 using aurore::editor::ViewMode;
 using aurore::rhi::BufferHandle;
 using Catch::Approx;
 namespace ecs = aurore::ecs;
+namespace world = aurore::world;
 namespace sr = aurore::scene_renderer;
 
 namespace {
@@ -65,9 +66,9 @@ struct World {
     });
     VegetationFeed feed;
 
-    ecs::Vegetation& add_vegetation() {
+    world::Vegetation& add_vegetation() {
         const ecs::Entity entity = registry.create();
-        return registry.emplace<ecs::Vegetation>(entity, ecs::Vegetation{});
+        return registry.emplace<world::Vegetation>(entity, world::Vegetation{});
     }
     const sr::VegetationInput* update(ViewMode mode = ViewMode::Lit) {
         return feed.update(registry, assets, mode, kMaterial, kErrorMaterial);
@@ -84,22 +85,22 @@ TEST_CASE("a scene without vegetation feeds none", "[editor][vegetation]") {
 TEST_CASE("a plant type's parts become draws of its mesh's primitives, placed by the part",
           "[editor][vegetation]") {
     World world;
-    ecs::Vegetation& vegetation = world.add_vegetation();
-    ecs::PlantType type;
+    world::Vegetation& vegetation = world.add_vegetation();
+    world::PlantType type;
     type.mesh = world.plant_mesh;
     type.draw_distance = 45.0F;
     type.cast_shadows = false;
-    ecs::PlantPart raised;
+    world::PlantPart raised;
     raised.first_index = 6;
     raised.position = {0.0F, 1.0F, 0.0F};
-    ecs::PlantPart none; // selects no primitive: left out
+    world::PlantPart none; // selects no primitive: left out
     none.first_index = 3;
-    ecs::PlantPart unresolved;
+    world::PlantPart unresolved;
     unresolved.first_index = 0;
     unresolved.material = AssetId::generate();
     type.parts = {raised, none, unresolved};
     vegetation.plant_types.push_back(type);
-    vegetation.instances = {ecs::PlantInstance{
+    vegetation.instances = {world::PlantInstance{
         .plant_type = 0, .position = {1.0F, 2.0F, 3.0F}, .yaw = 0.0F, .scale = 1.0F}};
 
     const sr::VegetationInput* input = world.update();
@@ -128,10 +129,10 @@ TEST_CASE("a plant type's parts become draws of its mesh's primitives, placed by
 TEST_CASE("a plant type without parts draws every primitive; one without a mesh draws nothing",
           "[editor][vegetation]") {
     World world;
-    ecs::Vegetation& vegetation = world.add_vegetation();
-    ecs::PlantType whole;
+    world::Vegetation& vegetation = world.add_vegetation();
+    world::PlantType whole;
     whole.mesh = world.plant_mesh;
-    ecs::PlantType missing;
+    world::PlantType missing;
     missing.mesh = AssetId::generate();
     vegetation.plant_types = {missing, whole};
     const sr::VegetationInput* input = world.update();
@@ -146,11 +147,11 @@ TEST_CASE("a plant type without parts draws every primitive; one without a mesh 
 TEST_CASE("the vegetation revision changes only when the plants or their draws change",
           "[editor][vegetation]") {
     World world;
-    ecs::Vegetation& vegetation = world.add_vegetation();
-    ecs::PlantType type;
+    world::Vegetation& vegetation = world.add_vegetation();
+    world::PlantType type;
     type.mesh = world.plant_mesh;
     vegetation.plant_types.push_back(type);
-    vegetation.instances = {ecs::PlantInstance{
+    vegetation.instances = {world::PlantInstance{
         .plant_type = 0, .position = {0.0F, 0.0F, 0.0F}, .yaw = 0.0F, .scale = 1.0F}};
 
     const std::uint64_t first = world.update()->revision;
@@ -173,22 +174,22 @@ TEST_CASE("the vegetation revision changes only when the plants or their draws c
 TEST_CASE("the grass follows the drawn terrain, its revision and the frame's material and pushers",
           "[editor][vegetation][grass]") {
     World world;
-    ecs::Vegetation& vegetation = world.add_vegetation();
+    world::Vegetation& vegetation = world.add_vegetation();
     // No terrain: no grass.
     const sr::VegetationInput* bare = world.update();
     REQUIRE(bare != nullptr);
     CHECK(bare->grass == nullptr);
 
     const ecs::Entity terrain_entity = world.registry.create();
-    world.registry.emplace<ecs::Transform>(terrain_entity,
-                                           ecs::Transform{.position = {1.0F, -3.0F, 2.0F}});
-    ecs::Terrain terrain;
+    world.registry.emplace<world::Transform>(terrain_entity,
+                                             world::Transform{.position = {1.0F, -3.0F, 2.0F}});
+    world::Terrain terrain;
     terrain.sample_count = 65;
     terrain.spacing = 0.5F;
     terrain.height_scale = 10.0F;
     terrain.heights.assign(65 * 65, 1000);
     terrain.weights.assign(65 * 65 * 4, 0);
-    world.registry.emplace<ecs::Terrain>(terrain_entity, terrain);
+    world.registry.emplace<world::Terrain>(terrain_entity, terrain);
 
     const sr::GrassPusher pushers[] = {{.x = 1.0F, .z = 2.0F, .radius = 0.3F, .strength = 1.0F}};
     constexpr DrawMaterial kGrass{.material_index = 5, .bindless_texture_index = 2};
@@ -218,13 +219,13 @@ TEST_CASE("the grass follows the drawn terrain, its revision and the frame's mat
     // The revision changes with the terrain's data or placement, not every frame.
     const std::uint64_t first = grass.terrain_revision;
     CHECK(update()->grass->terrain_revision == first);
-    world.registry.get<ecs::Terrain>(terrain_entity).weights[1] = 255; // a paint stroke
+    world.registry.get<world::Terrain>(terrain_entity).weights[1] = 255; // a paint stroke
     const std::uint64_t painted = update()->grass->terrain_revision;
     CHECK(painted != first);
-    world.registry.get<ecs::Terrain>(terrain_entity).heights[3] = 2000; // a sculpt stroke
+    world.registry.get<world::Terrain>(terrain_entity).heights[3] = 2000; // a sculpt stroke
     const std::uint64_t sculpted = update()->grass->terrain_revision;
     CHECK(sculpted != painted);
-    world.registry.get<ecs::Transform>(terrain_entity).position.y = 0.0F;
+    world.registry.get<world::Transform>(terrain_entity).position.y = 0.0F;
     CHECK(update()->grass->terrain_revision != sculpted);
     // A settings change is per frame.
     vegetation.grass.height_max = 0.9F;

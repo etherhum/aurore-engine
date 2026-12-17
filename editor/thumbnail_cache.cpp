@@ -3,7 +3,7 @@
 namespace aurore::editor {
 
 std::size_t PreviewKeyHash::operator()(const PreviewKey& key) const noexcept {
-    const std::size_t id_hash = std::hash<assets::AssetId>{}(key.id);
+    const std::size_t id_hash = std::hash<core::AssetId>{}(key.id);
     const auto kind = static_cast<std::size_t>(key.kind);
     return id_hash ^ ((kind + 0x9e3779b97f4a7c15ULL) + (id_hash << 6) + (id_hash >> 2));
 }
@@ -102,7 +102,7 @@ void ThumbnailCache::fail(const PreviewKey& key) {
     }
 }
 
-void ThumbnailCache::invalidate(assets::AssetId id) {
+void ThumbnailCache::invalidate(core::AssetId id) {
     for (auto& [key, entry] : entries_) {
         if (key.id == id) {
             repend(entry);
@@ -124,7 +124,7 @@ void ThumbnailCache::retry_failed() {
     }
 }
 
-void ThumbnailCache::retain(const std::function<bool(assets::AssetId)>& keep) {
+void ThumbnailCache::retain(const std::function<bool(core::AssetId)>& keep) {
     for (auto it = entries_.begin(); it != entries_.end();) {
         if (keep(it->first.id)) {
             ++it;

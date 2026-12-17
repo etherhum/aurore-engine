@@ -1,7 +1,7 @@
 #include "terrain_sculpt.hpp"
 
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -18,14 +18,14 @@ constexpr float kMaxSample = 65535.0F;
 constexpr std::size_t kMaxMarchSteps = std::size_t{1} << 20U;
 constexpr int kBisections = 24;
 
-[[nodiscard]] bool usable(const ecs::Terrain& terrain) noexcept {
+[[nodiscard]] bool usable(const world::Terrain& terrain) noexcept {
     const std::size_t n = terrain.sample_count;
     return n >= 2 && terrain.heights.size() == n * n && std::isfinite(terrain.spacing) &&
            terrain.spacing > 0.0F && std::isfinite(terrain.height_scale) &&
            terrain.height_scale > 0.0F;
 }
 
-[[nodiscard]] float half_extent(const ecs::Terrain& terrain) noexcept {
+[[nodiscard]] float half_extent(const world::Terrain& terrain) noexcept {
     return static_cast<float>(terrain.sample_count - 1) * terrain.spacing * 0.5F;
 }
 
@@ -60,14 +60,14 @@ SculptSettings clamp_sculpt_settings(SculptSettings settings) noexcept {
     settings.strength =
         clamp_or(settings.strength, kMinSculptStrength, kMaxSculptStrength, defaults.strength);
     settings.falloff = clamp_or(settings.falloff, 0.0F, 1.0F, defaults.falloff);
-    if (settings.layer >= ecs::kTerrainLayerCount) {
+    if (settings.layer >= world::kTerrainLayerCount) {
         settings.layer = defaults.layer;
     }
     return settings;
 }
 
 TerrainLayerShares
-terrain_layer_shares(const std::array<std::uint8_t, ecs::kTerrainLayerCount>& bytes) noexcept {
+terrain_layer_shares(const std::array<std::uint8_t, world::kTerrainLayerCount>& bytes) noexcept {
     TerrainLayerShares shares{};
     double total = 0.0;
     for (const std::uint8_t byte : bytes) {
@@ -83,7 +83,7 @@ terrain_layer_shares(const std::array<std::uint8_t, ecs::kTerrainLayerCount>& by
     return shares;
 }
 
-std::array<std::uint8_t, ecs::kTerrainLayerCount>
+std::array<std::uint8_t, world::kTerrainLayerCount>
 quantize_terrain_weights(const TerrainLayerShares& shares) noexcept {
     TerrainLayerShares wanted{};
     double total = 0.0;
@@ -91,7 +91,7 @@ quantize_terrain_weights(const TerrainLayerShares& shares) noexcept {
         wanted[i] = std::isfinite(shares[i]) ? std::max(shares[i], 0.0) : 0.0;
         total += wanted[i];
     }
-    std::array<std::uint8_t, ecs::kTerrainLayerCount> bytes{};
+    std::array<std::uint8_t, world::kTerrainLayerCount> bytes{};
     if (!(total > 0.0) || !std::isfinite(total)) {
         bytes[0] = 255;
         return bytes;
@@ -142,7 +142,7 @@ float sculpt_falloff_weight(float distance, float radius, float falloff) noexcep
     return 1.0F - (t * t * (3.0F - (2.0F * t)));
 }
 
-std::optional<TerrainHit> raycast_terrain(const ecs::Terrain& terrain, core::Vec3 translation,
+std::optional<TerrainHit> raycast_terrain(const world::Terrain& terrain, core::Vec3 translation,
                                           core::Vec3 origin, core::Vec3 direction,
                                           float max_distance) noexcept {
     if (!usable(terrain) || !std::isfinite(max_distance) || max_distance <= 0.0F) {
@@ -233,19 +233,19 @@ std::optional<TerrainHit> raycast_terrain(const ecs::Terrain& terrain, core::Vec
     return std::nullopt;
 }
 
-TerrainSculptStroke::TerrainSculptStroke(ecs::Entity entity, const ecs::Terrain& terrain,
+TerrainSculptStroke::TerrainSculptStroke(ecs::Entity entity, const world::Terrain& terrain,
                                          SculptSettings settings, TerrainPoint start)
     : entity_(entity), sample_count_(terrain.sample_count), spacing_(terrain.spacing),
       height_scale_(terrain.height_scale), settings_(clamp_sculpt_settings(settings)) {
     if (painting()) {
         original_weights_ = terrain.weights;
         shares_.resize(terrain.weights.size());
-        for (std::size_t i = 0; i + ecs::kTerrainLayerCount <= terrain.weights.size();
-             i += ecs::kTerrainLayerCount) {
+        for (std::size_t i = 0; i + world::kTerrainLayerCount <= terrain.weights.size();
+             i += world::kTerrainLayerCount) {
             const TerrainLayerShares shares =
                 terrain_layer_shares({terrain.weights[i], terrain.weights[i + 1],
                                       terrain.weights[i + 2], terrain.weights[i + 3]});
-            for (std::size_t l = 0; l < ecs::kTerrainLayerCount; ++l) {
+            for (std::size_t l = 0; l < world::kTerrainLayerCount; ++l) {
                 shares_[i + l] = static_cast<float>(shares[l]);
             }
         }
@@ -258,16 +258,17 @@ TerrainSculptStroke::TerrainSculptStroke(ecs::Entity entity, const ecs::Terrain&
         static_cast<double>(terrain.height_scale) * kMaxSample;
 }
 
-bool TerrainSculptStroke::matches(const ecs::Terrain& terrain) const noexcept {
+bool TerrainSculptStroke::matches(const world::Terrain& terrain) const noexcept {
     const std::size_t samples = std::size_t{sample_count_} * sample_count_;
-    const bool data = painting() ? terrain.weights.size() == original_weights_.size() &&
-                                       original_weights_.size() == samples * ecs::kTerrainLayerCount
-                                 : terrain.heights.size() == original_.size();
+    const bool data = painting()
+                          ? terrain.weights.size() == original_weights_.size() &&
+                                original_weights_.size() == samples * world::kTerrainLayerCount
+                          : terrain.heights.size() == original_.size();
     return !finished_ && terrain.sample_count == sample_count_ && data &&
            terrain.spacing == spacing_ && terrain.height_scale == height_scale_;
 }
 
-TerrainSampleRect TerrainSculptStroke::paint_dab(ecs::Terrain& terrain, float cx, float cz,
+TerrainSampleRect TerrainSculptStroke::paint_dab(world::Terrain& terrain, float cx, float cz,
                                                  std::uint32_t x0, std::uint32_t z0,
                                                  std::uint32_t x1, std::uint32_t z1,
                                                  float seconds) {
@@ -287,16 +288,16 @@ TerrainSampleRect TerrainSculptStroke::paint_dab(ecs::Terrain& terrain, float cx
             if (weight <= 0.0F) {
                 continue;
             }
-            const std::size_t base = ((std::size_t{z} * n) + x) * ecs::kTerrainLayerCount;
+            const std::size_t base = ((std::size_t{z} * n) + x) * world::kTerrainLayerCount;
             TerrainLayerShares shares{};
-            for (std::size_t l = 0; l < ecs::kTerrainLayerCount; ++l) {
+            for (std::size_t l = 0; l < world::kTerrainLayerCount; ++l) {
                 shares[l] = shares_[base + l];
             }
             paint_layer_shares(shares, settings_.layer, blend * weight);
-            const std::array<std::uint8_t, ecs::kTerrainLayerCount> bytes =
+            const std::array<std::uint8_t, world::kTerrainLayerCount> bytes =
                 quantize_terrain_weights(shares);
             bool differs = false;
-            for (std::size_t l = 0; l < ecs::kTerrainLayerCount; ++l) {
+            for (std::size_t l = 0; l < world::kTerrainLayerCount; ++l) {
                 shares_[base + l] = static_cast<float>(shares[l]);
                 differs |= terrain.weights[base + l] != bytes[l];
                 terrain.weights[base + l] = bytes[l];
@@ -318,7 +319,7 @@ TerrainSampleRect TerrainSculptStroke::paint_dab(ecs::Terrain& terrain, float cx
             .depth = changed_z1 - changed_z0 + 1};
 }
 
-TerrainSampleRect TerrainSculptStroke::dab(ecs::Terrain& terrain, TerrainPoint local,
+TerrainSampleRect TerrainSculptStroke::dab(world::Terrain& terrain, TerrainPoint local,
                                            float seconds) {
     const float half = static_cast<float>(sample_count_ - 1) * spacing_ * 0.5F;
     const float last = static_cast<float>(sample_count_ - 1);
@@ -425,7 +426,7 @@ TerrainSampleRect TerrainSculptStroke::dab(ecs::Terrain& terrain, TerrainPoint l
             .depth = changed_z1 - changed_z0 + 1};
 }
 
-TerrainSampleRect TerrainSculptStroke::stroke_to(ecs::Terrain& terrain, TerrainPoint local,
+TerrainSampleRect TerrainSculptStroke::stroke_to(world::Terrain& terrain, TerrainPoint local,
                                                  float seconds) {
     if (!matches(terrain) || !std::isfinite(local.x) || !std::isfinite(local.z)) {
         return {};
@@ -454,7 +455,7 @@ TerrainSampleRect TerrainSculptStroke::stroke_to(ecs::Terrain& terrain, TerrainP
     return changed;
 }
 
-bool TerrainSculptStroke::finish(const ecs::Terrain& terrain, EditHistory& history) {
+bool TerrainSculptStroke::finish(const world::Terrain& terrain, EditHistory& history) {
     const bool usable_stroke = matches(terrain) && !dirty_.empty();
     finished_ = true;
     if (!usable_stroke) {
@@ -462,7 +463,7 @@ bool TerrainSculptStroke::finish(const ecs::Terrain& terrain, EditHistory& histo
     }
     const std::size_t n = sample_count_;
     if (painting()) {
-        constexpr std::size_t kLayers = ecs::kTerrainLayerCount;
+        constexpr std::size_t kLayers = world::kTerrainLayerCount;
         std::vector<std::uint8_t> before;
         std::vector<std::uint8_t> after;
         before.reserve(dirty_.samples() * kLayers);
@@ -502,7 +503,7 @@ bool TerrainSculptStroke::finish(const ecs::Terrain& terrain, EditHistory& histo
     return true;
 }
 
-std::vector<core::Vec3> terrain_brush_ring(const ecs::Terrain& terrain, core::Vec3 translation,
+std::vector<core::Vec3> terrain_brush_ring(const world::Terrain& terrain, core::Vec3 translation,
                                            TerrainPoint center, float radius, int segments) {
     std::vector<core::Vec3> ring;
     if (!usable(terrain) || segments < 3 || !std::isfinite(radius) || !std::isfinite(center.x) ||
@@ -534,9 +535,9 @@ TerrainStrokeEnd finish_terrain_stroke(TerrainToolState& state) {
     end.settings = state.stroke->settings();
     if (state.stroke_scene != nullptr && state.stroke_history != nullptr) {
         ecs::Registry& registry = state.stroke_scene->registry();
-        if (registry.valid(end.entity) && registry.has<ecs::Terrain>(end.entity)) {
-            end.recorded =
-                state.stroke->finish(registry.get<ecs::Terrain>(end.entity), *state.stroke_history);
+        if (registry.valid(end.entity) && registry.has<world::Terrain>(end.entity)) {
+            end.recorded = state.stroke->finish(registry.get<world::Terrain>(end.entity),
+                                                *state.stroke_history);
         }
     }
     state.stroke.reset();
@@ -545,15 +546,15 @@ TerrainStrokeEnd finish_terrain_stroke(TerrainToolState& state) {
     return end;
 }
 
-TerrainToolFrame update_terrain_tool(TerrainToolState& state, scene::Scene& scene,
+TerrainToolFrame update_terrain_tool(TerrainToolState& state, scene_io::Scene& scene,
                                      EditHistory& history, const std::optional<CursorRay>& ray,
                                      bool pressed, bool down, float seconds) {
     TerrainToolFrame frame{};
     ecs::Registry& registry = scene.registry();
-    const std::optional<ecs::Entity> terrain_entity = scene::colliding_terrain(registry);
+    const std::optional<ecs::Entity> terrain_entity = world::colliding_terrain(registry);
     if (terrain_entity.has_value() && ray.has_value()) {
-        frame.hover = raycast_terrain(registry.get<ecs::Terrain>(*terrain_entity),
-                                      registry.get<ecs::Transform>(*terrain_entity).position,
+        frame.hover = raycast_terrain(registry.get<world::Terrain>(*terrain_entity),
+                                      registry.get<world::Transform>(*terrain_entity).position,
                                       ray->origin, ray->direction, kTerrainToolRayRange);
     }
 
@@ -578,7 +579,7 @@ TerrainToolFrame update_terrain_tool(TerrainToolState& state, scene::Scene& scen
         }
         if (frame.hover.has_value()) {
             frame.changed = !state.stroke
-                                 ->stroke_to(registry.get<ecs::Terrain>(*terrain_entity),
+                                 ->stroke_to(registry.get<world::Terrain>(*terrain_entity),
                                              frame.hover->local, seconds)
                                  .empty();
         }
@@ -586,7 +587,7 @@ TerrainToolFrame update_terrain_tool(TerrainToolState& state, scene::Scene& scen
     }
 
     if (state.active && pressed && down && frame.hover.has_value()) {
-        ecs::Terrain& terrain = registry.get<ecs::Terrain>(*terrain_entity);
+        world::Terrain& terrain = registry.get<world::Terrain>(*terrain_entity);
         state.settings = clamp_sculpt_settings(state.settings);
         state.stroke.emplace(*terrain_entity, terrain, state.settings, frame.hover->local);
         state.stroke_scene = &scene;

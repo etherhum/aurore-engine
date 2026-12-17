@@ -44,14 +44,14 @@ endif()
 add_library(aurore_compiler_options INTERFACE)
 
 if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(aurore_compiler_options INTERFACE /permissive- /W4 /WX /MP)
+    target_compile_options(aurore_compiler_options INTERFACE /permissive- /W4 /WX /MP /utf-8)
 elseif (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     if (MSVC)
         # clang-cl (MSVC-compatible driver): -Wall here maps to clang-cl's
         # very noisy /Wall-equivalent set (padding, unsafe-buffer-usage,
         # etc.), not clang's reasonable -Wall. Use /W4 like real MSVC
         # instead, and skip MSVC-only /std/MP switches clang-cl rejects.
-        target_compile_options(aurore_compiler_options INTERFACE /W4 /WX)
+        target_compile_options(aurore_compiler_options INTERFACE /W4 /WX /utf-8)
     else()
         target_compile_options(aurore_compiler_options INTERFACE -Wall -Wextra -Wpedantic -Werror)
     endif()

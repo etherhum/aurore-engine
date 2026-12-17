@@ -3,9 +3,9 @@
 // history entry, all through the ImGui-free code the Inspector calls.
 
 #include <aurore/assets/asset_manager.hpp>
-#include <aurore/ecs/components.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <limits>
@@ -17,20 +17,16 @@
 #include "../editor/entity_ops.hpp"
 #include "../editor/physics_authoring.hpp"
 #include "../editor/selection_state.hpp"
-#include "null_device.hpp"
+#include "fake_rhi.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::MeshBounds;
 using aurore::assets::SubMesh;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::MeshRenderer;
-using aurore::ecs::RigidBody;
-using aurore::ecs::Transform;
 using aurore::editor::ColliderShapeKind;
 using aurore::editor::EditHistory;
 using aurore::editor::PhysicsState;
@@ -38,7 +34,11 @@ using aurore::editor::SelectionState;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
 using aurore::physics::SphereShape;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Collider;
+using aurore::world::MeshRenderer;
+using aurore::world::RigidBody;
+using aurore::world::Transform;
 
 namespace editor = aurore::editor;
 
@@ -133,7 +133,7 @@ TEST_CASE("clamp_rigid_body keeps values inside the Inspector limits", "[editor]
     CHECK(body.mass == kThird);
     CHECK(body.friction == kThird);
     CHECK(body.restitution == kThird);
-    CHECK(aurore::scene::valid_rigid_body(body));
+    CHECK(aurore::world::valid_rigid_body(body));
 }
 
 TEST_CASE("clamp_collider keeps the centre and dimensions inside the limits", "[editor][physics]") {
@@ -143,7 +143,7 @@ TEST_CASE("clamp_collider keeps the centre and dimensions inside the limits", "[
     CHECK(box.center == Vec3{0.0F, editor::kMaxColliderCenter, -editor::kMaxColliderCenter});
     CHECK(box_of(box).half_extents ==
           Vec3{editor::kMinColliderSize, editor::kDefaultColliderSize, editor::kMaxColliderSize});
-    CHECK(aurore::scene::valid_collider(box));
+    CHECK(aurore::world::valid_collider(box));
 
     Collider sphere{.center = {kThird, -kThird, 1.0F}, .shape = SphereShape{.radius = -3.0F}};
     editor::clamp_collider(sphere);
@@ -474,8 +474,8 @@ TEST_CASE("A physics entry whose entity is gone clears the history and changes n
 
 TEST_CASE("physics_status_message explains why an entity is not a physics body",
           "[editor][physics][eligibility]") {
-    using aurore::scene::physics_ineligibility_message;
-    using aurore::scene::PhysicsIneligibility;
+    using aurore::world::physics_ineligibility_message;
+    using aurore::world::PhysicsIneligibility;
     World world;
     const auto status = [&](Entity entity) {
         return editor::physics_status_message(world.registry(), entity);

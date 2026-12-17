@@ -1,9 +1,9 @@
 #include "automation_commands.hpp"
 
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/terrain_data.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <cmath>
 #include <format>
@@ -92,7 +92,8 @@ CommandResult set_camera(OrbitCameraState& orbit, const json& args) {
 
 } // namespace
 
-void register_automation_commands(CommandRegistry& commands, std::function<scene::Scene&()> scene,
+void register_automation_commands(CommandRegistry& commands,
+                                  std::function<scene_io::Scene&()> scene,
                                   std::function<EditHistory&()> history, SelectionState& selection,
                                   OrbitCameraState& orbit,
                                   std::function<CommandResult()> frame_selected,
@@ -131,7 +132,7 @@ void register_automation_commands(CommandRegistry& commands, std::function<scene
                 return CommandResult::invalid_arguments("Unknown or invalid entity GUID");
             }
             if (playing() &&
-                (registry.has<ecs::Terrain>(entity) || registry.has<ecs::Vegetation>(entity))) {
+                (registry.has<world::Terrain>(entity) || registry.has<world::Vegetation>(entity))) {
                 return CommandResult::refused("Stop Play before deleting terrain or vegetation");
             }
             auto& edits = history();

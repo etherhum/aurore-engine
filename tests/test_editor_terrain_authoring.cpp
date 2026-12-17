@@ -3,13 +3,14 @@
 // settings, each one undo step that restores exactly; values kept in the range the scene loader
 // accepts; save/load and Play/Stop keep the authored terrain unchanged.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/height_image.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
@@ -29,8 +30,8 @@
 
 using namespace aurore;
 using aurore::ecs::Entity;
-using aurore::ecs::Terrain;
 using aurore::test::TempDir;
+using aurore::world::Terrain;
 
 namespace {
 
@@ -38,14 +39,14 @@ constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr std::uint32_t kSmall = 65;
 
 // A root entity with a Transform.
-Entity make_root(scene::Scene& scene) {
+Entity make_root(scene_io::Scene& scene) {
     const Entity entity = scene.registry().create();
-    scene.registry().emplace<ecs::Transform>(entity, ecs::Transform{});
+    scene.registry().emplace<world::Transform>(entity, world::Transform{});
     return entity;
 }
 
 // A root entity with a small generated terrain, the history cleared afterwards.
-Entity make_small_terrain(scene::Scene& scene, editor::EditHistory& history) {
+Entity make_small_terrain(scene_io::Scene& scene, editor::EditHistory& history) {
     const Entity entity = make_root(scene);
     REQUIRE(editor::add_terrain(scene.registry(), history, entity).ok);
     REQUIRE(editor::set_terrain_sample_count(scene.registry(), history, entity, kSmall).ok);
@@ -53,12 +54,12 @@ Entity make_small_terrain(scene::Scene& scene, editor::EditHistory& history) {
     return entity;
 }
 
-Terrain& terrain_of(scene::Scene& scene, Entity entity) {
+Terrain& terrain_of(scene_io::Scene& scene, Entity entity) {
     return scene.registry().get<Terrain>(entity);
 }
 
-assets::HeightImage ramp_image(std::uint32_t side) {
-    assets::HeightImage image{.width = side, .height = side, .samples = {}};
+core::HeightImage ramp_image(std::uint32_t side) {
+    core::HeightImage image{.width = side, .height = side, .samples = {}};
     image.samples.resize(static_cast<std::size_t>(side) * side);
     for (std::uint32_t z = 0; z < side; ++z) {
         for (std::uint32_t x = 0; x < side; ++x) {
@@ -69,7 +70,7 @@ assets::HeightImage ramp_image(std::uint32_t side) {
     return image;
 }
 
-void no_prepare(scene::Scene& /*scene*/) {}
+void no_prepare(scene_io::Scene& /*scene*/) {}
 
 } // namespace
 
@@ -97,15 +98,15 @@ TEST_CASE("clamped terrain settings are valid and keep each rule range ordered",
     CHECK(terrain.rules.rock_slope_min_degrees == 90.0F - editor::kMinTerrainSlopeGapDegrees);
     CHECK(terrain.rules.rock_slope_max_degrees == 90.0F);
     CHECK(terrain.rules.grass_height_max == 0.5F + editor::kMinTerrainHeightGap);
-    CHECK(terrain.generator.octaves == scene::kMaxTerrainOctaves);
+    CHECK(terrain.generator.octaves == world::kMaxTerrainOctaves);
     CHECK(terrain.generator.persistence == editor::kMaxAuthoredTerrainPersistence);
-    CHECK(terrain.generator.lacunarity == ecs::TerrainGenerator{}.lacunarity);
-    CHECK(scene::validate_terrain_settings(terrain).has_value());
+    CHECK(terrain.generator.lacunarity == world::TerrainGenerator{}.lacunarity);
+    CHECK(world::validate_terrain_settings(terrain).has_value());
 }
 
 TEST_CASE("Create > Terrain makes one selected root terrain entity in one undo step",
           "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
 
@@ -116,10 +117,10 @@ TEST_CASE("Create > Terrain makes one selected root terrain entity in one undo s
     REQUIRE(scene.registry().has<Terrain>(created));
     REQUIRE(scene.registry().has<ecs::Name>(created));
     CHECK(scene.registry().get<ecs::Name>(created).value == editor::kTerrainEntityName);
-    CHECK(scene.registry().has<ecs::Transform>(created));
-    CHECK(scene::validate_terrain(terrain_of(scene, created)).has_value());
-    CHECK(terrain_of(scene, created) == scene::make_generated_terrain(Terrain{}));
-    CHECK(scene::colliding_terrain(scene.registry()) == created);
+    CHECK(scene.registry().has<world::Transform>(created));
+    CHECK(world::validate_terrain(terrain_of(scene, created)).has_value());
+    CHECK(terrain_of(scene, created) == procedural::make_generated_terrain(Terrain{}));
+    CHECK(world::colliding_terrain(scene.registry()) == created);
     CHECK_FALSE(editor::terrain_status_message(scene.registry(), created).has_value());
 
     // One terrain per scene.
@@ -127,16 +128,16 @@ TEST_CASE("Create > Terrain makes one selected root terrain entity in one undo s
     CHECK(history.undo_count() == 1);
 
     REQUIRE(history.undo(scene, selection));
-    CHECK_FALSE(scene::choose_terrain(scene.registry()).found);
+    CHECK_FALSE(world::choose_terrain(scene.registry()).found);
     REQUIRE(history.redo(scene, selection));
-    const scene::TerrainChoice choice = scene::choose_terrain(scene.registry());
+    const world::TerrainChoice choice = world::choose_terrain(scene.registry());
     REQUIRE(choice.found);
-    CHECK(terrain_of(scene, choice.entity) == scene::make_generated_terrain(Terrain{}));
+    CHECK(terrain_of(scene, choice.entity) == procedural::make_generated_terrain(Terrain{}));
 }
 
 TEST_CASE("Add Component > Terrain and its removal are one undo step each, one per scene",
           "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity first = make_root(scene);
@@ -168,7 +169,7 @@ TEST_CASE("Add Component > Terrain and its removal are one undo step each, one p
 
 TEST_CASE("settings interactions are one undo step that keeps the terrain's data",
           "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = make_small_terrain(scene, history);
@@ -199,36 +200,36 @@ TEST_CASE("settings interactions are one undo step that keeps the terrain's data
 }
 
 TEST_CASE("a layer map is set and cleared as one undo step each", "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = make_small_terrain(scene, history);
-    const assets::AssetId texture = assets::AssetId::generate();
+    const core::AssetId texture = core::AssetId::generate();
 
     REQUIRE(editor::set_terrain_layer_texture(scene.registry(), history, entity,
-                                              ecs::kTerrainRockLayer,
+                                              world::kTerrainRockLayer,
                                               editor::TerrainLayerMap::Normal, texture)
                 .ok);
-    CHECK(terrain_of(scene, entity).layers[ecs::kTerrainRockLayer].normal == texture);
-    CHECK(editor::terrain_layer_map(terrain_of(scene, entity).layers[ecs::kTerrainRockLayer],
+    CHECK(terrain_of(scene, entity).layers[world::kTerrainRockLayer].normal == texture);
+    CHECK(editor::terrain_layer_map(terrain_of(scene, entity).layers[world::kTerrainRockLayer],
                                     editor::TerrainLayerMap::Normal) == texture);
     CHECK_FALSE(editor::set_terrain_layer_texture(scene.registry(), history, entity,
-                                                  ecs::kTerrainLayerCount,
+                                                  world::kTerrainLayerCount,
                                                   editor::TerrainLayerMap::Normal, texture)
                     .ok);
-    REQUIRE(
-        editor::set_terrain_layer_texture(scene.registry(), history, entity, ecs::kTerrainRockLayer,
-                                          editor::TerrainLayerMap::Normal, assets::AssetId::null())
-            .ok);
+    REQUIRE(editor::set_terrain_layer_texture(
+                scene.registry(), history, entity, world::kTerrainRockLayer,
+                editor::TerrainLayerMap::Normal, core::AssetId::null())
+                .ok);
     CHECK(history.undo_count() == 2);
     REQUIRE(history.undo(scene, selection));
-    CHECK(terrain_of(scene, entity).layers[ecs::kTerrainRockLayer].normal == texture);
+    CHECK(terrain_of(scene, entity).layers[world::kTerrainRockLayer].normal == texture);
     REQUIRE(history.undo(scene, selection));
-    CHECK(terrain_of(scene, entity).layers[ecs::kTerrainRockLayer].normal.is_null());
+    CHECK(terrain_of(scene, entity).layers[world::kTerrainRockLayer].normal.is_null());
 }
 
 TEST_CASE("Regenerate and a new size replace the data in one undo step each", "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = make_small_terrain(scene, history);
@@ -245,7 +246,7 @@ TEST_CASE("Regenerate and a new size replace the data in one undo step each", "[
     Terrain expected = original;
     expected.generator.seed = 99;
     CHECK(terrain_of(scene, entity) ==
-          scene::make_generated_terrain(editor::terrain_settings(expected)));
+          procedural::make_generated_terrain(editor::terrain_settings(expected)));
     // A data entry counts its heights and weights.
     CHECK(history.undo_bytes() > original.heights.size() * 2);
 
@@ -257,7 +258,7 @@ TEST_CASE("Regenerate and a new size replace the data in one undo step each", "[
     REQUIRE(editor::set_terrain_sample_count(scene.registry(), history, entity, 129).ok);
     CHECK(terrain_of(scene, entity).sample_count == 129);
     CHECK(terrain_of(scene, entity).heights.size() == static_cast<std::size_t>(129) * 129);
-    CHECK(scene::validate_terrain(terrain_of(scene, entity)).has_value());
+    CHECK(world::validate_terrain(terrain_of(scene, entity)).has_value());
     CHECK_FALSE(editor::set_terrain_sample_count(scene.registry(), history, entity, 100).ok);
     CHECK(editor::set_terrain_sample_count(scene.registry(), history, entity, 129).ok);
     CHECK(history.undo_count() == 1);
@@ -268,23 +269,23 @@ TEST_CASE("Regenerate and a new size replace the data in one undo step each", "[
 
 TEST_CASE("Import Height Map takes the image's size and samples in one undo step",
           "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = make_small_terrain(scene, history);
     const Terrain original = terrain_of(scene, entity);
 
-    const assets::HeightImage image = ramp_image(129);
+    const core::HeightImage image = ramp_image(129);
     REQUIRE(editor::import_terrain_heights(scene.registry(), history, entity, image).ok);
     const Terrain& imported = terrain_of(scene, entity);
     CHECK(imported.sample_count == 129);
-    CHECK(scene::validate_terrain(imported).has_value());
-    REQUIRE(scene::make_imported_terrain(editor::terrain_settings(original), image).has_value());
-    CHECK(imported == *scene::make_imported_terrain(editor::terrain_settings(original), image));
+    CHECK(world::validate_terrain(imported).has_value());
+    REQUIRE(world::make_imported_terrain(editor::terrain_settings(original), image).has_value());
+    CHECK(imported == *world::make_imported_terrain(editor::terrain_settings(original), image));
     CHECK(history.undo_count() == 1);
 
     // A non-square image and a side that is not 2^k + 1 are refused and change nothing.
-    assets::HeightImage wide = ramp_image(65);
+    core::HeightImage wide = ramp_image(65);
     wide.width = 129;
     wide.samples.resize(static_cast<std::size_t>(129) * 65);
     CHECK_FALSE(editor::import_terrain_heights(scene.registry(), history, entity, wide).ok);
@@ -313,7 +314,7 @@ TEST_CASE("Import Height Map takes the image's size and samples in one undo step
 }
 
 TEST_CASE("Apply Rules refills painted weights in one undo step", "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = make_small_terrain(scene, history);
@@ -342,13 +343,13 @@ TEST_CASE("Apply Rules refills painted weights in one undo step", "[editor][terr
     terrain_of(scene, entity).rules.rock_slope_max_degrees = 6.0F;
     REQUIRE(editor::apply_terrain_rules_action(scene.registry(), history, entity).ok);
     Terrain expected = terrain_of(scene, entity);
-    scene::apply_terrain_rules(expected);
+    world::apply_terrain_rules(expected);
     CHECK(terrain_of(scene, entity).weights == expected.weights);
     CHECK(terrain_of(scene, entity).weights != ruled.weights);
 }
 
 TEST_CASE("the Inspector explains a terrain that is not drawn", "[editor][terrain]") {
-    scene::Scene scene;
+    scene_io::Scene scene;
     editor::EditHistory history;
     const Entity drawn = make_small_terrain(scene, history);
     CHECK_FALSE(editor::terrain_status_message(scene.registry(), drawn).has_value());
@@ -374,7 +375,7 @@ TEST_CASE("the Inspector explains a terrain that is not drawn", "[editor][terrai
 
 TEST_CASE("an authored terrain saves, loads and survives Play/Stop unchanged",
           "[editor][terrain]") {
-    auto scene = std::make_unique<scene::Scene>();
+    auto scene = std::make_unique<scene_io::Scene>();
     editor::EditHistory history;
     editor::SelectionState selection;
     const Entity entity = make_small_terrain(*scene, history);
@@ -389,18 +390,18 @@ TEST_CASE("an authored terrain saves, loads and survives Play/Stop unchanged",
 
     const TempDir dir("aurore-editor-terrain-save");
     const std::filesystem::path path = dir.root / "authored.json";
-    scene->save(path);
-    scene::Scene loaded;
-    loaded.load(path);
-    const scene::TerrainChoice choice = scene::choose_terrain(loaded.registry());
+    REQUIRE(scene->save(path));
+    scene_io::Scene loaded;
+    REQUIRE(loaded.load(path));
+    const world::TerrainChoice choice = world::choose_terrain(loaded.registry());
     REQUIRE(choice.found);
     CHECK(loaded.registry().get<Terrain>(choice.entity) == authored);
 
     editor::PlaySession session;
     REQUIRE(session.play(scene, selection, no_prepare).status == editor::PlayStartStatus::Started);
-    CHECK(scene::colliding_terrain(scene->registry()).has_value());
+    CHECK(world::colliding_terrain(scene->registry()).has_value());
     REQUIRE(session.stop(scene, selection));
-    const scene::TerrainChoice restored = scene::choose_terrain(scene->registry());
+    const world::TerrainChoice restored = world::choose_terrain(scene->registry());
     REQUIRE(restored.found);
     CHECK(scene->registry().get<Terrain>(restored.entity) == authored);
 }

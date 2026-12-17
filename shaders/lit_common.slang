@@ -2,7 +2,7 @@
 // (ADR-0035 section 2 and its consequence "shares the lighting code through a common Slang module
 // rather than copying it", 0037:T002a). Moved unchanged from textured_mesh.frag.slang; included
 // (never compiled alone) after the includer has set its permutation keys:
-//   DEBUG_HEATMAP, ENABLE_SHADOWS, INSTANCED_TRANSFORM (see textured_mesh.frag.slang).
+//   DEBUG_HEATMAP, ENABLE_SHADOWS (see textured_mesh.frag.slang).
 // It declares the push constants, the set 0 lighting, shadow, environment and atmosphere bindings
 // and the bindless texture table, and ends with shade_surface(), the lit colour of one surface
 // point. The material inputs (MaterialParams at binding 1, or the terrain's layers at binding 17)
@@ -61,22 +61,13 @@
 #define ENABLE_SHADOWS 1
 #endif
 
-#ifndef INSTANCED_TRANSFORM
-#define INSTANCED_TRANSFORM 0
-#endif
-
-// 0036:T001 (ADR-0034 section 2 and its 2026-12-06 amendment): the scene renderer's permutation
-// (INSTANCED_TRANSFORM = 1) writes the RGBA16F HDR target, which the post pass resolves. Lit pixels
-// carry pre-exposed radiance (radiance times the scene's exposure) with alpha 1; display-referred
-// pixels (unlit draws, the preview rig, the heatmap) alpha 0, which the post pass passes through.
-// The aerial perspective and ACES move to the post pass. The world-space permutation of pbr_demo
-// and textured_mesh_demo (INSTANCED_TRANSFORM = 0) still writes the sRGB target directly, so it
-// keeps its in-shader aerial perspective, exposure and tone map, and alpha 1.
-#if INSTANCED_TRANSFORM
+// 0036:T001 (ADR-0034 section 2 and its 2026-12-06 amendment): the lit stages write the RGBA16F
+// HDR target, which the post pass resolves. Lit pixels carry pre-exposed radiance (radiance times
+// the scene's exposure) with alpha 1; display-referred pixels (unlit draws, the preview rig, the
+// heatmap) alpha 0, which the post pass passes through. The aerial perspective and ACES are applied
+// by the post pass (the in-shader sRGB path of the retired legacy samples was removed by 0043:T001,
+// ADR-0042; the aerial-perspective bindings below stay part of the shared set 0 layout until M43).
 static const float kDisplayReferredAlpha = 0.0;
-#else
-static const float kDisplayReferredAlpha = 1.0;
-#endif
 
 static const uint kInvalidBindlessIndex = 0xFFFFFFFFu;
 static const float kPi = 3.14159265358979323846;
@@ -341,28 +332,6 @@ float3 heatmap_color(uint count) {
     return lerp(kStops[i0], kStops[i0 + 1], frac);
 }
 
-// The aerial perspective (ADR-0033 section 3, 0035:T002a), before exposure: the radiance leaving
-// the surface is attenuated by the mean transmittance to the camera and the in-scattered sunlight
-// is added, both read from the froxel volume at this pixel and the fragment's distance (in km,
-// along the slice mapping). Nearer than the first slice's centre the volume fades to no effect.
-float3 apply_aerial_perspective(float3 color, float2 pixel, float3 worldPosition) {
-    const AtmosphereParams params = atmosphere[0];
-    if ((params.flags & kAtmosphereFlagAerialPerspective) == 0u) {
-        return color;
-    }
-    const float size = float(kAtmosphereAerialPerspectiveSize);
-    const float2 uv = pixel / float2(max(pc.screen_width, 1.0), max(pc.screen_height, 1.0));
-    const float distance =
-        length(worldPosition - pc.camera_position) * kAtmosphereKilometresPerSceneUnit;
-    const float w = aerial_perspective_slice_coordinate(distance);
-    const float first = 0.5 / size;
-    const float weight = saturate(w / first);
-    const float4 haze =
-        atmosphereAerialPerspective.SampleLevel(float3(uv, clamp(w, first, 1.0 - first)), 0.0);
-    const float transmittance = lerp(1.0, haze.a, weight);
-    const float3 inscattering = haze.rgb * params.sun_illuminance * weight;
-    return color * transmittance + inscattering;
-}
 
 // Image-based ambient light (ADR-0023 sections 3 to 5 and 7, 0024:T003a). The environment image
 // is authored in its own frame (environment_direction in environment_params.slang rotates a world
@@ -435,8 +404,7 @@ struct LitSurface {
 };
 
 // The lit colour of `surface` at the pixel `frag_coord`: the ambient light, the shadowed sun and
-// the cluster's point lights, then the INSTANCED_TRANSFORM output convention (pre-exposed radiance
-// with alpha 1, or the aerial perspective, exposure and tone map), or the cluster heatmap.
+// the cluster's point lights as pre-exposed radiance with alpha 1, or the cluster heatmap.
 float4 shade_surface(LitSurface surface, float4 frag_coord) {
     const float3 worldPosition = surface.world_position;
     const float3 N = surface.normal;
@@ -479,8 +447,7 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
 #else
     // spec 0009 T013: shadows disabled - compiled out entirely, not
     // just multiplied by 1.0, so this permutation never touches the
-    // shadowCascades/shadowMap bindings at all (samples/
-    // textured_mesh_demo, samples/pbr_demo).
+    // shadowCascades/shadowMap bindings at all.
     const float shadow_factor = 1.0;
 #endif
     color += evaluate_brdf(N, V, sun_L, albedo, roughness, metallic,
@@ -531,15 +498,7 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
                                point_light.color * point_light.intensity * attenuation);
     }
 
-#if INSTANCED_TRANSFORM
     // Pre-exposed radiance for the post pass, which applies the aerial perspective and ACES.
     return float4(color * environment_exposure(environment), 1.0);
-#else
-    color = apply_aerial_perspective(color, frag_coord.xy, worldPosition);
-
-    // The scene's manual exposure, then the tone map (ADR-0033 section 5).
-    color = aces_approx(color * environment_exposure(environment));
-    return float4(color, 1.0);
-#endif
 #endif
 }

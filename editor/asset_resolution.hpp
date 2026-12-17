@@ -1,7 +1,7 @@
 #pragma once
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/registry.hpp>
 
 #include <cstddef>
@@ -18,7 +18,7 @@ namespace aurore::editor {
 // preserves it; no remap, no placeholder mesh) and is not drawn (AssetManager::find returns
 // nullptr). It is never an error: a scene load does not fail for unresolved meshes.
 struct UnresolvedMesh {
-    assets::AssetId id;
+    core::AssetId id;
     assets::ResolveStatus status = assets::ResolveStatus::NotInCatalog;
     std::string detail;
 };
@@ -48,7 +48,7 @@ struct MeshResolution {
 // loaded keeps its entities and its reference untouched (saving preserves it) and draws the
 // editor's error material (collect_scene_draws); it is reported by one warning, never an error.
 struct UnresolvedMaterial {
-    assets::AssetId id;
+    core::AssetId id;
     assets::ResolveStatus status = assets::ResolveStatus::NotInCatalog;
     std::string detail;
 };

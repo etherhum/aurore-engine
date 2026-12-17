@@ -777,3 +777,31 @@ Bundle (COMPLETE 2026-12-13, [demo](.specify/specs/0041-agent-harness/plan.md#hu
 
 Bundle (COMPLETE 2026-12-17, [demo](.specify/specs/0042-editor-automation/plan.md#human-demo), ADR-0040 as amended): `.specify/specs/0042-editor-automation/` (spec R1-R11, plan, research, tasks T001-T009 with T005a-T005c from 0041 by ADR-0041).
 
+- [x] F4301 — M42 layering and hygiene: an `ecs` kernel on `core`, `world`,
+      `procedural` and `scene_io` modules, `core::AssetId`, `expected` at module
+      boundaries, crash-safe saves, a logging facade, UTF-8 paths, legacy samples
+      retired, shared RHI test fakes.
+
+Bundle (APPROVED 2026-12-17, [ADR-0042](docs/decisions/ADR-0042-layering-and-hygiene.md)): `.specify/specs/0043-architecture-layering/` (spec R1-R7 with the M42-M45 objective's decision batch, plan, research, tasks T001-T008 with T004b).
+
+- [ ] F4401 — M43 backend-neutral RHI: capabilities, per-pipeline push
+      constants, safe frames, shader blobs and library with a Metal probe, GPU
+      layouts generated from Slang, an upload service, a bindless table plus
+      typed parameter blocks, renderer features out of `rhi::Device`.
+
+Bundle (APPROVED 2026-12-17, [ADR-0043](docs/decisions/ADR-0043-backend-neutral-rhi.md)): `.specify/specs/0044-backend-neutral-rhi/` (spec R1-R9, plan, research, tasks T001-T009).
+
+- [ ] F4501 — M44 graph-built frame pipeline: a complete render graph
+      (buffers, compute, load/store, transient aliasing, async compute where
+      faster), feature modules, CPU culling, quality profiles, an in-frame
+      time-sliced sky rebuild.
+
+Bundle (APPROVED 2026-12-17, [ADR-0044](docs/decisions/ADR-0044-graph-frame-pipeline.md)): `.specify/specs/0045-graph-frame-pipeline/` (spec R1-R7 with R3a-R3b, plan, research, tasks T001-T009 with T005a-T005b).
+
+- [ ] F4601 — M45 jobs and data at scale: enkiTS jobs shared with Jolt,
+      settings-driven physics capacity with per-tile tree compounds, an asset
+      database and budgeted residency replacing `AssetManager`, a
+      world-partition ADR.
+
+Bundle (APPROVED 2026-12-17, [ADR-0045](docs/decisions/ADR-0045-jobs-physics-scale-asset-residency.md)): `.specify/specs/0046-jobs-and-scale/` (spec R1-R7, plan, research, tasks T001-T008).
+

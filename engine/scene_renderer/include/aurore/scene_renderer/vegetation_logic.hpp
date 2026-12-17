@@ -55,7 +55,7 @@ inline constexpr std::size_t kMaxVegetationOutputBytes = std::size_t{512} << 20U
 // most 65535 groups, Vulkan's minimum maxComputeWorkGroupCount.
 inline constexpr std::uint32_t kMaxVegetationInstances = 65535U * kVegetationGroupSize;
 
-// One stored plant (the 24 B record of ecs::PlantInstance and the `.veg` sidecar; this module
+// One stored plant (the 24 B record of world::PlantInstance and the `.veg` sidecar; this module
 // does not depend on ecs).
 struct VegetationInstance {
     std::uint32_t plant_type = 0;

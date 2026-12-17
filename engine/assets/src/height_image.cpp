@@ -1,5 +1,7 @@
 #include "aurore/assets/height_image.hpp"
 
+#include <aurore/core/utf8.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <climits>
@@ -20,7 +22,7 @@ struct StbFree {
 };
 
 std::string lower_extension(const std::filesystem::path& path) {
-    std::string extension = path.extension().string();
+    std::string extension = core::to_utf8(path.extension());
     std::ranges::transform(extension, extension.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return extension;
@@ -28,7 +30,7 @@ std::string lower_extension(const std::filesystem::path& path) {
 
 } // namespace
 
-std::expected<HeightImage, std::string>
+std::expected<core::HeightImage, std::string>
 decode_png_height_image(std::span<const std::byte> encoded) {
     if (encoded.empty()) {
         return std::unexpected(std::string("the height image file is empty"));
@@ -60,7 +62,7 @@ decode_png_height_image(std::span<const std::byte> encoded) {
         return std::unexpected(std::string("cannot decode the height image: ") +
                                (reason != nullptr ? reason : "unknown error"));
     }
-    HeightImage image;
+    core::HeightImage image;
     image.width = static_cast<std::uint32_t>(width);
     image.height = static_cast<std::uint32_t>(height);
     const std::size_t count = static_cast<std::size_t>(image.width) * image.height;
@@ -68,7 +70,8 @@ decode_png_height_image(std::span<const std::byte> encoded) {
     return image;
 }
 
-std::expected<HeightImage, std::string> decode_r16_height_image(std::span<const std::byte> raw) {
+std::expected<core::HeightImage, std::string>
+decode_r16_height_image(std::span<const std::byte> raw) {
     if (raw.empty() || raw.size() % 2 != 0) {
         return std::unexpected("a .r16 file needs an even, non-zero byte count (it has " +
                                std::to_string(raw.size()) + ")");
@@ -80,7 +83,7 @@ std::expected<HeightImage, std::string> decode_r16_height_image(std::span<const 
                                std::to_string(kMaxHeightImageSide) + " samples per side (it has " +
                                std::to_string(count) + " samples)");
     }
-    HeightImage image;
+    core::HeightImage image;
     image.width = static_cast<std::uint32_t>(side);
     image.height = static_cast<std::uint32_t>(side);
     image.samples.resize(count);
@@ -92,7 +95,7 @@ std::expected<HeightImage, std::string> decode_r16_height_image(std::span<const 
     return image;
 }
 
-std::expected<HeightImage, std::string> load_height_image(const std::filesystem::path& path) {
+std::expected<core::HeightImage, std::string> load_height_image(const std::filesystem::path& path) {
     const std::string extension = lower_extension(path);
     if (extension != ".png" && extension != ".r16") {
         return std::unexpected("unsupported height image extension \"" + extension +
@@ -100,7 +103,7 @@ std::expected<HeightImage, std::string> load_height_image(const std::filesystem:
     }
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
-        return std::unexpected("cannot open " + path.string());
+        return std::unexpected("cannot open " + core::to_utf8(path));
     }
     std::vector<char> data{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     const std::span<const std::byte> bytes(reinterpret_cast<const std::byte*>(data.data()),

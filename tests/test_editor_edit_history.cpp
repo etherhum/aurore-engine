@@ -1,9 +1,9 @@
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -18,23 +18,23 @@
 #include "../editor/entity_ops.hpp"
 #include "../editor/selection_state.hpp"
 
-using aurore::assets::AssetId;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
 using aurore::ecs::EntityGuid;
 using aurore::ecs::kNullEntity;
-using aurore::ecs::MeshRenderer;
 using aurore::ecs::Name;
-using aurore::ecs::Transform;
 using aurore::editor::DemoColor;
 using aurore::editor::EditHistory;
 using aurore::editor::EditHistoryLimits;
 using aurore::editor::parent_slot;
 using aurore::editor::ParentSlot;
 using aurore::editor::SelectionState;
-using aurore::scene::Children;
-using aurore::scene::Parent;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
+using aurore::world::Children;
+using aurore::world::MeshRenderer;
+using aurore::world::Parent;
+using aurore::world::Transform;
 
 namespace {
 
@@ -936,8 +936,8 @@ TEST_CASE("Float noise is not an edit but a real change is", "[editor][history]"
 
 namespace {
 
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
+using aurore::world::Light;
+using aurore::world::LightType;
 
 Entity make_light(World& world, LightType type = LightType::Point) {
     return world.history.create_light(world.scene, world.selection, kNullEntity, type);
@@ -969,7 +969,7 @@ TEST_CASE("create_light is one entry: undo removes the light, redo restores it e
     REQUIRE(world.registry().has<Light>(restored));
     CHECK(light_of(world, restored).type == LightType::Point);
     CHECK(light_of(world, restored).intensity ==
-          aurore::ecs::default_light(LightType::Point).intensity);
+          aurore::world::default_light(LightType::Point).intensity);
     CHECK(world.registry().get<Name>(restored).value == "Point Light");
 }
 
@@ -1074,7 +1074,7 @@ TEST_CASE("Beginning a Light or a Transform interaction ends the open one of the
 
     REQUIRE(world.undo());
     CHECK(light_of(world, lamp).intensity ==
-          aurore::ecs::default_light(LightType::Point).intensity);
+          aurore::world::default_light(LightType::Point).intensity);
     CHECK(world.x(lamp) == 3.0F);
     REQUIRE(world.undo());
     CHECK(world.x(lamp) == start_x);
@@ -1091,7 +1091,7 @@ TEST_CASE("Undo ends an open Light interaction first and a deleted target record
     REQUIRE(world.undo()); // the open drag becomes the newest entry and is undone
     CHECK_FALSE(world.history.light_edit_open());
     CHECK(light_of(world, lamp).intensity ==
-          aurore::ecs::default_light(LightType::Point).intensity);
+          aurore::world::default_light(LightType::Point).intensity);
 
     world.history.begin_light_edit(world.registry(), other);
     light_of(world, other).intensity = 5.0F;
@@ -1143,8 +1143,8 @@ TEST_CASE("A Light entry whose component is gone logs, clears the history and mu
 namespace {
 
 using aurore::assets::MaterialAsset;
-using aurore::ecs::MaterialRef;
 using aurore::editor::MaterialApplier;
+using aurore::world::MaterialRef;
 
 // The resident materials as the history sees them: values by id, with a switch that makes the
 // next applies fail (a texture that cannot be resolved, a full table).
@@ -1328,7 +1328,7 @@ TEST_CASE("Beginning a material, Light or Transform interaction ends the open on
     CHECK(world.history.undo_count() == 2); // the material interaction ended
     CHECK_FALSE(world.history.material_edit_open());
 
-    world.registry().emplace<aurore::ecs::Light>(a, aurore::ecs::Light{});
+    world.registry().emplace<aurore::world::Light>(a, aurore::world::Light{});
     world.store.values[world.rock] = with_roughness(0.4F);
     world.history.begin_material_edit(world.registry(), world.rock);
     world.store.values[world.rock] = with_roughness(0.45F);
@@ -1440,8 +1440,8 @@ TEST_CASE("Material entries obey the entry and byte bounds with the other entrie
 // behind delete-undo, redo and duplicate-undo/redo carry them exactly.
 TEST_CASE("Delete and duplicate undo/redo keep the rigid body and collider exactly",
           "[editor][history][physics]") {
-    using aurore::ecs::Collider;
-    using aurore::ecs::RigidBody;
+    using aurore::world::Collider;
+    using aurore::world::RigidBody;
     World world;
     const Entity crate = world.make("Crate");
     const RigidBody body{.motion_type = aurore::physics::MotionType::Dynamic,

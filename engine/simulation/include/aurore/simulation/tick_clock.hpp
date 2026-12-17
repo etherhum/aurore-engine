@@ -1,17 +1,16 @@
 #pragma once
 
 #include <aurore/input/actions.hpp>
-#include <aurore/physics/physics_backend.hpp>
+#include <aurore/physics/types.hpp>
 
 #include <cstdint>
 #include <utility>
 
 namespace aurore::simulation {
 
-// The one simulation clock (ADR-0027 section 5, amending ADR-0013): it owns the fixed step that
-// PhysicsBackend::step applies internally, with the same arithmetic, so a caller that runs one
-// backend tick (PhysicsBackend::step_one_tick, PhysicsSync::tick) per clock tick simulates
-// exactly what step(frame_delta) would:
+// The one simulation clock (ADR-0027 section 5, amending ADR-0013; the only fixed-step accumulator
+// since 0043:T001 removed PhysicsBackend::step(float), ADR-0042). A caller runs one backend tick
+// (PhysicsBackend::step_one_tick, PhysicsSync::tick) per clock tick:
 // - ticks of physics::kFixedTickSeconds (1/60 s); the fractional remainder is kept;
 // - a frame delta above kMaxFrameSeconds (0.25 s) is clamped and the excess discarded;
 // - at most kMaxTicksPerFrame (15) ticks per frame, with no catch-up debt.
@@ -33,7 +32,7 @@ public:
                 OnTick&& on_tick) {
         const int due = consume_due_ticks(frame_delta_seconds);
         actions_.add_frame(frame_actions);
-        for (int tick = 0; tick < due; ++tick) {
+        for (int index = 0; index < due; ++index) {
             on_tick(actions_.take_tick());
             ++total_ticks_;
         }

@@ -1,8 +1,8 @@
-#include <aurore/assets/asset_id.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/scene/component_serialization.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/component_serialization.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <limits>
@@ -17,12 +17,13 @@
 namespace {
 
 namespace ecs = aurore::ecs;
-using aurore::assets::AssetId;
+namespace world = aurore::world;
+using aurore::core::AssetId;
 using aurore::editor::CommandRegistry;
 using aurore::editor::CommandResult;
 using aurore::editor::EditHistory;
 using aurore::editor::SelectionState;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using nlohmann::json;
 
 constexpr ecs::EntityGuid kGuid{0xfedcba9876543210ULL};
@@ -36,14 +37,14 @@ struct World {
 
     World() {
         auto& registry = scene.registry();
-        registry.emplace<ecs::Transform>(entity);
+        registry.emplace<world::Transform>(entity);
         registry.emplace<ecs::Name>(entity, ecs::Name{.value = "Lamp"});
-        registry.emplace<ecs::Light>(entity, ecs::default_light(ecs::LightType::Point));
+        registry.emplace<world::Light>(entity, world::default_light(world::LightType::Point));
     }
 
     json serialized() {
         json result = json::object();
-        for (const auto& entry : aurore::scene::component_registry()) {
+        for (const auto& entry : aurore::scene_io::component_registry()) {
             if (entry.has(scene.registry(), entity)) {
                 result[entry.name] = entry.save(scene.registry(), entity);
             }
@@ -99,14 +100,14 @@ TEST_CASE("entity.set changes one serialized component in a single undoable step
     Commands commands;
     auto& world = commands.world;
     auto& registry = world.scene.registry();
-    registry.emplace<ecs::MeshRenderer>(world.entity,
-                                        ecs::MeshRenderer{.mesh = AssetId::generate()});
-    registry.emplace<ecs::MaterialRef>(world.entity,
-                                       ecs::MaterialRef{.material = AssetId::generate()});
-    registry.emplace<ecs::RigidBody>(world.entity);
-    registry.emplace<ecs::Collider>(world.entity);
-    registry.emplace<ecs::Camera>(world.entity);
-    registry.emplace<ecs::CharacterController>(world.entity);
+    registry.emplace<world::MeshRenderer>(world.entity,
+                                          world::MeshRenderer{.mesh = AssetId::generate()});
+    registry.emplace<world::MaterialRef>(world.entity,
+                                         world::MaterialRef{.material = AssetId::generate()});
+    registry.emplace<world::RigidBody>(world.entity);
+    registry.emplace<world::Collider>(world.entity);
+    registry.emplace<world::Camera>(world.entity);
+    registry.emplace<world::CharacterController>(world.entity);
 
     const json before = world.serialized();
     REQUIRE(commands.get().data.at("components") == before);
@@ -152,7 +153,7 @@ TEST_CASE("A Transform edit below the gizmo tolerance remains undoable",
     constexpr float delta = 1.0e-6F;
     transform.at("position").at(0) = delta;
     REQUIRE(commands.set("Transform", transform).ok());
-    CHECK(world.scene.registry().get<ecs::Transform>(world.entity).position.x == delta);
+    CHECK(world.scene.registry().get<world::Transform>(world.entity).position.x == delta);
     REQUIRE(world.history.undo(world.scene, world.selection));
     CHECK(world.serialized() == before);
 }
@@ -189,7 +190,7 @@ TEST_CASE("entity.set separates a light colour edit from an open Inspector inter
     auto& registry = world.scene.registry();
     const auto original = world.serialized();
     world.history.begin_light_edit(registry, world.entity);
-    registry.get<ecs::Light>(world.entity).intensity = 128.0F;
+    registry.get<world::Light>(world.entity).intensity = 128.0F;
     const auto scrubbed = world.serialized();
     REQUIRE(commands.set("Light", {{"color", {0.5, 0.75, 0.25}}}).ok());
     CHECK(world.history.undo_count() == 2);
@@ -203,8 +204,8 @@ TEST_CASE("Invalid entity arguments leave component values and the redo branch i
           "[editor][commands][entity]") {
     Commands commands;
     auto& world = commands.world;
-    world.scene.registry().emplace<ecs::MeshRenderer>(
-        world.entity, ecs::MeshRenderer{.mesh = AssetId::generate()});
+    world.scene.registry().emplace<world::MeshRenderer>(
+        world.entity, world::MeshRenderer{.mesh = AssetId::generate()});
     const auto before = world.serialized();
     REQUIRE(commands.set("Name", "Redo target").ok());
     REQUIRE(world.history.undo(world.scene, world.selection));

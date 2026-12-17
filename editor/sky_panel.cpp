@@ -16,7 +16,7 @@ namespace {
 // A drag or a typed value brackets a history interaction so it is one undo step; `apply` runs
 // after the interaction was opened (the same bracket as the Environment section).
 template <typename Apply>
-void drag_edit(scene::Scene& scene, EditHistory& history, bool changed, Apply&& apply) {
+void drag_edit(scene_io::Scene& scene, EditHistory& history, bool changed, Apply&& apply) {
     if (ImGui::IsItemActivated()) {
         history.begin_environment_edit(scene.registry());
     }
@@ -30,7 +30,7 @@ void drag_edit(scene::Scene& scene, EditHistory& history, bool changed, Apply&& 
 
 } // namespace
 
-void draw_sky_section(scene::Scene& scene, EditHistory& history) {
+void draw_sky_section(scene_io::Scene& scene, EditHistory& history) {
     ImGui::Begin("Scene");
     if (ImGui::CollapsingHeader("Sky and exposure", ImGuiTreeNodeFlags_DefaultOpen)) {
         float ev100 = scene.exposure().ev100;
@@ -38,7 +38,7 @@ void draw_sky_section(scene::Scene& scene, EditHistory& history) {
             ImGui::DragFloat("Exposure (EV100)##sky", &ev100, 0.05F, core::kMinEv100,
                              core::kMaxEv100, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         drag_edit(scene, history, ev_changed,
-                  [&] { set_scene_exposure(scene, history, scene::ExposureSettings{ev100}); });
+                  [&] { set_scene_exposure(scene, history, world::ExposureSettings{ev100}); });
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Higher values darken the lit view (15: a sunny day, about 9: "
                               "an interior).");
@@ -53,8 +53,8 @@ void draw_sky_section(scene::Scene& scene, EditHistory& history) {
                               "with it, in place of the environment image.");
         }
 
-        if (const std::optional<scene::SkySettings> current = scene.sky(); current.has_value()) {
-            scene::SkySettings edited = *current;
+        if (const std::optional<world::SkySettings> current = scene.sky(); current.has_value()) {
+            world::SkySettings edited = *current;
 
             float aerosol = edited.aerosol_density;
             const bool aerosol_changed =
@@ -94,7 +94,7 @@ void draw_sky_section(scene::Scene& scene, EditHistory& history) {
     ImGui::End();
 }
 
-void draw_fog_section(scene::Scene& scene, EditHistory& history) {
+void draw_fog_section(scene_io::Scene& scene, EditHistory& history) {
     ImGui::Begin("Scene");
     if (ImGui::CollapsingHeader("Volumetric fog", ImGuiTreeNodeFlags_DefaultOpen)) {
         bool fog_on = scene.fog().has_value();
@@ -106,8 +106,8 @@ void draw_fog_section(scene::Scene& scene, EditHistory& history) {
                               "lights, volumetric near the camera.");
         }
 
-        if (const std::optional<scene::FogSettings> current = scene.fog(); current.has_value()) {
-            scene::FogSettings edited = *current;
+        if (const std::optional<world::FogSettings> current = scene.fog(); current.has_value()) {
+            world::FogSettings edited = *current;
             // One drag of `value` edits one member of `edited` and writes the whole fog.
             const auto drag = [&](const char* label, float* value, float speed, float low,
                                   float high, const char* format, ImGuiSliderFlags flags,
@@ -134,8 +134,8 @@ void draw_fog_section(scene::Scene& scene, EditHistory& history) {
             drag_edit(scene, history, albedo_changed,
                       [&] { set_scene_fog(scene, history, edited); });
 
-            drag("Anisotropy##fog", &edited.anisotropy, 0.005F, -scene::kFogMaxAnisotropy,
-                 scene::kFogMaxAnisotropy, "%.3f", ImGuiSliderFlags_None,
+            drag("Anisotropy##fog", &edited.anisotropy, 0.005F, -world::kFogMaxAnisotropy,
+                 world::kFogMaxAnisotropy, "%.3f", ImGuiSliderFlags_None,
                  "Forward scattering toward the light above 0 (bright halos around the sun "
                  "and the lamps).");
             drag("Noise strength##fog", &edited.noise_strength, 0.005F, 0.0F, 1.0F, "%.3f",
@@ -145,13 +145,13 @@ void draw_fog_section(scene::Scene& scene, EditHistory& history) {
                  "The size of the noise's features.");
 
             // The fog drifts with the scene's wind (ADR-0037 section 5), shared with the plants.
-            scene::WindSettings wind = scene.wind();
+            world::WindSettings wind = scene.wind();
             const bool wind_changed = ImGui::DragFloat3("Wind (m/s)##fog", wind.velocity.data(),
                                                         0.05F, -100.0F, 100.0F, "%.2f");
             drag_edit(scene, history, wind_changed, [&] { set_scene_wind(scene, history, wind); });
 
             drag("Volumetric distance (m)##fog", &edited.volumetric_distance, 0.5F,
-                 scene::kFogMinVolumetricDistance, scene::kFogMaxVolumetricDistance, "%.1f",
+                 world::kFogMinVolumetricDistance, world::kFogMaxVolumetricDistance, "%.1f",
                  ImGuiSliderFlags_Logarithmic,
                  "The fog is volumetric (shafts, lamps) up to this distance and analytic beyond.");
         }

@@ -6,8 +6,8 @@
 #include <aurore/core/camera.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/lighting/fog.hpp>
-#include <aurore/scene/fog_settings.hpp>
-#include <aurore/scene/wind_settings.hpp>
+#include <aurore/world/fog_settings.hpp>
+#include <aurore/world/wind_settings.hpp>
 
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -96,7 +96,7 @@ TEST_CASE("fog settings: defaults are valid, every out-of-range field is named, 
           }) == nullptr);
 
     // The scene module stores the same settings (it does not link lighting).
-    const aurore::scene::FogSettings scene_defaults;
+    const aurore::world::FogSettings scene_defaults;
     CHECK(scene_defaults.density == defaults.density);
     CHECK(scene_defaults.base_height == defaults.base_height);
     CHECK(scene_defaults.height_falloff == defaults.height_falloff);
@@ -107,14 +107,14 @@ TEST_CASE("fog settings: defaults are valid, every out-of-range field is named, 
     CHECK(scene_defaults.noise_strength == defaults.noise_strength);
     CHECK(scene_defaults.noise_scale == defaults.noise_scale);
     // The fog drifts with the scene wind (ADR-0037 section 5), whose default is the fog's.
-    const aurore::scene::WindSettings wind_defaults;
+    const aurore::world::WindSettings wind_defaults;
     CHECK(wind_defaults.velocity[0] == defaults.wind.x);
     CHECK(wind_defaults.velocity[1] == defaults.wind.y);
     CHECK(wind_defaults.velocity[2] == defaults.wind.z);
     CHECK(scene_defaults.volumetric_distance == defaults.volumetric_distance);
-    CHECK(aurore::scene::kFogMaxAnisotropy == lighting::kFogMaxAnisotropy);
-    CHECK(aurore::scene::kFogMinVolumetricDistance == lighting::kFogMinVolumetricDistance);
-    CHECK(aurore::scene::kFogMaxVolumetricDistance == lighting::kFogMaxVolumetricDistance);
+    CHECK(aurore::world::kFogMaxAnisotropy == lighting::kFogMaxAnisotropy);
+    CHECK(aurore::world::kFogMinVolumetricDistance == lighting::kFogMinVolumetricDistance);
+    CHECK(aurore::world::kFogMaxVolumetricDistance == lighting::kFogMaxVolumetricDistance);
 }
 
 TEST_CASE("make_fog_params copies the settings, sets the volume constants and the flag, and "

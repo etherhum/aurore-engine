@@ -8,12 +8,12 @@
 // 0038:T002 (ADR-0037 sections 5 and 7): version 5 moves the fog's wind into the root `wind`
 // (test_vegetation_data.cpp). 0042:T001 (ADR-0040 Decision 4) adds entity GUIDs in version 6.
 #include <aurore/core/light_units.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/fog_settings.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/scene_migration.hpp>
-#include <aurore/scene/sky_settings.hpp>
+#include <aurore/scene_io/fog_settings.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/scene_io/scene_migration.hpp>
+#include <aurore/scene_io/sky_settings.hpp>
+#include <aurore/world/components.hpp>
 
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -29,16 +29,17 @@
 
 #include "test_scratch.hpp"
 
-using aurore::ecs::Light;
-using aurore::ecs::LightType;
-using aurore::ecs::Transform;
-using aurore::scene::ExposureSettings;
-using aurore::scene::FogSettings;
-using aurore::scene::Scene;
-using aurore::scene::SkySettings;
+using aurore::scene_io::Scene;
+using aurore::world::ExposureSettings;
+using aurore::world::FogSettings;
+using aurore::world::Light;
+using aurore::world::LightType;
+using aurore::world::SkySettings;
+using aurore::world::Transform;
 using Catch::Approx;
 namespace core = aurore::core;
-namespace scene = aurore::scene;
+namespace scene_io = aurore::scene_io;
+namespace world = aurore::world;
 
 namespace {
 
@@ -121,7 +122,7 @@ std::vector<Light> lights_of(Scene& loaded) {
 TEST_CASE("the version 1 to 2 migration scales the intensities and adds the default exposure",
           "[scene][migration]") {
     const nlohmann::json v1 = version_1_document();
-    const nlohmann::json v2 = scene::migrate_scene_v1_to_v2(v1);
+    const nlohmann::json v2 = scene_io::migrate_scene_v1_to_v2(v1);
 
     // The expected version 2 document: the same document with exactly these changes.
     nlohmann::json expected = v1;
@@ -138,28 +139,28 @@ TEST_CASE("the version 1 to 2 migration scales the intensities and adds the defa
     // A stray version 1 `sky` key (ignored by version 1 readers) never turns the sky on.
     nlohmann::json with_sky = v1;
     with_sky["sky"] = {{"aerosol_density", 2.0}};
-    CHECK(scene::migrate_scene_v1_to_v2(with_sky) == expected);
+    CHECK(scene_io::migrate_scene_v1_to_v2(with_sky) == expected);
     // The input is not modified (a pure function of its argument).
     CHECK(v1 == version_1_document());
 }
 
 TEST_CASE("the migration refuses a document that is not version 1, and the chain reads 1 to 6",
           "[scene][migration]") {
-    nlohmann::json v2 = scene::migrate_scene_v1_to_v2(version_1_document());
-    CHECK_THROWS_AS(scene::migrate_scene_v1_to_v2(v2), std::invalid_argument);
-    const nlohmann::json v3 = scene::migrate_scene_v2_to_v3(v2);
-    const nlohmann::json v4 = scene::migrate_scene_v3_to_v4(v3);
-    const nlohmann::json v5 = scene::migrate_scene_v4_to_v5(v4);
-    const nlohmann::json v6 = scene::migrate_scene_v5_to_v6(v5);
-    CHECK_THROWS_AS(scene::migrate_scene_v5_to_v6(v4), std::invalid_argument);
-    CHECK_THROWS_AS(scene::migrate_scene_v5_to_v6(v6), std::invalid_argument);
-    CHECK(scene::migrate_scene_document(v6) == v6);
-    CHECK(scene::migrate_scene_document(v5) == v6);
-    CHECK(scene::migrate_scene_document(v4) == v6);
-    CHECK(scene::migrate_scene_document(v3) == v6);
-    CHECK(scene::migrate_scene_document(v2) == v6);
-    CHECK(scene::migrate_scene_document(version_1_document()) == v6);
-    CHECK(scene::kSceneFileVersion == 6);
+    nlohmann::json v2 = scene_io::migrate_scene_v1_to_v2(version_1_document());
+    CHECK_THROWS_AS(scene_io::migrate_scene_v1_to_v2(v2), std::invalid_argument);
+    const nlohmann::json v3 = scene_io::migrate_scene_v2_to_v3(v2);
+    const nlohmann::json v4 = scene_io::migrate_scene_v3_to_v4(v3);
+    const nlohmann::json v5 = scene_io::migrate_scene_v4_to_v5(v4);
+    const nlohmann::json v6 = scene_io::migrate_scene_v5_to_v6(v5);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v5_to_v6(v4), std::invalid_argument);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v5_to_v6(v6), std::invalid_argument);
+    CHECK(scene_io::migrate_scene_document(v6) == v6);
+    CHECK(scene_io::migrate_scene_document(v5) == v6);
+    CHECK(scene_io::migrate_scene_document(v4) == v6);
+    CHECK(scene_io::migrate_scene_document(v3) == v6);
+    CHECK(scene_io::migrate_scene_document(v2) == v6);
+    CHECK(scene_io::migrate_scene_document(version_1_document()) == v6);
+    CHECK(scene_io::kSceneFileVersion == 6);
 
     for (const nlohmann::json& bad :
          {nlohmann::json{{"version", 0}, {"entities", nlohmann::json::array()}},
@@ -168,7 +169,7 @@ TEST_CASE("the migration refuses a document that is not version 1, and the chain
           nlohmann::json{{"version", 1.5}, {"entities", nlohmann::json::array()}},
           nlohmann::json{{"entities", nlohmann::json::array()}}, nlohmann::json::array()}) {
         CAPTURE(bad.dump());
-        CHECK_THROWS_AS(scene::migrate_scene_document(bad), std::invalid_argument);
+        CHECK_THROWS_AS(scene_io::migrate_scene_document(bad), std::invalid_argument);
     }
 }
 
@@ -189,8 +190,8 @@ TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save
                                           {"parent_ref", 0},
                                           {"guid", "ignored by old readers"},
                                           {"components", {{"Transform", transform_json()}}}}}}};
-        const auto migrated = scene::migrate_scene_document(legacy);
-        CHECK(migrated == scene::migrate_scene_document(legacy));
+        const auto migrated = scene_io::migrate_scene_document(legacy);
+        CHECK(migrated == scene_io::migrate_scene_document(legacy));
         REQUIRE(migrated.at("version") == 6);
         const auto& entities = migrated.at("entities");
         REQUIRE(entities.size() == 2);
@@ -198,9 +199,9 @@ TEST_CASE("versions 1 through 5 acquire stable distinct GUIDs in memory and save
 
         write_json(path, legacy);
         Scene loaded;
-        loaded.load(path);
+        REQUIRE(loaded.load(path));
         CHECK(read_json(path) == legacy);
-        loaded.save(copy);
+        REQUIRE(loaded.save(copy));
         const auto saved = read_json(copy);
         CHECK(saved.at("version") == 6);
         REQUIRE(saved.at("entities").size() == 2);
@@ -228,11 +229,11 @@ TEST_CASE("the exposure times the migrated intensities equals the version 1 valu
         CHECK(migrated * exposure == Approx(old_value).epsilon(1e-6));
     }
     // The fresh-light defaults are version 1's times K, so a new light looks as it did.
-    CHECK(aurore::ecs::default_light(LightType::Directional).intensity ==
+    CHECK(aurore::world::default_light(LightType::Directional).intensity ==
           Approx(0.6F * core::kRelativeIntensityScale));
-    CHECK(aurore::ecs::default_light(LightType::Point).intensity ==
+    CHECK(aurore::world::default_light(LightType::Point).intensity ==
           Approx(6.0F * core::kRelativeIntensityScale));
-    CHECK(scene::EnvironmentSettings{}.intensity == core::kRelativeIntensityScale);
+    CHECK(world::EnvironmentSettings{}.intensity == core::kRelativeIntensityScale);
     // exposure_from_ev100: one stop halves it; a non-finite EV100 is the default.
     CHECK(core::exposure_from_ev100(16.0F) == Approx(exposure * 0.5F));
     CHECK(core::exposure_from_ev100(std::numeric_limits<float>::quiet_NaN()) == exposure);
@@ -248,7 +249,7 @@ TEST_CASE("Scene::load migrates a version 1 file and a re-save keeps the current
     const auto path = temp_scene_path("v1_load");
     write_json(path, version_1_document());
     Scene loaded;
-    REQUIRE_NOTHROW(loaded.load(path));
+    REQUIRE(loaded.load(path));
     CHECK(loaded.exposure() == ExposureSettings{.ev100 = 15.0F});
     CHECK_FALSE(loaded.sky().has_value());
     REQUIRE(loaded.environment().has_value());
@@ -263,16 +264,16 @@ TEST_CASE("Scene::load migrates a version 1 file and a re-save keeps the current
     std::ranges::sort(intensities);
     REQUIRE(intensities.size() == 3);
     CHECK(intensities[0] == static_cast<float>(0.6 * kK));
-    CHECK(intensities[1] == aurore::ecs::default_light(LightType::Point).intensity);
+    CHECK(intensities[1] == aurore::world::default_light(LightType::Point).intensity);
     CHECK(intensities[2] == static_cast<float>(6.0 * kK));
 
-    loaded.save(path);
+    REQUIRE(loaded.save(path));
     const nlohmann::json resaved = read_json(path);
-    CHECK(resaved.at("version") == scene::kSceneFileVersion);
+    CHECK(resaved.at("version") == scene_io::kSceneFileVersion);
     CHECK_FALSE(resaved.contains("fog"));
     CHECK(resaved.at("exposure").at("ev100") == 15.0);
     Scene again;
-    again.load(path);
+    REQUIRE(again.load(path));
     std::filesystem::remove(path);
     CHECK(again.environment() == loaded.environment());
     std::vector<float> again_intensities;
@@ -289,7 +290,7 @@ TEST_CASE("Scene::load refuses a version it cannot read", "[scene][migration]") 
         const auto path = temp_scene_path("bad_version");
         write_json(path, {{"version", version}, {"entities", nlohmann::json::array()}});
         Scene loaded;
-        CHECK_THROWS_AS(loaded.load(path), std::runtime_error);
+        CHECK_FALSE(loaded.load(path));
         std::filesystem::remove(path);
     }
 }
@@ -301,15 +302,15 @@ TEST_CASE("the exposure and the sky round-trip through the scene file", "[scene]
     original.set_sky(SkySettings{.aerosol_density = 2.5F, .ground_albedo = {0.1F, 0.3F, 0.7F}});
 
     const auto path = temp_scene_path("sky_round_trip");
-    original.save(path);
+    REQUIRE(original.save(path));
     const nlohmann::json written = read_json(path);
-    CHECK(written.at("version") == scene::kSceneFileVersion);
+    CHECK(written.at("version") == scene_io::kSceneFileVersion);
     CHECK(written.at("exposure") == nlohmann::json{{"ev100", 12.25}});
     REQUIRE(written.contains("sky"));
     CHECK(written.at("sky").at("aerosol_density") == 2.5);
 
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
     CHECK(loaded.exposure() == original.exposure());
     CHECK(loaded.sky() == original.sky()); // the floats come back bit for bit
@@ -317,9 +318,9 @@ TEST_CASE("the exposure and the sky round-trip through the scene file", "[scene]
     // A scene without a sky saves no `sky` key and loading it clears a sky.
     Scene plain;
     plain.registry().emplace<Transform>(plain.registry().create(), Transform{});
-    plain.save(path);
+    REQUIRE(plain.save(path));
     CHECK_FALSE(read_json(path).contains("sky"));
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
     CHECK_FALSE(loaded.sky().has_value());
     CHECK(loaded.exposure() == ExposureSettings{});
@@ -333,7 +334,7 @@ TEST_CASE("absent exposure and sky members take their defaults", "[scene][sky][e
                       {"sky", nlohmann::json::object()}});
     Scene loaded;
     loaded.set_exposure({.ev100 = 3.0F});
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     CHECK(loaded.exposure() == ExposureSettings{});
     REQUIRE(loaded.sky().has_value());
     CHECK(*loaded.sky() == SkySettings{});
@@ -341,7 +342,7 @@ TEST_CASE("absent exposure and sky members take their defaults", "[scene][sky][e
     // A version 2 file without the keys: the default exposure and no sky.
     write_json(path, {{"version", 2}, {"entities", nlohmann::json::array()}});
     loaded.set_exposure({.ev100 = 3.0F});
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
     CHECK(loaded.exposure() == ExposureSettings{});
     CHECK_FALSE(loaded.sky().has_value());
@@ -376,12 +377,12 @@ TEST_CASE("a malformed exposure or sky entry is cleared and the scene still load
         {"id", 0}, {"parent_ref", nullptr}, {"components", {{"Transform", transform_json()}}}};
     for (const nlohmann::json& value : bad_exposure) {
         CAPTURE(value.dump());
-        CHECK_FALSE(scene::exposure_settings_from_json(value).settings.has_value());
-        CHECK_FALSE(scene::exposure_settings_from_json(value).error.empty());
+        CHECK_FALSE(scene_io::exposure_settings_from_json(value).settings.has_value());
+        CHECK_FALSE(scene_io::exposure_settings_from_json(value).error.empty());
         write_json(path, {{"version", 2}, {"entities", {entity}}, {"exposure", value}});
         Scene loaded;
         loaded.set_exposure({.ev100 = 3.0F});
-        CHECK_NOTHROW(loaded.load(path));
+        CHECK(loaded.load(path));
         CHECK(loaded.exposure() == ExposureSettings{});
         std::size_t count = 0;
         for (auto [e, t] : aurore::ecs::View<Transform>(loaded.registry())) {
@@ -393,12 +394,12 @@ TEST_CASE("a malformed exposure or sky entry is cleared and the scene still load
     }
     for (const nlohmann::json& value : bad_sky) {
         CAPTURE(value.dump());
-        CHECK_FALSE(scene::sky_settings_from_json(value).settings.has_value());
-        CHECK_FALSE(scene::sky_settings_from_json(value).error.empty());
+        CHECK_FALSE(scene_io::sky_settings_from_json(value).settings.has_value());
+        CHECK_FALSE(scene_io::sky_settings_from_json(value).error.empty());
         write_json(path, {{"version", 2}, {"entities", {entity}}, {"sky", value}});
         Scene loaded;
         loaded.set_sky(SkySettings{});
-        CHECK_NOTHROW(loaded.load(path));
+        CHECK(loaded.load(path));
         CHECK_FALSE(loaded.sky().has_value());
     }
     std::filesystem::remove(path);
@@ -411,17 +412,17 @@ TEST_CASE("the repository scenes are saved at the current version and the defaul
     for (const char* name : {"starter_scene.json", "character_course.json"}) {
         CAPTURE(name);
         const nlohmann::json root = read_json(scenes / name);
-        CHECK(root.at("version") == scene::kSceneFileVersion);
+        CHECK(root.at("version") == scene_io::kSceneFileVersion);
         CHECK(root.at("exposure") == nlohmann::json{{"ev100", 15.0}});
         CHECK_FALSE(root.contains("sky")); // the sky scene is T003's
         CHECK_FALSE(root.contains("fog")); // the fog scene is 0036:T003's
         Scene loaded;
-        REQUIRE_NOTHROW(loaded.load(scenes / name));
+        REQUIRE(loaded.load(scenes / name));
         // Their sun is the fresh-light default, 0.6 K lux (version 1's 0.6 migrated).
         for (const Light& light : lights_of(loaded)) {
             if (light.type == LightType::Directional) {
                 CHECK(light.intensity ==
-                      aurore::ecs::default_light(LightType::Directional).intensity);
+                      aurore::world::default_light(LightType::Directional).intensity);
             }
         }
     }
@@ -429,25 +430,26 @@ TEST_CASE("the repository scenes are saved at the current version and the defaul
 
 TEST_CASE("the version 2 to 3 migration only bumps the version and drops a stray fog key",
           "[scene][migration][fog]") {
-    const nlohmann::json v2 = scene::migrate_scene_v1_to_v2(version_1_document());
+    const nlohmann::json v2 = scene_io::migrate_scene_v1_to_v2(version_1_document());
     nlohmann::json expected = v2;
     expected["version"] = 3;
-    CHECK(scene::migrate_scene_v2_to_v3(v2) == expected);
+    CHECK(scene_io::migrate_scene_v2_to_v3(v2) == expected);
     // A version 2 reader ignored any `fog` key, so it is not turned on by the migration.
     nlohmann::json with_fog = v2;
     with_fog["fog"] = {{"density", 0.5}};
-    CHECK(scene::migrate_scene_v2_to_v3(with_fog) == expected);
+    CHECK(scene_io::migrate_scene_v2_to_v3(with_fog) == expected);
     // The sky and exposure entries of version 2 are kept as they are.
     nlohmann::json with_sky = v2;
     with_sky["sky"] = {{"aerosol_density", 2.0}};
     with_sky["exposure"] = {{"ev100", 9.5}};
     nlohmann::json expected_sky = with_sky;
     expected_sky["version"] = 3;
-    CHECK(scene::migrate_scene_v2_to_v3(with_sky) == expected_sky);
+    CHECK(scene_io::migrate_scene_v2_to_v3(with_sky) == expected_sky);
     // Only a version 2 document is accepted; the input is not modified.
-    CHECK_THROWS_AS(scene::migrate_scene_v2_to_v3(version_1_document()), std::invalid_argument);
-    CHECK_THROWS_AS(scene::migrate_scene_v2_to_v3(expected), std::invalid_argument);
-    CHECK_THROWS_AS(scene::migrate_scene_v2_to_v3(nlohmann::json::array()), std::invalid_argument);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v2_to_v3(version_1_document()), std::invalid_argument);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v2_to_v3(expected), std::invalid_argument);
+    CHECK_THROWS_AS(scene_io::migrate_scene_v2_to_v3(nlohmann::json::array()),
+                    std::invalid_argument);
     CHECK(v2.at("version") == 2);
 
     // Through Scene::load: a version 2 file with a stray fog loads and re-saves without fog.
@@ -456,12 +458,12 @@ TEST_CASE("the version 2 to 3 migration only bumps the version and drops a stray
         path, {{"version", 2}, {"entities", nlohmann::json::array()}, {"fog", {{"density", 0.5}}}});
     Scene loaded;
     loaded.set_fog(FogSettings{});
-    REQUIRE_NOTHROW(loaded.load(path));
+    REQUIRE(loaded.load(path));
     CHECK_FALSE(loaded.fog().has_value());
-    loaded.save(path);
+    REQUIRE(loaded.save(path));
     const nlohmann::json resaved = read_json(path);
     std::filesystem::remove(path);
-    CHECK(resaved.at("version") == scene::kSceneFileVersion);
+    CHECK(resaved.at("version") == scene_io::kSceneFileVersion);
     CHECK_FALSE(resaved.contains("fog"));
 }
 
@@ -479,29 +481,29 @@ TEST_CASE("the fog round-trips through the scene file bit for bit", "[scene][fog
     original.set_fog(fog);
 
     const auto path = temp_scene_path("fog_round_trip");
-    original.save(path);
+    REQUIRE(original.save(path));
     const nlohmann::json written = read_json(path);
-    CHECK(written.at("version") == scene::kSceneFileVersion);
+    CHECK(written.at("version") == scene_io::kSceneFileVersion);
     REQUIRE(written.contains("fog"));
-    CHECK(written.at("fog") == scene::fog_settings_to_json(fog));
+    CHECK(written.at("fog") == scene_io::fog_settings_to_json(fog));
     CHECK(written.at("fog").at("volumetric_distance") == 96.0);
 
     Scene loaded;
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     CHECK(loaded.fog() == original.fog()); // the floats come back bit for bit
 
     // A scene without fog saves no `fog` key and loading it clears a fog.
     Scene plain;
     plain.registry().emplace<Transform>(plain.registry().create(), Transform{});
-    plain.save(path);
+    REQUIRE(plain.save(path));
     CHECK_FALSE(read_json(path).contains("fog"));
-    loaded.load(path);
+    REQUIRE(loaded.load(path));
     std::filesystem::remove(path);
     CHECK_FALSE(loaded.fog().has_value());
 }
 
 TEST_CASE("absent fog members take their defaults and the limits are accepted", "[scene][fog]") {
-    const auto parsed = scene::fog_settings_from_json(nlohmann::json::object());
+    const auto parsed = scene_io::fog_settings_from_json(nlohmann::json::object());
     REQUIRE(parsed.settings.has_value());
     CHECK(*parsed.settings == FogSettings{});
     CHECK(parsed.error.empty());
@@ -515,11 +517,11 @@ TEST_CASE("absent fog members take their defaults and the limits are accepted", 
                                    {"noise_scale", 0.001},
                                    {"wind", {-10.0, 0.0, 10.0}},
                                    {"volumetric_distance", 1000.0}};
-    const auto at_limits = scene::fog_settings_from_json(limits);
+    const auto at_limits = scene_io::fog_settings_from_json(limits);
     REQUIRE(at_limits.settings.has_value());
     CHECK(at_limits.settings->anisotropy == -0.99F);
     CHECK(at_limits.settings->volumetric_distance == 1000.0F);
-    CHECK(scene::fog_settings_from_json({{"volumetric_distance", 1.0}}).settings.has_value());
+    CHECK(scene_io::fog_settings_from_json({{"volumetric_distance", 1.0}}).settings.has_value());
 }
 
 TEST_CASE("a malformed fog entry is cleared with the scene still loading", "[scene][fog]") {
@@ -551,13 +553,13 @@ TEST_CASE("a malformed fog entry is cleared with the scene still loading", "[sce
         {"id", 0}, {"parent_ref", nullptr}, {"components", {{"Transform", transform_json()}}}};
     for (const nlohmann::json& value : bad_fog) {
         CAPTURE(value.dump());
-        const auto parsed = scene::fog_settings_from_json(value);
+        const auto parsed = scene_io::fog_settings_from_json(value);
         CHECK_FALSE(parsed.settings.has_value());
         CHECK_FALSE(parsed.error.empty());
         write_json(path, {{"version", 3}, {"entities", {entity}}, {"fog", value}});
         Scene loaded;
         loaded.set_fog(FogSettings{});
-        CHECK_NOTHROW(loaded.load(path));
+        CHECK(loaded.load(path));
         CHECK_FALSE(loaded.fog().has_value());
         std::size_t count = 0;
         for (auto [e, t] : aurore::ecs::View<Transform>(loaded.registry())) {

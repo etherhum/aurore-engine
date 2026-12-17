@@ -1,10 +1,11 @@
 #pragma once
 
+#include <atomic>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <type_traits>
-#include <typeindex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -25,12 +26,8 @@ namespace aurore::ecs {
 // matches), rather than silently aliasing the new entity (plan.md's
 // "Data layout", spec.md R1/R8).
 //
-// Component storage is type-erased: one SparseSet<T> per component type
-// T, keyed by std::type_index (a from-scratch, non-vendored scheme per
-// plan.md's "Risks" - not part of any EnTT-derived code). Each pool is
-// independent - attaching/detaching a component of type A never touches
-// type B's pool (spec.md R3), verified directly (not just through
-// has<T>()) by T005's tests.
+// Each process-local component id indexes a separately owned pool. A registry
+// may have gaps for types used elsewhere. Growing the table never moves pools.
 class Registry {
 public:
     [[nodiscard]] Entity create();
@@ -48,8 +45,10 @@ public:
         // Pools don't know which entities have them without asking, so
         // ask each one directly (type-erased, but each pool knows how to
         // erase its own entity index).
-        for (auto& [type, pool] : pools_) {
-            pool->erase(entity.index);
+        for (auto& pool : pools_) {
+            if (pool) {
+                pool->erase(entity.index);
+            }
         }
 
         EntityRecord& record = entities_[entity.index];
@@ -68,7 +67,7 @@ public:
 
     // Reconstructs the current generation for a live entity index. Used
     // by View<Ts...> (T006) to rebuild a full Entity handle from an
-    // index-only candidate list. Only meaningful for currently-alive
+    // index in the driving pool. Only meaningful for currently-alive
     // indices - a stale/never-created index returns an unspecified value.
     [[nodiscard]] std::uint32_t generation_of(std::uint32_t index) const noexcept {
         return entities_[index].generation;
@@ -81,18 +80,14 @@ public:
 
     template <typename T> void remove(Entity entity) {
         assert_valid(entity);
-        pool_for<T>().erase(entity.index);
+        if (auto* pool = find_pool<T>()) {
+            pool->erase(entity.index);
+        }
     }
 
     template <typename T> [[nodiscard]] bool has(Entity entity) const noexcept {
-        if (!valid(entity)) {
-            return false;
-        }
-        const auto it = pools_.find(std::type_index(typeid(T)));
-        if (it == pools_.end()) {
-            return false;
-        }
-        return static_cast<const TypedPool<T>&>(*it->second).set.contains(entity.index);
+        const auto* pool = find_pool<T>();
+        return pool && valid(entity) && pool->contains(entity.index);
     }
 
     template <typename T>
@@ -100,20 +95,19 @@ public:
 
     template <typename T> [[nodiscard]] Component<T>& get(Entity entity) {
         assert_valid(entity);
-        return pool_for<T>().get(entity.index);
+        auto* pool = find_pool<T>();
+        assert(pool && "Registry::get: component type never registered");
+        return pool->get(entity.index);
     }
 
     template <typename T> [[nodiscard]] const T& get(Entity entity) const {
-        assert(valid(entity) && "Registry::get on an invalid Entity");
-        const auto it = pools_.find(std::type_index(typeid(T)));
-        assert(it != pools_.end() && "Registry::get: component type never registered");
-        return static_cast<const TypedPool<T>&>(*it->second).set.get(entity.index);
+        assert_valid(entity);
+        const auto* pool = find_pool<T>();
+        assert(pool && "Registry::get: component type never registered");
+        return pool->get(entity.index);
     }
 
-    // Exposes the underlying SparseSet<T> for a component type, mainly
-    // for View<Ts...> (T006) to drive iteration from the smallest pool,
-    // and for tests that need to inspect a pool's contents directly
-    // (spec.md R3's "touches only its own pool" property).
+    // Explicit access creates a missing pool. Queries use find_pool instead.
     template <typename T> [[nodiscard]] auto& pool_for() {
         static_assert(std::is_same_v<T, std::remove_cvref_t<T>>);
         if constexpr (std::is_same_v<T, EntityGuid>) {
@@ -124,13 +118,37 @@ public:
     }
 
 private:
+    template <typename, typename...> friend class BasicView;
+
+    // One id per type across translation units (ADR-0042). Only first use
+    // needs atomics. The counter assigns ids, it does not publish pool data.
+    inline static std::atomic_size_t next_type_id_{0};
+
+    template <typename T> static std::size_t type_id() noexcept {
+        static_assert(std::is_same_v<T, std::remove_cvref_t<T>>);
+        static const auto id = next_type_id_.fetch_add(1, std::memory_order_relaxed);
+        return id;
+    }
+
+    template <typename T> [[nodiscard]] auto* find_pool(this auto& self) noexcept {
+        using Pool = std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>> ||
+                                            std::is_same_v<T, EntityGuid>,
+                                        const TypedPool<T>, TypedPool<T>>;
+        const auto id = type_id<T>();
+        Pool* pool = id < self.pools_.size() ? static_cast<Pool*>(self.pools_[id].get()) : nullptr;
+        return pool ? &pool->set : nullptr;
+    }
+
     template <typename T> [[nodiscard]] SparseSet<T>& mutable_pool() {
-        const std::type_index key(typeid(T));
-        auto it = pools_.find(key);
-        if (it == pools_.end()) {
-            it = pools_.emplace(key, std::make_unique<TypedPool<T>>()).first;
+        const auto id = type_id<T>();
+        if (id >= pools_.size()) {
+            pools_.resize(id + 1);
         }
-        return static_cast<TypedPool<T>&>(*it->second).set;
+        auto& pool = pools_[id];
+        if (!pool) {
+            pool = std::make_unique<TypedPool<T>>();
+        }
+        return static_cast<TypedPool<T>&>(*pool).set;
     }
 
     struct EntityRecord {
@@ -158,7 +176,7 @@ private:
 
     std::vector<EntityRecord> entities_;      // indexed by Entity::index
     std::vector<std::uint32_t> free_indices_; // recycled indices (LIFO)
-    std::unordered_map<std::type_index, std::unique_ptr<PoolBase>> pools_;
+    std::vector<std::unique_ptr<PoolBase>> pools_;
     std::unordered_map<std::uint64_t, Entity> by_guid_;
 };
 

@@ -14,22 +14,23 @@
 //   build\msvc-debug\tests\aurore_tests.exe "[vegetation-scene-generate]"
 // The other cases read the committed files, so they test what File > Load opens in the editor.
 
-#include <aurore/assets/asset_id.hpp>
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/material_asset.hpp>
 #include <aurore/assets/mesh_asset.hpp>
 #include <aurore/assets/texture_asset.hpp>
+#include <aurore/core/asset_id.hpp>
 #include <aurore/core/math.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/ecs/name.hpp>
-#include <aurore/ecs/terrain.hpp>
-#include <aurore/ecs/vegetation.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/scene.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
-#include <aurore/scene/vegetation_scatter.hpp>
+#include <aurore/procedural/vegetation_scatter.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/terrain_data.hpp>
+#include <aurore/world/vegetation.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <algorithm>
 #include <array>
@@ -57,30 +58,30 @@
 #include <stb_image_write.h>
 
 using aurore::assets::AlphaMode;
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MaterialAsset;
 using aurore::assets::ResolveStatus;
 using aurore::assets::TextureSlot;
+using aurore::core::AssetId;
 using aurore::core::Vec3;
-using aurore::ecs::Collider;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::ecs::Name;
-using aurore::ecs::PlantInstance;
-using aurore::ecs::PlantPart;
-using aurore::ecs::PlantScatterRules;
-using aurore::ecs::PlantType;
 using aurore::ecs::Registry;
-using aurore::ecs::Terrain;
-using aurore::ecs::Transform;
-using aurore::ecs::Vegetation;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
 using aurore::editor::SelectionState;
 using aurore::physics::BoxShape;
-using aurore::scene::Scene;
+using aurore::scene_io::Scene;
 using aurore::test::CountingDevice;
+using aurore::world::Collider;
+using aurore::world::PlantInstance;
+using aurore::world::PlantPart;
+using aurore::world::PlantScatterRules;
+using aurore::world::PlantType;
+using aurore::world::Terrain;
+using aurore::world::Transform;
+using aurore::world::Vegetation;
 
 namespace {
 
@@ -405,13 +406,13 @@ Entity named(Registry& registry, const std::string& name) {
 // The committed terrain scene with a vegetation entity: every plant type scattered by its rules
 // over the whole terrain, and the default procedural grass.
 void build_vegetation_scene(Scene& scene) {
-    scene.load(terrain_scene_path());
+    REQUIRE(scene.load(terrain_scene_path()));
     Registry& registry = scene.registry();
     const Entity ground = named(registry, "Terrain");
     REQUIRE(ground != kNullEntity);
     const Terrain& terrain = registry.get<Terrain>(ground);
     const Vec3 translation = registry.get<Transform>(ground).position;
-    const Vec3 origin = aurore::scene::terrain_origin(terrain, translation);
+    const Vec3 origin = aurore::world::terrain_origin(terrain, translation);
     const float extent = static_cast<float>(terrain.sample_count - 1) * terrain.spacing;
 
     Vegetation vegetation;
@@ -420,12 +421,12 @@ void build_vegetation_scene(Scene& scene) {
     }
     std::vector<std::uint32_t> all(vegetation.plant_types.size());
     std::iota(all.begin(), all.end(), 0U);
-    const auto scattered = aurore::scene::scatter_vegetation(vegetation, terrain, translation,
-                                                             {.min_x = origin.x,
-                                                              .min_z = origin.z,
-                                                              .max_x = origin.x + extent,
-                                                              .max_z = origin.z + extent},
-                                                             all);
+    const auto scattered = aurore::procedural::scatter_vegetation(vegetation, terrain, translation,
+                                                                  {.min_x = origin.x,
+                                                                   .min_z = origin.z,
+                                                                   .max_x = origin.x + extent,
+                                                                   .max_z = origin.z + extent},
+                                                                  all);
     REQUIRE(scattered.has_value());
 
     const Entity entity =
@@ -438,9 +439,9 @@ void build_vegetation_scene(Scene& scene) {
 // The scene's sidecar data files beside `scene_path`, by name.
 std::vector<std::filesystem::path> sidecars(const std::filesystem::path& scene_path) {
     std::vector<std::filesystem::path> found;
-    const std::string prefix = scene_path.stem().string() + ".";
+    const std::string prefix = aurore::core::to_utf8(scene_path.stem()) + ".";
     for (const auto& entry : std::filesystem::directory_iterator(scene_path.parent_path())) {
-        const std::string name = entry.path().filename().string();
+        const std::string name = aurore::core::to_utf8(entry.path().filename());
         if (name.starts_with(prefix) && entry.path().extension() != ".json") {
             found.push_back(entry.path().filename());
         }
@@ -482,7 +483,7 @@ TEST_CASE("Write the vegetation content and scene", "[.][vegetation-scene-genera
     // Registering writes the sidecars on the first run and reuses them after.
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const ProjectTexture& texture : kTextures) {
         const AssetId id = manager.import_project_texture(assets_dir() / texture.file);
         INFO(texture.file << " is " << id.to_string());
@@ -525,7 +526,7 @@ TEST_CASE("Write the vegetation content and scene", "[.][vegetation-scene-genera
     }
     Scene scene;
     build_vegetation_scene(scene);
-    scene.save(vegetation_scene_path());
+    REQUIRE(scene.save(vegetation_scene_path()));
     SUCCEED("wrote " + vegetation_scene_path().string());
 }
 
@@ -559,7 +560,7 @@ TEST_CASE("The vegetation scene is reproducible byte for byte (line endings asid
     const std::filesystem::path generated = directory / vegetation_scene_path().filename();
     Scene scene;
     build_vegetation_scene(scene);
-    scene.save(generated);
+    REQUIRE(scene.save(generated));
 
     CHECK(file_bytes(generated, true) == file_bytes(vegetation_scene_path(), true));
     const std::vector<std::filesystem::path> files = sidecars(generated);
@@ -577,9 +578,9 @@ TEST_CASE("The vegetation scene is reproducible byte for byte (line endings asid
 TEST_CASE("The committed vegetation scene holds plants of every type on the terrain",
           "[vegetation][vegetation-scene]") {
     Scene terrain_scene;
-    terrain_scene.load(terrain_scene_path());
+    REQUIRE(terrain_scene.load(terrain_scene_path()));
     Scene scene;
-    scene.load(vegetation_scene_path());
+    REQUIRE(scene.load(vegetation_scene_path()));
     Registry& registry = scene.registry();
 
     // The terrain scene's ground, sky, fog and wind, unchanged.
@@ -591,11 +592,11 @@ TEST_CASE("The committed vegetation scene holds plants of every type on the terr
     CHECK(scene.fog() == terrain_scene.fog());
     CHECK(scene.wind() == terrain_scene.wind());
 
-    const aurore::scene::VegetationChoice choice = aurore::scene::choose_vegetation(registry);
+    const aurore::world::VegetationChoice choice = aurore::world::choose_vegetation(registry);
     REQUIRE(choice.found);
     CHECK(choice.ignored == 0);
     Vegetation& vegetation = registry.get<Vegetation>(choice.entity);
-    REQUIRE(aurore::scene::validate_vegetation(vegetation).has_value());
+    REQUIRE(aurore::world::validate_vegetation(vegetation).has_value());
     CHECK(vegetation.grass.enabled);
 
     const std::vector<TypeSpec> specs = type_specs();
@@ -618,15 +619,15 @@ TEST_CASE("The committed vegetation scene holds plants of every type on the terr
 
     // Every plant stands on the ground: putting them back on the terrain moves none.
     const Vec3 translation = registry.get<Transform>(ground).position;
-    CHECK(aurore::scene::resnap_vegetation(vegetation, registry.get<Terrain>(ground),
-                                           translation) == 0);
+    CHECK(aurore::procedural::resnap_vegetation(vegetation, registry.get<Terrain>(ground),
+                                                translation) == 0);
 }
 
 TEST_CASE("The vegetation materials resolve with their textures and foliage keys",
           "[vegetation][vegetation-scene][assets]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const ProjectMaterial& material : kMaterials) {
         INFO(material.file);
         CHECK(manager.resolve_path(material.file) == material.id);
@@ -653,7 +654,7 @@ TEST_CASE("The vegetation models import with the parts the plant types draw",
           "[vegetation][vegetation-scene][assets]") {
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR));
+    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const ProjectModel& model : kModels) {
         INFO(model.file);
         CHECK(manager.resolve_path(model.file) == model.id);
@@ -682,12 +683,12 @@ TEST_CASE("The vegetation models import with the parts the plant types draw",
 TEST_CASE("In Play the vegetation scene's trees collide and the other plants do not",
           "[vegetation][vegetation-scene][character]") {
     auto scene = std::make_unique<Scene>();
-    scene->load(vegetation_scene_path());
+    REQUIRE(scene->load(vegetation_scene_path()));
     Registry& registry = scene->registry();
-    const std::size_t trunks = aurore::scene::tree_trunk_bodies(registry).size();
+    const std::size_t trunks = aurore::world::tree_trunk_bodies(registry).size();
     std::size_t trees = 0;
     const Vegetation& vegetation =
-        registry.get<Vegetation>(aurore::scene::choose_vegetation(registry).entity);
+        registry.get<Vegetation>(aurore::world::choose_vegetation(registry).entity);
     for (const PlantInstance& instance : vegetation.instances) {
         trees += vegetation.plant_types[instance.plant_type].tree ? 1U : 0U;
     }

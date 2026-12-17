@@ -6,7 +6,7 @@
 #include <aurore/ecs/registry.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
 #include <aurore/simulation/camera_system.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/display_poses.hpp>
@@ -65,7 +65,7 @@ inline constexpr std::size_t kMaxPlayBodies = 1024;
 // The runtime copy and, for every copied entity, its authored handle (`from`) and its runtime
 // handle (`to`), in copy order.
 struct RuntimeCopy {
-    std::unique_ptr<scene::Scene> scene;
+    std::unique_ptr<scene_io::Scene> scene;
     std::vector<HandleRemap> handles;
 };
 
@@ -73,11 +73,11 @@ struct RuntimeCopy {
 // no Parent, in their iteration order) through capture_subtree/restore_subtree, retaining GUIDs,
 // every component_registry() entry, DemoColor and Children order. Also copies scene settings.
 // `authored` is not modified (non-const only because ecs::View needs it).
-[[nodiscard]] RuntimeCopy copy_scene_for_play(scene::Scene& authored);
+[[nodiscard]] RuntimeCopy copy_scene_for_play(scene_io::Scene& authored);
 
 // The backend bodies Play creates for `registry`: the entities that become physics bodies
-// (scene::classify_physics_body) plus the colliding terrain's height field
-// (scene::colliding_terrain) and the tree trunks (scene::tree_trunk_bodies).
+// (world::classify_physics_body) plus the colliding terrain's height field
+// (world::colliding_terrain) and the tree trunks (world::tree_trunk_bodies).
 [[nodiscard]] std::size_t count_physics_bodies(ecs::Registry& registry);
 
 enum class PlayStartStatus : std::uint8_t {
@@ -129,7 +129,7 @@ public:
     // Refused when already playing or when the copy has more than kMaxPlayBodies bodies; any
     // failure leaves the scene slot, the selection and this session unchanged.
     template <typename PrepareScene>
-    PlayStartResult play(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
+    PlayStartResult play(std::unique_ptr<scene_io::Scene>& current_scene, SelectionState& selection,
                          PrepareScene&& prepare, float reference_yaw_radians = 0.0F) {
         if (playing()) {
             return {.status = PlayStartStatus::AlreadyPlaying,
@@ -148,7 +148,7 @@ public:
     }
 
     // Ends Play and restores the authored scene. Returns false (nothing done) when not playing.
-    bool stop(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection);
+    bool stop(std::unique_ptr<scene_io::Scene>& current_scene, SelectionState& selection);
 
     // Advances the simulation by one frame unless paused, through the simulation tick clock
     // (ADR-0027 section 5: 1/60 s ticks, 0.25 s clamp, at most 15 ticks). `frame_actions` are
@@ -156,8 +156,8 @@ public:
     // 5): the camera's `look`, the camera yaw handed to the character as its reference yaw, the
     // character's velocity, the physics tick, the character write-back, the camera's follow and
     // obstruction. A frame that runs no tick still reconciles the bodies.
-    PlayFrameResult advance(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection,
-                            double frame_delta_seconds,
+    PlayFrameResult advance(std::unique_ptr<scene_io::Scene>& current_scene,
+                            SelectionState& selection, double frame_delta_seconds,
                             const input::ActionState& frame_actions = {});
 
     // Pause and resume while playing; ignored otherwise.
@@ -165,7 +165,7 @@ public:
     void resume() noexcept;
 
     // While paused: exactly one 1/60 s tick. Not stepped otherwise.
-    PlayFrameResult step_once(std::unique_ptr<scene::Scene>& current_scene,
+    PlayFrameResult step_once(std::unique_ptr<scene_io::Scene>& current_scene,
                               SelectionState& selection,
                               const input::ActionState& frame_actions = {});
 
@@ -194,7 +194,7 @@ public:
     // Rebuilds the Play terrain's height field from its current samples (the end of a sculpt
     // stroke, or the undo or redo of one; ADR-0035 section 3). Does nothing outside Play. A backend
     // failure stops Play like a failed tick (the result's error).
-    PlayFrameResult rebuild_terrain(std::unique_ptr<scene::Scene>& current_scene,
+    PlayFrameResult rebuild_terrain(std::unique_ptr<scene_io::Scene>& current_scene,
                                     SelectionState& selection);
 
     // The current session's measurements while playing, the last session's after Stop.
@@ -243,21 +243,21 @@ public:
     // The Transform to draw the runtime `entity` with: its blended pose at display_alpha() when it
     // is a moved root with two tick states, `live` otherwise. Picking, gizmos and the Inspector
     // keep using the tick state (`live`).
-    [[nodiscard]] ecs::Transform display_transform(ecs::Entity entity,
-                                                   const ecs::Transform& live) const;
+    [[nodiscard]] world::Transform display_transform(ecs::Entity entity,
+                                                     const world::Transform& live) const;
     // follow_camera() from the blended camera state at display_alpha().
     [[nodiscard]] std::optional<core::Camera> display_follow_camera(float aspect) const;
 
 private:
     using Clock = std::chrono::steady_clock;
 
-    PlayStartResult commit_play(RuntimeCopy copy, std::unique_ptr<scene::Scene>& current_scene,
+    PlayStartResult commit_play(RuntimeCopy copy, std::unique_ptr<scene_io::Scene>& current_scene,
                                 SelectionState& selection, Clock::time_point started,
                                 float reference_yaw_radians);
     static PlayStartResult failed_play(const char* cause);
     // Runs `run` (the clock's frame or single tick); a backend failure stops Play.
     template <typename Run>
-    PlayFrameResult run_simulation(std::unique_ptr<scene::Scene>& current_scene,
+    PlayFrameResult run_simulation(std::unique_ptr<scene_io::Scene>& current_scene,
                                    SelectionState& selection, Run&& run);
     void run_tick(ecs::Registry& registry, const input::ActionState& tick_actions);
     [[nodiscard]] ecs::Entity runtime_of(ecs::Entity authored) const noexcept;
@@ -266,7 +266,7 @@ private:
     // Declared in reverse destruction order (ADR-0026 section 6): the camera system, the character
     // system and the sync go before the backend they use, then the Play history, then the parked
     // authored scene (the runtime scene lives in the owner's slot).
-    std::unique_ptr<scene::Scene> authored_;
+    std::unique_ptr<scene_io::Scene> authored_;
     std::unique_ptr<EditHistory> history_;
     std::unique_ptr<physics::PhysicsBackend> backend_;
     std::unique_ptr<simulation::PhysicsSync> sync_;

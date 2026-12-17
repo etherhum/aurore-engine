@@ -3,15 +3,16 @@
 // terrain that PhysicsSync builds in Play, and the character standing, walking and jumping on a
 // generated terrain with the camera's sphere cast seeing it. Window- and ImGui-free, against the
 // real Jolt backend.
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/input/actions.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
 #include <aurore/simulation/character_system.hpp>
 #include <aurore/simulation/physics_sync.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/terrain.hpp>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -25,12 +26,9 @@
 #include <vector>
 
 using aurore::core::Vec3;
-using aurore::ecs::CharacterController;
 using aurore::ecs::Entity;
 using aurore::ecs::Name;
 using aurore::ecs::Registry;
-using aurore::ecs::Terrain;
-using aurore::ecs::Transform;
 using aurore::input::ActionState;
 using aurore::input::Axis2;
 using aurore::physics::BodyHandle;
@@ -39,6 +37,9 @@ using aurore::physics::PhysicsBackend;
 using aurore::physics::SphereCast;
 using aurore::simulation::CharacterSystem;
 using aurore::simulation::PhysicsSync;
+using aurore::world::CharacterController;
+using aurore::world::Terrain;
+using aurore::world::Transform;
 using Catch::Matchers::WithinAbs;
 
 namespace {
@@ -108,7 +109,7 @@ void check_on_surface(const HeightFieldDesc& desc, const std::optional<Vec3>& to
 
 // The height field a terrain centred on `translation` documents.
 HeightFieldDesc terrain_desc(const Terrain& terrain, Vec3 translation) {
-    return HeightFieldDesc{.origin = aurore::scene::terrain_origin(terrain, translation),
+    return HeightFieldDesc{.origin = aurore::world::terrain_origin(terrain, translation),
                            .sample_count = terrain.sample_count,
                            .spacing = terrain.spacing,
                            .height_scale = terrain.height_scale,
@@ -124,7 +125,7 @@ Terrain gentle_terrain() {
     settings.generator.seed = 7;
     settings.generator.octaves = 3;
     settings.generator.wavelength_meters = 32.0F;
-    return aurore::scene::make_generated_terrain(settings);
+    return aurore::procedural::make_generated_terrain(settings);
 }
 
 Entity add_terrain(Registry& registry, Vec3 translation, Terrain terrain) {
@@ -270,7 +271,7 @@ TEST_CASE("PhysicsSync builds the one colliding terrain and follows its edits",
     PhysicsSync sync(registry, *backend);
     const Vec3 translation{5.0F, -3.0F, 7.0F};
     const Entity ground = add_terrain(registry, translation, gentle_terrain());
-    CHECK(aurore::scene::colliding_terrain(registry) == ground);
+    CHECK(aurore::world::colliding_terrain(registry) == ground);
     sync.reconcile();
     REQUIRE(sync.terrain_body());
 
@@ -278,7 +279,7 @@ TEST_CASE("PhysicsSync builds the one colliding terrain and follows its edits",
     const auto check_surface = [&](Vec3 at_translation) {
         const auto& terrain = registry.get<Terrain>(ground);
         const auto desc = terrain_desc(terrain, at_translation);
-        const float extent = aurore::scene::terrain_extent(terrain);
+        const float extent = aurore::world::terrain_extent(terrain);
         for (const float u : {-0.49F, -0.16F, 0.0F, 0.057F, 0.484F}) {
             for (const float v : {-0.483F, -0.006F, 0.197F, 0.49F}) {
                 check_on_surface(desc, touch_below(*backend, at_translation.x + (u * extent),
@@ -333,13 +334,13 @@ TEST_CASE("PhysicsSync builds the one colliding terrain and follows its edits",
         SECTION("it gains a parent") {
             const Entity parent = registry.create();
             registry.emplace<Transform>(parent, Transform{});
-            registry.emplace<aurore::scene::Parent>(ground,
-                                                    aurore::scene::Parent{.parent = parent});
+            registry.emplace<aurore::world::Parent>(ground,
+                                                    aurore::world::Parent{.parent = parent});
         }
         SECTION("its entity is destroyed") {
             registry.destroy(ground);
         }
-        CHECK_FALSE(aurore::scene::colliding_terrain(registry));
+        CHECK_FALSE(aurore::world::colliding_terrain(registry));
         sync.reconcile();
         CHECK_FALSE(sync.terrain_body());
         CHECK_FALSE(touch_below(*backend, translation.x, translation.z));
@@ -348,7 +349,7 @@ TEST_CASE("PhysicsSync builds the one colliding terrain and follows its edits",
         const Vec3 far{500.0F, 0.0F, 0.0F};
         const Entity second = add_terrain(registry, far, gentle_terrain());
         sync.reconcile();
-        CHECK(aurore::scene::colliding_terrain(registry) == ground);
+        CHECK(aurore::world::colliding_terrain(registry) == ground);
         CHECK_FALSE(touch_below(*backend, far.x, far.z));
         registry.get<Terrain>(ground).heights.clear();
         sync.reconcile();
@@ -356,7 +357,7 @@ TEST_CASE("PhysicsSync builds the one colliding terrain and follows its edits",
         CHECK_FALSE(touch_below(*backend, far.x, far.z));
         registry.destroy(ground);
         sync.reconcile();
-        CHECK(aurore::scene::colliding_terrain(registry) == second);
+        CHECK(aurore::world::colliding_terrain(registry) == second);
         CHECK(sync.terrain_body());
         CHECK(touch_below(*backend, far.x, far.z));
     }

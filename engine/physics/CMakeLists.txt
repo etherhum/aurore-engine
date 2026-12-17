@@ -1,3 +1,7 @@
+add_library(aurore_physics_types INTERFACE)
+target_include_directories(aurore_physics_types INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/types/include)
+target_link_libraries(aurore_physics_types INTERFACE aurore_core)
+
 find_package(Jolt CONFIG REQUIRED)
 
 add_library(aurore_physics STATIC
@@ -13,6 +17,7 @@ target_include_directories(aurore_physics
 target_link_libraries(aurore_physics
     PUBLIC
         aurore_core
+        aurore_physics_types
     PRIVATE
         Jolt::Jolt
         aurore_compiler_options

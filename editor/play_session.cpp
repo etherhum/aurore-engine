@@ -1,12 +1,12 @@
 #include "play_session.hpp"
 
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
-#include <aurore/scene/terrain.hpp>
-#include <aurore/scene/vegetation.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/physics_eligibility.hpp>
+#include <aurore/world/terrain.hpp>
+#include <aurore/world/vegetation.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -33,17 +33,17 @@ float reference_yaw_from_view(core::Vec3 view_forward) noexcept {
     return std::atan2(-x, -z);
 }
 
-RuntimeCopy copy_scene_for_play(scene::Scene& authored) {
+RuntimeCopy copy_scene_for_play(scene_io::Scene& authored) {
     ecs::Registry& registry = authored.registry();
     std::vector<ecs::Entity> roots;
-    for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
+    for (auto [entity, transform] : ecs::View<world::Transform>(registry)) {
         static_cast<void>(transform);
-        if (!registry.has<scene::Parent>(entity)) {
+        if (!registry.has<world::Parent>(entity)) {
             roots.push_back(entity);
         }
     }
 
-    RuntimeCopy copy{.scene = std::make_unique<scene::Scene>(), .handles = {}};
+    RuntimeCopy copy{.scene = std::make_unique<scene_io::Scene>(), .handles = {}};
     for (const ecs::Entity root : roots) {
         static_cast<void>(
             restore_subtree(*copy.scene, capture_subtree(registry, root), copy.handles));
@@ -59,18 +59,18 @@ RuntimeCopy copy_scene_for_play(scene::Scene& authored) {
 
 std::size_t count_physics_bodies(ecs::Registry& registry) {
     std::size_t bodies = 0;
-    for (auto [entity, transform] : ecs::View<ecs::Transform>(registry)) {
+    for (auto [entity, transform] : ecs::View<world::Transform>(registry)) {
         static_cast<void>(transform);
-        if (scene::classify_physics_body(registry, entity).has_value()) {
+        if (world::classify_physics_body(registry, entity).has_value()) {
             ++bodies;
         }
     }
     // The terrain's height field is a backend body too (ADR-0035 section 3).
-    if (scene::colliding_terrain(registry)) {
+    if (world::colliding_terrain(registry)) {
         ++bodies;
     }
     // So is each tree trunk (ADR-0037 section 6).
-    bodies += scene::tree_trunk_bodies(registry).size();
+    bodies += world::tree_trunk_bodies(registry).size();
     return bodies;
 }
 
@@ -92,7 +92,7 @@ PlayStartResult PlaySession::failed_play(const char* cause) {
 }
 
 PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
-                                         std::unique_ptr<scene::Scene>& current_scene,
+                                         std::unique_ptr<scene_io::Scene>& current_scene,
                                          SelectionState& selection, Clock::time_point started,
                                          float reference_yaw_radians) {
     const std::size_t bodies = count_physics_bodies(copy.scene->registry());
@@ -156,7 +156,7 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     return {.status = PlayStartStatus::Started, .bodies = bodies, .message = {}};
 }
 
-bool PlaySession::stop(std::unique_ptr<scene::Scene>& current_scene, SelectionState& selection) {
+bool PlaySession::stop(std::unique_ptr<scene_io::Scene>& current_scene, SelectionState& selection) {
     if (!playing()) {
         return false;
     }
@@ -227,8 +227,8 @@ double PlaySession::simulation_seconds() const noexcept {
     return std::max(ticks, 0.0) * physics::kFixedTickSeconds;
 }
 
-ecs::Transform PlaySession::display_transform(ecs::Entity entity,
-                                              const ecs::Transform& live) const {
+world::Transform PlaySession::display_transform(ecs::Entity entity,
+                                                const world::Transform& live) const {
     return playing() ? poses_.transform(entity, live, display_alpha()) : live;
 }
 
@@ -248,7 +248,7 @@ std::optional<core::Camera> PlaySession::follow_camera(float aspect) const {
 }
 
 template <typename Run>
-PlayFrameResult PlaySession::run_simulation(std::unique_ptr<scene::Scene>& current_scene,
+PlayFrameResult PlaySession::run_simulation(std::unique_ptr<scene_io::Scene>& current_scene,
                                             SelectionState& selection, Run&& run) {
     try {
         std::forward<Run>(run)();
@@ -264,7 +264,7 @@ PlayFrameResult PlaySession::run_simulation(std::unique_ptr<scene::Scene>& curre
     return {.stepped = true, .error = {}};
 }
 
-PlayFrameResult PlaySession::advance(std::unique_ptr<scene::Scene>& current_scene,
+PlayFrameResult PlaySession::advance(std::unique_ptr<scene_io::Scene>& current_scene,
                                      SelectionState& selection, double frame_delta_seconds,
                                      const input::ActionState& frame_actions) {
     if (!playing() || paused_) {
@@ -288,7 +288,7 @@ PlayFrameResult PlaySession::advance(std::unique_ptr<scene::Scene>& current_scen
     return result;
 }
 
-PlayFrameResult PlaySession::rebuild_terrain(std::unique_ptr<scene::Scene>& current_scene,
+PlayFrameResult PlaySession::rebuild_terrain(std::unique_ptr<scene_io::Scene>& current_scene,
                                              SelectionState& selection) {
     if (sync_ == nullptr) {
         return {};
@@ -306,7 +306,7 @@ void PlaySession::resume() noexcept {
     paused_ = false;
 }
 
-PlayFrameResult PlaySession::step_once(std::unique_ptr<scene::Scene>& current_scene,
+PlayFrameResult PlaySession::step_once(std::unique_ptr<scene_io::Scene>& current_scene,
                                        SelectionState& selection,
                                        const input::ActionState& frame_actions) {
     if (!paused()) {

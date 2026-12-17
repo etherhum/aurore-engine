@@ -2,7 +2,7 @@
 
 #include <aurore/ecs/registry.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/physics_eligibility.hpp>
+#include <aurore/world/physics_eligibility.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -12,7 +12,7 @@ namespace aurore::simulation {
 
 namespace {
 
-BodyPose pose_of(const ecs::Transform& transform) noexcept {
+BodyPose pose_of(const world::Transform& transform) noexcept {
     return {.position = transform.position, .rotation = transform.rotation};
 }
 
@@ -62,14 +62,14 @@ template <typename Visit>
 void DisplayPoses::for_each_moved_root(ecs::Registry& registry, ecs::Entity character,
                                        const Visit& visit) {
     if (character != ecs::kNullEntity && registry.valid(character) &&
-        registry.has<ecs::Transform>(character)) {
-        visit(character, registry.get<ecs::Transform>(character));
+        registry.has<world::Transform>(character)) {
+        visit(character, registry.get<world::Transform>(character));
     }
-    for (auto [entity, rigid_body] : ecs::View<ecs::RigidBody>(registry)) {
+    for (auto [entity, rigid_body] : ecs::View<world::RigidBody>(registry)) {
         if (rigid_body.motion_type != physics::MotionType::Dynamic || entity == character) {
             continue;
         }
-        const auto body = scene::classify_physics_body(registry, entity);
+        const auto body = world::classify_physics_body(registry, entity);
         if (body.has_value()) {
             visit(entity, *body->transform);
         }
@@ -80,7 +80,7 @@ void DisplayPoses::before_tick(ecs::Registry& registry, ecs::Entity character,
                                const CameraSystem* cameras) {
     pending_previous_.clear();
     for_each_moved_root(registry, character,
-                        [&](ecs::Entity entity, const ecs::Transform& transform) {
+                        [&](ecs::Entity entity, const world::Transform& transform) {
                             const auto record = records_.find(entity);
                             const BodyPose live = pose_of(transform);
                             // Still at the pose the last tick left it: the tick blends from there.
@@ -96,7 +96,7 @@ void DisplayPoses::after_tick(ecs::Registry& registry, ecs::Entity character,
                               const CameraSystem* cameras) {
     std::unordered_map<ecs::Entity, Record, EntityHash> records;
     for_each_moved_root(registry, character,
-                        [&](ecs::Entity entity, const ecs::Transform& transform) {
+                        [&](ecs::Entity entity, const world::Transform& transform) {
                             Record record{.previous = std::nullopt, .current = pose_of(transform)};
                             const auto previous = pending_previous_.find(entity);
                             if (previous != pending_previous_.end()) {
@@ -117,8 +117,8 @@ void DisplayPoses::after_tick(ecs::Registry& registry, ecs::Entity character,
     camera_pending_previous_.reset();
 }
 
-ecs::Transform DisplayPoses::transform(ecs::Entity entity, const ecs::Transform& live,
-                                       float alpha) const {
+world::Transform DisplayPoses::transform(ecs::Entity entity, const world::Transform& live,
+                                         float alpha) const {
     const auto record = records_.find(entity);
     if (record == records_.end() || !record->second.previous.has_value() ||
         record->second.current != pose_of(live)) {

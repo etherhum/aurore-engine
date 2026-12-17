@@ -1,5 +1,7 @@
 #pragma once
 
+#include <aurore/core/utf8.hpp>
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -162,11 +164,6 @@ struct MenuOperations {
 // replaces the dialog; omitted, the dialog asks and a closed dialog returns Cancelled.
 void register_menu_commands(CommandRegistry& registry, std::function<MenuState()> state,
                             MenuOperations ops);
-
-// The scene path field is UTF-8 text (ImGui) while the file APIs take paths: converting through
-// the ANSI code page (path(const char*)) would corrupt non-ASCII names a dialog returns.
-[[nodiscard]] std::filesystem::path scene_path_from_text(std::string_view utf8);
-[[nodiscard]] std::string scene_path_to_text(const std::filesystem::path& path);
 
 // Draws the main menu bar (File, Edit, Create, View, Play, then the Play/Pause/Step/Stop controls
 // and the mode label on the bar itself) and returns the command the user activated

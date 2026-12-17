@@ -1,9 +1,11 @@
 #include "terrain_authoring.hpp"
 
-#include <aurore/ecs/components.hpp>
+#include <aurore/assets/height_image.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/hierarchy_components.hpp>
-#include <aurore/scene/terrain.hpp>
+#include <aurore/procedural/terrain_generation.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/hierarchy_components.hpp>
+#include <aurore/world/terrain.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -39,12 +41,12 @@ TerrainAuthoringResult done(std::string message) {
 }
 
 bool has_terrain(const ecs::Registry& registry, ecs::Entity entity) {
-    return registry.valid(entity) && registry.has<ecs::Terrain>(entity);
+    return registry.valid(entity) && registry.has<world::Terrain>(entity);
 }
 
 // The entity that has a terrain other than `except`, if any (one terrain per scene).
 std::optional<ecs::Entity> other_terrain(ecs::Registry& registry, ecs::Entity except) {
-    for (auto [entity, terrain] : ecs::View<ecs::Terrain>(registry)) {
+    for (auto [entity, terrain] : ecs::View<world::Terrain>(registry)) {
         (void)terrain;
         if (entity != except) {
             return entity;
@@ -59,24 +61,24 @@ std::string one_per_scene(ecs::Entity holder) {
 }
 
 // The component defaults with generated data.
-ecs::Terrain default_terrain() {
-    return scene::make_generated_terrain(ecs::Terrain{});
+world::Terrain default_terrain() {
+    return procedural::make_generated_terrain(world::Terrain{});
 }
 
 // Replaces the entity's terrain with `after` and records one data entry.
 void replace_terrain(ecs::Registry& registry, EditHistory& history, ecs::Entity entity,
-                     ecs::Terrain after) {
-    ecs::Terrain& terrain = registry.get<ecs::Terrain>(entity);
-    ecs::Terrain before = std::move(terrain);
+                     world::Terrain after) {
+    world::Terrain& terrain = registry.get<world::Terrain>(entity);
+    world::Terrain before = std::move(terrain);
     terrain = after;
     history.record_terrain(entity, std::move(before), std::move(after));
 }
 
 // The entity's settings, clamped and validated, ready for a data action.
-std::expected<ecs::Terrain, std::string> usable_settings(const ecs::Terrain& terrain) {
-    ecs::Terrain settings = terrain_settings(terrain);
+std::expected<world::Terrain, std::string> usable_settings(const world::Terrain& terrain) {
+    world::Terrain settings = terrain_settings(terrain);
     clamp_terrain_settings(settings);
-    if (auto valid = scene::validate_terrain_settings(settings); !valid) {
+    if (auto valid = world::validate_terrain_settings(settings); !valid) {
         return std::unexpected("Refused: " + valid.error());
     }
     return settings;
@@ -84,8 +86,8 @@ std::expected<ecs::Terrain, std::string> usable_settings(const ecs::Terrain& ter
 
 } // namespace
 
-const assets::AssetId& terrain_layer_map(const ecs::TerrainLayer& layer,
-                                         TerrainLayerMap map) noexcept {
+const core::AssetId& terrain_layer_map(const world::TerrainLayer& layer,
+                                       TerrainLayerMap map) noexcept {
     switch (map) {
     case TerrainLayerMap::Normal:
         return layer.normal;
@@ -99,21 +101,21 @@ const assets::AssetId& terrain_layer_map(const ecs::TerrainLayer& layer,
     return layer.base_color;
 }
 
-void clamp_terrain_settings(ecs::Terrain& terrain) noexcept {
-    const ecs::Terrain defaults;
-    terrain.spacing = clamp_or(terrain.spacing, defaults.spacing, scene::kMinTerrainSpacing,
-                               scene::kMaxTerrainSpacing);
+void clamp_terrain_settings(world::Terrain& terrain) noexcept {
+    const world::Terrain defaults;
+    terrain.spacing = clamp_or(terrain.spacing, defaults.spacing, world::kMinTerrainSpacing,
+                               world::kMaxTerrainSpacing);
     terrain.height_scale = clamp_or(terrain.height_scale, defaults.height_scale,
-                                    kMinAuthoredTerrainHeightScale, scene::kMaxTerrainHeightScale);
-    for (ecs::TerrainLayer& layer : terrain.layers) {
-        const ecs::TerrainLayer layer_defaults;
+                                    kMinAuthoredTerrainHeightScale, world::kMaxTerrainHeightScale);
+    for (world::TerrainLayer& layer : terrain.layers) {
+        const world::TerrainLayer layer_defaults;
         layer.tiling_meters = clamp_or(layer.tiling_meters, layer_defaults.tiling_meters,
                                        kMinAuthoredTerrainTiling, kMaxAuthoredTerrainTiling);
         layer.blend_contrast =
             clamp_or(layer.blend_contrast, layer_defaults.blend_contrast, 0.0F, 1.0F);
     }
-    ecs::TerrainRules& rules = terrain.rules;
-    const ecs::TerrainRules& rule_defaults = defaults.rules;
+    world::TerrainRules& rules = terrain.rules;
+    const world::TerrainRules& rule_defaults = defaults.rules;
     clamp_range(rules.rock_slope_min_degrees, rules.rock_slope_max_degrees,
                 rule_defaults.rock_slope_min_degrees, rule_defaults.rock_slope_max_degrees, 0.0F,
                 90.0F, kMinTerrainSlopeGapDegrees);
@@ -122,9 +124,9 @@ void clamp_terrain_settings(ecs::Terrain& terrain) noexcept {
                 90.0F, kMinTerrainSlopeGapDegrees);
     clamp_range(rules.grass_height_min, rules.grass_height_max, rule_defaults.grass_height_min,
                 rule_defaults.grass_height_max, 0.0F, 1.0F, kMinTerrainHeightGap);
-    ecs::TerrainGenerator& generator = terrain.generator;
-    const ecs::TerrainGenerator& generator_defaults = defaults.generator;
-    generator.octaves = std::clamp(generator.octaves, 1U, scene::kMaxTerrainOctaves);
+    world::TerrainGenerator& generator = terrain.generator;
+    const world::TerrainGenerator& generator_defaults = defaults.generator;
+    generator.octaves = std::clamp(generator.octaves, 1U, world::kMaxTerrainOctaves);
     generator.wavelength_meters =
         clamp_or(generator.wavelength_meters, generator_defaults.wavelength_meters,
                  kMinAuthoredTerrainWavelength, kMaxAuthoredTerrainWavelength);
@@ -135,18 +137,18 @@ void clamp_terrain_settings(ecs::Terrain& terrain) noexcept {
                                     kMinAuthoredTerrainLacunarity, kMaxAuthoredTerrainLacunarity);
 }
 
-ecs::Entity create_terrain_entity(scene::Scene& current_scene, EditHistory& history,
+ecs::Entity create_terrain_entity(scene_io::Scene& current_scene, EditHistory& history,
                                   SelectionState& selection) {
     if (other_terrain(current_scene.registry(), ecs::kNullEntity).has_value()) {
         return ecs::kNullEntity;
     }
     // Built in a scratch scene and inserted as one snapshot, so the creation is one undo entry.
-    scene::Scene scratch;
+    scene_io::Scene scratch;
     ecs::Registry& scratch_registry = scratch.registry();
     const ecs::Entity built = scratch_registry.create();
-    scratch_registry.emplace<ecs::Transform>(built, ecs::Transform{});
+    scratch_registry.emplace<world::Transform>(built, world::Transform{});
     static_cast<void>(set_entity_name(scratch_registry, built, kTerrainEntityName));
-    scratch_registry.emplace<ecs::Terrain>(built, default_terrain());
+    scratch_registry.emplace<world::Terrain>(built, default_terrain());
     return history.insert_subtree(current_scene, selection, capture_entity(scratch_registry, built),
                                   ecs::kNullEntity);
 }
@@ -156,14 +158,14 @@ TerrainAuthoringResult add_terrain(ecs::Registry& registry, EditHistory& history
     if (!registry.valid(entity)) {
         return refused("Refused: no entity selected");
     }
-    if (registry.has<ecs::Terrain>(entity)) {
+    if (registry.has<world::Terrain>(entity)) {
         return refused("Refused: the entity already has a terrain");
     }
     if (const std::optional<ecs::Entity> holder = other_terrain(registry, entity)) {
         return refused(one_per_scene(*holder));
     }
-    ecs::Terrain terrain = default_terrain();
-    registry.emplace<ecs::Terrain>(entity, terrain);
+    world::Terrain terrain = default_terrain();
+    registry.emplace<world::Terrain>(entity, terrain);
     history.record_terrain(entity, std::nullopt, std::move(terrain));
     return done("Terrain added");
 }
@@ -173,8 +175,8 @@ TerrainAuthoringResult remove_terrain(ecs::Registry& registry, EditHistory& hist
     if (!has_terrain(registry, entity)) {
         return refused("Refused: the entity has no terrain");
     }
-    ecs::Terrain before = std::move(registry.get<ecs::Terrain>(entity));
-    registry.remove<ecs::Terrain>(entity);
+    world::Terrain before = std::move(registry.get<world::Terrain>(entity));
+    registry.remove<world::Terrain>(entity);
     history.record_terrain(entity, std::move(before), std::nullopt);
     return done("Terrain removed");
 }
@@ -184,13 +186,13 @@ TerrainAuthoringResult regenerate_terrain(ecs::Registry& registry, EditHistory& 
     if (!has_terrain(registry, entity)) {
         return refused("Refused: the entity has no terrain");
     }
-    std::expected<ecs::Terrain, std::string> settings =
-        usable_settings(registry.get<ecs::Terrain>(entity));
+    std::expected<world::Terrain, std::string> settings =
+        usable_settings(registry.get<world::Terrain>(entity));
     if (!settings) {
         return refused(std::move(settings.error()));
     }
-    ecs::Terrain after = scene::make_generated_terrain(std::move(*settings));
-    if (after == registry.get<ecs::Terrain>(entity)) {
+    world::Terrain after = procedural::make_generated_terrain(std::move(*settings));
+    if (after == registry.get<world::Terrain>(entity)) {
         return done("The terrain already matches its generator");
     }
     replace_terrain(registry, history, entity, std::move(after));
@@ -202,37 +204,37 @@ TerrainAuthoringResult set_terrain_sample_count(ecs::Registry& registry, EditHis
     if (!has_terrain(registry, entity)) {
         return refused("Refused: the entity has no terrain");
     }
-    if (!scene::valid_terrain_sample_count(sample_count)) {
+    if (!world::valid_terrain_sample_count(sample_count)) {
         return refused("Refused: " + std::to_string(sample_count) +
                        " samples is not 2^k + 1 in [65, 2049]");
     }
-    if (registry.get<ecs::Terrain>(entity).sample_count == sample_count) {
+    if (registry.get<world::Terrain>(entity).sample_count == sample_count) {
         return done("The terrain already has " + std::to_string(sample_count) + " samples");
     }
-    std::expected<ecs::Terrain, std::string> settings =
-        usable_settings(registry.get<ecs::Terrain>(entity));
+    std::expected<world::Terrain, std::string> settings =
+        usable_settings(registry.get<world::Terrain>(entity));
     if (!settings) {
         return refused(std::move(settings.error()));
     }
     settings->sample_count = sample_count;
-    replace_terrain(registry, history, entity, scene::make_generated_terrain(std::move(*settings)));
+    replace_terrain(registry, history, entity,
+                    procedural::make_generated_terrain(std::move(*settings)));
     return done("Terrain regenerated at " + std::to_string(sample_count) + " x " +
                 std::to_string(sample_count) + " samples");
 }
 
 TerrainAuthoringResult import_terrain_heights(ecs::Registry& registry, EditHistory& history,
-                                              ecs::Entity entity,
-                                              const assets::HeightImage& image) {
+                                              ecs::Entity entity, const core::HeightImage& image) {
     if (!has_terrain(registry, entity)) {
         return refused("Refused: the entity has no terrain");
     }
-    std::expected<ecs::Terrain, std::string> settings =
-        usable_settings(registry.get<ecs::Terrain>(entity));
+    std::expected<world::Terrain, std::string> settings =
+        usable_settings(registry.get<world::Terrain>(entity));
     if (!settings) {
         return refused(std::move(settings.error()));
     }
-    std::expected<ecs::Terrain, std::string> imported =
-        scene::make_imported_terrain(std::move(*settings), image);
+    std::expected<world::Terrain, std::string> imported =
+        world::make_imported_terrain(std::move(*settings), image);
     if (!imported) {
         return refused("Import refused: " + imported.error());
     }
@@ -247,7 +249,7 @@ TerrainAuthoringResult import_terrain_file(ecs::Registry& registry, EditHistory&
     if (!has_terrain(registry, entity)) {
         return refused("Refused: the entity has no terrain");
     }
-    std::expected<assets::HeightImage, std::string> image = assets::load_height_image(file);
+    std::expected<core::HeightImage, std::string> image = assets::load_height_image(file);
     if (!image) {
         return refused("Import refused: " + image.error());
     }
@@ -259,12 +261,12 @@ TerrainAuthoringResult apply_terrain_rules_action(ecs::Registry& registry, EditH
     if (!has_terrain(registry, entity)) {
         return refused("Refused: the entity has no terrain");
     }
-    const ecs::Terrain& current = registry.get<ecs::Terrain>(entity);
-    if (auto valid = scene::validate_terrain(current); !valid) {
+    const world::Terrain& current = registry.get<world::Terrain>(entity);
+    if (auto valid = world::validate_terrain(current); !valid) {
         return refused("Refused: " + valid.error());
     }
-    ecs::Terrain after = current;
-    scene::apply_terrain_rules(after);
+    world::Terrain after = current;
+    world::apply_terrain_rules(after);
     if (after.weights == current.weights) {
         return done("The weights already match the rules");
     }
@@ -275,16 +277,16 @@ TerrainAuthoringResult apply_terrain_rules_action(ecs::Registry& registry, EditH
 TerrainAuthoringResult set_terrain_layer_texture(ecs::Registry& registry, EditHistory& history,
                                                  ecs::Entity entity, std::uint32_t layer,
                                                  TerrainLayerMap map,
-                                                 const assets::AssetId& texture) {
+                                                 const core::AssetId& texture) {
     if (!has_terrain(registry, entity)) {
         return refused("Refused: the entity has no terrain");
     }
-    if (layer >= ecs::kTerrainLayerCount) {
+    if (layer >= world::kTerrainLayerCount) {
         return refused("Refused: no layer " + std::to_string(layer));
     }
-    ecs::Terrain& terrain = registry.get<ecs::Terrain>(entity);
-    const ecs::Terrain before = terrain_settings(terrain);
-    ecs::TerrainLayer& target = terrain.layers.at(layer);
+    world::Terrain& terrain = registry.get<world::Terrain>(entity);
+    const world::Terrain before = terrain_settings(terrain);
+    world::TerrainLayer& target = terrain.layers.at(layer);
     switch (map) {
     case TerrainLayerMap::BaseColor:
         target.base_color = texture;
@@ -307,22 +309,22 @@ std::optional<std::string> terrain_status_message(ecs::Registry& registry, ecs::
     if (!has_terrain(registry, entity)) {
         return std::nullopt;
     }
-    const scene::TerrainChoice choice = scene::choose_terrain(registry);
+    const world::TerrainChoice choice = world::choose_terrain(registry);
     if (choice.entity != entity) {
         return "Not drawn: entity " + std::to_string(choice.entity.index) +
                " has the scene's terrain (one terrain per scene)";
     }
-    if (scene::colliding_terrain(registry).has_value()) {
+    if (world::colliding_terrain(registry).has_value()) {
         return std::nullopt;
     }
-    if (!registry.has<ecs::Transform>(entity)) {
+    if (!registry.has<world::Transform>(entity)) {
         return std::string("Not drawn: the terrain needs a Transform");
     }
-    if (registry.has<scene::Parent>(entity) &&
-        registry.get<scene::Parent>(entity).parent != ecs::kNullEntity) {
+    if (registry.has<world::Parent>(entity) &&
+        registry.get<world::Parent>(entity).parent != ecs::kNullEntity) {
         return std::string("Not drawn: a terrain must be a root entity (not a child)");
     }
-    if (auto valid = scene::validate_terrain(registry.get<ecs::Terrain>(entity)); !valid) {
+    if (auto valid = world::validate_terrain(registry.get<world::Terrain>(entity)); !valid) {
         return "Not drawn: " + valid.error();
     }
     return std::string("Not drawn: the Transform position is not finite");

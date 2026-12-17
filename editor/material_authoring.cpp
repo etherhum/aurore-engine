@@ -1,7 +1,8 @@
 #include "material_authoring.hpp"
 
 #include <aurore/core/logging.hpp>
-#include <aurore/ecs/components.hpp>
+#include <aurore/core/utf8.hpp>
+#include <aurore/world/components.hpp>
 
 #include <algorithm>
 #include <array>
@@ -52,7 +53,7 @@ bool is_windows_device_name(std::string_view stem) {
 
 } // namespace
 
-bool AssetMaterialApplier::apply(const assets::AssetId& material,
+bool AssetMaterialApplier::apply(const core::AssetId& material,
                                  const assets::MaterialAsset& values) {
     const assets::ResolveResult result = manager_->update_material(material, values);
     if (!result.ok()) {
@@ -64,7 +65,7 @@ bool AssetMaterialApplier::apply(const assets::AssetId& material,
 }
 
 std::optional<assets::MaterialAsset>
-AssetMaterialApplier::current(const assets::AssetId& material) const {
+AssetMaterialApplier::current(const core::AssetId& material) const {
     const assets::ResidentMaterial* resident = manager_->find_material(material);
     if (resident == nullptr) {
         return std::nullopt;
@@ -100,22 +101,22 @@ std::optional<std::string> material_file_stem(std::string_view name) {
     return std::string(name);
 }
 
-std::string asset_label(const assets::AssetManager& manager, const assets::AssetId& id) {
+std::string asset_label(const assets::AssetManager& manager, const core::AssetId& id) {
     if (const assets::CatalogEntry* entry = manager.catalog().find(id)) {
-        return entry->relative_path.generic_string();
+        return core::to_generic_utf8(entry->relative_path);
     }
     return id.to_string();
 }
 
 AuthoringResult assign_material(assets::AssetManager& manager, ecs::Registry& registry,
                                 EditHistory& history, ecs::Entity entity,
-                                const assets::AssetId& material) {
-    if (!registry.valid(entity) || !registry.has<ecs::MeshRenderer>(entity)) {
+                                const core::AssetId& material) {
+    if (!registry.valid(entity) || !registry.has<world::MeshRenderer>(entity)) {
         return fail("Material not assigned: the entity has no mesh to shade");
     }
-    const assets::AssetId before = registry.has<ecs::MaterialRef>(entity)
-                                       ? registry.get<ecs::MaterialRef>(entity).material
-                                       : assets::AssetId::null();
+    const core::AssetId before = registry.has<world::MaterialRef>(entity)
+                                     ? registry.get<world::MaterialRef>(entity).material
+                                     : core::AssetId::null();
     if (before == material) {
         return succeed("The entity already has that material");
     }
@@ -129,11 +130,11 @@ AuthoringResult assign_material(assets::AssetManager& manager, ecs::Registry& re
     }
 
     if (material.is_null()) {
-        registry.remove<ecs::MaterialRef>(entity);
-    } else if (registry.has<ecs::MaterialRef>(entity)) {
-        registry.get<ecs::MaterialRef>(entity).material = material;
+        registry.remove<world::MaterialRef>(entity);
+    } else if (registry.has<world::MaterialRef>(entity)) {
+        registry.get<world::MaterialRef>(entity).material = material;
     } else {
-        registry.emplace<ecs::MaterialRef>(entity, ecs::MaterialRef{.material = material});
+        registry.emplace<world::MaterialRef>(entity, world::MaterialRef{.material = material});
     }
     history.record_material_assignment(entity, before, material);
     return succeed(material.is_null() ? "Material cleared"
@@ -143,7 +144,7 @@ AuthoringResult assign_material(assets::AssetManager& manager, ecs::Registry& re
 AuthoringResult create_and_assign_material(assets::AssetManager& manager, ecs::Registry& registry,
                                            EditHistory& history, ecs::Entity entity,
                                            std::string_view name) {
-    if (!registry.valid(entity) || !registry.has<ecs::MeshRenderer>(entity)) {
+    if (!registry.valid(entity) || !registry.has<world::MeshRenderer>(entity)) {
         return fail("New material not created: the entity has no mesh to shade");
     }
     const std::optional<std::string> stem = material_file_stem(name);
@@ -152,7 +153,7 @@ AuthoringResult create_and_assign_material(assets::AssetManager& manager, ecs::R
                     "_-.() characters, not start or end with a dot and not be a reserved device "
                     "name");
     }
-    assets::AssetId id = assets::AssetId::null();
+    core::AssetId id = core::AssetId::null();
     try {
         id = manager.create_material_asset(std::filesystem::path("Materials") /
                                                (*stem + std::string(assets::kMaterialFileSuffix)),
@@ -168,8 +169,7 @@ AuthoringResult create_and_assign_material(assets::AssetManager& manager, ecs::R
     return succeed("Created " + asset_label(manager, id) + " and assigned it");
 }
 
-AuthoringResult apply_material_values(assets::AssetManager& manager,
-                                      const assets::AssetId& material,
+AuthoringResult apply_material_values(assets::AssetManager& manager, const core::AssetId& material,
                                       const assets::MaterialAsset& values) {
     const assets::ResolveResult result = manager.update_material(material, values);
     if (!result.ok()) {
@@ -179,8 +179,8 @@ AuthoringResult apply_material_values(assets::AssetManager& manager,
 }
 
 AuthoringResult set_material_texture(assets::AssetManager& manager, EditHistory& history,
-                                     const assets::AssetId& material, assets::TextureSlot slot,
-                                     const assets::AssetId& texture) {
+                                     const core::AssetId& material, assets::TextureSlot slot,
+                                     const core::AssetId& texture) {
     const assets::ResidentMaterial* resident = manager.find_material(material);
     if (resident == nullptr) {
         return fail("Texture not changed: the material is not loaded");
@@ -219,7 +219,7 @@ TextureImport import_texture_file(assets::AssetManager& manager,
             in_project = project->assets_dir() / "Textures" / file.filename();
             std::error_code ec;
             if (std::filesystem::exists(in_project, ec)) {
-                throw std::runtime_error(scene_path_to_text(in_project) +
+                throw std::runtime_error(core::to_utf8(in_project) +
                                          " already exists; choose it from the list instead "
                                          "(nothing was overwritten)");
             }
@@ -232,14 +232,14 @@ TextureImport import_texture_file(assets::AssetManager& manager,
         ledger.release();
     } catch (const std::exception& ex) {
         ledger.rollback();
-        result.id = assets::AssetId::null();
+        result.id = core::AssetId::null();
         result.error = ex.what();
     }
     return result;
 }
 
 AuthoringResult set_material_texture_from_file(assets::AssetManager& manager, EditHistory& history,
-                                               const assets::AssetId& material,
+                                               const core::AssetId& material,
                                                assets::TextureSlot slot,
                                                const std::filesystem::path& file) {
     if (manager.find_material(material) == nullptr) {
@@ -254,7 +254,7 @@ AuthoringResult set_material_texture_from_file(assets::AssetManager& manager, Ed
 
 MaterialSaveSummary save_dirty_materials(assets::AssetManager& manager) {
     MaterialSaveSummary summary;
-    for (const assets::AssetId& id : manager.dirty_materials()) {
+    for (const core::AssetId& id : manager.dirty_materials()) {
         const assets::SaveResult saved = manager.save_material(id);
         if (saved.saved) {
             ++summary.saved;
@@ -269,7 +269,7 @@ MaterialSaveSummary save_dirty_materials(assets::AssetManager& manager) {
 
 std::vector<std::string> dirty_material_labels(const assets::AssetManager& manager) {
     std::vector<std::string> labels;
-    for (const assets::AssetId& id : manager.dirty_materials()) {
+    for (const core::AssetId& id : manager.dirty_materials()) {
         labels.push_back(asset_label(manager, id));
     }
     return labels;

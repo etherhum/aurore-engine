@@ -1,3 +1,4 @@
+#include <aurore/core/math.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 
 #include <algorithm>
@@ -37,10 +38,6 @@ void store(float (&out)[3], const glm::vec3& v) noexcept {
     out[0] = v.x;
     out[1] = v.y;
     out[2] = v.z;
-}
-
-[[nodiscard]] bool finite(float value) noexcept {
-    return std::isfinite(value);
 }
 
 // The integral over a segment of length dt of S * exp(-extinction * s) ds, per channel (Hillaire's
@@ -86,12 +83,12 @@ struct RayExtent {
 } // namespace
 
 const char* atmosphere_settings_error(const AtmosphereSettings& settings) noexcept {
-    if (!finite(settings.aerosol_density) || settings.aerosol_density < 0.0F) {
+    if (!core::is_finite(settings.aerosol_density) || settings.aerosol_density < 0.0F) {
         return "the aerosol density must be a finite number not below 0";
     }
     for (int c = 0; c < 3; ++c) {
         const float albedo = settings.ground_albedo[c];
-        if (!finite(albedo) || albedo < 0.0F || albedo > 1.0F) {
+        if (!core::is_finite(albedo) || albedo < 0.0F || albedo > 1.0F) {
             return "every ground albedo channel must be a finite number in [0, 1]";
         }
     }
@@ -100,11 +97,11 @@ const char* atmosphere_settings_error(const AtmosphereSettings& settings) noexce
 
 AtmosphereParams make_atmosphere_params(const AtmosphereSettings& settings) noexcept {
     const float aerosol =
-        finite(settings.aerosol_density) ? std::max(settings.aerosol_density, 0.0F) : 1.0F;
+        core::is_finite(settings.aerosol_density) ? std::max(settings.aerosol_density, 0.0F) : 1.0F;
     glm::vec3 albedo{};
     for (int c = 0; c < 3; ++c) {
         const float value = settings.ground_albedo[c];
-        albedo[c] = finite(value) ? std::clamp(value, 0.0F, 1.0F) : 0.0F;
+        albedo[c] = core::is_finite(value) ? std::clamp(value, 0.0F, 1.0F) : 0.0F;
     }
 
     AtmosphereParams params{};
@@ -418,8 +415,9 @@ integrate_reference_scattering(const AtmosphereParams& params, const glm::vec3& 
 glm::vec3 atmosphere_camera_position(const AtmosphereParams& params,
                                      const glm::vec3& scene_position) noexcept {
     const float height = params.top_radius - params.bottom_radius;
-    const float altitude =
-        finite(scene_position.y) ? scene_position.y * kAtmosphereKilometresPerSceneUnit : 0.0F;
+    const float altitude = core::is_finite(scene_position.y)
+                               ? scene_position.y * kAtmosphereKilometresPerSceneUnit
+                               : 0.0F;
     const float clamped =
         std::clamp(altitude, kAtmosphereGroundOffset,
                    std::max(kAtmosphereGroundOffset, height - kAtmosphereGroundOffset));

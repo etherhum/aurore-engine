@@ -17,6 +17,7 @@
 // comparison also proves the froxel-to-cluster lookup.
 #include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/fog.hpp>
@@ -89,7 +90,7 @@ constexpr float kFogTransmittanceAbsolute = 2e-3F;
 std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
-        throw std::runtime_error("Failed to open file: " + path.string());
+        throw std::runtime_error("Failed to open file: " + aurore::core::to_utf8(path));
     }
     const auto size = static_cast<std::size_t>(file.tellg());
     std::vector<std::uint8_t> buffer(size);
@@ -99,7 +100,7 @@ std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
 }
 
 std::vector<std::uint8_t> load_shader(const std::string& filename) {
-    return read_binary_file(std::filesystem::path(AURORE_SHADERS_DIR) / filename);
+    return read_binary_file(aurore::core::path_from_utf8(AURORE_SHADERS_DIR) / filename);
 }
 
 struct Targets {

@@ -24,7 +24,7 @@
 // skipping layers and projections per pixel is well defined.
 //
 // Permutations (terrain.frag.slang.json): DEBUG_HEATMAP, ENABLE_SHADOWS and ENTITY_ID_OUTPUT, as
-// in textured_mesh.frag.slang; INSTANCED_TRANSFORM is always 1 (the scene renderer's HDR output).
+// in textured_mesh.frag.slang (the scene renderer's HDR output).
 
 #ifndef DEBUG_HEATMAP
 #define DEBUG_HEATMAP 0
@@ -38,7 +38,6 @@
 #define ENTITY_ID_OUTPUT 0
 #endif
 
-#define INSTANCED_TRANSFORM 1
 
 #include "lit_common.slang"
 #include "terrain_params.slang"

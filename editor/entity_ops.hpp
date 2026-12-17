@@ -1,9 +1,9 @@
 #pragma once
 
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
 
 #include <cstdint>
 #include <nlohmann/json.hpp>
@@ -27,7 +27,7 @@ class SelectionState;
 inline constexpr std::string_view kCopyNameSuffix = " (Copy)";
 
 // A value copy of one entity subtree: exactly what a scene save would write for each entity,
-// driven by scene::component_registry() so the copier cannot diverge from serialization, plus
+// driven by scene_io::component_registry() so the copier cannot diverge from serialization, plus
 // the editor-session-local DemoColor. `components` maps a registry name to its saved JSON;
 // hierarchy is the `children` order, never Parent/Children handles. Holds no pointer or
 // reference into the Scene, so it stays valid across any later Registry change. `origin` is
@@ -71,12 +71,12 @@ struct HandleRemap {
 // and rebuilds the hierarchy
 // through Scene::set_parent in snapshot order. The new root becomes the last child of `parent`
 // when `parent` is valid, else a root. Returns the new root. All identities are fresh.
-ecs::Entity instantiate_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+ecs::Entity instantiate_subtree(scene_io::Scene& current_scene, const EntitySnapshot& snapshot,
                                 ecs::Entity parent = ecs::kNullEntity);
 
 // Recreates a captured subtree as a root, retaining all GUIDs. Each must be absent in the
 // destination registry. Appends one handle replacement per node in snapshot order, root first.
-ecs::Entity restore_subtree(scene::Scene& current_scene, const EntitySnapshot& snapshot,
+ecs::Entity restore_subtree(scene_io::Scene& current_scene, const EntitySnapshot& snapshot,
                             std::vector<HandleRemap>& remap);
 
 // The entity's current parent and index in that parent's Children (kNullEntity/0 for a root, an
@@ -87,41 +87,41 @@ ecs::Entity restore_subtree(scene::Scene& current_scene, const EntitySnapshot& s
 // other parent value makes it a root. Done only through Scene::set_parent/clear_parent (the
 // siblings that must follow it are re-appended in order). No-op for an invalid entity or a slot
 // whose parent is the entity itself.
-void place_child(scene::Scene& current_scene, ecs::Entity entity, const ParentSlot& slot);
+void place_child(scene_io::Scene& current_scene, ecs::Entity entity, const ParentSlot& slot);
 
 // Destroys `root` and every descendant (unlike delete_entity, which keeps the children).
 // Returns false for an invalid entity. Terminates on a malformed parent cycle.
-bool destroy_subtree(scene::Scene& current_scene, ecs::Entity root);
+bool destroy_subtree(scene_io::Scene& current_scene, ecs::Entity root);
 
 // A new entity with a default Transform, attached under `parent` when that is a valid entity,
 // else a root.
-[[nodiscard]] ecs::Entity create_entity(scene::Scene& current_scene, ecs::Entity parent);
+[[nodiscard]] ecs::Entity create_entity(scene_io::Scene& current_scene, ecs::Entity parent);
 
 // The Transform a freshly created light of `type` starts with (ADR-0020 section 7: Create emplaces
 // Transform, Name and Light). A directional light points obliquely downward (its world -Z axis,
 // like lighting_demo's sun) and a point light sits off to one side above the ground, so a new
 // light neither lights nothing nor hides inside the demo hierarchy's cubes. The position of a
 // directional light does not change its light; it only places its marker, inside the default view.
-[[nodiscard]] ecs::Transform default_light_transform(ecs::LightType type);
+[[nodiscard]] world::Transform default_light_transform(world::LightType type);
 
 // The default Name of a new light of `type` ("Directional Light" / "Point Light").
-[[nodiscard]] std::string_view default_light_name(ecs::LightType type) noexcept;
+[[nodiscard]] std::string_view default_light_name(world::LightType type) noexcept;
 
 // A new entity with default_light_transform(type), default_light_name(type) and
-// ecs::default_light(type), attached under `parent` when that is a valid entity, else a root.
-[[nodiscard]] ecs::Entity create_light(scene::Scene& current_scene, ecs::Entity parent,
-                                       ecs::LightType type);
+// world::default_light(type), attached under `parent` when that is a valid entity, else a root.
+[[nodiscard]] ecs::Entity create_light(scene_io::Scene& current_scene, ecs::Entity parent,
+                                       world::LightType type);
 
 // Destroys `entity`. Its children are reparented to its own parent (or become roots) rather
 // than destroyed or orphaned (spec 0013 T005 R4). Returns false for an invalid entity.
-bool delete_entity(scene::Scene& current_scene, ecs::Entity entity);
+bool delete_entity(scene_io::Scene& current_scene, ecs::Entity entity);
 
 // Subtree duplicate: the source and all descendants, copy root attached as the last child of the
 // source's parent (or a root), local transforms unchanged, root name "<name> (Copy)" when named,
 // physics components not copied (they are not in the component registry). The copy root becomes
 // the shared selection. Returns the copy root, or kNullEntity (nothing created, selection
 // unchanged) for an invalid source.
-ecs::Entity duplicate_entity(scene::Scene& current_scene, SelectionState& selection,
+ecs::Entity duplicate_entity(scene_io::Scene& current_scene, SelectionState& selection,
                              ecs::Entity source);
 
 } // namespace aurore::editor

@@ -15,8 +15,11 @@
 // Vulkan (not OpenGL's -1..1). glm's projection Y axis still needs the
 // standard Vulkan flip, applied in perspective() below.
 
+#include <cmath>
+#include <concepts>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace aurore::core {
 
@@ -26,6 +29,38 @@ using Vec3 = glm::vec3;
 // so `glm::value_ptr(mat)` can be memcpy'd directly into a push
 // constant/uniform buffer.
 using Mat4 = glm::mat4;
+
+// Whether every component is finite (no NaN, no infinity): the one shared check (ADR-0042
+// Decision 7) that validation, eligibility and authoring code use.
+template <std::floating_point T> [[nodiscard]] bool is_finite(T value) noexcept {
+    return std::isfinite(value);
+}
+
+template <glm::length_t N, typename T, glm::qualifier Q>
+[[nodiscard]] bool is_finite(const glm::vec<N, T, Q>& value) noexcept {
+    for (glm::length_t i = 0; i < N; ++i) {
+        if (!std::isfinite(value[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <typename T, glm::qualifier Q>
+[[nodiscard]] bool is_finite(const glm::qua<T, Q>& value) noexcept {
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) &&
+           std::isfinite(value.w);
+}
+
+template <glm::length_t C, glm::length_t R, typename T, glm::qualifier Q>
+[[nodiscard]] bool is_finite(const glm::mat<C, R, T, Q>& value) noexcept {
+    for (glm::length_t column = 0; column < C; ++column) {
+        if (!is_finite(value[column])) {
+            return false;
+        }
+    }
+    return true;
+}
 
 [[nodiscard]] inline float dot(const Vec3& a, const Vec3& b) noexcept {
     return glm::dot(a, b);

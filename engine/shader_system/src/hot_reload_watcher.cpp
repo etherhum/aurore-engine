@@ -1,3 +1,4 @@
+#include <aurore/core/utf8.hpp>
 #include <aurore/shader_system/hot_reload_watcher.hpp>
 
 #if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
@@ -84,7 +85,7 @@ struct HotReloadWatcher::Impl {
         if (directory_handle == INVALID_HANDLE_VALUE) {
             throw std::runtime_error(
                 "aurore::shader_system: HotReloadWatcher failed to open directory " +
-                directory.string());
+                core::to_utf8(directory));
         }
         worker = std::thread([this] { watch_loop(); });
     }
@@ -193,7 +194,7 @@ struct HotReloadWatcher::Impl {
     void try_recompile(const WatchedShader& shader) {
         const std::string content = read_file_text(shader.source_path);
         const CacheKey key{
-            .source_path = shader.source_path.string(),
+            .source_path = core::to_utf8(shader.source_path),
             .defines_suffix = defines_suffix(shader.defines),
             .content_hash = hash_content(content),
             .compiler_flags = kCompilerFlags,
@@ -227,7 +228,7 @@ struct HotReloadWatcher::Impl {
             }
         } catch (const std::exception& e) {
             AURORE_LOG_ERROR(kLogCategory, "hot reload: failed to recompile {}: {}",
-                             shader.source_path.string(), e.what());
+                             core::to_utf8(shader.source_path), e.what());
         }
     }
 
@@ -272,7 +273,7 @@ CompiledShader HotReloadWatcher::watch(WatchedShader shader) {
 
     const std::string content = read_file_text(shader.source_path);
     const CacheKey key{
-        .source_path = shader.source_path.string(),
+        .source_path = core::to_utf8(shader.source_path),
         .defines_suffix = defines_suffix(shader.defines),
         .content_hash = hash_content(content),
         .compiler_flags = kCompilerFlags,

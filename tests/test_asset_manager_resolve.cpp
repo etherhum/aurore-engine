@@ -1,8 +1,8 @@
 #include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/asset_metadata.hpp>
-#include <aurore/ecs/components.hpp>
 #include <aurore/ecs/view.hpp>
-#include <aurore/scene/scene.hpp>
+#include <aurore/scene_io/scene.hpp>
+#include <aurore/world/components.hpp>
 
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -18,10 +18,10 @@
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetId;
 using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::ResolveStatus;
+using aurore::core::AssetId;
 using aurore::editor::builtin_cube_id;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
@@ -51,7 +51,7 @@ struct SphereProject {
                                    source.string() + ".meta.json");
     }
     [[nodiscard]] aurore::assets::Project open() const {
-        return aurore::assets::load_project(dir.root);
+        return aurore::assets::load_project(dir.root).value();
     }
 };
 
@@ -194,7 +194,7 @@ TEST_CASE("A project moved to another folder still resolves its ids", "[assets][
 
     CountingDevice device;
     AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(moved_root));
+    manager.open_project(aurore::assets::load_project(moved_root).value());
 
     CHECK(manager.resolve(kSphereId).status == ResolveStatus::Loaded);
     CHECK(manager.find(kSphereId) != nullptr);
@@ -286,24 +286,24 @@ TEST_CASE("register_builtin_mesh adopts a mesh under a stable id and rejects bad
 TEST_CASE("A scene saved with built-in and project mesh references resolves in a fresh process",
           "[assets][resolve][scene]") {
     // The scene file is the only thing carried across the simulated relaunch.
-    using aurore::ecs::MeshRenderer;
-    using aurore::ecs::Transform;
+    using aurore::world::MeshRenderer;
+    using aurore::world::Transform;
     const SphereProject project;
     const TempDir scene_dir("aurore_resolve_scene_");
     const auto scene_path = scene_dir.root / "scene.json";
     {
-        aurore::scene::Scene scene;
+        aurore::scene_io::Scene scene;
         const auto cube = scene.registry().create();
         scene.registry().emplace<Transform>(cube, Transform{});
         scene.registry().emplace<MeshRenderer>(cube, MeshRenderer{.mesh = builtin_cube_id()});
         const auto sphere = scene.registry().create();
         scene.registry().emplace<Transform>(sphere, Transform{});
         scene.registry().emplace<MeshRenderer>(sphere, MeshRenderer{.mesh = kSphereId});
-        scene.save(scene_path);
+        REQUIRE(scene.save(scene_path));
     }
 
-    aurore::scene::Scene loaded;
-    loaded.load(scene_path);
+    aurore::scene_io::Scene loaded;
+    REQUIRE(loaded.load(scene_path));
     std::vector<AssetId> referenced;
     for (auto [entity, renderer] : aurore::ecs::View<MeshRenderer>(loaded.registry())) {
         (void)entity;
@@ -382,7 +382,7 @@ TEST_CASE("a failed import leaves nothing cached, no buffer alive and is retried
 
         CountingDevice device;
         AssetManager manager(device);
-        manager.open_project(aurore::assets::load_project(dir.root));
+        manager.open_project(aurore::assets::load_project(dir.root).value());
         for (int attempt = 0; attempt < 2; ++attempt) {
             const auto result = manager.resolve(id);
             CHECK(result.status == ResolveStatus::ImportFailed);

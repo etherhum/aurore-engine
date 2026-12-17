@@ -138,10 +138,9 @@ void AssetPreview::clear() {
 
 void AssetPreview::begin_frame(const assets::AssetCatalog& catalog) {
     // A material edited through the material-authoring path (or its undo/redo) is stale.
-    const std::vector<assets::AssetId> updated = assets_.take_updated_materials();
+    const std::vector<core::AssetId> updated = assets_.take_updated_materials();
     state_.begin_frame(
-        catalog.revision(), [&](assets::AssetId id) { return catalog.find(id) != nullptr; },
-        updated);
+        catalog.revision(), [&](core::AssetId id) { return catalog.find(id) != nullptr; }, updated);
 }
 
 PreviewImage AssetPreview::image_of(const Target& target, ThumbnailState state) const {

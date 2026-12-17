@@ -274,7 +274,7 @@ struct BackgroundBasis {
 // ---- Terrain (ADR-0035 sections 1 and 6, 0037:T002) ----
 //
 // The terrain is drawn by its own pipelines from caller-owned chunk meshes
-// (scene::build_terrain_chunk uploaded by the caller): per chunk and LOD level one vertex stream of
+// (world::build_terrain_chunk uploaded by the caller): per chunk and LOD level one vertex stream of
 // 16 B (terrain-local position xyz and the height the vertex takes on the next coarser level) and
 // the 36 B attribute stream, with one shared index buffer per level. Each frame the renderer picks
 // every chunk's level from the camera distance to its bounds, morphs the vertices continuously
@@ -284,7 +284,7 @@ struct BackgroundBasis {
 // largest chunk diagonal, a chunk's vertices finish their morph at kTerrainMorphEnd of its range
 // and begin it at kTerrainMorphStart (see terrain_lod_base_distance).
 
-// LOD levels per chunk (scene::kTerrainLodCount; pinned by a test).
+// LOD levels per chunk (world::kTerrainLodCount; pinned by a test).
 inline constexpr std::uint32_t kTerrainLodLevels = 4;
 // Bytes per vertex of a terrain chunk's stream 0: position xyz then the morph height.
 inline constexpr std::uint32_t kTerrainVertexStride = 16;
@@ -314,7 +314,7 @@ struct TerrainChunk {
 // axes on steep slopes and breaks up tiling with a far tiling and a macro variation; it reads the
 // device-global TerrainParams record (Device::update_terrain).
 
-// Layers of a terrain (ecs::kTerrainLayerCount; pinned by a test).
+// Layers of a terrain (world::kTerrainLayerCount; pinned by a test).
 inline constexpr std::uint32_t kTerrainMaterialLayers = 4;
 
 // One layer: the bindless indices of its maps (kNoTexture: the map's neutral value, the fallback

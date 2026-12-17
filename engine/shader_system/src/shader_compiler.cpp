@@ -1,3 +1,4 @@
+#include <aurore/core/utf8.hpp>
 #include <aurore/shader_system/shader_compiler.hpp>
 
 #include <cstdint>
@@ -31,18 +32,6 @@ std::filesystem::path locate_slangc() {
     return "slangc.exe";
 }
 
-std::wstring to_wide(const std::string& narrow) {
-    if (narrow.empty()) {
-        return {};
-    }
-    const int size = MultiByteToWideChar(CP_UTF8, 0, narrow.c_str(),
-                                         static_cast<int>(narrow.size()), nullptr, 0);
-    std::wstring wide(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, narrow.c_str(), static_cast<int>(narrow.size()), wide.data(),
-                        size);
-    return wide;
-}
-
 std::string read_file_text(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
     if (!stream.is_open()) {
@@ -58,13 +47,13 @@ std::vector<uint32_t> read_spirv(const std::filesystem::path& path) {
     if (!stream.is_open()) {
         throw std::runtime_error(
             "aurore::shader_system: slangc reported success but its SPIR-V output is missing: " +
-            path.string());
+            core::to_utf8(path));
     }
     const std::streamsize size = stream.tellg();
     if (size < 0 || size % 4 != 0) {
         throw std::runtime_error(
             "aurore::shader_system: SPIR-V output size is not a multiple of 4 bytes: " +
-            path.string());
+            core::to_utf8(path));
     }
     stream.seekg(0);
     std::vector<uint32_t> words(static_cast<std::size_t>(size) / 4);
@@ -95,7 +84,7 @@ DWORD run_process(std::wstring command_line, const std::filesystem::path& log_pa
                     CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (log_handle == INVALID_HANDLE_VALUE) {
         throw std::runtime_error("aurore::shader_system: failed to create slangc log file at " +
-                                 log_path.string());
+                                 core::to_utf8(log_path));
     }
 
     STARTUPINFOW startup_info{};
@@ -141,13 +130,17 @@ CompiledShader compile(const CompileRequest& request) {
     std::filesystem::create_directories(intermediate_dir);
 
     const std::string suffix = build_suffix(request.defines);
-    const std::string base_name =
-        request.source_path.filename().string() + (suffix.empty() ? std::string{} : ("." + suffix));
+    const std::string base_name = core::to_utf8(request.source_path.filename()) +
+                                  (suffix.empty() ? std::string{} : ("." + suffix));
 
-    const std::filesystem::path spv_path = intermediate_dir / (base_name + ".spv");
-    const std::filesystem::path json_path = intermediate_dir / (base_name + ".json");
-    const std::filesystem::path dep_path = intermediate_dir / (base_name + ".d");
-    const std::filesystem::path log_path = intermediate_dir / (base_name + ".log");
+    const std::filesystem::path spv_path =
+        intermediate_dir / core::path_from_utf8(base_name + ".spv");
+    const std::filesystem::path json_path =
+        intermediate_dir / core::path_from_utf8(base_name + ".json");
+    const std::filesystem::path dep_path =
+        intermediate_dir / core::path_from_utf8(base_name + ".d");
+    const std::filesystem::path log_path =
+        intermediate_dir / core::path_from_utf8(base_name + ".log");
 
     std::wstring command_line =
         L"\"" + locate_slangc().wstring() + L"\" \"" + request.source_path.wstring() + L"\"" +
@@ -159,12 +152,13 @@ CompiledShader compile(const CompileRequest& request) {
         // constants/uniforms. See also textured_mesh.vert.slang's
         // comment on Slang's mul() operand order.
         L" -target spirv -profile spirv_1_6 -matrix-layout-row-major -entry " +
-        to_wide(request.entry_point) + L" -I \"" + request.source_path.parent_path().wstring() +
-        L"\"" + L" -depfile \"" + dep_path.wstring() + L"\"" + L" -reflection-json \"" +
-        json_path.wstring() + L"\"" + L" -o \"" + spv_path.wstring() + L"\"";
+        core::utf8_to_wide(request.entry_point) + L" -I \"" +
+        request.source_path.parent_path().wstring() + L"\"" + L" -depfile \"" + dep_path.wstring() +
+        L"\"" + L" -reflection-json \"" + json_path.wstring() + L"\"" + L" -o \"" +
+        spv_path.wstring() + L"\"";
 
     for (const auto& [key, value] : request.defines) {
-        command_line += L" -D" + to_wide(key) + L"=" + to_wide(value);
+        command_line += L" -D" + core::utf8_to_wide(key) + L"=" + core::utf8_to_wide(value);
     }
 
     const DWORD exit_code = run_process(command_line, log_path);
@@ -174,7 +168,7 @@ CompiledShader compile(const CompileRequest& request) {
 
     if (exit_code != 0) {
         throw std::runtime_error("aurore::shader_system: slangc failed compiling " +
-                                 request.source_path.string() + " (exit code " +
+                                 core::to_utf8(request.source_path) + " (exit code " +
                                  std::to_string(exit_code) + "):\n" + log_text);
     }
 
