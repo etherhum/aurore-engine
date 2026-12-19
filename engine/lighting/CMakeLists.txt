@@ -13,6 +13,7 @@ target_include_directories(aurore_lighting
 target_link_libraries(aurore_lighting
     PUBLIC
         aurore_core
+        aurore_gpu_layouts
         aurore_rhi
         aurore_render_graph
 )

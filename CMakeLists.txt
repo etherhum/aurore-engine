@@ -131,6 +131,9 @@ endif()
 
 include(cmake/AuroreShaders.cmake)
 
+# The build tool behind engine/gpu_layouts.
+add_subdirectory(tools/gpu_layout_gen)
+
 # Concrete engine modules and the consumer umbrella target.
 add_subdirectory(engine)
 

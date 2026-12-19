@@ -69,12 +69,12 @@ struct RescanResult {
 };
 
 // A material kept resident by AssetManager (ADR-0021 section 8): the parsed file, the bindless
-// indices its slots resolved to and the one device material slot that holds its parameters.
+// indices its slots resolved to and the one material table slot that holds its parameters.
 // Nothing here is ever serialized: the file holds texture asset ids only.
 struct ResidentMaterial {
-    ResidentMaterial(rhi::Device& device, const MaterialAsset& material,
+    ResidentMaterial(materials::MaterialTable& table, const MaterialAsset& material,
                      const materials::MaterialParams& params)
-        : asset(material), instance(device, rhi::PipelineHandle{}, params) {
+        : asset(material), instance(table, params) {
         texture_indices.fill(rhi::kInvalidBindlessIndex);
     }
 
@@ -122,7 +122,7 @@ struct PreviewTexture {
     rhi::Texture texture{};
 };
 
-// What PreviewScope::material returns: the device material slot to draw with.
+// What PreviewScope::material returns: the material table slot to draw with.
 struct PreviewMaterial {
     PreviewStatus status = PreviewStatus::Failed;
     std::string detail;
@@ -296,7 +296,7 @@ public:
                                                    TextureRole role) const noexcept;
 
     // Makes the material asset `id` resident: reads and validates the file (an invalid file is
-    // ImportFailed with the specific cause and nothing is cached), takes one device material slot
+    // ImportFailed with the specific cause and nothing is cached), takes one material table slot
     // (ImportFailed when the 256-material cap is exhausted) and resolves its textures. A texture
     // that cannot be resolved leaves its slot empty - the rest of the material is unaffected -
     // with one warning per texture id for the session (ADR-0021 section 6). WrongKind for an id
@@ -307,7 +307,7 @@ public:
     // asks this every frame).
     [[nodiscard]] const ResidentMaterial* find_material(core::AssetId id) const noexcept;
 
-    // Replaces a resident material's values and textures in place: the device material slot is
+    // Replaces a resident material's values and textures in place: the material table slot is
     // reused, the material is marked dirty when anything changed and nothing is written to disk.
     // Atomic: an invalid value or a changed texture that cannot be resolved (missing, wrong kind,
     // undecodable, cap exhausted) is ImportFailed/WrongKind/... with the cause and leaves the
@@ -357,7 +357,7 @@ public:
     // Reusing a resident asset is not a load. The value is a hypothesis to be measured (0023:T005).
     static constexpr std::uint32_t kPreviewLoadsPerFrame = 1;
 
-    // The device slots a transient preview load never takes from the scene (0023:T005a,
+    // The slots a transient preview load never takes from the scene (0023:T005a,
     // ADR-0022 section 3): a preview load is refused (one warning per asset, the failure
     // placeholder) unless at least this many bindless texture slots, or material slots, stay free
     // afterwards; the resident path (scene loading, assignment) may use every slot. A material
@@ -369,6 +369,12 @@ public:
     // Starts a new frame for the preview budget: the host calls this once per rendered frame.
     void begin_preview_frame() noexcept {
         preview_loads_this_frame_ = 0;
+    }
+
+    // The table every material of the project takes its slot from. The host adds its own materials
+    // to it and gives its records to the renderer (scene_renderer::FrameInput::materials).
+    [[nodiscard]] materials::MaterialTable& material_table() noexcept {
+        return material_table_;
     }
 
     // Opens a scope that loads assets for a preview outside the resident caches and releases
@@ -412,7 +418,7 @@ private:
     [[nodiscard]] TextureLoad load_environment_thumbnail(core::AssetId id);
     // Imports the model asset `id`.
     [[nodiscard]] ModelLoad load_model(core::AssetId id);
-    // Reads the material asset `id`, takes its device slot and fills its slots through `resolver`.
+    // Reads the material asset `id`, takes its table slot and fills its slots through `resolver`.
     [[nodiscard]] MaterialLoad load_material(core::AssetId id, const SlotTextureResolver& resolver);
     // Logs the first failure to preview `id` and no later one until it previews successfully.
     void report_preview_failure(core::AssetId id, std::string_view detail);
@@ -432,6 +438,7 @@ private:
                                                    core::AssetId texture);
 
     rhi::Device& device_;
+    materials::MaterialTable material_table_; // before every material that holds a slot of it
     std::unordered_map<core::AssetId, MeshAsset> cache_;
     std::unordered_map<core::AssetId, std::vector<ModelNode>> nodes_;
     std::unordered_map<TextureKey, rhi::Texture, TextureKeyHash> textures_;
@@ -454,10 +461,10 @@ private:
 // already resident (a placed mesh, an assigned material, a texture one uses) is reused, never
 // loaded again. The decode and creation code is the resident path's own.
 //
-// Lifetime: everything this scope loaded is released when it ends, through the device's
-// deferred deletion (the device returns a texture or material slot to its pool only after the
-// frames in flight that may read it have finished, so a released slot keeps counting against
-// the capacity during that deferral, exactly as the budget requires). The scope must therefore
+// Lifetime: everything this scope loaded is released when it ends. A material slot is free at once
+// (a recorded frame has its own copy of the records). Textures and buffers go through the device's
+// deferred deletion: a texture slot returns to its pool only after the frames in flight that may
+// read it have finished, and counts against the capacity until then. The scope must therefore
 // outlive the recording of every frame that draws with it and may end right after
 // Device::render_frame returns. An asset that cannot be previewed (a missing or invalid file, a
 // refused device allocation, a full capacity) is returned as Failed, never thrown, and leaves
@@ -473,7 +480,7 @@ public:
 
     // The texture asset `id` as an sRGB colour texture.
     [[nodiscard]] PreviewTexture texture(core::AssetId id);
-    // The material asset `id`: the device slot holding its factors and its (transient or
+    // The material asset `id`: the table slot holding its factors and its (transient or
     // resident) bindless texture indices. A texture the material cannot use leaves its slot
     // empty with one warning per texture id, exactly as for a resident material.
     [[nodiscard]] PreviewMaterial material(core::AssetId id);

@@ -89,13 +89,6 @@ void VulkanFrameContext::wait_for_in_flight_fence() {
                              std::numeric_limits<uint64_t>::max()));
 }
 
-void VulkanFrameContext::wait_for_all_in_flight_fences() {
-    for (const FrameData& frame : frames_) {
-        VK_CHECK(vkWaitForFences(device_, 1, &frame.in_flight_fence, VK_TRUE,
-                                 std::numeric_limits<uint64_t>::max()));
-    }
-}
-
 void VulkanFrameContext::reset_in_flight_fence() {
     auto& frame = frames_[current_frame_index_];
     VK_CHECK(vkResetFences(device_, 1, &frame.in_flight_fence));

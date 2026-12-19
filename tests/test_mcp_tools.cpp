@@ -14,6 +14,7 @@
 #include "../editor/session_commands.hpp"
 #include "../tools/aurore_cli/mcp_stdio.hpp"
 #include "../tools/aurore_cli/mcp_tools.hpp"
+#include "fake_rhi.hpp"
 #include "mcp_png.hpp"
 
 namespace {
@@ -25,6 +26,7 @@ using nlohmann::json;
 // Keep the real registry, argument validation and pipe envelopes. Only the
 // transport and the editor actions are simulated.
 struct Endpoint {
+    aurore::test::NullDevice device;
     editor::CommandRegistry registry;
     aurore::cli::McpTools bridge;
     std::uint64_t frame = 0;
@@ -32,7 +34,7 @@ struct Endpoint {
     bool refuse = false;
 
     Endpoint() {
-        editor::register_session_commands(registry);
+        editor::register_session_commands(registry, device);
         editor::add_list_command(registry);
         registry.add(editor::Command{.spec = {.name = "sample.echo_value",
                                               .label = "Echo",

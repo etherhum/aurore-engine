@@ -57,7 +57,7 @@ void PreviewScope::release() noexcept {
             }
         }
     }
-    // Each MaterialInstance returns its device slot.
+    // Each MaterialInstance returns its table slot.
     materials_.clear();
     textures_.clear();
     meshes_.clear();
@@ -178,7 +178,7 @@ PreviewMaterial PreviewScope::material(core::AssetId id) {
                 .alpha_masked = it->second.asset.alpha_mode == AlphaMode::Mask,
                 .double_sided = it->second.asset.double_sided};
     }
-    const std::uint32_t free_materials = manager_->device_.free_material_slots();
+    const std::uint32_t free_materials = manager_->material_table_.free_count();
     const std::uint32_t free_textures = manager_->device_.free_texture_slots();
     if (!leaves_reserve(free_materials, 1, AssetManager::kPreviewMaterialReserve) ||
         !leaves_reserve(free_textures, kTextureSlotCount, AssetManager::kPreviewTextureReserve)) {

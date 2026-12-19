@@ -5,6 +5,7 @@ add_library(aurore_shader_system STATIC
     src/permutation.cpp
     src/shader_compiler.cpp
     src/shader_cache.cpp
+    src/shader_library.cpp
 )
 
 target_include_directories(aurore_shader_system
@@ -15,6 +16,7 @@ target_include_directories(aurore_shader_system
 target_link_libraries(aurore_shader_system
     PUBLIC
         aurore_core
+        aurore_rhi
     PRIVATE
         nlohmann_json::nlohmann_json
 )

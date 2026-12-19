@@ -8,10 +8,9 @@ target_link_libraries(triangle_demo
         aurore_compiler_options
 )
 
-# Compile the Slang shader sources to SPIR-V at build time (T005 shader
-# system, per ADR-0007) - loaded directly from the build tree via
-# AURORE_SHADERS_DIR (see main.cpp), no more manual/checked-in .spv or
-# copy-to-output-dir step.
+# Compile the Slang shader sources at build time (T005 shader system, per
+# ADR-0007) - loaded by name from the build tree's manifest in
+# AURORE_SHADERS_DIR (see main.cpp).
 aurore_compile_shaders(triangle_demo
     ENTRY_POINT main
     SOURCES

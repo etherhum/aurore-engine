@@ -2,28 +2,21 @@
 // prefiltered specular chain (split-sum, Karis 2013), by pre-filtered importance sampling of GGX
 // with N = V = R (Filament, after Krivanek and Colbert): each sample reads the source cube at the
 // mip whose texel solid angle matches the sample's, which removes the noise a few hundred samples
-// would otherwise leave. The whole source chain is bound at the job's cube sampler slot.
+// would otherwise leave. The whole source chain is in the pass block.
+import layouts.environment;
 #include "environment_common.slang"
 
-[[vk::binding(1, 1)]]
-SamplerCube<float4> source;
-
-[[vk::binding(2, 1)]] [format("rgba16f")]
-RWTexture2DArray<float4> destination;
-
-struct PushConstants {
-    uint face_size;       // the destination level's face size
-    uint source_size;     // the source cube's mip 0 face size
-    uint source_mips;     // the number of mips of the source chain
-    uint sample_count;
-    float roughness;      // perceptual roughness of this level
-    float _pad0;
-    float _pad1;
-    float _pad2;
+struct PassResources {
+    TextureCube<float4> source;
+    [format("rgba16f")]
+    RWTexture2DArray<float4> destination;
+    SamplerState linear_clamp;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+PrefilterPushConstants pc;
 
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.face_size || id.y >= pc.face_size || id.z >= 6) {
@@ -36,7 +29,7 @@ PushConstants pc;
     if (pc.roughness <= 0.0) {
         // A perfect mirror: the source itself, box-filtered down to this level's resolution.
         const float lod = clamp(log2(float(pc.source_size) / float(pc.face_size)), 0.0, max_lod);
-        destination[id] = float4(source.SampleLevel(n, lod).rgb, 1.0);
+        pass.destination[id] = float4(pass.source.SampleLevel(pass.linear_clamp, n, lod).rgb, 1.0);
         return;
     }
 
@@ -54,9 +47,9 @@ PushConstants pc;
             const float pdf = distribution_ggx(n_dot_h, a) * 0.25;
             const float sample_solid_angle = 1.0 / (float(pc.sample_count) * pdf);
             const float lod = clamp(0.5 * log2(sample_solid_angle / texel_solid_angle) + 1.0, 0.0, max_lod);
-            sum += source.SampleLevel(l, lod).rgb * n_dot_l;
+            sum += pass.source.SampleLevel(pass.linear_clamp, l, lod).rgb * n_dot_l;
             weight += n_dot_l;
         }
     }
-    destination[id] = float4(sum / max(weight, 1e-6), 1.0);
+    pass.destination[id] = float4(sum / max(weight, 1e-6), 1.0);
 }

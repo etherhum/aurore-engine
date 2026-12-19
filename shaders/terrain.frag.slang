@@ -3,8 +3,8 @@
 // lights, the sky or environment ambient, the HDR output convention and the entity id).
 //
 // Inputs are terrain.vert.slang's lit VertexOutput (the terrain uv runs over [0, 1] across the
-// whole height field). The layer record is the device-global TerrainParams (set 0, binding 17,
-// terrain_params.slang), uploaded each frame a terrain is drawn.
+// whole height field). The layer record is the scene block's TerrainParams (layouts/terrain.slang),
+// uploaded each frame a terrain is drawn.
 //
 // Per pixel:
 // 1. Weights: the RGBA8 weight map (layers 0-3, one texel per height sample, so its texel centres
@@ -38,12 +38,7 @@
 #define ENTITY_ID_OUTPUT 0
 #endif
 
-
 #include "lit_common.slang"
-#include "terrain_params.slang"
-
-[[vk::binding(17, 0)]]
-StructuredBuffer<TerrainParams> terrain;
 
 static const uint kTerrainLayers = 4;
 // A weight below half a byte step counts as absent.
@@ -81,8 +76,7 @@ float4 sample_grad(uint texture_index, Projection projection, float4 neutral) {
     if (texture_index == kInvalidBindlessIndex) {
         return neutral;
     }
-    return textures[NonUniformResourceIndex(texture_index)].SampleGrad(
-        projection.uv, projection.dx, projection.dy);
+    return sample_texture_grad(texture_index, projection.uv, projection.dx, projection.dy);
 }
 
 // One layer's maps at one projection: albedo, tangent-space normal (OpenGL, +Y up, unnormalized),
@@ -245,14 +239,13 @@ float4 layer_weights(TerrainParams params, float2 uv) {
     }
     const float n = float(params.sample_count);
     const float2 texel_uv = (uv * (n - 1.0) + 0.5) / n;
-    const float4 weights =
-        textures[NonUniformResourceIndex(params.weight_texture)].Sample(texel_uv);
+    const float4 weights = sample_texture(params.weight_texture, texel_uv);
     const float sum = weights.x + weights.y + weights.z + weights.w;
     return sum > kMinLayerWeight ? weights / sum : float4(1.0, 0.0, 0.0, 0.0);
 }
 
 float4 shade(FragmentInput input) {
-    const TerrainParams params = terrain[0];
+    const TerrainParams params = scene.terrain[0];
     const float3 world_position = input.world_position;
     const float3 position = input.local_position;
     // Derivatives before any per-pixel branch (uniform control flow).

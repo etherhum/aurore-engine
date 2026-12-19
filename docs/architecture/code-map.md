@@ -17,7 +17,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 - Tests are Catch2 cases in `tests/test_<subject>.cpp`. The test list in
   `tests/CMakeLists.txt` is explicit (no glob). Each test is labelled with the
   modules its file includes: `ctest --preset msvc-debug -L <module>`.
-  `tests/null_device.hpp` and `tests/counting_device.hpp` are the RHI fakes for CPU tests.
+  `tests/fake_rhi.hpp` and `tests/counting_device.hpp` are the RHI fakes for CPU tests.
 - Keep ImGui out of testable editor logic: the ImGui-free sources form
   `aurore_editor_core` (`editor/CMakeLists.txt`), which the editor and `aurore_tests`
   link; the draw code stays in the executable's own files (0041:T001).
@@ -32,21 +32,22 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Module | Direct links | Files | Lines | Tokens |
 |---|---|---|---|---|
-| `assets` | core, rhi, materials, nlohmann_json; private: mikktspace | 22 | 4985 | 62k |
+| `assets` | core, rhi, materials, nlohmann_json; private: mikktspace | 22 | 4992 | 62k |
 | `core` | glm, nlohmann_json; private: spdlog | 21 | 1628 | 16k |
 | `ecs` | core | 7 | 644 | 7k |
+| `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform | 2 | 247 | 3k |
-| `lighting` | core, rhi, render_graph | 9 | 2181 | 31k |
-| `materials` | core, rhi, shader_system, render_graph | 4 | 211 | 3k |
+| `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
+| `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 9 | 1139 | 14k |
 | `platform` | core; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1355 | 14k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 4 | 412 | 5k |
-| `rhi` | core, Vulkan; private: VulkanMemoryAllocator | 43 | 9373 | 125k |
+| `rhi` | core, Vulkan; private: VulkanMemoryAllocator | 49 | 7283 | 89k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
-| `scene_renderer` | core, rhi, lighting, shadows; private: shader_system | 11 | 5951 | 86k |
-| `shader_system` | core; private: nlohmann_json | 14 | 1108 | 12k |
-| `shadows` | core, rhi, render_graph | 3 | 213 | 3k |
+| `scene_renderer` | core, gpu_layouts, rhi, lighting, shadows; private: shader_system | 10 | 5611 | 82k |
+| `shader_system` | core, rhi; private: nlohmann_json | 16 | 1466 | 16k |
+| `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 185 | 2k |
 | `simulation` | ecs, world, physics, input | 10 | 1426 | 17k |
 | `world` | core, ecs, physics_types | 19 | 1865 | 24k |
 
@@ -54,11 +55,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 129 | 21261 | 267k |
-| `tools/` | 15 | 1472 | 16k |
-| `samples/` | 5 | 1824 | 26k |
-| `tests/` | 155 | 52055 | 659k |
-| `shaders/` | 50 | 4624 | 60k |
+| `editor/` | 129 | 21290 | 268k |
+| `tools/` | 18 | 1908 | 21k |
+| `samples/` | 5 | 1737 | 25k |
+| `tests/` | 165 | 52929 | 671k |
+| `shaders/` | 60 | 4560 | 60k |
 
 ### Most-included project headers
 
@@ -72,10 +73,10 @@ Changing one needs a grep of its includers.
 | `aurore/ecs/registry.hpp` | 53 |
 | `aurore/core/math.hpp` | 49 |
 | `editor/edit_history.hpp` | 47 |
-| `aurore/core/logging.hpp` | 46 |
+| `aurore/core/logging.hpp` | 45 |
 | `editor/selection_state.hpp` | 43 |
+| `aurore/core/utf8.hpp` | 42 |
 | `aurore/assets/asset_manager.hpp` | 41 |
-| `aurore/core/utf8.hpp` | 41 |
 | `aurore/ecs/view.hpp` | 41 |
 | `aurore/ecs/name.hpp` | 34 |
 
@@ -85,18 +86,18 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `engine/scene_renderer/src/scene_renderer.cpp` | 2416 |
-| `editor/editor_app.cpp` | 1944 |
+| `engine/scene_renderer/src/scene_renderer.cpp` | 2182 |
+| `editor/editor_app.cpp` | 1945 |
 | `editor/inspector_panel.cpp` | 1537 |
 | `editor/edit_history.cpp` | 1280 |
-| `engine/rhi/vulkan/src/vulkan_descriptors.cpp` | 1178 |
-| `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1086 |
-| `engine/rhi/vulkan/src/vulkan_device.cpp` | 1010 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 1007 |
+| `engine/rhi/vulkan/src/vulkan_resources.cpp` | 890 |
 | `engine/assets/src/asset_manager.cpp` | 866 |
-| `samples/atmosphere_check/main.cpp` | 768 |
+| `samples/atmosphere_check/main.cpp` | 752 |
 | `engine/scene_io/src/scene.cpp` | 718 |
-| `engine/rhi/include/aurore/rhi/descriptor.hpp` | 700 |
+| `engine/rhi/vulkan/src/vulkan_device.cpp` | 710 |
+| `engine/physics/jolt/src/jolt_physics_backend.cpp` | 674 |
+| `engine/scene_io/src/component_serialization.cpp` | 625 |
 
 <!-- code-map:generated:end -->
 
@@ -118,7 +119,7 @@ Read these in ranges.
   queues one call for the frame thread. See the [local pipe and demo](../../.specify/specs/0042-editor-automation/plan.md#local-pipe).
   The [editor CLI](../setup/toolchain.md#editor-cli) lives in `tools/aurore_cli/`.
   `editor/automation_commands.cpp` handles entity queries, deletion and camera
-  controls. `editor/session_commands.cpp` exposes the log ring and frame probe.
+  controls. `editor/session_commands.cpp` exposes the log ring and the frame probe with device capabilities and memory budget.
   The [MCP bridge](../setup/toolchain.md#editor-mcp-bridge) uses `mcp_stdio.cpp`
   for framing and initialization, `mcp_tools.cpp` for registry calls and
   `mcp_capture.cpp` for temporary PNG handling in `tools/aurore_cli/`.
@@ -128,11 +129,21 @@ Read these in ranges.
   [Viewport capture](../setup/toolchain.md#viewport-capture) runs after panel
   submission. `editor/session_commands.cpp` calls the selected panel through
   `EditorApp`, then `editor/view_png.cpp` writes its sRGB bytes. The Vulkan
-  device shares a private synchronous copy and fence with ID picking.
+  device shares a synchronous copy with ID picking.
   [GPU pass timings](../setup/toolchain.md#gpu-pass-timings) start at
   `rhi::ScopedLabel` in the scene renderer. `vulkan_timings.cpp` collects
   completed query pairs and `editor/viewport_panel.cpp` draws the table.
-- Push constants are full at 128 B (KI-0004).
+- Every Vulkan submission but the frame's goes through `vulkan_upload_service.cpp`
+  (uploads, compute jobs, readback). An upload is only recorded when the call returns: a
+  resource it names must be destroyed through `VulkanDevice::defer_destruction`.
+- Shader resources (0044:T006): a shader declares a `ParameterBlock` and C++ binds it by name
+  with `CommandList::bind_group`, every field given (`rhi/bind_group.hpp`). Never write a set or
+  binding number for a block: slangc assigns them and reflection carries them. Textures addressed
+  by index go through the functions of `shaders/bindless.slang` only: slangc silently drops
+  `NonUniformResourceIndex` when the index comes back from a function
+  (`tests/test_shader_ports.cpp` checks the SPIR-V decoration).
+- Each pipeline declares its `push_constant_size`; the lit one is full at 128 B (KI-0004).
+  Push constants after every `bind_pipeline`.
 - The RHI has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the
   scene renderer binds three streams, 0021:T001).
 - Scene v6 stores a persistent `guid` alongside the file-local `id`. Versions 1-5
@@ -143,14 +154,23 @@ Read these in ranges.
 - The scene renderer's views are reverse-Z (depth cleared to 0, `Greater`; shadow
   maps keep standard depth; CPU math keeps `core::perspective`, ADR-0036).
 - The editor viewport pass is a direct command pass with manual transitions (KI-0003).
-- Device-global light/shadow/cluster state lives in `rhi::Device`.
-- Hand-kept GPU layouts (C++, Slang, stride constant, reflection test):
-  `MaterialParams` (64 B); `TerrainParams` (224 B, set 0 binding 17,
-  `scene_logic.hpp`/`terrain_params.slang`); `VegetationParams` (656 B, set 0
-  binding 18, `vegetation_logic.hpp`/`vegetation_params.slang`, 0038:T003/T003b).
+- Everything a scene shader reads belongs to `SceneRenderer`; `rhi::Device` knows no renderer feature.
+  Shading passes bind `frame_block()` (`shaders/frame_block.slang`: lights, clusters, shadows,
+  environment, atmosphere, fog) and `scene_block()` (`shaders/scene_block.slang`: materials, terrain,
+  vegetation). Include `scene_block.slang` before any other block: the two stages of a pipeline must
+  give it the same set. A pass that writes one of these resources names what it reads in its own block.
+- A material is a slot of a CPU `materials::MaterialTable` (the asset manager's holds the project's).
+  Give its `records()` to every `FrameInput::materials`; the renderer copies them each frame.
+- GPU layouts: `shaders/layouts/*.slang` is the only definition of every record, push-constant
+  block and cap shared with C++. The build generates `<aurore/gpu_layouts/<module>.hpp>` from it
+  (`engine/gpu_layouts/CMakeLists.txt`, `tools/gpu_layout_gen`); the owning modules alias the
+  types. Change the Slang module, never a generated header. A new module is listed in that
+  CMake file; `tests/test_gpu_layouts.cpp` refuses a record or push constant defined in a shader.
+  Field defaults are `[CppDefault("...")]` attributes.
 - The stored plants and the generated grass (`grass_logic.hpp`) draw through
   `CommandList::draw_indexed_indirect` from GPU-written buffers.
-- Textures (1024) and materials (256) are capped with no unload (KI-0010, ADR-0021).
+- Textures (16384, less on a device with a lower limit) and materials (256) are capped with no
+  unload (KI-0010, ADR-0021).
 
 ## Work slices
 

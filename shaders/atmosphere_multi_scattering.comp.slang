@@ -4,31 +4,22 @@
 // unit sun illuminance averaged over `directions` sphere directions (each marched in `steps`
 // steps, with the ground's Lambert bounce), divided by (1 - f_ms), where f_ms is the transfer of
 // one isotropic bounce. The sun's transmittance at each sample comes from the transmittance lookup
-// (the compute set's sampled 2D-array slot); the record is the device-global AtmosphereParams.
+// (in the pass block, like the frame's AtmosphereParams record).
+import layouts.atmosphere;
 #include "atmosphere_common.slang"
 
-[[vk::binding(14, 0)]]
-StructuredBuffer<AtmosphereParams> atmosphere;
-
-[[vk::binding(0, 1)]]
-Sampler2DArray<float4> transmittance;
-
-[[vk::binding(2, 1)]] [format("rgba16f")]
-RWTexture2DArray<float4> destination;
-
-struct PushConstants {
-    uint size;
-    uint directions;
-    uint steps;
-    uint _pad0;
-    float transmittance_width;
-    float transmittance_height;
-    float _pad1;
-    float _pad2;
+struct PassResources {
+    StructuredBuffer<AtmosphereParams> atmosphere;
+    Texture2DArray<float4> transmittance;
+    [format("rgba16f")]
+    RWTexture2DArray<float4> destination;
+    SamplerState linear_clamp;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+MultiScatteringPushConstants pc;
 
 float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     if (mu_s < -planet_horizon_sine(params, r)) {
@@ -37,14 +28,14 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     const float2 unit = transmittance_unit_from_r_mu(params, r, mu_s);
     const float2 uv = float2(lookup_uv_from_unit(unit.x, pc.transmittance_width),
                              lookup_uv_from_unit(unit.y, pc.transmittance_height));
-    return transmittance.SampleLevel(float3(uv, 0.0), 0.0).rgb;
+    return pass.transmittance.SampleLevel(pass.linear_clamp, float3(uv, 0.0), 0.0).rgb;
 }
 
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.size || id.y >= pc.size) {
         return;
     }
-    const AtmosphereParams params = atmosphere[0];
+    const AtmosphereParams params = pass.atmosphere[0];
     const float last = float(pc.size - 1);
     const float mu_s = float(id.x) / last * 2.0 - 1.0;
     const float altitude = float(id.y) / last * (params.top_radius - params.bottom_radius);
@@ -95,5 +86,5 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     second_order /= float(pc.directions);
     transfer /= float(pc.directions);
     const float3 psi = second_order / max(1.0 - transfer, float3(1e-6, 1e-6, 1e-6));
-    destination[uint3(id.xy, 0)] = float4(psi, 1.0);
+    pass.destination[uint3(id.xy, 0)] = float4(psi, 1.0);
 }

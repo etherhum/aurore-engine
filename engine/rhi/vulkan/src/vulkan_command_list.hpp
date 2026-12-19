@@ -2,31 +2,33 @@
 
 #include <aurore/rhi/command_list.hpp>
 
+#include <cstddef>
+#include <cstdint>
+
 #include "vulkan_common.hpp"
 #include "vulkan_pipeline.hpp"
 #include "vulkan_resources.hpp"
 
 namespace aurore::rhi {
 
-class VulkanComputeJobs;
+class VulkanBindGroups;
 class VulkanPassInputs;
 class VulkanTimings;
 
 class VulkanCommandList final : public CommandList {
 public:
-    // `compute_job_set` is the set kComputeJobDescriptorSet that bind_pipeline binds for a
-    // compute pipeline; it is null outside Device::run_compute_job (a frame binds set 0 only).
-    // `frame_compute` and `frame_slot` serve bind_compute_resources inside a frame (0035:T001);
-    // without them (a job, or a list that is not a frame's) bind_compute_resources throws.
-    // rame_pass_inputs serves bind_pass_inputs the same way (0036:T001).
+    // A list with the arena VulkanBindGroups::kJobArena records a compute job: no swapchain. Any
+    // other arena is the frame slot's.
+    struct Sets {
+        VulkanBindGroups& groups;
+        std::size_t arena;
+        VkDescriptorSet bindless = VK_NULL_HANDLE;
+    };
+
     VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                       VkImageView swapchain_image_view, VkExtent2D extent,
                       VulkanResourceManager& resources, VulkanPipelineManager& pipelines,
-                      VkDescriptorSet bindless_set = VK_NULL_HANDLE,
-                      VkDescriptorSet compute_job_set = VK_NULL_HANDLE,
-                      VulkanComputeJobs* frame_compute = nullptr, std::uint32_t frame_slot = 0,
-                      VulkanPassInputs* frame_pass_inputs = nullptr,
-                      VulkanTimings* timings = nullptr);
+                      const Sets& sets, VulkanTimings* timings = nullptr);
     ~VulkanCommandList() override = default;
 
     void begin_label(std::string_view name) override;
@@ -56,9 +58,9 @@ public:
                           ResourceState before, ResourceState after) override;
     void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                   std::uint32_t group_count_z) override;
-    void bind_compute_resources(PipelineHandle compute_pipeline,
-                                const ComputeJobDesc& resources) override;
-    void bind_pass_inputs(PipelineHandle graphics_pipeline, const PassInputs& inputs) override;
+    using CommandList::bind_group;
+    void bind_group(PipelineHandle pipeline, std::string_view group,
+                    std::span<const BindGroupResource> resources) override;
     void memory_barrier(ResourceState before, ResourceState after) override;
 
     // Narrow accessor backing aurore::rhi::vulkan::command_buffer_handle()
@@ -72,17 +74,16 @@ private:
     // A command list of Device::run_compute_job has no swapchain or render pass: frame and
     // graphics commands throw std::logic_error there instead of recording invalid commands.
     void reject_in_compute_job(const char* command) const;
+    [[nodiscard]] bool in_compute_job() const noexcept;
+    void bind_set(const VulkanPipelineRecord& pipeline, std::uint32_t index, VkDescriptorSet set);
+
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     VkImage swapchain_image_ = VK_NULL_HANDLE;
     VkImageView swapchain_image_view_ = VK_NULL_HANDLE;
     VkExtent2D extent_{};
     VulkanResourceManager& resources_;
     VulkanPipelineManager& pipelines_;
-    VkDescriptorSet bindless_set_ = VK_NULL_HANDLE;
-    VkDescriptorSet compute_job_set_ = VK_NULL_HANDLE;
-    VulkanComputeJobs* frame_compute_ = nullptr;
-    std::uint32_t frame_slot_ = 0;
-    VulkanPassInputs* frame_pass_inputs_ = nullptr;
+    Sets sets_;
     VulkanTimings* timings_ = nullptr;
 };
 

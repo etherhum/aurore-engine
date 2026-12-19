@@ -2,6 +2,7 @@
 
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
+#include <aurore/rhi/device.hpp>
 
 #include <cstdint>
 #include <utility>
@@ -40,15 +41,39 @@ CommandResult logs(const json& arguments) {
 
 } // namespace
 
-void register_session_commands(CommandRegistry& commands) {
+void register_session_commands(CommandRegistry& commands, const rhi::Device& device) {
     commands.add(Command{
         .spec = {.name = "editor.frame",
                  .label = "Frame",
                  .description =
-                     "Read the frame number in the automation reply without editing the scene.",
+                     "Read the frame number, device capabilities and device-local memory budget.",
                  .arguments = {}},
         .disabled_reason = {},
-        .execute = [](const json&) { return CommandResult::success(); },
+        .execute =
+            [&device](const json&) {
+                const auto& caps = device.capabilities();
+                const auto budget = device.memory_budget();
+                return CommandResult::success(
+                    {},
+                    {{"frames_in_flight", device.frames_in_flight()},
+                     {"capabilities",
+                      {{"backend", caps.backend},
+                       {"shader_format", rhi::shader_format_name(caps.shader_format)},
+                       {"max_push_constant_size", caps.max_push_constant_size},
+                       {"uniform_buffer_offset_alignment", caps.uniform_buffer_offset_alignment},
+                       {"storage_buffer_offset_alignment", caps.storage_buffer_offset_alignment},
+                       {"max_bindless_textures", caps.max_bindless_textures},
+                       {"max_bindless_storage_buffers", caps.max_bindless_storage_buffers},
+                       {"multi_draw_indirect", caps.multi_draw_indirect},
+                       {"indirect_count", caps.indirect_count},
+                       {"timestamps", caps.timestamps},
+                       {"unified_memory", caps.unified_memory},
+                       {"memory_budget", caps.memory_budget},
+                       {"hardware_ray_tracing", caps.hardware_ray_tracing}}},
+                     {"memory_budget",
+                      {{"usage_bytes", budget.usage_bytes},
+                       {"budget_bytes", budget.budget_bytes}}}});
+            },
     });
     commands.add(Command{
         .spec = {.name = "editor.logs",

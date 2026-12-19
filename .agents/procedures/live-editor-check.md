@@ -34,6 +34,12 @@ foreach ($name in $result.scenes.PSObject.Properties.Name) {
 }
 ```
 
+For `engine/rhi/vulkan` changes also run the hidden GPU tests, which CTest skips:
+
+```powershell
+./build/msvc-debug/tests/aurore_tests.exe "[gpu]"
+```
+
 Check the case names against the intended scope. Review each log through teardown. Require `validation=true`, no Vulkan validation diagnostics and no unexplained errors or warnings. Inspect failing cases and their `difference.png` before fixing and rerunning. Never update references automatically or loosen thresholds to clear a failure.
 
 ## Exercise interactive behavior

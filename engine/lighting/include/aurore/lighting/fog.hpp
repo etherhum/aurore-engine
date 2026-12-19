@@ -10,7 +10,9 @@
 // Units: scene units (metres) for lengths and heights, 1/m for extinction, +y up. The medium has a
 // grey extinction and a coloured scattering (albedo times extinction), as Unreal's volumetric fog.
 
+#include <aurore/gpu_layouts/fog.hpp>
 #include <aurore/lighting/light_data.hpp>
+#include <aurore/rhi/descriptor.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +29,7 @@ namespace aurore::lighting {
 
 // The froxel volume (ADR-0034 section 1 working values): 8 x 8 pixel tiles by 128 slices whose
 // depths are distributed exponentially from kFogVolumeNearDistance to the volumetric distance.
-inline constexpr std::uint32_t kFogVolumeTileSize = 8;
+using gpu_layouts::kFogVolumeTileSize;
 inline constexpr std::uint32_t kFogVolumeSliceCount = 128;
 inline constexpr float kFogVolumeNearDistance = 0.5F; // m
 
@@ -37,7 +39,7 @@ inline constexpr float kFogMinVolumetricDistance = 1.0F;    // m
 inline constexpr float kFogMaxVolumetricDistance = 1000.0F; // m
 
 // FogParams::flags: the scene has a fog (a scene without one binds a record with no flag).
-inline constexpr std::uint32_t kFogFlagHasFog = 1;
+using gpu_layouts::kFogFlagHasFog;
 
 // The authored fog (the version 3 scene's `fog` entry, ADR-0034 section 7). Lengths in metres.
 struct FogSettings {
@@ -67,34 +69,8 @@ struct FogSettings {
 // nullptr when `settings` is usable, otherwise a static description of the first problem.
 [[nodiscard]] const char* fog_settings_error(const FogSettings& settings) noexcept;
 
-// The fog parameter record (kFogParamsSize bytes, four 16-byte rows; a vec3 is followed by the
-// scalar that shares its row). Must match FogParams of shaders/fog_params.slang
-// (tests/test_shader_ports.cpp).
-inline constexpr std::size_t kFogParamsSize = 64;
-struct FogParams {
-    float albedo[3] = {};
-    float density = 0.0F; // 1/m at and below base_height
-    float base_height = 0.0F;
-    float height_falloff = 0.0F; // 1/m
-    float anisotropy = 0.0F;
-    float volumetric_distance = 0.0F; // m, the far end of the froxel volume
-    float wind[3] = {};               // m/s
-    float noise_strength = 0.0F;
-    float noise_scale = 0.0F;   // m
-    float near_distance = 0.0F; // m, the near end of the froxel volume's slice mapping
-    std::uint32_t slice_count = 0;
-    std::uint32_t flags = 0;
-};
-
-static_assert(sizeof(FogParams) == kFogParamsSize);
-static_assert(offsetof(FogParams, albedo) == 0);
-static_assert(offsetof(FogParams, density) == 12);
-static_assert(offsetof(FogParams, base_height) == 16);
-static_assert(offsetof(FogParams, volumetric_distance) == 28);
-static_assert(offsetof(FogParams, wind) == 32);
-static_assert(offsetof(FogParams, noise_strength) == 44);
-static_assert(offsetof(FogParams, noise_scale) == 48);
-static_assert(offsetof(FogParams, flags) == 60);
+// The fog parameter record, defined in shaders/layouts/fog.slang.
+using gpu_layouts::FogParams;
 
 // `settings` as the record, with kFogFlagHasFog, kFogVolumeNearDistance and kFogVolumeSliceCount.
 // `settings` must be valid (fog_settings_error); invalid values are clamped into range (a
@@ -213,7 +189,7 @@ struct FogHistoryKey {
 // --- The animated noise (ADR-0034 section 3, 0036:T002a) -----------------------------------------
 
 // The noise tiles every kFogNoisePeriod lattice cells (one cell is noise_scale metres).
-inline constexpr std::uint32_t kFogNoisePeriod = 32;
+using gpu_layouts::kFogNoisePeriod;
 // Tiling 3D value noise in [0, 1) at `p` (lattice units): an integer hash of the lattice corners
 // (wrapped to the period) blended with a quintic fade. Mirrored exactly by fog_common.slang.
 [[nodiscard]] float fog_noise(const glm::vec3& p) noexcept;

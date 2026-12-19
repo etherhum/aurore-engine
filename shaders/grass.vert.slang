@@ -13,25 +13,13 @@
 // The blades carry the vegetation's entity and instance flags. The push constants are the lit
 // pipelines' (textured_mesh.vert.slang).
 
-#include "vegetation_params.slang"
+import layouts.frame;
+#include "scene_block.slang"
 #include "wind.slang"
 #include "grass.slang"
 
-[[vk::binding(18, 0)]]
-StructuredBuffer<VegetationParams> vegetation_params;
-
-struct PushConstants {
-    float4x4 view_projection;
-    uint bindless_texture_index;
-    uint material_index;
-    float3 camera_position;
-    float3 camera_forward;
-    float screen_width;
-    float screen_height;
-};
-
 [[vk::push_constant]]
-PushConstants pc;
+LitPushConstants pc;
 
 // textured_mesh.vert.slang's output.
 struct VertexOutput {
@@ -54,7 +42,7 @@ static const float kGrassRootShade = 0.45;
 [shader("vertex")] VertexOutput main(
     [[vk::location(0)]] float2 inStrip : POSITION, [[vk::location(1)]] float4 inBase : INSTANCE0,
     [[vk::location(2)]] float2 inShape : INSTANCE1, [[vk::location(3)]] uint2 inWords : INSTANCE2) {
-    const VegetationParams params = vegetation_params[0];
+    const VegetationParams params = scene.vegetation[0];
     const float t = inStrip.x;
     const float side = inStrip.y;
     const float3 base = inBase.xyz;

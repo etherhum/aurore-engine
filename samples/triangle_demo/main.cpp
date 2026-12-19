@@ -2,17 +2,15 @@
 #include <aurore/core/utf8.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/rhi/device.hpp>
+#include <aurore/shader_system/shader_library.hpp>
 
 #include <cstddef>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <vector>
 
 using aurore::platform::Application;
 using aurore::platform::Key;
 using aurore::platform::WindowDesc;
 namespace rhi = aurore::rhi;
+namespace shader_system = aurore::shader_system;
 
 namespace {
 
@@ -26,24 +24,6 @@ constexpr Vertex kTriangleVertices[] = {
     {{0.5F, 0.5F, 0.0F}, {0.0F, 1.0F, 0.0F}},  // Bottom-right: Green
     {{-0.5F, 0.5F, 0.0F}, {0.0F, 0.0F, 1.0F}}, // Bottom-left: Blue
 };
-
-std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        AURORE_LOG_FATAL("Sample", "Failed to open file: {}", aurore::core::to_utf8(path));
-        throw std::runtime_error("Failed to open file: " + aurore::core::to_utf8(path));
-    }
-
-    const auto file_size = static_cast<std::size_t>(file.tellg());
-    std::vector<std::uint8_t> buffer(file_size);
-    file.seekg(0);
-    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(file_size));
-    return buffer;
-}
-
-std::filesystem::path find_shader_path(const std::string& filename) {
-    return aurore::core::path_from_utf8(AURORE_SHADERS_DIR) / filename;
-}
 
 } // namespace
 
@@ -66,22 +46,13 @@ int main() {
 
     auto device = rhi::Device::create(device_desc);
 
-    // Load compiled SPIR-V shaders
-    const auto vert_spv = read_binary_file(find_shader_path("triangle.vert.slang.spv"));
-    const auto frag_spv = read_binary_file(find_shader_path("triangle.frag.slang.spv"));
+    shader_system::ShaderLibrary shaders(aurore::core::path_from_utf8(AURORE_SHADERS_DIR),
+                                         device->capabilities().shader_format);
 
     // Create Graphics Pipeline
     rhi::GraphicsPipelineDesc pipeline_desc{};
-    pipeline_desc.vertex_shader = {
-        .stage = rhi::ShaderStage::Vertex,
-        .spirv = vert_spv,
-        .entry_point = "main",
-    };
-    pipeline_desc.fragment_shader = {
-        .stage = rhi::ShaderStage::Fragment,
-        .spirv = frag_spv,
-        .entry_point = "main",
-    };
+    pipeline_desc.vertex_shader = shaders.load("triangle.vert");
+    pipeline_desc.fragment_shader = shaders.load("triangle.frag");
     pipeline_desc.vertex_input = {
         .bindings =
             {

@@ -39,7 +39,7 @@ inline constexpr std::size_t kViewCount = 2;
 // colour (ADR-0023 section 7); both tabs share one renderer, so the frame input must be gated.
 [[nodiscard]] bool background_for_view(ViewMode mode, bool scene_shows_background) noexcept;
 
-// The shading inputs of an editor draw: a device material slot and the bindless texture the
+// The shading inputs of an editor draw: a material table slot and the bindless texture the
 // shader samples when the material's own base-colour map is empty (a 1x1 white texture in the
 // editor). The editor holds two: the session-only default (fixed roughness/metallic defaults,
 // tinted by the entity's DemoColor) and the error material (ADR-0021 section 6).
@@ -74,8 +74,8 @@ struct ViewState {
     bool hovered = false;
 };
 
-// At most one view renders per frame (the scene renderer owns the single frame's instance and
-// lighting-pass state; the shadow map is device-global). Hidden views never render. With one
+// At most one view renders per frame (the scene renderer owns the single frame's instances, lights
+// and shadow map). Hidden views never render. With one
 // visible view it is that one; with several (an undocked or split layout) the hovered view wins,
 // else `previous` if still visible, else the first visible. nullopt when none is visible.
 [[nodiscard]] std::optional<ViewMode>

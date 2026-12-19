@@ -65,7 +65,8 @@ AssetPreview::AssetPreview(rhi::Device& device, assets::AssetManager& assets,
     desc.color_format = rhi::Format::R8G8B8A8_SRGB;
     desc.entity_id_output = false;
     desc.light_culling = false;
-    desc.atmosphere = false; // the sky is device-global and belongs to the scene's renderer
+    desc.shadows = false;
+    desc.atmosphere = false;
     // One preview is drawn per frame, a model has at most a few hundred sub-meshes.
     desc.instance_capacity = 64;
     renderer_ = std::make_unique<scene_renderer::SceneRenderer>(device_, desc);
@@ -326,12 +327,11 @@ void AssetPreview::prepare_frame() {
     input.render_width = job.extent;
     input.render_height = job.extent;
     input.draws = draws_;
+    input.materials = assets_.material_table().records();
     input.shadows_enabled = false;
     input.upload_lights = false;
-    // The environment is device-global and belongs to the scene's renderer (ADR-0023 section 4): a
-    // preview neither binds nor uploads it and never draws it as a background, so a thumbnail does
-    // not depend on the open scene and metals stay dark in it (they only reflect the environment
-    // and a preview has none, ADR-0022 section 2).
+    // A preview has no environment (ADR-0022 section 2), so a thumbnail does not depend on the open
+    // scene and metals stay dark in it (they only reflect the environment).
     input.upload_environment = false;
     renderer_->begin_frame(input);
     if (renderer_->frame_stats().draws_submitted == 0) {

@@ -1,14 +1,9 @@
-// terrain_params.slang - the terrain layer record (ADR-0035 sections 2 and 6, 0037:T002a), at set 0
-// binding 17 (aurore::rhi::kTerrainParamsDescriptorBinding). Included (never compiled alone) by
-// terrain.frag.slang.
-//
-// The layout must match aurore::scene_renderer::TerrainParams byte-for-byte (224 B):
-// tests/test_shader_ports.cpp compiles a probe that includes this file and compares every field
-// offset with the C++ struct. Per-layer values are vectors indexed by the layer (0 dirt, 1 grass,
-// 2 rock, 3 spare); a texture index of 0xFFFFFFFF selects that map's neutral value. Lengths in
-// metres.
+// layouts/terrain.slang - the terrain layer record (ADR-0035 sections 2 and 6). Per-layer values are
+// vectors indexed by the layer (0 dirt, 1 grass, 2 rock, 3 spare); a texture index of
+// kInvalidBindlessIndex selects that map's neutral value. Lengths in metres.
+import attributes;
 
-// The record describes a drawn terrain (the device's initial all-zero record has no flag).
+// TerrainParams::flags: the record describes a drawn terrain.
 static const uint kTerrainFlagHasTerrain = 1;
 
 struct TerrainParams {
@@ -22,8 +17,9 @@ struct TerrainParams {
     // rgb: the linear albedo without a colour map; a: the perceptual roughness without a roughness
     // map.
     float4 fallback_colors[4];
-    uint weight_texture; // the RGBA8 linear weight map (one texel per height sample)
-    uint sample_count;   // height samples per side, N
+    // The RGBA8 linear weight map (one texel per height sample).
+    [CppDefault("0xFFFFFFFFU")] uint weight_texture;
+    uint sample_count; // height samples per side, N
     uint flags;
     float macro_scale;        // feature size of the low-frequency albedo variation
     float macro_strength;     // [0, 1]

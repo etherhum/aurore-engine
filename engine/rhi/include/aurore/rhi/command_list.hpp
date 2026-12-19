@@ -1,11 +1,13 @@
 #pragma once
 
+#include <aurore/rhi/bind_group.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/sync.hpp>
 
 #include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string_view>
 
@@ -97,8 +99,9 @@ public:
     virtual void draw_indexed_indirect(BufferHandle buffer, std::uint64_t offset,
                                        std::uint32_t draw_count, std::uint32_t stride) = 0;
 
-    // Uploads `size` bytes of push-constant data at offset 0 of the pipeline layout's shared
-    // range, visible to every stage of `pipeline`.
+    // Uploads `size` bytes of push-constant data at offset 0 of the range `pipeline` declared
+    // (push_constant_size; `size` must fit in it), visible to every stage of `pipeline`. Push after
+    // each bind_pipeline: a pipeline with another range size does not keep earlier data.
     virtual void push_constants(PipelineHandle pipeline, const void* data, std::uint32_t size) = 0;
 
     // Transitions every subresource of an image created by this device (ADR-0006). `before` is
@@ -121,47 +124,29 @@ public:
     virtual void dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                           std::uint32_t group_count_z) = 0;
 
-    // In-frame compute bindings (ADR-0033 section 2): makes the resources of
-    // `resources` visible to the compute shaders of `compute_pipeline` at set
-    // kComputeJobDescriptorSet (the bindings of ComputeJobDesc), for the dispatches of
-    // compute_pipeline (or of a pipeline with an identical layout, including its push-constant
-    // size) recorded after it until the next call; call it again after binding another pipeline.
-    // Only inside Device::render_frame's callback: each call takes a fresh descriptor set from the
-    // frame slot's pool (recycled when that slot begins again, after its fence), and the transient
-    // views it creates live until that frame completed. The bind order with bind_pipeline does not
-    // matter (both use the pipeline's layout). The RHI tracks no image state: the caller
-    // transitions every subresource it names (ComputeWrite for a storage output,
-    // ComputeShaderReadOnly for a sampled input) before dispatching and into its next state after
-    // (ShaderReadOnly for fragment reads, ComputeShaderReadOnly for later compute reads), and
-    // orders buffer writes with memory_barrier.
-    // Throws std::invalid_argument (after logging one error) for an invalid `resources` (see
-    // compute_job_desc_error) or a pipeline that is not a live compute pipeline;
-    // std::runtime_error when the frame already recorded kMaxComputeBindsPerFrame binds; and
-    // std::logic_error inside a Device::run_compute_job callback, whose single set is fixed by the
-    // job's ComputeJobDesc (bind_pipeline binds it). Nothing is recorded when it throws, but the
-    // caller must catch the exception inside the render_frame callback: an exception that leaves
-    // render_frame abandons the acquired frame unsubmitted with its fence unsignalled, and the next
-    // render_frame then waits on that fence forever (true of any throwing command-list call).
-    virtual void bind_compute_resources(PipelineHandle compute_pipeline,
-                                        const ComputeJobDesc& resources) = 0;
-
-    // Pass inputs of a full-screen graphics pass (ADR-0034 sections 2 and 6): makes
-    // `inputs` (see pass_inputs_error) visible to the fragment shader of `graphics_pipeline` at
-    // set kPassInputDescriptorSet, for the draws recorded after it until the next call. Only inside
-    // Device::render_frame's callback; each call takes a fresh descriptor set from the frame slot's
-    // pool (recycled when that slot begins again). The RHI tracks no image state: the caller moves
-    // both images to ShaderReadOnly before the draw and back to their attachment states before
-    // rendering into them again. Throws std::invalid_argument (after logging one error) for invalid
-    // inputs or a pipeline that is not a live graphics pipeline, std::runtime_error when the frame
-    // already recorded kMaxPassInputBindsPerFrame binds, and std::logic_error inside a compute job.
-    // Nothing is recorded when it throws (the render_frame caveat of bind_compute_resources
-    // applies).
-    virtual void bind_pass_inputs(PipelineHandle graphics_pipeline, const PassInputs& inputs) = 0;
+    // Binds `resources` as the parameter block `group` of `pipeline` (the name of the shader's
+    // ParameterBlock variable, a resource per field by name, see bind_group_error) for the draws or
+    // dispatches of that pipeline recorded after it, until the next call. Call it again after
+    // binding another pipeline; its order with bind_pipeline of the same pipeline does not matter.
+    // The group is written for this call and recycled once the frame or the job completed, so a
+    // pass may bind as many as it needs (one per mip level of a chain). The RHI tracks no image
+    // state: the caller has every subresource it names in ComputeWrite (written) or
+    // ComputeShaderReadOnly / ShaderReadOnly (sampled) when the GPU uses it, and orders buffer
+    // writes with memory_barrier. Throws std::invalid_argument, after logging one error and
+    // recording nothing, for a pipeline that is not live, a block it does not declare or resources
+    // that do not fill it.
+    virtual void bind_group(PipelineHandle pipeline, std::string_view group,
+                            std::span<const BindGroupResource> resources) = 0;
+    void bind_group(PipelineHandle pipeline, std::string_view group,
+                    std::initializer_list<BindGroupResource> resources) {
+        bind_group(pipeline, group,
+                   std::span<const BindGroupResource>(resources.begin(), resources.size()));
+    }
 
     // Global memory barrier between two states, with the stage and access mapping of
     // transition_image but not scoped to one resource: it orders every matching access, which
-    // covers buffers (RHI handles or backend-internal ones such as the light-culling lists) that
-    // the render graph does not track. The pass that writes them records it.
+    // covers the buffers (such as the light-culling lists) that the render graph does not track.
+    // The pass that writes them records it.
     virtual void memory_barrier(ResourceState before, ResourceState after) = 0;
 };
 

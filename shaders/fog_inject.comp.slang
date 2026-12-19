@@ -13,110 +13,38 @@
 // the froxel's centre lies in the previous camera's volume (lighting::fog_reproject), with
 // lighting::kFogHistoryWeight for the new frame; a froxel that reprojects outside keeps the new
 // value. Mirrors lighting::fog_point_medium, fog_density_modulation and fog_temporal_blend (the CPU
-// oracle). Reads set 0 (the lights, the cascades and shadow map, the environment record, the fog
-// record) and the history through the compute set's sampled-volume slot; writes its storage-volume
-// slot; the shadow map is in ComputeShaderReadOnly while this runs.
+// oracle). Reads the frame block (the lights with the clusters the culling pass wrote earlier in
+// the frame, the cascades and shadow map, the environment and fog records) and the pass block's
+// history; writes the pass block's volume. The shadow map is in ComputeShaderReadOnly while this
+// runs.
+import layouts.lighting;
+import layouts.shadows;
 #include "environment_params.slang"
+#include "frame_block.slang"
 #include "fog_common.slang"
 
-// Must match aurore::lighting::LightData (lit_common.slang's copy, std430).
-struct LightData {
-    float3 position_or_direction;
-    float range;
-    float3 color;
-    float intensity;
-    uint type;
-    float _pad0;
-    float _pad1;
-    float _pad2;
-};
-
-// Must match aurore::shadows::ShadowCascadeData (lit_common.slang's copy, std430).
-struct ShadowCascadeData {
-    float4x4 view_projection;
-    float far_split_depth;
-    float texel_world_size; // m: one shadow-map texel of this cascade (0038:T005b)
-    float _pad1;
-    float _pad2;
-};
-
-// lit_common.slang's constants (engine/shadows/cascade_data.hpp).
-static const uint kCascadeCount = 4;
+// lit_common.slang's constants.
 static const float kShadowBiasMin = 0.0015;
 static const float kShadowFadeFraction = 0.1; // lit_common.slang's (ADR-0036 section 3)
 
 // The lit shader's ambient term without an environment (lit_common.slang's kAmbientColor).
 static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
 
-[[vk::binding(2, 0)]]
-StructuredBuffer<LightData> lights;
-
-// Must match aurore::lighting::ClusterLightRange (light_culling.comp.slang's copy).
-struct ClusterLightRange {
-    uint offset;
-    uint count;
+struct PassResources {
+    // The previous frame's injected volume (read only when the push constants' flags say so).
+    Texture3D<float4> history;
+    [format("rgba16f")]
+    RWTexture3D<float4> destination;
+    SamplerState linear_clamp;
 };
 
-static const uint kLightTypePoint = 1;
-
-// The clustered culling pass's output (0036:T002b), written earlier in the frame.
-[[vk::binding(3, 0)]]
-StructuredBuffer<ClusterLightRange> clusterRanges;
-
-[[vk::binding(4, 0)]]
-StructuredBuffer<uint> lightIndexList;
-
-[[vk::binding(5, 0)]]
-StructuredBuffer<ShadowCascadeData> shadowCascades;
-
-[[vk::binding(6, 0)]]
-Sampler2DArrayShadow shadowMap;
-
-[[vk::binding(9, 0)]]
-StructuredBuffer<EnvironmentParams> environmentParams;
-
-[[vk::binding(16, 0)]]
-StructuredBuffer<FogParams> fog;
-
-// The previous frame's injected volume (read only when the push constants' flags say so).
-[[vk::binding(3, 1)]]
-Sampler3D<float4> history;
-
-[[vk::binding(4, 1)]] [format("rgba16f")]
-RWTexture3D<float4> destination;
+ParameterBlock<PassResources> pass;
 
 // lighting::kFogHistoryWeight: the new frame's weight in the exponential blend.
 static const float kFogHistoryWeight = 0.05;
-static const uint kFogInjectShadows = 1; // the frame's cascades are valid (shadows active)
-static const uint kFogInjectHistory = 2; // the history is usable (blend with it)
-static const uint kFogInjectPointLights = 4; // the frame's light clusters are valid (0036:T002b)
-
-// Matches aurore::scene_renderer's FogInjectPushConstants (128 B): the current camera's view rays
-// (lighting::FogViewRays), the previous camera (its position and the rows of
-// lighting::fog_reprojection_matrix) and, in the spare fourth components, the volume size, the
-// jitter, the flags, the noise drift (lighting::fog_noise_offset) and the camera's near and far
-// planes for the cluster lookup (0036:T002b).
-struct PushConstants {
-    float3 camera_position;
-    uint size; // width | height << 16
-    float3 ray_centre;
-    float jitter; // lighting::fog_frame_jitter, in [0, 1)
-    float3 ray_right;
-    uint flags; // kFogInjectShadows | kFogInjectHistory
-    float3 ray_up;
-    float noise_offset_x;
-    float3 previous_position;
-    float noise_offset_y;
-    float3 to_previous_row0;
-    float noise_offset_z;
-    float3 to_previous_row1;
-    float near_plane;
-    float3 to_previous_row2;
-    float far_plane;
-};
 
 [[vk::push_constant]]
-PushConstants pc;
+FogInjectPushConstants pc;
 
 // lighting::fog_column_direction: the unit direction from the camera through the centre of volume
 // column (x, y) of a width x height volume.
@@ -134,7 +62,7 @@ float sun_visibility(float3 position) {
     const float view_z = dot(position - pc.camera_position, normalize(pc.ray_centre));
     // Beyond the shadow distance (the last cascade's end, ADR-0036 section 3) the sun is unshadowed,
     // faded out like lit_common.slang's compute_shadow_factor.
-    const float shadow_end = shadowCascades[kCascadeCount - 1].far_split_depth;
+    const float shadow_end = frame.shadow_cascades[kCascadeCount - 1].far_split_depth;
     if (view_z >= shadow_end) {
         return 1.0;
     }
@@ -143,22 +71,23 @@ float sun_visibility(float3 position) {
                  max(shadow_end * kShadowFadeFraction, 1e-4));
     uint cascade_index = kCascadeCount - 1;
     for (uint i = 0; i < kCascadeCount; ++i) {
-        if (view_z <= shadowCascades[i].far_split_depth) {
+        if (view_z <= frame.shadow_cascades[i].far_split_depth) {
             cascade_index = i;
             break;
         }
     }
     const float4 light_clip =
-        mul(float4(position, 1.0), shadowCascades[cascade_index].view_projection);
+        mul(float4(position, 1.0), frame.shadow_cascades[cascade_index].view_projection);
     const float3 light_ndc = light_clip.xyz / light_clip.w;
     const float2 shadow_uv = light_ndc.xy * 0.5 + 0.5;
-    return lerp(shadowMap.SampleCmpLevelZero(float3(shadow_uv, float(cascade_index)),
-                                             light_ndc.z - kShadowBiasMin),
+    return lerp(frame.shadow_map.SampleCmpLevelZero(frame.shadow_sampler,
+                                                    float3(shadow_uv, float(cascade_index)),
+                                                    light_ndc.z - kShadowBiasMin),
                 1.0, fade);
 }
 
 [shader("compute")][numthreads(4, 4, 4)] void main(uint3 id : SV_DispatchThreadID) {
-    const FogParams params = fog[0];
+    const FogParams params = frame.fog[0];
     const uint width = pc.size & 0xffffu;
     const uint height = pc.size >> 16;
     if (id.x >= width || id.y >= height || id.z >= params.slice_count) {
@@ -171,13 +100,13 @@ float sun_visibility(float3 position) {
     const float extinction = height_fog_extinction(params, position.y) *
                              fog_density_modulation(params, position, noise_offset);
 
-    const EnvironmentParams environment = environmentParams[0];
+    const EnvironmentParams environment = frame.environment[0];
     const float3 ambient = (environment.flags & kEnvironmentFlagHasEnvironment) != 0u
-                               ? max(environment.diffuse_sh[0].rgb, float3(0.0, 0.0, 0.0)) *
+                               ? max(frame.environment_diffuse[0].coefficients[0].rgb, float3(0.0, 0.0, 0.0)) *
                                      environment.intensity
                                : kAmbientColor;
     float3 incident = ambient;
-    const LightData sun = lights[0];
+    const LightData sun = frame.lights[0];
     const float travel_length = length(sun.position_or_direction);
     if (sun.intensity > 0.0 && travel_length > 0.0) {
         const float3 toward_sun = -sun.position_or_direction / travel_length;
@@ -193,12 +122,12 @@ float sun_visibility(float3 position) {
         // Beyond the clusters' range (far_plane, SceneRenderer's cluster_range, ADR-0036 section 4)
         // no point light reaches the froxel, as in the lit shader.
         ClusterLightRange range =
-            clusterRanges[fog_cluster_index(uv, view_z, pc.near_plane, pc.far_plane)];
+            frame.cluster_ranges[fog_cluster_index(uv, view_z, pc.near_plane, pc.far_plane)];
         if (view_z > pc.far_plane) {
             range.count = 0;
         }
         for (uint i = 0; i < range.count; ++i) {
-            const LightData light = lights[lightIndexList[range.offset + i]];
+            const LightData light = frame.lights[frame.light_indices[range.offset + i]];
             if (light.type != kLightTypePoint) {
                 continue;
             }
@@ -220,8 +149,9 @@ float sun_visibility(float3 position) {
         float3 coordinate;
         if (fog_reproject(params, pc.to_previous_row0, pc.to_previous_row1, pc.to_previous_row2,
                           pc.previous_position, centre, coordinate)) {
-            result = lerp(history.SampleLevel(coordinate, 0.0), result, kFogHistoryWeight);
+            result = lerp(pass.history.SampleLevel(pass.linear_clamp, coordinate, 0.0), result,
+                          kFogHistoryWeight);
         }
     }
-    destination[id] = result;
+    pass.destination[id] = result;
 }

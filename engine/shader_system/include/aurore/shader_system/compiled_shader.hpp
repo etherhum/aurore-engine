@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/rhi/shader.hpp>
 #include <aurore/shader_system/reflection.hpp>
 
 #include <cstdint>
@@ -8,32 +9,27 @@
 
 namespace aurore::shader_system {
 
-// Graphics/compute pipeline stages Aurore's shader system can produce.
-// Kept intentionally small — only stages Aurore actually uses; extend as
-// real needs appear (mirrors the "no speculative engineering" rule
-// applied elsewhere in the project, e.g. ROADMAP.md's Phase 4b
-// rationale).
-enum class ShaderStage {
-    Vertex,
-    Fragment,
-    Compute,
-};
+// The RHI owns the stages (ADR-0043 Decision 4); the shader system only names them.
+using rhi::ShaderStage;
 
-// The result of compiling one Slang entry point to SPIR-V (R1/R2): the
-// SPIR-V words themselves, which stage/entry point they were compiled
-// for, and the reflection data extracted alongside (R2). This is the
-// shader system's public output type — no Slang compiler/reflection
-// types appear here (R6); consumers (RHI/render graph) build
-// VkShaderModules and descriptor layouts from this alone.
+// The result of compiling one Slang entry point (R1/R2): the code in the
+// requested format, which stage/entry point it was compiled for, and the
+// reflection data extracted alongside (R2). No Slang compiler/reflection
+// types appear here (R6).
 struct CompiledShader {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry_point;
-
-    // SPIR-V binary, as 32-bit words (matches VkShaderModuleCreateInfo's
-    // pCode expectations directly, no reinterpretation needed downstream).
-    std::vector<uint32_t> spirv;
+    rhi::ShaderFormat format = rhi::ShaderFormat::Unknown;
+    std::vector<std::uint8_t> bytes;
 
     ReflectionData reflection;
+
+    // What a pipeline is created from; it borrows `bytes`.
+    [[nodiscard]] rhi::ShaderModuleDesc module_desc() const {
+        return {.stage = stage,
+                .code = {.format = format, .bytes = bytes, .entry = entry_point},
+                .bindings = reflection.bindings};
+    }
 };
 
 } // namespace aurore::shader_system

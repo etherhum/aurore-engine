@@ -627,11 +627,11 @@ AssetManager::MaterialLoad AssetManager::load_material(core::AssetId id,
                 .material = std::nullopt};
     }
 
-    // The device slot is taken before any texture is resolved, so a full material table fails
+    // The table slot is taken before any texture is resolved, so a full material table fails
     // the load without having created anything.
     std::optional<ResidentMaterial> resident;
     try {
-        resident.emplace(device_, asset, params_for(asset, unresolved_slots()));
+        resident.emplace(material_table_, asset, params_for(asset, unresolved_slots()));
     } catch (const std::exception& e) {
         problem = e.what();
     }

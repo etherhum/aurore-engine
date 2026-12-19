@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "counting_device.hpp"
+#include "frame_block.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -66,11 +67,21 @@ const auto& run_frame(test::CountingDevice& device, SceneRenderer& renderer,
     return device.last_frame();
 }
 
-lighting::FogParams uploaded_record(const test::CountingDevice& device) {
-    lighting::FogParams params{};
-    REQUIRE(device.fog_bytes().size() == sizeof(params));
-    std::memcpy(&params, device.fog_bytes().data(), sizeof(params));
-    return params;
+// The fog record and the fog volume of the renderer's frame block (an invalid handle for the black
+// stand-in).
+lighting::FogParams fog_record(const test::CountingDevice& device, SceneRenderer& renderer) {
+    return test::FrameBlock(device, renderer).fog();
+}
+rhi::ImageHandle fog_volume(const test::CountingDevice& device, SceneRenderer& renderer) {
+    return test::FrameBlock(device, renderer).image("fog_volume");
+}
+
+// The fog passes' own binds: every pass block but the post pass's.
+std::vector<test::GroupBind> fog_pass_binds(const test::CountingDevice::FrameCommandList& frame) {
+    std::vector<test::GroupBind> binds = frame.pass_binds();
+    std::erase_if(binds,
+                  [](const test::GroupBind& bind) { return bind.sampled("scene_color").valid(); });
+    return binds;
 }
 
 // The post pass's fog flags word (post_process.frag.slang's PushConstants offset 76): the last
@@ -116,19 +127,17 @@ float inject_float(const test::CountingDevice::FrameCommandList& frame, std::siz
 
 } // namespace
 
-TEST_CASE("a frame without fog binds the placeholder, uploads a zeroed record and records no pass",
+TEST_CASE("a frame without fog has a black volume and a zeroed record and records no pass",
           "[scene_renderer][fog]") {
     test::CountingDevice device;
     device.enable_frames(true);
     SceneRenderer renderer(device, fog_desc());
 
     const auto& frame = run_frame(device, renderer, fog_frame(nullptr));
-    CHECK(frame.compute_binds.empty());
+    CHECK(fog_pass_binds(frame).empty());
     CHECK(frame.dispatches == 0);
-    CHECK(device.fog_binds() == 1);
-    CHECK_FALSE(device.bound_fog().valid());
-    CHECK(device.fog_uploads() == 1);
-    CHECK(uploaded_record(device).flags == 0);
+    CHECK_FALSE(fog_volume(device, renderer).valid());
+    CHECK(fog_record(device, renderer).flags == 0);
     CHECK_FALSE(renderer.frame_stats().fog_active);
     CHECK(post_fog_flags(frame) == 0);
 
@@ -136,7 +145,7 @@ TEST_CASE("a frame without fog binds the placeholder, uploads a zeroed record an
     const lighting::FogSettings invalid{.density = -1.0F};
     const auto& invalid_frame = run_frame(device, renderer, fog_frame(&invalid));
     CHECK(invalid_frame.dispatches == 0);
-    CHECK(uploaded_record(device).flags == 0);
+    CHECK(fog_record(device, renderer).flags == 0);
     CHECK_FALSE(renderer.frame_stats().fog_active);
 }
 
@@ -148,7 +157,7 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     const lighting::FogSettings settings{.density = 0.05F, .anisotropy = 0.6F};
 
     const auto& first = run_frame(device, renderer, fog_frame(&settings));
-    const lighting::FogParams record = uploaded_record(device);
+    const lighting::FogParams record = fog_record(device, renderer);
     CHECK(record.flags == lighting::kFogFlagHasFog);
     CHECK(record.density == settings.density);
     CHECK(record.anisotropy == settings.anisotropy);
@@ -156,23 +165,27 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     CHECK(renderer.frame_stats().fog_active);
     // Not yet written when the frame began: the placeholder stays bound and the post pass applies
     // the analytic fog only.
-    CHECK_FALSE(device.bound_fog().valid());
+    CHECK_FALSE(fog_volume(device, renderer).valid());
     CHECK_FALSE(renderer.frame_stats().fog_volume_bound);
     CHECK(renderer.frame_stats().fog_volume_recorded);
     CHECK(post_fog_flags(first) == 0);
 
-    // Two dispatches: the injection writes the injected volume through the storage-volume slot,
+    // Two dispatches: the injection writes the injected volume in its pass block,
     // the integration samples it and writes the integrated volume.
     CHECK(first.dispatches == 2);
-    REQUIRE(first.compute_binds.size() == 2);
-    const rhi::ImageHandle injected = first.compute_binds[0].resources.storage_volume.image;
+    const std::vector<test::GroupBind> first_binds = fog_pass_binds(first);
+    REQUIRE(first_binds.size() == 2);
+    const rhi::ImageHandle injected = first_binds[0].storage("destination");
     REQUIRE(injected.valid());
-    CHECK_FALSE(first.compute_binds[0].resources.sampled_volume.image.valid());
-    CHECK(first.compute_binds[1].resources.sampled_volume.image == injected);
-    const rhi::ImageHandle integrated = first.compute_binds[1].resources.storage_volume.image;
+    // The other injected volume is bound as the history, which the push constants say not to read.
+    const rhi::ImageHandle unwritten = first_binds[0].sampled("history");
+    REQUIRE(unwritten.valid());
+    CHECK_FALSE(unwritten == injected);
+    CHECK(first_binds[1].sampled("injected") == injected);
+    const rhi::ImageHandle integrated = first_binds[1].storage("destination");
     REQUIRE(integrated.valid());
     CHECK_FALSE(integrated == injected);
-    CHECK_FALSE(first.compute_binds[0].pipeline == first.compute_binds[1].pipeline);
+    CHECK_FALSE(first_binds[0].pipeline == first_binds[1].pipeline);
 
     struct Expected {
         rhi::ImageHandle image;
@@ -181,6 +194,7 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     };
     const std::vector<Expected> expected = {
         {injected, State::Undefined, State::ComputeWrite},
+        {unwritten, State::Undefined, State::ComputeShaderReadOnly},
         {injected, State::ComputeWrite, State::ComputeShaderReadOnly},
         {integrated, State::Undefined, State::ComputeWrite},
         {integrated, State::ComputeWrite, State::ShaderReadOnly},
@@ -194,13 +208,18 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     }
     // The shadow map goes to the compute read state around the injection and back to the
     // fragment read state for the lit draws.
-    const rhi::ImageHandle shadow_map = device.shadow_map_image();
+    const rhi::ImageHandle shadow_map = renderer.shadow_map_image();
     std::vector<test::CountingDevice::ImageTransition> shadow_moves;
     for (const auto& transition : first.image_transitions) {
         if (transition.image == shadow_map) {
             shadow_moves.push_back(transition);
         }
     }
+    // The injection reads it, and the lights, through the frame block, bound before its own.
+    REQUIRE_FALSE(first.group_binds.empty());
+    CHECK(first.group_binds[0].group == "frame");
+    CHECK(first.group_binds[0].pipeline == first_binds[0].pipeline);
+    CHECK(first.group_binds[0].sampled("shadow_map") == shadow_map);
     REQUIRE(shadow_moves.size() == 2);
     CHECK(shadow_moves[0].after == State::ComputeShaderReadOnly);
     CHECK(shadow_moves[1].before == State::ComputeShaderReadOnly);
@@ -213,27 +232,29 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     // injection writes the other injected volume and reads the first one as its history (0036:
     // T002a): the camera and the settings did not change.
     const auto& second = run_frame(device, renderer, fog_frame(&settings));
-    CHECK(device.bound_fog() == integrated);
+    CHECK(fog_volume(device, renderer) == integrated);
     CHECK(renderer.frame_stats().fog_volume_bound);
     CHECK(renderer.frame_stats().fog_history_used);
     CHECK(post_fog_flags(second) == 1);
     CHECK((inject_flags(second) & kInjectHistory) != 0);
-    REQUIRE(second.compute_binds.size() == 2);
-    const rhi::ImageHandle injected_b = second.compute_binds[0].resources.storage_volume.image;
+    const std::vector<test::GroupBind> second_binds = fog_pass_binds(second);
+    REQUIRE(second_binds.size() == 2);
+    const rhi::ImageHandle injected_b = second_binds[0].storage("destination");
     CHECK_FALSE(injected_b == injected);
-    CHECK(second.compute_binds[0].resources.sampled_volume.image == injected);
-    CHECK(second.compute_binds[1].resources.sampled_volume.image == injected_b);
+    CHECK(second_binds[0].sampled("history") == injected);
+    CHECK(second_binds[1].sampled("injected") == injected_b);
     REQUIRE(second.transitions.size() == 4);
     CHECK(second.transitions[0].image == injected_b);
-    CHECK(second.transitions[0].before == State::Undefined);
+    CHECK(second.transitions[0].before == State::ComputeShaderReadOnly);
     CHECK(second.transitions[2].image == integrated);
     CHECK(second.transitions[2].before == State::ShaderReadOnly);
 
     // The third frame writes the first injected volume again, from its resting read state.
     const auto& third = run_frame(device, renderer, fog_frame(&settings));
-    REQUIRE(third.compute_binds.size() == 2);
-    CHECK(third.compute_binds[0].resources.storage_volume.image == injected);
-    CHECK(third.compute_binds[0].resources.sampled_volume.image == injected_b);
+    const std::vector<test::GroupBind> third_binds = fog_pass_binds(third);
+    REQUIRE(third_binds.size() == 2);
+    CHECK(third_binds[0].storage("destination") == injected);
+    CHECK(third_binds[0].sampled("history") == injected_b);
     CHECK(third.transitions[0].before == State::ComputeShaderReadOnly);
 
     // The volumes are 8-pixel tiles of the render size by the slice count.
@@ -253,15 +274,16 @@ TEST_CASE("a new render size recreates the fog volumes and falls back to the ana
 
     static_cast<void>(run_frame(device, renderer, fog_frame(&settings)));
     const auto& bound_frame = run_frame(device, renderer, fog_frame(&settings));
-    const rhi::ImageHandle old_volume = device.bound_fog();
+    const rhi::ImageHandle old_volume = fog_volume(device, renderer);
     REQUIRE(old_volume.valid());
     CHECK(post_fog_flags(bound_frame) == 1);
 
     const auto& resized = run_frame(device, renderer, fog_frame(&settings, 128, 72));
-    CHECK_FALSE(device.bound_fog().valid());
+    CHECK_FALSE(fog_volume(device, renderer).valid());
     CHECK(post_fog_flags(resized) == 0);
-    REQUIRE(resized.compute_binds.size() == 2);
-    const rhi::ImageHandle new_volume = resized.compute_binds[1].resources.storage_volume.image;
+    const std::vector<test::GroupBind> resized_binds = fog_pass_binds(resized);
+    REQUIRE(resized_binds.size() == 2);
+    const rhi::ImageHandle new_volume = resized_binds[1].storage("destination");
     CHECK_FALSE(new_volume == old_volume);
     CHECK(device.sampled_image_desc(old_volume) == nullptr); // retired
     const auto* info = device.sampled_image_desc(new_volume);
@@ -270,7 +292,7 @@ TEST_CASE("a new render size recreates the fog volumes and falls back to the ana
     CHECK(info->height == 9);
 
     static_cast<void>(run_frame(device, renderer, fog_frame(&settings, 128, 72)));
-    CHECK(device.bound_fog() == new_volume);
+    CHECK(fog_volume(device, renderer) == new_volume);
 }
 
 TEST_CASE("the fog volumes follow a view wider than 2048 pixels", "[scene_renderer][fog]") {
@@ -282,8 +304,9 @@ TEST_CASE("the fog volumes follow a view wider than 2048 pixels", "[scene_render
     const lighting::FogSettings settings{};
 
     const auto& first = run_frame(device, renderer, fog_frame(&settings, 3840, 2160));
-    REQUIRE(first.compute_binds.size() == 2);
-    const rhi::ImageHandle volume = first.compute_binds[1].resources.storage_volume.image;
+    const std::vector<test::GroupBind> first_binds = fog_pass_binds(first);
+    REQUIRE(first_binds.size() == 2);
+    const rhi::ImageHandle volume = first_binds[1].storage("destination");
     const auto* info = device.sampled_image_desc(volume);
     REQUIRE(info != nullptr);
     CHECK(info->width == 480);
@@ -291,7 +314,7 @@ TEST_CASE("the fog volumes follow a view wider than 2048 pixels", "[scene_render
     CHECK(info->depth == lighting::kFogVolumeSliceCount);
 
     const auto& second = run_frame(device, renderer, fog_frame(&settings, 3840, 2160));
-    CHECK(device.bound_fog() == volume);
+    CHECK(fog_volume(device, renderer) == volume);
     CHECK(renderer.frame_stats().fog_volume_bound);
     CHECK(post_fog_flags(second) == 1);
 }
@@ -311,8 +334,8 @@ TEST_CASE("a refused fog volume is not retried every frame and the analytic fog 
     CHECK(refused.dispatches == 0);
     CHECK(renderer.frame_stats().fog_active);
     CHECK_FALSE(renderer.frame_stats().fog_volume_bound);
-    CHECK_FALSE(device.bound_fog().valid());
-    CHECK(uploaded_record(device).flags == lighting::kFogFlagHasFog); // the analytic fog
+    CHECK_FALSE(fog_volume(device, renderer).valid());
+    CHECK(fog_record(device, renderer).flags == lighting::kFogFlagHasFog); // the analytic fog
     CHECK(post_fog_flags(refused) == 0);
 
     // Later frames of the same size neither retry nor dispatch.
@@ -330,51 +353,43 @@ TEST_CASE("a refused fog volume is not retried every frame and the analytic fog 
     CHECK(renderer.frame_stats().fog_volume_bound);
 }
 
-TEST_CASE(
-    "fog that is removed binds the placeholder and a renderer's destruction clears the record",
-    "[scene_renderer][fog]") {
+TEST_CASE("fog that is removed leaves the black volume and a zeroed record",
+          "[scene_renderer][fog]") {
     test::CountingDevice device;
     device.enable_frames(true);
     const lighting::FogSettings settings{};
-    {
-        SceneRenderer renderer(device, fog_desc());
-        static_cast<void>(run_frame(device, renderer, fog_frame(&settings)));
-        static_cast<void>(run_frame(device, renderer, fog_frame(&settings)));
-        REQUIRE(device.bound_fog().valid());
+    SceneRenderer renderer(device, fog_desc());
+    static_cast<void>(run_frame(device, renderer, fog_frame(&settings)));
+    static_cast<void>(run_frame(device, renderer, fog_frame(&settings)));
+    REQUIRE(fog_volume(device, renderer).valid());
 
-        const auto& cleared = run_frame(device, renderer, fog_frame(nullptr));
-        CHECK(cleared.dispatches == 0);
-        CHECK_FALSE(device.bound_fog().valid());
-        CHECK(uploaded_record(device).flags == 0);
+    const auto& cleared = run_frame(device, renderer, fog_frame(nullptr));
+    CHECK(cleared.dispatches == 0);
+    CHECK_FALSE(fog_volume(device, renderer).valid());
+    CHECK(fog_record(device, renderer).flags == 0);
 
-        static_cast<void>(run_frame(device, renderer, fog_frame(&settings)));
-        REQUIRE(uploaded_record(device).flags == lighting::kFogFlagHasFog);
-    }
-    CHECK(uploaded_record(device).flags == 0);
-    CHECK_FALSE(device.bound_fog().valid());
+    static_cast<void>(run_frame(device, renderer, fog_frame(&settings)));
+    CHECK(fog_record(device, renderer).flags == lighting::kFogFlagHasFog);
 }
 
-TEST_CASE("a preview renderer never touches the device-global fog", "[scene_renderer][fog]") {
+TEST_CASE("a preview renderer has no fog", "[scene_renderer][fog]") {
     test::CountingDevice device;
     device.enable_frames(true);
     const lighting::FogSettings settings{};
 
-    // Created without the atmosphere (as the editor's previews are): no fog pipeline at all.
+    // Created without the atmosphere (as the editor's previews are): no fog pipeline at all,
+    // whether or not its frame owns the environment.
     SceneRenderer preview(device, fog_desc(false));
-    FrameInput input = fog_frame(&settings);
-    input.upload_environment = false;
-    const auto& frame = run_frame(device, preview, input);
-    CHECK(frame.dispatches == 0);
-    CHECK(device.fog_binds() == 0);
-    CHECK(device.fog_uploads() == 0);
-    CHECK_FALSE(preview.frame_stats().fog_active);
-
-    // A renderer without the fog pipelines uploads no fog even when its frame owns the
-    // environment: the record says "no fog".
-    SceneRenderer no_pipelines(device, fog_desc(false));
-    const auto& owned = run_frame(device, no_pipelines, fog_frame(&settings));
-    CHECK(owned.dispatches == 0);
-    CHECK(uploaded_record(device).flags == 0);
+    for (const bool owns_environment : {false, true}) {
+        CAPTURE(owns_environment);
+        FrameInput input = fog_frame(&settings);
+        input.upload_environment = owns_environment;
+        const auto& frame = run_frame(device, preview, input);
+        CHECK(frame.dispatches == 0);
+        CHECK_FALSE(preview.frame_stats().fog_active);
+        CHECK(fog_record(device, preview).flags == 0);
+        CHECK_FALSE(fog_volume(device, preview).valid());
+    }
 }
 
 TEST_CASE("the fog history is dropped on a reset, a settings, exposure or size change and a camera "

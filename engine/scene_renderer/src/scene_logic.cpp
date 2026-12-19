@@ -233,6 +233,7 @@ EnvironmentRecord prepare_environment(const EnvironmentFrame& frame) noexcept {
     record.cube = frame.map->specular_cube();
     record.brdf_lookup = frame.brdf_lookup;
     record.params = frame.map->params();
+    record.mip_count = std::max(static_cast<std::uint32_t>(record.params.mip_count), 1U);
     record.params.intensity =
         std::isfinite(frame.intensity) ? std::max(frame.intensity, 0.0F) : 0.0F;
     const double yaw = std::isfinite(frame.yaw_degrees)
@@ -404,8 +405,8 @@ TerrainParams make_terrain_params(const TerrainMaterial& material) noexcept {
                                        ? std::clamp(layer.blend_contrast, 0.0F, 1.0F)
                                        : 0.0F;
         params.triplanar[i] = layer.triplanar ? 1U : 0U;
+        std::ranges::copy(kTerrainFallbackColors[i], params.fallback_colors[i]);
     }
-    params.fallback_colors = kTerrainFallbackColors;
     params.weight_texture = material.weight_texture;
     params.sample_count = material.sample_count;
     params.flags = kTerrainFlagHasTerrain;

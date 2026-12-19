@@ -2,40 +2,16 @@
 
 #include <array>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
+#include "vulkan_bind_groups.hpp"
+#include "vulkan_format.hpp"
 #include "vulkan_vertex_input.hpp"
 
 namespace aurore::rhi {
 
 namespace {
-
-VkFormat to_vk_format(Format format) noexcept {
-    switch (format) {
-    case Format::Undefined:
-        return VK_FORMAT_UNDEFINED;
-    case Format::R8G8B8A8_UNORM:
-        return VK_FORMAT_R8G8B8A8_UNORM;
-    case Format::R8G8B8A8_SRGB:
-        return VK_FORMAT_R8G8B8A8_SRGB;
-    case Format::B8G8R8A8_UNORM:
-        return VK_FORMAT_B8G8R8A8_UNORM;
-    case Format::B8G8R8A8_SRGB:
-        return VK_FORMAT_B8G8R8A8_SRGB;
-    case Format::R32G32_SFLOAT:
-        return VK_FORMAT_R32G32_SFLOAT;
-    case Format::R32G32B32_SFLOAT:
-        return VK_FORMAT_R32G32B32_SFLOAT;
-    case Format::R32G32B32A32_SFLOAT:
-        return VK_FORMAT_R32G32B32A32_SFLOAT;
-    case Format::D32_SFLOAT:
-        return VK_FORMAT_D32_SFLOAT;
-    case Format::R32G32_UINT:
-        return VK_FORMAT_R32G32_UINT;
-    case Format::R16G16B16A16_SFLOAT:
-        return VK_FORMAT_R16G16B16A16_SFLOAT;
-    }
-    return VK_FORMAT_UNDEFINED;
-}
 
 VkPrimitiveTopology to_vk_topology(PrimitiveTopology topology) noexcept {
     switch (topology) {
@@ -99,55 +75,89 @@ VkFrontFace to_vk_front_face(FrontFace face) noexcept {
     return VK_FRONT_FACE_COUNTER_CLOCKWISE;
 }
 
+// Refuses code this backend cannot consume before any Vulkan object exists.
+void require_shader(const ShaderModuleDesc& shader, ShaderStage stage) {
+    if (const char* error = shader_module_error(shader, stage, ShaderFormat::Spirv)) {
+        throw std::invalid_argument(error);
+    }
+}
+
+// Adds what `shader` declares to the pipeline's bindings, refusing what cannot form one pipeline.
+void require_bindings(ShaderBindings& pipeline, const ShaderModuleDesc& shader) {
+    if (const std::string error = add_stage_bindings(pipeline, shader.bindings); !error.empty()) {
+        AURORE_LOG_ERROR("RHI", "Pipeline refused: {}.", error);
+        throw std::invalid_argument(error);
+    }
+}
+
 } // namespace
 
-VulkanPipelineManager::VulkanPipelineManager(VkDevice device,
-                                             VkDescriptorSetLayout bindless_set_layout,
-                                             VkDescriptorSetLayout compute_job_set_layout,
-                                             VkDescriptorSetLayout pass_input_set_layout)
-    : device_(device), bindless_set_layout_(bindless_set_layout),
-      compute_job_set_layout_(compute_job_set_layout),
-      pass_input_set_layout_(pass_input_set_layout) {}
+VulkanPipelineManager::VulkanPipelineManager(VkDevice device, VkDescriptorSetLayout bindless_layout)
+    : device_(device), bindless_layout_(bindless_layout) {
+    VkDescriptorSetLayoutCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    VK_CHECK(vkCreateDescriptorSetLayout(device_, &info, nullptr, &empty_set_layout_));
+}
 
 VulkanPipelineManager::~VulkanPipelineManager() {
-    for (auto& [id, record] : pipelines_) {
-        if (record.pipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(device_, record.pipeline, nullptr);
-        }
-        if (record.layout != VK_NULL_HANDLE) {
-            vkDestroyPipelineLayout(device_, record.layout, nullptr);
+    for (const auto& [id, record] : pipelines_) {
+        destroy(record);
+    }
+    vkDestroyDescriptorSetLayout(device_, empty_set_layout_, nullptr);
+}
+
+void VulkanPipelineManager::destroy(const VulkanPipelineRecord& record) const noexcept {
+    vkDestroyPipeline(device_, record.pipeline, nullptr);
+    vkDestroyPipelineLayout(device_, record.layout, nullptr);
+    for (const VkDescriptorSetLayout layout : record.group_layouts) {
+        vkDestroyDescriptorSetLayout(device_, layout, nullptr);
+    }
+}
+
+void VulkanPipelineManager::create_layout(VulkanPipelineRecord& record,
+                                          std::uint32_t push_constant_size) const {
+    const VkShaderStageFlags stages =
+        record.is_compute ? VK_SHADER_STAGE_COMPUTE_BIT
+                          : VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    const ShaderBindings& bindings = record.bindings;
+    std::array<VkDescriptorSetLayout, kMaxBoundSets> sets{};
+    record.group_layouts.reserve(bindings.groups.size());
+    for (const BindGroupLayout& group : bindings.groups) {
+        record.group_layouts.push_back(create_bind_group_layout(device_, group, stages));
+        sets.at(group.set) = record.group_layouts.back();
+    }
+    if (bindings.bindless_set) {
+        sets.at(*bindings.bindless_set) = bindless_layout_;
+    }
+    std::uint32_t set_count = kMaxBoundSets;
+    while (set_count > 0 && sets.at(set_count - 1) == VK_NULL_HANDLE) {
+        --set_count;
+    }
+    for (VkDescriptorSetLayout& set : sets) {
+        if (set == VK_NULL_HANDLE) {
+            set = empty_set_layout_;
         }
     }
-    pipelines_.clear();
+
+    // Pipelines with other set layouts or another push-constant size have incompatible layouts, so
+    // bind_pipeline binds the bindless table again and callers bind their groups and push their
+    // constants after each bind.
+    const VkPushConstantRange push_constants{
+        .stageFlags = stages, .offset = 0, .size = push_constant_size};
+    VkPipelineLayoutCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    info.setLayoutCount = set_count;
+    info.pSetLayouts = sets.data();
+    info.pushConstantRangeCount = push_constant_size > 0 ? 1U : 0U;
+    info.pPushConstantRanges = &push_constants;
+    VK_CHECK(vkCreatePipelineLayout(device_, &info, nullptr, &record.layout));
 }
 
-VulkanPipelineManager::VulkanPipelineManager(VulkanPipelineManager&& other) noexcept
-    : device_(other.device_), bindless_set_layout_(other.bindless_set_layout_),
-      compute_job_set_layout_(other.compute_job_set_layout_),
-      pass_input_set_layout_(other.pass_input_set_layout_),
-      next_pipeline_id_(other.next_pipeline_id_), pipelines_(std::move(other.pipelines_)) {
-    other.device_ = VK_NULL_HANDLE;
-}
-
-VulkanPipelineManager& VulkanPipelineManager::operator=(VulkanPipelineManager&& other) noexcept {
-    if (this != &other) {
-        this->~VulkanPipelineManager();
-        device_ = other.device_;
-        bindless_set_layout_ = other.bindless_set_layout_;
-        compute_job_set_layout_ = other.compute_job_set_layout_;
-        pass_input_set_layout_ = other.pass_input_set_layout_;
-        next_pipeline_id_ = other.next_pipeline_id_;
-        pipelines_ = std::move(other.pipelines_);
-        other.device_ = VK_NULL_HANDLE;
-    }
-    return *this;
-}
-
-VkShaderModule VulkanPipelineManager::create_shader_module(std::span<const std::uint8_t> spirv) {
+VkShaderModule VulkanPipelineManager::create_shader_module(const ShaderBlob& code) {
     VkShaderModuleCreateInfo create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    create_info.codeSize = spirv.size();
-    create_info.pCode = reinterpret_cast<const uint32_t*>(spirv.data());
+    create_info.codeSize = code.bytes.size();
+    create_info.pCode = reinterpret_cast<const uint32_t*>(code.bytes.data());
 
     VkShaderModule shader_module = VK_NULL_HANDLE;
     VK_CHECK(vkCreateShaderModule(device_, &create_info, nullptr, &shader_module));
@@ -164,16 +174,22 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
         throw std::invalid_argument("Auxiliary color attachments require R32G32_UINT");
     }
     const uint32_t color_attachment_count = desc.depth_only ? 0U : (has_auxiliary ? 2U : 1U);
-    VkShaderModule vert_module = create_shader_module(desc.vertex_shader.spirv);
-    // Spec 0009 T006: a depth-only pipeline may have no fragment shader
-    // at all (a pure depth pass has nothing to write color output).
-    // Only create/bind a fragment stage when SPIR-V was actually
-    // provided — every existing call site provides a non-empty
-    // fragment_shader.spirv, so this is unaffected for them.
-    const bool has_fragment_shader = !desc.fragment_shader.spirv.empty();
+    // Spec 0009 T006: a depth-only pipeline may have no fragment shader at all (a pure depth pass
+    // has nothing to write color output). Both stages are checked before a module is created.
+    const bool has_fragment_shader = !desc.fragment_shader.code.bytes.empty();
+    require_shader(desc.vertex_shader, ShaderStage::Vertex);
+    if (has_fragment_shader) {
+        require_shader(desc.fragment_shader, ShaderStage::Fragment);
+    }
+    VulkanPipelineRecord record{};
+    require_bindings(record.bindings, desc.vertex_shader);
+    if (has_fragment_shader) {
+        require_bindings(record.bindings, desc.fragment_shader);
+    }
+    VkShaderModule vert_module = create_shader_module(desc.vertex_shader.code);
     VkShaderModule frag_module = VK_NULL_HANDLE;
     if (has_fragment_shader) {
-        frag_module = create_shader_module(desc.fragment_shader.spirv);
+        frag_module = create_shader_module(desc.fragment_shader.code);
     }
 
     std::vector<VkPipelineShaderStageCreateInfo> shader_stages;
@@ -181,7 +197,7 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     vert_stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     vert_stage.stage = VK_SHADER_STAGE_VERTEX_BIT;
     vert_stage.module = vert_module;
-    vert_stage.pName = desc.vertex_shader.entry_point.c_str();
+    vert_stage.pName = desc.vertex_shader.code.entry.c_str();
     shader_stages.push_back(vert_stage);
 
     if (has_fragment_shader) {
@@ -189,7 +205,7 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
         frag_stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         frag_stage.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
         frag_stage.module = frag_module;
-        frag_stage.pName = desc.fragment_shader.entry_point.c_str();
+        frag_stage.pName = desc.fragment_shader.code.entry.c_str();
         shader_stages.push_back(frag_stage);
     }
 
@@ -286,80 +302,7 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     depth_stencil.depthBoundsTestEnable = VK_FALSE;
     depth_stencil.stencilTestEnable = VK_FALSE;
 
-    // Pipeline Layout: set 0 is the single global bindless descriptor set
-    // (T003, may be VK_NULL_HANDLE for pipelines that don't need it, e.g.
-    // the M2 triangle demo — harmless to include unconditionally). Push
-    // constant layout (used by M3's textured_mesh shaders, see spec 0003
-    // R6/R7; extended by spec 0006 T004 with material_index, spec 0007
-    // T002 with camera_position, spec 0008 T010 with camera_forward/
-    // screen dimensions/near/far for the fragment shader's per-cluster
-    // light lookup):
-    //   offset  0, size 64: mat4 view_projection
-    //   offset 64, size  4: uint32 bindless_texture_index
-    //   offset 68, size  4: uint32 material_index (spec 0006 — indexes
-    //                        the material parameter storage buffer, set 0
-    //                        binding 1; kInvalidBindlessIndex-style
-    //                        "no material" sentinel is the caller's
-    //                        convention, not enforced here)
-    //   offset 72, size  8: padding
-    //   offset 80, size 12: float3 camera_position (spec 0007 — world-
-    //                        space eye position for the BRDF's view
-    //                        vector; vec3 has 16-byte base alignment
-    //                        under push-constant/std430 rules, hence
-    //                        starting at the next 16-byte boundary after
-    //                        offset 72 rather than immediately after)
-    //   offset 92, size  4: padding
-    //   offset 96, size 12: float3 camera_forward (spec 0008 — world-
-    //                        space view direction, used to reconstruct
-    //                        view-space depth for cluster lookup without
-    //                        needing the full view matrix in the
-    //                        fragment shader)
-    //   offset 108, size 4: float screen_width
-    //   offset 112, size 4: float screen_height
-    //   offset 116, size 4: float near_plane
-    //   offset 120, size 4: float far_plane
-    //   offset 124, size 4: padding (round up to 16-byte alignment)
-    //   total: 128 bytes — exactly the guaranteed minimum; no further
-    //   headroom remains for future push-constant fields (a small
-    //   uniform buffer would be needed instead, mirroring spec 0008's
-    //   own LightParams -> storage buffer precedent).
-    struct PushConstants {
-        float view_projection[16];
-        std::uint32_t bindless_texture_index;
-        std::uint32_t material_index;
-        std::uint32_t _padding[2];
-        float camera_position[3];
-        float _padding2;
-        float camera_forward[3];
-        float screen_width;
-        float screen_height;
-        float near_plane;
-        float far_plane;
-        float _padding3;
-    };
-    static_assert(sizeof(PushConstants) == 128);
-
-    VkPushConstantRange push_constant_range{};
-    push_constant_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-    push_constant_range.offset = 0;
-    push_constant_range.size = sizeof(PushConstants);
-
-    // Set kPassInputDescriptorSet (0036:T001) is the pass-input set that only
-    // CommandList::bind_pass_inputs binds; a shader that declares nothing in set 1 is unaffected,
-    // and every graphics layout sharing set 0 and the push-constant range keeps set 0 bound.
-    const std::array<VkDescriptorSetLayout, 2> set_layouts{bindless_set_layout_,
-                                                           pass_input_set_layout_};
-    VkPipelineLayoutCreateInfo layout_info{};
-    layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    if (bindless_set_layout_ != VK_NULL_HANDLE) {
-        layout_info.setLayoutCount = pass_input_set_layout_ != VK_NULL_HANDLE ? 2U : 1U;
-        layout_info.pSetLayouts = set_layouts.data();
-    }
-    layout_info.pushConstantRangeCount = 1;
-    layout_info.pPushConstantRanges = &push_constant_range;
-
-    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
-    VK_CHECK(vkCreatePipelineLayout(device_, &layout_info, nullptr, &pipeline_layout));
+    create_layout(record, desc.push_constant_size);
 
     // Dynamic Rendering Create Info
     // Spec 0009 T006: depth-only pipelines declare zero color
@@ -393,23 +336,18 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     pipeline_create_info.pColorBlendState = &color_blending;
     pipeline_create_info.pDynamicState = &dynamic_state_info;
     pipeline_create_info.pDepthStencilState = &depth_stencil;
-    pipeline_create_info.layout = pipeline_layout;
+    pipeline_create_info.layout = record.layout;
     pipeline_create_info.renderPass = VK_NULL_HANDLE; // Dynamic rendering!
 
-    VkPipeline pipeline = VK_NULL_HANDLE;
     VK_CHECK(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipeline_create_info, nullptr,
-                                       &pipeline));
+                                       &record.pipeline));
 
     // Clean up shader modules
     vkDestroyShaderModule(device_, vert_module, nullptr);
     vkDestroyShaderModule(device_, frag_module, nullptr);
 
     const uint64_t id = next_pipeline_id_++;
-    pipelines_.emplace(id, VulkanPipelineRecord{
-                               .pipeline = pipeline,
-                               .layout = pipeline_layout,
-                               .is_compute = false,
-                           });
+    pipelines_.emplace(id, std::move(record));
 
     AURORE_LOG_INFO("RHI",
                     "Graphics pipeline created (dynamic rendering, format={}, depth_only={}).",
@@ -419,61 +357,32 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
 }
 
 PipelineHandle VulkanPipelineManager::create_compute_pipeline(const ComputePipelineDesc& desc) {
-    VkShaderModule compute_module = create_shader_module(desc.compute_shader.spirv);
+    require_shader(desc.compute_shader, ShaderStage::Compute);
+    VulkanPipelineRecord record{};
+    record.is_compute = true;
+    require_bindings(record.bindings, desc.compute_shader);
+    VkShaderModule compute_module = create_shader_module(desc.compute_shader.code);
 
     VkPipelineShaderStageCreateInfo shader_stage{};
     shader_stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     shader_stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     shader_stage.module = compute_module;
-    shader_stage.pName = desc.compute_shader.entry_point.c_str();
+    shader_stage.pName = desc.compute_shader.code.entry.c_str();
 
-    // Reuses the same set-0 bindless descriptor set layout graphics
-    // pipelines already bind (spec 0008 plan.md's "Architecture
-    // approval gate" — the light-culling compute pass only needs
-    // bindings already declared there). Push constant range sized per
-    // desc.push_constant_size (0 = none) — added when T008's culling
-    // shader turned out to need per-frame camera data, not anticipated
-    // when this method was first written (T005).
-    VkPushConstantRange compute_push_constant_range{};
-    compute_push_constant_range.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    compute_push_constant_range.offset = 0;
-    compute_push_constant_range.size = desc.push_constant_size;
-
-    // Set 0 is the bindless set; set kComputeJobDescriptorSet (0024:T001a) is the compute-job set
-    // that only a running Device::run_compute_job binds. A shader that declares nothing in set 1
-    // (the light-culling pass) is unaffected by its presence in the layout.
-    std::array<VkDescriptorSetLayout, 2> set_layouts{bindless_set_layout_, compute_job_set_layout_};
-    VkPipelineLayoutCreateInfo layout_info{};
-    layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    if (bindless_set_layout_ != VK_NULL_HANDLE) {
-        layout_info.setLayoutCount = compute_job_set_layout_ != VK_NULL_HANDLE ? 2U : 1U;
-        layout_info.pSetLayouts = set_layouts.data();
-    }
-    if (desc.push_constant_size > 0) {
-        layout_info.pushConstantRangeCount = 1;
-        layout_info.pPushConstantRanges = &compute_push_constant_range;
-    }
-
-    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
-    VK_CHECK(vkCreatePipelineLayout(device_, &layout_info, nullptr, &pipeline_layout));
+    create_layout(record, desc.push_constant_size);
 
     VkComputePipelineCreateInfo pipeline_create_info{};
     pipeline_create_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     pipeline_create_info.stage = shader_stage;
-    pipeline_create_info.layout = pipeline_layout;
+    pipeline_create_info.layout = record.layout;
 
-    VkPipeline pipeline = VK_NULL_HANDLE;
     VK_CHECK(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipeline_create_info, nullptr,
-                                      &pipeline));
+                                      &record.pipeline));
 
     vkDestroyShaderModule(device_, compute_module, nullptr);
 
     const uint64_t id = next_pipeline_id_++;
-    pipelines_.emplace(id, VulkanPipelineRecord{
-                               .pipeline = pipeline,
-                               .layout = pipeline_layout,
-                               .is_compute = true,
-                           });
+    pipelines_.emplace(id, std::move(record));
 
     AURORE_LOG_INFO("RHI", "Compute pipeline created.");
 
@@ -481,27 +390,16 @@ PipelineHandle VulkanPipelineManager::create_compute_pipeline(const ComputePipel
 }
 
 void VulkanPipelineManager::destroy_pipeline(PipelineHandle handle) {
-    auto it = pipelines_.find(handle.id);
+    const auto it = pipelines_.find(handle.id);
     if (it != pipelines_.end()) {
-        vkDestroyPipeline(device_, it->second.pipeline, nullptr);
-        vkDestroyPipelineLayout(device_, it->second.layout, nullptr);
+        destroy(it->second);
         pipelines_.erase(it);
     }
 }
 
-VkPipeline VulkanPipelineManager::get_pipeline(PipelineHandle handle) const {
-    auto it = pipelines_.find(handle.id);
-    return it != pipelines_.end() ? it->second.pipeline : VK_NULL_HANDLE;
-}
-
-VkPipelineLayout VulkanPipelineManager::get_pipeline_layout(PipelineHandle handle) const {
-    auto it = pipelines_.find(handle.id);
-    return it != pipelines_.end() ? it->second.layout : VK_NULL_HANDLE;
-}
-
-bool VulkanPipelineManager::is_compute_pipeline(PipelineHandle handle) const {
-    auto it = pipelines_.find(handle.id);
-    return it != pipelines_.end() && it->second.is_compute;
+const VulkanPipelineRecord* VulkanPipelineManager::find(PipelineHandle handle) const {
+    const auto it = pipelines_.find(handle.id);
+    return it != pipelines_.end() ? &it->second : nullptr;
 }
 
 } // namespace aurore::rhi

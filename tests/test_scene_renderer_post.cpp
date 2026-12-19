@@ -1,6 +1,6 @@
-// 0036:T001 (ADR-0034 section 2 and section 6): the pass-input validation of the RHI, and the
-// scene renderer's HDR colour and depth targets, its scene pass and its post pass, on the stricter
-// test device (which validates bind_pass_inputs like the backend and records the frame's commands).
+// 0036:T001 (ADR-0034 section 2): the scene renderer's HDR colour and depth targets, its scene pass
+// and its post pass, on the stricter test device (which validates bind_group like the backend and
+// records the frame's commands).
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
@@ -11,9 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <glm/gtc/type_ptr.hpp>
-#include <optional>
 #include <stdexcept>
-#include <unordered_map>
 #include <vector>
 
 #include "counting_device.hpp"
@@ -66,53 +64,22 @@ void record_frame(test::CountingDevice& device, SceneRenderer& renderer, rhi::Im
 
 } // namespace
 
-TEST_CASE("pass inputs need a sampled colour image and an optional matching sampled depth",
-          "[rhi][pass_inputs]") {
-    std::unordered_map<std::uint64_t, rhi::PassInputImageInfo> images;
-    const auto info_of =
-        [&images](rhi::ImageHandle image) -> std::optional<rhi::PassInputImageInfo> {
-        const auto it = images.find(image.id);
-        return it != images.end() ? std::optional(it->second) : std::nullopt;
+TEST_CASE("instance buffer count follows the device frame ring", "[scene_renderer][post]") {
+    const auto live = [](std::uint32_t frames) {
+        test::CountingDevice device;
+        device.frame_count = frames;
+        std::size_t count = 0;
+        {
+            SceneRenderer renderer(device, post_desc());
+            count = device.live_buffers();
+        }
+        CHECK(device.live_buffers() == 0);
+        return count;
     };
-    const auto sampled = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
-    const auto depth_sampled = rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::Sampled;
-    images[1] = {
-        .format = rhi::Format::R16G16B16A16_SFLOAT, .usage = sampled, .width = 8, .height = 4};
-    images[2] = {
-        .format = rhi::Format::D32_SFLOAT, .usage = depth_sampled, .width = 8, .height = 4};
-    images[3] = {.format = rhi::Format::D32_SFLOAT,
-                 .usage = rhi::ImageUsage::DepthStencilAttachment,
-                 .width = 8,
-                 .height = 4};
-    images[4] = {
-        .format = rhi::Format::D32_SFLOAT, .usage = depth_sampled, .width = 4, .height = 4};
-    images[5] = {.format = rhi::Format::R16G16B16A16_SFLOAT,
-                 .usage = rhi::ImageUsage::ColorAttachment,
-                 .width = 8,
-                 .height = 4};
-    images[6] = {.format = rhi::Format::R32G32_UINT, .usage = sampled, .width = 8, .height = 4};
-    images[7] = {.format = rhi::Format::R16G16B16A16_SFLOAT,
-                 .usage = sampled,
-                 .width = 8,
-                 .height = 4,
-                 .array_layers = 2};
-    const auto error = [&](std::uint64_t color, std::uint64_t depth) {
-        return rhi::pass_inputs_error(
-            rhi::PassInputs{.color = {.id = color}, .depth = {.id = depth}}, info_of);
-    };
-
-    CHECK(error(1, 2) == nullptr);
-    CHECK(error(1, 0) == nullptr);  // the depth is optional
-    CHECK(error(0, 2) != nullptr);  // the colour is not
-    CHECK(error(99, 0) != nullptr); // not a live create_image image
-    CHECK(error(5, 0) != nullptr);  // not sampled
-    CHECK(error(6, 0) != nullptr);  // an id target is no colour input
-    CHECK(error(2, 0) != nullptr);  // nor is a depth image
-    CHECK(error(7, 0) != nullptr);  // one layer only
-    CHECK(error(1, 99) != nullptr); // a dead depth
-    CHECK(error(1, 1) != nullptr);  // a colour image as the depth
-    CHECK(error(1, 3) != nullptr);  // a depth that is not sampled
-    CHECK(error(1, 4) != nullptr);  // a depth of another extent
+    const auto single = live(1);
+    const auto triple = live(3);
+    CHECK(triple == single + 2);
+    CHECK_THROWS_AS(live(0), std::logic_error);
 }
 
 TEST_CASE("the scene pass renders into renderer-owned HDR and depth targets the post pass reads",
@@ -162,13 +129,13 @@ TEST_CASE("the scene pass renders into renderer-owned HDR and depth targets the 
     CHECK(frame.offscreen_renderings[0].clear_color[3] == 0.0F);
     CHECK_FALSE(frame.offscreen_renderings[0].auxiliary_color_image.valid());
     // The post pass: its pipeline, then the targets as its inputs, then one full-screen triangle.
-    REQUIRE(frame.pass_input_binds.size() == 1);
-    CHECK(frame.pass_input_binds[0].inputs.color == hdr);
-    CHECK(frame.pass_input_binds[0].inputs.depth == depth);
-    CHECK(frame.pass_input_binds[0].pipeline == frame.bound_pipelines.back());
+    const std::vector<test::GroupBind> inputs = frame.pass_binds();
+    REQUIRE(inputs.size() == 1);
+    CHECK(inputs[0].sampled("scene_color") == hdr);
+    CHECK(inputs[0].sampled("scene_depth") == depth);
+    CHECK(inputs[0].pipeline == frame.bound_pipelines.back());
     const std::vector<Event> expected_tail = {Event::BeginOffscreen, Event::BindPipeline,
-                                              Event::BindPassInputs, Event::Draw,
-                                              Event::EndRendering};
+                                              Event::Draw, Event::EndRendering};
     REQUIRE(frame.events.size() >= expected_tail.size());
     CHECK(std::equal(expected_tail.begin(), expected_tail.end(),
                      frame.events.end() - static_cast<std::ptrdiff_t>(expected_tail.size())));
@@ -185,7 +152,7 @@ TEST_CASE("the scene pass renders into renderer-owned HDR and depth targets the 
     // Without this frame's scene pass the post pass records nothing (it would read stale targets).
     renderer.begin_frame(sized_frame(64, 32));
     REQUIRE(device.render_frame([&](rhi::CommandList& cmd) { renderer.draw_post(cmd); }));
-    CHECK(device.last_frame().pass_input_binds.empty());
+    CHECK(device.last_frame().pass_binds().empty());
     CHECK(device.last_frame().draws == 0);
     device.destroy_image(output);
 }
@@ -250,27 +217,6 @@ TEST_CASE("a renderer that writes entity ids refuses a scene pass without an id 
     CHECK(frame.offscreen_renderings[0].auxiliary_clear_color[0] == 7);
     CHECK(frame.offscreen_renderings[0].auxiliary_clear_color[1] == 8);
     device.destroy_image(id);
-}
-
-TEST_CASE("the test device validates pass inputs like the backend", "[rhi][pass_inputs]") {
-    test::CountingDevice device;
-    device.enable_frames(true);
-    SceneRenderer renderer(device, post_desc());
-    renderer.begin_frame(sized_frame(16, 16));
-    const rhi::ImageHandle output = make_output(device, 16, 16);
-    REQUIRE(device.render_frame([&](rhi::CommandList& cmd) {
-        renderer.record_scene(cmd, {});
-        // A colour image as the depth input is refused, a dead image too; nothing is recorded.
-        const rhi::PipelineHandle graphics{.id = 1};
-        CHECK_THROWS_AS(
-            cmd.bind_pass_inputs(graphics, {.color = renderer.hdr_target(), .depth = output}),
-            std::invalid_argument);
-        CHECK_THROWS_AS(cmd.bind_pass_inputs(graphics, {.color = rhi::ImageHandle{.id = 999999}}),
-                        std::invalid_argument);
-        CHECK_THROWS_AS(cmd.bind_pass_inputs(graphics, {}), std::invalid_argument);
-    }));
-    CHECK(device.last_frame().pass_input_binds.empty());
-    device.destroy_image(output);
 }
 
 // 0037:T003d (ADR-0036 sections 1 and 4): the scene pass is reverse-Z (its lit pipelines test

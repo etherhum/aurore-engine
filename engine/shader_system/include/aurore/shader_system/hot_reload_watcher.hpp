@@ -7,13 +7,13 @@
 #if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
 
 #include <aurore/shader_system/compiled_shader.hpp>
+#include <aurore/shader_system/permutation.hpp>
 #include <aurore/shader_system/shader_cache.hpp>
 
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace aurore::shader_system {
@@ -23,7 +23,7 @@ struct WatchedShader {
     std::filesystem::path source_path;
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry_point = "main";
-    std::vector<std::pair<std::string, std::string>> defines;
+    ShaderDefines defines;
 };
 
 // Watches a directory tree (Win32 `ReadDirectoryChangesW`, on a
@@ -46,9 +46,11 @@ public:
     using ReloadCallback =
         std::function<void(const std::filesystem::path& source_path, CompiledShader compiled)>;
 
-    // `directory` is watched recursively. `callback` is invoked from
-    // poll(), never from the background thread.
-    HotReloadWatcher(std::filesystem::path directory, ReloadCallback callback);
+    // `directory` is watched recursively and recompiled to `format`, the
+    // device's (DeviceCapabilities::shader_format). `callback` is invoked
+    // from poll(), never from the background thread.
+    HotReloadWatcher(std::filesystem::path directory, rhi::ShaderFormat format,
+                     ReloadCallback callback);
     ~HotReloadWatcher();
 
     HotReloadWatcher(const HotReloadWatcher&) = delete;

@@ -541,7 +541,7 @@ TEST_CASE("an environment id used as a texture, material or mesh is WrongKind an
     CHECK(as_environment.status == ResolveStatus::WrongKind);
     CHECK_THAT(as_environment.detail, ContainsSubstring("is a texture asset, not an environment"));
     CHECK(project.device.textures_created() == 0);
-    CHECK(project.device.live_materials() == 0);
+    CHECK(project.manager.material_table().size() == 0);
     CHECK(project.manager.find_environment(texture) == nullptr);
 }
 

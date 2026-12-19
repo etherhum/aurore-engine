@@ -35,7 +35,31 @@ Related, owned elsewhere: RHI-16 (shared fake-device base; 4 `Device` implementa
 - Slang translates `ParameterBlock` values into Metal argument buffers "potentially containing nested resources"; buffers map to `[[buffer(N)]]` from `register(bN/tN/uN)`, and `spaceN` is ignored on Metal ([Slang Metal target](https://shader-slang.org/slang/user-guide/metal-target-specific.html)).
 - Consequence for Aurore: a binding model built on Vulkan set numbers (`[[vk::binding(b, s)]]`) does not carry to Metal; one built on `ParameterBlock`s does.
 - Slang emits Metal Shading Language source and lists `metallib_2_3` to `metallib_4_0` capability atoms; Apple's compiler turns MSL into binaries ([Slang targets](https://shader-slanggithubio-aidanfnv-wip.readthedocs.io/en/latest/external/slang/docs/user-guide/09-targets.html), [capability atoms](https://shader-slanggithubio-aidanfnv-wip.readthedocs.io/en/latest/_sources/external/slang/docs/user-guide/a3-02-reference-capability-atoms.md.txt); both are a mirror of the official docs).
-- Not verified: whether `slangc` on Windows emits MSL for every Aurore shader, in particular the unbounded `Sampler2D textures[]` and combined samplers, and whether a `.metallib` needs Apple's `metal` tool. A cheap build-time probe answers both (task T003).
+- Whether `slangc` on Windows emits MSL for every Aurore shader is measured below (Metal probe). Whether a `.metallib` needs Apple's `metal` tool is still not verified.
+
+### Metal probe (T003, 2026-12-18, slangc 2026.13.1 on Windows)
+
+**Result at M43 convergence (T009, 2026-12-19):** all 61 permutations of the 37 shaders produce Metal source, and the failure list is empty. T006 removed the last 25 failures with its table of separate textures and samplers. The limit below still holds: Apple's compiler has not seen these sources, and nothing has been rendered with Metal.
+
+The rest of this section is the first measurement, by T003:
+
+`tests/test_metal_probe.cpp` compiles every permutation of every `shaders/*.{vert,frag,comp}.slang` with `slangc -target metal`. The expected failures are listed in [metal-probe-failures.txt](metal-probe-failures.txt), which may only shrink: a new failure and a listed shader that compiles both fail the test.
+
+- **Result:** 36 of 61 permutations (34 of 37 shaders) produce Metal source. All vertex and compute shaders pass. The 25 failures are `shadow_alpha.frag`, `terrain.frag` and `textured_mesh.frag`.
+- **Limit:** the probe proves that `slangc` emits a source, not that Apple's compiler accepts it or that it renders. That needs the Mac (M46-M47).
+- **Reported cause:** `NonUniformResourceIndex` is not available in a Metal fragment stage (E36107), also with `metallib_2_4`, `3_1` and `4_0`.
+- **Hidden cause:** with that call removed in a scratch copy, the three shaders compile, but the source is wrong. The global `Sampler2D textures[]` becomes unbounded arrays passed as entry-point parameters without a `[[texture]]` or `[[sampler]]` index, and `GetDimensions` writes the width into a sampler.
+- **Table shapes tried** (scratch shaders, a `ParameterBlock` with the table next to a typed block):
+
+| Table element | slangc to Metal |
+| --- | --- |
+| `Sampler2D textures[]` (unbounded, combined, today's shape) | slangc crashes (access violation) |
+| `Sampler2D textures[1024]` (sized, combined) | compiles, array of texture and sampler pairs |
+| `Texture2D textures[]` plus separate `SamplerState` | compiles to `texture2d<float> textures[]` in an argument buffer, `GetDimensions` correct; the same source with `NonUniformResourceIndex` also passes `spirv-val` for Vulkan 1.3 |
+| `DescriptorHandle<Texture2D>` in a material record | compiles |
+
+- **Consequence for T006:** the hybrid model of ADR-0043 maps (parameter blocks, push constants and an unbounded texture table all compile), but the table cannot keep today's unbounded combined image samplers. Recommended: separate sampled images plus a small set of samplers, with a macro that drops `NonUniformResourceIndex` on Metal. The choice changes the bindless descriptor type, so it needed the human (spec.md, approval boundary).
+- **Decision (human, 2026-12-18):** "Use separate samplers": an unbounded table of separate textures plus a small set of samplers. Rejected: a fixed-size table of texture and sampler pairs, which caps the number of textures.
 
 ### Slang's binding guidance
 
@@ -125,7 +149,7 @@ Each task keeps the golden suite at zero changed pixels; a non-zero result stops
 ## Risks
 
 - **Bit-exact goldens.** Moving data from push constants or set-0 buffers into parameter blocks changes SPIR-V; a driver may schedule arithmetic differently and change a few pixels. Mitigation: move declarations without changing arithmetic, compare SPIR-V disassembly of the math, and stop for the human if any case changes rather than updating references.
-- **Slang Metal coverage is unverified** for unbounded combined-sampler arrays, `[[vk::push_constant]]` and the current Slang version; T003's probe measures it before T006 commits to the shape.
+- **Slang Metal coverage:** measured by T003 (Metal probe above). Unbounded combined-sampler arrays do not map; `[[vk::push_constant]]` does.
 - **Residency on Metal.** If the bindless table does not track membership, M47 will need a second redesign; T006 must keep that information.
 - **Size.** M43 is the largest stage of the program (nine tasks, seven heavy). T007 and T008 may split further when their scope is read; M44 depends on the result.
 - **Slang toolchain pinning.** The Mac build must use the same Slang version as Windows for identical layouts; a version check belongs in M46.

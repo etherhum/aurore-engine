@@ -4,29 +4,21 @@
 // push-constant texture) times its albedo alpha, mip-sharpened and compared with its cutoff exactly
 // as the lit stage does; the editor's instance tint is not applied (it is white for materials).
 
-struct PushConstants {
-    float4x4 view_projection;
-    uint material_index;
-    uint bindless_texture_index;
-};
-
+import layouts.material;
+import layouts.shadows;
 [[vk::push_constant]]
-PushConstants pc;
+ShadowAlphaPushConstants pc;
 
-static const uint kInvalidBindlessIndex = 0xFFFFFFFFu;
-
-[[vk::binding(0, 0)]]
-Sampler2D textures[];
-
+#include "scene_block.slang"
+#include "bindless.slang"
 #include "material_params.slang"
 
 [shader("fragment")] void main(float2 uv : TEXCOORD0) {
-    const MaterialParams material = materials[NonUniformResourceIndex(pc.material_index)];
+    const MaterialParams material = scene.materials[pc.material_index];
     const uint texture_index = material.base_color_texture != kInvalidBindlessIndex
                                    ? material.base_color_texture
                                    : pc.bindless_texture_index;
-    const float alpha =
-        textures[NonUniformResourceIndex(texture_index)].Sample(uv).a * material.albedo.a;
+    const float alpha = sample_texture(texture_index, uv).a * material.albedo.a;
     if (!passes_alpha_test(material, alpha, texture_index, uv)) {
         discard;
     }

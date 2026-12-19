@@ -1,7 +1,7 @@
 #pragma once
 
 // GPU-driven vegetation, CPU side (ADR-0037 sections 3 and 8, 0038:T003): the renderer's input,
-// the VegetationParams record at set 0 binding 18, the layout of the one vegetation buffer the
+// the VegetationParams record, the layout of the one vegetation buffer the
 // culling compute pass reads and writes, and the culling, fade and transform maths the shader
 // mirrors (shaders/vegetation_cull.comp.slang), so they are tested window-free.
 //
@@ -17,6 +17,7 @@
 // drawIndirectFirstInstance is not needed).
 
 #include <aurore/core/math.hpp>
+#include <aurore/gpu_layouts/vegetation.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
@@ -36,14 +37,15 @@ struct GrassInput; // grass_logic.hpp
 // InstanceData::flags bit 2 (ADR-0037 section 3): a culled plant. Its InstanceData::reserved holds
 // the foliage word (pack_foliage_word): the distance fade, which the lit fragment shader dithers
 // out, and the plant type's flexibility, which scales its wind bending (0038:T003a).
-inline constexpr std::uint32_t kInstanceFlagFoliage = 4U;
+using gpu_layouts::kInstanceFlagFoliage;
 
 // The wind clock wraps at this period (seconds) so the shaders keep float precision; every wind
 // frequency is a multiple of 1/16 Hz, so the wrap is seamless (ADR-0037 section 5, 0038:T003a).
 inline constexpr double kWindPeriodSeconds = 4096.0;
 
 // The views the pass culls for: the main view (0) and the sun cascades (1 to kCascadeCount).
-inline constexpr std::uint32_t kVegetationViewCount = 1 + shadows::kCascadeCount;
+using gpu_layouts::kVegetationViewCount;
+static_assert(kVegetationViewCount == 1 + shadows::kCascadeCount);
 // The fraction of a plant type's draw distance over which it fades out (ADR-0037 section 3).
 inline constexpr float kVegetationFadeFraction = 0.1F;
 // Threads per group of the culling pass.
@@ -63,7 +65,7 @@ struct VegetationInstance {
     float yaw = 0.0F;
     float scale = 1.0F;
 };
-static_assert(sizeof(VegetationInstance) == 24);
+static_assert(sizeof(VegetationInstance) == gpu_layouts::kVegetationInstanceSize);
 
 // One drawable part of a plant type (a mesh primitive): its buffers and index range, its
 // transform in the plant's space and its material, like a Draw.
@@ -126,7 +128,7 @@ struct VegetationTypeRecord {
     std::uint32_t instance_count;
     float flexibility; // 1 - the clamped stiffness (0038:T003a)
 };
-static_assert(sizeof(VegetationTypeRecord) == 32);
+static_assert(sizeof(VegetationTypeRecord) == gpu_layouts::kVegetationTypeSize);
 
 // The draw table record (80 B): the part transform (column-major), the draw's type, its index
 // range and the first slot of its range in each view's output.
@@ -137,67 +139,14 @@ struct VegetationDrawRecord {
     std::uint32_t first_index;
     std::uint32_t slot_base;
 };
-static_assert(sizeof(VegetationDrawRecord) == 80);
+static_assert(sizeof(VegetationDrawRecord) == gpu_layouts::kVegetationDrawSize);
 
-// The record at set 0 binding 18 (rhi::kVegetationParamsSize, 656 B); shaders/
-// vegetation_params.slang is the Slang twin. `view_projection[0]` is the main view's standard-depth
-// view-projection (culled with its depth planes), [1..view_count-1] the cascades' (x/y planes
-// only, so casters in front of the near plane count). `camera_position` w is the fade fraction.
-// `flags` bit 0: there is vegetation to cull. `wind_time` is the wind clock (wind_time_seconds)
-// and `wind` the wind's velocity (xyz, m/s) and gustiness (w), read by the foliage vertex stages
-// (shaders/wind.slang, 0038:T003a); the grass block, the grass passes (0038:T003b), with
-// `grass_shadow_margin` (grass_shadow_margin(), 0038:T005b) in the former padding word.
-struct VegetationParams {
-    float view_projection[kVegetationViewCount][16];
-    float camera_position[4];
-    std::uint32_t view_count;
-    std::uint32_t instance_count;
-    std::uint32_t draw_count;
-    std::uint32_t type_count;
-    std::uint32_t entity_index;
-    std::uint32_t entity_generation;
-    std::uint32_t slots_per_view;
-    std::uint32_t flags;
-    std::uint32_t types_offset;
-    std::uint32_t draws_offset;
-    std::uint32_t instances_offset;
-    std::uint32_t args_offset;
-    std::uint32_t output_offset;
-    std::uint32_t instance_flags; // OR-ed with kInstanceFlagFoliage
-    float wind_time;
-    float grass_shadow_margin; // m: the grass view culling's margin for its shadows
-    float wind[4];
-    // The procedural grass (grass_logic.hpp, 0038:T003b; read when flags has kVegetationFlagGrass).
-    float grass_density[4];     // blades per m² per terrain layer
-    float grass_blade[4];       // height min, height max, width min, width max (m)
-    float grass_terrain[4];     // the terrain's centre xyz, its sample spacing
-    float grass_view[4];        // draw distance, cell size, colour variation, height scale
-    std::int32_t grass_grid[4]; // origin cell x, z; cell counts x, z
-    std::uint32_t grass_sample_count;
-    std::uint32_t grass_heights_offset; // byte offsets in the grass buffer
-    std::uint32_t grass_weights_offset;
-    std::uint32_t grass_output_offset;
-    std::uint32_t grass_args_offset;
-    std::uint32_t grass_capacity; // blades the output holds
-    std::uint32_t grass_pusher_count;
-    float grass_max_density;
-    float grass_pushers[8][4]; // x, z, radius, strength (kMaxGrassPushers)
-};
-static_assert(sizeof(VegetationParams) == 656);
-static_assert(offsetof(VegetationParams, camera_position) == 320);
-static_assert(offsetof(VegetationParams, view_count) == 336);
-static_assert(offsetof(VegetationParams, entity_index) == 352);
-static_assert(offsetof(VegetationParams, types_offset) == 368);
-static_assert(offsetof(VegetationParams, output_offset) == 384);
-static_assert(offsetof(VegetationParams, instance_flags) == 388);
-static_assert(offsetof(VegetationParams, wind_time) == 392);
-static_assert(offsetof(VegetationParams, wind) == 400);
-static_assert(offsetof(VegetationParams, grass_density) == 416);
-static_assert(offsetof(VegetationParams, grass_grid) == 480);
-static_assert(offsetof(VegetationParams, grass_sample_count) == 496);
-static_assert(offsetof(VegetationParams, grass_max_density) == 524);
-static_assert(offsetof(VegetationParams, grass_pushers) == 528);
-inline constexpr std::uint32_t kVegetationFlagActive = 1U;
+// The vegetation record, defined in shaders/layouts/vegetation.slang: the views to cull
+// for, the buffers' byte offsets, the wind (`wind_time` is wind_time_seconds) and the grass block
+// (grass_logic.hpp).
+using gpu_layouts::kVegetationFlagActive;
+using gpu_layouts::VegetationParams;
+static_assert(rhi::kDrawIndexedIndirectCommandSize == gpu_layouts::kDrawIndexedIndirectSize);
 
 // The vegetation buffer's layout and its initial bytes (the arguments zeroed, the tables and the
 // sorted instances; the output is not included and needs no initial value).

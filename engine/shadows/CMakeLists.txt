@@ -10,6 +10,7 @@ target_include_directories(aurore_shadows
 target_link_libraries(aurore_shadows
     PUBLIC
         aurore_core
+        aurore_gpu_layouts
         aurore_rhi
         aurore_render_graph
 )

@@ -1,5 +1,4 @@
 #include <aurore/materials/material_params.hpp>
-#include <aurore/materials/material_slot_allocator.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -48,36 +47,4 @@ TEST_CASE("MaterialParams default-constructs to the single-texture behaviour of 
     // An opaque material (0038:T001): the cutoff only applies under kMaterialFlagAlphaMask.
     CHECK(params.alpha_cutoff == 0.5F);
     CHECK(params.translucency == 0.0F);
-}
-
-// spec 0006, T003: mirrors test_rhi_types.cpp's existing
-// BindlessSlotAllocator coverage exactly, applied to
-// MaterialSlotAllocator's identical logic.
-TEST_CASE("MaterialSlotAllocator allocation/free logic", "[materials]") {
-    MaterialSlotAllocator allocator;
-
-    SECTION("Sequential allocation increments") {
-        CHECK(allocator.allocate() == 0);
-        CHECK(allocator.allocate() == 1);
-        CHECK(allocator.allocate() == 2);
-        CHECK(allocator.allocated_count() == 3);
-    }
-
-    SECTION("Freed slots are reused (LIFO) before growing the counter") {
-        const std::uint32_t a = allocator.allocate();
-        const std::uint32_t b = allocator.allocate();
-        allocator.free(a);
-        const std::uint32_t c = allocator.allocate();
-        CHECK(c == a);
-        CHECK(allocator.allocate() != b);
-        CHECK(allocator.allocated_count() == 3);
-    }
-
-    SECTION("Freeing all allocated slots returns count to zero") {
-        const std::uint32_t a = allocator.allocate();
-        const std::uint32_t b = allocator.allocate();
-        allocator.free(a);
-        allocator.free(b);
-        CHECK(allocator.allocated_count() == 0);
-    }
 }

@@ -6,11 +6,11 @@ using namespace aurore::shader_system;
 
 namespace {
 
-CompiledShader make_dummy_shader(std::uint32_t marker) {
+CompiledShader make_dummy_shader(std::uint8_t marker) {
     CompiledShader shader;
     shader.stage = ShaderStage::Fragment;
     shader.entry_point = "main";
-    shader.spirv = {marker};
+    shader.bytes = {marker};
     return shader;
 }
 
@@ -74,7 +74,7 @@ TEST_CASE("ShaderCache::find hits after insert with an identical key",
 
     const CompiledShader* found = cache.find(key);
     REQUIRE(found != nullptr);
-    CHECK(found->spirv == std::vector<std::uint32_t>{42});
+    CHECK(found->bytes == std::vector<std::uint8_t>{42});
 }
 
 TEST_CASE("ShaderCache::find misses (not hits stale) when content_hash changed since insertion",
@@ -114,8 +114,8 @@ TEST_CASE("ShaderCache treats different defines_suffix as a different variant",
     cache.insert(key_with_flag, make_dummy_shader(2));
     REQUIRE(cache.find(key_no_flag) != nullptr);
     REQUIRE(cache.find(key_with_flag) != nullptr);
-    CHECK(cache.find(key_no_flag)->spirv == std::vector<std::uint32_t>{1});
-    CHECK(cache.find(key_with_flag)->spirv == std::vector<std::uint32_t>{2});
+    CHECK(cache.find(key_no_flag)->bytes == std::vector<std::uint8_t>{1});
+    CHECK(cache.find(key_with_flag)->bytes == std::vector<std::uint8_t>{2});
 }
 
 TEST_CASE("ShaderCache::insert replaces the existing entry for the same variant",
@@ -135,5 +135,5 @@ TEST_CASE("ShaderCache::insert replaces the existing entry for the same variant"
     // and there is exactly one entry for this variant (not two).
     CHECK(cache.find(key) == nullptr);
     REQUIRE(cache.find(updated) != nullptr);
-    CHECK(cache.find(updated)->spirv == std::vector<std::uint32_t>{2});
+    CHECK(cache.find(updated)->bytes == std::vector<std::uint8_t>{2});
 }

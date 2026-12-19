@@ -7,25 +7,19 @@
 // attached to it. The push constants are the cascade's light view-projection
 // (shadow_depth.vert.slang's 64 B).
 
-#include "vegetation_params.slang"
+import layouts.shadows;
+#include "scene_block.slang"
 #include "wind.slang"
 #include "grass.slang"
 
-[[vk::binding(18, 0)]]
-StructuredBuffer<VegetationParams> vegetation_params;
-
-struct PushConstants {
-    float4x4 view_projection;
-};
-
 [[vk::push_constant]]
-PushConstants pc;
+ShadowPushConstants pc;
 
 [shader("vertex")] float4 main(
     [[vk::location(0)]] float2 inStrip : POSITION, [[vk::location(1)]] float4 inBase : INSTANCE0,
     [[vk::location(2)]] float2 inShape : INSTANCE1, [[vk::location(3)]] uint2 inWords : INSTANCE2)
     : SV_Position {
-    const VegetationParams params = vegetation_params[0];
+    const VegetationParams params = scene.vegetation[0];
     const float3 base = inBase.xyz;
     float3 world_position =
         grass_blade_vertex(base, inBase.w, inShape.x, inShape.y, inWords.y, inStrip.x, inStrip.y);

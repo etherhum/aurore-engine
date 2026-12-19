@@ -1,6 +1,7 @@
 #if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
 
 #include <aurore/shader_system/hot_reload_watcher.hpp>
+#include <aurore/shader_system/shader_compiler.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -13,6 +14,8 @@ using namespace aurore::shader_system;
 using namespace std::chrono_literals;
 
 namespace {
+
+constexpr auto kFormat = aurore::rhi::ShaderFormat::Spirv;
 
 // The watcher uses compile()'s shared temp directory. Only the source filename
 // survives there, so it must also carry the process scratch root's unique ID.
@@ -32,7 +35,9 @@ struct WatchFiles {
 
     ~WatchFiles() {
         std::error_code ignored;
-        for (const auto* suffix : {".log", ".spv", ".json", ".d"}) {
+        const std::string code(code_file_extension(kFormat));
+        for (const std::string& suffix :
+             {std::string(".log"), code, std::string(".json"), std::string(".d")}) {
             std::filesystem::remove(std::filesystem::path(output) += suffix, ignored);
         }
     }
@@ -80,7 +85,8 @@ TEST_CASE("HotReloadWatcher::watch compiles a shader immediately", "[shader_syst
     const auto& source = files.source;
     write_file(source, kValidSource);
 
-    HotReloadWatcher watcher(files.dir, [](const std::filesystem::path&, CompiledShader) {});
+    HotReloadWatcher watcher(files.dir, kFormat,
+                             [](const std::filesystem::path&, CompiledShader) {});
 
     WatchedShader shader;
     shader.source_path = source;
@@ -88,7 +94,7 @@ TEST_CASE("HotReloadWatcher::watch compiles a shader immediately", "[shader_syst
     shader.entry_point = "main";
 
     const CompiledShader compiled = watcher.watch(shader);
-    CHECK_FALSE(compiled.spirv.empty());
+    CHECK_FALSE(compiled.bytes.empty());
 }
 
 TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched file changes",
@@ -97,13 +103,13 @@ TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched
     const auto& source = files.source;
     write_file(source, kValidSource);
 
-    std::vector<std::uint32_t> reloaded_spirv;
+    std::vector<std::uint8_t> reloaded_code;
     int reload_count = 0;
 
-    HotReloadWatcher watcher(files.dir,
+    HotReloadWatcher watcher(files.dir, kFormat,
                              [&](const std::filesystem::path& path, CompiledShader compiled) {
                                  CHECK(path == source);
-                                 reloaded_spirv = compiled.spirv;
+                                 reloaded_code = compiled.bytes;
                                  ++reload_count;
                              });
 
@@ -117,7 +123,7 @@ TEST_CASE("HotReloadWatcher recompiles and invokes the callback when the watched
 
     const bool reloaded = poll_until(watcher, [&] { return reload_count > 0; });
     REQUIRE(reloaded);
-    CHECK(reloaded_spirv != initial.spirv);
+    CHECK(reloaded_code != initial.bytes);
 }
 
 TEST_CASE("HotReloadWatcher does not invoke the callback when recompilation fails",
@@ -127,7 +133,7 @@ TEST_CASE("HotReloadWatcher does not invoke the callback when recompilation fail
     write_file(source, kValidSource);
 
     int reload_count = 0;
-    HotReloadWatcher watcher(files.dir,
+    HotReloadWatcher watcher(files.dir, kFormat,
                              [&](const std::filesystem::path&, CompiledShader) { ++reload_count; });
 
     WatchedShader shader;

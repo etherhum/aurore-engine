@@ -23,6 +23,8 @@
 
 #include "counting_device.hpp"
 #include "fake_rhi.hpp"
+#include "frame_block.hpp"
+#include "record_bytes.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -373,18 +375,14 @@ TEST_CASE("the scene renderer draws the terrain's visible chunks after the meshe
     renderer.record_scene(plain_cmd, {});
     const auto plain_meshes = std::count(plain_cmd.order.begin(), plain_cmd.order.end(), 'm');
     CHECK(plain_meshes == 0);
-    CHECK(device.terrain_uploads() == 0);
+    CHECK(test::SceneBlock(device, renderer).terrain().flags == 0);
 
     renderer.begin_frame(terrain_frame(lights, &terrain));
     const FrameStats stats = renderer.frame_stats();
-    // The terrain's layer record (0037:T002a) is uploaded with the frame that draws it.
-    REQUIRE(device.terrain_uploads() == 1);
+    // The frame that draws the terrain has its layer record (0037:T002a).
     const TerrainParams expected = make_terrain_params(terrain.material);
-    REQUIRE(device.terrain_bytes().size() == sizeof(TerrainParams));
-    const auto expected_bytes = std::as_bytes(std::span(&expected, 1));
-    CHECK(std::equal(
-        expected_bytes.begin(), expected_bytes.end(), device.terrain_bytes().begin(),
-        [](std::byte a, std::uint8_t b) { return std::to_integer<std::uint8_t>(a) == b; }));
+    const TerrainParams record = test::SceneBlock(device, renderer).terrain();
+    CHECK(test::same_bytes(record, expected));
     REQUIRE(stats.shadows_active);
     CHECK(stats.terrain_chunks_drawn > 0);
     CHECK(stats.terrain_chunks_drawn + stats.terrain_chunks_culled == grid.chunks.size());
@@ -425,7 +423,6 @@ TEST_CASE("the scene renderer draws the terrain's visible chunks after the meshe
 TEST_CASE("the terrain layer record carries the layers, the weight map and the shading constants",
           "[terrain][render]") {
     STATIC_REQUIRE(kTerrainMaterialLayers == 4);
-    STATIC_REQUIRE(sizeof(TerrainParams) == rhi::kTerrainParamsSize);
     STATIC_REQUIRE(kTerrainTriplanarFull < kTerrainTriplanarBegin);
     STATIC_REQUIRE(kTerrainFarBlendStart < kTerrainFarBlendEnd);
 
@@ -439,7 +436,7 @@ TEST_CASE("the terrain layer record carries the layers, the weight map and the s
         CHECK(defaults.tiling[i] == 4.0F);
         CHECK(defaults.blend_contrast[i] == 0.5F);
         CHECK(defaults.triplanar[i] == 0U);
-        CHECK(defaults.fallback_colors[i] == kTerrainFallbackColors[i]);
+        CHECK(std::ranges::equal(defaults.fallback_colors[i], kTerrainFallbackColors[i]));
     }
     CHECK(defaults.weight_texture == kNoTexture);
     CHECK(defaults.sample_count == 0U);

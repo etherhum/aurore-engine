@@ -210,13 +210,13 @@ VegetationParams make_vegetation_params(const VegetationInput& input,
                                         std::span<const shadows::ShadowCascadeData> cascades,
                                         core::Vec3 camera_position, double time_seconds) {
     VegetationParams params{};
-    std::memcpy(params.view_projection[0], glm::value_ptr(view_projection),
-                sizeof(params.view_projection[0]));
+    std::memcpy(params.view_projection[0].columns, glm::value_ptr(view_projection),
+                sizeof(params.view_projection[0].columns));
     const std::size_t cascade_views =
         std::min<std::size_t>(cascades.size(), shadows::kCascadeCount);
     for (std::size_t c = 0; c < cascade_views; ++c) {
-        std::memcpy(params.view_projection[c + 1], cascades[c].view_projection,
-                    sizeof(params.view_projection[0]));
+        std::memcpy(params.view_projection[c + 1].columns, cascades[c].view_projection,
+                    sizeof(params.view_projection[0].columns));
     }
     params.camera_position[0] = camera_position.x;
     params.camera_position[1] = camera_position.y;
@@ -384,7 +384,7 @@ bool vegetation_visible(const VegetationParams& params, const VegetationTypeReco
     if (!(glm::length(position - camera) < type.draw_distance)) {
         return false;
     }
-    const core::Mat4 view_projection = glm::make_mat4(params.view_projection[view]);
+    const core::Mat4 view_projection = glm::make_mat4(&params.view_projection[view].columns[0][0]);
     return !sphere_outside_view(view_projection, position, type.radius * instance.scale, view == 0);
 }
 

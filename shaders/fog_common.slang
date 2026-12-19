@@ -1,13 +1,11 @@
 // fog_common.slang - the volumetric height fog's maths on the GPU (ADR-0034 sections 1, 3 and 4,
 // 0036:T002). Included (never compiled alone) by the fog passes and the post pass. Every function
 // mirrors its CPU reference in engine/lighting/src/fog.cpp (the test oracle) and keeps its name.
-#include "fog_params.slang"
+import layouts.fog;
+import layouts.lighting;
 
 static const float kFogPi = 3.14159265358979;
 static const float kFogMaxAnisotropy = 0.99;
-
-// The froxel volume's tile edge in pixels (lighting::kFogVolumeTileSize).
-static const uint kFogVolumeTileSize = 8;
 
 // height_fog_extinction: the extinction (1/m) at a height, without the noise.
 float height_fog_extinction(FogParams params, float height) {
@@ -129,22 +127,19 @@ bool fog_reproject(FogParams params, float3 row0, float3 row1, float3 row2,
 }
 
 // The cluster grid (lighting/cluster_config.hpp, lit_common.slang's copy).
-static const uint kFogClusterGridX = 16;
-static const uint kFogClusterGridY = 9;
-static const uint kFogClusterGridZ = 24;
 
 // fog_cluster_index (0036:T002b): the cluster cell of screen position uv (y down) at view depth
 // view_z, the lit shader's screen tile by logarithmic depth slice, clamped into the grid.
 uint fog_cluster_index(float2 uv, float view_z, float near_plane, float far_plane) {
-    const uint tile_x = min(uint(max(uv.x, 0.0) * float(kFogClusterGridX)), kFogClusterGridX - 1);
-    const uint tile_y = min(uint(max(uv.y, 0.0) * float(kFogClusterGridY)), kFogClusterGridY - 1);
+    const uint tile_x = min(uint(max(uv.x, 0.0) * float(kClusterGridX)), kClusterGridX - 1);
+    const uint tile_y = min(uint(max(uv.y, 0.0) * float(kClusterGridY)), kClusterGridY - 1);
     uint slice = 0;
     if (near_plane > 0.0 && far_plane > near_plane) {
         const float depth = max(view_z, near_plane);
         const float log_ratio = log(depth / near_plane) / log(far_plane / near_plane);
-        slice = min(uint(max(log_ratio, 0.0) * float(kFogClusterGridZ)), kFogClusterGridZ - 1);
+        slice = min(uint(max(log_ratio, 0.0) * float(kClusterGridZ)), kClusterGridZ - 1);
     }
-    return tile_x + tile_y * kFogClusterGridX + slice * kFogClusterGridX * kFogClusterGridY;
+    return tile_x + tile_y * kClusterGridX + slice * kClusterGridX * kClusterGridY;
 }
 
 // point_light_attenuation (0036:T002b): the lit shader's windowed inverse-square falloff.
@@ -157,7 +152,6 @@ float point_light_attenuation(float distance, float range) {
 }
 
 // The noise's period in lattice cells (lighting::kFogNoisePeriod).
-static const uint kFogNoisePeriod = 32;
 
 // fog.cpp's lattice_value, bit for bit: the corner wrapped to the period, a linear mix and a 32-bit
 // avalanche; 24 bits as a float in [0, 1). The corners arrive already in [0, period].

@@ -29,9 +29,7 @@ namespace aurore::rhi {
 // This class is deliberately Vulkan-free (no VkDevice, no Vulkan
 // types at all — just std::function, std::vector, integers) so it is
 // independently unit-testable without a real GPU/instance, per spec
-// 0004 R7. It mirrors the precedent set by BindlessSlotAllocator
-// (vulkan_descriptors.hpp): Vulkan-adjacent file location, Vulkan-free
-// content.
+// 0004 R7.
 class DeferredDeletionQueue {
 public:
     // `frames_to_wait` is normally VulkanFrameContext::kMaxFramesInFlight.
@@ -39,10 +37,14 @@ public:
         : frames_to_wait_(frames_to_wait) {}
 
     // Schedules `destroy_fn` to run once the current frame slot has
-    // cycled back around `frames_to_wait_` times from now.
-    void schedule(std::function<void()> destroy_fn) {
+    // cycled back around `frames_to_wait_` times from now and the upload
+    // service's timeline has passed `upload_value` (0 = no upload can
+    // name the resource). The frame count alone does not cover uploads: a
+    // batch recorded now is submitted with the next frame (0044:T005).
+    void schedule(std::function<void()> destroy_fn, std::uint64_t upload_value = 0) {
         pending_.push_back(Entry{
             .eligible_at_frame = current_frame_ + frames_to_wait_,
+            .upload_value = upload_value,
             .destroy_fn = std::move(destroy_fn),
         });
     }
@@ -50,14 +52,16 @@ public:
     // Called once per frame, at the "safe point" (immediately after
     // that frame slot's in-flight fence has been waited on). Advances
     // the internal frame counter first, then runs (and removes) every
-    // entry whose eligible frame has been reached.
-    void advance_frame_and_flush() {
+    // entry whose eligible frame has been reached and whose upload value
+    // is at most `completed_uploads`.
+    void advance_frame_and_flush(std::uint64_t completed_uploads = 0) {
         ++current_frame_;
 
         std::vector<Entry> remaining;
         remaining.reserve(pending_.size());
         for (auto& entry : pending_) {
-            if (entry.eligible_at_frame <= current_frame_) {
+            if (entry.eligible_at_frame <= current_frame_ &&
+                entry.upload_value <= completed_uploads) {
                 entry.destroy_fn();
             } else {
                 remaining.push_back(std::move(entry));
@@ -81,6 +85,7 @@ public:
 private:
     struct Entry {
         std::uint64_t eligible_at_frame;
+        std::uint64_t upload_value;
         std::function<void()> destroy_fn;
     };
 

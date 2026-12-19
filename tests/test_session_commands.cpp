@@ -6,6 +6,7 @@
 #include "../editor/command_registry.hpp"
 #include "../editor/menu_bar.hpp"
 #include "../editor/session_commands.hpp"
+#include "fake_rhi.hpp"
 #include "project_test_support.hpp"
 
 TEST_CASE("capture_view only publishes a successfully written submitted image",
@@ -41,9 +42,19 @@ TEST_CASE("capture_view only publishes a successfully written submitted image",
 
 TEST_CASE("Session commands probe a frame and page through the editor log", "[editor][commands]") {
     aurore::editor::CommandRegistry commands;
-    aurore::editor::register_session_commands(commands);
+    aurore::test::NullDevice device;
+    device.frame_count = 3;
+    device.budget = {.usage_bytes = 12, .budget_bytes = 100};
+    aurore::editor::register_session_commands(commands, device);
     const auto before = aurore::core::Log::last_sequence();
-    REQUIRE(commands.run("editor.frame").ok());
+    const auto probe = commands.run("editor.frame");
+    REQUIRE(probe.ok());
+    CHECK(probe.data.at("frames_in_flight") == 3);
+    CHECK(probe.data.at("capabilities").at("backend") == "fake");
+    CHECK(probe.data.at("capabilities").at("storage_buffer_offset_alignment") == 256);
+    CHECK(probe.data.at("memory_budget").at("budget_bytes") == 100);
+    device.budget.usage_bytes = 31;
+    CHECK(commands.run("editor.frame").data.at("memory_budget").at("usage_bytes") == 31);
     CHECK(aurore::core::Log::last_sequence() == before);
     AURORE_LOG_INFO("SessionTest", "first");
     AURORE_LOG_INFO("SessionTest", "second");

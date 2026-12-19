@@ -4,7 +4,7 @@
 // step. Each function mirrors the CPU reference of
 // engine/lighting/src/atmosphere.cpp (the test oracle), so a change here needs the same change
 // there.
-#include "atmosphere_params.slang"
+import layouts.atmosphere;
 
 static const float kAtmospherePi = 3.14159265358979;
 static const float kAtmosphereIsotropicPhase = 1.0 / (4.0 * kAtmospherePi);
@@ -14,9 +14,7 @@ static const float kAtmosphereGroundOffset = 0.01;
 // Scene units are metres; the atmosphere's are kilometres.
 static const float kAtmosphereKilometresPerSceneUnit = 0.001;
 // The aerial-perspective volume (lighting::kAtmosphereAerialPerspective*, 0035:T002a).
-static const uint kAtmosphereAerialPerspectiveSize = 32;
 static const float kAtmosphereAerialPerspectiveRange = 32.0; // km
-static const uint kAtmosphereAerialPerspectiveStepsPerSlice = 4;
 
 struct AtmosphereMedium {
     float3 rayleigh_scattering;

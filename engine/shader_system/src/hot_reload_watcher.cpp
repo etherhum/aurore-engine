@@ -44,21 +44,28 @@ std::string read_file_text(const std::filesystem::path& path) {
     return buffer.str();
 }
 
-std::string defines_suffix(const std::vector<std::pair<std::string, std::string>>& defines) {
-    PermutationCombination combination;
-    combination.defines = defines;
-    return combination.suffix();
+CompileRequest compile_request(const WatchedShader& shader, rhi::ShaderFormat format) {
+    return {.source_path = shader.source_path,
+            .format = format,
+            .stage = shader.stage,
+            .entry_point = shader.entry_point,
+            .defines = shader.defines,
+            .intermediate_dir = {}};
 }
 
-// Fixed compiler configuration string, part of the cache key alongside
-// content_hash - bumping this (e.g. changing the SPIR-V target profile)
-// correctly invalidates every cached hot-reload entry.
-constexpr const char* kCompilerFlags = "target=spirv;profile=spirv_1_6";
+// The target format is part of the key: code of another format never hits.
+CacheKey cache_key(const WatchedShader& shader, rhi::ShaderFormat format) {
+    return {.source_path = core::to_utf8(shader.source_path),
+            .defines_suffix = PermutationCombination{.defines = shader.defines}.suffix(),
+            .content_hash = hash_content(read_file_text(shader.source_path)),
+            .compiler_flags = std::string(rhi::shader_format_name(format))};
+}
 
 } // namespace
 
 struct HotReloadWatcher::Impl {
     std::filesystem::path directory;
+    rhi::ShaderFormat format;
     ReloadCallback callback;
 
     // Protects `watched` and `cache` together - both are touched from
@@ -77,8 +84,8 @@ struct HotReloadWatcher::Impl {
     std::thread worker;
     std::atomic<bool> stop_requested{false};
 
-    Impl(std::filesystem::path dir, ReloadCallback cb)
-        : directory(std::move(dir)), callback(std::move(cb)) {
+    Impl(std::filesystem::path dir, rhi::ShaderFormat target, ReloadCallback cb)
+        : directory(std::move(dir)), format(target), callback(std::move(cb)) {
         directory_handle = CreateFileW(directory.wstring().c_str(), FILE_LIST_DIRECTORY,
                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -192,13 +199,7 @@ struct HotReloadWatcher::Impl {
     // the previously cached/applied CompiledShader (if any) remains
     // whatever the caller already has.
     void try_recompile(const WatchedShader& shader) {
-        const std::string content = read_file_text(shader.source_path);
-        const CacheKey key{
-            .source_path = core::to_utf8(shader.source_path),
-            .defines_suffix = defines_suffix(shader.defines),
-            .content_hash = hash_content(content),
-            .compiler_flags = kCompilerFlags,
-        };
+        const CacheKey key = cache_key(shader, format);
 
         {
             std::lock_guard<std::mutex> lock(state_mutex);
@@ -210,14 +211,8 @@ struct HotReloadWatcher::Impl {
             }
         }
 
-        CompileRequest request;
-        request.source_path = shader.source_path;
-        request.stage = shader.stage;
-        request.entry_point = shader.entry_point;
-        request.defines = shader.defines;
-
         try {
-            CompiledShader compiled = compile(request);
+            CompiledShader compiled = compile(compile_request(shader, format));
             {
                 std::lock_guard<std::mutex> lock(state_mutex);
                 cache.insert(key, compiled);
@@ -249,8 +244,9 @@ struct HotReloadWatcher::Impl {
     }
 };
 
-HotReloadWatcher::HotReloadWatcher(std::filesystem::path directory, ReloadCallback callback)
-    : impl_(std::make_unique<Impl>(std::move(directory), std::move(callback))) {}
+HotReloadWatcher::HotReloadWatcher(std::filesystem::path directory, rhi::ShaderFormat format,
+                                   ReloadCallback callback)
+    : impl_(std::make_unique<Impl>(std::move(directory), format, std::move(callback))) {}
 
 HotReloadWatcher::~HotReloadWatcher() = default;
 
@@ -263,21 +259,8 @@ CompiledShader HotReloadWatcher::watch(WatchedShader shader) {
     // setup time, before the render loop/any frame is in flight - so,
     // unlike a mid-loop poll()-triggered recompile, there is no frame-
     // presentation-stall/TDR risk here).
-    CompileRequest request;
-    request.source_path = shader.source_path;
-    request.stage = shader.stage;
-    request.entry_point = shader.entry_point;
-    request.defines = shader.defines;
-
-    CompiledShader compiled = compile(request);
-
-    const std::string content = read_file_text(shader.source_path);
-    const CacheKey key{
-        .source_path = core::to_utf8(shader.source_path),
-        .defines_suffix = defines_suffix(shader.defines),
-        .content_hash = hash_content(content),
-        .compiler_flags = kCompilerFlags,
-    };
+    CompiledShader compiled = compile(compile_request(shader, impl_->format));
+    const CacheKey key = cache_key(shader, impl_->format);
 
     {
         std::lock_guard<std::mutex> lock(impl_->state_mutex);

@@ -14,6 +14,10 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace aurore::test {
@@ -23,6 +27,22 @@ namespace aurore::test {
 // false without calling the callback).
 class FakeDeviceBase : public rhi::Device {
 public:
+    rhi::DeviceCapabilities limits{.backend = "fake",
+                                   .shader_format = rhi::ShaderFormat::Spirv,
+                                   .max_push_constant_size = 128,
+                                   .storage_buffer_offset_alignment = 256};
+    std::uint32_t frame_count = 2;
+    rhi::MemoryBudget budget{};
+    [[nodiscard]] const rhi::DeviceCapabilities& capabilities() const noexcept override {
+        return limits;
+    }
+    [[nodiscard]] std::uint32_t frames_in_flight() const noexcept override {
+        return frame_count;
+    }
+    [[nodiscard]] rhi::MemoryBudget memory_budget() const override {
+        return budget;
+    }
+
     void wait_idle() override {}
     void resize_swapchain(int, int) override {}
 
@@ -63,41 +83,16 @@ public:
     }
     void destroy_texture(rhi::Texture) override {}
 
-    std::uint32_t create_material(const void*, std::size_t) override {
-        return 0;
-    }
-    void update_material(std::uint32_t, const void*, std::size_t) override {}
-    void destroy_material(std::uint32_t) override {}
     [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override {
         return 1024; // never exhausted
     }
-    [[nodiscard]] std::uint32_t free_material_slots() const noexcept override {
-        return 256;
-    }
-
-    void update_lights(const void*, std::uint32_t) override {}
-    void bind_shadow_map_array(rhi::ImageHandle) override {}
-    [[nodiscard]] rhi::ImageHandle shadow_map_image() const override {
-        return {};
-    }
-    void update_shadow_cascades(const void*, std::uint32_t) override {}
 
     [[nodiscard]] rhi::ImageHandle create_sampled_image(const rhi::SampledImageDesc&,
                                                         std::span<const std::byte>) override {
         return {};
     }
-    void bind_environment(rhi::ImageHandle, rhi::ImageHandle) override {}
-    void update_environment(const void*, std::size_t) override {}
-    void bind_environment_diffuse(rhi::BufferHandle, std::size_t) override {}
-    void bind_atmosphere(const rhi::AtmosphereImages&) override {}
-    void update_atmosphere(const void*, std::size_t) override {}
-    void bind_fog(rhi::ImageHandle) override {}
-    void update_fog(const void*, std::size_t) override {}
-    void update_terrain(const void*, std::size_t) override {}
-    void update_vegetation(const void*, std::size_t) override {}
 
-    bool run_compute_job(const rhi::ComputeJobDesc&,
-                         const std::function<void(rhi::CommandList&)>&) override {
+    bool run_compute_job(const std::function<void(rhi::CommandList&)>&) override {
         return false;
     }
     bool render_frame(const std::function<void(rhi::CommandList&)>&) override {
@@ -107,6 +102,43 @@ public:
 
 // For tests that only need buffer creation and upload to succeed and observe nothing.
 class NullDevice final : public FakeDeviceBase {};
+
+// One CommandList::bind_group call. The accessors return an invalid handle for a field the group
+// does not have, or has as another kind of resource.
+struct GroupBind {
+    rhi::PipelineHandle pipeline;
+    std::string group;
+    std::vector<std::pair<std::string, decltype(rhi::BindGroupResource::value)>> resources;
+
+    GroupBind(rhi::PipelineHandle bound, std::string_view name,
+              std::span<const rhi::BindGroupResource> values)
+        : pipeline(bound), group(name) {
+        for (const rhi::BindGroupResource& value : values) {
+            resources.emplace_back(value.name, value.value);
+        }
+    }
+
+    template <typename T> [[nodiscard]] T value(std::string_view field) const {
+        for (const auto& [name, resource] : resources) {
+            if (name == field && std::holds_alternative<T>(resource)) {
+                return std::get<T>(resource);
+            }
+        }
+        return T{};
+    }
+    [[nodiscard]] rhi::ImageHandle sampled(std::string_view field) const {
+        return value<rhi::SampledTextureView>(field).image;
+    }
+    [[nodiscard]] rhi::ImageHandle storage(std::string_view field) const {
+        return value<rhi::StorageTextureView>(field).image;
+    }
+    [[nodiscard]] rhi::BufferRange range(std::string_view field) const {
+        return value<rhi::BufferRange>(field);
+    }
+    [[nodiscard]] rhi::BufferHandle buffer(std::string_view field) const {
+        return range(field).buffer;
+    }
+};
 
 // Every CommandList call is a no-op (labels keep the interface's own no-op defaults).
 class FakeCommandListBase : public rhi::CommandList {
@@ -123,8 +155,9 @@ public:
                              std::span<const std::uint64_t>) override {}
     void bind_index_buffer(rhi::BufferHandle) override {}
     void push_constants(rhi::PipelineHandle, const void*, std::uint32_t) override {}
-    void bind_compute_resources(rhi::PipelineHandle, const rhi::ComputeJobDesc&) override {}
-    void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {}
+    using rhi::CommandList::bind_group;
+    void bind_group(rhi::PipelineHandle, std::string_view,
+                    std::span<const rhi::BindGroupResource>) override {}
 
     void draw(std::uint32_t) override {}
     void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {}

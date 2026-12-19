@@ -27,24 +27,19 @@
 // foliage_shadow.vert.slang) bends a culled plant's vertices exactly as textured_mesh.vert.slang's
 // FOLIAGE permutation (wind.slang), reading the foliage word of the instance stream (location 9
 // y), so the plant's shadow follows it.
+import layouts.shadows;
+
 #ifndef FOLIAGE
 #define FOLIAGE 0
 #endif
 
 #if FOLIAGE
-#include "vegetation_params.slang"
+#include "scene_block.slang"
 #include "wind.slang"
-
-[[vk::binding(18, 0)]]
-StructuredBuffer<VegetationParams> vegetation_params;
 #endif
 
-struct PushConstants {
-    float4x4 view_projection;
-};
-
 [[vk::push_constant]]
-PushConstants pc;
+ShadowPushConstants pc;
 
 [shader("vertex")] float4 main(
     [[vk::location(0)]] float3 inPosition : POSITION,
@@ -59,7 +54,7 @@ PushConstants pc;
     float3 world_position = inModelColumn0.xyz * inPosition.x + inModelColumn1.xyz * inPosition.y +
                             inModelColumn2.xyz * inPosition.z + inModelColumn3.xyz;
 #if FOLIAGE
-    const VegetationParams vegetation = vegetation_params[0];
+    const VegetationParams vegetation = scene.vegetation[0];
     world_position = wind_bend(world_position, inModelColumn3.xyz, foliage_flexibility(inFlags.y),
                                vegetation.wind, vegetation.wind_time);
 #endif

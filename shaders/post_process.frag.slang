@@ -1,7 +1,7 @@
 // post_process.frag.slang - the scene renderer's post pass (ADR-0034 section 2, 0036:T001). A
 // full-screen triangle (environment_background.vert.slang) over the caller's output that reads the
-// renderer's HDR colour and depth targets through the pass-input set (set 1, ADR-0034 section 6)
-// and resolves them per pixel:
+// renderer's HDR colour and depth targets from its pass block (they have the output's extent, so
+// each pixel loads its own texel) and resolves them per pixel:
 //
 // - alpha 1 (scene radiance, pre-exposed by the lit and background shaders): the volumetric fog
 //   (ADR-0034 sections 1 and 2, 0036:T002) from the integrated froxel volume up to the volumetric
@@ -15,69 +15,26 @@
 // The alpha written to the output is always 1. Exposure is linear, so pre-exposing the radiance
 // and exposing the in-scattering here equals the former order (aerial perspective, exposure, ACES)
 // of textured_mesh.frag.slang.
+import layouts.frame;
+import layouts.lighting;
 #include "atmosphere_common.slang"
 #include "environment_params.slang"
+#include "frame_block.slang"
 #include "fog_common.slang"
 #include "tone_mapping.slang"
-
-// PostPushConstants::fog_flags: this frame's fog passes wrote the integrated volume (0036:T002).
-static const uint kPostFogVolume = 1;
-
-// Matches aurore::scene_renderer's PostPushConstants (96 B): the inverse of the frame's
-// view-projection (the lit shaders' matrix), the camera position, the target size in pixels, the
-// fog flags and the camera's far plane (the distance the background is fogged to).
-struct PushConstants {
-    float4x4 inverse_view_projection;
-    float3 camera_position;
-    uint fog_flags;
-    float2 screen_size;
-    float far_plane;
-    float _pad1;
-};
-
-// Must match aurore::lighting::LightData (lit_common.slang's copy, std430).
-struct LightData {
-    float3 position_or_direction;
-    float range;
-    float3 color;
-    float intensity;
-    uint type;
-    float _pad0;
-    float _pad1;
-    float _pad2;
-};
 
 // The lit shader's ambient term without an environment (lit_common.slang's kAmbientColor).
 static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
 
 [[vk::push_constant]]
-PushConstants pc;
+PostPushConstants pc;
 
-[[vk::binding(2, 0)]]
-StructuredBuffer<LightData> lights;
+struct PassResources {
+    Texture2D<float4> scene_color;
+    DepthTexture2D scene_depth;
+};
 
-[[vk::binding(9, 0)]]
-StructuredBuffer<EnvironmentParams> environmentParams;
-
-[[vk::binding(13, 0)]]
-Sampler3D<float4> atmosphereAerialPerspective;
-
-[[vk::binding(14, 0)]]
-StructuredBuffer<AtmosphereParams> atmosphere;
-
-[[vk::binding(15, 0)]]
-Sampler3D<float4> fogVolume;
-
-[[vk::binding(16, 0)]]
-StructuredBuffer<FogParams> fog;
-
-// The pass inputs (aurore::rhi::kPassInputDescriptorSet): nearest, clamp-to-edge samplers, read
-// texel for texel at the output pixel.
-[[vk::binding(0, 1)]]
-Sampler2D<float4> sceneColor;
-
-[[vk::binding(1, 1)]]
-Sampler2D<float> sceneDepth;
+ParameterBlock<PassResources> pass;
 
 struct FragmentInput {
     float4 position : SV_Position;
@@ -88,7 +45,7 @@ struct FragmentInput {
 // radiance is attenuated by the mean transmittance to the camera and the in-scattered sunlight,
 // times `exposure`, is added; nearer than the first slice's centre the volume fades to no effect.
 float3 apply_aerial_perspective(float3 color, float2 uv, float3 world_position, float exposure) {
-    const AtmosphereParams params = atmosphere[0];
+    const AtmosphereParams params = frame.atmosphere[0];
     if ((params.flags & kAtmosphereFlagAerialPerspective) == 0u) {
         return color;
     }
@@ -98,8 +55,8 @@ float3 apply_aerial_perspective(float3 color, float2 uv, float3 world_position, 
     const float w = aerial_perspective_slice_coordinate(distance);
     const float first = 0.5 / size;
     const float weight = saturate(w / first);
-    const float4 haze =
-        atmosphereAerialPerspective.SampleLevel(float3(uv, clamp(w, first, 1.0 - first)), 0.0);
+    const float4 haze = frame.atmosphere_aerial_perspective.SampleLevel(
+        frame.linear_clamp, float3(uv, clamp(w, first, 1.0 - first)), 0.0);
     const float transmittance = lerp(1.0, haze.a, weight);
     const float3 inscattering = haze.rgb * params.sun_illuminance * weight;
     return color * transmittance + inscattering * exposure;
@@ -112,11 +69,12 @@ float3 apply_aerial_perspective(float3 color, float2 uv, float3 world_position, 
 float4 sample_fog_volume(FogParams params, float2 uv, float distance) {
     const float count = float(max(params.slice_count, 1u));
     const float s = fog_slice_coordinate(params, distance) * count;
-    const float4 nearest = fogVolume.SampleLevel(float3(uv, 0.5 / count), 0.0);
+    const float4 nearest =
+        frame.fog_volume.SampleLevel(frame.linear_clamp, float3(uv, 0.5 / count), 0.0);
     if (s <= 1.0) {
         return lerp(float4(0.0, 0.0, 0.0, 1.0), nearest, s);
     }
-    return fogVolume.SampleLevel(float3(uv, (s - 0.5) / count), 0.0);
+    return frame.fog_volume.SampleLevel(frame.linear_clamp, float3(uv, (s - 0.5) / count), 0.0);
 }
 
 // The volumetric height fog (ADR-0034 sections 1 to 4) over [0, distance] of the ray from the
@@ -124,7 +82,7 @@ float4 sample_fog_volume(FogParams params, float2 uv, float distance) {
 // before that the analytic fog covers the whole ray), the analytic fog lit by the unshadowed sun and
 // the sky beyond it, composed front to back. Radiance is pre-exposed by `exposure`.
 float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, float exposure) {
-    const FogParams params = fog[0];
+    const FogParams params = frame.fog[0];
     if ((params.flags & kFogFlagHasFog) == 0u || !(distance > 0.0)) {
         return color;
     }
@@ -138,12 +96,12 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
         analytic_start = params.volumetric_distance;
     }
     if (distance > analytic_start) {
-        const EnvironmentParams environment = environmentParams[0];
+        const EnvironmentParams environment = frame.environment[0];
         float3 incident = (environment.flags & kEnvironmentFlagHasEnvironment) != 0u
-                              ? max(environment.diffuse_sh[0].rgb, float3(0.0, 0.0, 0.0)) *
+                              ? max(frame.environment_diffuse[0].coefficients[0].rgb, float3(0.0, 0.0, 0.0)) *
                                     environment.intensity
                               : kAmbientColor;
-        const LightData sun = lights[0];
+        const LightData sun = frame.lights[0];
         const float travel_length = length(sun.position_or_direction);
         if (sun.intensity > 0.0 && travel_length > 0.0) {
             incident += sun.color * sun.intensity *
@@ -165,13 +123,14 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
 
 [shader("fragment")] float4 main(FragmentInput input) : SV_Target {
     const float2 uv = input.position.xy / max(pc.screen_size, float2(1.0, 1.0));
-    const float4 scene = sceneColor.SampleLevel(uv, 0.0);
+    const int3 texel = int3(int2(input.position.xy), 0);
+    const float4 scene = pass.scene_color.Load(texel);
     if (scene.a < 0.5) {
         return float4(scene.rgb, 1.0);
     }
-    const float exposure = environment_exposure(environmentParams[0]);
+    const float exposure = environment_exposure(frame.environment[0]);
     float3 color = scene.rgb;
-    const float depth = sceneDepth.SampleLevel(uv, 0.0);
+    const float depth = pass.scene_depth.Load(texel);
     // Reverse-Z (ADR-0036 section 1, 0037:T003d): the scene renderer clears its depth to 0 (the far
     // plane) and surfaces write greater depths, so 0 is "no surface".
     if (depth > 0.0) {

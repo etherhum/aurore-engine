@@ -97,7 +97,8 @@ current — see ROADMAP.md and MILESTONES.md.)*
       storage buffer (`kMaxMaterials = 256`), indexed by `material_index`
       carried in the existing push constant
 - [x] F0603 — Safe runtime material create/destroy via M4's
-      `DeferredDeletionQueue` (mirrors bindless texture slot lifetime)
+      `DeferredDeletionQueue` (mirrors bindless texture slot lifetime). Since 0044:T008
+      a CPU `MaterialTable` holds the records and each frame draws with its own copy
 - [x] F0604 — Reflection-validated material buffer binding (mirrors M5's
       bindless texture binding validation)
 - [x] F0605 — Sample proves two material draws over one cube's index ranges
@@ -166,8 +167,8 @@ current — see ROADMAP.md and MILESTONES.md.)*
       layer at an explicit resolution, independent of the swapchain)
 - [x] F0903 — Shadow map hardware-PCF comparison sampler
       (`VK_COMPARE_OP_LESS`, `CLAMP_TO_BORDER` max-depth border) + a
-      dedicated descriptor binding (`kShadowMapArrayDescriptorBinding`),
-      separate from the bindless texture array's default sampler
+      dedicated descriptor binding, separate from the bindless texture
+      array's default sampler (`StaticSampler::ShadowCompare` since 0044:T007)
 - [x] F0904 — Render graph `Usage::DepthAttachmentLayer`/`SampledArray`
       (image-array layer-write / whole-array-read resource access,
       `ResourceAccess::layer`) - N sequential layer writes followed by
@@ -175,11 +176,9 @@ current — see ROADMAP.md and MILESTONES.md.)*
       the existing whole-resource state-tracking model, no new
       scheduling logic needed
 - [x] F0905 — Device-owned shadow map depth image array (4 layers,
-      2048x2048, D32_SFLOAT) + `ShadowCascadeData` storage buffer
-      (`kShadowCascadeBufferDescriptorBinding`), created and bound
-      automatically at device-init time (`Device::shadow_map_image()`,
-      `Device::update_shadow_cascades()`) - every sample gets this
-      automatically, not a per-sample scratch resource
+      2048x2048, D32_SFLOAT) + `ShadowCascadeData` storage buffer,
+      created and bound automatically at device-init time. 0044:T007 moved
+      both to `SceneRenderer` (`shadow_map_image()`, `frame_block()`)
 - [x] F0906 — Shadow-casting depth-only pipeline + minimal vertex-only
       shader (`shaders/shadow_depth.vert.slang`, no fragment stage);
       4 sequential shadow-cascade render-graph passes wired into
@@ -784,7 +783,7 @@ Bundle (COMPLETE 2026-12-17, [demo](.specify/specs/0042-editor-automation/plan.m
 
 Bundle (APPROVED 2026-12-17, [ADR-0042](docs/decisions/ADR-0042-layering-and-hygiene.md)): `.specify/specs/0043-architecture-layering/` (spec R1-R7 with the M42-M45 objective's decision batch, plan, research, tasks T001-T008 with T004b).
 
-- [ ] F4401 — M43 backend-neutral RHI: capabilities, per-pipeline push
+- [x] F4401 — M43 backend-neutral RHI: capabilities, per-pipeline push
       constants, safe frames, shader blobs and library with a Metal probe, GPU
       layouts generated from Slang, an upload service, a bindless table plus
       typed parameter blocks, renderer features out of `rhi::Device`.

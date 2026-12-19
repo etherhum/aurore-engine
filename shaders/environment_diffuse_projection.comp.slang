@@ -1,29 +1,24 @@
 // environment_diffuse_projection.comp.slang - ADR-0033 sections 2 and 4 (0035:T002b): projects one
-// mip of a cube (bound at the job's cube sampler slot, in ComputeShaderReadOnly) on the nine
+// mip of a cube (in the pass block, in ComputeShaderReadOnly) on the nine
 // cosine-convolved diffuse spherical-harmonic coefficients of the environment record, on the GPU.
 // One workgroup reads every texel of the level at its centre (exact texel values), weights it by
 // the texel's exact solid angle and the basis polynomial, reduces in shared memory and writes the
-// nine float4 (alpha 0) to the job's storage buffer, the layout of EnvironmentParams::diffuse_sh
-// that Device::bind_environment_diffuse copies into the record. Mirrors
-// lighting::project_cube_diffuse_sh (the CPU oracle) and its constants.
+// nine float4 (alpha 0) to the job's storage buffer, an EnvironmentDiffuse record, which the frame
+// block reads as `environment_diffuse`. Mirrors lighting::project_cube_diffuse_sh
+// (the CPU oracle) and its constants.
+import layouts.environment;
 #include "environment_common.slang"
 
-[[vk::binding(1, 1)]]
-SamplerCube<float4> source;
-
-[[vk::binding(5, 1)]]
-RWStructuredBuffer<float4> coefficients;
-
-// Matches aurore::scene_renderer's DiffuseProjectionPushConstants (16 B).
-struct PushConstants {
-    uint face_size; // the face size of the projected level
-    float lod;      // that level's mip index in the bound chain
-    uint _pad0;
-    uint _pad1;
+struct PassResources {
+    TextureCube<float4> source;
+    RWStructuredBuffer<float4> coefficients;
+    SamplerState linear_clamp;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+DiffuseProjectionPushConstants pc;
 
 static const uint kThreads = 64;
 static const float kHalfFloatMax = 65504.0;
@@ -73,7 +68,8 @@ float face_area(float x, float y) {
                                   face_area(sc + half_texel, tc - half_texel) +
                                   face_area(sc + half_texel, tc + half_texel);
         const float3 radiance =
-            clamp(source.SampleLevel(d, pc.lod).rgb, 0.0, kHalfFloatMax) * solid_angle;
+            clamp(pass.source.SampleLevel(pass.linear_clamp, d, pc.lod).rgb, 0.0, kHalfFloatMax) *
+            solid_angle;
         sum[0] += radiance;
         sum[1] += radiance * d.y;
         sum[2] += radiance * d.z;
@@ -97,6 +93,6 @@ float face_area(float x, float y) {
         GroupMemoryBarrierWithGroupSync();
     }
     if (index < 9) {
-        coefficients[index] = float4(partial[0][index] * kShFactor[index], 0.0);
+        pass.coefficients[index] = float4(partial[0][index] * kShFactor[index], 0.0);
     }
 }

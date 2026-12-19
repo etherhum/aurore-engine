@@ -300,13 +300,13 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
       // nothing but the device to tear down.
       asset_manager_(*device_), project_opened_(open_project()),
       renderer_(create_editor_renderer(*device_)), white_texture_(load_white_texture(*device_)),
-      default_material_(*device_, rhi::PipelineHandle{}, default_material_params()),
+      default_material_(asset_manager_.material_table(), default_material_params()),
       draw_material_{.material_index = default_material_.material_index(),
                      .bindless_texture_index = white_texture_.bindless_index},
-      error_material_(*device_, rhi::PipelineHandle{}, error_material_params()),
+      error_material_(asset_manager_.material_table(), error_material_params()),
       error_draw_material_{.material_index = error_material_.material_index(),
                            .bindless_texture_index = white_texture_.bindless_index},
-      grass_material_(*device_, rhi::PipelineHandle{}, grass_material_params()),
+      grass_material_(asset_manager_.material_table(), grass_material_params()),
       grass_draw_material_{.material_index = grass_material_.material_index(),
                            .bindless_texture_index = white_texture_.bindless_index},
       native_(rhi::vulkan::native_handles(*device_)), imgui_initialized_(initialize_imgui()),
@@ -422,7 +422,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
                    plant_tool_.stroke.has_value();
         },
         [this] { return play_session_.playing(); });
-    register_session_commands(commands_);
+    register_session_commands(commands_, *device_);
     register_capture_command(commands_, [this]() -> std::optional<CapturedView> {
         if (!rendered_view_) {
             return std::nullopt;
@@ -1838,6 +1838,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .render_height = static_cast<std::uint32_t>(rendered_panel->height()),
             .lights = light_feed_.lights,
             .draws = draw_list_,
+            .materials = asset_manager_.material_table().records(),
             .terrain = terrain_feed_.input(*rendered_view_),
             .vegetation = vegetation,
             .shadows_enabled =
@@ -1877,8 +1878,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
     asset_preview_->prepare_frame();
     const bool submitted = device_->render_frame([&](rhi::CommandList& cmd) {
-        // The preview image (at most one) before the views' passes; the preview renderer
-        // writes none of the scene renderer's device-global state.
+        // The preview image (at most one) before the views' passes; its renderer has its own frame
+        // state.
         asset_preview_->record(cmd);
         for (const auto& panel : view_panels_) {
             panel->render(cmd, panel.get() == rendered_panel ? renderer_.get() : nullptr,

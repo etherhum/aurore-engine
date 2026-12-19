@@ -2,20 +2,18 @@
 // (Karis 2013). Texel (x, y) holds the scale (r) and bias (g) of F0 for NoV = (x + 0.5) / size and
 // perceptual roughness (y + 0.5) / size, integrated with Hammersley samples of GGX and the
 // Smith-Schlick visibility with k = alpha / 2 (the IBL remapping).
+import layouts.environment;
 #include "environment_common.slang"
 
-[[vk::binding(2, 1)]] [format("rgba16f")]
-RWTexture2DArray<float4> destination;
-
-struct PushConstants {
-    uint size;
-    uint sample_count;
-    uint _pad0;
-    uint _pad1;
+struct PassResources {
+    [format("rgba16f")]
+    RWTexture2DArray<float4> destination;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+BrdfPushConstants pc;
 
 float smith_schlick_ggx(float n_dot_x, float k) {
     return n_dot_x / (n_dot_x * (1.0 - k) + k);
@@ -48,5 +46,5 @@ float smith_schlick_ggx(float n_dot_x, float k) {
             bias += fc * g_vis;
         }
     }
-    destination[uint3(id.xy, 0)] = float4(scale / float(pc.sample_count), bias / float(pc.sample_count), 0.0, 1.0);
+    pass.destination[uint3(id.xy, 0)] = float4(scale / float(pc.sample_count), bias / float(pc.sample_count), 0.0, 1.0);
 }

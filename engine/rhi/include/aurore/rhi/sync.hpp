@@ -14,19 +14,18 @@ enum class ResourceState {
     VertexBufferRead,
     ColorAttachmentWrite,
     PresentSrc,
-    // Sampled in a fragment shader (the bindless table or a pass input).
+    // Sampled in a fragment shader (the bindless table or a parameter block).
     ShaderReadOnly,
     // Written by depth tests during a dynamic-rendering pass.
     DepthAttachmentWrite,
     // Written by a compute shader through a storage buffer or image binding. Paired with
     // ShaderReadOnly through CommandList::memory_barrier() for a compute-write ->
-    // fragment-read hazard on memory that is not an RHI handle (see memory_barrier).
+    // fragment-read hazard on a buffer.
     ComputeWrite,
-    // Sampled (a combined image sampler binding) by a compute shader (ADR-0023 section 4): the
-    // compute-stage twin of ShaderReadOnly, in the same shader-read-only
-    // image layout. A compute pass that reads what an earlier compute dispatch wrote (the
-    // environment's mip chain) transitions ComputeWrite -> ComputeShaderReadOnly between the two
-    // dispatches.
+    // Sampled by a compute shader (ADR-0023 section 4): the compute-stage twin of ShaderReadOnly,
+    // in the same shader-read-only image layout. A compute pass that reads what an earlier compute
+    // dispatch wrote (the environment's mip chain) transitions ComputeWrite ->
+    // ComputeShaderReadOnly between the two dispatches.
     ComputeShaderReadOnly,
     // Read as indirect draw arguments (ADR-0037 section 3): a compute pass that writes
     // CommandList::draw_indexed_indirect's arguments orders them with

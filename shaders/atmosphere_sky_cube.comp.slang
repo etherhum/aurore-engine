@@ -1,33 +1,26 @@
 // atmosphere_sky_cube.comp.slang - ADR-0033 section 4 (0035:T002b): the sky's radiance rendered
 // into mip 0 of the source cube of the sky environment, the input of the M22 prefilter chain and of
 // the GPU diffuse projection. One job (Device::run_compute_job) writes the six faces: each texel
-// looks up the per-frame sky-view lookup (bound at the job's 2D-array sampler slot, in
+// looks up the per-frame sky-view lookup (in the pass block, in
 // ComputeShaderReadOnly while this runs) along its direction exactly as the sky background does,
 // times the sun's top-of-atmosphere illuminance, without the sun disc (the disc is the direct
-// light). A job sees no set 0, so the few record fields the sky-view mapping needs come in the push
+// light). The few record fields the sky-view mapping needs come in the push
 // constants. The radiance is capped to the half-float range like every environment source.
+import layouts.atmosphere;
 #include "atmosphere_common.slang"
 #include "environment_common.slang"
 
-[[vk::binding(0, 1)]]
-Sampler2DArray<float4> skyView;
-
-[[vk::binding(2, 1)]] [format("rgba16f")]
-RWTexture2DArray<float4> destination;
-
-// Matches aurore::scene_renderer's SkyCubePushConstants (48 B): the record's camera position and
-// sun rows of the frame that wrote the sky view, and its planet radius.
-struct PushConstants {
-    float3 camera_position; // km from the planet's centre
-    uint face_size;
-    float3 sun_direction;   // unit, toward the sun
-    float bottom_radius;    // km
-    float3 sun_illuminance; // top of the atmosphere
-    float _pad0;
+struct PassResources {
+    Texture2DArray<float4> skyView;
+    [format("rgba16f")]
+    RWTexture2DArray<float4> destination;
+    SamplerState linear_clamp;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+SkyCubePushConstants pc;
 
 static const float kHalfFloatMax = 65504.0;
 
@@ -57,10 +50,11 @@ static const float kHalfFloatMax = 65504.0;
     uint width;
     uint height;
     uint layers;
-    skyView.GetDimensions(width, height, layers);
+    pass.skyView.GetDimensions(width, height, layers);
     const float2 unit = sky_view_unit_from_view(params, r, mu, cos_azimuth);
     const float2 uv = float2(lookup_uv_from_unit(unit.x, float(width)),
                              lookup_uv_from_unit(unit.y, float(height)));
-    const float3 radiance = skyView.SampleLevel(float3(uv, 0.0), 0.0).rgb * pc.sun_illuminance;
-    destination[id] = float4(clamp(radiance, 0.0, kHalfFloatMax), 1.0);
+    const float3 radiance =
+        pass.skyView.SampleLevel(pass.linear_clamp, float3(uv, 0.0), 0.0).rgb * pc.sun_illuminance;
+    pass.destination[id] = float4(clamp(radiance, 0.0, kHalfFloatMax), 1.0);
 }

@@ -17,6 +17,7 @@ target_include_directories(aurore_scene_renderer
 target_link_libraries(aurore_scene_renderer
     PUBLIC
         aurore_core
+        aurore_gpu_layouts
         aurore_rhi
         aurore_lighting
         aurore_shadows

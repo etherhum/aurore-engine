@@ -2,7 +2,7 @@
 
 // The physical atmosphere model (ADR-0033 section 1, 0035:T001a): Hillaire 2020's participating
 // medium (Rayleigh, Mie and ozone over a spherical planet) with the Earth defaults of the reference
-// source, the device-global AtmosphereParams record (set 0, binding 14) and a CPU reference
+// source, the AtmosphereParams record the shaders read (frame_block.slang) and a CPU reference
 // integrator that is the test oracle of the GPU lookups (transmittance, single scattering and the
 // isotropic multiple-scattering approximation). No code is copied from either reference.
 //
@@ -10,7 +10,7 @@
 // 1/km, the planet centre at the origin, +y up at the point (0, bottom_radius, 0). A direction's
 // `mu` is the cosine of its angle with the local up vector.
 
-#include <aurore/rhi/descriptor.hpp>
+#include <aurore/gpu_layouts/atmosphere.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -53,17 +53,17 @@ inline constexpr std::uint32_t kAtmosphereSkyViewSteps = 32;
 // unit sun illuminance (rgb) and the mean transmittance (a) from the camera to the slice's
 // distance (aerial_perspective_slice_distance: quadratic over kAtmosphereAerialPerspectiveRange
 // km), marched in kAtmosphereAerialPerspectiveStepsPerSlice uniform steps per slice.
-inline constexpr std::uint32_t kAtmosphereAerialPerspectiveSize = 32;
+using gpu_layouts::kAtmosphereAerialPerspectiveSize;
+using gpu_layouts::kAtmosphereAerialPerspectiveStepsPerSlice;
 inline constexpr float kAtmosphereAerialPerspectiveRange = 32.0F; // km
-inline constexpr std::uint32_t kAtmosphereAerialPerspectiveStepsPerSlice = 4;
 
 // Scene units are metres; the atmosphere's are kilometres.
 inline constexpr float kAtmosphereKilometresPerSceneUnit = 0.001F;
 
 // AtmosphereParams::flags. Bit 0 describes the medium (has an atmosphere); bit 1 is per frame:
 // the bound aerial-perspective volume has been written and the lit shader applies it.
-inline constexpr std::uint32_t kAtmosphereFlagHasAtmosphere = 1;
-inline constexpr std::uint32_t kAtmosphereFlagAerialPerspective = 2;
+using gpu_layouts::kAtmosphereFlagAerialPerspective;
+using gpu_layouts::kAtmosphereFlagHasAtmosphere;
 
 // The authored atmosphere (the version 2 scene's `sky` entry, ADR-0033 section 6): every other
 // coefficient is the Earth default.
@@ -80,47 +80,9 @@ struct AtmosphereSettings {
 // negative or non-finite aerosol density, an albedo channel outside [0, 1] or not finite).
 [[nodiscard]] const char* atmosphere_settings_error(const AtmosphereSettings& settings) noexcept;
 
-// The atmosphere parameter record (set 0, binding 14, rhi::kAtmosphereParamsSize bytes). Must match
-// AtmosphereParams of shaders/atmosphere_params.slang (tests/test_shader_ports.cpp). Nine 16-byte
-// rows; a vec3 is followed by the scalar that shares its row.
-struct AtmosphereParams {
-    float bottom_radius = 0.0F;      // km
-    float top_radius = 0.0F;         // km
-    float rayleigh_exp_scale = 0.0F; // density = exp(altitude * this), -1 / scale height
-    float mie_exp_scale = 0.0F;
-    float rayleigh_scattering[3] = {}; // 1/km
-    float mie_phase_g = 0.0F;          // Cornette-Shanks asymmetry
-    float mie_scattering[3] = {};
-    float ozone_center = 0.0F; // km, altitude of the ozone tent's peak
-    float mie_extinction[3] = {};
-    float ozone_half_width = 0.0F; // km, the tent is zero this far from its peak
-    float ozone_absorption[3] = {};
-    float sun_angular_radius = 0.0F; // radians
-    float ground_albedo[3] = {};
-    std::uint32_t flags = 0;
-    // The frame's sun and camera (0035:T002, couple_sun_to_atmosphere in the scene renderer): the
-    // unit direction toward the sun, its illuminance (lux per channel) at the top of the
-    // atmosphere and the camera in the planet frame (km, atmosphere_camera_position).
-    float sun_direction[3] = {};
-    float _pad0 = 0.0F;
-    float sun_illuminance[3] = {};
-    float _pad1 = 0.0F;
-    float camera_position[3] = {};
-    float _pad2 = 0.0F;
-};
-
-static_assert(sizeof(AtmosphereParams) == rhi::kAtmosphereParamsSize);
-static_assert(offsetof(AtmosphereParams, bottom_radius) == 0);
-static_assert(offsetof(AtmosphereParams, rayleigh_scattering) == 16);
-static_assert(offsetof(AtmosphereParams, mie_phase_g) == 28);
-static_assert(offsetof(AtmosphereParams, mie_scattering) == 32);
-static_assert(offsetof(AtmosphereParams, mie_extinction) == 48);
-static_assert(offsetof(AtmosphereParams, ozone_absorption) == 64);
-static_assert(offsetof(AtmosphereParams, ground_albedo) == 80);
-static_assert(offsetof(AtmosphereParams, flags) == 92);
-static_assert(offsetof(AtmosphereParams, sun_direction) == 96);
-static_assert(offsetof(AtmosphereParams, sun_illuminance) == 112);
-static_assert(offsetof(AtmosphereParams, camera_position) == 128);
+// The atmosphere parameter record, defined in shaders/layouts/atmosphere.slang.
+// The frame's sun and camera rows are written by couple_sun_to_atmosphere in the scene renderer.
+using gpu_layouts::AtmosphereParams;
 
 // The Earth defaults of ADR-0033 section 1 with `settings` applied (Mie scattering and extinction
 // times aerosol_density, the ground albedo) and has_atmosphere set. `settings` must be valid

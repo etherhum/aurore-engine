@@ -7,7 +7,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
-#include <cstring>
 #include <filesystem>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -17,6 +16,7 @@
 #include "../editor/material_authoring.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
+#include "material_slots.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetKind;
@@ -91,12 +91,7 @@ struct Session {
                                                    : AssetId::null();
     }
     [[nodiscard]] aurore::materials::MaterialParams record_of(const AssetId& material) const {
-        const std::uint32_t slot = manager.find_material(material)->instance.material_index();
-        aurore::materials::MaterialParams params;
-        const auto& bytes = device.material_bytes(slot);
-        REQUIRE(bytes.size() == sizeof(params));
-        std::memcpy(&params, bytes.data(), sizeof(params));
-        return params;
+        return manager.find_material(material)->instance.params();
     }
 };
 
@@ -154,7 +149,7 @@ TEST_CASE("assign_material makes the material resident, sets the reference and i
     REQUIRE(session.history.redo(session.scene, session.selection));
     CHECK(session.assigned() == rock);
     // Replaying an assignment never re-resolves and never leaks a slot.
-    CHECK(session.device.materials_created() == 1);
+    CHECK(session.manager.material_table().size() == 1);
 }
 
 TEST_CASE("assign_material replaces and clears a reference, and assigning the same changes nothing",
@@ -219,13 +214,13 @@ TEST_CASE("assign_material that cannot succeed changes nothing and records nothi
                                     session.entity, texture)
                         .ok);
     }
-    SECTION("a full device material table") {
+    SECTION("a full material table") {
         const AssetId wood = session.add_material("Materials/wood.material.json", MaterialAsset{});
-        session.device.set_material_capacity(1); // the rock already holds the only slot
+        const auto held = aurore::test::leave_free_slots(session.manager.material_table(), 0);
         const auto result = assign_material(session.manager, session.registry(), session.history,
                                             session.entity, wood);
         CHECK_FALSE(result.ok);
-        CHECK(session.device.live_materials() == 1);
+        CHECK(session.manager.find_material(wood) == nullptr);
     }
     SECTION("an entity without a mesh") {
         const Entity bare = session.registry().create();

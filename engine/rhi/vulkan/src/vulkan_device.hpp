@@ -5,19 +5,19 @@
 #include <memory>
 
 #include "vulkan_barriers.hpp"
+#include "vulkan_bind_groups.hpp"
+#include "vulkan_bindless_table.hpp"
 #include "vulkan_command_list.hpp"
 #include "vulkan_common.hpp"
-#include "vulkan_compute_job.hpp"
 #include "vulkan_deletion_queue.hpp"
-#include "vulkan_descriptors.hpp"
 #include "vulkan_device_selection.hpp"
 #include "vulkan_frame_context.hpp"
 #include "vulkan_instance.hpp"
-#include "vulkan_pass_inputs.hpp"
 #include "vulkan_pipeline.hpp"
 #include "vulkan_resources.hpp"
 #include "vulkan_swapchain.hpp"
 #include "vulkan_timings.hpp"
+#include "vulkan_upload_service.hpp"
 
 namespace aurore::rhi {
 
@@ -25,6 +25,14 @@ class VulkanDevice final : public Device {
 public:
     explicit VulkanDevice(const DeviceDesc& desc);
     ~VulkanDevice() override;
+
+    [[nodiscard]] const DeviceCapabilities& capabilities() const noexcept override {
+        return device_info_.capabilities;
+    }
+    [[nodiscard]] std::uint32_t frames_in_flight() const noexcept override {
+        return VulkanFrameContext::kMaxFramesInFlight;
+    }
+    [[nodiscard]] MemoryBudget memory_budget() const override;
 
     void wait_idle() override;
     [[nodiscard]] std::span<const GpuPassTiming> gpu_timings() override;
@@ -52,35 +60,11 @@ public:
     Texture create_texture(const TextureDesc& desc, std::span<const std::byte> pixels) override;
     void destroy_texture(Texture texture) override;
 
-    std::uint32_t create_material(const void* data, std::size_t size) override;
-    void update_material(std::uint32_t material_index, const void* data, std::size_t size) override;
-    void destroy_material(std::uint32_t material_index) override;
     [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override;
-    [[nodiscard]] std::uint32_t free_material_slots() const noexcept override;
-
-    void update_lights(const void* data, std::uint32_t light_count) override;
-
-    void bind_shadow_map_array(ImageHandle image) override;
-
-    [[nodiscard]] ImageHandle shadow_map_image() const override {
-        return shadow_map_image_;
-    }
-
-    void update_shadow_cascades(const void* data, std::uint32_t cascade_count) override;
 
     [[nodiscard]] ImageHandle create_sampled_image(const SampledImageDesc& desc,
                                                    std::span<const std::byte> data) override;
-    void bind_environment(ImageHandle cube, ImageHandle brdf_lookup) override;
-    void update_environment(const void* data, std::size_t size) override;
-    void bind_environment_diffuse(BufferHandle buffer, std::size_t offset) override;
-    void bind_atmosphere(const AtmosphereImages& images) override;
-    void update_atmosphere(const void* data, std::size_t size) override;
-    void bind_fog(ImageHandle volume) override;
-    void update_fog(const void* data, std::size_t size) override;
-    void update_terrain(const void* data, std::size_t size) override;
-    void update_vegetation(const void* data, std::size_t size) override;
-    bool run_compute_job(const ComputeJobDesc& desc,
-                         const std::function<void(CommandList&)>& record) override;
+    bool run_compute_job(const std::function<void(CommandList&)>& record) override;
 
     bool render_frame(const std::function<void(CommandList&)>& record_commands) override;
 
@@ -111,18 +95,22 @@ private:
     // invalid Texture, with the error logged, on slot exhaustion or an image the backend refuses.
     Texture make_texture(const TextureDesc& desc, const void* pixels, std::size_t size);
 
-    // Creates the always-valid 1 x 1 environment placeholders and writes them to bindings 7 and 8
-    // (device init: no frame is in flight yet).
-    void create_environment_placeholders();
-    // Rewrites bindings 7 and 8 from the requested images, falling back to the placeholders. Only
-    // called with every frame in flight finished (render_frame).
-    void apply_environment_binding();
-    // The atmosphere twins (0035:T001): three 1 x 1 2D placeholders and one 1 x 1 x 2 3D
-    // placeholder written to bindings 10 to 13 at init, and the frame-start rewrite.
-    void create_atmosphere_placeholders();
-    void apply_atmosphere_binding();
-    // The fog volume's frame-start rewrite (0036:T002); its placeholder is the atmosphere's 3D one.
-    void apply_fog_binding();
+    // Throws std::invalid_argument (one logged error) for a size push_constant_size_error refuses.
+    void require_push_constant_size(std::uint32_t size) const;
+
+    // The steps of render_frame after the fence reset. record_frame without a callback records the
+    // minimal frame (the swapchain image's transitions only).
+    void record_frame(const FrameData& frame, std::uint32_t image_index,
+                      const std::function<void(CommandList&)>& record_commands);
+    void submit_frame(const FrameData& frame, std::uint32_t image_index);
+    // VK_SUCCESS also for an out-of-date or suboptimal swapchain, recreated by the next frame.
+    [[nodiscard]] VkResult present_frame(std::uint32_t image_index);
+    // Submits and presents the minimal frame in place of one whose recording or submission threw.
+    void recover_frame(const FrameData& frame, std::uint32_t image_index);
+
+    // Runs `destroy_fn`, which destroys an image or buffer, once neither a frame in flight nor an
+    // upload uses it.
+    void defer_destruction(std::function<void()> destroy_fn);
 
     void ensure_readback(std::size_t bytes);
     void destroy_readback() noexcept;
@@ -131,47 +119,27 @@ private:
 
     VulkanInstance instance_;
     VulkanDeviceInfo device_info_{};
+    std::uint32_t budget_frame_ = 0;
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanFrameContext> frame_context_;
     std::unique_ptr<VulkanTimings> timings_;
     std::unique_ptr<VulkanResourceManager> resources_;
-    std::unique_ptr<VulkanBindlessDescriptors> bindless_;
-    // The compute-job set layout and private submission objects (0024:T001a). Declared before
-    // pipelines_ (whose compute layouts carry the set layout) and destroyed after it.
-    std::unique_ptr<VulkanComputeJobs> compute_jobs_;
-    std::unique_ptr<VulkanPassInputs> pass_inputs_; // 0036:T001
+    // Every submission but the frames' (0044:T005). Uses resources_' allocator.
+    std::unique_ptr<VulkanUploadService> uploads_;
+    std::unique_ptr<VulkanBindlessTable> bindless_;
+    std::unique_ptr<VulkanBindGroups> bind_groups_;
     std::unique_ptr<VulkanPipelineManager> pipelines_;
-    // The engine's single, permanently-allocated shadow map depth image
-    // array (spec 0009 T009) - created at device-init time, destroyed
-    // in ~VulkanDevice() before resources_.reset().
-    ImageHandle shadow_map_image_{};
-    // The 1 x 1 images bindings 7 and 8 hold until an environment is bound (ADR-0023 section 4),
-    // and the request/dirty state of the environment bindings. Destroyed in ~VulkanDevice().
-    ImageHandle environment_placeholder_cube_{};
-    ImageHandle environment_placeholder_brdf_{};
-    EnvironmentBindingState environment_binding_{};
-    // The buffer bind_environment_diffuse() made the source of the record's diffuse coefficients
-    // (0035:T002b; null = the CPU's), resolved to a VkBuffer at each frame start.
-    // Clears the diffuse source; when one was bound, the whole CPU record is copied again.
-    void unbind_environment_diffuse() noexcept;
-    BufferHandle environment_diffuse_buffer_{};
-    std::size_t environment_diffuse_offset_ = 0;
-    // The placeholders of bindings 10 to 13 in AtmosphereBindingState order, and the request.
-    std::array<ImageHandle, AtmosphereBindingState::kCount> atmosphere_placeholders_{};
-    AtmosphereBindingState atmosphere_binding_{};
-    FogBindingState fog_binding_{};
     VkBuffer readback_buffer_ = VK_NULL_HANDLE;
     VkDeviceSize readback_capacity_ = 0;
     VmaAllocation readback_allocation_ = VK_NULL_HANDLE;
     VmaAllocationInfo readback_allocation_info_{};
-    VkCommandPool readback_command_pool_ = VK_NULL_HANDLE;
-    VkCommandBuffer readback_command_buffer_ = VK_NULL_HANDLE;
-    VkFence readback_fence_ = VK_NULL_HANDLE;
     bool recording_frame_ = false;
+    // A lost device, or a failed frame that could not be replaced: render_frame only throws.
+    bool device_lost_ = false;
     // True while run_compute_job's callback records: a job is not re-entrant and no frame may
     // start inside it.
     bool in_compute_job_ = false;
-    // Declared last (after resources_/bindless_/pipelines_) so it is
+    // Declared last (after resources_/bindless_) so it is
     // destroyed FIRST during ~VulkanDevice() (reverse declaration
     // order). By the time member destruction runs, wait_idle() has
     // already been called (it flushes deletion_queue_ unconditionally,

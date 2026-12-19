@@ -46,11 +46,6 @@ public:
     void wait_for_in_flight_fence();
     void reset_in_flight_fence();
 
-    // Waits for every slot's previous submission, i.e. for all frames in flight (0024:T001: a
-    // descriptor that a pending frame may read is rewritten only after this). A slot whose fence
-    // was never reset is already signalled.
-    void wait_for_all_in_flight_fences();
-
 private:
     VkDevice device_ = VK_NULL_HANDLE;
     std::array<FrameData, kMaxFramesInFlight> frames_{};

@@ -1,0 +1,2 @@
+# Shader permutations slangc cannot compile to Metal source (0044:T003), read by
+# tests/test_metal_probe.cpp. This list may only shrink. Causes: research.md, "Metal probe".

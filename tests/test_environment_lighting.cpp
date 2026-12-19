@@ -242,7 +242,6 @@ TEST_CASE("make_environment_params copies the SH, sets the flag and the level co
     CHECK(params.intensity == 1.0F);
     CHECK(params.yaw_cos == 1.0F);
     CHECK(params.yaw_sin == 0.0F);
-    CHECK(sizeof(EnvironmentParams) == rhi::kEnvironmentParamsSize);
 }
 
 TEST_CASE("EnvironmentMap destroys its cube once, on reset, replace, move and destruction",
@@ -279,24 +278,6 @@ TEST_CASE("EnvironmentMap destroys its cube once, on reset, replace, move and de
     CHECK(device.live_sampled_images() == 0);
     CHECK(device.invalid_destroys() == 0);
     CHECK(device.sampled_images_created() == device.sampled_images_destroyed());
-}
-
-TEST_CASE("destroying an EnvironmentMap restores the bound environment's placeholder",
-          "[lighting][environment]") {
-    test::CountingDevice device;
-    const rhi::ImageHandle brdf = device.create_sampled_image({.width = 4, .height = 4}, {});
-    {
-        EnvironmentMap map(device,
-                           device.create_sampled_image(
-                               {.width = 8, .height = 8, .array_layers = 6, .cube = true}, {}),
-                           EnvironmentParams{});
-        device.bind_environment(map.specular_cube(), brdf);
-        CHECK(device.bound_environment_cube() == map.specular_cube());
-    }
-    CHECK_FALSE(device.bound_environment_cube().valid());
-    CHECK(device.bound_environment_brdf_lookup() == brdf);
-    device.destroy_image(brdf);
-    CHECK(device.invalid_destroys() == 0);
 }
 
 namespace {

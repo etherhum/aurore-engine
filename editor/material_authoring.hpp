@@ -30,7 +30,7 @@ struct AuthoringResult {
 };
 
 // The MaterialApplier of the editor: the resident materials of an AssetManager. Undo/redo of a
-// MaterialEdit replace the values through AssetManager::update_material (the device slot is
+// MaterialEdit replace the values through AssetManager::update_material (the table slot is
 // reused, the material becomes dirty, nothing is written to disk).
 class AssetMaterialApplier final : public MaterialApplier {
 public:

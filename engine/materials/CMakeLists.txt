@@ -10,6 +10,7 @@ target_include_directories(aurore_materials
 target_link_libraries(aurore_materials
     PUBLIC
         aurore_core
+        aurore_gpu_layouts
         aurore_rhi
         aurore_shader_system
         aurore_render_graph

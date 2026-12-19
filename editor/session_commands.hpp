@@ -7,12 +7,16 @@
 
 #include "frame_options.hpp"
 
+namespace aurore::rhi {
+class Device;
+}
+
 namespace aurore::editor {
 
 class CommandRegistry;
 
 // Session diagnostics for the CLI and other clients of the same registry.
-void register_session_commands(CommandRegistry& commands);
+void register_session_commands(CommandRegistry& commands, const rhi::Device& device);
 
 struct CapturedView {
     RenderSize size;

@@ -224,8 +224,7 @@ int main() {
     }
 
     // The renderer owns the lit pipelines (shadows on/off, heatmap, both windings), the
-    // light-culling and shadow pipelines and the instance buffers; it validates the shaders'
-    // descriptor bindings against the RHI layout at construction.
+    // light-culling and shadow pipelines and the instance buffers.
     auto renderer = std::make_unique<sr::SceneRenderer>(*device, sr::SceneRendererDesc{});
 
     // Grid of PBR spheres (spec 0008 R6) - the point of this sample is
@@ -241,6 +240,7 @@ int main() {
     std::vector<std::uint32_t> all_indices;
     std::vector<std::uint32_t> sphere_index_offsets;
     std::vector<std::uint32_t> sphere_index_counts;
+    aurore::materials::MaterialTable material_table;
     std::vector<aurore::materials::MaterialInstance> materials;
     materials.reserve(kGridDim * kGridDim + 1);
 
@@ -263,7 +263,7 @@ int main() {
             params.albedo[3] = 1.0F;
             params.roughness = 0.45F;
             params.metallic = 0.0F;
-            materials.emplace_back(*device, rhi::PipelineHandle{}, params);
+            materials.emplace_back(material_table, params);
         }
     }
 
@@ -294,7 +294,7 @@ int main() {
         ground_params.albedo[3] = 1.0F;
         ground_params.roughness = 0.8F;
         ground_params.metallic = 0.0F;
-        materials.emplace_back(*device, rhi::PipelineHandle{}, ground_params);
+        materials.emplace_back(material_table, ground_params);
     }
 
     rhi::BufferDesc position_desc{};
@@ -443,7 +443,7 @@ int main() {
         }
 
         // CPU stage: the renderer builds the light array, fits this frame's cascades to the
-        // camera and the sun (lights[0]) and queues the light/cascade uploads. Recomputed every
+        // camera and the sun (lights[0]). Recomputed every
         // frame (no caching, per spec 0009's non-goals) since the camera moves.
         sr::FrameInput frame_input;
         frame_input.camera = camera;
@@ -451,6 +451,7 @@ int main() {
         frame_input.render_height = static_cast<std::uint32_t>(cur_height);
         frame_input.lights = lights;
         frame_input.draws = draws;
+        frame_input.materials = material_table.records();
         frame_input.shadows_enabled = shadows_enabled;
         frame_input.debug_heatmap = heatmap_enabled;
         renderer->begin_frame(frame_input);
@@ -460,7 +461,7 @@ int main() {
             const rg::GraphImageHandle color =
                 graph.import_swapchain_image(rhi::ResourceState::ColorAttachmentWrite);
             const rg::GraphImageHandle shadow_map =
-                graph.import_resource(device->shadow_map_image(), shadow_map_state);
+                graph.import_resource(renderer->shadow_map_image(), shadow_map_state);
 
             // Shadow-casting depth-only passes (spec 0009 T010) - one
             // per cascade, declared FIRST (plan.md's "Shadow pass"

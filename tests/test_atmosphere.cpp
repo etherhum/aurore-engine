@@ -73,7 +73,6 @@ TEST_CASE("make_atmosphere_params holds the Earth defaults of ADR-0033", "[atmos
     CHECK(params.sun_angular_radius == Approx(0.004675));
     CHECK(params.flags == kAtmosphereFlagHasAtmosphere);
     CHECK(params.sun_direction[1] == 0.0F);
-    CHECK(sizeof(AtmosphereParams) == aurore::rhi::kAtmosphereParamsSize);
 
     const AtmosphereParams hazy =
         make_atmosphere_params({.aerosol_density = 2.5F, .ground_albedo = {0.1F, 0.2F, 0.3F}});

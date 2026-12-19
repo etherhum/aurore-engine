@@ -26,26 +26,19 @@
 //
 // mul(vector, matrix) compiles to matrix * vector (see textured_mesh.vert.slang's header).
 
+import layouts.frame;
+import layouts.shadows;
+
 #ifndef SHADOW_DEPTH
 #define SHADOW_DEPTH 0
 #endif
 
-#if SHADOW_DEPTH
-struct PushConstants {
-    float4x4 view_projection;
-    float3 camera_position;
-};
-#else
-struct PushConstants {
-    float4x4 view_projection;
-    uint bindless_texture_index;
-    uint material_index;
-    float3 camera_position;
-};
-#endif
-
 [[vk::push_constant]]
-PushConstants pc;
+#if SHADOW_DEPTH
+TerrainShadowPushConstants pc;
+#else
+LitPushConstants pc;
+#endif
 
 // An IEEE half float (finite, as pack_terrain_morph_range writes) decoded with 32-bit operations
 // only: f16tof32 makes Slang declare the Float16/Int16 capabilities, which the device does not

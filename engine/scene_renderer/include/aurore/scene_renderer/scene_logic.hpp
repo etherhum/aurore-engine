@@ -7,6 +7,8 @@
 #include <aurore/core/camera.hpp>
 #include <aurore/core/light_units.hpp>
 #include <aurore/core/math.hpp>
+#include <aurore/gpu_layouts/terrain.hpp>
+#include <aurore/gpu_layouts/vegetation.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/light_data.hpp>
@@ -26,8 +28,8 @@ namespace aurore::scene_renderer {
 // albedo directly (the editor's Viewport tab); the unlit path is a flag, not a second pipeline.
 // Bit 1 = preview rig (ADR-0022 section 2, 0023:T003): the fragment shader lights the instance
 // with three fixed camera-relative directional lights and a raised ambient term and reads no
-// device light, cluster or shadow data, so a preview never depends on (or disturbs) the scene's
-// own lighting state. The same BRDF and material table are used; the unlit flag wins.
+// light, cluster or shadow data, so a preview never depends on the scene's lighting. The same BRDF
+// and material table are used; the unlit flag wins.
 inline constexpr std::uint32_t kInstanceFlagUnlit = 1U;
 inline constexpr std::uint32_t kInstanceFlagPreviewRig = 2U;
 
@@ -51,6 +53,7 @@ struct InstanceData {
 };
 
 static_assert(sizeof(InstanceData) == 96, "the instance stride is part of ADR-0020");
+static_assert(sizeof(InstanceData) == gpu_layouts::kInstanceDataSize);
 static_assert(offsetof(InstanceData, model) == 0);
 static_assert(offsetof(InstanceData, color) == 64);
 static_assert(offsetof(InstanceData, entity_index) == 80);
@@ -80,7 +83,7 @@ struct Draw {
     std::uint32_t entity_generation = kNoEntity;
     std::uint32_t flags = 0;
     bool casts_shadow = true;
-    // Device material slot (aurore::materials::MaterialInstance::material_index()) and the
+    // Index into FrameInput::materials (materials::MaterialInstance::material_index()) and the
     // bindless texture used when the material has none; both are pushed per draw. The shader
     // samples the texture unconditionally, so a draw must name a valid bindless texture (a
     // 1x1 white one for untextured meshes) unless its material carries its own.
@@ -244,12 +247,13 @@ struct EnvironmentFrame {
     bool background = false;
 };
 
-// What a frame binds and uploads for an EnvironmentFrame: the two images and the parameter record.
+// What the frame block holds for an EnvironmentFrame: the two images and the parameter record.
 // An unusable frame gives invalid handles and a zeroed record (flags 0, so the shader keeps the
 // constant ambient term).
 struct EnvironmentRecord {
     bool active = false;
     rhi::ImageHandle cube{};
+    std::uint32_t mip_count = 1; // levels of the cube
     rhi::ImageHandle brdf_lookup{};
     lighting::EnvironmentParams params{};
     bool background = false; // EnvironmentFrame::background of a usable environment
@@ -312,7 +316,7 @@ struct TerrainChunk {
 // The terrain fragment stage (shaders/terrain.frag.slang) blends up to four layers by the RGBA8
 // weight map, the layers' height maps and contrasts, projects layers flagged triplanar along three
 // axes on steep slopes and breaks up tiling with a far tiling and a macro variation; it reads the
-// device-global TerrainParams record (Device::update_terrain).
+// TerrainParams record of the scene block (shaders/scene_block.slang).
 
 // Layers of a terrain (world::kTerrainLayerCount; pinned by a test).
 inline constexpr std::uint32_t kTerrainMaterialLayers = 4;
@@ -364,37 +368,11 @@ inline constexpr float kTerrainHeightBlendDepth = 0.2F;
 inline constexpr float kTerrainMinTiling = 0.05F;
 
 // Bit of TerrainParams::flags: the record describes a drawn terrain.
-inline constexpr std::uint32_t kTerrainFlagHasTerrain = 1;
+using gpu_layouts::kTerrainFlagHasTerrain;
 
-// The terrain layer record (rhi::kTerrainParamsSize bytes, fourteen 16-byte rows; per-layer values
-// are 4-vectors indexed by the layer). Must match TerrainParams of shaders/terrain_params.slang
-// (tests/test_shader_ports.cpp).
-struct TerrainParams {
-    std::array<std::uint32_t, 4> base_color_textures{};
-    std::array<std::uint32_t, 4> normal_textures{};
-    std::array<std::uint32_t, 4> roughness_textures{};
-    std::array<std::uint32_t, 4> height_textures{};
-    std::array<float, 4> tiling{};
-    std::array<float, 4> blend_contrast{};
-    std::array<std::uint32_t, 4> triplanar{};
-    std::array<std::array<float, 4>, 4> fallback_colors{}; // rgb albedo, a perceptual roughness
-    std::uint32_t weight_texture = kNoTexture;
-    std::uint32_t sample_count = 0;
-    std::uint32_t flags = 0;
-    float macro_scale = 0.0F;
-    float macro_strength = 0.0F;
-    float far_tiling_scale = 0.0F;
-    float far_blend_start = 0.0F;
-    float far_blend_end = 0.0F;
-    float triplanar_begin = 0.0F;
-    float triplanar_full = 0.0F;
-    float height_blend_depth = 0.0F;
-    float _pad0 = 0.0F;
-};
-static_assert(sizeof(TerrainParams) == rhi::kTerrainParamsSize);
-static_assert(offsetof(TerrainParams, fallback_colors) == 112);
-static_assert(offsetof(TerrainParams, weight_texture) == 176);
-static_assert(offsetof(TerrainParams, triplanar_begin) == 208);
+// The terrain layer record, defined in shaders/layouts/terrain.slang (per-layer values are
+// 4-vectors indexed by the layer).
+using gpu_layouts::TerrainParams;
 
 // The record for `material`: its texture indices, tilings clamped to at least kTerrainMinTiling
 // (a non-finite tiling takes the default 4 m), contrasts clamped to [0, 1] (non-finite: 0), the

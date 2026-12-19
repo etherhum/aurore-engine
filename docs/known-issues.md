@@ -78,8 +78,11 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   including its historical approval boundary; viewport detail in
   [ADR-0010](decisions/ADR-0010-editor-architecture.md#viewport-deviation-and-approval-boundary).
 - Device frame orchestration owns swapchain acquire/present transitions
-  and binary semaphore/fence flow. Synchronous uploads own one-time
-  transitions/copies and wait outside graph execution.
+  and binary semaphore/fence flow. Uploads own their transitions and
+  copies outside graph execution. Since 0044:T005 `VulkanUploadService`
+  batches them between two full memory barriers, submits the batch before
+  the next frame, job or readback and signals a timeline semaphore; only a
+  full staging ring makes an upload wait.
 - The editor viewport is a third exception: one direct CommandList
   offscreen scene pass transitions color attachment -> sampled image for
   ImGui, with manual depth transitions and an idle wait on resize/teardown.
@@ -96,7 +99,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Named readback exception:** [ADR-0017](decisions/ADR-0017-viewport-picking.md)
   explicitly approves the bounded synchronous RG32 pixel transaction added
   in 0018:T003. Backend alone restores attachment/transfer state, establishes
-  staging host visibility, waits its reusable private fence and invalidates
+  staging host visibility, waits for its submission and invalidates
   through VMA. The caller owns initial/write-reuse attachment transitions;
   no automatic state inference or general graph bypass is added.
 - **Supported graph domain:** ordered writers then readers per resource;
@@ -122,21 +125,28 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   recording) and 0021:T002 (the editor's two views call it; the shadow cascades are
   recorded by 0021:T005, delivered); this entry stays ACTIVE.
 - **Asset preview passes (0023:T003, ADR-0022 section 2):** `editor/asset_preview.*` extends this exception with its own direct offscreen passes (a pooled 128 x 128 colour image per thumbnail slot, a 256 x 256 pane image and one shared depth image), recorded before the views' passes with manual transitions the class owns (Undefined once, then ShaderReadOnly and ColorAttachmentWrite around each render). It uses no graph, no shadow map and no cluster buffer, and its renderer uploads no light state (`FrameInput::upload_lights = false`, no light culling). The same revisit conditions apply.
-- **Blocking compute jobs (0024:T001a, ADR-0023 sections 3 and 4):** `Device::run_compute_job` is a named synchronous exception like the texture uploads and the pixel readback: the backend records the caller's compute commands in its own command buffer, submits them on the graphics queue and waits on a private fence before returning, outside `render_frame` and the graph (a call while a frame records is refused). The caller owns every image transition, including the per-subresource ones (`transition_image` with a range) and the resting state; the RHI tracks no state. It is used once per environment load (a stall of an unmeasured duration), adds no per-frame synchronisation owner and no frame-in-flight hazard, and is not a general compute-scheduling or graph-bypass policy; the same revisit conditions apply.
+- **Blocking compute jobs (0024:T001a, ADR-0023 sections 3 and 4):** `Device::run_compute_job` is a named synchronous exception like the pixel readback: the upload service records the caller's compute commands in its own command buffer, submits them on the graphics queue after the pending uploads and waits for them before returning, outside `render_frame` and the graph (a call while a frame records is refused). The caller owns every image transition, including the per-subresource ones (`transition_image` with a range) and the resting state; the RHI tracks no state. It is used once per environment build, plus once for the BRDF lookup (0044:T006: 2.8 to 6.3 ms for a build on an RX 7900 XTX, Debug), adds no per-frame synchronisation owner and no frame-in-flight hazard, and is not a general compute-scheduling or graph-bypass policy; the same revisit conditions apply.
 
 ## KI-0004 — Push-constant headroom and hand-maintained layouts
 
 - **Classification / status / severity:** renderer constraints; ACCEPTED; low.
 - **Owner:** [0008 lighting](../.specify/specs/0008-lighting/spec.md),
   [ADR-0007](decisions/ADR-0007-shader-language.md).
-- The textured-mesh graphics push-constant shape occupies the 128-byte
-  guaranteed-minimum range ([pipeline source](../engine/rhi/vulkan/src/vulkan_pipeline.cpp));
-  not every shader uses this exact shape. New per-draw fields cannot
-  assume spare guaranteed capacity: use an approved uniform/storage
-  representation when this path needs more data.
-- Backend descriptor layouts remain explicit C++ declarations. M5
-  reflection validates the shipped bindless contract, not dynamically
-  generating or automatically validating every later binding.
+- Since 0044:T002 each graphics pipeline declares its own `push_constant_size`, checked against
+  the device limit, as compute pipelines do; the backend no longer fixes a 128-byte range or
+  describes the renderer's layout. The lit shape (`LitPushConstants`, shaders/layouts/frame.slang) still
+  fills the 128 bytes every device guarantees, so new per-draw fields there need an approved
+  uniform/storage representation.
+- **The hand-maintained layouts are gone (0044:T004, ADR-0043 Decision 3).** `shaders/layouts/*.slang`
+  defines every shared record, push-constant block and cap; the build generates the C++ structs
+  (`aurore/gpu_layouts/`) from slangc's reflection, and the Vulkan backend's strides use them. The
+  "hand-maintained layout" entries below are history. Still kept by hand: the byte-addressed
+  vegetation and grass records (their sizes are checked against the shared constants), the vertex
+  streams and the float tuning constants.
+- **Descriptor bindings are reflected (0044:T006-T008, ADR-0043 Decisions 2 and 5).** No shader
+  numbers a resource: slangc assigns sets and bindings, reflection carries them and C++ binds by
+  name. Only the bindless table's layout is an explicit C++ declaration. The binding numbers below
+  are history.
 - 0022:T003a added the 64 B `MaterialParams`, a fifth hand-maintained layout (the C++ struct,
   its Slang mirror, `kMaterialParamsStride` and a reflection-offset test). Per-draw material
   data travels as `material_index` in the existing push constant; the 128-byte shape is unchanged.
@@ -144,9 +154,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - 0035:T001a added the 144 B `AtmosphereParams` (a seventh hand-maintained layout: `lighting::AtmosphereParams`, `atmosphere_params.slang`, `rhi::kAtmosphereParamsSize`, a reflection-offset test in `tests/test_shader_ports.cpp`) at the device-global set-0 binding 14 (ADR-0033 section 2). The push constants are unchanged.
 - 0036:T002 bound the 64 B `FogParams` (an eighth hand-maintained layout: `lighting::FogParams`, its mirror in `shaders/fog_common.slang`, `rhi::kFogParamsSize`; the scene renderer validates the binding slots from reflection and `samples/atmosphere_check` compares the GPU volume with the CPU reference end to end) at the device-global set-0 binding 16, and the integrated fog volume at binding 15 (ADR-0034 section 1). Bindings 5, 6 and 9 (cascades, shadow map, environment record) are now also visible to compute. The post pass's 96 B push constants reuse two pads (`fog_flags`, `far_plane`). 0036:T002a filled the fog injection's push constants to the guaranteed 128 B (both cameras as view rays, the size, jitter, flags and noise drift in the spare components): new per-frame fog data needs a buffer, not a push constant. 0036:T002b used its last two pads for the camera's near and far planes (the cluster lookup of the point lights); the injection's push constants have no spare word left.
 - 0035:T001b turned `EnvironmentParams`'s first pad into `ev100_offset` (the scene's EV100 minus 15, read by the lit and background shaders as the exposure, ADR-0033 section 5); the record stays 176 B and its reflection tests check the new field.
-- **Revisit:** a new per-draw payload or binding change; update the owning
-  layout and shader together. Generation needs its own approved design,
-  not an assumption that M5 already provides it.
+- 0044:T007 removed the set-0 bindings 2 to 14 (lights, clusters, shadows, environment, atmosphere):
+  shaders read them through the reflected `frame` block. 0044:T008 removed the rest (materials, fog,
+  terrain, vegetation) and the pass-input set.
+- **Revisit:** a new per-draw payload.
 
 ## KI-0005 — Shadow bias is not cascade-scale aware
 
@@ -454,11 +465,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Owner:** [0021:T005](../.specify/specs/0021-editor-lit-scene-rendering/tasks.md#atomic-tasks) (the editor's directional shadows), which fixed it before relying on the cascades.
 - **Observed (2026-10-23, 0021:T004 branch):** slangc's reflection JSON for `shaders/textured_mesh.frag.slang` (`ENABLE_SHADOWS=1`) puts `ShadowCascadeData::_pad` (a `float3`) at offset 80, so the `shadowCascades` element stride is 96, while `aurore::shadows::ShadowCascadeData` is 80 bytes (`static_assert`) and the device buffer is written with that stride. Cascade 0 is read correctly; cascades 1-3 are read from offsets 96, 192 and 288 of the CPU data. The same defect in `LightData` was fixed by 0021:T004 (three scalar pads, regression test in `tests/test_shader_ports.cpp`).
 - **Resolution (2026-11-02):** `float3 _pad` replaced by three scalar pads in `shaders/textured_mesh.frag.slang`; `tests/test_shader_ports.cpp` compiles the `ENABLE_SHADOWS=1` fragment shader and checks the reflected `view_projection`, `far_split_depth` and last-pad offsets against `offsetof(ShadowCascadeData, ...)` (mutation: restoring the `float3` fails it). `lighting_demo` ran with validation on and its `G` shadow toggle worked; no before/after pixel comparison exists (its point lights animate and no pre-fix capture was kept). The delivery line is in the 0021 ledger.
+- **Class closed (0044:T004, 2026-12-18):** the C++ record is now generated from the shader's own declaration, with a check on every offset and size, so the two sides can no longer differ.
 
 ## KI-0018 — M19 renderer/editor residual hazards found by the convergence review
 
-- **M42 follow-up (0043:T008):** [M43](../.specify/specs/0044-backend-neutral-rhi/tasks.md) owns the first two hazards (T001, RHI-12) and the failed frame (T002, RHI-9). All three remain open.
-- **Classification / status / severity:** source-derived limitations and latent hazards, none reproduced live (the live matrix never hit them); ACCEPTED pending a later task that touches the same code; low.
+- **M43 follow-up:** [0044:T001](../.specify/specs/0044-backend-neutral-rhi/tasks.md) resolves the first two historical hazards (RHI-12). Buffer uploads check bounds before copying and flush mapped writes. SceneRenderer sizes its instance ring from the device frame count. 0044:T002 resolves the third (RHI-9): when recording or submission throws, `render_frame` submits the queued uploads with an empty frame, presents it and rethrows, so the next frame completes; a lost device throws `rhi::DeviceLostError`. The dropped frame's commands never run, so a caller that keeps image states across frames must restore them; the editor still exits on such an exception.
+- **Classification / status / severity:** source-derived limitations and latent hazards, none reproduced live (the live matrix never hit them); the three RHI hazards are RESOLVED (M43, above), the editor light-feed and test-coverage items are ACCEPTED pending a later task that touches the same code; low.
 - **Owner:** [0021:T007](../.specify/specs/0021-editor-lit-scene-rendering/tasks.md#atomic-tasks) (found by its independent convergence review, 2026-11-02); the code belongs to `engine/scene_renderer`, `engine/rhi/vulkan` and `editor/`.
 - **Hazards (each verified in source on 2026-11-02):**
   - `VulkanResourceManager::upload_buffer_data` for `MemoryUsage::CpuToGpu` maps, copies and unmaps with no `vmaFlushAllocation` and no `offset + size` bound check against the buffer (`engine/rhi/vulkan/src/vulkan_resources.cpp`). The scene renderer's instance buffers are its first real user; it is harmless on host-coherent memory (the RX 7900 XTX used here) but `AUTO_PREFER_HOST` does not guarantee coherence on every device.

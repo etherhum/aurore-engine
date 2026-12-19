@@ -52,7 +52,7 @@ inline constexpr float kGrassMaxLean = 0.35F;
 // The blades bend in the wind as fully flexible plants (wind_bend's flexibility).
 inline constexpr float kGrassFlexibility = 1.0F;
 // The character's pushers: at most this many, the character's position now and its trail.
-inline constexpr std::uint32_t kMaxGrassPushers = 8;
+using gpu_layouts::kMaxGrassPushers;
 // A blade within the pusher's radius is pushed fully; the push falls to 0 this far beyond it (m).
 inline constexpr float kGrassPushFalloff = 0.6F;
 // A fully pushed blade's tip moves this fraction of its height outward (its length kept).
@@ -65,14 +65,14 @@ inline constexpr double kGrassTrailInterval =
 // The blade strip: three rows (bottom, a third, two thirds) of two vertices and the tip; five
 // triangles.
 inline constexpr std::uint32_t kGrassBladeVertexCount = 7;
-inline constexpr std::uint32_t kGrassBladeIndexCount = 15;
+using gpu_layouts::kGrassBladeIndexCount;
 // The grass casts the sun's shadows (0038:T005b) from the blades the main view keeps, culled with
 // their bounding spheres grown by a margin so blades just outside the view still cast into it: the
 // horizontal length of the tallest blade's shadow, at most this (m; a sun lower than about 9
 // degrees casts longer grass shadows, which are cut at the view's edges).
 inline constexpr float kGrassMaxShadowMargin = 4.0F;
 // VegetationParams::flags bit 1: there is grass to generate and draw.
-inline constexpr std::uint32_t kVegetationFlagGrass = 2U;
+using gpu_layouts::kVegetationFlagGrass;
 
 // One pusher: a horizontal position (m), the radius within which blades are fully pushed and the
 // strength in [0, 1] (1 now, falling while it recovers).
@@ -118,7 +118,7 @@ struct GrassBlade {
     std::uint32_t normal;
     std::uint32_t variation;
 };
-static_assert(sizeof(GrassBlade) == 32);
+static_assert(sizeof(GrassBlade) == gpu_layouts::kGrassBladeSize);
 
 // Why a grass input cannot be drawn ("" when it can): no terrain data (fewer than 2 samples, a
 // height or weight span of the wrong size), a non-finite or non-positive spacing, height scale or

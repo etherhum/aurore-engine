@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 using namespace aurore::shader_system;
@@ -109,4 +111,134 @@ TEST_CASE("parse_reflection_json unwraps an unbounded/bindless combined image/sa
     const ShaderParameter* pc = find_by_name(data, "pc");
     REQUIRE(pc != nullptr);
     CHECK(pc->kind == ResourceKind::PushConstant);
+}
+
+namespace {
+
+// A reflection with one parameter block "pass" at set 2 holding `fields`, as slangc writes it.
+std::string block_json(const std::string& fields) {
+    return R"({"parameters": [{"name": "pass",
+        "binding": {"kind": "subElementRegisterSpace", "index": 2},
+        "type": {"kind": "parameterBlock", "elementType": {"kind": "struct", "fields": [)" +
+           fields + "]}}}]}";
+}
+
+std::string field_json(const std::string& name, int binding, const std::string& type) {
+    return R"({"name": ")" + name + R"(", "type": )" + type +
+           R"(, "binding": {"kind": "descriptorTableSlot", "index": )" + std::to_string(binding) +
+           "}}";
+}
+
+constexpr const char* kSampler = R"({"kind": "samplerState"})";
+constexpr const char* kTexture = R"({"kind": "resource", "baseShape": "texture2D"})";
+constexpr const char* kTable =
+    R"({"kind": "array", "elementCount": 0,
+        "elementType": {"kind": "resource", "baseShape": "texture2D"}})";
+
+} // namespace
+
+TEST_CASE("parse_reflection_json reads a parameter block into a bind group layout",
+          "[shader_system][reflection]") {
+    using aurore::rhi::BindingKind;
+    using aurore::rhi::TextureShape;
+    const std::string fields =
+        field_json("flat", 0, kTexture) + "," +
+        field_json("layers", 1,
+                   R"({"kind": "resource", "baseShape": "texture2D", "array": true,
+                       "access": "readWrite"})") +
+        "," + field_json("cube", 2, R"({"kind": "resource", "baseShape": "textureCube"})") + "," +
+        field_json("volume", 3,
+                   R"({"kind": "resource", "baseShape": "texture3D", "access": "readWrite"})") +
+        "," + field_json("read", 4, R"({"kind": "resource", "baseShape": "structuredBuffer"})") +
+        "," +
+        field_json("write", 5,
+                   R"({"kind": "resource", "baseShape": "byteAddressBuffer",
+                       "access": "readWrite"})") +
+        "," + field_json("clamp", 6, kSampler);
+    const ReflectionData data = parse_reflection_json(block_json(fields));
+    CHECK(data.parameters.empty());
+    CHECK_FALSE(data.bindings.bindless_set.has_value());
+    REQUIRE(data.bindings.groups.size() == 1);
+    const aurore::rhi::BindGroupLayout expected{
+        .name = "pass",
+        .set = 2,
+        .entries = {{"flat", 0, BindingKind::SampledTexture, TextureShape::Texture2D},
+                    {"layers", 1, BindingKind::StorageTexture, TextureShape::Texture2DArray},
+                    {"cube", 2, BindingKind::SampledTexture, TextureShape::TextureCube},
+                    {"volume", 3, BindingKind::StorageTexture, TextureShape::Texture3D},
+                    {"read", 4, BindingKind::ReadOnlyBuffer},
+                    {"write", 5, BindingKind::StorageBuffer},
+                    {"clamp", 6, BindingKind::Sampler}}};
+    CHECK(data.bindings.groups.front() == expected);
+}
+
+TEST_CASE("parse_reflection_json recognises the bindless table by its exact layout",
+          "[shader_system][reflection]") {
+    const ReflectionData data = parse_reflection_json(
+        block_json(field_json("repeat", 0, kSampler) + "," + field_json("textures", 1, kTable)));
+    CHECK(data.bindings.bindless_set == 2U);
+    CHECK(data.bindings.groups.empty());
+
+    // Any other block with an unbounded array is refused: the RHI would bind its own layout.
+    for (const std::string& fields :
+         {field_json("textures", 0, kTable),
+          field_json("textures", 0, kTable) + "," + field_json("repeat", 1, kSampler),
+          field_json("repeat", 0, kSampler) + "," + field_json("textures", 2, kTable),
+          field_json("repeat", 0, kSampler) + "," + field_json("textures", 1, kTable) + "," +
+              field_json("extra", 2, kTexture)}) {
+        CAPTURE(fields);
+        CHECK_THROWS_AS(parse_reflection_json(block_json(fields)), std::runtime_error);
+    }
+}
+
+TEST_CASE("parse_reflection_json gives a block the same slots on Metal",
+          "[shader_system][reflection]") {
+    // As slangc 2026.13.1 writes them for -target metal: argument buffers of 8-byte handles.
+    const ReflectionData data = parse_reflection_json(R"({"parameters": [
+        {"name": "pass", "binding": {"kind": "constantBuffer", "index": 6},
+         "type": {"kind": "parameterBlock", "elementType": {"kind": "struct", "fields": [
+            {"name": "history", "type": {"kind": "resource", "baseShape": "texture3D"},
+             "binding": {"kind": "uniform", "offset": 0, "size": 8}},
+            {"name": "clamp", "type": {"kind": "samplerState"},
+             "binding": {"kind": "uniform", "offset": 8, "size": 8}}]}}},
+        {"name": "bindless", "bindings": [{"kind": "constantBuffer", "index": 1},
+                                          {"kind": "subElementRegisterSpace", "index": 1}],
+         "type": {"kind": "parameterBlock", "elementType": {"kind": "struct", "fields": [
+            {"name": "repeat", "type": {"kind": "samplerState"},
+             "binding": {"kind": "uniform", "offset": 0, "size": 8}},
+            {"name": "textures",
+             "type": {"kind": "array", "elementCount": 0,
+                      "elementType": {"kind": "resource", "baseShape": "texture2D"}},
+             "binding": {"kind": "uniform", "offset": 8, "size": 16}}]}}}]})");
+    CHECK(data.bindings.bindless_set == 1U);
+    REQUIRE(data.bindings.groups.size() == 1);
+    const aurore::rhi::BindGroupLayout expected{
+        .name = "pass",
+        .set = 6,
+        .entries = {{"history", 0, aurore::rhi::BindingKind::SampledTexture,
+                     aurore::rhi::TextureShape::Texture3D},
+                    {"clamp", 1, aurore::rhi::BindingKind::Sampler}}};
+    CHECK(data.bindings.groups.front() == expected);
+}
+
+TEST_CASE("parse_reflection_json refuses a block field the RHI cannot bind and names it",
+          "[shader_system][reflection]") {
+    const std::string refused[] = {
+        // Ordinary data would need a constant buffer of its own.
+        R"({"name": "odd", "type": {"kind": "scalar", "scalarType": "float32"},
+            "binding": {"kind": "uniform", "offset": 0, "size": 4}})",
+        field_json("odd", 0, R"({"kind": "resource", "baseShape": "texture2D", "combined": true})"),
+        field_json("odd", 0,
+                   R"({"kind": "resource", "baseShape": "textureCube", "access": "readWrite"})"),
+        field_json("odd", 0, R"({"kind": "resource", "baseShape": "texture1D"})"),
+        field_json("odd", 0,
+                   R"({"kind": "array", "elementCount": 4,
+                       "elementType": {"kind": "resource", "baseShape": "texture2D"}})"),
+        field_json("odd", 0, R"({"kind": "parameterBlock"})"),
+    };
+    for (const std::string& field : refused) {
+        CAPTURE(field);
+        CHECK_THROWS_WITH(parse_reflection_json(block_json(field)),
+                          Catch::Matchers::ContainsSubstring("'pass.odd'"));
+    }
 }

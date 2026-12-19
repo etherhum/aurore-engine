@@ -3,19 +3,21 @@
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "counting_device.hpp"
 #include "fake_rhi.hpp"
+#include "frame_block.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -65,10 +67,6 @@ public:
     void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
         ++dispatches;
     }
-    void bind_pass_inputs(rhi::PipelineHandle, const rhi::PassInputs&) override {
-        ++pass_input_binds;
-    }
-    std::uint32_t pass_input_binds = 0;
     void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {
         ++barriers;
     }
@@ -138,30 +136,91 @@ TEST_CASE("GPU labels follow recorded scene passes and distinguish the asset pre
     CHECK_FALSE(preview_cmd.unbalanced);
 }
 
-TEST_CASE("a scene frame uploads lights and cascades, a preview frame uploads neither",
+TEST_CASE("the frame block holds the frame's own lights, cascades and shadow map",
+          "[scene_renderer][shadows][lighting]") {
+    test::CountingDevice device;
+    device.limits.storage_buffer_offset_alignment = 256;
+    SceneRenderer scene(device, renderer_desc(true));
+    std::vector<lighting::LightData> lights{sun(), {}};
+    lights[1].type = static_cast<std::uint32_t>(lighting::LightType::Point);
+    lights[1].intensity = 7.0F;
+
+    scene.begin_frame(frame_with(lights));
+    CHECK(scene.frame_stats().shadows_active);
+    const test::FrameBlock first(device, scene);
+    const rhi::BufferRange records = first.values().range("lights");
+    CHECK(device.read_record<lighting::LightData>(records).intensity == 3.0F);
+    CHECK(
+        device
+            .read_record<lighting::LightData>(
+                {.buffer = records.buffer, .offset = records.offset + sizeof(lighting::LightData)})
+            .intensity == 7.0F);
+    CHECK(device.read_record<shadows::ShadowCascadeData>(first.values().range("shadow_cascades"))
+              .far_split_depth > 0.0F);
+    const rhi::ImageDesc* shadow_map = device.image_desc(scene.shadow_map_image());
+    REQUIRE(shadow_map != nullptr);
+    CHECK(shadow_map->width == shadows::kShadowMapResolution);
+    CHECK(shadow_map->array_layers == shadows::kCascadeCount);
+    CHECK(first.values().sampled("shadow_map") == scene.shadow_map_image());
+    for (const char* field :
+         {"lights", "shadow_cascades", "environment", "environment_diffuse", "atmosphere"}) {
+        CAPTURE(field);
+        CHECK(first.values().range(field).offset % 256 == 0);
+    }
+
+    // The next frame writes another slice: the first may still be read by the GPU. Without a sun
+    // the first light is black.
+    scene.begin_frame(frame_with({}));
+    const test::FrameBlock second(device, scene);
+    CHECK_FALSE(scene.frame_stats().shadows_active);
+    CHECK(second.values().range("lights").offset != records.offset);
+    CHECK(device.read_record<lighting::LightData>(second.values().range("lights")).intensity ==
+          0.0F);
+    CHECK(device.read_record<lighting::LightData>(records).intensity == 3.0F);
+
+    // The slices come round once every frame in flight has had one.
+    for (std::uint32_t i = 1; i < device.frames_in_flight(); ++i) {
+        scene.begin_frame(frame_with(lights));
+        (void)scene.frame_block();
+    }
+    CHECK(test::FrameBlock(device, scene).values().range("lights").offset == records.offset);
+}
+
+TEST_CASE("the clusters start empty, and two renderers share no frame state",
           "[scene_renderer][preview]") {
     test::CountingDevice device;
     SceneRenderer scene(device, renderer_desc(true));
-    SceneRenderer preview(device, renderer_desc(false));
+    SceneRendererDesc preview_desc = renderer_desc(false);
+    preview_desc.shadows = false;
+    SceneRenderer preview(device, preview_desc);
     const lighting::LightData lights[] = {sun()};
-
     scene.begin_frame(frame_with(lights));
-    CHECK(device.light_uploads() == 1);
-    CHECK(device.cascade_uploads() == 1);
-    CHECK(scene.frame_stats().shadows_active);
 
-    // The preview frame asks for shadows and carries a sun, yet leaves the device state alone.
-    FrameInput preview_input = frame_with(lights);
-    preview_input.upload_lights = false;
-    preview.begin_frame(preview_input);
-    CHECK(device.light_uploads() == 1);
-    CHECK(device.cascade_uploads() == 1);
+    // The preview frame asks for shadows and carries a sun, yet has no shadow map to draw.
+    FrameInput input = frame_with(lights);
+    preview.begin_frame(input);
     CHECK_FALSE(preview.frame_stats().shadows_active);
+    const rhi::ImageDesc* stand_in = device.image_desc(preview.shadow_map_image());
+    REQUIRE(stand_in != nullptr);
+    CHECK(stand_in->width == 1);
+
+    const test::FrameBlock scene_block(device, scene);
+    const test::FrameBlock preview_block(device, preview);
+    for (const char* field : {"lights", "cluster_ranges", "light_indices"}) {
+        CAPTURE(field);
+        CHECK_FALSE(scene_block.values().buffer(field) == preview_block.values().buffer(field));
+    }
+    for (const std::uint8_t byte : device.bytes(preview_block.values().buffer("cluster_ranges"))) {
+        REQUIRE(byte == 0);
+    }
+    RecordingCommandList cmd;
+    preview.record_prepasses(cmd);
+    CHECK(std::ranges::none_of(
+        cmd.labels, [](const std::string& label) { return label.starts_with("Shadow cascade"); }));
 }
 
-TEST_CASE(
-    "a renderer created without light culling never dispatches or touches the cluster buffers",
-    "[scene_renderer][preview]") {
+TEST_CASE("a renderer created without light culling never dispatches",
+          "[scene_renderer][preview]") {
     test::CountingDevice device;
     SceneRenderer scene(device, renderer_desc(true));
     const std::size_t compute_with_culling = device.compute_pipelines_created();
@@ -195,7 +254,7 @@ namespace {
 
 rhi::ImageHandle make_cube(test::CountingDevice& device) {
     return device.create_sampled_image(
-        {.width = 8, .height = 8, .mip_levels = 1, .array_layers = 6, .cube = true}, {});
+        {.width = 32, .height = 32, .mip_levels = 6, .array_layers = 6, .cube = true}, {});
 }
 
 rhi::ImageHandle make_lookup(test::CountingDevice& device) {
@@ -207,13 +266,6 @@ lighting::EnvironmentParams params_with_marker() {
     sh.coefficients[0] = {0.5F, 0.25F, 0.125F};
     sh.coefficients[8] = {-1.0F, 2.0F, 3.0F};
     return lighting::make_environment_params(sh, 6);
-}
-
-lighting::EnvironmentParams uploaded_params(const test::CountingDevice& device) {
-    REQUIRE(device.environment_bytes().size() == sizeof(lighting::EnvironmentParams));
-    lighting::EnvironmentParams params;
-    std::memcpy(&params, device.environment_bytes().data(), sizeof(params));
-    return params;
 }
 
 } // namespace
@@ -228,6 +280,7 @@ TEST_CASE("prepare_environment applies the authored intensity and yaw to the map
         {.map = &map, .brdf_lookup = lookup, .intensity = 2.5F, .yaw_degrees = 90.0F});
     REQUIRE(record.active);
     CHECK(record.cube == map.specular_cube());
+    CHECK(record.mip_count == 6);
     CHECK(record.brdf_lookup == lookup);
     CHECK(record.params.intensity == 2.5F);
     CHECK(record.params.yaw_cos == Approx(0.0F).margin(1e-6));
@@ -276,8 +329,8 @@ TEST_CASE("prepare_environment gives no environment without a usable map and loo
     device.destroy_image(lookup);
 }
 
-TEST_CASE("a scene frame binds and uploads the environment, a frame without one restores the "
-          "placeholders",
+TEST_CASE("a scene frame's block holds its environment, a frame without one black images and a "
+          "zeroed record",
           "[scene_renderer][environment]") {
     test::CountingDevice device;
     SceneRenderer scene(device, renderer_desc(true));
@@ -289,26 +342,25 @@ TEST_CASE("a scene frame binds and uploads the environment, a frame without one 
         .map = &map, .brdf_lookup = lookup, .intensity = 3.0F, .yaw_degrees = 180.0F};
     scene.begin_frame(input);
     CHECK(scene.frame_stats().environment_active);
-    CHECK(device.environment_binds() == 1);
-    CHECK(device.rejected_environment_binds() == 0);
-    CHECK(device.environment_uploads() == 1);
-    CHECK(device.bound_environment_cube() == map.specular_cube());
-    CHECK(device.bound_environment_brdf_lookup() == lookup);
-    lighting::EnvironmentParams uploaded = uploaded_params(device);
+    const test::FrameBlock lit(device, scene);
+    CHECK(lit.image("environment_specular") == map.specular_cube());
+    CHECK(lit.values().value<rhi::SampledTextureView>("environment_specular").mip_count == 6);
+    CHECK(lit.image("environment_brdf") == lookup);
+    CHECK_FALSE(lit.sky_diffuse().valid()); // the record's own coefficients
+    lighting::EnvironmentParams uploaded = test::FrameBlock(device, scene).environment();
     CHECK(uploaded.intensity == 3.0F);
     CHECK(uploaded.yaw_cos == Approx(-1.0F));
     CHECK(uploaded.yaw_sin == Approx(0.0F).margin(1e-6));
     CHECK(uploaded.diffuse_sh[8][1] == 2.0F);
     CHECK((uploaded.flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
 
-    // The environment is gone: the next frame binds the null pair and uploads a zeroed record.
+    // The environment is gone with the next frame.
     scene.begin_frame(frame_with({}));
     CHECK_FALSE(scene.frame_stats().environment_active);
-    CHECK(device.environment_binds() == 2);
-    CHECK(device.environment_uploads() == 2);
-    CHECK_FALSE(device.bound_environment_cube().valid());
-    CHECK_FALSE(device.bound_environment_brdf_lookup().valid());
-    uploaded = uploaded_params(device);
+    const test::FrameBlock unlit(device, scene);
+    CHECK_FALSE(unlit.image("environment_specular").valid());
+    CHECK_FALSE(unlit.image("environment_brdf").valid());
+    uploaded = test::FrameBlock(device, scene).environment();
     CHECK(uploaded.flags == 0);
     CHECK(uploaded.intensity == 1.0F);
     CHECK(uploaded.diffuse_sh[0][0] == 0.0F);
@@ -325,32 +377,34 @@ TEST_CASE("a scene frame uploads its exposure on the environment record with or 
     const rhi::ImageHandle lookup = make_lookup(device);
 
     scene.begin_frame(frame_with({}));
-    CHECK(uploaded_params(device).ev100_offset == 0.0F);
+    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 0.0F);
 
     FrameInput input = frame_with({});
     input.ev100 = 12.0F;
     scene.begin_frame(input);
-    CHECK(uploaded_params(device).ev100_offset == -3.0F);
-    CHECK(uploaded_params(device).flags == 0); // still no environment
+    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == -3.0F);
+    CHECK(test::FrameBlock(device, scene).environment().flags == 0); // still no environment
 
     input.environment = {.map = &map, .brdf_lookup = lookup};
     input.ev100 = 16.5F;
     scene.begin_frame(input);
-    CHECK(uploaded_params(device).ev100_offset == 1.5F);
-    CHECK((uploaded_params(device).flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
+    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 1.5F);
+    CHECK((test::FrameBlock(device, scene).environment().flags &
+           lighting::kEnvironmentFlagHasEnvironment) != 0);
 
     // A non-finite exposure is the default.
     input.ev100 = std::numeric_limits<float>::quiet_NaN();
     scene.begin_frame(input);
-    CHECK(uploaded_params(device).ev100_offset == 0.0F);
+    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 0.0F);
     input.ev100 = std::numeric_limits<float>::infinity();
     scene.begin_frame(input);
-    CHECK(uploaded_params(device).ev100_offset == 0.0F);
+    CHECK(test::FrameBlock(device, scene).environment().ev100_offset == 0.0F);
 
     // A finite EV100 outside the authorable range is clamped.
     input.ev100 = 1000.0F;
     scene.begin_frame(input);
-    CHECK(uploaded_params(device).ev100_offset == core::kMaxEv100 - core::kDefaultEv100);
+    CHECK(test::FrameBlock(device, scene).environment().ev100_offset ==
+          core::kMaxEv100 - core::kDefaultEv100);
 
     // The record's exposure is core::exposure_from_ev100 of the frame's EV100.
     CHECK(core::exposure_from_ev100(core::kDefaultEv100 - 3.0F) ==
@@ -358,31 +412,22 @@ TEST_CASE("a scene frame uploads its exposure on the environment record with or 
     device.destroy_image(lookup);
 }
 
-TEST_CASE("a preview frame never binds or uploads the environment", "[scene_renderer][preview]") {
+TEST_CASE("a preview frame has no environment", "[scene_renderer][preview]") {
     test::CountingDevice device;
-    SceneRenderer scene(device, renderer_desc(true));
     SceneRenderer preview(device, renderer_desc(false));
     const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
     const rhi::ImageHandle lookup = make_lookup(device);
 
-    FrameInput scene_input = frame_with({});
-    scene_input.environment = {.map = &map, .brdf_lookup = lookup};
-    scene.begin_frame(scene_input);
-    REQUIRE(device.environment_binds() == 1);
-    REQUIRE(device.environment_uploads() == 1);
-
-    // The preview frame even carries an environment, as a caller that shares the input might.
-    FrameInput preview_input = frame_with({});
-    preview_input.upload_lights = false;
-    preview_input.upload_environment = false;
-    preview_input.environment = {.map = &map, .brdf_lookup = lookup, .intensity = 9.0F};
-    preview.begin_frame(preview_input);
+    // Even when it carries one, as a caller that shares the input might.
+    FrameInput input = frame_with({});
+    input.upload_lights = false;
+    input.upload_environment = false;
+    input.environment = {.map = &map, .brdf_lookup = lookup, .intensity = 9.0F};
+    preview.begin_frame(input);
     CHECK_FALSE(preview.frame_stats().environment_active);
-    CHECK(device.environment_binds() == 1);
-    CHECK(device.environment_uploads() == 1);
-    CHECK(device.bound_environment_cube() == map.specular_cube());
-    // Still the scene frame's record (the default intensity, ADR-0033 section 5), not 9.
-    CHECK(uploaded_params(device).intensity == core::kRelativeIntensityScale);
+    const test::FrameBlock block(device, preview);
+    CHECK(block.environment().flags == 0);
+    CHECK_FALSE(block.image("environment_specular").valid());
     device.destroy_image(lookup);
 }
 
@@ -598,14 +643,13 @@ TEST_CASE("with a sky the background is the sky only when the frame recorded its
     device.destroy_image(lookup);
 }
 
-TEST_CASE("an environment and its background use no texture or material slot",
+TEST_CASE("an environment and its background use no texture slot",
           "[scene_renderer][environment]") {
     test::CountingDevice device;
     SceneRenderer scene(device, background_desc(true));
     const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
     const rhi::ImageHandle lookup = make_lookup(device);
     const std::uint32_t free_slots = device.free_texture_slots();
-    const std::size_t materials = device.live_materials();
 
     FrameInput input = frame_with({});
     input.environment = {.map = &map, .brdf_lookup = lookup, .background = true};
@@ -615,7 +659,35 @@ TEST_CASE("an environment and its background use no texture or material slot",
     CHECK(device.textures_created() == 0);
     CHECK(device.live_textures() == 0);
     CHECK(device.free_texture_slots() == free_slots);
-    CHECK(device.live_materials() == materials);
-    CHECK(device.materials_created() == 0);
     device.destroy_image(lookup);
+}
+
+TEST_CASE("a frame draws with its own copy of the material records",
+          "[scene_renderer][materials]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(false));
+    std::vector<gpu_layouts::MaterialParams> materials(2);
+    materials[0].roughness = 0.25F;
+    materials[1].roughness = 0.75F;
+    FrameInput input = frame_with({});
+    input.materials = materials;
+
+    scene.begin_frame(input);
+    materials[1].roughness = 0.5F; // an edit after begin_frame belongs to the next frame
+    const test::SceneBlock first(device, scene);
+    CHECK(first.material(0).roughness == 0.25F);
+    CHECK(first.material(1).roughness == 0.75F);
+
+    // The next frame writes another slice: the frame in flight keeps what it was recorded with.
+    scene.begin_frame(input);
+    const test::SceneBlock second(device, scene);
+    CHECK(second.material(1).roughness == 0.5F);
+    CHECK(first.material(1).roughness == 0.75F);
+
+    materials.resize(gpu_layouts::kMaxMaterials);
+    input.materials = materials;
+    CHECK_NOTHROW(scene.begin_frame(input));
+    materials.emplace_back();
+    input.materials = materials;
+    CHECK_THROWS_AS(scene.begin_frame(input), std::invalid_argument);
 }

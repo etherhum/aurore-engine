@@ -7,6 +7,7 @@
 // World frame of an environment (shared with environment_common.slang): y up, the centre of the
 // equirect image looks down -z, +x is to the right of that centre, the first scanline is up.
 
+#include <aurore/gpu_layouts/environment.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/device.hpp>
 
@@ -31,7 +32,7 @@ inline constexpr std::uint32_t kEnvironmentSpecularFaceSize = 256;
 inline constexpr std::uint32_t kEnvironmentSpecularMipCount = 6;
 inline constexpr std::uint32_t kEnvironmentBrdfLookupSize = 128;
 
-inline constexpr std::uint32_t kEnvironmentFlagHasEnvironment = 1;
+using gpu_layouts::kEnvironmentFlagHasEnvironment; // EnvironmentParams::flags
 
 // NaN and negative values become 0, values above kEnvironmentHalfFloatMax are capped to it.
 [[nodiscard]] float sanitize_radiance(float value) noexcept;
@@ -87,41 +88,25 @@ struct DiffuseSh {
 [[nodiscard]] DiffuseSh project_cube_diffuse_sh(std::span<const float> rgb,
                                                 std::uint32_t face_size);
 
-// The environment parameter record (set 0, binding 9, rhi::kEnvironmentParamsSize bytes). Must
-// match EnvironmentParams of shaders/environment_params.slang (tests/test_shader_ports.cpp).
-struct EnvironmentParams {
-    float diffuse_sh[9][4] = {};
-    float intensity = 1.0F;
-    float yaw_cos = 1.0F;
-    float yaw_sin = 0.0F;
-    float mip_count = 0.0F;
-    std::uint32_t flags = 0;
-    // The scene's exposure relative to the default (ADR-0033 section 5, 0035:T001b): EV100 minus
-    // core::kDefaultEv100. The lit and background shaders multiply radiance by
-    // core::exposure_from_ev100(core::kDefaultEv100 + ev100_offset) before the tone map, so a
-    // zeroed record (a renderer that never uploads one) is the default exposure. Written by the
-    // scene renderer whether or not the frame has an environment.
-    float ev100_offset = 0.0F;
-    std::uint32_t _pad[2] = {0, 0};
-};
+// The environment parameter record, defined in
+// shaders/layouts/environment.slang. `ev100_offset` is the scene's EV100 minus core::kDefaultEv100:
+// the shaders multiply radiance by core::exposure_from_ev100(core::kDefaultEv100 + ev100_offset)
+// before the tone map.
+using gpu_layouts::EnvironmentParams;
 
-static_assert(sizeof(EnvironmentParams) == rhi::kEnvironmentParamsSize);
-static_assert(offsetof(EnvironmentParams, diffuse_sh) == 0);
-static_assert(offsetof(EnvironmentParams, intensity) == 144);
-static_assert(offsetof(EnvironmentParams, yaw_cos) == 148);
-static_assert(offsetof(EnvironmentParams, yaw_sin) == 152);
-static_assert(offsetof(EnvironmentParams, mip_count) == 156);
-static_assert(offsetof(EnvironmentParams, flags) == 160);
-static_assert(offsetof(EnvironmentParams, ev100_offset) == 164);
-static_assert(offsetof(EnvironmentParams, _pad) == 168);
+// The bytes of the nine diffuse coefficients (nine vec4), which lead the record. The shaders read
+// them through a buffer of their own, so that a compute job can supply them (ADR-0033 section 4).
+inline constexpr std::size_t kEnvironmentDiffuseShSize = sizeof(gpu_layouts::EnvironmentDiffuse);
+static_assert(kEnvironmentDiffuseShSize == sizeof(EnvironmentParams::diffuse_sh) &&
+              offsetof(EnvironmentParams, diffuse_sh) == 0);
 
 // has_environment set, the SH copied in (alpha 0), intensity 1, yaw 0, `mip_count` levels.
 [[nodiscard]] EnvironmentParams make_environment_params(const DiffuseSh& sh,
                                                         std::uint32_t mip_count) noexcept;
 
 // Owns the prefiltered specular cube image of one built environment (RAII): the cube is destroyed
-// through Device::destroy_image (deferred while frames are in flight, and a bound cube returns its
-// placeholder) when the map is reset, replaced or destroyed. Move-only; the device must outlive it.
+// through Device::destroy_image (deferred while frames are in flight) when the map is reset,
+// replaced or destroyed. Move-only; the device must outlive it.
 class EnvironmentMap {
 public:
     EnvironmentMap() = default;

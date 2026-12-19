@@ -164,6 +164,7 @@ Use `aurore [--pid PID] COMMAND`. Without a PID exactly one `aurore_editor.exe` 
 | `play start`, `play pause`, `play step`, `play stop` | Start or resume, pause, advance one paused tick, or restore the authored scene. |
 | `capture [PATH]` | Save the rendered view to a new PNG (default `capture.png` in the client's working directory). The reply includes `result.data.path`, `width` and `height`. |
 | `logs` | Read the last 256 lines. Continue with `run editor.logs '{"after":123,"limit":32}'` using the previous `result.data.cursor`. |
+| `run editor.frame` | Read `result.data.frames_in_flight`, `capabilities` and `memory_budget` alongside the frame number. Usage and budget are device-local bytes. When `capabilities.memory_budget` is false, VMA estimates both. Bindless limits are hardware ceilings per descriptor type, independent of the current table size. |
 | `wait-frames N` | Wait for at least N frame advances (1–1000000) from an initial probe. Print only the final reply. |
 | `run NAME [JSON]` | Invoke a registry command with named arguments. Discover schemas with `run commands.list`. Supply paths to file commands to avoid an interactive dialog. |
 

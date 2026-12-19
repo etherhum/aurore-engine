@@ -37,33 +37,22 @@
 
 // FOLIAGE (0038:T003a, ADR-0037 section 5): 1 (compiled as
 // foliage_mesh.vert.slang) bends every vertex of a culled plant in the scene's wind through
-// wind.slang, reading the wind from the VegetationParams record (set 0 binding 18) and the plant's
+// wind.slang, reading the wind from the scene block's vegetation record and the plant's
 // flexibility from its foliage word (InstanceData::reserved). The plant's origin is its model's
 // translation. Normals are not bent (Sousa 2007). The shadow stages share the same function.
+import layouts.frame;
+
 #ifndef FOLIAGE
 #define FOLIAGE 0
 #endif
 
 #if FOLIAGE
-#include "vegetation_params.slang"
+#include "scene_block.slang"
 #include "wind.slang"
-
-[[vk::binding(18, 0)]]
-StructuredBuffer<VegetationParams> vegetation_params;
 #endif
 
-struct PushConstants {
-    float4x4 view_projection;
-    uint bindless_texture_index;
-    uint material_index;
-    float3 camera_position;
-    float3 camera_forward;
-    float screen_width;
-    float screen_height;
-};
-
 [[vk::push_constant]]
-PushConstants pc;
+LitPushConstants pc;
 
 struct VertexOutput {
     float4 position : SV_Position;
@@ -92,7 +81,7 @@ struct VertexOutput {
     float3 world_position = inModelColumn0.xyz * inPosition.x + inModelColumn1.xyz * inPosition.y +
                             inModelColumn2.xyz * inPosition.z + inModelColumn3.xyz;
 #if FOLIAGE
-    const VegetationParams vegetation = vegetation_params[0];
+    const VegetationParams vegetation = scene.vegetation[0];
     world_position = wind_bend(world_position, inModelColumn3.xyz, foliage_flexibility(inFlags.y),
                                vegetation.wind, vegetation.wind_time);
 #endif

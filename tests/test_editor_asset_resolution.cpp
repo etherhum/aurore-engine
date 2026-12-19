@@ -368,9 +368,8 @@ TEST_CASE("Material references resolve once per distinct id and report an unreso
     CHECK(session.manager.find_material(good) != nullptr);
     CHECK(session.manager.find_material(broken) == nullptr);
     CHECK(session.manager.find_material(stale) == nullptr);
-    // One device slot for the one loadable material; the failures leaked none.
-    CHECK(session.device.materials_created() == 1);
-    CHECK(session.device.live_materials() == 1);
+    // One slot for the one loadable material; the failures leaked none.
+    CHECK(session.manager.material_table().size() == 1);
 }
 
 TEST_CASE("A scene without material references resolves no material", "[editor][resolution]") {
@@ -385,7 +384,7 @@ TEST_CASE("A scene without material references resolves no material", "[editor][
 
     CHECK(resolution.distinct_ids == 0);
     CHECK(resolution.unresolved.empty());
-    CHECK(session.device.materials_created() == 0);
+    CHECK(session.manager.material_table().records().empty());
 }
 
 TEST_CASE("A saved scene reloads its material references in a fresh session and keeps an "

@@ -1,11 +1,6 @@
 // Ported from textured_mesh.frag (GLSL) to Slang per M5 (ADR-0007).
-// Bindless texture array (M3's Descriptor Indexing model): a single
-// update-after-bind combined image/sampler array at set 0, binding 0,
-// indexed by the push constant's bindless_texture_index. NonUniform
-// indexing is required since the index is a per-draw dynamic value,
-// not a compile-time constant (matches the original GLSL's
-// `nonuniformEXT` - Slang/HLSL's equivalent is
-// NonUniformResourceIndex()).
+// Textures come from the bindless table (bindless.slang), by the slots of
+// the material record and of the push constants.
 //
 // USE_ALPHA_TEST permutation (T014, given its real use by 0038:T001, ADR-0037 section 2): 1 adds
 // the alpha test of masked materials (material flag bit 0, the material's cutoff, mip-sharpened
@@ -21,15 +16,8 @@
 // is bound - no extra push-constant bytes needed, the push constant
 // is already at its 128-byte maximum, see T010).
 //
-// Material parameters (spec 0006 T007, widened by 0022:T003a): a single fixed-capacity
-// storage buffer at set 0, binding 1 (kMaterialBufferDescriptorBinding,
-// engine/rhi/include/aurore/rhi/descriptor.hpp), indexed by the push
-// constant's material_index - not a descriptor array (see
-// research.md). MaterialParams' field order/sizes here must match
-// aurore::materials::MaterialParams
-// (engine/materials/include/aurore/materials/material_params.hpp)
-// exactly, byte-for-byte (64 B, std430) - tests/test_shader_ports.cpp compares the field
-// offsets slangc reflects for the `materials` buffer with the C++ struct.
+// Material parameters (spec 0006 T007, widened by 0022:T003a): the scene block's table, indexed by
+// the push constant's material_index. The record is MaterialParams of layouts/material.slang.
 //
 // The lighting (BRDF, clustered lights, cascaded shadows, environment ambient, preview rig and the
 // output convention) lives in lit_common.slang since 0037:T002a, shared with the terrain
@@ -65,8 +53,7 @@
 
 #include "lit_common.slang"
 
-// MaterialParams, the `materials` buffer and the alpha test (0038:T001) are shared with the
-// alpha-tested shadow caster.
+// The alpha test (0038:T001) is shared with the alpha-tested shadow caster.
 #include "material_params.slang"
 
 // The 4x4 ordered-dither threshold of a pixel, in (0, 1): (Bayer index + 0.5) / 16 (0038:T003).
@@ -101,7 +88,7 @@ float4 sample_map(uint texture_index, float2 uv, float4 neutral) {
     if (texture_index == kInvalidBindlessIndex) {
         return neutral;
     }
-    return textures[NonUniformResourceIndex(texture_index)].Sample(uv);
+    return sample_texture(texture_index, uv);
 }
 
 // The shading normal: the interpolated geometric normal, perturbed by the tangent-space normal
@@ -112,9 +99,7 @@ float3 shading_normal(MaterialParams material, FragmentInput input, float3 N) {
     if (material.normal_texture != kInvalidBindlessIndex) {
         // Sampled before any per-pixel test: the implicit derivatives need uniform control flow,
         // and the tangent test below can differ inside a 2x2 quad.
-        const float3 sampled =
-            textures[NonUniformResourceIndex(material.normal_texture)].Sample(input.uv).xyz * 2.0 -
-            1.0;
+        const float3 sampled = sample_texture(material.normal_texture, input.uv).xyz * 2.0 - 1.0;
         const float3 tangent = input.world_tangent.xyz - N * dot(N, input.world_tangent.xyz);
         // A zero tangent (no UVs, light markers) or one parallel to the normal has no basis.
         if (dot(tangent, tangent) > 1e-12) {
@@ -134,11 +119,11 @@ float4 shade(FragmentInput input) {
     const float3 worldNormal = input.world_normal;
     const float4 fragCoord = input.frag_coord;
 
-    MaterialParams material = materials[NonUniformResourceIndex(pc.material_index)];
+    MaterialParams material = scene.materials[pc.material_index];
     const uint texture_index = material.base_color_texture != kInvalidBindlessIndex
                                    ? material.base_color_texture
                                    : pc.bindless_texture_index;
-    const float4 sampled = textures[NonUniformResourceIndex(texture_index)].Sample(fragUV);
+    const float4 sampled = sample_texture(texture_index, fragUV);
     // The instance colour tints the material albedo (the editor's per-entity colour).
     const float3 albedo = sampled.rgb * material.albedo.rgb * input.instance_color.rgb;
     const float alpha = sampled.a * material.albedo.a * input.instance_color.a;

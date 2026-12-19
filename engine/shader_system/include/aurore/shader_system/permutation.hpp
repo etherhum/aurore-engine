@@ -6,6 +6,9 @@
 
 namespace aurore::shader_system {
 
+// `-D<key>=<value>` pairs selecting one permutation of a shader.
+using ShaderDefines = std::vector<std::pair<std::string, std::string>>;
+
 // One permutation axis: a preprocessor key and the set of values it can
 // take (each compiled as `-D<name>=<value>` to slangc). Declared by hand
 // per shader (see the sibling `<shader>.slang.json` format decided in
@@ -21,11 +24,11 @@ struct PermutationKey {
 // means "compile with no -D flags at all" (the common case: a shader
 // with no permutation keys declared).
 struct PermutationCombination {
-    std::vector<std::pair<std::string, std::string>> defines;
+    ShaderDefines defines;
 
     // Deterministic string identifying this combination, used both for
     // the compiled artifact's file name (per plan.md:
-    // `<shader>.<KEY>=<VALUE>[,...].spv`) and for cache keys. Empty for
+    // `<shader>.<KEY>=<VALUE>[,...].<format extension>`) and for cache keys. Empty for
     // the no-permutation combination.
     [[nodiscard]] std::string suffix() const;
 };

@@ -11,13 +11,13 @@ add_library(aurore_rhi STATIC
     vulkan/src/vulkan_frame_context.cpp
     vulkan/src/vulkan_timings.cpp
     vulkan/src/vulkan_barriers.cpp
+    vulkan/src/vulkan_upload_service.cpp
     vulkan/src/vulkan_resources.cpp
-    vulkan/src/vulkan_descriptors.cpp
+    vulkan/src/vulkan_bindless_table.cpp
     vulkan/src/vulkan_pipeline.cpp
     vulkan/src/vulkan_vertex_input.cpp
     vulkan/src/vulkan_command_list.cpp
-    vulkan/src/vulkan_compute_job.cpp
-    vulkan/src/vulkan_pass_inputs.cpp
+    vulkan/src/vulkan_bind_groups.cpp
     vulkan/src/vulkan_device.cpp
     vulkan/src/vulkan_native_handles.cpp
 )

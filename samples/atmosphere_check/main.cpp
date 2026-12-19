@@ -1,16 +1,17 @@
 // atmosphere_check - 0035:T001a, T002a and T002b (ADR-0033 sections 1, 3 and 4) real-GPU check of
 // the atmosphere lookups. The scene renderer builds the transmittance and multiple-scattering
 // lookups and the per-frame aerial-perspective volume in-frame for a sky
-// (SceneRenderer::record_prepasses); a full-screen pass copies the bound lookups (set 0 bindings 10
-// and 11) or one slice of the volume (binding 13) into an R32G32_UINT target as raw float bits,
+// (SceneRenderer::record_prepasses); a full-screen pass copies the lookups of the renderer's frame
+// block (SceneRenderer::frame_block) or one slice of the volume into an R32G32_UINT target as raw
+// float bits,
 // which are read back texel by texel (Device::read_image_pixel_uint2_sync) and compared with the
 // CPU reference of engine/lighting (the test oracle): the volume along sampled camera rays, for the
 // frame's camera and sun. Two sky settings are checked in turn, so the second one also proves the
 // rebuild on change. Validation is on. Exits 0 when every compared texel is within the tolerances
 // below, 1 otherwise (each failure is logged). 0035:T002b adds the GPU diffuse projection of a
-// known cube against the CPU projection, read back through the environment record after the copy of
-// Device::bind_environment_diffuse, and the renderer's own sky environment end to end. 0036:T002
-// adds the integrated fog volume (set 0 binding 15) along sampled camera rays against the CPU
+// known cube against the CPU projection, read back as the frame block's environment_diffuse, and
+// the renderer's own sky environment end to end. 0036:T002
+// adds the frame block's integrated fog volume along sampled camera rays against the CPU
 // reference of engine/lighting/fog (each froxel's medium lit by the frame's sun and the sky's
 // ambient, integrated front to back), for a height fog under the Earth sky. 0036:T002b adds a point
 // lamp to that check: the injection reads it from the clusters of the light-culling pass, so the
@@ -18,6 +19,7 @@
 #include <aurore/core/light_units.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
+#include <aurore/gpu_layouts/demo.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/fog.hpp>
@@ -25,14 +27,13 @@
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
+#include <aurore/shader_system/shader_library.hpp>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
@@ -49,21 +50,11 @@ using aurore::platform::WindowDesc;
 namespace rhi = aurore::rhi;
 namespace lighting = aurore::lighting;
 namespace scene_renderer = aurore::scene_renderer;
+namespace shader_system = aurore::shader_system;
 
 namespace {
 
-// Matches atmosphere_check.frag.slang's PushConstants.
-struct CheckPushConstants {
-    std::uint32_t lookup;
-    std::uint32_t channel_pair;
-    std::uint32_t width;
-    std::uint32_t height;
-    std::uint32_t depth = 1;
-    std::uint32_t slice = 0;
-    std::uint32_t _pad0 = 0;
-    std::uint32_t _pad1 = 0;
-};
-static_assert(sizeof(CheckPushConstants) == 32);
+using CheckPushConstants = aurore::gpu_layouts::AtmosphereCheckPushConstants;
 
 // Tolerances (recorded in the 0035:T001a evidence): the transmittance pass runs the same 40-step
 // march as the reference, so only float evaluation and half-float storage separate them; the
@@ -86,22 +77,6 @@ constexpr float kAerialTransmittanceAbsolute = 2e-3F;
 constexpr float kFogInscatterAbsolute = 1e-6F;
 constexpr float kFogInscatterRelative = 5e-3F;
 constexpr float kFogTransmittanceAbsolute = 2e-3F;
-
-std::vector<std::uint8_t> read_binary_file(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        throw std::runtime_error("Failed to open file: " + aurore::core::to_utf8(path));
-    }
-    const auto size = static_cast<std::size_t>(file.tellg());
-    std::vector<std::uint8_t> buffer(size);
-    file.seekg(0);
-    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(size));
-    return buffer;
-}
-
-std::vector<std::uint8_t> load_shader(const std::string& filename) {
-    return read_binary_file(aurore::core::path_from_utf8(AURORE_SHADERS_DIR) / filename);
-}
 
 struct Targets {
     rhi::ImageHandle color{};
@@ -161,11 +136,11 @@ int main() {
         renderer_desc.atmosphere = true;
         scene_renderer::SceneRenderer renderer(*device, renderer_desc);
 
-        const auto vert_spv = load_shader("environment_background.vert.slang.spv");
-        const auto frag_spv = load_shader("atmosphere_check.frag.slang.spv");
+        shader_system::ShaderLibrary shaders(aurore::core::path_from_utf8(AURORE_SHADERS_DIR),
+                                             device->capabilities().shader_format);
         rhi::GraphicsPipelineDesc check_desc{};
-        check_desc.vertex_shader = {.stage = rhi::ShaderStage::Vertex, .spirv = vert_spv};
-        check_desc.fragment_shader = {.stage = rhi::ShaderStage::Fragment, .spirv = frag_spv};
+        check_desc.vertex_shader = shaders.load("environment_background.vert");
+        check_desc.fragment_shader = shaders.load("atmosphere_check.frag");
         check_desc.topology = rhi::PrimitiveTopology::TriangleList;
         check_desc.cull_mode = rhi::CullMode::None;
         check_desc.depth_test_enable = false;
@@ -173,6 +148,7 @@ int main() {
         check_desc.depth_attachment_format = rhi::Format::D32_SFLOAT;
         check_desc.color_attachment_format = rhi::Format::R8G8B8A8_UNORM;
         check_desc.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
+        check_desc.push_constant_size = sizeof(CheckPushConstants);
         const rhi::PipelineHandle check_pipeline = device->create_graphics_pipeline(check_desc);
 
         Targets targets;
@@ -210,10 +186,13 @@ int main() {
         std::vector<lighting::LightData> frame_lights = {sun};
 
         bool aerial_applied = false;
-        // `settings` null: a frame without the renderer (only the copy pass). `fog` (0036:T002):
+        // `settings` null: a frame without a sky, lit by `environment`. A valid `diffuse` takes the
+        // place of the frame block's environment_diffuse. `fog` (0036:T002):
         // the frame's fog, unshadowed (no caster, and the comparison beyond a cascade's depth
         // range is not the reference's concern), so every froxel sees the sun.
         const lighting::FogSettings* fog = nullptr;
+        scene_renderer::EnvironmentFrame environment{};
+        rhi::BufferHandle diffuse{};
         // 0036:T002a: every fog frame resets the temporal history, so the volume a frame copies is
         // that frame's injection alone, sampled at that frame's slice jitter (logged here) with the
         // noise drifted to a fixed time.
@@ -221,30 +200,33 @@ int main() {
         constexpr double kFogCheckTime = 37.25; // s
         const auto render_copy = [&](const lighting::AtmosphereSettings* settings,
                                      const CheckPushConstants& push) -> bool {
-            bool rebuild = false;
-            if (settings != nullptr) {
-                scene_renderer::FrameInput input;
-                input.camera = camera;
-                input.render_width = 64;
-                input.render_height = 64;
-                input.lights = frame_lights;
-                input.atmosphere = settings;
-                input.fog = fog;
-                input.shadows_enabled = fog == nullptr;
-                input.reset_fog_history = true;
-                input.time_seconds = kFogCheckTime;
-                renderer.begin_frame(input);
-                if (fog != nullptr) {
-                    fog_jitters.push_back(renderer.frame_stats().fog_jitter);
-                }
-                rebuild = renderer.frame_stats().atmosphere_rebuild;
-                aerial_applied = renderer.frame_stats().aerial_perspective_active;
+            scene_renderer::FrameInput input;
+            input.camera = camera;
+            input.render_width = 64;
+            input.render_height = 64;
+            input.lights = frame_lights;
+            input.environment = environment;
+            input.atmosphere = settings;
+            input.fog = fog;
+            input.shadows_enabled = fog == nullptr;
+            input.reset_fog_history = true;
+            input.time_seconds = kFogCheckTime;
+            renderer.begin_frame(input);
+            if (fog != nullptr) {
+                fog_jitters.push_back(renderer.frame_stats().fog_jitter);
             }
+            const bool rebuild = renderer.frame_stats().atmosphere_rebuild;
+            aerial_applied = renderer.frame_stats().aerial_perspective_active;
             for (int attempt = 0; attempt < 10; ++attempt) {
                 app.window().pump_events();
                 const bool rendered = device->render_frame([&](rhi::CommandList& cmd) {
-                    if (settings != nullptr) {
-                        renderer.record_prepasses(cmd);
+                    renderer.record_prepasses(cmd);
+                    const std::span<const rhi::BindGroupResource> shared = renderer.frame_block();
+                    std::vector<rhi::BindGroupResource> frame(shared.begin(), shared.end());
+                    for (rhi::BindGroupResource& resource : frame) {
+                        if (diffuse.valid() && resource.name == "environment_diffuse") {
+                            resource.value = rhi::BufferRange{.buffer = diffuse};
+                        }
                     }
                     const rhi::ResourceState color_before =
                         targets.initialised ? rhi::ResourceState::ColorAttachmentWrite
@@ -263,6 +245,7 @@ int main() {
                                                    .depth_image = targets.depth,
                                                    .auxiliary_color_image = targets.bits});
                     cmd.bind_pipeline(check_pipeline);
+                    cmd.bind_group(check_pipeline, "frame", frame);
                     cmd.push_constants(check_pipeline, &push, sizeof(push));
                     cmd.draw(3);
                     cmd.end_rendering();
@@ -312,9 +295,8 @@ int main() {
 
         // 0035:T002b: the GPU diffuse projection (environment_diffuse_projection.comp.slang, the
         // job the sky environment runs) of a known cube level against the CPU projection of the
-        // same half-float texels, read back from the environment record after
-        // Device::bind_environment_diffuse copied the job's buffer into it. Runs before any frame
-        // of the renderer, which would bind its own buffer.
+        // same half-float texels, read back as the diffuse coefficients of a frame whose block
+        // names the job's buffer.
         const std::vector<std::uint32_t> sh_xs = {0, 1, 2, 3, 4, 5, 6, 7, 8};
         const std::vector<std::uint32_t> sh_ys = {0};
         {
@@ -344,13 +326,11 @@ int main() {
             }
             const rhi::ImageHandle cube = device->create_sampled_image(
                 {.width = kFace, .height = kFace, .array_layers = 6, .cube = true}, packed);
-            const rhi::BufferHandle coefficients = device->create_buffer(
-                {.size = rhi::kEnvironmentDiffuseShSize, .usage = rhi::BufferUsage::StorageBuffer});
-            const auto projection_spv =
-                load_shader("environment_diffuse_projection.comp.slang.spv");
+            const rhi::BufferHandle coefficients =
+                device->create_buffer({.size = lighting::kEnvironmentDiffuseShSize,
+                                       .usage = rhi::BufferUsage::StorageBuffer});
             rhi::ComputePipelineDesc projection_desc{};
-            projection_desc.compute_shader = {
-                .stage = rhi::ShaderStage::Compute, .spirv = projection_spv, .entry_point = "main"};
+            projection_desc.compute_shader = shaders.load("environment_diffuse_projection.comp");
             projection_desc.push_constant_size = 16;
             const rhi::PipelineHandle projection = device->create_compute_pipeline(projection_desc);
             const struct {
@@ -360,27 +340,30 @@ int main() {
             } push{kFace, 0.0F, {0, 0}};
             const rhi::ImageSubresourceRange faces{
                 .base_mip = 0, .mip_count = 1, .base_layer = 0, .layer_count = 6};
-            const bool projected = device->run_compute_job(
-                {.sampled_cube = {.image = cube, .base_mip = 0, .mip_count = 1},
-                 .storage_buffer = {.buffer = coefficients}},
-                [&](rhi::CommandList& cmd) {
-                    cmd.transition_image(cube, faces, rhi::ResourceState::ShaderReadOnly,
-                                         rhi::ResourceState::ComputeShaderReadOnly);
-                    cmd.memory_barrier(rhi::ResourceState::TransferSrc,
-                                       rhi::ResourceState::ComputeWrite);
-                    cmd.bind_pipeline(projection);
-                    cmd.push_constants(projection, &push, sizeof(push));
-                    cmd.dispatch(1, 1, 1);
-                    cmd.transition_image(cube, faces, rhi::ResourceState::ComputeShaderReadOnly,
-                                         rhi::ResourceState::ShaderReadOnly);
-                });
-            // Known CPU coefficients, replaced by the GPU ones while the buffer is bound.
-            lighting::EnvironmentParams cpu_record{};
-            for (auto& coefficient : cpu_record.diffuse_sh) {
+            const bool projected = device->run_compute_job([&](rhi::CommandList& cmd) {
+                cmd.transition_image(cube, faces, rhi::ResourceState::ShaderReadOnly,
+                                     rhi::ResourceState::ComputeShaderReadOnly);
+                cmd.bind_pipeline(projection);
+                cmd.bind_group(projection, "pass",
+                               {{"source", rhi::SampledTextureView{.image = cube}},
+                                {"coefficients", rhi::BufferRange{.buffer = coefficients}},
+                                {"linear_clamp", rhi::StaticSampler::LinearClamp}});
+                cmd.push_constants(projection, &push, sizeof(push));
+                cmd.dispatch(1, 1, 1);
+                cmd.transition_image(cube, faces, rhi::ResourceState::ComputeShaderReadOnly,
+                                     rhi::ResourceState::ShaderReadOnly);
+            });
+            // An image environment with known coefficients of its own, which the buffer's replace.
+            lighting::EnvironmentParams own = lighting::make_environment_params({}, 1);
+            for (auto& coefficient : own.diffuse_sh) {
                 coefficient[0] = coefficient[1] = coefficient[2] = 7.0F;
             }
-            device->update_environment(&cpu_record, sizeof(cpu_record));
-            device->bind_environment_diffuse(coefficients, 0);
+            lighting::EnvironmentMap map(*device, cube, own);
+            const std::vector<std::byte> black(rhi::kSampledImageTexelBytes);
+            const rhi::ImageHandle brdf =
+                device->create_sampled_image({.width = 1, .height = 1}, black);
+            environment = {.map = &map, .brdf_lookup = brdf};
+            diffuse = coefficients;
             bool unused = false;
             const auto gpu = read_lookup(nullptr, 3, 9, 1, sh_xs, sh_ys, unused);
             const lighting::DiffuseSh reference = lighting::project_cube_diffuse_sh(rgb, kFace);
@@ -406,24 +389,25 @@ int main() {
             if (!projected || sh_stats.failures != 0) {
                 exit_code = 1;
             }
-            // Unbinding gives the record its CPU coefficients back with no new upload.
-            device->bind_environment_diffuse({}, 0);
+            // Without the buffer the frame reads the coefficients of the environment's own record.
+            diffuse = {};
             const auto restored = read_lookup(nullptr, 3, 9, 1, sh_xs, sh_ys, unused);
-            const bool cpu_back = std::all_of(restored.begin(), restored.end(), [](const auto& t) {
+            const bool own_read = std::all_of(restored.begin(), restored.end(), [](const auto& t) {
                 return t[0] == 7.0F && t[1] == 7.0F && t[2] == 7.0F;
             });
-            AURORE_LOG_INFO(
-                "Sample",
-                "atmosphere_check [diffuse projection]: CPU coefficients restored after "
-                "unbinding: {}",
-                cpu_back ? "yes" : "no");
-            if (!cpu_back) {
+            AURORE_LOG_INFO("Sample",
+                            "atmosphere_check [diffuse projection]: the environment's own "
+                            "coefficients are read "
+                            "without the buffer: {}",
+                            own_read ? "yes" : "no");
+            if (!own_read) {
                 exit_code = 1;
             }
             device->wait_idle();
             device->destroy_pipeline(projection);
             device->destroy_buffer(coefficients);
-            device->destroy_image(cube);
+            device->destroy_image(brdf);
+            environment = {}; // `map` destroys the cube
         }
 
         const std::vector<std::uint32_t> transmittance_xs = {

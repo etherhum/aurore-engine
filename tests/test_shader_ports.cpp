@@ -13,11 +13,15 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -46,6 +50,108 @@ const ShaderParameter* find_by_name(const ReflectionData& data, const std::strin
     return nullptr;
 }
 
+// One field of a parameter block: what the engine binds by name.
+struct BlockField {
+    const char* name;
+    aurore::rhi::BindingKind kind;
+    aurore::rhi::TextureShape shape = aurore::rhi::TextureShape::Texture2D; // textures only
+};
+using aurore::rhi::BindingKind;
+using aurore::rhi::TextureShape;
+
+// The shader declares the block `name` with exactly `fields`, at a set no other resource of the
+// shader uses.
+void check_block(const ReflectionData& reflection, const std::string& name,
+                 const std::vector<BlockField>& fields) {
+    const auto& groups = reflection.bindings.groups;
+    const auto block = std::ranges::find(groups, name, &aurore::rhi::BindGroupLayout::name);
+    REQUIRE(block != groups.end());
+    REQUIRE(block->entries.size() == fields.size());
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        CAPTURE(fields[i].name);
+        CHECK(block->entries[i].name == fields[i].name);
+        CHECK(block->entries[i].kind == fields[i].kind);
+        CHECK(block->entries[i].shape == fields[i].shape);
+    }
+    for (const ShaderParameter& parameter : reflection.parameters) {
+        if (parameter.kind != ResourceKind::PushConstant) {
+            CAPTURE(parameter.name);
+            CHECK(parameter.set != block->set);
+        }
+    }
+}
+
+// "pass" is the shader's only block.
+void check_pass_block(const ReflectionData& reflection, const std::vector<BlockField>& fields) {
+    CHECK(reflection.bindings.groups.size() == 1);
+    check_block(reflection, "pass", fields);
+}
+
+// The shader declares the whole frame block (shaders/frame_block.slang), so the values
+// SceneRenderer::frame_block gives fit every pass that shades. The lights, the shadows, the
+// environment, the atmosphere and the fog are read nowhere else (0044:T007, T008).
+void check_frame_block(const ReflectionData& reflection) {
+    check_block(
+        reflection, "frame",
+        {{"lights", BindingKind::ReadOnlyBuffer},
+         {"cluster_ranges", BindingKind::ReadOnlyBuffer},
+         {"light_indices", BindingKind::ReadOnlyBuffer},
+         {"shadow_cascades", BindingKind::ReadOnlyBuffer},
+         {"shadow_map", BindingKind::SampledTexture, TextureShape::Texture2DArray},
+         {"shadow_sampler", BindingKind::Sampler},
+         {"environment", BindingKind::ReadOnlyBuffer},
+         {"environment_diffuse", BindingKind::ReadOnlyBuffer},
+         {"environment_specular", BindingKind::SampledTexture, TextureShape::TextureCube},
+         {"environment_brdf", BindingKind::SampledTexture},
+         {"atmosphere", BindingKind::ReadOnlyBuffer},
+         {"atmosphere_transmittance", BindingKind::SampledTexture},
+         {"atmosphere_multi_scattering", BindingKind::SampledTexture},
+         {"atmosphere_sky_view", BindingKind::SampledTexture},
+         {"atmosphere_aerial_perspective", BindingKind::SampledTexture, TextureShape::Texture3D},
+         {"fog", BindingKind::ReadOnlyBuffer},
+         {"fog_volume", BindingKind::SampledTexture, TextureShape::Texture3D},
+         {"linear_clamp", BindingKind::Sampler}});
+}
+
+// The shader declares the whole scene block (shaders/scene_block.slang) as its first set, so the
+// vertex and fragment stages of every pipeline that draws the scene agree on it (0044:T008).
+void check_scene_block(const ReflectionData& reflection) {
+    check_block(reflection, "scene",
+                {{"materials", BindingKind::ReadOnlyBuffer},
+                 {"terrain", BindingKind::ReadOnlyBuffer},
+                 {"vegetation", BindingKind::ReadOnlyBuffer}});
+    CHECK(reflection.bindings.find("scene")->set == 0);
+}
+
+// The SPIR-V `NonUniform` decorations of `code`.
+std::size_t non_uniform_count(const std::vector<std::uint8_t>& code) {
+    std::vector<std::uint32_t> spirv(code.size() / sizeof(std::uint32_t));
+    std::memcpy(spirv.data(), code.data(), spirv.size() * sizeof(std::uint32_t));
+    constexpr std::uint32_t kOpDecorate = 71;
+    constexpr std::uint32_t kDecorationNonUniform = 5300;
+    std::size_t count = 0;
+    for (std::size_t at = 5; at < spirv.size();) { // 5-word header
+        const std::size_t words = spirv[at] >> 16U;
+        if (words == 0 || at + words > spirv.size()) {
+            break;
+        }
+        if ((spirv[at] & 0xFFFFU) == kOpDecorate && words >= 3 &&
+            spirv[at + 2] == kDecorationNonUniform) {
+            ++count;
+        }
+        at += words;
+    }
+    return count;
+}
+
+// The shader reads the bindless table and keeps the decoration that lets one draw index different
+// textures: slangc drops it silently when the index passes through a function
+// (shaders/bindless.slang).
+void check_bindless(const CompiledShader& shader) {
+    REQUIRE(shader.reflection.bindings.bindless_set.has_value());
+    CHECK(non_uniform_count(shader.bytes) > 0);
+}
+
 } // namespace
 
 // Regression coverage (T010) for the real, shipped Slang shaders under
@@ -56,36 +162,39 @@ const ShaderParameter* find_by_name(const ReflectionData& data, const std::strin
 TEST_CASE("triangle.vert.slang compiles with no descriptor resources",
           "[shader_system][shader_ports]") {
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = shader_source("triangle.vert.slang");
     request.stage = ShaderStage::Vertex;
     request.intermediate_dir = scratch_dir("triangle_vert");
 
     const CompiledShader result = compile(request);
-    CHECK_FALSE(result.spirv.empty());
+    CHECK_FALSE(result.bytes.empty());
     CHECK(result.reflection.parameters.empty());
 }
 
 TEST_CASE("triangle.frag.slang compiles with no descriptor resources",
           "[shader_system][shader_ports]") {
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = shader_source("triangle.frag.slang");
     request.stage = ShaderStage::Fragment;
     request.intermediate_dir = scratch_dir("triangle_frag");
 
     const CompiledShader result = compile(request);
-    CHECK_FALSE(result.spirv.empty());
+    CHECK_FALSE(result.bytes.empty());
     CHECK(result.reflection.parameters.empty());
 }
 
 TEST_CASE("textured_mesh.vert.slang compiles with the expected push constant layout",
           "[shader_system][shader_ports]") {
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = shader_source("textured_mesh.vert.slang");
     request.stage = ShaderStage::Vertex;
     request.intermediate_dir = scratch_dir("textured_mesh_vert");
 
     const CompiledShader result = compile(request);
-    CHECK_FALSE(result.spirv.empty());
+    CHECK_FALSE(result.bytes.empty());
 
     const ShaderParameter* pc = find_by_name(result.reflection, "pc");
     REQUIRE(pc != nullptr);
@@ -104,21 +213,21 @@ TEST_CASE("textured_mesh.vert.slang compiles with the expected push constant lay
     CHECK(pc->push_constant_size == 128);
 }
 
-TEST_CASE("textured_mesh.frag.slang compiles with the expected bindless texture array binding",
+TEST_CASE("textured_mesh.frag.slang reads its textures through the bindless table",
           "[shader_system][shader_ports]") {
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = shader_source("textured_mesh.frag.slang");
     request.stage = ShaderStage::Fragment;
     request.intermediate_dir = scratch_dir("textured_mesh_frag");
 
     const CompiledShader result = compile(request);
-    CHECK_FALSE(result.spirv.empty());
+    CHECK_FALSE(result.bytes.empty());
 
-    const ShaderParameter* textures = find_by_name(result.reflection, "textures");
-    REQUIRE(textures != nullptr);
-    CHECK(textures->kind == ResourceKind::CombinedImageSampler);
-    CHECK(textures->set == 0);
-    CHECK(textures->binding == 0);
+    check_bindless(result);
+    CHECK(result.reflection.bindings.groups.size() == 2);
+    check_scene_block(result.reflection);
+    check_frame_block(result.reflection);
 
     const ShaderParameter* pc = find_by_name(result.reflection, "pc");
     REQUIRE(pc != nullptr);
@@ -137,22 +246,24 @@ TEST_CASE("textured_mesh.frag.slang's USE_ALPHA_TEST permutation compiles for bo
     // (proving the -D flag actually reaches slangc and changes codegen,
     // not just that both compiles happen to succeed).
     CompileRequest request_off;
+    request_off.format = aurore::rhi::ShaderFormat::Spirv;
     request_off.source_path = shader_source("textured_mesh.frag.slang");
     request_off.stage = ShaderStage::Fragment;
     request_off.defines = {{"USE_ALPHA_TEST", "0"}};
     request_off.intermediate_dir = scratch_dir("textured_mesh_frag_alpha_off");
     const CompiledShader off = compile(request_off);
-    CHECK_FALSE(off.spirv.empty());
+    CHECK_FALSE(off.bytes.empty());
 
     CompileRequest request_on;
+    request_on.format = aurore::rhi::ShaderFormat::Spirv;
     request_on.source_path = shader_source("textured_mesh.frag.slang");
     request_on.stage = ShaderStage::Fragment;
     request_on.defines = {{"USE_ALPHA_TEST", "1"}};
     request_on.intermediate_dir = scratch_dir("textured_mesh_frag_alpha_on");
     const CompiledShader on = compile(request_on);
-    CHECK_FALSE(on.spirv.empty());
+    CHECK_FALSE(on.bytes.empty());
 
-    CHECK(off.spirv != on.spirv);
+    CHECK(off.bytes != on.bytes);
 }
 
 namespace {
@@ -160,6 +271,7 @@ namespace {
 CompiledShader compile_with(const char* file_name, ShaderStage stage, const char* scratch,
                             std::vector<std::pair<std::string, std::string>> defines) {
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = shader_source(file_name);
     request.stage = stage;
     request.defines = std::move(defines);
@@ -177,15 +289,15 @@ TEST_CASE("scene renderer permutation keys default to the colour-only shaders",
         compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "tm_frag_default", {});
     const auto frag_zero = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
                                         "tm_frag_zero", {{"ENTITY_ID_OUTPUT", "0"}});
-    REQUIRE_FALSE(frag_default.spirv.empty());
-    CHECK(frag_default.spirv == frag_zero.spirv);
+    REQUIRE_FALSE(frag_default.bytes.empty());
+    CHECK(frag_default.bytes == frag_zero.bytes);
 }
 
 TEST_CASE("scene renderer permutations compile and keep the pipeline-layout contract",
           "[shader_system][shader_ports][scene_renderer]") {
     const auto vert =
         compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "tm_vert_default", {});
-    REQUIRE_FALSE(vert.spirv.empty());
+    REQUIRE_FALSE(vert.bytes.empty());
     const ShaderParameter* vert_pc = find_by_name(vert.reflection, "pc");
     REQUIRE(vert_pc != nullptr);
     CHECK(vert_pc->push_constant_size == 128); // the instance stream adds no push constants
@@ -195,20 +307,17 @@ TEST_CASE("scene renderer permutations compile and keep the pipeline-layout cont
     const auto frag_id = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
                                       "tm_frag_id", {{"ENTITY_ID_OUTPUT", "1"}});
     for (const CompiledShader* shader : {&frag_base, &frag_id}) {
-        REQUIRE_FALSE(shader->spirv.empty());
-        const ShaderParameter* textures = find_by_name(shader->reflection, "textures");
-        REQUIRE(textures != nullptr);
-        CHECK(textures->set == 0);
-        CHECK(textures->binding == 0);
+        REQUIRE_FALSE(shader->bytes.empty());
+        check_bindless(*shader);
         const ShaderParameter* pc = find_by_name(shader->reflection, "pc");
         REQUIRE(pc != nullptr);
         CHECK(pc->push_constant_size == 128);
     }
-    CHECK(frag_id.spirv != frag_base.spirv);
+    CHECK(frag_id.bytes != frag_base.bytes);
 
     const auto shadow =
         compile_with("shadow_depth.vert.slang", ShaderStage::Vertex, "sd_default", {});
-    REQUIRE_FALSE(shadow.spirv.empty());
+    REQUIRE_FALSE(shadow.bytes.empty());
     const ShaderParameter* shadow_pc = find_by_name(shadow.reflection, "pc");
     REQUIRE(shadow_pc != nullptr);
     CHECK(shadow_pc->push_constant_size == 64); // the light view-projection stays the only constant
@@ -227,15 +336,28 @@ nlohmann::json reflection_json_in(const char* scratch) {
     return {};
 }
 
-// The byte offset slangc gave field `field` of the struct behind storage buffer `buffer`
-// (-1 when absent).
+// The byte offset slangc gave field `field` of the struct behind storage buffer `buffer`, a global
+// or a field of a parameter block (-1 when absent).
 long field_offset(const nlohmann::json& reflection, const std::string& buffer,
                   const std::string& field) {
+    std::vector<nlohmann::json> buffers;
     for (const auto& parameter : reflection.at("parameters")) {
-        if (parameter.value("name", "") != buffer || !parameter.contains("type")) {
+        if (!parameter.contains("type")) {
             continue;
         }
-        for (const auto& f : parameter.at("type").at("resultType").at("fields")) {
+        if (parameter.at("type").value("kind", "") == "parameterBlock") {
+            for (const auto& member : parameter.at("type").at("elementType").at("fields")) {
+                buffers.push_back(member);
+            }
+        } else {
+            buffers.push_back(parameter);
+        }
+    }
+    for (const nlohmann::json& candidate : buffers) {
+        if (candidate.value("name", "") != buffer) {
+            continue;
+        }
+        for (const auto& f : candidate.at("type").at("resultType").at("fields")) {
             if (f.value("name", "") == field) {
                 return f.at("binding").at("offset").get<long>();
             }
@@ -251,14 +373,14 @@ TEST_CASE("every shader that reads the light array lays LightData out like the C
     // GPU element stride is the struct's last field end rounded up to its largest alignment, so
     // matching every field offset (the pad included: a float3 pad is aligned to 16 and moved to
     // 48, making the stride 64 instead of 48 and corrupting every light after the first) proves
-    // lights[i] is read from the offset update_lights wrote it to.
+    // lights[i] is read from the offset the scene renderer wrote it to.
     using aurore::lighting::LightData;
     const auto frag =
         compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "ld_frag", {});
     const auto culling =
         compile_with("light_culling.comp.slang", ShaderStage::Compute, "ld_comp", {});
-    REQUIRE_FALSE(frag.spirv.empty());
-    REQUIRE_FALSE(culling.spirv.empty());
+    REQUIRE_FALSE(frag.bytes.empty());
+    REQUIRE_FALSE(culling.bytes.empty());
 
     for (const char* scratch : {"ld_frag", "ld_comp"}) {
         CAPTURE(scratch);
@@ -274,7 +396,7 @@ TEST_CASE("every shader that reads the light array lays LightData out like the C
         CHECK(field_offset(reflection, "lights", "type") ==
               static_cast<long>(offsetof(LightData, type)));
         CHECK(field_offset(reflection, "lights", "_pad2") ==
-              static_cast<long>(offsetof(LightData, _pad) + 2 * sizeof(float)));
+              static_cast<long>(offsetof(LightData, _pad2)));
     }
 }
 
@@ -286,16 +408,16 @@ TEST_CASE("the shadow-enabled fragment shader lays ShadowCascadeData out like th
     using aurore::shadows::ShadowCascadeData;
     const auto frag = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "sc_frag",
                                    {{"ENABLE_SHADOWS", "1"}});
-    REQUIRE_FALSE(frag.spirv.empty());
+    REQUIRE_FALSE(frag.bytes.empty());
     const nlohmann::json reflection = reflection_json_in("sc_frag");
-    CHECK(field_offset(reflection, "shadowCascades", "view_projection") ==
+    CHECK(field_offset(reflection, "shadow_cascades", "view_projection") ==
           static_cast<long>(offsetof(ShadowCascadeData, view_projection)));
-    CHECK(field_offset(reflection, "shadowCascades", "far_split_depth") ==
+    CHECK(field_offset(reflection, "shadow_cascades", "far_split_depth") ==
           static_cast<long>(offsetof(ShadowCascadeData, far_split_depth)));
-    CHECK(field_offset(reflection, "shadowCascades", "texel_world_size") ==
+    CHECK(field_offset(reflection, "shadow_cascades", "texel_world_size") ==
           static_cast<long>(offsetof(ShadowCascadeData, texel_world_size)));
-    CHECK(field_offset(reflection, "shadowCascades", "_pad2") ==
-          static_cast<long>(offsetof(ShadowCascadeData, _pad) + sizeof(float)));
+    CHECK(field_offset(reflection, "shadow_cascades", "_pad1") ==
+          static_cast<long>(offsetof(ShadowCascadeData, _pad1)));
 }
 
 TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struct",
@@ -303,8 +425,8 @@ TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struc
     // The element stride is the last field's end rounded up to the largest alignment, so matching
     // every field offset (the second pad included: a float3 or a misplaced member moves the
     // stride and every material after the first is read from the wrong offset, the failure
-    // LightData and ShadowCascadeData had) proves materials[i] is read where update_material
-    // wrote it. A mutation of the Slang struct fails here.
+    // LightData and ShadowCascadeData had) proves materials[i] is read where the
+    // renderer copied it. A mutation of the Slang struct fails here.
     using aurore::materials::MaterialParams;
     struct Field {
         const char* name;
@@ -340,7 +462,7 @@ TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struc
     for (const Variant& variant : variants) {
         const auto frag =
             compile_with(variant.source, ShaderStage::Fragment, variant.scratch, variant.defines);
-        REQUIRE_FALSE(frag.spirv.empty());
+        REQUIRE_FALSE(frag.bytes.empty());
         const nlohmann::json reflection = reflection_json_in(variant.scratch);
         for (const Field& field : fields) {
             CAPTURE(variant.scratch, field.name);
@@ -358,8 +480,10 @@ namespace {
 
 // The sorted `Location` decorations of the module-scope variables of one storage class (Input = 1,
 // Output = 3), read straight from the SPIR-V words: the stage interface the pipeline sees.
-std::vector<std::uint32_t> interface_locations(const std::vector<std::uint32_t>& spirv,
+std::vector<std::uint32_t> interface_locations(const std::vector<std::uint8_t>& code,
                                                std::uint32_t storage_class) {
+    std::vector<std::uint32_t> spirv(code.size() / sizeof(std::uint32_t));
+    std::memcpy(spirv.data(), code.data(), spirv.size() * sizeof(std::uint32_t));
     constexpr std::uint32_t kOpVariable = 59;
     constexpr std::uint32_t kOpDecorate = 71;
     constexpr std::uint32_t kDecorationLocation = 30;
@@ -396,19 +520,19 @@ TEST_CASE("the instanced vertex shader reads the tangent at location 10 and pass
         compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "tg_vert_inst", {});
     const auto frag_inst =
         compile_with("textured_mesh.frag.slang", ShaderStage::Fragment, "tg_frag_inst", {});
-    REQUIRE_FALSE(vert_inst.spirv.empty());
-    REQUIRE_FALSE(frag_inst.spirv.empty());
+    REQUIRE_FALSE(vert_inst.bytes.empty());
+    REQUIRE_FALSE(frag_inst.bytes.empty());
 
     // Stream 1 (normal, uv, tangent) and the per-instance stream: locations 0-10.
-    const std::vector<std::uint32_t> inputs = interface_locations(vert_inst.spirv, 1);
+    const std::vector<std::uint32_t> inputs = interface_locations(vert_inst.bytes, 1);
     CHECK(inputs == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
 
     // The vertex stage writes seven varyings (uv, world position, normal, colour, entity, flags
     // and the world tangent at the last location); the tangent shifts no other varying. Slang
     // keeps only the inputs a fragment permutation reads (the entity varying is unused here), and
     // every one it declares is written by the vertex stage at that location.
-    const std::vector<std::uint32_t> vertex_outputs = interface_locations(vert_inst.spirv, 3);
-    const std::vector<std::uint32_t> fragment_inputs = interface_locations(frag_inst.spirv, 1);
+    const std::vector<std::uint32_t> vertex_outputs = interface_locations(vert_inst.bytes, 3);
+    const std::vector<std::uint32_t> fragment_inputs = interface_locations(frag_inst.bytes, 1);
     CHECK(vertex_outputs == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6});
     CHECK_FALSE(fragment_inputs.empty());
     for (const std::uint32_t location : fragment_inputs) {
@@ -425,50 +549,51 @@ TEST_CASE("the alpha-tested shadow caster reads the UV stream and passes it to i
     // varying (the UV) that the fragment stage reads at the same location.
     const auto vert = compile_with("shadow_alpha.vert.slang", ShaderStage::Vertex, "sa_vert", {});
     const auto frag = compile_with("shadow_alpha.frag.slang", ShaderStage::Fragment, "sa_frag", {});
-    REQUIRE_FALSE(vert.spirv.empty());
-    REQUIRE_FALSE(frag.spirv.empty());
-    CHECK(interface_locations(vert.spirv, 1) == std::vector<std::uint32_t>{0, 1, 3, 4, 5, 6});
-    CHECK(interface_locations(vert.spirv, 3) == std::vector<std::uint32_t>{0});
-    CHECK(interface_locations(frag.spirv, 1) == std::vector<std::uint32_t>{0});
+    REQUIRE_FALSE(vert.bytes.empty());
+    REQUIRE_FALSE(frag.bytes.empty());
+    CHECK(interface_locations(vert.bytes, 1) == std::vector<std::uint32_t>{0, 1, 3, 4, 5, 6});
+    CHECK(interface_locations(vert.bytes, 3) == std::vector<std::uint32_t>{0});
+    CHECK(interface_locations(frag.bytes, 1) == std::vector<std::uint32_t>{0});
     // A depth-only caster writes no colour.
-    CHECK(interface_locations(frag.spirv, 3).empty());
+    CHECK(interface_locations(frag.bytes, 3).empty());
+    check_bindless(frag);
 }
 
-TEST_CASE("every environment build shader compiles and binds the compute job set",
+TEST_CASE("every environment build shader compiles and declares its pass block",
           "[shader_system][shader_ports][environment]") {
-    // The job's images live in set 1 (rhi::kComputeJobDescriptorSet), never set 0: the sampled
-    // 2D-array slot 0, the sampled cube slot 1 and the storage image slot 2.
-    struct Expected {
+    const BlockField destination{"destination", BindingKind::StorageTexture,
+                                 TextureShape::Texture2DArray};
+    const BlockField sampler{"linear_clamp", BindingKind::Sampler};
+    const struct {
         const char* file;
         const char* scratch;
-        const char* sampled; // nullptr = none
-        std::uint32_t sampled_binding;
+        std::vector<BlockField> fields;
         std::uint32_t push_constant_size;
+    } shaders[] = {
+        {"environment_equirect_to_cube.comp.slang",
+         "env_equirect",
+         {{"equirect", BindingKind::SampledTexture, TextureShape::Texture2DArray},
+          destination,
+          sampler},
+         16},
+        {"environment_cube_downsample.comp.slang",
+         "env_downsample",
+         {{"source", BindingKind::SampledTexture, TextureShape::Texture2DArray},
+          destination,
+          sampler},
+         16},
+        {"environment_prefilter.comp.slang",
+         "env_prefilter",
+         {{"source", BindingKind::SampledTexture, TextureShape::TextureCube}, destination, sampler},
+         32},
+        {"environment_brdf_lookup.comp.slang", "env_brdf", {destination}, 16},
     };
-    const Expected shaders[] = {
-        {"environment_equirect_to_cube.comp.slang", "env_equirect", "equirect",
-         aurore::rhi::kComputeJobSampledArrayBinding, 16},
-        {"environment_cube_downsample.comp.slang", "env_downsample", "source",
-         aurore::rhi::kComputeJobSampledArrayBinding, 16},
-        {"environment_prefilter.comp.slang", "env_prefilter", "source",
-         aurore::rhi::kComputeJobSampledCubeBinding, 32},
-        {"environment_brdf_lookup.comp.slang", "env_brdf", nullptr, 0, 16},
-    };
-    for (const Expected& expected : shaders) {
+    for (const auto& expected : shaders) {
         CAPTURE(expected.file);
         const auto compiled =
             compile_with(expected.file, ShaderStage::Compute, expected.scratch, {});
-        REQUIRE_FALSE(compiled.spirv.empty());
-        const ShaderParameter* storage = find_by_name(compiled.reflection, "destination");
-        REQUIRE(storage != nullptr);
-        CHECK(storage->set == aurore::rhi::kComputeJobDescriptorSet);
-        CHECK(storage->binding == aurore::rhi::kComputeJobStorageBinding);
-        if (expected.sampled != nullptr) {
-            const ShaderParameter* sampled = find_by_name(compiled.reflection, expected.sampled);
-            REQUIRE(sampled != nullptr);
-            CHECK(sampled->set == aurore::rhi::kComputeJobDescriptorSet);
-            CHECK(sampled->binding == expected.sampled_binding);
-        }
+        REQUIRE_FALSE(compiled.bytes.empty());
+        check_pass_block(compiled.reflection, expected.fields);
         const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
         REQUIRE(pc != nullptr);
         CHECK(pc->push_constant_size == expected.push_constant_size);
@@ -480,7 +605,7 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
     // A probe that includes the shipped header and reads the record as a storage buffer, like the
     // fragment shader does (0024:T003a). The element stride is the last field's end rounded up to
     // the largest alignment, so matching every offset (the last pad included) proves the record
-    // update_environment writes is read where it was written; a mutation of either side fails.
+    // the scene renderer writes is read where it was written; a mutation of either side fails.
     using aurore::lighting::EnvironmentParams;
     const std::filesystem::path probe = scratch_dir("env_params_probe") / "probe.comp.slang";
     {
@@ -490,18 +615,20 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
              << "StructuredBuffer<EnvironmentParams> environment;\n"
              << "RWStructuredBuffer<float4> output;\n"
              << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
-             << "    output[0] = float4(evaluate_environment_diffuse_sh(environment[0], "
+             << "    const EnvironmentDiffuse diffuse = {environment[0].diffuse_sh};\n"
+             << "    output[0] = float4(evaluate_environment_diffuse_sh(diffuse, "
                 "float3(0.0, 1.0, 0.0)), environment[0].intensity + environment[0].yaw_cos + "
                 "environment[0].yaw_sin + environment[0].mip_count + "
                 "environment[0].ev100_offset + "
-                "float(environment[0].flags + environment[0]._pad1 + environment[0]._pad2));\n"
+                "float(environment[0].flags + environment[0]._pad0 + environment[0]._pad1));\n"
              << "}\n";
     }
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = probe;
     request.stage = ShaderStage::Compute;
     request.intermediate_dir = scratch_dir("env_params_probe");
-    REQUIRE_FALSE(compile(request).spirv.empty());
+    REQUIRE_FALSE(compile(request).bytes.empty());
     const nlohmann::json reflection = reflection_json_in("env_params_probe");
     const std::pair<const char*, std::size_t> fields[] = {
         {"diffuse_sh", offsetof(EnvironmentParams, diffuse_sh)},
@@ -511,8 +638,8 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
         {"mip_count", offsetof(EnvironmentParams, mip_count)},
         {"flags", offsetof(EnvironmentParams, flags)},
         {"ev100_offset", offsetof(EnvironmentParams, ev100_offset)},
-        {"_pad1", offsetof(EnvironmentParams, _pad)},
-        {"_pad2", offsetof(EnvironmentParams, _pad) + sizeof(std::uint32_t)},
+        {"_pad0", offsetof(EnvironmentParams, _pad0)},
+        {"_pad1", offsetof(EnvironmentParams, _pad1)},
     };
     for (const auto& [name, offset] : fields) {
         CAPTURE(name);
@@ -521,16 +648,18 @@ TEST_CASE("environment_params.slang lays EnvironmentParams out like the C++ stru
     CHECK(sizeof(EnvironmentParams) == 176);
 }
 
-TEST_CASE("atmosphere_params.slang lays AtmosphereParams out like the C++ struct",
+TEST_CASE("layouts/atmosphere.slang lays AtmosphereParams out like the C++ struct",
           "[shader_system][shader_ports][atmosphere]") {
-    // 0035:T001a: the seventh hand-kept layout (KI-0004). A probe reads every field of the record
-    // as a storage buffer, like the lookup passes; matching every offset, the last pad included,
-    // proves the record update_atmosphere writes is read where it was written.
+    // 0035:T001a: the atmosphere record (generated since 0044:T004). A probe reads every field of
+    // the record as a storage buffer, like the lookup passes; matching every offset, the last pad
+    // included, proves the record the scene renderer writes is read where it was
+    // written.
     using aurore::lighting::AtmosphereParams;
     const std::filesystem::path probe = scratch_dir("atmo_params_probe") / "probe.comp.slang";
     {
         std::ofstream file(probe);
-        file << "#include \"" << shader_source("atmosphere_params.slang").generic_string() << "\"\n"
+        file << "#include \"" << shader_source("layouts/atmosphere.slang").generic_string()
+             << "\"\n"
              << "StructuredBuffer<AtmosphereParams> atmosphere;\n"
              << "RWStructuredBuffer<float4> output;\n"
              << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
@@ -543,10 +672,11 @@ TEST_CASE("atmosphere_params.slang lays AtmosphereParams out like the C++ struct
              << "}\n";
     }
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = probe;
     request.stage = ShaderStage::Compute;
     request.intermediate_dir = scratch_dir("atmo_params_probe");
-    REQUIRE_FALSE(compile(request).spirv.empty());
+    REQUIRE_FALSE(compile(request).bytes.empty());
     const nlohmann::json reflection = reflection_json_in("atmo_params_probe");
     const std::pair<const char*, std::size_t> fields[] = {
         {"bottom_radius", offsetof(AtmosphereParams, bottom_radius)},
@@ -574,19 +704,19 @@ TEST_CASE("atmosphere_params.slang lays AtmosphereParams out like the C++ struct
         CAPTURE(name);
         CHECK(field_offset(reflection, "atmosphere", name) == static_cast<long>(offset));
     }
-    CHECK(sizeof(AtmosphereParams) == aurore::rhi::kAtmosphereParamsSize);
+    CHECK(sizeof(AtmosphereParams) == 144);
 }
 
-TEST_CASE("fog_params.slang lays FogParams out like the C++ struct",
+TEST_CASE("layouts/fog.slang lays FogParams out like the C++ struct",
           "[shader_system][shader_ports][fog]") {
-    // 0036:T001a (ADR-0034 section 6): the fog record follows the hand-kept layout rule. A probe
+    // 0036:T001a (ADR-0034 section 6): the fog record is a generated layout (0044:T004). A probe
     // reads every field as a storage buffer, as the fog passes will; matching every offset, the
     // last field included, proves the record is read where it is written.
     using aurore::lighting::FogParams;
     const std::filesystem::path probe = scratch_dir("fog_params_probe") / "probe.comp.slang";
     {
         std::ofstream file(probe);
-        file << "#include \"" << shader_source("fog_params.slang").generic_string() << "\"\n"
+        file << "#include \"" << shader_source("layouts/fog.slang").generic_string() << "\"\n"
              << "StructuredBuffer<FogParams> fog;\n"
              << "RWStructuredBuffer<float4> output;\n"
              << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
@@ -597,10 +727,11 @@ TEST_CASE("fog_params.slang lays FogParams out like the C++ struct",
              << "}\n";
     }
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = probe;
     request.stage = ShaderStage::Compute;
     request.intermediate_dir = scratch_dir("fog_params_probe");
-    REQUIRE_FALSE(compile(request).spirv.empty());
+    REQUIRE_FALSE(compile(request).bytes.empty());
     const nlohmann::json reflection = reflection_json_in("fog_params_probe");
     const std::pair<const char*, std::size_t> fields[] = {
         {"albedo", offsetof(FogParams, albedo)},
@@ -620,20 +751,19 @@ TEST_CASE("fog_params.slang lays FogParams out like the C++ struct",
         CAPTURE(name);
         CHECK(field_offset(reflection, "fog", name) == static_cast<long>(offset));
     }
-    CHECK(sizeof(FogParams) == aurore::lighting::kFogParamsSize);
 }
 
-TEST_CASE("terrain_params.slang lays TerrainParams out like the C++ struct",
+TEST_CASE("layouts/terrain.slang lays TerrainParams out like the C++ struct",
           "[shader_system][shader_ports][terrain]") {
-    // 0037:T002a (ADR-0035 sections 2 and 6): the terrain layer record follows the hand-kept
-    // layout rule. A probe reads every field as a storage buffer, as the terrain fragment stage
+    // 0037:T002a (ADR-0035 sections 2 and 6): the terrain layer record is a generated layout
+    // (0044:T004). A probe reads every field as a storage buffer, as the terrain fragment stage
     // does; matching every offset, the last field included, proves the record is read where it is
     // written.
     using aurore::scene_renderer::TerrainParams;
     const std::filesystem::path probe = scratch_dir("terrain_params_probe") / "probe.comp.slang";
     {
         std::ofstream file(probe);
-        file << "#include \"" << shader_source("terrain_params.slang").generic_string() << "\"\n"
+        file << "#include \"" << shader_source("layouts/terrain.slang").generic_string() << "\"\n"
              << "StructuredBuffer<TerrainParams> terrain;\n"
              << "RWStructuredBuffer<float4> output;\n"
              << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
@@ -647,10 +777,11 @@ TEST_CASE("terrain_params.slang lays TerrainParams out like the C++ struct",
              << "}\n";
     }
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = probe;
     request.stage = ShaderStage::Compute;
     request.intermediate_dir = scratch_dir("terrain_params_probe");
-    REQUIRE_FALSE(compile(request).spirv.empty());
+    REQUIRE_FALSE(compile(request).bytes.empty());
     const nlohmann::json reflection = reflection_json_in("terrain_params_probe");
     const std::pair<const char*, std::size_t> fields[] = {
         {"base_color_textures", offsetof(TerrainParams, base_color_textures)},
@@ -678,49 +809,33 @@ TEST_CASE("terrain_params.slang lays TerrainParams out like the C++ struct",
         CAPTURE(name);
         CHECK(field_offset(reflection, "terrain", name) == static_cast<long>(offset));
     }
-    CHECK(sizeof(TerrainParams) == aurore::rhi::kTerrainParamsSize);
 }
 
-TEST_CASE("the terrain fragment stage reads its record at set 0 binding 17 and shares the lit "
-          "bindings",
+TEST_CASE("the terrain fragment stage reads its record in the scene block, and the frame block",
           "[shader_system][shader_ports][terrain]") {
     // 0037:T002a: the layered terrain stage includes lit_common.slang, so it reads the lights,
-    // shadows and environment where the mesh stage does, and the layer record where the RHI
-    // writes it.
+    // shadows and environment like the mesh stage does.
     const auto frag = compile_with("terrain.frag.slang", ShaderStage::Fragment, "terrain_frag",
                                    {{"ENTITY_ID_OUTPUT", "1"}});
-    REQUIRE_FALSE(frag.spirv.empty());
+    REQUIRE_FALSE(frag.bytes.empty());
     const ShaderParameter* pc = find_by_name(frag.reflection, "pc");
     REQUIRE(pc != nullptr);
     CHECK(pc->push_constant_size == 128);
-    const std::pair<const char*, std::uint32_t> bindings[] = {
-        {"textures", aurore::rhi::kBindlessDescriptorBinding},
-        {"lights", aurore::rhi::kLightBufferDescriptorBinding},
-        {"clusterRanges", aurore::rhi::kClusterRangeBufferDescriptorBinding},
-        {"lightIndexList", aurore::rhi::kLightIndexListBufferDescriptorBinding},
-        {"shadowCascades", aurore::rhi::kShadowCascadeBufferDescriptorBinding},
-        {"shadowMap", aurore::rhi::kShadowMapArrayDescriptorBinding},
-        {"environmentParams", aurore::rhi::kEnvironmentParamsDescriptorBinding},
-        {"terrain", aurore::rhi::kTerrainParamsDescriptorBinding},
-    };
-    for (const auto& [name, binding] : bindings) {
-        CAPTURE(name);
-        const ShaderParameter* parameter = find_by_name(frag.reflection, name);
-        REQUIRE(parameter != nullptr);
-        CHECK(parameter->set == 0);
-        CHECK(parameter->binding == binding);
-    }
+    check_bindless(frag);
+    check_frame_block(frag.reflection);
+    check_scene_block(frag.reflection);
 }
 
-TEST_CASE("vegetation_params.slang lays VegetationParams out like the C++ struct",
+TEST_CASE("layouts/vegetation.slang lays VegetationParams out like the C++ struct",
           "[shader_system][shader_ports][vegetation]") {
-    // 0038:T003 (ADR-0037 sections 3 and 8): the vegetation record follows the hand-kept layout
-    // rule; a probe reads every field as the culling pass does.
+    // 0038:T003 (ADR-0037 sections 3 and 8): the vegetation record is a generated layout
+    // (0044:T004); a probe reads every field as the culling pass does.
     using aurore::scene_renderer::VegetationParams;
     const std::filesystem::path probe = scratch_dir("vegetation_params_probe") / "probe.comp.slang";
     {
         std::ofstream file(probe);
-        file << "#include \"" << shader_source("vegetation_params.slang").generic_string() << "\"\n"
+        file << "#include \"" << shader_source("layouts/vegetation.slang").generic_string()
+             << "\"\n"
              << "StructuredBuffer<VegetationParams> vegetation;\n"
              << "RWStructuredBuffer<float4> output;\n"
              << "[shader(\"compute\")][numthreads(1, 1, 1)] void main() {\n"
@@ -739,10 +854,11 @@ TEST_CASE("vegetation_params.slang lays VegetationParams out like the C++ struct
              << "}\n";
     }
     CompileRequest request;
+    request.format = aurore::rhi::ShaderFormat::Spirv;
     request.source_path = probe;
     request.stage = ShaderStage::Compute;
     request.intermediate_dir = scratch_dir("vegetation_params_probe");
-    REQUIRE_FALSE(compile(request).spirv.empty());
+    REQUIRE_FALSE(compile(request).bytes.empty());
     const nlohmann::json reflection = reflection_json_in("vegetation_params_probe");
     const std::pair<const char*, std::size_t> fields[] = {
         {"view_projection", offsetof(VegetationParams, view_projection)},
@@ -783,78 +899,37 @@ TEST_CASE("vegetation_params.slang lays VegetationParams out like the C++ struct
         CAPTURE(name);
         CHECK(field_offset(reflection, "vegetation", name) == static_cast<long>(offset));
     }
-    CHECK(sizeof(VegetationParams) == aurore::rhi::kVegetationParamsSize);
 }
 
-TEST_CASE("the vegetation culling pass reads its record at set 0 binding 18 and its buffer at the "
-          "compute job's storage-buffer binding",
-          "[shader_system][shader_ports][vegetation]") {
-    const auto compiled =
-        compile_with("vegetation_cull.comp.slang", ShaderStage::Compute, "vegetation_cull", {});
-    REQUIRE_FALSE(compiled.spirv.empty());
-    const ShaderParameter* record = find_by_name(compiled.reflection, "vegetation_params");
-    REQUIRE(record != nullptr);
-    CHECK(record->set == aurore::rhi::kVegetationParamsDescriptorSet);
-    CHECK(record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
-    const ShaderParameter* buffer = find_by_name(compiled.reflection, "vegetation");
-    REQUIRE(buffer != nullptr);
-    CHECK(buffer->set == aurore::rhi::kComputeJobDescriptorSet);
-    CHECK(buffer->binding == aurore::rhi::kComputeJobStorageBufferBinding);
-    const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
-    REQUIRE(pc != nullptr);
-    CHECK(pc->push_constant_size == 16);
-}
-
-TEST_CASE("the grass passes read the vegetation record at set 0 binding 18, the generation its "
-          "buffer at the compute job's storage-buffer binding",
+TEST_CASE("the grass blades' vertex stages read the vegetation record in the scene block",
           "[shader_system][shader_ports][vegetation][grass]") {
     // 0038:T003b (ADR-0037 sections 1 and 8).
-    const auto generate =
-        compile_with("grass_generate.comp.slang", ShaderStage::Compute, "grass_generate", {});
-    REQUIRE_FALSE(generate.spirv.empty());
-    const ShaderParameter* record = find_by_name(generate.reflection, "vegetation_params");
-    REQUIRE(record != nullptr);
-    CHECK(record->set == aurore::rhi::kVegetationParamsDescriptorSet);
-    CHECK(record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
-    const ShaderParameter* buffer = find_by_name(generate.reflection, "grass");
-    REQUIRE(buffer != nullptr);
-    CHECK(buffer->set == aurore::rhi::kComputeJobDescriptorSet);
-    CHECK(buffer->binding == aurore::rhi::kComputeJobStorageBufferBinding);
-    const ShaderParameter* pc = find_by_name(generate.reflection, "pc");
-    REQUIRE(pc != nullptr);
-    CHECK(pc->push_constant_size == 16);
-
     // The blades' vertex stage: the strip (0) and the blade record (1-3), as SceneRenderer's grass
     // pipelines declare them; its outputs are the lit vertex stage's, which the fragment stage
     // reads.
     const auto blades = compile_with("grass.vert.slang", ShaderStage::Vertex, "grass_vert", {});
-    REQUIRE_FALSE(blades.spirv.empty());
-    const ShaderParameter* blade_record = find_by_name(blades.reflection, "vegetation_params");
-    REQUIRE(blade_record != nullptr);
-    CHECK(blade_record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
-    CHECK(interface_locations(blades.spirv, 1) == std::vector<std::uint32_t>{0, 1, 2, 3});
+    REQUIRE_FALSE(blades.bytes.empty());
+    check_scene_block(blades.reflection);
+    CHECK(interface_locations(blades.bytes, 1) == std::vector<std::uint32_t>{0, 1, 2, 3});
     const auto lit =
         compile_with("textured_mesh.vert.slang", ShaderStage::Vertex, "grass_lit_vert", {});
-    REQUIRE_FALSE(lit.spirv.empty());
-    CHECK(interface_locations(blades.spirv, 3) == interface_locations(lit.spirv, 3));
+    REQUIRE_FALSE(lit.bytes.empty());
+    CHECK(interface_locations(blades.bytes, 3) == interface_locations(lit.bytes, 3));
 
     // The blades' caster (0038:T005b): the same inputs and record, the casters' 64 B push
     // constants (the cascade's view-projection) and no other output than the position.
     const auto caster =
         compile_with("grass_shadow.vert.slang", ShaderStage::Vertex, "grass_shadow_vert", {});
-    REQUIRE_FALSE(caster.spirv.empty());
-    const ShaderParameter* caster_record = find_by_name(caster.reflection, "vegetation_params");
-    REQUIRE(caster_record != nullptr);
-    CHECK(caster_record->set == aurore::rhi::kVegetationParamsDescriptorSet);
-    CHECK(caster_record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
-    CHECK(interface_locations(caster.spirv, 1) == std::vector<std::uint32_t>{0, 1, 2, 3});
-    CHECK(interface_locations(caster.spirv, 3).empty());
+    REQUIRE_FALSE(caster.bytes.empty());
+    check_scene_block(caster.reflection);
+    CHECK(interface_locations(caster.bytes, 1) == std::vector<std::uint32_t>{0, 1, 2, 3});
+    CHECK(interface_locations(caster.bytes, 3).empty());
     const ShaderParameter* caster_pc = find_by_name(caster.reflection, "pc");
     REQUIRE(caster_pc != nullptr);
     CHECK(caster_pc->push_constant_size == 64);
 }
 
-TEST_CASE("the foliage vertex stages read the wind record at set 0 binding 18 and the foliage word",
+TEST_CASE("the foliage vertex stages read the wind in the scene block and the foliage word",
           "[shader_system][shader_ports][vegetation]") {
     // 0038:T003a (ADR-0037 section 5): each reads the record and, besides its non-foliage stage's
     // inputs, the instance stream's location 9 (flags and the foliage word), as SceneRenderer's
@@ -872,254 +947,218 @@ TEST_CASE("the foliage vertex stages read the wind record at set 0 binding 18 an
     for (const Expected& stage : stages) {
         CAPTURE(stage.file);
         const auto compiled = compile_with(stage.file, ShaderStage::Vertex, stage.scratch, {});
-        REQUIRE_FALSE(compiled.spirv.empty());
-        const ShaderParameter* record = find_by_name(compiled.reflection, "vegetation_params");
-        REQUIRE(record != nullptr);
-        CHECK(record->set == aurore::rhi::kVegetationParamsDescriptorSet);
-        CHECK(record->binding == aurore::rhi::kVegetationParamsDescriptorBinding);
+        REQUIRE_FALSE(compiled.bytes.empty());
+        check_scene_block(compiled.reflection);
         CHECK(find_by_name(compiled.reflection, "pc") != nullptr);
-        CHECK(interface_locations(compiled.spirv, 1) == stage.inputs);
+        CHECK(interface_locations(compiled.bytes, 1) == stage.inputs);
     }
 }
 
-TEST_CASE("the atmosphere lookup passes read the record at set 0 binding 14 and write the compute "
-          "set",
-          "[shader_system][shader_ports][atmosphere]") {
-    struct Expected {
+TEST_CASE("the passes that produce a frame's resources name what they read in their own block",
+          "[shader_system][shader_ports][atmosphere][lighting][fog][vegetation][grass]") {
+    // 0035:T002 and T002a, 0036:T002, 0038:T003, 0044:T007 and T008: binding the frame block while
+    // one of its images or buffers is written would name it in a state it is not in.
+    const BlockField record{"atmosphere", BindingKind::ReadOnlyBuffer};
+    const BlockField sampler{"linear_clamp", BindingKind::Sampler};
+    const BlockField flat{"destination", BindingKind::StorageTexture, TextureShape::Texture2DArray};
+    const BlockField transmittance{"transmittance", BindingKind::SampledTexture};
+    const BlockField multi_scattering{"multi_scattering", BindingKind::SampledTexture};
+    const struct {
         const char* file;
         const char* scratch;
-        bool samples_transmittance;
+        std::vector<BlockField> fields;
         std::uint32_t push_constant_size;
-    };
-    const Expected shaders[] = {
-        {"atmosphere_transmittance.comp.slang", "atmo_transmittance", false, 16},
-        {"atmosphere_multi_scattering.comp.slang", "atmo_multi_scattering", true, 32},
-    };
-    for (const Expected& expected : shaders) {
-        CAPTURE(expected.file);
-        const auto compiled =
-            compile_with(expected.file, ShaderStage::Compute, expected.scratch, {});
-        REQUIRE_FALSE(compiled.spirv.empty());
-        const ShaderParameter* record = find_by_name(compiled.reflection, "atmosphere");
-        REQUIRE(record != nullptr);
-        CHECK(record->set == aurore::rhi::kAtmosphereParamsDescriptorSet);
-        CHECK(record->binding == aurore::rhi::kAtmosphereParamsDescriptorBinding);
-        const ShaderParameter* storage = find_by_name(compiled.reflection, "destination");
-        REQUIRE(storage != nullptr);
-        CHECK(storage->set == aurore::rhi::kComputeJobDescriptorSet);
-        CHECK(storage->binding == aurore::rhi::kComputeJobStorageBinding);
-        const ShaderParameter* sampled = find_by_name(compiled.reflection, "transmittance");
-        CHECK((sampled != nullptr) == expected.samples_transmittance);
-        if (sampled != nullptr) {
-            CHECK(sampled->set == aurore::rhi::kComputeJobDescriptorSet);
-            CHECK(sampled->binding == aurore::rhi::kComputeJobSampledArrayBinding);
-        }
-        const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
-        REQUIRE(pc != nullptr);
-        CHECK(pc->push_constant_size == expected.push_constant_size);
-    }
-}
-
-TEST_CASE("the per-frame atmosphere passes read the device-global lookups and write the compute "
-          "set",
-          "[shader_system][shader_ports][atmosphere]") {
-    // 0035:T002 and T002a: the sky-view and aerial-perspective passes sample the transmittance and
-    // multiple-scattering lookups where Device::bind_atmosphere binds them (set 0, bindings 10 and
-    // 11), not through the compute set, and write their output through the compute set: the sky
-    // view through the storage slot, the volume through the storage-volume slot.
-    struct Expected {
-        const char* file;
-        const char* scratch;
-        std::uint32_t destination_binding;
-        std::uint32_t push_constant_size;
-    };
-    const Expected passes[] = {
-        {"atmosphere_sky_view.comp.slang", "atmo_sky_view", aurore::rhi::kComputeJobStorageBinding,
+    } passes[] = {
+        {"atmosphere_transmittance.comp.slang", "atmo_transmittance", {record, flat}, 16},
+        {"atmosphere_multi_scattering.comp.slang",
+         "atmo_multi_scattering",
+         {record,
+          {"transmittance", BindingKind::SampledTexture, TextureShape::Texture2DArray},
+          flat,
+          sampler},
          32},
-        {"atmosphere_aerial_perspective.comp.slang", "atmo_aerial_perspective",
-         aurore::rhi::kComputeJobStorageVolumeBinding, 64},
+        {"atmosphere_sky_view.comp.slang",
+         "atmo_sky_view",
+         {record, transmittance, multi_scattering, sampler, flat},
+         32},
+        {"atmosphere_aerial_perspective.comp.slang",
+         "atmo_aerial_perspective",
+         {record,
+          transmittance,
+          multi_scattering,
+          sampler,
+          {"destination", BindingKind::StorageTexture, TextureShape::Texture3D}},
+         64},
+        {"light_culling.comp.slang",
+         "light_culling_block",
+         {{"lights", BindingKind::ReadOnlyBuffer},
+          {"cluster_ranges", BindingKind::StorageBuffer},
+          {"light_indices", BindingKind::StorageBuffer}},
+         96},
+        {"fog_integrate.comp.slang",
+         "fog_integrate_block",
+         {{"fog", BindingKind::ReadOnlyBuffer},
+          {"injected", BindingKind::SampledTexture, TextureShape::Texture3D},
+          {"destination", BindingKind::StorageTexture, TextureShape::Texture3D},
+          sampler},
+         16},
+        {"vegetation_cull.comp.slang",
+         "vegetation_cull",
+         {{"params", BindingKind::ReadOnlyBuffer}, {"vegetation", BindingKind::StorageBuffer}},
+         16},
+        {"grass_generate.comp.slang",
+         "grass_generate",
+         {{"params", BindingKind::ReadOnlyBuffer}, {"grass", BindingKind::StorageBuffer}},
+         16},
     };
-    for (const Expected& pass : passes) {
+    for (const auto& pass : passes) {
         CAPTURE(pass.file);
         const auto compiled = compile_with(pass.file, ShaderStage::Compute, pass.scratch, {});
-        REQUIRE_FALSE(compiled.spirv.empty());
-        const auto expect_binding = [&](const char* name, std::uint32_t set,
-                                        std::uint32_t binding) {
-            CAPTURE(name);
-            const ShaderParameter* parameter = find_by_name(compiled.reflection, name);
-            REQUIRE(parameter != nullptr);
-            CHECK(parameter->set == set);
-            CHECK(parameter->binding == binding);
-        };
-        expect_binding("atmosphere", aurore::rhi::kAtmosphereParamsDescriptorSet,
-                       aurore::rhi::kAtmosphereParamsDescriptorBinding);
-        expect_binding("atmosphereTransmittance",
-                       aurore::rhi::kAtmosphereTransmittanceDescriptorSet,
-                       aurore::rhi::kAtmosphereTransmittanceDescriptorBinding);
-        expect_binding("atmosphereMultiScattering",
-                       aurore::rhi::kAtmosphereMultiScatteringDescriptorSet,
-                       aurore::rhi::kAtmosphereMultiScatteringDescriptorBinding);
-        expect_binding("destination", aurore::rhi::kComputeJobDescriptorSet,
-                       pass.destination_binding);
-        const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
-        REQUIRE(pc != nullptr);
-        CHECK(pc->push_constant_size == pass.push_constant_size);
+        REQUIRE_FALSE(compiled.bytes.empty());
+        check_pass_block(compiled.reflection, pass.fields);
+        // Nothing else is read.
+        REQUIRE(compiled.reflection.parameters.size() == 1);
+        CHECK(compiled.reflection.parameters[0].name == "pc");
+        CHECK(compiled.reflection.parameters[0].push_constant_size == pass.push_constant_size);
     }
 }
 
-TEST_CASE("the sky environment jobs read and write only the compute set",
-          "[shader_system][shader_ports][atmosphere][environment]") {
-    // 0035:T002b: a blocking job sees no set 0, so the sky cube reads the sky view at the job's
-    // 2D-array slot and the diffuse projection reads the cube at the cube slot and writes the
-    // coefficients through the storage-buffer slot.
-    const auto check = [](const char* file, const char* scratch, const char* input,
-                          std::uint32_t input_binding, const char* output,
-                          std::uint32_t output_binding, std::uint32_t push_constant_size) {
+TEST_CASE("the full-screen passes and the fog injection read the frame block",
+          "[shader_system][shader_ports][atmosphere][fog]") {
+    for (const auto& [file, stage, scratch] :
+         {std::tuple{"post_process.frag.slang", ShaderStage::Fragment, "post_frame"},
+          std::tuple{"fog_inject.comp.slang", ShaderStage::Compute, "fog_inject_frame"},
+          std::tuple{"atmosphere_check.frag.slang", ShaderStage::Fragment, "check_frame"}}) {
         CAPTURE(file);
-        const auto compiled = compile_with(file, ShaderStage::Compute, scratch, {});
-        REQUIRE_FALSE(compiled.spirv.empty());
-        for (const auto& [name, binding] :
-             {std::pair{input, input_binding}, std::pair{output, output_binding}}) {
-            CAPTURE(name);
-            const ShaderParameter* parameter = find_by_name(compiled.reflection, name);
-            REQUIRE(parameter != nullptr);
-            CHECK(parameter->set == aurore::rhi::kComputeJobDescriptorSet);
-            CHECK(parameter->binding == binding);
+        const auto compiled = compile_with(file, stage, scratch, {});
+        REQUIRE_FALSE(compiled.bytes.empty());
+        check_frame_block(compiled.reflection);
+        if (std::string_view(file) == "post_process.frag.slang") {
+            check_block(compiled.reflection, "pass",
+                        {{"scene_color", BindingKind::SampledTexture},
+                         {"scene_depth", BindingKind::SampledTexture}});
         }
-        for (const ShaderParameter& parameter : compiled.reflection.parameters) {
-            if (parameter.name != "pc") {
-                CHECK(parameter.set == aurore::rhi::kComputeJobDescriptorSet);
-            }
-        }
-        const ShaderParameter* pc = find_by_name(compiled.reflection, "pc");
-        REQUIRE(pc != nullptr);
-        CHECK(pc->push_constant_size == push_constant_size);
-    };
-    check("atmosphere_sky_cube.comp.slang", "atmo_sky_cube", "skyView",
-          aurore::rhi::kComputeJobSampledArrayBinding, "destination",
-          aurore::rhi::kComputeJobStorageBinding, 48);
-    check("environment_diffuse_projection.comp.slang", "env_diffuse_projection", "source",
-          aurore::rhi::kComputeJobSampledCubeBinding, "coefficients",
-          aurore::rhi::kComputeJobStorageBufferBinding, 16);
+    }
 }
 
-TEST_CASE("every fragment permutation binds the environment at the RHI's set 0 slots and reads the "
-          "record laid out like the C++ struct",
-          "[shader_system][shader_ports][environment]") {
+TEST_CASE("no shipped shader numbers its resources", "[shader_system][shader_ports]") {
+    // ADR-0043 Decision 2 (0044:T008): the engine binds by name, so a number would only be a second
+    // definition.
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(std::filesystem::path(AURORE_SHADERS_DIR))) {
+        if (entry.path().extension() != ".slang") {
+            continue;
+        }
+        CAPTURE(entry.path().generic_string());
+        std::ifstream file(entry.path());
+        const std::string source{std::istreambuf_iterator<char>(file),
+                                 std::istreambuf_iterator<char>()};
+        CHECK_FALSE(source.empty());
+        CHECK(source.find("vk::binding") == std::string::npos);
+        CHECK(source.find("register(") == std::string::npos);
+    }
+}
+
+TEST_CASE("the sky environment passes declare only their pass block",
+          "[shader_system][shader_ports][atmosphere][environment]") {
+    // 0035:T002b: nothing but the block and the push constants may appear.
+    const struct {
+        const char* file;
+        const char* scratch;
+        std::vector<BlockField> fields;
+        std::uint32_t push_constant_size;
+    } passes[] = {
+        {"atmosphere_sky_cube.comp.slang",
+         "atmo_sky_cube",
+         {{"skyView", BindingKind::SampledTexture, TextureShape::Texture2DArray},
+          {"destination", BindingKind::StorageTexture, TextureShape::Texture2DArray},
+          {"linear_clamp", BindingKind::Sampler}},
+         48},
+        {"environment_diffuse_projection.comp.slang",
+         "env_diffuse_projection",
+         {{"source", BindingKind::SampledTexture, TextureShape::TextureCube},
+          {"coefficients", BindingKind::StorageBuffer},
+          {"linear_clamp", BindingKind::Sampler}},
+         16},
+    };
+    for (const auto& pass : passes) {
+        CAPTURE(pass.file);
+        const auto compiled = compile_with(pass.file, ShaderStage::Compute, pass.scratch, {});
+        REQUIRE_FALSE(compiled.bytes.empty());
+        check_pass_block(compiled.reflection, pass.fields);
+        REQUIRE(compiled.reflection.parameters.size() == 1);
+        CHECK(compiled.reflection.parameters[0].name == "pc");
+        CHECK(compiled.reflection.parameters[0].push_constant_size == pass.push_constant_size);
+    }
+}
+
+TEST_CASE(
+    "every fragment permutation declares the whole frame block and reads the environment record "
+    "laid out like the C++ struct",
+    "[shader_system][shader_ports][environment]") {
     using aurore::lighting::EnvironmentParams;
     struct Permutation {
         const char* scratch;
         std::vector<std::pair<std::string, std::string>> defines;
-        bool aerial_perspective; // the heatmap returns before the aerial perspective
     };
     const Permutation permutations[] = {
-        {"envfrag_default", {}, true},
-        {"envfrag_shadows", {{"ENABLE_SHADOWS", "1"}}, true},
-        {"envfrag_no_shadows", {{"ENABLE_SHADOWS", "0"}}, true},
-        {"envfrag_heatmap", {{"DEBUG_HEATMAP", "1"}}, false},
+        {"envfrag_default", {}},
+        {"envfrag_shadows", {{"ENABLE_SHADOWS", "1"}}},
+        {"envfrag_no_shadows", {{"ENABLE_SHADOWS", "0"}}},
+        {"envfrag_heatmap", {{"DEBUG_HEATMAP", "1"}}},
     };
     for (const Permutation& permutation : permutations) {
         CAPTURE(permutation.scratch);
         const auto frag = compile_with("textured_mesh.frag.slang", ShaderStage::Fragment,
                                        permutation.scratch, permutation.defines);
-        REQUIRE_FALSE(frag.spirv.empty());
-        const struct {
-            const char* name;
-            std::uint32_t binding;
-        } expected[] = {
-            {"environmentSpecular", aurore::rhi::kEnvironmentSpecularDescriptorBinding},
-            {"environmentBrdf", aurore::rhi::kEnvironmentBrdfLookupDescriptorBinding},
-            {"environmentParams", aurore::rhi::kEnvironmentParamsDescriptorBinding},
-        };
-        for (const auto& binding : expected) {
-            CAPTURE(binding.name);
-            const ShaderParameter* parameter = find_by_name(frag.reflection, binding.name);
-            REQUIRE(parameter != nullptr);
-            CHECK(parameter->set == 0);
-            CHECK(parameter->binding == binding.binding);
-        }
-        // The aerial perspective (0035:T002a): the froxel volume and the atmosphere record.
-        if (permutation.aerial_perspective) {
-            const std::pair<const char*, std::uint32_t> aerial[] = {
-                {"atmosphereAerialPerspective",
-                 aurore::rhi::kAtmosphereAerialPerspectiveDescriptorBinding},
-                {"atmosphere", aurore::rhi::kAtmosphereParamsDescriptorBinding},
-            };
-            for (const auto& [name, binding] : aerial) {
-                CAPTURE(name);
-                const ShaderParameter* parameter = find_by_name(frag.reflection, name);
-                REQUIRE(parameter != nullptr);
-                CHECK(parameter->set == 0);
-                CHECK(parameter->binding == binding);
-            }
-        }
+        REQUIRE_FALSE(frag.bytes.empty());
+        check_frame_block(frag.reflection);
         const nlohmann::json reflection = reflection_json_in(permutation.scratch);
-        CHECK(field_offset(reflection, "environmentParams", "diffuse_sh") ==
+        CHECK(field_offset(reflection, "environment", "diffuse_sh") ==
               static_cast<long>(offsetof(EnvironmentParams, diffuse_sh)));
-        CHECK(field_offset(reflection, "environmentParams", "intensity") ==
+        CHECK(field_offset(reflection, "environment", "intensity") ==
               static_cast<long>(offsetof(EnvironmentParams, intensity)));
-        CHECK(field_offset(reflection, "environmentParams", "yaw_cos") ==
+        CHECK(field_offset(reflection, "environment", "yaw_cos") ==
               static_cast<long>(offsetof(EnvironmentParams, yaw_cos)));
-        CHECK(field_offset(reflection, "environmentParams", "yaw_sin") ==
+        CHECK(field_offset(reflection, "environment", "yaw_sin") ==
               static_cast<long>(offsetof(EnvironmentParams, yaw_sin)));
-        CHECK(field_offset(reflection, "environmentParams", "mip_count") ==
+        CHECK(field_offset(reflection, "environment", "mip_count") ==
               static_cast<long>(offsetof(EnvironmentParams, mip_count)));
-        CHECK(field_offset(reflection, "environmentParams", "flags") ==
+        CHECK(field_offset(reflection, "environment", "flags") ==
               static_cast<long>(offsetof(EnvironmentParams, flags)));
-        CHECK(field_offset(reflection, "environmentParams", "ev100_offset") ==
+        CHECK(field_offset(reflection, "environment", "ev100_offset") ==
               static_cast<long>(offsetof(EnvironmentParams, ev100_offset)));
-        CHECK(field_offset(reflection, "environmentParams", "_pad2") ==
-              static_cast<long>(offsetof(EnvironmentParams, _pad) + sizeof(std::uint32_t)));
+        CHECK(field_offset(reflection, "environment", "_pad1") ==
+              static_cast<long>(offsetof(EnvironmentParams, _pad1)));
     }
 }
 
-TEST_CASE("the environment background shaders compile with the lit set-0 bindings and a 48 byte "
-          "ray basis",
+TEST_CASE("the environment background shaders read the frame block and a 48 byte ray basis",
           "[shader_system][shader_ports][environment]") {
     using aurore::lighting::EnvironmentParams;
     const auto vert =
         compile_with("environment_background.vert.slang", ShaderStage::Vertex, "envbg_vert", {});
-    REQUIRE_FALSE(vert.spirv.empty());
+    REQUIRE_FALSE(vert.bytes.empty());
     CHECK(vert.reflection.parameters.empty()); // no resources: the positions come from the index
     const auto plain = compile_with("environment_background.frag.slang", ShaderStage::Fragment,
                                     "envbg_frag0", {{"ENTITY_ID_OUTPUT", "0"}});
     const auto with_id = compile_with("environment_background.frag.slang", ShaderStage::Fragment,
                                       "envbg_frag1", {{"ENTITY_ID_OUTPUT", "1"}});
-    REQUIRE_FALSE(plain.spirv.empty());
-    REQUIRE_FALSE(with_id.spirv.empty());
-    CHECK(plain.spirv != with_id.spirv);
+    REQUIRE_FALSE(plain.bytes.empty());
+    REQUIRE_FALSE(with_id.bytes.empty());
+    CHECK(plain.bytes != with_id.bytes);
     for (const auto* frag : {&plain, &with_id}) {
-        const ShaderParameter* specular = find_by_name(frag->reflection, "environmentSpecular");
-        REQUIRE(specular != nullptr);
-        CHECK(specular->set == aurore::rhi::kEnvironmentSpecularDescriptorSet);
-        CHECK(specular->binding == aurore::rhi::kEnvironmentSpecularDescriptorBinding);
-        const ShaderParameter* params = find_by_name(frag->reflection, "environmentParams");
-        REQUIRE(params != nullptr);
-        CHECK(params->set == aurore::rhi::kEnvironmentParamsDescriptorSet);
-        CHECK(params->binding == aurore::rhi::kEnvironmentParamsDescriptorBinding);
+        check_frame_block(frag->reflection);
         const ShaderParameter* pc = find_by_name(frag->reflection, "pc");
         REQUIRE(pc != nullptr);
         CHECK(pc->push_constant_size == 48);
-        // The sky (0035:T002): the record, the transmittance and the sky-view lookups.
-        const std::pair<const char*, std::uint32_t> sky_bindings[] = {
-            {"atmosphere", aurore::rhi::kAtmosphereParamsDescriptorBinding},
-            {"atmosphereTransmittance", aurore::rhi::kAtmosphereTransmittanceDescriptorBinding},
-            {"atmosphereSkyView", aurore::rhi::kAtmosphereSkyViewDescriptorBinding},
-        };
-        for (const auto& [name, binding] : sky_bindings) {
-            CAPTURE(name);
-            const ShaderParameter* parameter = find_by_name(frag->reflection, name);
-            REQUIRE(parameter != nullptr);
-            CHECK(parameter->set == 0);
-            CHECK(parameter->binding == binding);
-        }
     }
     const nlohmann::json reflection = reflection_json_in("envbg_frag1");
-    CHECK(field_offset(reflection, "environmentParams", "yaw_cos") ==
+    CHECK(field_offset(reflection, "environment", "yaw_cos") ==
           static_cast<long>(offsetof(EnvironmentParams, yaw_cos)));
-    CHECK(field_offset(reflection, "environmentParams", "intensity") ==
+    CHECK(field_offset(reflection, "environment", "intensity") ==
           static_cast<long>(offsetof(EnvironmentParams, intensity)));
     // The exposure (ADR-0033 section 5, 0035:T001b) is read where the scene renderer writes it.
-    CHECK(field_offset(reflection, "environmentParams", "ev100_offset") ==
+    CHECK(field_offset(reflection, "environment", "ev100_offset") ==
           static_cast<long>(offsetof(EnvironmentParams, ev100_offset)));
 }

@@ -66,9 +66,10 @@ float lerp(float a, float b, float t) noexcept {
     return a + ((b - a) * t);
 }
 
-core::Mat4 column_major(const float (&values)[16]) noexcept {
+core::Mat4 column_major(const gpu_layouts::VegetationView& view) noexcept {
     core::Mat4 matrix{};
-    std::memcpy(&matrix, values, sizeof(values));
+    static_assert(sizeof(matrix) == sizeof(view.columns));
+    std::memcpy(&matrix, view.columns, sizeof(view.columns));
     return matrix;
 }
 

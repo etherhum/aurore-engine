@@ -7,7 +7,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <sstream>
@@ -17,6 +16,7 @@
 
 #include "counting_device.hpp"
 #include "log_capture.hpp"
+#include "material_slots.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetKind;
@@ -30,6 +30,7 @@ using aurore::core::AssetId;
 using aurore::materials::MaterialParams;
 using aurore::rhi::kInvalidBindlessIndex;
 using aurore::test::CountingDevice;
+using aurore::test::leave_free_slots;
 using aurore::test::TempDir;
 using aurore::test::write_project;
 using aurore::test::write_sidecar;
@@ -117,12 +118,10 @@ MaterialAsset five_map_material(const AssetId& color, const AssetId& normal, con
     return material;
 }
 
-MaterialParams params_of(const CountingDevice& device, std::uint32_t slot) {
-    const std::vector<std::uint8_t>& bytes = device.material_bytes(slot);
-    REQUIRE(bytes.size() == sizeof(MaterialParams));
-    MaterialParams params;
-    std::memcpy(&params, bytes.data(), sizeof(params));
-    return params;
+// The record a draw of `slot` reads.
+MaterialParams params_of(AssetManager& manager, std::uint32_t slot) {
+    REQUIRE(slot < manager.material_table().records().size());
+    return manager.material_table().records()[slot];
 }
 
 } // namespace
@@ -147,13 +146,13 @@ TEST_CASE("a transient material preview never enters the resident caches and rel
         // Three distinct images (the packed ORM one is shared by three slots) and one slot, all
         // of them transient.
         CHECK(device.live_textures() == 3);
-        CHECK(device.live_materials() == 1);
+        CHECK(manager.material_table().size() == 1);
         CHECK(manager.find_material(material) == nullptr);
         CHECK(manager.find_texture(color, TextureRole::Color) == nullptr);
         CHECK(manager.find_texture(normal, TextureRole::Data) == nullptr);
         CHECK(manager.find_texture(orm, TextureRole::Data) == nullptr);
 
-        const MaterialParams params = params_of(device, preview.material_index);
+        const MaterialParams params = params_of(manager, preview.material_index);
         CHECK(params.albedo[0] == 0.5F);
         CHECK(params.base_color_texture != kInvalidBindlessIndex);
         CHECK(params.normal_texture != kInvalidBindlessIndex);
@@ -163,13 +162,12 @@ TEST_CASE("a transient material preview never enters the resident caches and rel
 
         // Asking again inside the scope is the same slot, not another load.
         CHECK(scope.material(material).material_index == preview.material_index);
-        CHECK(device.materials_created() == 1);
+        CHECK(manager.material_table().size() == 1);
     }
 
     CHECK(device.live_textures() == 0);
-    CHECK(device.live_materials() == 0);
+    CHECK(manager.material_table().size() == 0);
     CHECK(device.textures_created() == device.textures_destroyed());
-    CHECK(device.materials_created() == device.materials_destroyed());
     CHECK(device.invalid_destroys() == 0);
     CHECK(manager.find_material(material) == nullptr);
 }
@@ -192,7 +190,7 @@ TEST_CASE("a preview reuses a resident asset and loads nothing for it",
     REQUIRE(manager.resolve(sphere).ok());
     const std::size_t textures = device.textures_created();
     const std::size_t buffers = device.buffers_created();
-    const std::size_t materials = device.materials_created();
+    const std::uint32_t materials = manager.material_table().size();
 
     PreviewScope scope = manager.begin_preview();
     // The budget is spent by nothing: reuse is not a load.
@@ -212,7 +210,7 @@ TEST_CASE("a preview reuses a resident asset and loads nothing for it",
           manager.find_texture(color, TextureRole::Color)->bindless_index);
     CHECK(device.textures_created() == textures);
     CHECK(device.buffers_created() == buffers);
-    CHECK(device.materials_created() == materials);
+    CHECK(manager.material_table().size() == materials);
 
     // A different material still loads transiently, but shares the resident textures: the colour
     // map, the normal map and the packed map are all resident, so no texture is created.
@@ -221,7 +219,7 @@ TEST_CASE("a preview reuses a resident asset and loads nothing for it",
     CHECK(other.material_index !=
           manager.find_material(resident_material)->instance.material_index());
     CHECK(device.textures_created() == textures);
-    CHECK(device.materials_created() == materials + 1);
+    CHECK(manager.material_table().size() == materials + 1);
     CHECK(manager.find_material(other_material) == nullptr);
 }
 
@@ -325,8 +323,8 @@ TEST_CASE("a failed or unaffordable preview changes nothing and is reported once
     SECTION("the material capacity is exhausted") {
         const AssetId with_texture = project.add_material(
             "Materials/t.material.json", five_map_material(image, other_image, image));
-        device.set_material_capacity(0);
         manager.open_project(project.open()); // rescan: the new file is cataloged
+        const auto held = leave_free_slots(manager.material_table(), 0);
         PreviewScope scope = manager.begin_preview();
         for (int attempt = 0; attempt < 2; ++attempt) {
             manager.begin_preview_frame();
@@ -350,7 +348,7 @@ TEST_CASE("a failed or unaffordable preview changes nothing and is reported once
 
         CHECK(preview.status == PreviewStatus::Failed);
         CHECK_THAT(preview.detail, ContainsSubstring(broken.to_string()));
-        CHECK(device.live_materials() == 0);
+        CHECK(manager.material_table().size() == 0);
         CHECK(log.count("Cannot preview asset " + broken.to_string()) == 1);
     }
 
@@ -365,7 +363,7 @@ TEST_CASE("a failed or unaffordable preview changes nothing and is reported once
         manager.begin_preview_frame();
         CHECK(scope.material(image).status == PreviewStatus::Failed);
         CHECK(device.live_textures() == 0);
-        CHECK(device.live_materials() == 0);
+        CHECK(manager.material_table().size() == 0);
         CHECK(device.live_buffers() == 0);
     }
 
@@ -423,13 +421,13 @@ TEST_CASE("an unusable texture empties its own slot of a transient material",
         const auto preview = scope.material(material);
 
         REQUIRE(preview.status == PreviewStatus::Ready);
-        const MaterialParams params = params_of(device, preview.material_index);
+        const MaterialParams params = params_of(manager, preview.material_index);
         CHECK(params.base_color_texture != kInvalidBindlessIndex);
         CHECK(params.normal_texture == kInvalidBindlessIndex);
         CHECK(log.count("the normal texture " + gone.to_string()) == 1);
     }
     CHECK(device.live_textures() == 0);
-    CHECK(device.live_materials() == 0);
+    CHECK(manager.material_table().size() == 0);
     CHECK(device.invalid_destroys() == 0);
 }
 
@@ -567,7 +565,7 @@ TEST_CASE("material and mesh loads are budgeted like texture loads", "[assets][p
     const auto refused_mesh = scope.mesh(sphere);
     CHECK(refused_mesh.status == PreviewStatus::Deferred);
     CHECK(refused_mesh.mesh == nullptr);
-    CHECK(device.materials_created() == 0);
+    CHECK(manager.material_table().records().empty());
     CHECK(device.buffers_created() == 0);
 
     manager.begin_preview_frame();
@@ -614,35 +612,28 @@ TEST_CASE("a material preview that would not leave the texture reserve fails as 
         CHECK(preview.status == PreviewStatus::Failed);
         CHECK(preview.material_index == kInvalidBindlessIndex);
         CHECK_THAT(preview.detail, ContainsSubstring("kept for the scene"));
-        CHECK(device.materials_created() == 0);
+        CHECK(manager.material_table().records().empty());
         CHECK(device.textures_created() == 0);
         CHECK(log.count("Cannot preview asset " + material.to_string()) == 1);
     }
     CHECK(device.live_textures() == 0);
-    CHECK(device.live_materials() == 0);
+    CHECK(manager.material_table().size() == 0);
     CHECK(device.invalid_destroys() == 0);
 }
 
-TEST_CASE("the device reports the slots still free", "[assets][preview][reserve]") {
+TEST_CASE("the device reports the texture slots still free", "[assets][preview][reserve]") {
     CountingDevice device;
     device.set_texture_capacity(3);
-    device.set_material_capacity(2);
     CHECK(device.free_texture_slots() == 3);
-    CHECK(device.free_material_slots() == 2);
 
     const aurore::rhi::TextureDesc desc{.width = 1, .height = 1};
     const std::byte pixel[4] = {};
     const aurore::rhi::Texture first = device.create_texture(desc, pixel);
     const aurore::rhi::Texture second = device.create_texture(desc, pixel);
-    const MaterialParams params{};
-    const std::uint32_t material = device.create_material(&params, sizeof(params));
     CHECK(device.free_texture_slots() == 1);
-    CHECK(device.free_material_slots() == 1);
 
     device.destroy_texture(first);
-    device.destroy_material(material);
     CHECK(device.free_texture_slots() == 2);
-    CHECK(device.free_material_slots() == 2);
     device.destroy_texture(second);
     CHECK(device.free_texture_slots() == 3);
 }
@@ -687,7 +678,8 @@ TEST_CASE("a transient load never takes the slots reserved for the scene",
     }
 
     SECTION("a material preview needs the material reserve and the scene may use the last slot") {
-        device.set_material_capacity(kMaterialReserve);
+        auto held = leave_free_slots(manager.material_table(), kMaterialReserve);
+        const std::uint32_t used = manager.material_table().size();
         {
             PreviewScope scope = manager.begin_preview();
             manager.begin_preview_frame();
@@ -695,12 +687,13 @@ TEST_CASE("a transient load never takes the slots reserved for the scene",
             CHECK(refused.status == PreviewStatus::Failed);
             CHECK(refused.material_index == kInvalidBindlessIndex);
             CHECK_THAT(refused.detail, ContainsSubstring("kept for the scene"));
-            CHECK(device.materials_created() == 0);
+            CHECK(manager.material_table().size() == used);
         }
         CHECK(manager.resolve_material(other_material).ok()); // the scene takes a reserved slot
-        CHECK(device.free_material_slots() == kMaterialReserve - 1);
+        CHECK(manager.material_table().free_count() == kMaterialReserve - 1);
 
-        device.set_material_capacity(kMaterialReserve + 2); // one transient, one more resident
+        held.pop_back(); // the reserve again, and one slot for a transient material
+        held.pop_back();
         PreviewScope scope = manager.begin_preview();
         manager.begin_preview_frame();
         CHECK(scope.material(material).status == PreviewStatus::Ready);
@@ -712,7 +705,7 @@ TEST_CASE("a transient load never takes the slots reserved for the scene",
             PreviewScope scope = manager.begin_preview();
             manager.begin_preview_frame();
             CHECK(scope.material(material).status == PreviewStatus::Failed);
-            CHECK(device.materials_created() == 0);
+            CHECK(manager.material_table().records().empty());
             CHECK(device.textures_created() == 0);
         }
         device.set_texture_capacity(kTextureReserve + aurore::assets::kTextureSlotCount);

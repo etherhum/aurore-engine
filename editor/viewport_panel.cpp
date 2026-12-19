@@ -35,8 +35,7 @@ void ViewportPanel::destroy_images() {
     if (texture_id_ == VK_NULL_HANDLE && !color_image_.valid() && !id_image_.valid()) {
         return;
     }
-    // The device has up to 2 frames in flight (VulkanFrameContext) - an
-    // in-flight command buffer may still reference this panel's old
+    // An in-flight command buffer may still reference this panel's old
     // color image's descriptor set (ImGui_ImplVulkan_RemoveTexture) or
     // sample/write the images themselves. Recreating on every panel
     // resize (including the first few frames while ImGui's dockspace

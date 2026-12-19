@@ -1,7 +1,7 @@
 // vegetation_cull.comp.slang - ADR-0037 section 3 (0038:T003): the GPU culling of the stored
-// plants. The vegetation buffer (set 1 binding 5, one storage range) holds the indirect arguments,
+// plants. The vegetation buffer (pass.vegetation, one storage range) holds the indirect arguments,
 // the plant type and draw tables, the stored instances sorted by type and the culled output, at
-// the byte offsets of the VegetationParams record (set 0 binding 18); its C++ twin is
+// the byte offsets of the VegetationParams record (pass.params); its C++ twin is
 // scene_renderer/vegetation_logic.{hpp,cpp}, whose maths this shader mirrors.
 //
 // Mode 0 (one thread per view and draw): writes every view's indirect arguments with no instance.
@@ -14,24 +14,17 @@
 // instance flags and the reserved word the foliage word: the distance fade and the plant type's
 // flexibility as two unorm16 (scene_renderer::pack_foliage_word, 0038:T003a).
 
-#include "vegetation_params.slang"
+import layouts.vegetation;
 
-[[vk::binding(18, 0)]]
-StructuredBuffer<VegetationParams> vegetation_params;
-
-[[vk::binding(5, 1)]]
-RWByteAddressBuffer vegetation;
-
-// Matches aurore::scene_renderer's VegetationCullPushConstants (16 B).
-struct PushConstants {
-    uint mode; // 0: reset the arguments, 1: cull for `view`
-    uint view;
-    uint _pad0;
-    uint _pad1;
+struct PassResources {
+    StructuredBuffer<VegetationParams> params; // one record
+    RWByteAddressBuffer vegetation;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+VegetationCullPushConstants pc;
 
 float4 view_row(VegetationView view, uint row) {
     return float4(view.columns[0][row], view.columns[1][row], view.columns[2][row],
@@ -68,11 +61,11 @@ uint pack_unorm16(float value) {
 }
 
 void store_column(uint address, float4 column) {
-    vegetation.Store4(address, asuint(column));
+    pass.vegetation.Store4(address, asuint(column));
 }
 
 [shader("compute")][numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
-    const VegetationParams params = vegetation_params[0];
+    const VegetationParams params = pass.params[0];
     if ((params.flags & kVegetationFlagActive) == 0) {
         return;
     }
@@ -83,12 +76,12 @@ void store_column(uint address, float4 column) {
         }
         const uint draw = id.x % params.draw_count;
         const uint record = params.draws_offset + draw * kVegetationDrawSize;
-        const uint index_count = vegetation.Load(record + 68);
-        const uint first_index = vegetation.Load(record + 72);
+        const uint index_count = pass.vegetation.Load(record + 68);
+        const uint first_index = pass.vegetation.Load(record + 72);
         // index count, instance count, first index, vertex offset, first instance.
         const uint address = params.args_offset + id.x * kDrawIndexedIndirectSize;
-        vegetation.Store4(address, uint4(index_count, 0, first_index, 0));
-        vegetation.Store(address + 16, 0);
+        pass.vegetation.Store4(address, uint4(index_count, 0, first_index, 0));
+        pass.vegetation.Store(address + 16, 0);
         return;
     }
 
@@ -96,18 +89,18 @@ void store_column(uint address, float4 column) {
         return;
     }
     const uint plant_address = params.instances_offset + id.x * kVegetationInstanceSize;
-    const uint plant_type = vegetation.Load(plant_address);
-    const float3 position = asfloat(vegetation.Load3(plant_address + 4));
-    const float yaw = asfloat(vegetation.Load(plant_address + 16));
-    const float scale = asfloat(vegetation.Load(plant_address + 20));
+    const uint plant_type = pass.vegetation.Load(plant_address);
+    const float3 position = asfloat(pass.vegetation.Load3(plant_address + 4));
+    const float yaw = asfloat(pass.vegetation.Load(plant_address + 16));
+    const float scale = asfloat(pass.vegetation.Load(plant_address + 20));
 
     const uint type_address = params.types_offset + plant_type * kVegetationTypeSize;
-    const float draw_distance = asfloat(vegetation.Load(type_address));
-    const uint cast_shadows = vegetation.Load(type_address + 4);
-    const float radius = asfloat(vegetation.Load(type_address + 8));
-    const uint first_draw = vegetation.Load(type_address + 12);
-    const uint draw_count = vegetation.Load(type_address + 16);
-    const float flexibility = asfloat(vegetation.Load(type_address + 28));
+    const float draw_distance = asfloat(pass.vegetation.Load(type_address));
+    const uint cast_shadows = pass.vegetation.Load(type_address + 4);
+    const float radius = asfloat(pass.vegetation.Load(type_address + 8));
+    const uint first_draw = pass.vegetation.Load(type_address + 12);
+    const uint draw_count = pass.vegetation.Load(type_address + 16);
+    const float flexibility = asfloat(pass.vegetation.Load(type_address + 28));
 
     if (pc.view > 0 && cast_shadows == 0) {
         return;
@@ -132,23 +125,23 @@ void store_column(uint address, float4 column) {
 
     for (uint d = first_draw; d < first_draw + draw_count; ++d) {
         const uint record = params.draws_offset + d * kVegetationDrawSize;
-        const uint slot_base = vegetation.Load(record + 76);
+        const uint slot_base = pass.vegetation.Load(record + 76);
         uint slot;
         const uint args = params.args_offset + (pc.view * params.draw_count + d) *
                                                    kDrawIndexedIndirectSize;
-        vegetation.InterlockedAdd(args + 4, 1, slot);
+        pass.vegetation.InterlockedAdd(args + 4, 1, slot);
 
         const uint output = params.output_offset +
                             (pc.view * params.slots_per_view + slot_base + slot) *
                                 kInstanceDataSize;
         // model = plant * part, column by column.
         for (uint column = 0; column < 4; ++column) {
-            const float4 part = asfloat(vegetation.Load4(record + column * 16));
+            const float4 part = asfloat(pass.vegetation.Load4(record + column * 16));
             store_column(output + column * 16,
                          plant0 * part.x + plant1 * part.y + plant2 * part.z + plant3 * part.w);
         }
         store_column(output + 64, float4(1.0, 1.0, 1.0, 1.0));
-        vegetation.Store4(output + 80, uint4(params.entity_index, params.entity_generation,
+        pass.vegetation.Store4(output + 80, uint4(params.entity_index, params.entity_generation,
                                             kInstanceFlagFoliage | params.instance_flags,
                                             foliage_word));
     }

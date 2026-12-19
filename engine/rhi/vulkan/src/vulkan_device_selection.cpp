@@ -55,26 +55,49 @@ QueueFamilyIndices find_queue_families(VkPhysicalDevice device, VkSurfaceKHR sur
     return indices;
 }
 
-bool check_device_extension_support(VkPhysicalDevice device) {
+std::vector<VkExtensionProperties> device_extensions(VkPhysicalDevice device) {
     uint32_t extension_count = 0;
     vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, nullptr);
     std::vector<VkExtensionProperties> available_extensions(extension_count);
     vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count,
                                          available_extensions.data());
 
+    return available_extensions;
+}
+
+bool supports(const std::vector<VkExtensionProperties>& extensions, const char* name) {
+    return std::ranges::any_of(
+        extensions, [name](const auto& ext) { return std::strcmp(name, ext.extensionName) == 0; });
+}
+
+bool check_device_extension_support(VkPhysicalDevice device) {
+    const auto extensions = device_extensions(device);
     for (const char* required : kRequiredDeviceExtensions) {
-        bool found = false;
-        for (const auto& ext : available_extensions) {
-            if (std::strcmp(required, ext.extensionName) == 0) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
+        if (!supports(extensions, required)) {
             return false;
         }
     }
     return true;
+}
+
+// A discrete GPU can expose a host-visible BAR alongside separate system memory.
+// Report unified memory only when all heaps are local and a local type is host-visible.
+bool has_unified_memory(VkPhysicalDevice device) {
+    VkPhysicalDeviceMemoryProperties memory{};
+    vkGetPhysicalDeviceMemoryProperties(device, &memory);
+    for (std::uint32_t i = 0; i < memory.memoryHeapCount; ++i) {
+        if ((memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0) {
+            return false;
+        }
+    }
+    constexpr VkMemoryPropertyFlags shared =
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+        if ((memory.memoryTypes[i].propertyFlags & shared) == shared) {
+            return true;
+        }
+    }
+    return false;
 }
 
 int rate_device_suitability(VkPhysicalDevice device, VkSurfaceKHR surface) {
@@ -108,9 +131,13 @@ namespace {
 // *before* calling vkCreateDevice, rather than letting vkCreateDevice fail
 // with an opaque VkResult. Logs a specific fatal message naming each
 // missing feature and aborts device creation cleanly.
-void verify_required_device_features(VkPhysicalDevice physical_device) {
+void verify_required_device_features(VkPhysicalDevice physical_device, DeviceCapabilities& caps,
+                                     bool ray_tracing_pipeline) {
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR ray{};
+    ray.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
     VkPhysicalDeviceVulkan13Features features13{};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    features13.pNext = ray_tracing_pipeline ? &ray : nullptr;
 
     VkPhysicalDeviceVulkan12Features features12{};
     features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -121,6 +148,8 @@ void verify_required_device_features(VkPhysicalDevice physical_device) {
     features2.pNext = &features12;
 
     vkGetPhysicalDeviceFeatures2(physical_device, &features2);
+    caps.indirect_count = features12.drawIndirectCount == VK_TRUE;
+    caps.hardware_ray_tracing = ray.rayTracingPipeline == VK_TRUE;
 
     bool all_supported = true;
     auto require = [&](VkBool32 supported, const char* name) {
@@ -138,24 +167,15 @@ void verify_required_device_features(VkPhysicalDevice physical_device) {
             "descriptorBindingVariableDescriptorCount");
     require(features12.runtimeDescriptorArray, "runtimeDescriptorArray");
     require(features12.bufferDeviceAddress, "bufferDeviceAddress");
+    // The upload service's timeline (ADR-0043 Decision 8).
+    require(features12.timelineSemaphore, "timelineSemaphore");
     // Not in spec 0003's minimum required list, but needed by
-    // VulkanBindlessDescriptors' VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
+    // VulkanBindlessTable's VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
     // / VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT usage (T003) — verified
     // here too rather than assumed.
     require(features12.descriptorBindingPartiallyBound, "descriptorBindingPartiallyBound");
     require(features12.descriptorBindingSampledImageUpdateAfterBind,
             "descriptorBindingSampledImageUpdateAfterBind");
-    // Needed by spec 0006 T005's material parameter storage buffer
-    // binding (VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, also
-    // UPDATE_AFTER_BIND — same set as the bindless texture array).
-    // Also now covers spec 0008 T007's light data/cluster range/light
-    // index list storage buffer bindings, which reuse this same
-    // storage-buffer-update-after-bind feature (M7's uniform-buffer
-    // equivalent, descriptorBindingUniformBufferUpdateAfterBind, was
-    // removed here since no uniform buffer remains after T007's
-    // LightParams -> LightData storage buffer replacement).
-    require(features12.descriptorBindingStorageBufferUpdateAfterBind,
-            "descriptorBindingStorageBufferUpdateAfterBind");
 
     // Vulkan 1.3 features (dynamic rendering + Synchronization2, M2 baseline).
     require(features13.dynamicRendering, "dynamicRendering");
@@ -205,7 +225,32 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     vkGetPhysicalDeviceProperties(selected_device, &info.properties);
     info.device_name = info.properties.deviceName;
 
-    verify_required_device_features(selected_device);
+    const auto extensions = device_extensions(selected_device);
+    auto& caps = info.capabilities;
+    verify_required_device_features(
+        selected_device, caps, supports(extensions, VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME));
+    caps.backend = "vulkan";
+    caps.shader_format = ShaderFormat::Spirv;
+    caps.memory_budget = supports(extensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    caps.unified_memory = has_unified_memory(selected_device);
+    caps.max_push_constant_size = info.properties.limits.maxPushConstantsSize;
+    caps.uniform_buffer_offset_alignment = info.properties.limits.minUniformBufferOffsetAlignment;
+    caps.storage_buffer_offset_alignment = info.properties.limits.minStorageBufferOffsetAlignment;
+
+    VkPhysicalDeviceDescriptorIndexingProperties indexing{};
+    indexing.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties.pNext = &indexing;
+    vkGetPhysicalDeviceProperties2(selected_device, &properties);
+    const auto descriptor_limit = std::min(indexing.maxPerStageUpdateAfterBindResources,
+                                           indexing.maxUpdateAfterBindDescriptorsInAllPools);
+    caps.max_bindless_textures =
+        std::min({descriptor_limit, indexing.maxDescriptorSetUpdateAfterBindSampledImages,
+                  indexing.maxPerStageDescriptorUpdateAfterBindSampledImages});
+    caps.max_bindless_storage_buffers =
+        std::min({descriptor_limit, indexing.maxDescriptorSetUpdateAfterBindStorageBuffers,
+                  indexing.maxPerStageDescriptorUpdateAfterBindStorageBuffers});
 
     // samplerAnisotropy is optional (ADR-0021 section 3): enabled when supported.
     VkPhysicalDeviceFeatures supported_features{};
@@ -214,12 +259,13 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     info.max_sampler_anisotropy =
         anisotropy_supported ? std::min(16.0F, info.properties.limits.maxSamplerAnisotropy) : 0.0F;
     // The indirect draw features are optional too (ADR-0037 section 8, 0038:T003).
-    info.multi_draw_indirect = supported_features.multiDrawIndirect == VK_TRUE;
+    caps.multi_draw_indirect = supported_features.multiDrawIndirect == VK_TRUE;
     info.draw_indirect_first_instance = supported_features.drawIndirectFirstInstance == VK_TRUE;
 
     const QueueFamilyIndices indices = find_queue_families(selected_device, surface);
     info.queue_family_index = indices.universal_family.value();
     info.timestamp_valid_bits = indices.timestamp_valid_bits;
+    caps.timestamps = info.timestamp_valid_bits != 0;
 
     AURORE_LOG_INFO("RHI", "Selected GPU: {} (driver {}.{}.{}, API {}.{}.{})", info.device_name,
                     VK_VERSION_MAJOR(info.properties.driverVersion),
@@ -248,13 +294,13 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     VkPhysicalDeviceVulkan12Features features12{};
     features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     features12.bufferDeviceAddress = VK_TRUE;
+    features12.timelineSemaphore = VK_TRUE;
     features12.descriptorIndexing = VK_TRUE;
     features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
     features12.descriptorBindingVariableDescriptorCount = VK_TRUE;
     features12.runtimeDescriptorArray = VK_TRUE;
     features12.descriptorBindingPartiallyBound = VK_TRUE;
     features12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
-    features12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
     features12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
     features12.pNext = &features13;
 
@@ -262,7 +308,7 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     features2.pNext = &features12;
     features2.features.samplerAnisotropy = anisotropy_supported ? VK_TRUE : VK_FALSE;
-    features2.features.multiDrawIndirect = info.multi_draw_indirect ? VK_TRUE : VK_FALSE;
+    features2.features.multiDrawIndirect = caps.multi_draw_indirect ? VK_TRUE : VK_FALSE;
     features2.features.drawIndirectFirstInstance =
         info.draw_indirect_first_instance ? VK_TRUE : VK_FALSE;
 
@@ -271,8 +317,12 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     create_info.pNext = &features2;
     create_info.queueCreateInfoCount = 1;
     create_info.pQueueCreateInfos = &queue_create_info;
-    create_info.enabledExtensionCount = static_cast<uint32_t>(kRequiredDeviceExtensions.size());
-    create_info.ppEnabledExtensionNames = kRequiredDeviceExtensions.data();
+    auto enabled_extensions = kRequiredDeviceExtensions;
+    if (caps.memory_budget) {
+        enabled_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    }
+    create_info.enabledExtensionCount = static_cast<uint32_t>(enabled_extensions.size());
+    create_info.ppEnabledExtensionNames = enabled_extensions.data();
 
     VK_CHECK(vkCreateDevice(selected_device, &create_info, nullptr, &info.device));
     vkGetDeviceQueue(info.device, info.queue_family_index, 0, &info.graphics_queue);

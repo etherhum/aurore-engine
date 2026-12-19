@@ -183,7 +183,7 @@ TEST_CASE("an asset of another kind is a specific failure, never a mesh import",
     CHECK(manager.resolve_material(texture).status == ResolveStatus::WrongKind);
     CHECK(manager.resolve_material(mesh).status == ResolveStatus::WrongKind);
     CHECK(device.textures_created() == 0);
-    CHECK(device.live_materials() == 0);
+    CHECK(manager.material_table().size() == 0);
 
     // The file-based entry points refuse another kind's file too, leaving its sidecar alone.
     const std::string sidecar_before = read_text(dir.root / "Assets" / "t.png.meta.json");

@@ -1,19 +1,18 @@
-#include <aurore/materials/material_params.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
 #include <aurore/rhi/sync.hpp>
 #include <aurore/rhi/types.hpp>
 
-#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
-#include "../engine/rhi/vulkan/src/vulkan_descriptors.hpp"
 #include "../engine/rhi/vulkan/src/vulkan_vertex_input.hpp"
 
 using namespace aurore::rhi;
@@ -38,6 +37,49 @@ TEST_CASE("RHI Handles semantics", "[rhi]") {
 
     PipelineHandle pipe_handle{.id = 99};
     CHECK(pipe_handle.valid());
+}
+
+TEST_CASE("a pipeline's push-constant size is a multiple of 4 within the device limit", "[rhi]") {
+    CHECK(push_constant_size_error(0, 128) == nullptr);
+    CHECK(push_constant_size_error(72, 128) == nullptr);
+    CHECK(push_constant_size_error(128, 128) == nullptr);
+    CHECK(push_constant_size_error(132, 256) == nullptr);
+    CHECK(push_constant_size_error(132, 128) != nullptr);
+    CHECK(push_constant_size_error(70, 128) != nullptr);
+}
+
+TEST_CASE("a pipeline refuses shader code of another format or stage", "[rhi]") {
+    const std::vector<std::uint8_t> bytes(8);
+    const auto shader = [&](ShaderFormat format, std::size_t size) {
+        return ShaderModuleDesc{
+            .stage = ShaderStage::Vertex,
+            .code = {.format = format, .bytes = std::span(bytes).first(size), .entry = "main"}};
+    };
+    const auto refused = [](const ShaderModuleDesc& desc, ShaderStage stage, ShaderFormat format) {
+        return shader_module_error(desc, stage, format) != nullptr;
+    };
+    const ShaderModuleDesc spirv = shader(ShaderFormat::Spirv, 8);
+    CHECK_FALSE(refused(spirv, ShaderStage::Vertex, ShaderFormat::Spirv));
+    CHECK(refused(spirv, ShaderStage::Fragment, ShaderFormat::Spirv));
+    CHECK(refused(spirv, ShaderStage::Vertex, ShaderFormat::MetalSource));
+    CHECK(refused(shader(ShaderFormat::Spirv, 7), ShaderStage::Vertex, ShaderFormat::Spirv));
+    CHECK(refused(shader(ShaderFormat::Spirv, 0), ShaderStage::Vertex, ShaderFormat::Spirv));
+    CHECK_FALSE(refused(shader(ShaderFormat::MetalSource, 7), ShaderStage::Vertex,
+                        ShaderFormat::MetalSource));
+}
+
+TEST_CASE("a lost device is a typed error, any other Vulkan failure a runtime error", "[rhi]") {
+    const auto check = [](VkResult result) { VK_CHECK(result); };
+    CHECK_NOTHROW(check(VK_SUCCESS));
+    CHECK_THROWS_AS(check(VK_ERROR_DEVICE_LOST), DeviceLostError);
+    try {
+        check(VK_ERROR_OUT_OF_HOST_MEMORY);
+        FAIL("no exception");
+    } catch (const DeviceLostError&) {
+        FAIL("out of memory is not a lost device");
+    } catch (const std::runtime_error& error) {
+        CHECK(std::string(error.what()).starts_with("Vulkan call failed"));
+    }
 }
 
 TEST_CASE("RHI Usage flag bitwise operations", "[rhi]") {
@@ -150,35 +192,6 @@ TEST_CASE("RHI Texture (bindless handle) semantics", "[rhi]") {
     CHECK_FALSE(no_image.valid());
 }
 
-TEST_CASE("RHI BindlessSlotAllocator allocation/free logic", "[rhi]") {
-    BindlessSlotAllocator allocator;
-
-    SECTION("Sequential allocation increments") {
-        CHECK(allocator.allocate() == 0);
-        CHECK(allocator.allocate() == 1);
-        CHECK(allocator.allocate() == 2);
-        CHECK(allocator.allocated_count() == 3);
-    }
-
-    SECTION("Freed slots are reused (LIFO) before growing the counter") {
-        const std::uint32_t a = allocator.allocate();
-        const std::uint32_t b = allocator.allocate();
-        allocator.free(a);
-        const std::uint32_t c = allocator.allocate();
-        CHECK(c == a);
-        CHECK(allocator.allocate() != b);
-        CHECK(allocator.allocated_count() == 3);
-    }
-
-    SECTION("Freeing all allocated slots returns count to zero") {
-        const std::uint32_t a = allocator.allocate();
-        const std::uint32_t b = allocator.allocate();
-        allocator.free(a);
-        allocator.free(b);
-        CHECK(allocator.allocated_count() == 0);
-    }
-}
-
 TEST_CASE("RHI vertex input rate translation", "[rhi][instancing]") {
     CHECK(translate_input_rate(VertexInputRate::Vertex) == VK_VERTEX_INPUT_RATE_VERTEX);
     CHECK(translate_input_rate(VertexInputRate::Instance) == VK_VERTEX_INPUT_RATE_INSTANCE);
@@ -243,52 +256,6 @@ TEST_CASE("RHI draw_indexed instance range validation", "[rhi][instancing]") {
         CHECK_THROWS_AS(validate_instance_range(1, kMax), std::invalid_argument);
         CHECK_THROWS_AS(validate_instance_range(2, kMax - 1), std::invalid_argument);
         CHECK_THROWS_AS(validate_instance_range(kMax, 1), std::invalid_argument);
-    }
-}
-
-TEST_CASE("RHI BindlessSlotAllocator is bounded by its capacity", "[rhi][textures]") {
-    BindlessSlotAllocator allocator{3};
-
-    SECTION("hands out exactly `capacity` slots, then reports exhaustion") {
-        CHECK(allocator.allocate() == 0);
-        CHECK(allocator.allocate() == 1);
-        CHECK(allocator.allocate() == 2);
-        CHECK(allocator.allocate() == kInvalidBindlessIndex);
-        CHECK(allocator.allocate() == kInvalidBindlessIndex);
-        CHECK(allocator.allocated_count() == 3);
-    }
-
-    SECTION("a freed slot is reused while the cap still holds") {
-        (void)allocator.allocate();
-        const std::uint32_t b = allocator.allocate();
-        (void)allocator.allocate();
-        CHECK(allocator.allocate() == kInvalidBindlessIndex);
-        allocator.free(b);
-        CHECK(allocator.allocate() == b);
-        CHECK(allocator.allocate() == kInvalidBindlessIndex);
-        CHECK(allocator.allocated_count() == 3);
-    }
-
-    SECTION("the free count is the capacity minus the slots in use") {
-        CHECK(allocator.free_count() == 3);
-        const std::uint32_t a = allocator.allocate();
-        (void)allocator.allocate();
-        CHECK(allocator.free_count() == 1);
-        allocator.free(a);
-        CHECK(allocator.free_count() == 2);
-        (void)allocator.allocate();
-        (void)allocator.allocate();
-        CHECK(allocator.free_count() == 0);
-        CHECK(allocator.allocate() == kInvalidBindlessIndex);
-        CHECK(allocator.free_count() == 0);
-    }
-
-    SECTION("the device caps are the documented ones") {
-        BindlessSlotAllocator textures{VulkanBindlessDescriptors::kMaxTextures};
-        for (std::uint32_t i = 0; i < VulkanBindlessDescriptors::kMaxTextures; ++i) {
-            REQUIRE(textures.allocate() == i);
-        }
-        CHECK(textures.allocate() == kInvalidBindlessIndex);
     }
 }
 
@@ -358,101 +325,4 @@ TEST_CASE("RHI image barrier addresses the requested mip range", "[rhi][textures
     CHECK(level.subresourceRange.levelCount == 1);
     CHECK(level.oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     CHECK(level.newLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-}
-
-namespace {
-
-// A 4-byte "record" filled with one value, so a torn or misplaced copy is visible.
-std::array<std::byte, 4> record_of(unsigned value) {
-    return {static_cast<std::byte>(value), static_cast<std::byte>(value),
-            static_cast<std::byte>(value), static_cast<std::byte>(value)};
-}
-
-} // namespace
-
-TEST_CASE("RHI material stride is the MaterialParams size", "[rhi][materials]") {
-    CHECK(VulkanBindlessDescriptors::kMaterialParamsStride ==
-          sizeof(aurore::materials::MaterialParams));
-    // 256 records of 64 B: the 16 KiB buffer of ADR-0021 section 4.
-    CHECK(VulkanBindlessDescriptors::kMaxMaterials *
-              VulkanBindlessDescriptors::kMaterialParamsStride ==
-          16U * 1024U);
-}
-
-TEST_CASE("PendingMaterialUpdates applies the latest record of a slot at the next drain",
-          "[rhi][materials]") {
-    PendingMaterialUpdates queue(8, 4);
-    CHECK(queue.empty());
-
-    auto record = record_of(1);
-    queue.queue(3, record.data());
-    record = record_of(2); // the caller reuses its memory: the queue kept its own copy
-    queue.queue(5, record.data());
-    const auto newer = record_of(9);
-    queue.queue(3, newer.data()); // the latest write to a slot wins
-    CHECK_FALSE(queue.empty());
-
-    std::array<std::byte, 8 * 4> block{};
-    block.fill(std::byte{0x77});
-    std::vector<PendingMaterialUpdates::Range> ranges;
-    queue.drain_into(block.data(), ranges);
-
-    CHECK(queue.empty());
-    for (std::size_t slot = 0; slot < 8; ++slot) {
-        const std::byte expected = slot == 3   ? std::byte{9}
-                                   : slot == 5 ? std::byte{2}
-                                               : std::byte{0x77}; // an unqueued slot is untouched
-        for (std::size_t i = 0; i < 4; ++i) {
-            CHECK(block[slot * 4 + i] == expected);
-        }
-    }
-    REQUIRE(ranges.size() == 2);
-    CHECK(ranges[0].first_slot == 3);
-    CHECK(ranges[0].slot_count == 1);
-    CHECK(ranges[1].first_slot == 5);
-    CHECK(ranges[1].slot_count == 1);
-
-    // A second drain has nothing to copy: a record is applied once.
-    queue.drain_into(block.data(), ranges);
-    CHECK(ranges.empty());
-}
-
-TEST_CASE("PendingMaterialUpdates merges consecutive slots into one range", "[rhi][materials]") {
-    PendingMaterialUpdates queue(8, 4);
-    const auto record = record_of(1);
-    for (const std::uint32_t slot : {6U, 2U, 4U, 3U, 7U}) { // queued out of order
-        queue.queue(slot, record.data());
-    }
-    std::array<std::byte, 8 * 4> block{};
-    std::vector<PendingMaterialUpdates::Range> ranges;
-    queue.drain_into(block.data(), ranges);
-
-    REQUIRE(ranges.size() == 2);
-    CHECK(ranges[0].first_slot == 2);
-    CHECK(ranges[0].slot_count == 3); // 2, 3, 4
-    CHECK(ranges[1].first_slot == 6);
-    CHECK(ranges[1].slot_count == 2); // 6, 7
-}
-
-TEST_CASE("PendingMaterialUpdates drops the record of a destroyed material", "[rhi][materials]") {
-    // destroy_material discards the queued record: a copy recorded after the destroy call would
-    // land on the slot's next owner once the deferred deletion frees the slot.
-    PendingMaterialUpdates queue(4, 4);
-    const auto stale = record_of(5);
-    queue.queue(1, stale.data());
-    queue.discard(1);
-    CHECK(queue.empty());
-    queue.discard(1); // discarding an unqueued slot is a no-op
-
-    std::array<std::byte, 4 * 4> block{};
-    std::vector<PendingMaterialUpdates::Range> ranges;
-    queue.drain_into(block.data(), ranges);
-    CHECK(ranges.empty());
-
-    // The slot can be queued again afterwards.
-    const auto fresh = record_of(6);
-    queue.queue(1, fresh.data());
-    queue.drain_into(block.data(), ranges);
-    CHECK(block[4] == std::byte{6});
-    CHECK(ranges.size() == 1);
 }

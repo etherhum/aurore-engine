@@ -1,95 +1,52 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
+#include <aurore/gpu_layouts/atmosphere.hpp>
+#include <aurore/gpu_layouts/fog.hpp>
+#include <aurore/gpu_layouts/frame.hpp>
+#include <aurore/gpu_layouts/lighting.hpp>
+#include <aurore/gpu_layouts/shadows.hpp>
+#include <aurore/gpu_layouts/vegetation.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
-#include <aurore/shader_system/reflection.hpp>
+#include <aurore/shader_system/shader_library.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <format>
-#include <fstream>
 #include <glm/gtc/matrix_access.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <initializer_list>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
-#include <string>
-
-#include "shader_file.hpp"
+#include <string_view>
 
 namespace aurore::scene_renderer {
 
 namespace {
 
-// Matches textured_mesh.{vert,frag}.slang's PushConstants exactly (128 B, KI-0004).
-struct LitPushConstants {
-    float view_projection[16];
-    std::uint32_t bindless_texture_index;
-    std::uint32_t material_index;
-    std::uint32_t _padding[2];
-    float camera_position[3];
-    float _padding2;
-    float camera_forward[3];
-    float screen_width;
-    float screen_height;
-    float near_plane;
-    float far_plane;
-    float _padding3;
-};
-static_assert(sizeof(LitPushConstants) == 128);
-
-// Matches environment_background.frag.slang's PushConstants exactly: the camera ray basis.
-struct BackgroundPushConstants {
-    float forward[3];
-    float _pad0;
-    float right_scaled[3];
-    float _pad1;
-    float up_scaled[3];
-    float _pad2;
-};
-static_assert(sizeof(BackgroundPushConstants) == 48);
-
-// Matches post_process.frag.slang's PushConstants exactly (0036:T001; the fog flags and the far
-// plane since 0036:T002).
-struct PostPushConstants {
-    float inverse_view_projection[16];
-    float camera_position[3];
-    std::uint32_t fog_flags;
-    float screen_size[2];
-    float far_plane;
-    float _pad1;
-};
-static_assert(sizeof(PostPushConstants) == 96);
-constexpr std::uint32_t kPostFogVolume = 1; // post_process.frag.slang's kPostFogVolume
-
-// Matches fog_inject.comp.slang's PushConstants exactly (0036:T002, T002a): the current camera's
-// view rays and the previous camera, with the volume size, jitter, flags and noise drift in the
-// spare fourth components (128 B, the guaranteed push-constant range).
-struct FogInjectPushConstants {
-    float camera_position[3];
-    std::uint32_t size; // width | height << 16
-    float ray_centre[3];
-    float jitter;
-    float ray_right[3];
-    std::uint32_t flags;
-    float ray_up[3];
-    float noise_offset_x;
-    float previous_position[3];
-    float noise_offset_y;
-    float to_previous_row0[3];
-    float noise_offset_z;
-    float to_previous_row1[3];
-    float near_plane; // the cluster lookup's depth range (0036:T002b)
-    float to_previous_row2[3];
-    float far_plane;
-};
-static_assert(sizeof(FogInjectPushConstants) == 128);
-constexpr std::uint32_t kFogInjectShadows = 1;     // fog_inject.comp.slang's kFogInjectShadows
-constexpr std::uint32_t kFogInjectHistory = 2;     // fog_inject.comp.slang's kFogInjectHistory
-constexpr std::uint32_t kFogInjectPointLights = 4; // fog_inject.comp.slang's kFogInjectPointLights
+// The passes' push constants (shaders/layouts/).
+using gpu_layouts::AerialPerspectivePushConstants;
+using gpu_layouts::BackgroundPushConstants;
+using gpu_layouts::CullingPushConstants;
+using gpu_layouts::FogInjectPushConstants;
+using gpu_layouts::FogIntegratePushConstants;
+using gpu_layouts::GrassPushConstants;
+using gpu_layouts::kFogInjectHistory;
+using gpu_layouts::kFogInjectPointLights;
+using gpu_layouts::kFogInjectShadows;
+using gpu_layouts::kPostFogVolume;
+using gpu_layouts::LitPushConstants;
+using gpu_layouts::MultiScatteringPushConstants;
+using gpu_layouts::PostPushConstants;
+using gpu_layouts::ShadowAlphaPushConstants;
+using gpu_layouts::ShadowPushConstants;
+using gpu_layouts::SkyViewPushConstants;
+using gpu_layouts::TerrainShadowPushConstants;
+using gpu_layouts::TransmittancePushConstants;
+using gpu_layouts::VegetationCullPushConstants;
 
 void put_vec3(float (&destination)[3], const glm::vec3& value) noexcept {
     destination[0] = value.x;
@@ -97,96 +54,12 @@ void put_vec3(float (&destination)[3], const glm::vec3& value) noexcept {
     destination[2] = value.z;
 }
 
-// Matches fog_integrate.comp.slang's PushConstants exactly (0036:T002).
-struct FogIntegratePushConstants {
-    std::uint32_t width;
-    std::uint32_t height;
-    std::uint32_t _pad[2];
-};
-static_assert(sizeof(FogIntegratePushConstants) == 16);
 constexpr std::uint32_t kFogInjectGroupEdge = 4;    // numthreads(4, 4, 4) of fog_inject
 constexpr std::uint32_t kFogIntegrateGroupEdge = 8; // numthreads(8, 8, 1) of fog_integrate
 
 [[nodiscard]] std::uint32_t groups_of(std::uint32_t count, std::uint32_t edge) noexcept {
     return (count + edge - 1) / edge;
 }
-
-// Matches light_culling.comp.slang's CullingPushConstants exactly (spec 0008 T008/T009).
-// Matches vegetation_cull.comp.slang's PushConstants (16 B, 0038:T003).
-struct VegetationCullPushConstants {
-    std::uint32_t mode; // 0: reset the arguments, 1: cull for `view`
-    std::uint32_t view;
-    std::uint32_t _pad[2];
-};
-static_assert(sizeof(VegetationCullPushConstants) == 16);
-
-// Matches grass_generate.comp.slang's PushConstants (16 B, 0038:T003b).
-struct GrassPushConstants {
-    std::uint32_t mode; // 0: reset the arguments, 1: generate, 2: clamp the count
-    std::uint32_t _pad[3];
-};
-static_assert(sizeof(GrassPushConstants) == 16);
-
-struct CullingPushConstants {
-    float view[16];
-    float near_plane;
-    float far_plane;
-    float tan_half_fov_y;
-    float aspect;
-    std::uint32_t light_count;
-    std::uint32_t _pad[3];
-};
-static_assert(sizeof(CullingPushConstants) == 96);
-
-// Matches atmosphere_transmittance.comp.slang's PushConstants.
-struct TransmittancePushConstants {
-    std::uint32_t width;
-    std::uint32_t height;
-    std::uint32_t steps;
-    std::uint32_t _pad;
-};
-static_assert(sizeof(TransmittancePushConstants) == 16);
-
-// Matches atmosphere_multi_scattering.comp.slang's PushConstants.
-struct MultiScatteringPushConstants {
-    std::uint32_t size;
-    std::uint32_t directions;
-    std::uint32_t steps;
-    std::uint32_t _pad0;
-    float transmittance_width;
-    float transmittance_height;
-    float _pad1[2];
-};
-static_assert(sizeof(MultiScatteringPushConstants) == 32);
-
-// Matches atmosphere_sky_view.comp.slang's PushConstants.
-struct SkyViewPushConstants {
-    std::uint32_t width;
-    std::uint32_t height;
-    std::uint32_t steps;
-    std::uint32_t _pad0;
-    float transmittance_width;
-    float transmittance_height;
-    float multi_scattering_size;
-    float _pad1;
-};
-static_assert(sizeof(SkyViewPushConstants) == 32);
-
-// Matches atmosphere_aerial_perspective.comp.slang's PushConstants: the camera ray basis
-// (background_basis) and the volume's sizes.
-struct AerialPerspectivePushConstants {
-    float forward[3];
-    float transmittance_width;
-    float right_scaled[3];
-    float transmittance_height;
-    float up_scaled[3];
-    float multi_scattering_size;
-    std::uint32_t size;
-    std::uint32_t steps_per_slice;
-    std::uint32_t _pad0;
-    std::uint32_t _pad1;
-};
-static_assert(sizeof(AerialPerspectivePushConstants) == 64);
 
 constexpr std::uint32_t kAtmosphereWorkgroupEdge = 8; // numthreads(8, 8, 1) of every pass
 constexpr rhi::ImageSubresourceRange kSingleSubresource{
@@ -195,30 +68,6 @@ constexpr rhi::ImageSubresourceRange kSingleSubresource{
 [[nodiscard]] std::uint32_t atmosphere_groups(std::uint32_t edge) noexcept {
     return (edge + kAtmosphereWorkgroupEdge - 1) / kAtmosphereWorkgroupEdge;
 }
-
-// Matches shadow_depth.vert.slang's PushConstants exactly (the cascade's light view-projection).
-struct ShadowPushConstants {
-    float view_projection[16];
-};
-static_assert(sizeof(ShadowPushConstants) == 64);
-
-// Matches shadow_alpha.vert/frag.slang's PushConstants (0038:T001): the cascade's view-projection,
-// then the draw's material slot and fallback texture for the alpha test.
-struct ShadowAlphaPushConstants {
-    float view_projection[16];
-    std::uint32_t material_index;
-    std::uint32_t bindless_texture_index;
-};
-static_assert(sizeof(ShadowAlphaPushConstants) == 72);
-
-// Matches terrain.vert.slang's SHADOW_DEPTH=1 PushConstants: the cascade's view-projection, then
-// the camera position the morph uses.
-struct TerrainShadowPushConstants {
-    float view_projection[16];
-    float camera_position[3];
-    float pad;
-};
-static_assert(sizeof(TerrainShadowPushConstants) == 80);
 
 constexpr std::uint32_t kPositionStride = 12;
 
@@ -250,58 +99,18 @@ constexpr std::size_t kModeShadows = 0;
 constexpr std::size_t kModeNoShadows = 1;
 constexpr std::size_t kModeHeatmap = 2;
 
-using detail::read_binary_file;
-
-// Fails fast when a shader's descriptor binding drifts from the RHI's fixed layout.
-void validate_descriptor_binding(const std::filesystem::path& reflection_json_path,
-                                 const std::string& parameter_name, std::uint32_t expected_set,
-                                 std::uint32_t expected_binding) {
-    std::ifstream stream(reflection_json_path);
-    if (!stream.is_open()) {
-        AURORE_LOG_FATAL("SceneRenderer", "Failed to open shader reflection JSON: {}",
-                         core::to_utf8(reflection_json_path));
-        throw std::runtime_error("scene_renderer: failed to open " +
-                                 core::to_utf8(reflection_json_path));
-    }
-    std::ostringstream buffer;
-    buffer << stream.rdbuf();
-
-    const auto reflection = shader_system::parse_reflection_json(buffer.str());
-    const shader_system::ShaderParameter* param = nullptr;
-    for (const auto& p : reflection.parameters) {
-        if (p.name == parameter_name) {
-            param = &p;
-            break;
-        }
-    }
-    if (param == nullptr) {
-        AURORE_LOG_FATAL("SceneRenderer", "Shader reflection for '{}' has no parameter named '{}'.",
-                         core::to_utf8(reflection_json_path), parameter_name);
-        throw std::runtime_error("scene_renderer: shader reflection missing " + parameter_name);
-    }
-    if (param->set != expected_set || param->binding != expected_binding) {
-        AURORE_LOG_FATAL("SceneRenderer",
-                         "Shader '{}' parameter '{}' is bound at set={}, binding={}, but the RHI "
-                         "expects set={}, binding={}.",
-                         core::to_utf8(reflection_json_path), parameter_name, param->set,
-                         param->binding, expected_set, expected_binding);
-        throw std::runtime_error("scene_renderer: descriptor binding mismatch for " +
-                                 parameter_name);
-    }
+// The permutations of terrain.frag (0037:T002a) and, with USE_ALPHA_TEST added, textured_mesh.frag.
+shader_system::ShaderDefines terrain_frag_defines(bool heatmap, bool shadows, bool entity_id) {
+    return {{"DEBUG_HEATMAP", heatmap ? "1" : "0"},
+            {"ENABLE_SHADOWS", shadows ? "1" : "0"},
+            {"ENTITY_ID_OUTPUT", entity_id ? "1" : "0"}};
 }
 
-std::string frag_permutation(bool heatmap, bool shadows, bool entity_id, bool alpha_test = false) {
-    return std::string("textured_mesh.frag.slang.DEBUG_HEATMAP=") + (heatmap ? "1" : "0") +
-           ",ENABLE_SHADOWS=" + (shadows ? "1" : "0") +
-           ",ENTITY_ID_OUTPUT=" + (entity_id ? "1" : "0") +
-           ",USE_ALPHA_TEST=" + (alpha_test ? "1" : "0");
-}
-
-// The terrain fragment stage's permutation (0037:T002a).
-std::string terrain_frag_permutation(bool heatmap, bool shadows, bool entity_id) {
-    return std::string("terrain.frag.slang.DEBUG_HEATMAP=") + (heatmap ? "1" : "0") +
-           ",ENABLE_SHADOWS=" + (shadows ? "1" : "0") +
-           ",ENTITY_ID_OUTPUT=" + (entity_id ? "1" : "0");
+shader_system::ShaderDefines lit_frag_defines(bool heatmap, bool shadows, bool entity_id,
+                                              bool alpha_test = false) {
+    shader_system::ShaderDefines defines = terrain_frag_defines(heatmap, shadows, entity_id);
+    defines.emplace_back("USE_ALPHA_TEST", alpha_test ? "1" : "0");
+    return defines;
 }
 
 rhi::VertexAttribute attribute(std::uint32_t location, std::uint32_t binding, rhi::Format format,
@@ -334,85 +143,14 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         desc.shader_directory.empty() ? default_shader_directory() : desc.shader_directory;
     shader_directory_ = directory;
 
-    // The shaders' descriptor bindings must match the RHI's fixed set-0 layout.
-    const std::filesystem::path frag_reflection =
-        directory / (frag_permutation(false, true, desc.entity_id_output) + ".json");
-    validate_descriptor_binding(frag_reflection, "textures", rhi::kBindlessDescriptorSet,
-                                rhi::kBindlessDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "materials", rhi::kMaterialBufferDescriptorSet,
-                                rhi::kMaterialBufferDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "lights", rhi::kLightBufferDescriptorSet,
-                                rhi::kLightBufferDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "clusterRanges",
-                                rhi::kClusterRangeBufferDescriptorSet,
-                                rhi::kClusterRangeBufferDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "lightIndexList",
-                                rhi::kLightIndexListBufferDescriptorSet,
-                                rhi::kLightIndexListBufferDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "shadowCascades",
-                                rhi::kShadowCascadeBufferDescriptorSet,
-                                rhi::kShadowCascadeBufferDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "shadowMap", rhi::kShadowMapArrayDescriptorSet,
-                                rhi::kShadowMapArrayDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "environmentSpecular",
-                                rhi::kEnvironmentSpecularDescriptorSet,
-                                rhi::kEnvironmentSpecularDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "environmentBrdf",
-                                rhi::kEnvironmentBrdfLookupDescriptorSet,
-                                rhi::kEnvironmentBrdfLookupDescriptorBinding);
-    validate_descriptor_binding(frag_reflection, "environmentParams",
-                                rhi::kEnvironmentParamsDescriptorSet,
-                                rhi::kEnvironmentParamsDescriptorBinding);
-    // The post pass (0036:T001): the exposure, the aerial perspective (0035:T002a, moved here from
-    // the lit shader: the froxel volume and the atmosphere record) and the pass inputs.
-    const std::filesystem::path post_reflection = directory / "post_process.frag.slang.json";
-    validate_descriptor_binding(post_reflection, "environmentParams",
-                                rhi::kEnvironmentParamsDescriptorSet,
-                                rhi::kEnvironmentParamsDescriptorBinding);
-    validate_descriptor_binding(post_reflection, "atmosphereAerialPerspective",
-                                rhi::kAtmosphereAerialPerspectiveDescriptorSet,
-                                rhi::kAtmosphereAerialPerspectiveDescriptorBinding);
-    validate_descriptor_binding(post_reflection, "atmosphere", rhi::kAtmosphereParamsDescriptorSet,
-                                rhi::kAtmosphereParamsDescriptorBinding);
-    validate_descriptor_binding(post_reflection, "sceneColor", rhi::kPassInputDescriptorSet,
-                                rhi::kPassInputColorBinding);
-    validate_descriptor_binding(post_reflection, "sceneDepth", rhi::kPassInputDescriptorSet,
-                                rhi::kPassInputDepthBinding);
-    entity_id_output_ = desc.entity_id_output;
+    shader_system::ShaderLibrary shaders(directory, device_.capabilities().shader_format);
 
-    const auto vert_spv = read_binary_file(directory / "textured_mesh.vert.slang.spv");
-    const auto culling_spv = read_binary_file(directory / "light_culling.comp.slang.spv");
-    const auto shadow_vert_spv = read_binary_file(directory / "shadow_depth.vert.slang.spv");
-    const auto shadow_alpha_vert_spv = read_binary_file(directory / "shadow_alpha.vert.slang.spv");
-    const auto shadow_alpha_frag_spv = read_binary_file(directory / "shadow_alpha.frag.slang.spv");
-    // The culled plants' FOLIAGE vertex stages (0038:T003a), only with the vegetation culling pass.
-    std::vector<std::uint8_t> foliage_vert_spv;
-    std::vector<std::uint8_t> foliage_shadow_vert_spv;
-    std::vector<std::uint8_t> foliage_shadow_alpha_vert_spv;
-    // The grass blades' vertex stage (0038:T003b) and their caster's (0038:T005b), likewise.
-    std::vector<std::uint8_t> grass_vert_spv;
-    std::vector<std::uint8_t> grass_shadow_vert_spv;
-    if (desc.light_culling) {
-        for (const char* stage :
-             {"foliage_mesh.vert.slang", "foliage_shadow.vert.slang",
-              "foliage_shadow_alpha.vert.slang", "grass.vert.slang", "grass_shadow.vert.slang"}) {
-            validate_descriptor_binding(directory / (std::string(stage) + ".json"),
-                                        "vegetation_params", rhi::kVegetationParamsDescriptorSet,
-                                        rhi::kVegetationParamsDescriptorBinding);
-        }
-        foliage_vert_spv = read_binary_file(directory / "foliage_mesh.vert.slang.spv");
-        foliage_shadow_vert_spv = read_binary_file(directory / "foliage_shadow.vert.slang.spv");
-        foliage_shadow_alpha_vert_spv =
-            read_binary_file(directory / "foliage_shadow_alpha.vert.slang.spv");
-        grass_vert_spv = read_binary_file(directory / "grass.vert.slang.spv");
-        grass_shadow_vert_spv = read_binary_file(directory / "grass_shadow.vert.slang.spv");
-    }
+    entity_id_output_ = desc.entity_id_output;
 
     // Streams: 0 = position (12 B), 1 = normal/uv/tangent attributes (36 B), 2 = per-instance
     // (96 B).
     rhi::GraphicsPipelineDesc base{};
-    base.vertex_shader = {
-        .stage = rhi::ShaderStage::Vertex, .spirv = vert_spv, .entry_point = "main"};
+    base.vertex_shader = shaders.load("textured_mesh.vert");
     base.vertex_input.bindings = {
         rhi::VertexInputBinding{.binding = 0, .stride = kPositionStride},
         rhi::VertexInputBinding{.binding = 1, .stride = kAttributeStride},
@@ -444,6 +182,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     if (desc.entity_id_output) {
         base.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
     }
+    base.push_constant_size = sizeof(LitPushConstants);
 
     struct ModeSpec {
         std::size_t mode;
@@ -458,19 +197,14 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     for (const ModeSpec& mode : kModes) {
         // [alpha-tested]: masked materials draw with the USE_ALPHA_TEST = 1 stage (0038:T001), the
         // others keep the discard-free one and its early depth test.
-        const std::array<std::vector<std::uint8_t>, 2> frag_spv = {
-            read_binary_file(directory / (frag_permutation(mode.heatmap, mode.shadows,
-                                                           desc.entity_id_output, false) +
-                                          ".spv")),
-            read_binary_file(directory / (frag_permutation(mode.heatmap, mode.shadows,
-                                                           desc.entity_id_output, true) +
-                                          ".spv"))};
+        const std::array<rhi::ShaderModuleDesc, 2> fragments = {
+            shaders.load("textured_mesh.frag", lit_frag_defines(mode.heatmap, mode.shadows,
+                                                                desc.entity_id_output, false)),
+            shaders.load("textured_mesh.frag", lit_frag_defines(mode.heatmap, mode.shadows,
+                                                                desc.entity_id_output, true))};
         for (std::size_t variant = 0; variant < kLitVariantCount; ++variant) {
             rhi::GraphicsPipelineDesc pipeline = base;
-            pipeline.fragment_shader = {.stage = rhi::ShaderStage::Fragment,
-                                        .spirv =
-                                            frag_spv[lit_variant_alpha_masked(variant) ? 1 : 0],
-                                        .entry_point = "main"};
+            pipeline.fragment_shader = fragments[lit_variant_alpha_masked(variant) ? 1 : 0];
             pipeline.front_face = lit_variant_winding(variant) == WindingVariant::CounterClockwise
                                       ? rhi::FrontFace::CounterClockwise
                                       : rhi::FrontFace::Clockwise;
@@ -480,8 +214,8 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
                 pipeline.cull_mode = rhi::CullMode::None;
             }
             lit_pipelines_[variant][mode.mode] = device_.create_graphics_pipeline(pipeline);
-            if (!foliage_vert_spv.empty()) {
-                pipeline.vertex_shader.spirv = foliage_vert_spv;
+            if (desc.light_culling) {
+                pipeline.vertex_shader = shaders.load("foliage_mesh.vert");
                 foliage_lit_pipelines_[variant][mode.mode] =
                     device_.create_graphics_pipeline(pipeline);
             }
@@ -489,9 +223,9 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         // The grass blades (0038:T003b): the strip (stream 0: height fraction and side) and the
         // generated blades (stream 1, per instance, GrassBlade), both faces drawn (the vertex stage
         // turns the normal to the viewer), with the opaque lit fragment stage.
-        if (!grass_vert_spv.empty()) {
+        if (desc.light_culling) {
             rhi::GraphicsPipelineDesc grass = base;
-            grass.vertex_shader.spirv = grass_vert_spv;
+            grass.vertex_shader = shaders.load("grass.vert");
             grass.vertex_input.bindings = {
                 rhi::VertexInputBinding{.binding = 0, .stride = 2 * sizeof(float)},
                 rhi::VertexInputBinding{.binding = 1,
@@ -504,8 +238,7 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
                 attribute(2, 1, rhi::Format::R32G32_SFLOAT, offsetof(GrassBlade, width)),
                 attribute(3, 1, rhi::Format::R32G32_UINT, offsetof(GrassBlade, normal)),
             };
-            grass.fragment_shader = {
-                .stage = rhi::ShaderStage::Fragment, .spirv = frag_spv[0], .entry_point = "main"};
+            grass.fragment_shader = fragments[0];
             grass.cull_mode = rhi::CullMode::None;
             grass_pipelines_[mode.mode] = device_.create_graphics_pipeline(grass);
         }
@@ -514,43 +247,22 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     light_culling_ = desc.light_culling;
     if (light_culling_) {
         rhi::ComputePipelineDesc culling_desc{};
-        culling_desc.compute_shader = {
-            .stage = rhi::ShaderStage::Compute, .spirv = culling_spv, .entry_point = "main"};
+        culling_desc.compute_shader = shaders.load("light_culling.comp");
         culling_desc.push_constant_size = sizeof(CullingPushConstants);
         culling_pipeline_ = device_.create_compute_pipeline(culling_desc);
     }
 
-    // The vegetation culling pass (ADR-0037 section 3, 0038:T003): its record at set 0 binding 18
-    // and its buffer at the compute job's storage-buffer binding. Only the scene's renderer (the
+    // The vegetation culling pass (ADR-0037 section 3, 0038:T003). Only the scene's renderer (the
     // one that culls lights) draws vegetation; a preview renderer creates no culling pipeline.
     if (light_culling_) {
-        const std::filesystem::path vegetation_reflection =
-            directory / "vegetation_cull.comp.slang.json";
-        validate_descriptor_binding(vegetation_reflection, "vegetation_params",
-                                    rhi::kVegetationParamsDescriptorSet,
-                                    rhi::kVegetationParamsDescriptorBinding);
-        validate_descriptor_binding(vegetation_reflection, "vegetation",
-                                    rhi::kComputeJobDescriptorSet,
-                                    rhi::kComputeJobStorageBufferBinding);
-        // Named, so the SPIR-V outlives the pipeline creation that reads it through a span.
-        const auto vegetation_spv = read_binary_file(directory / "vegetation_cull.comp.slang.spv");
         rhi::ComputePipelineDesc vegetation_desc{};
-        vegetation_desc.compute_shader = {
-            .stage = rhi::ShaderStage::Compute, .spirv = vegetation_spv, .entry_point = "main"};
+        vegetation_desc.compute_shader = shaders.load("vegetation_cull.comp");
         vegetation_desc.push_constant_size = sizeof(VegetationCullPushConstants);
         vegetation_pipeline_ = device_.create_compute_pipeline(vegetation_desc);
 
-        // The grass generation pass (ADR-0037 section 1, 0038:T003b): the same record and binding.
-        const std::filesystem::path grass_reflection = directory / "grass_generate.comp.slang.json";
-        validate_descriptor_binding(grass_reflection, "vegetation_params",
-                                    rhi::kVegetationParamsDescriptorSet,
-                                    rhi::kVegetationParamsDescriptorBinding);
-        validate_descriptor_binding(grass_reflection, "grass", rhi::kComputeJobDescriptorSet,
-                                    rhi::kComputeJobStorageBufferBinding);
-        const auto grass_spv = read_binary_file(directory / "grass_generate.comp.slang.spv");
+        // The grass generation pass (ADR-0037 section 1, 0038:T003b): the same record.
         rhi::ComputePipelineDesc grass_desc{};
-        grass_desc.compute_shader = {
-            .stage = rhi::ShaderStage::Compute, .spirv = grass_spv, .entry_point = "main"};
+        grass_desc.compute_shader = shaders.load("grass_generate.comp");
         grass_desc.push_constant_size = sizeof(GrassPushConstants);
         grass_generate_pipeline_ = device_.create_compute_pipeline(grass_desc);
 
@@ -572,33 +284,11 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     // pipeline over the same attachments as the lit ones, with no vertex input, no depth test
     // and no depth write.
     if (desc.environment_background) {
-        const std::string id_suffix = desc.entity_id_output ? "1" : "0";
-        const std::string frag_name =
-            "environment_background.frag.slang.ENTITY_ID_OUTPUT=" + id_suffix;
-        validate_descriptor_binding(directory / (frag_name + ".json"), "environmentSpecular",
-                                    rhi::kEnvironmentSpecularDescriptorSet,
-                                    rhi::kEnvironmentSpecularDescriptorBinding);
-        validate_descriptor_binding(directory / (frag_name + ".json"), "environmentParams",
-                                    rhi::kEnvironmentParamsDescriptorSet,
-                                    rhi::kEnvironmentParamsDescriptorBinding);
-        // The sky (0035:T002): the record, the transmittance and the sky-view lookups.
-        validate_descriptor_binding(directory / (frag_name + ".json"), "atmosphere",
-                                    rhi::kAtmosphereParamsDescriptorSet,
-                                    rhi::kAtmosphereParamsDescriptorBinding);
-        validate_descriptor_binding(directory / (frag_name + ".json"), "atmosphereTransmittance",
-                                    rhi::kAtmosphereTransmittanceDescriptorSet,
-                                    rhi::kAtmosphereTransmittanceDescriptorBinding);
-        validate_descriptor_binding(directory / (frag_name + ".json"), "atmosphereSkyView",
-                                    rhi::kAtmosphereSkyViewDescriptorSet,
-                                    rhi::kAtmosphereSkyViewDescriptorBinding);
-        const auto background_vert =
-            read_binary_file(directory / "environment_background.vert.slang.spv");
-        const auto background_frag = read_binary_file(directory / (frag_name + ".spv"));
+        const shader_system::ShaderDefines defines = {
+            {"ENTITY_ID_OUTPUT", desc.entity_id_output ? "1" : "0"}};
         rhi::GraphicsPipelineDesc background{};
-        background.vertex_shader = {
-            .stage = rhi::ShaderStage::Vertex, .spirv = background_vert, .entry_point = "main"};
-        background.fragment_shader = {
-            .stage = rhi::ShaderStage::Fragment, .spirv = background_frag, .entry_point = "main"};
+        background.vertex_shader = shaders.load("environment_background.vert");
+        background.fragment_shader = shaders.load("environment_background.frag", defines);
         background.topology = rhi::PrimitiveTopology::TriangleList;
         background.polygon_mode = rhi::PolygonMode::Fill;
         background.cull_mode = rhi::CullMode::None;
@@ -609,92 +299,42 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
         if (desc.entity_id_output) {
             background.auxiliary_color_attachment_format = rhi::Format::R32G32_UINT;
         }
+        background.push_constant_size = sizeof(BackgroundPushConstants);
         background_pipeline_ = device_.create_graphics_pipeline(background);
     }
 
     // The atmosphere passes (ADR-0033 sections 1 and 3): the settings-dependent lookups
     // (0035:T001a), the per-frame sky view (0035:T002) and aerial perspective (0035:T002a), four
-    // compute pipelines reading the device-global record and writing through the compute set.
+    // compute pipelines whose pass block names everything they read and write.
     if (desc.atmosphere) {
-        const auto validate_record = [&](const char* file) {
-            validate_descriptor_binding(directory / (std::string(file) + ".json"), "atmosphere",
-                                        rhi::kAtmosphereParamsDescriptorSet,
-                                        rhi::kAtmosphereParamsDescriptorBinding);
-        };
-        validate_record("atmosphere_transmittance.comp.slang");
-        validate_record("atmosphere_multi_scattering.comp.slang");
-        for (const char* file :
-             {"atmosphere_sky_view.comp.slang", "atmosphere_aerial_perspective.comp.slang"}) {
-            validate_record(file);
-            validate_descriptor_binding(directory / (std::string(file) + ".json"),
-                                        "atmosphereTransmittance",
-                                        rhi::kAtmosphereTransmittanceDescriptorSet,
-                                        rhi::kAtmosphereTransmittanceDescriptorBinding);
-            validate_descriptor_binding(directory / (std::string(file) + ".json"),
-                                        "atmosphereMultiScattering",
-                                        rhi::kAtmosphereMultiScatteringDescriptorSet,
-                                        rhi::kAtmosphereMultiScatteringDescriptorBinding);
-        }
         rhi::ComputePipelineDesc transmittance{};
-        const auto transmittance_spv =
-            read_binary_file(directory / "atmosphere_transmittance.comp.slang.spv");
-        transmittance.compute_shader = {
-            .stage = rhi::ShaderStage::Compute, .spirv = transmittance_spv, .entry_point = "main"};
+        transmittance.compute_shader = shaders.load("atmosphere_transmittance.comp");
         transmittance.push_constant_size = sizeof(TransmittancePushConstants);
         transmittance_pipeline_ = device_.create_compute_pipeline(transmittance);
 
         rhi::ComputePipelineDesc multi_scattering{};
-        const auto multi_scattering_spv =
-            read_binary_file(directory / "atmosphere_multi_scattering.comp.slang.spv");
-        multi_scattering.compute_shader = {.stage = rhi::ShaderStage::Compute,
-                                           .spirv = multi_scattering_spv,
-                                           .entry_point = "main"};
+        multi_scattering.compute_shader = shaders.load("atmosphere_multi_scattering.comp");
         multi_scattering.push_constant_size = sizeof(MultiScatteringPushConstants);
         multi_scattering_pipeline_ = device_.create_compute_pipeline(multi_scattering);
 
         rhi::ComputePipelineDesc sky_view{};
-        const auto sky_view_spv =
-            read_binary_file(directory / "atmosphere_sky_view.comp.slang.spv");
-        sky_view.compute_shader = {
-            .stage = rhi::ShaderStage::Compute, .spirv = sky_view_spv, .entry_point = "main"};
+        sky_view.compute_shader = shaders.load("atmosphere_sky_view.comp");
         sky_view.push_constant_size = sizeof(SkyViewPushConstants);
         sky_view_pipeline_ = device_.create_compute_pipeline(sky_view);
 
         rhi::ComputePipelineDesc aerial_perspective{};
-        const auto aerial_perspective_spv =
-            read_binary_file(directory / "atmosphere_aerial_perspective.comp.slang.spv");
-        aerial_perspective.compute_shader = {.stage = rhi::ShaderStage::Compute,
-                                             .spirv = aerial_perspective_spv,
-                                             .entry_point = "main"};
+        aerial_perspective.compute_shader = shaders.load("atmosphere_aerial_perspective.comp");
         aerial_perspective.push_constant_size = sizeof(AerialPerspectivePushConstants);
         aerial_perspective_pipeline_ = device_.create_compute_pipeline(aerial_perspective);
 
-        // The volumetric fog (ADR-0034 section 1, 0036:T002): the injection and integration
-        // passes read the device-global fog record and write through the compute set.
-        for (const char* file : {"fog_inject.comp.slang", "fog_integrate.comp.slang"}) {
-            validate_descriptor_binding(directory / (std::string(file) + ".json"), "fog",
-                                        rhi::kFogParamsDescriptorSet,
-                                        rhi::kFogParamsDescriptorBinding);
-        }
-        const auto inject_json = directory / "fog_inject.comp.slang.json";
-        validate_descriptor_binding(inject_json, "lights", 0, rhi::kLightBufferDescriptorBinding);
-        validate_descriptor_binding(inject_json, "shadowCascades", 0,
-                                    rhi::kShadowCascadeBufferDescriptorBinding);
-        validate_descriptor_binding(inject_json, "shadowMap", 0,
-                                    rhi::kShadowMapArrayDescriptorBinding);
-        validate_descriptor_binding(inject_json, "environmentParams", 0,
-                                    rhi::kEnvironmentParamsDescriptorBinding);
+        // The volumetric fog (ADR-0034 section 1, 0036:T002): the injection and integration passes.
         rhi::ComputePipelineDesc fog_inject{};
-        const auto fog_inject_spv = read_binary_file(directory / "fog_inject.comp.slang.spv");
-        fog_inject.compute_shader = {
-            .stage = rhi::ShaderStage::Compute, .spirv = fog_inject_spv, .entry_point = "main"};
+        fog_inject.compute_shader = shaders.load("fog_inject.comp");
         fog_inject.push_constant_size = sizeof(FogInjectPushConstants);
         fog_inject_pipeline_ = device_.create_compute_pipeline(fog_inject);
 
         rhi::ComputePipelineDesc fog_integrate{};
-        const auto fog_integrate_spv = read_binary_file(directory / "fog_integrate.comp.slang.spv");
-        fog_integrate.compute_shader = {
-            .stage = rhi::ShaderStage::Compute, .spirv = fog_integrate_spv, .entry_point = "main"};
+        fog_integrate.compute_shader = shaders.load("fog_integrate.comp");
         fog_integrate.push_constant_size = sizeof(FogIntegratePushConstants);
         fog_integrate_pipeline_ = device_.create_compute_pipeline(fog_integrate);
     }
@@ -702,27 +342,22 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     // The post pass (ADR-0034 section 2): a full-screen triangle over the caller's output, with no
     // vertex input, no depth attachment and no auxiliary attachment.
     {
-        const auto post_vert =
-            read_binary_file(directory / "environment_background.vert.slang.spv");
-        const auto post_frag = read_binary_file(directory / "post_process.frag.slang.spv");
         rhi::GraphicsPipelineDesc post{};
-        post.vertex_shader = {
-            .stage = rhi::ShaderStage::Vertex, .spirv = post_vert, .entry_point = "main"};
-        post.fragment_shader = {
-            .stage = rhi::ShaderStage::Fragment, .spirv = post_frag, .entry_point = "main"};
+        post.vertex_shader = shaders.load("environment_background.vert");
+        post.fragment_shader = shaders.load("post_process.frag");
         post.topology = rhi::PrimitiveTopology::TriangleList;
         post.polygon_mode = rhi::PolygonMode::Fill;
         post.cull_mode = rhi::CullMode::None;
         post.depth_test_enable = false;
         post.depth_write_enable = false;
         post.color_attachment_format = desc.color_format;
+        post.push_constant_size = sizeof(PostPushConstants);
         post_pipeline_ = device_.create_graphics_pipeline(post);
     }
 
     // Depth-only shadow caster pipeline: position stream 0 + the model matrix columns of stream 2.
     rhi::GraphicsPipelineDesc shadow{};
-    shadow.vertex_shader = {
-        .stage = rhi::ShaderStage::Vertex, .spirv = shadow_vert_spv, .entry_point = "main"};
+    shadow.vertex_shader = shaders.load("shadow_depth.vert");
     shadow.vertex_input.bindings = {
         rhi::VertexInputBinding{.binding = 0, .stride = kPositionStride},
         rhi::VertexInputBinding{.binding = 2,
@@ -744,42 +379,42 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
     shadow.depth_write_enable = true;
     shadow.depth_attachment_format = rhi::Format::D32_SFLOAT;
     shadow.depth_only = true;
+    shadow.push_constant_size = sizeof(ShadowPushConstants);
     shadow_pipeline_ = device_.create_graphics_pipeline(shadow);
 
     // The alpha-tested caster (0038:T001): the same depth state plus the UV of stream 1 and a
     // fragment stage that discards a masked material's cut-out texels. Culling stays off, as for
     // every caster.
     rhi::GraphicsPipelineDesc shadow_alpha = shadow;
-    shadow_alpha.vertex_shader = {
-        .stage = rhi::ShaderStage::Vertex, .spirv = shadow_alpha_vert_spv, .entry_point = "main"};
-    shadow_alpha.fragment_shader = {
-        .stage = rhi::ShaderStage::Fragment, .spirv = shadow_alpha_frag_spv, .entry_point = "main"};
+    shadow_alpha.vertex_shader = shaders.load("shadow_alpha.vert");
+    shadow_alpha.fragment_shader = shaders.load("shadow_alpha.frag");
     shadow_alpha.vertex_input.bindings.insert(
         shadow_alpha.vertex_input.bindings.begin() + 1,
         rhi::VertexInputBinding{.binding = 1, .stride = kAttributeStride});
     shadow_alpha.vertex_input.attributes.push_back(
         attribute(1, 1, rhi::Format::R32G32_SFLOAT, kAttributeUvOffset));
+    shadow_alpha.push_constant_size = sizeof(ShadowAlphaPushConstants);
     shadow_alpha_pipeline_ = device_.create_graphics_pipeline(shadow_alpha);
 
     // The culled plants' casters (0038:T003a): the same pipelines with the FOLIAGE vertex stages,
     // which also read the foliage word (stream 2, location 9).
-    if (!foliage_shadow_vert_spv.empty()) {
+    if (desc.light_culling) {
         const rhi::VertexAttribute flags =
             attribute(9, 2, rhi::Format::R32G32_UINT, offsetof(InstanceData, flags));
         rhi::GraphicsPipelineDesc foliage_shadow = shadow;
-        foliage_shadow.vertex_shader.spirv = foliage_shadow_vert_spv;
+        foliage_shadow.vertex_shader = shaders.load("foliage_shadow.vert");
         foliage_shadow.vertex_input.attributes.push_back(flags);
         foliage_shadow_pipeline_ = device_.create_graphics_pipeline(foliage_shadow);
         rhi::GraphicsPipelineDesc foliage_shadow_alpha = shadow_alpha;
-        foliage_shadow_alpha.vertex_shader.spirv = foliage_shadow_alpha_vert_spv;
+        foliage_shadow_alpha.vertex_shader = shaders.load("foliage_shadow_alpha.vert");
         foliage_shadow_alpha.vertex_input.attributes.push_back(flags);
         foliage_shadow_alpha_pipeline_ = device_.create_graphics_pipeline(foliage_shadow_alpha);
     }
     // The grass blades' caster (0038:T005b): the depth state of the casters with the grass streams
     // (the strip and the generated blades) and the grass caster vertex stage.
-    if (!grass_shadow_vert_spv.empty()) {
+    if (desc.light_culling) {
         rhi::GraphicsPipelineDesc grass_shadow = shadow;
-        grass_shadow.vertex_shader.spirv = grass_shadow_vert_spv;
+        grass_shadow.vertex_shader = shaders.load("grass_shadow.vert");
         grass_shadow.vertex_input.bindings = {
             rhi::VertexInputBinding{.binding = 0, .stride = 2 * sizeof(float)},
             rhi::VertexInputBinding{.binding = 1,
@@ -797,56 +432,104 @@ void SceneRenderer::create_resources(const SceneRendererDesc& desc) {
 
     // The terrain pipelines (0037:T002): stream 0 is the 16 B position + morph height stream, the
     // attribute and instance streams are the meshes'. The lit ones shade with the layered terrain
-    // fragment stage (0037:T002a), which reads the terrain record at set 0 binding 17.
-    const std::filesystem::path terrain_reflection =
-        directory / (terrain_frag_permutation(false, true, desc.entity_id_output) + ".json");
-    validate_descriptor_binding(terrain_reflection, "terrain", rhi::kTerrainParamsDescriptorSet,
-                                rhi::kTerrainParamsDescriptorBinding);
-    validate_descriptor_binding(terrain_reflection, "textures", rhi::kBindlessDescriptorSet,
-                                rhi::kBindlessDescriptorBinding);
-    validate_descriptor_binding(terrain_reflection, "lights", rhi::kLightBufferDescriptorSet,
-                                rhi::kLightBufferDescriptorBinding);
-    validate_descriptor_binding(terrain_reflection, "shadowMap", rhi::kShadowMapArrayDescriptorSet,
-                                rhi::kShadowMapArrayDescriptorBinding);
-    validate_descriptor_binding(terrain_reflection, "environmentParams",
-                                rhi::kEnvironmentParamsDescriptorSet,
-                                rhi::kEnvironmentParamsDescriptorBinding);
-    const auto terrain_vert_spv =
-        read_binary_file(directory / "terrain.vert.slang.SHADOW_DEPTH=0.spv");
-    const auto terrain_shadow_spv =
-        read_binary_file(directory / "terrain.vert.slang.SHADOW_DEPTH=1.spv");
+    // fragment stage (0037:T002a).
     rhi::GraphicsPipelineDesc terrain = base;
-    terrain.vertex_shader = {
-        .stage = rhi::ShaderStage::Vertex, .spirv = terrain_vert_spv, .entry_point = "main"};
+    terrain.vertex_shader = shaders.load("terrain.vert", {{"SHADOW_DEPTH", "0"}});
     terrain.vertex_input.bindings[0].stride = kTerrainVertexStride;
     terrain.vertex_input.attributes[0] = attribute(0, 0, rhi::Format::R32G32B32A32_SFLOAT, 0);
     // The terrain fragment stage builds its own frames: no tangent (location 10, the last one).
     terrain.vertex_input.attributes.pop_back();
     terrain.front_face = rhi::FrontFace::CounterClockwise;
     for (const ModeSpec& mode : kModes) {
-        const auto frag_spv = read_binary_file(
-            directory /
-            (terrain_frag_permutation(mode.heatmap, mode.shadows, desc.entity_id_output) + ".spv"));
         rhi::GraphicsPipelineDesc pipeline = terrain;
-        pipeline.fragment_shader = {
-            .stage = rhi::ShaderStage::Fragment, .spirv = frag_spv, .entry_point = "main"};
+        pipeline.fragment_shader =
+            shaders.load("terrain.frag",
+                         terrain_frag_defines(mode.heatmap, mode.shadows, desc.entity_id_output));
         terrain_lit_pipelines_[mode.mode] = device_.create_graphics_pipeline(pipeline);
     }
     rhi::GraphicsPipelineDesc terrain_shadow = shadow;
-    terrain_shadow.vertex_shader = {
-        .stage = rhi::ShaderStage::Vertex, .spirv = terrain_shadow_spv, .entry_point = "main"};
+    terrain_shadow.vertex_shader = shaders.load("terrain.vert", {{"SHADOW_DEPTH", "1"}});
     terrain_shadow.vertex_input.bindings[0].stride = kTerrainVertexStride;
     terrain_shadow.vertex_input.attributes[0] =
         attribute(0, 0, rhi::Format::R32G32B32A32_SFLOAT, 0);
     terrain_shadow.vertex_input.attributes.push_back(
         attribute(9, 2, rhi::Format::R32G32_UINT, offsetof(InstanceData, flags)));
+    terrain_shadow.push_constant_size = sizeof(TerrainShadowPushConstants);
     terrain_shadow_pipeline_ = device_.create_graphics_pipeline(terrain_shadow);
 
     create_instance_buffers(desc.instance_capacity == 0 ? 1U : desc.instance_capacity);
+    create_frame_resources(desc);
+}
+
+void SceneRenderer::create_frame_resources(const SceneRendererDesc& desc) {
+    // Each record starts at an offset the device can bind.
+    const std::size_t alignment =
+        std::max<std::size_t>(device_.capabilities().storage_buffer_offset_alignment, 1);
+    const auto place = [this, alignment](std::size_t size) {
+        const std::size_t offset = record_offsets_.stride;
+        record_offsets_.stride = (offset + size + alignment - 1) / alignment * alignment;
+        return offset;
+    };
+    record_offsets_ = {};
+    record_offsets_.cascades = place(sizeof(cascades_));
+    record_offsets_.environment = place(sizeof(lighting::EnvironmentParams));
+    record_offsets_.atmosphere = place(sizeof(lighting::AtmosphereParams));
+    record_offsets_.fog = place(sizeof(lighting::FogParams));
+    record_offsets_.terrain = place(sizeof(TerrainParams));
+    record_offsets_.vegetation = place(sizeof(VegetationParams));
+    record_offsets_.lights = place(lighting::kMaxLights * sizeof(lighting::LightData));
+    record_offsets_.materials =
+        place(gpu_layouts::kMaxMaterials * sizeof(gpu_layouts::MaterialParams));
+    frame_record_bytes_.assign(record_offsets_.stride, std::byte{0});
+    frame_records_ =
+        device_.create_buffer({.size = record_offsets_.stride * device_.frames_in_flight(),
+                               .usage = rhi::BufferUsage::StorageBuffer,
+                               .memory = rhi::MemoryUsage::CpuToGpu});
+
+    // The clusters start empty, and stay so without a culling dispatch: no cluster then names a
+    // slice of the index list.
+    const auto create_storage = [this](std::size_t size) {
+        return device_.create_buffer(
+            {.size = size,
+             .usage = rhi::BufferUsage::StorageBuffer | rhi::BufferUsage::TransferDst,
+             .memory = rhi::MemoryUsage::GpuOnly});
+    };
+    const std::vector<gpu_layouts::ClusterLightRange> empty_clusters(lighting::kClusterCount);
+    const std::size_t cluster_bytes = std::span(empty_clusters).size_bytes();
+    cluster_ranges_ = create_storage(cluster_bytes);
+    device_.upload_buffer_data(cluster_ranges_, 0, empty_clusters.data(), cluster_bytes);
+    light_indices_ = create_storage((desc.light_culling ? lighting::kLightIndexListCapacity : 1U) *
+                                    sizeof(std::uint32_t));
+
+    has_shadow_map_ = desc.shadows;
+    rhi::ImageDesc shadow_map{};
+    shadow_map.width = desc.shadows ? shadows::kShadowMapResolution : 1U;
+    shadow_map.height = shadow_map.width;
+    shadow_map.format = rhi::Format::D32_SFLOAT;
+    shadow_map.usage = rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::Sampled;
+    shadow_map.memory = rhi::MemoryUsage::GpuOnly;
+    shadow_map.array_layers = shadows::kCascadeCount;
+    shadow_map_ = device_.create_image(shadow_map);
+
+    const auto create_black = [this](const rhi::SampledImageDesc& image) {
+        const std::vector<std::byte> zeros(rhi::sampled_image_data_bytes(image));
+        const rhi::ImageHandle created = device_.create_sampled_image(image, zeros);
+        if (!created.valid()) {
+            throw std::runtime_error("scene_renderer: the device cannot create the black images");
+        }
+        return created;
+    };
+    black_image_ = create_black({.width = 1, .height = 1});
+    black_cube_ =
+        create_black({.width = 1, .height = 1, .array_layers = rhi::kCubeFaceCount, .cube = true});
+    black_volume_ = create_black({.width = 1, .height = 1, .depth = 2}); // the smallest 3D image
 }
 
 void SceneRenderer::create_instance_buffers(std::uint32_t capacity) {
-    std::array<rhi::BufferHandle, kInstanceSlots> created{};
+    std::vector<rhi::BufferHandle> created(device_.frames_in_flight());
+    if (created.empty()) {
+        throw std::logic_error("scene_renderer: device reported zero frames in flight");
+    }
     try {
         for (auto& buffer : created) {
             rhi::BufferDesc buffer_desc{};
@@ -869,7 +552,7 @@ void SceneRenderer::create_instance_buffers(std::uint32_t capacity) {
             device_.destroy_buffer(buffer);
         }
     }
-    instance_buffers_ = created;
+    instance_buffers_.swap(created);
     instance_capacity_ = capacity;
     stats_.instance_capacity = capacity;
 }
@@ -947,43 +630,20 @@ void SceneRenderer::destroy_resources() noexcept {
             *pipeline = {};
         }
     }
-    // The sky environment: unbind its diffuse source first, then release the map, the builder
-    // (its pipelines and lookup, deferred by the device) and the buffer.
-    if (sky_diffuse_bound_) {
-        device_.bind_environment_diffuse({}, 0);
-        sky_diffuse_bound_ = false;
-    }
+    // The sky environment: the map, the builder (its pipelines and lookup) and the buffer.
     sky_map_.reset();
     sky_builder_.reset();
-    if (sky_diffuse_buffer_.valid()) {
-        device_.destroy_buffer(sky_diffuse_buffer_);
-        sky_diffuse_buffer_ = {};
-    }
-    // Destroying a bound lookup restores its placeholder (Device::bind_atmosphere); the record this
-    // renderer made active is zeroed too, so no later frame reads "has atmosphere" without lookups.
-    if (atmosphere_record_active_) {
-        const lighting::AtmosphereParams none{};
-        try {
-            device_.update_atmosphere(&none, sizeof(none));
-        } catch (const std::exception& error) {
-            AURORE_LOG_ERROR("SceneRenderer", "Atmosphere record not cleared: {}", error.what());
+    for (rhi::BufferHandle* buffer :
+         {&sky_diffuse_buffer_, &frame_records_, &cluster_ranges_, &light_indices_}) {
+        if (buffer->valid()) {
+            device_.destroy_buffer(*buffer);
+            *buffer = {};
         }
-        atmosphere_record_active_ = false;
-    }
-    // The fog likewise (0036:T002): its record is zeroed so no later frame reads "has fog".
-    if (fog_record_active_) {
-        const lighting::FogParams none{};
-        try {
-            device_.update_fog(&none, sizeof(none));
-        } catch (const std::exception& error) {
-            AURORE_LOG_ERROR("SceneRenderer", "Fog record not cleared: {}", error.what());
-        }
-        fog_record_active_ = false;
     }
     for (rhi::ImageHandle* image :
          {&transmittance_image_, &multi_scattering_image_, &sky_view_image_,
           &aerial_perspective_image_, &fog_injected_images_[0], &fog_injected_images_[1],
-          &fog_integrated_image_}) {
+          &fog_integrated_image_, &shadow_map_, &black_image_, &black_cube_, &black_volume_}) {
         if (image->valid()) {
             device_.destroy_image(*image);
             *image = {};
@@ -1022,9 +682,8 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     cluster_range_ = cluster_range(camera_, light_set_.lights);
     background_fog_distance_ = background_fog_distance(camera_, input.background_fog_distance);
 
-    // The sky is device-global like the environment, so a preview frame leaves it alone. With one,
-    // the sun light reaching the scene is attenuated by the atmosphere before it is uploaded
-    // (ADR-0033 section 5), and the record carries the frame's sun and camera.
+    // A preview frame has no sky. With one, the sun light reaching the scene is attenuated by the
+    // atmosphere (ADR-0033 section 5), and the record carries the frame's sun and camera.
     std::optional<lighting::AtmosphereParams> sky;
     stats_.sun_transmittance = core::Vec3{0.0F};
     if (input.upload_environment && usable_atmosphere(input.atmosphere)) {
@@ -1050,27 +709,20 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         sync_sky_environment();
     }
 
-    // A preview frame leaves the device-global light and cascade state to the scene's renderer.
-    if (input.upload_lights) {
-        device_.update_lights(light_set_.lights.data(),
-                              static_cast<std::uint32_t>(light_set_.lights.size()));
-    }
-
-    shadows_active_ = input.upload_lights && input.shadows_enabled && light_set_.has_sun;
+    shadows_active_ =
+        has_shadow_map_ && input.upload_lights && input.shadows_enabled && light_set_.has_sun;
     if (shadows_active_) {
         const lighting::LightData& sun = light_set_.lights[0];
         const core::Vec3 direction{sun.position_or_direction[0], sun.position_or_direction[1],
                                    sun.position_or_direction[2]};
         cascades_ = fit_shadow_cascades(camera_, direction, input.shadow_distance);
-        device_.update_shadow_cascades(cascades_.data(), shadows::kCascadeCount);
     }
 
-    // A preview frame leaves the device-global environment to the scene's renderer too. Binding
-    // and uploading are queued like the lights, and a repeated binding does not drain the GPU.
-    stats_.environment_active = false;
+    environment_record_ = {};
+    sky_diffuse_ = false;
     if (input.upload_environment) {
         // With a sky the sky's environment replaces the image one, and until it is built the frame
-        // has the constant ambient term; its diffuse coefficients come from the GPU buffer.
+        // has the constant ambient term; its diffuse coefficients come from a GPU buffer.
         const bool sky_lit =
             sky.has_value() && sky_map_.has_value() && sky_map_->valid() && sky_builder_ != nullptr;
         EnvironmentFrame environment_frame = input.environment;
@@ -1084,40 +736,32 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
                                      .background = false};
             }
         }
-        if (sky_lit != sky_diffuse_bound_) {
-            device_.bind_environment_diffuse(sky_lit ? sky_diffuse_buffer_ : rhi::BufferHandle{},
-                                             0);
-            sky_diffuse_bound_ = sky_lit;
-        }
-        stats_.sky_environment_active = sky_lit;
-        EnvironmentRecord environment = prepare_environment(environment_frame);
-        // The exposure rides on the environment record with or without an environment.
-        environment.params.ev100_offset =
-            std::isfinite(input.ev100)
-                ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100) - core::kDefaultEv100
-                : 0.0F;
-        device_.bind_environment(environment.cube, environment.brdf_lookup);
-        device_.update_environment(&environment.params, sizeof(environment.params));
-        stats_.environment_active = environment.active;
+        sky_diffuse_ = sky_lit;
+        environment_record_ = prepare_environment(environment_frame);
         // With a sky the sky is the background (ADR-0033 section 1), never the environment's.
         sky_background_ = sky.has_value() && input.sky_background;
-        const bool wanted =
-            sky.has_value() ? sky_background_ : environment.active && environment.background;
+        const bool wanted = sky.has_value()
+                                ? sky_background_
+                                : environment_record_.active && environment_record_.background;
         background_active_ = wanted && background_pipeline_.valid() && !input.debug_heatmap;
         sky_background_ = sky_background_ && background_active_;
     } else {
         background_active_ = false;
         sky_background_ = false;
-        stats_.sky_environment_active = false;
     }
+    stats_.sky_environment_active = sky_diffuse_;
+    stats_.environment_active = environment_record_.active;
+    // The exposure rides on the environment record with or without an environment.
+    environment_record_.params.ev100_offset =
+        std::isfinite(input.ev100)
+            ? std::clamp(input.ev100, core::kMinEv100, core::kMaxEv100) - core::kDefaultEv100
+            : 0.0F;
     stats_.background_active = background_active_;
 
     stats_.atmosphere_active = false;
     stats_.aerial_perspective_active = false;
     sky_view_recorded_ = false; // set by this frame's record_sky_view
-    if (input.upload_environment) {
-        bind_atmosphere_frame(sky.has_value() ? &*sky : nullptr);
-    }
+    prepare_atmosphere_frame(sky.has_value() ? &*sky : nullptr);
     stats_.atmosphere_rebuild = stats_.atmosphere_active && atmosphere_rebuild_;
 
     stats_.fog_active = false;
@@ -1125,24 +769,27 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     stats_.fog_volume_recorded = false;
     stats_.fog_history_used = false;
     stats_.fog_jitter = 0.0F;
+    fog_record_ = {};
     if (input.upload_environment) {
-        bind_fog_frame(input);
+        prepare_fog_frame(input);
     }
 
+    materials_.assign(input.materials.begin(), input.materials.end());
+    if (materials_.size() > gpu_layouts::kMaxMaterials) {
+        throw std::invalid_argument("scene_renderer: more than kMaxMaterials materials");
+    }
     plan_ = plan_draws(input.draws);
 
     // The terrain's chunks follow the draws in the instance stream (0037:T002).
     terrain_chunks_.clear();
     terrain_plan_ = {};
+    terrain_record_ = {};
     if (input.terrain != nullptr && is_drawable(*input.terrain)) {
         const TerrainInput& terrain = *input.terrain;
         terrain_chunks_.assign(terrain.chunks.begin(), terrain.chunks.end());
         terrain_index_buffers_ = terrain.index_buffers;
         terrain_index_counts_ = terrain.index_counts;
-        // The terrain's layered material (0037:T002a): its record, read by the terrain fragment
-        // stage at set 0 binding 17, is uploaded every frame the terrain is drawn.
-        const TerrainParams params = make_terrain_params(terrain.material);
-        device_.update_terrain(&params, sizeof(params));
+        terrain_record_ = make_terrain_params(terrain.material); // its layers (0037:T002a)
         TerrainInput copied = terrain;
         copied.chunks = terrain_chunks_;
         copied.casts_shadow = terrain.casts_shadow && shadows_active_;
@@ -1151,9 +798,10 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
         plan_.instances.insert(plan_.instances.end(), terrain_plan_.instances.begin(),
                                terrain_plan_.instances.end());
     }
-    // The vegetation (0038:T003): owned by the scene's renderer, like the device-global records.
+    // The vegetation (0038:T003): drawn by the scene's renderer only.
     vegetation_active_ = false;
     grass_active_ = false;
+    vegetation_params_ = {};
     stats_.vegetation_instances = 0;
     stats_.vegetation_uploaded = false;
     stats_.grass_cells = 0;
@@ -1175,7 +823,7 @@ void SceneRenderer::begin_frame(const FrameInput& input) {
     stats_.ignored_directional = light_set_.ignored_directional;
     stats_.ignored_point = light_set_.ignored_point;
     stats_.shadows_active = shadows_active_;
-    instances_uploaded_ = false;
+    frame_uploaded_ = false;
 }
 
 bool SceneRenderer::ensure_fog_volumes(std::uint32_t width, std::uint32_t height) {
@@ -1230,33 +878,27 @@ bool SceneRenderer::ensure_fog_volumes(std::uint32_t width, std::uint32_t height
     return created;
 }
 
-void SceneRenderer::bind_fog_frame(const FrameInput& input) {
+void SceneRenderer::prepare_fog_frame(const FrameInput& input) {
     const lighting::FogSettings* settings = input.fog;
     const bool usable = settings != nullptr && fog_inject_pipeline_.valid() &&
                         fog_integrate_pipeline_.valid() &&
                         lighting::fog_settings_error(*settings) == nullptr;
     if (!usable) {
-        // No fog: the placeholder and a zeroed record (flags 0). The volumes are kept for a later
-        // frame of the same size.
-        const lighting::FogParams none{};
-        device_.bind_fog({});
-        device_.update_fog(&none, sizeof(none));
-        fog_record_active_ = false;
+        // No fog: the black volume and the zeroed record (flags 0). The volumes are kept for a
+        // later frame of the same size.
         fog_history_key_.reset(); // a frame without fog breaks the history
         return;
     }
-    // The record is uploaded even without a volume (a zero render size or a failed creation): the
+    // The frame has a record even without a volume (a zero render size or a failed creation): the
     // post pass then applies the analytic fog along the whole ray.
-    const lighting::FogParams params = lighting::make_fog_params(*settings);
+    fog_record_ = lighting::make_fog_params(*settings);
     const std::uint32_t width = groups_of(render_width_, lighting::kFogVolumeTileSize);
     const std::uint32_t height = groups_of(render_height_, lighting::kFogVolumeTileSize);
     const bool volumes = width > 0 && height > 0 && ensure_fog_volumes(width, height);
-    // The integrated volume is bound only once a frame has written it: a new one keeps the
-    // placeholder this frame, which record_fog writes and the next frame samples.
+    // The frame block names the integrated volume only once a frame has written it: with a new one
+    // this frame keeps the black volume, record_fog writes the new one and the next frame samples
+    // it.
     const bool bound = volumes && fog_integrated_state_ == rhi::ResourceState::ShaderReadOnly;
-    device_.bind_fog(bound ? fog_integrated_image_ : rhi::ImageHandle{});
-    device_.update_fog(&params, sizeof(params));
-    fog_record_active_ = true;
     stats_.fog_active = true;
     stats_.fog_volume_bound = bound;
 
@@ -1265,7 +907,7 @@ void SceneRenderer::bind_fog_frame(const FrameInput& input) {
     // volume the last fog frame wrote must also be resting in its read state).
     stats_.fog_jitter = lighting::fog_frame_jitter(fog_frame_index_);
     fog_noise_offset_ = lighting::fog_noise_offset(
-        params, std::isfinite(input.time_seconds) ? input.time_seconds : 0.0);
+        fog_record_, std::isfinite(input.time_seconds) ? input.time_seconds : 0.0);
     fog_frame_key_ = lighting::FogHistoryKey{
         .settings = *settings,
         .ev100 = std::isfinite(input.ev100)
@@ -1328,14 +970,11 @@ bool SceneRenderer::usable_atmosphere(const lighting::AtmosphereSettings* settin
            lighting::atmosphere_settings_error(*settings) == nullptr && ensure_atmosphere_images();
 }
 
-void SceneRenderer::bind_atmosphere_frame(const lighting::AtmosphereParams* sky) {
+void SceneRenderer::prepare_atmosphere_frame(const lighting::AtmosphereParams* sky) {
     if (sky == nullptr) {
-        // No sky: the placeholders and a zeroed record (flags 0). The lookups are kept, still
-        // holding `lookup_params_`, for a later frame with the same medium.
-        const lighting::AtmosphereParams none{};
-        device_.bind_atmosphere({});
-        device_.update_atmosphere(&none, sizeof(none));
-        atmosphere_record_active_ = false;
+        // No sky: a zeroed record (flags 0). The lookups are kept, still holding `lookup_params_`,
+        // for a later frame with the same medium.
+        atmosphere_record_ = {};
         return;
     }
     lighting::AtmosphereParams params = *sky;
@@ -1345,19 +984,13 @@ void SceneRenderer::bind_atmosphere_frame(const lighting::AtmosphereParams* sky)
         lookups_built_ = true;
         atmosphere_rebuild_ = true;
     }
-    // The volume is bound, and the lit shader told to apply it, only once a frame has written it:
-    // before that its binding keeps the placeholder, so nothing samples an undefined image.
+    // The post pass is told to apply the volume only once a frame has written it; before that the
+    // frame block names the black one, so nothing samples an undefined image.
     const bool aerial_perspective = aerial_perspective_state_ == rhi::ResourceState::ShaderReadOnly;
     if (aerial_perspective) {
         params.flags |= lighting::kAtmosphereFlagAerialPerspective;
     }
-    device_.bind_atmosphere({.transmittance = transmittance_image_,
-                             .multi_scattering = multi_scattering_image_,
-                             .sky_view = sky_view_image_,
-                             .aerial_perspective = aerial_perspective ? aerial_perspective_image_
-                                                                      : rhi::ImageHandle{}});
-    device_.update_atmosphere(&params, sizeof(params));
-    atmosphere_record_active_ = true;
+    atmosphere_record_ = params;
     stats_.atmosphere_active = true;
     stats_.aerial_perspective_active = aerial_perspective;
 }
@@ -1366,13 +999,15 @@ void SceneRenderer::record_atmosphere_lookups(rhi::CommandList& cmd) {
     if (!stats_.atmosphere_active || !atmosphere_rebuild_) {
         return;
     }
+    ensure_frame_uploaded();
     // Nothing is recorded when a bind is refused (it throws before recording); the error is
     // logged and the frame goes on with the lookups as they were.
     atmosphere_rebuild_ = false;
     try {
         cmd.bind_pipeline(transmittance_pipeline_);
-        cmd.bind_compute_resources(transmittance_pipeline_,
-                                   {.storage = {.image = transmittance_image_}});
+        cmd.bind_group(transmittance_pipeline_, "pass",
+                       {{"atmosphere", atmosphere_range_},
+                        {"destination", rhi::StorageTextureView{.image = transmittance_image_}}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Atmosphere transmittance pass not recorded: {}",
                          error.what());
@@ -1386,8 +1021,7 @@ void SceneRenderer::record_atmosphere_lookups(rhi::CommandList& cmd) {
         const TransmittancePushConstants transmittance_push{
             .width = lighting::kAtmosphereTransmittanceWidth,
             .height = lighting::kAtmosphereTransmittanceHeight,
-            .steps = lighting::kAtmosphereTransmittanceSteps,
-            ._pad = 0};
+            .steps = lighting::kAtmosphereTransmittanceSteps};
         cmd.push_constants(transmittance_pipeline_, &transmittance_push,
                            sizeof(transmittance_push));
         cmd.dispatch(atmosphere_groups(lighting::kAtmosphereTransmittanceWidth),
@@ -1400,9 +1034,11 @@ void SceneRenderer::record_atmosphere_lookups(rhi::CommandList& cmd) {
     bool multi_scattering_bound = true;
     try {
         cmd.bind_pipeline(multi_scattering_pipeline_);
-        cmd.bind_compute_resources(multi_scattering_pipeline_,
-                                   {.sampled_array = {.image = transmittance_image_},
-                                    .storage = {.image = multi_scattering_image_}});
+        cmd.bind_group(multi_scattering_pipeline_, "pass",
+                       {{"atmosphere", atmosphere_range_},
+                        {"transmittance", rhi::SampledTextureView{.image = transmittance_image_}},
+                        {"destination", rhi::StorageTextureView{.image = multi_scattering_image_}},
+                        {"linear_clamp", rhi::StaticSampler::LinearClamp}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Atmosphere multiple-scattering pass not recorded: {}",
                          error.what());
@@ -1416,10 +1052,8 @@ void SceneRenderer::record_atmosphere_lookups(rhi::CommandList& cmd) {
             .size = lighting::kAtmosphereMultiScatteringSize,
             .directions = lighting::kAtmosphereMultiScatteringDirections,
             .steps = lighting::kAtmosphereMultiScatteringSteps,
-            ._pad0 = 0,
             .transmittance_width = static_cast<float>(lighting::kAtmosphereTransmittanceWidth),
-            .transmittance_height = static_cast<float>(lighting::kAtmosphereTransmittanceHeight),
-            ._pad1 = {0.0F, 0.0F}};
+            .transmittance_height = static_cast<float>(lighting::kAtmosphereTransmittanceHeight)};
         cmd.push_constants(multi_scattering_pipeline_, &multi_push, sizeof(multi_push));
         cmd.dispatch(atmosphere_groups(lighting::kAtmosphereMultiScatteringSize),
                      atmosphere_groups(lighting::kAtmosphereMultiScatteringSize), 1);
@@ -1448,16 +1082,23 @@ void SceneRenderer::record_sky_view(rhi::CommandList& cmd) {
         lookup_state_ != rhi::ResourceState::ShaderReadOnly) {
         return;
     }
+    ensure_frame_uploaded();
     try {
         cmd.bind_pipeline(sky_view_pipeline_);
-        cmd.bind_compute_resources(sky_view_pipeline_, {.storage = {.image = sky_view_image_}});
+        cmd.bind_group(
+            sky_view_pipeline_, "pass",
+            {{"atmosphere", atmosphere_range_},
+             {"transmittance", rhi::SampledTextureView{.image = transmittance_image_}},
+             {"multi_scattering", rhi::SampledTextureView{.image = multi_scattering_image_}},
+             {"linear_clamp", rhi::StaticSampler::LinearClamp},
+             {"destination", rhi::StorageTextureView{.image = sky_view_image_}}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Atmosphere sky-view pass not recorded: {}",
                          error.what());
         return; // the previous sky view (if any) stays in ShaderReadOnly
     }
     const rhi::ScopedLabel label(cmd, "Sky view");
-    // The lookups are read at set 0 by this compute pass, then by fragment shaders again.
+    // The lookups are read by this compute pass, then by fragment shaders again.
     for (const rhi::ImageHandle lookup : {transmittance_image_, multi_scattering_image_}) {
         cmd.transition_image(lookup, kSingleSubresource, rhi::ResourceState::ShaderReadOnly,
                              rhi::ResourceState::ComputeShaderReadOnly);
@@ -1468,11 +1109,9 @@ void SceneRenderer::record_sky_view(rhi::CommandList& cmd) {
         .width = lighting::kAtmosphereSkyViewWidth,
         .height = lighting::kAtmosphereSkyViewHeight,
         .steps = lighting::kAtmosphereSkyViewSteps,
-        ._pad0 = 0,
         .transmittance_width = static_cast<float>(lighting::kAtmosphereTransmittanceWidth),
         .transmittance_height = static_cast<float>(lighting::kAtmosphereTransmittanceHeight),
-        .multi_scattering_size = static_cast<float>(lighting::kAtmosphereMultiScatteringSize),
-        ._pad1 = 0.0F};
+        .multi_scattering_size = static_cast<float>(lighting::kAtmosphereMultiScatteringSize)};
     cmd.push_constants(sky_view_pipeline_, &push, sizeof(push));
     cmd.dispatch(atmosphere_groups(lighting::kAtmosphereSkyViewWidth),
                  atmosphere_groups(lighting::kAtmosphereSkyViewHeight), 1);
@@ -1504,9 +1143,10 @@ void SceneRenderer::sync_sky_environment() {
             sky_builder_ = std::make_unique<EnvironmentBuilder>(device_, shader_directory_);
         }
         if (!sky_diffuse_buffer_.valid()) {
-            sky_diffuse_buffer_ = device_.create_buffer({.size = rhi::kEnvironmentDiffuseShSize,
-                                                         .usage = rhi::BufferUsage::StorageBuffer,
-                                                         .memory = rhi::MemoryUsage::GpuOnly});
+            sky_diffuse_buffer_ =
+                device_.create_buffer({.size = lighting::kEnvironmentDiffuseShSize,
+                                       .usage = rhi::BufferUsage::StorageBuffer,
+                                       .memory = rhi::MemoryUsage::GpuOnly});
             if (!sky_diffuse_buffer_.valid()) {
                 AURORE_LOG_ERROR("SceneRenderer", "Sky environment diffuse buffer not created");
                 return;
@@ -1535,10 +1175,16 @@ void SceneRenderer::record_aerial_perspective(rhi::CommandList& cmd) {
         lookup_state_ != rhi::ResourceState::ShaderReadOnly) {
         return;
     }
+    ensure_frame_uploaded();
     try {
         cmd.bind_pipeline(aerial_perspective_pipeline_);
-        cmd.bind_compute_resources(aerial_perspective_pipeline_,
-                                   {.storage_volume = {.image = aerial_perspective_image_}});
+        cmd.bind_group(
+            aerial_perspective_pipeline_, "pass",
+            {{"atmosphere", atmosphere_range_},
+             {"transmittance", rhi::SampledTextureView{.image = transmittance_image_}},
+             {"multi_scattering", rhi::SampledTextureView{.image = multi_scattering_image_}},
+             {"linear_clamp", rhi::StaticSampler::LinearClamp},
+             {"destination", rhi::StorageTextureView{.image = aerial_perspective_image_}}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Atmosphere aerial-perspective pass not recorded: {}",
                          error.what());
@@ -1573,8 +1219,8 @@ void SceneRenderer::record_aerial_perspective(rhi::CommandList& cmd) {
     aerial_perspective_state_ = rhi::ResourceState::ShaderReadOnly;
 }
 
-void SceneRenderer::ensure_instances_uploaded() {
-    if (instances_uploaded_) {
+void SceneRenderer::ensure_frame_uploaded() {
+    if (frame_uploaded_) {
         return;
     }
     if (plan_.instances.size() > instance_capacity_) {
@@ -1584,23 +1230,107 @@ void SceneRenderer::ensure_instances_uploaded() {
         }
         create_instance_buffers(capacity);
     }
-    const std::size_t slot = static_cast<std::size_t>(uploaded_frames_++ % kInstanceSlots);
+    const std::size_t slot =
+        static_cast<std::size_t>(uploaded_frames_++ % instance_buffers_.size());
     current_instance_buffer_ = instance_buffers_[slot];
     if (!plan_.instances.empty()) {
         device_.upload_buffer_data(current_instance_buffer_, 0, plan_.instances.data(),
                                    plan_.instances.size() * sizeof(InstanceData));
     }
-    instances_uploaded_ = true;
+    upload_frame_records(slot);
+    frame_uploaded_ = true;
+}
+
+void SceneRenderer::upload_frame_records(std::size_t slot) {
+    const std::size_t base = slot * record_offsets_.stride;
+    // The records up to the lights in use go up together; then the materials in use.
+    const auto put = [this](std::size_t offset, const void* data, std::size_t size) {
+        std::memcpy(frame_record_bytes_.data() + offset, data, size);
+    };
+    put(record_offsets_.cascades, cascades_.data(), sizeof(cascades_));
+    put(record_offsets_.environment, &environment_record_.params,
+        sizeof(environment_record_.params));
+    put(record_offsets_.atmosphere, &atmosphere_record_, sizeof(atmosphere_record_));
+    put(record_offsets_.fog, &fog_record_, sizeof(fog_record_));
+    put(record_offsets_.terrain, &terrain_record_, sizeof(terrain_record_));
+    put(record_offsets_.vegetation, &vegetation_params_, sizeof(vegetation_params_));
+    const std::size_t light_bytes = std::span(light_set_.lights).size_bytes();
+    put(record_offsets_.lights, light_set_.lights.data(), light_bytes);
+    device_.upload_buffer_data(frame_records_, base, frame_record_bytes_.data(),
+                               record_offsets_.lights + light_bytes);
+    if (!materials_.empty()) {
+        device_.upload_buffer_data(frame_records_, base + record_offsets_.materials,
+                                   materials_.data(), std::span(materials_).size_bytes());
+    }
+
+    const auto record = [this, base](std::size_t offset, std::size_t size) {
+        return rhi::BufferRange{.buffer = frame_records_, .offset = base + offset, .size = size};
+    };
+    const auto image_or = [](bool present, rhi::ImageHandle image, rhi::ImageHandle black,
+                             std::uint32_t mip_count = 1) {
+        return present ? rhi::SampledTextureView{.image = image, .mip_count = mip_count}
+                       : rhi::SampledTextureView{.image = black};
+    };
+    const EnvironmentRecord& environment = environment_record_;
+    const bool sky = stats_.atmosphere_active;
+    lights_range_ =
+        record(record_offsets_.lights, lighting::kMaxLights * sizeof(lighting::LightData));
+    atmosphere_range_ = record(record_offsets_.atmosphere, sizeof(lighting::AtmosphereParams));
+    fog_range_ = record(record_offsets_.fog, sizeof(lighting::FogParams));
+    vegetation_range_ = record(record_offsets_.vegetation, sizeof(VegetationParams));
+    frame_block_ = {
+        {"lights", lights_range_},
+        {"cluster_ranges", rhi::BufferRange{.buffer = cluster_ranges_}},
+        {"light_indices", rhi::BufferRange{.buffer = light_indices_}},
+        {"shadow_cascades", record(record_offsets_.cascades, sizeof(cascades_))},
+        {"shadow_map", rhi::SampledTextureView{.image = shadow_map_}},
+        {"shadow_sampler", rhi::StaticSampler::ShadowCompare},
+        {"environment", record(record_offsets_.environment, sizeof(lighting::EnvironmentParams))},
+        {"environment_diffuse",
+         sky_diffuse_ ? rhi::BufferRange{.buffer = sky_diffuse_buffer_}
+                      : record(record_offsets_.environment, lighting::kEnvironmentDiffuseShSize)},
+        {"environment_specular",
+         image_or(environment.active, environment.cube, black_cube_, environment.mip_count)},
+        {"environment_brdf", image_or(environment.active, environment.brdf_lookup, black_image_)},
+        {"atmosphere", atmosphere_range_},
+        {"atmosphere_transmittance", image_or(sky, transmittance_image_, black_image_)},
+        {"atmosphere_multi_scattering", image_or(sky, multi_scattering_image_, black_image_)},
+        {"atmosphere_sky_view", image_or(sky, sky_view_image_, black_image_)},
+        {"atmosphere_aerial_perspective",
+         image_or(stats_.aerial_perspective_active, aerial_perspective_image_, black_volume_)},
+        {"fog", fog_range_},
+        {"fog_volume", image_or(stats_.fog_volume_bound, fog_integrated_image_, black_volume_)},
+        {"linear_clamp", rhi::StaticSampler::LinearClamp}};
+    scene_block_ = {
+        {"materials", record(record_offsets_.materials,
+                             gpu_layouts::kMaxMaterials * sizeof(gpu_layouts::MaterialParams))},
+        {"terrain", record(record_offsets_.terrain, sizeof(TerrainParams))},
+        {"vegetation", vegetation_range_}};
+}
+
+std::span<const rhi::BindGroupResource> SceneRenderer::frame_block() {
+    ensure_frame_uploaded();
+    return frame_block_;
+}
+
+std::span<const rhi::BindGroupResource> SceneRenderer::scene_block() {
+    ensure_frame_uploaded();
+    return scene_block_;
+}
+
+void SceneRenderer::bind_lit_pipeline(rhi::CommandList& cmd, rhi::PipelineHandle pipeline) {
+    cmd.bind_pipeline(pipeline);
+    cmd.bind_group(pipeline, "scene", scene_block());
+    cmd.bind_group(pipeline, "frame", frame_block());
 }
 
 void SceneRenderer::record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t cascade_index) {
-    ensure_instances_uploaded();
+    ensure_frame_uploaded();
     if (!shadows_active_ || cascade_index >= shadows::kCascadeCount) {
         return;
     }
     const rhi::ScopedLabel label(cmd, std::format("Shadow cascade {}", cascade_index));
-    cmd.begin_shadow_rendering(device_.shadow_map_image(), cascade_index,
-                               shadows::kShadowMapResolution, 1.0F);
+    cmd.begin_shadow_rendering(shadow_map_, cascade_index, shadows::kShadowMapResolution, 1.0F);
     cmd.bind_pipeline(shadow_pipeline_);
 
     ShadowPushConstants push{};
@@ -1645,6 +1375,7 @@ void SceneRenderer::record_shadow_cascade(rhi::CommandList& cmd, std::uint32_t c
 
 void SceneRenderer::draw_masked_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index) {
     cmd.bind_pipeline(shadow_alpha_pipeline_);
+    cmd.bind_group(shadow_alpha_pipeline_, "scene", scene_block());
     ShadowAlphaPushConstants push{};
     std::memcpy(push.view_projection, cascades_[cascade_index].view_projection,
                 sizeof(push.view_projection));
@@ -1765,7 +1496,6 @@ void SceneRenderer::prepare_vegetation(const VegetationInput* input, double time
         stats_.grass_cells = static_cast<std::uint32_t>(vegetation_params_.grass_grid[2]) *
                              static_cast<std::uint32_t>(vegetation_params_.grass_grid[3]);
     }
-    device_.update_vegetation(&vegetation_params_, sizeof(vegetation_params_));
     vegetation_active_ = plants;
     grass_active_ = grass && stats_.grass_cells > 0;
 }
@@ -1863,10 +1593,12 @@ void SceneRenderer::record_vegetation(rhi::CommandList& cmd) {
     if (!vegetation_active_) {
         return;
     }
+    ensure_frame_uploaded();
     try {
         cmd.bind_pipeline(vegetation_pipeline_);
-        cmd.bind_compute_resources(vegetation_pipeline_,
-                                   {.storage_buffer = {.buffer = vegetation_buffer_}});
+        cmd.bind_group(vegetation_pipeline_, "pass",
+                       {{"params", vegetation_range_},
+                        {"vegetation", rhi::BufferRange{.buffer = vegetation_buffer_}}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Vegetation culling not recorded: {}", error.what());
         return;
@@ -1879,7 +1611,7 @@ void SceneRenderer::record_vegetation(rhi::CommandList& cmd) {
     // The previous frame's indirect and instance reads of the buffer come first.
     cmd.memory_barrier(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite);
     cmd.memory_barrier(rhi::ResourceState::VertexBufferRead, rhi::ResourceState::ComputeWrite);
-    VegetationCullPushConstants push{.mode = 0, .view = 0, ._pad = {0, 0}};
+    VegetationCullPushConstants push{.mode = 0, .view = 0};
     cmd.push_constants(vegetation_pipeline_, &push, sizeof(push));
     cmd.dispatch(
         groups(std::uint64_t{vegetation_params_.view_count} * vegetation_params_.draw_count), 1, 1);
@@ -1906,6 +1638,7 @@ void SceneRenderer::draw_vegetation(rhi::CommandList& cmd, std::uint32_t view) {
     if (view == 0) {
         LitPushConstants push =
             lit_push_constants(camera_, cluster_range_, render_width_, render_height_);
+        rhi::PipelineHandle bound_pipeline{};
         for (std::uint32_t d = 0; d < draw_count; ++d) {
             const VegetationDrawInput& draw = vegetation_draws_[d];
             Draw variant_of{};
@@ -1913,7 +1646,10 @@ void SceneRenderer::draw_vegetation(rhi::CommandList& cmd, std::uint32_t view) {
             variant_of.alpha_masked = draw.alpha_masked;
             variant_of.double_sided = draw.double_sided;
             const rhi::PipelineHandle pipeline = foliage_lit_pipeline(lit_variant(variant_of));
-            cmd.bind_pipeline(pipeline);
+            if (!(pipeline == bound_pipeline)) {
+                bind_lit_pipeline(cmd, pipeline);
+                bound_pipeline = pipeline;
+            }
             const rhi::BufferHandle buffers[3] = {draw.position_buffer, draw.attribute_buffer,
                                                   vegetation_buffer_};
             const std::uint64_t offsets[3] = {
@@ -1930,6 +1666,14 @@ void SceneRenderer::draw_vegetation(rhi::CommandList& cmd, std::uint32_t view) {
         return;
     }
     const std::uint32_t cascade = view - 1;
+    rhi::PipelineHandle bound_pipeline{};
+    const auto bind_caster = [&](rhi::PipelineHandle pipeline) {
+        if (!(pipeline == bound_pipeline)) {
+            cmd.bind_pipeline(pipeline);
+            cmd.bind_group(pipeline, "scene", scene_block());
+            bound_pipeline = pipeline;
+        }
+    };
     for (std::uint32_t d = 0; d < draw_count; ++d) {
         const VegetationDrawInput& draw = vegetation_draws_[d];
         if (vegetation_draw_casts_[d] == 0) {
@@ -1938,7 +1682,7 @@ void SceneRenderer::draw_vegetation(rhi::CommandList& cmd, std::uint32_t view) {
         const std::uint64_t instance_offset =
             vegetation_output_offset(vegetation_layout_, view, vegetation_slot_bases_[d]);
         if (draw.alpha_masked) {
-            cmd.bind_pipeline(foliage_shadow_alpha_pipeline_);
+            bind_caster(foliage_shadow_alpha_pipeline_);
             ShadowAlphaPushConstants push{};
             std::memcpy(push.view_projection, cascades_[cascade].view_projection,
                         sizeof(push.view_projection));
@@ -1950,7 +1694,7 @@ void SceneRenderer::draw_vegetation(rhi::CommandList& cmd, std::uint32_t view) {
             const std::uint64_t offsets[3] = {0, 0, instance_offset};
             cmd.bind_vertex_buffers(0, buffers, offsets);
         } else {
-            cmd.bind_pipeline(foliage_shadow_pipeline_);
+            bind_caster(foliage_shadow_pipeline_);
             ShadowPushConstants push{};
             std::memcpy(push.view_projection, cascades_[cascade].view_projection,
                         sizeof(push.view_projection));
@@ -1974,10 +1718,12 @@ void SceneRenderer::record_grass(rhi::CommandList& cmd) {
     if (!grass_active_) {
         return;
     }
+    ensure_frame_uploaded();
     try {
         cmd.bind_pipeline(grass_generate_pipeline_);
-        cmd.bind_compute_resources(grass_generate_pipeline_,
-                                   {.storage_buffer = {.buffer = grass_buffer_}});
+        cmd.bind_group(
+            grass_generate_pipeline_, "pass",
+            {{"params", vegetation_range_}, {"grass", rhi::BufferRange{.buffer = grass_buffer_}}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Grass generation not recorded: {}", error.what());
         return;
@@ -1986,7 +1732,7 @@ void SceneRenderer::record_grass(rhi::CommandList& cmd) {
     // The previous frame's indirect and instance reads of the buffer come first.
     cmd.memory_barrier(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite);
     cmd.memory_barrier(rhi::ResourceState::VertexBufferRead, rhi::ResourceState::ComputeWrite);
-    GrassPushConstants push{.mode = 0, ._pad = {0, 0, 0}};
+    GrassPushConstants push{.mode = 0};
     cmd.push_constants(grass_generate_pipeline_, &push, sizeof(push));
     cmd.dispatch(1, 1, 1);
     // The buffer is one storage binding: every dispatch reads and writes the whole range.
@@ -2014,7 +1760,7 @@ void SceneRenderer::draw_grass(rhi::CommandList& cmd) {
     const std::size_t mode =
         heatmap_ ? kModeHeatmap : (shadows_active_ ? kModeShadows : kModeNoShadows);
     const rhi::PipelineHandle pipeline = grass_pipelines_[mode];
-    cmd.bind_pipeline(pipeline);
+    bind_lit_pipeline(cmd, pipeline);
     LitPushConstants push =
         lit_push_constants(camera_, cluster_range_, render_width_, render_height_);
     push.bindless_texture_index = grass_texture_index_;
@@ -2027,6 +1773,7 @@ void SceneRenderer::draw_grass(rhi::CommandList& cmd) {
     cmd.draw_indexed_indirect(grass_buffer_, grass_layout_.args_offset, 1,
                               rhi::kDrawIndexedIndirectCommandSize);
 }
+
 void SceneRenderer::draw_grass_shadow(rhi::CommandList& cmd, std::uint32_t cascade_index) {
     if (!grass_recorded_ || !grass_shadow_pipeline_.valid()) {
         return;
@@ -2040,6 +1787,7 @@ void SceneRenderer::draw_grass_shadow(rhi::CommandList& cmd, std::uint32_t casca
         return;
     }
     cmd.bind_pipeline(grass_shadow_pipeline_);
+    cmd.bind_group(grass_shadow_pipeline_, "scene", scene_block());
     ShadowPushConstants push{};
     std::memcpy(push.view_projection, cascades_[cascade_index].view_projection,
                 sizeof(push.view_projection));
@@ -2057,11 +1805,17 @@ void SceneRenderer::record_light_culling(rhi::CommandList& cmd) {
     if (!light_culling_) {
         return;
     }
+    ensure_frame_uploaded();
     const rhi::ScopedLabel label(cmd, "Light culling");
     cmd.bind_pipeline(culling_pipeline_);
-    // The cluster buffers are device-global: the previous frame's fragment shaders may still be
-    // reading them, so order this frame's compute writes after those reads.
+    cmd.bind_group(culling_pipeline_, "pass",
+                   {{"lights", lights_range_},
+                    {"cluster_ranges", rhi::BufferRange{.buffer = cluster_ranges_}},
+                    {"light_indices", rhi::BufferRange{.buffer = light_indices_}}});
+    // Every frame uses the same cluster buffers: the previous one's fragment shaders and fog
+    // injection may still be reading them, so this frame's compute writes come after those reads.
     cmd.memory_barrier(rhi::ResourceState::ShaderReadOnly, rhi::ResourceState::ComputeWrite);
+    cmd.memory_barrier(rhi::ResourceState::ComputeShaderReadOnly, rhi::ResourceState::ComputeWrite);
 
     CullingPushConstants push{};
     const core::Mat4 view = camera_.view();
@@ -2091,14 +1845,15 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
     const std::uint32_t history_index = fog_history_index_;
     const std::uint32_t target_index = history_index ^ 1U;
     const rhi::ImageHandle target = fog_injected_images_[target_index];
+    const rhi::ImageHandle history = fog_injected_images_[history_index];
     const bool use_history = stats_.fog_history_used;
-    rhi::ComputeJobDesc inject_resources{.storage_volume = {.image = target}};
-    if (use_history) {
-        inject_resources.sampled_volume = {.image = fog_injected_images_[history_index]};
-    }
     try {
         cmd.bind_pipeline(fog_inject_pipeline_);
-        cmd.bind_compute_resources(fog_inject_pipeline_, inject_resources);
+        cmd.bind_group(fog_inject_pipeline_, "frame", frame_block());
+        cmd.bind_group(fog_inject_pipeline_, "pass",
+                       {{"history", rhi::SampledTextureView{.image = history}},
+                        {"destination", rhi::StorageTextureView{.image = target}},
+                        {"linear_clamp", rhi::StaticSampler::LinearClamp}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Fog injection pass not recorded: {}", error.what());
         return;
@@ -2108,11 +1863,17 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
         // The shadow map is sampled by the injection (one comparison per froxel). Without active
         // shadows it is still moved, from whatever this renderer last left it in (its content is
         // not read: the push constants say so), so the descriptor's layout always matches.
-        const rhi::ImageHandle shadow_map = device_.shadow_map_image();
-        cmd.transition_image(shadow_map, shadow_map_state_,
+        cmd.transition_image(shadow_map_, shadow_map_state_,
                              rhi::ResourceState::ComputeShaderReadOnly);
         cmd.transition_image(target, kSingleSubresource, fog_injected_states_[target_index],
                              rhi::ResourceState::ComputeWrite);
+        // A history nothing has written yet is bound all the same (the push constants say not to
+        // read it), so its layout must match too.
+        if (fog_injected_states_[history_index] == rhi::ResourceState::Undefined) {
+            cmd.transition_image(history, kSingleSubresource, rhi::ResourceState::Undefined,
+                                 rhi::ResourceState::ComputeShaderReadOnly);
+            fog_injected_states_[history_index] = rhi::ResourceState::ComputeShaderReadOnly;
+        }
 
         const lighting::FogViewRays rays =
             lighting::fog_view_rays(glm::inverse(camera_.view_projection()), camera_.position);
@@ -2153,7 +1914,7 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
         cmd.transition_image(target, kSingleSubresource, rhi::ResourceState::ComputeWrite,
                              rhi::ResourceState::ComputeShaderReadOnly);
         fog_injected_states_[target_index] = rhi::ResourceState::ComputeShaderReadOnly;
-        cmd.transition_image(shadow_map, rhi::ResourceState::ComputeShaderReadOnly,
+        cmd.transition_image(shadow_map_, rhi::ResourceState::ComputeShaderReadOnly,
                              rhi::ResourceState::ShaderReadOnly);
         shadow_map_state_ = rhi::ResourceState::ShaderReadOnly;
         // This frame is the next one's history.
@@ -2164,9 +1925,11 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
     }
     try {
         cmd.bind_pipeline(fog_integrate_pipeline_);
-        cmd.bind_compute_resources(fog_integrate_pipeline_,
-                                   {.sampled_volume = {.image = target},
-                                    .storage_volume = {.image = fog_integrated_image_}});
+        cmd.bind_group(fog_integrate_pipeline_, "pass",
+                       {{"fog", fog_range_},
+                        {"injected", rhi::SampledTextureView{.image = target}},
+                        {"destination", rhi::StorageTextureView{.image = fog_integrated_image_}},
+                        {"linear_clamp", rhi::StaticSampler::LinearClamp}});
     } catch (const std::exception& error) {
         AURORE_LOG_ERROR("SceneRenderer", "Fog integration pass not recorded: {}", error.what());
         return;
@@ -2174,8 +1937,8 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
     const rhi::ScopedLabel label(cmd, "Fog integration");
     cmd.transition_image(fog_integrated_image_, kSingleSubresource, fog_integrated_state_,
                          rhi::ResourceState::ComputeWrite);
-    const FogIntegratePushConstants integrate{
-        .width = fog_volume_width_, .height = fog_volume_height_, ._pad = {}};
+    const FogIntegratePushConstants integrate{.width = fog_volume_width_,
+                                              .height = fog_volume_height_};
     cmd.push_constants(fog_integrate_pipeline_, &integrate, sizeof(integrate));
     cmd.dispatch(groups_of(fog_volume_width_, kFogIntegrateGroupEdge),
                  groups_of(fog_volume_height_, kFogIntegrateGroupEdge), 1);
@@ -2186,7 +1949,7 @@ void SceneRenderer::record_fog(rhi::CommandList& cmd) {
 }
 
 void SceneRenderer::record_prepasses(rhi::CommandList& cmd) {
-    ensure_instances_uploaded();
+    ensure_frame_uploaded();
     // Before the cascades, which draw the culled shadow casters.
     record_vegetation(cmd);
     record_grass(cmd);
@@ -2194,13 +1957,12 @@ void SceneRenderer::record_prepasses(rhi::CommandList& cmd) {
     record_sky_view(cmd);
     record_aerial_perspective(cmd);
     if (shadows_active_) {
-        const rhi::ImageHandle shadow_map = device_.shadow_map_image();
-        cmd.transition_image(shadow_map, shadow_map_state_,
+        cmd.transition_image(shadow_map_, shadow_map_state_,
                              rhi::ResourceState::DepthAttachmentWrite);
         for (std::uint32_t cascade = 0; cascade < shadows::kCascadeCount; ++cascade) {
             record_shadow_cascade(cmd, cascade);
         }
-        cmd.transition_image(shadow_map, rhi::ResourceState::DepthAttachmentWrite,
+        cmd.transition_image(shadow_map_, rhi::ResourceState::DepthAttachmentWrite,
                              rhi::ResourceState::ShaderReadOnly);
         shadow_map_state_ = rhi::ResourceState::ShaderReadOnly;
     }
@@ -2315,11 +2077,14 @@ void SceneRenderer::draw_post(rhi::CommandList& cmd) {
     push.camera_position[2] = camera_.position.z;
     push.screen_size[0] = static_cast<float>(frame.width);
     push.screen_size[1] = static_cast<float>(frame.height);
-    // The volume is sampled only when it was bound at begin_frame and this frame rewrote it.
+    // The volume is sampled only when the frame block names it and this frame rewrote it.
     push.fog_flags = stats_.fog_volume_bound && stats_.fog_volume_recorded ? kPostFogVolume : 0U;
     push.far_plane = background_fog_distance_; // the background's fog distance (ADR-0036)
     cmd.bind_pipeline(post_pipeline_);
-    cmd.bind_pass_inputs(post_pipeline_, rhi::PassInputs{.color = frame.hdr, .depth = frame.depth});
+    cmd.bind_group(post_pipeline_, "frame", frame_block());
+    cmd.bind_group(post_pipeline_, "pass",
+                   {{"scene_color", rhi::SampledTextureView{.image = frame.hdr}},
+                    {"scene_depth", rhi::SampledTextureView{.image = frame.depth}}});
     cmd.push_constants(post_pipeline_, &push, sizeof(push));
     cmd.draw(3);
 }
@@ -2331,7 +2096,7 @@ void SceneRenderer::draw_terrain(rhi::CommandList& cmd) {
     const std::size_t mode =
         heatmap_ ? kModeHeatmap : (shadows_active_ ? kModeShadows : kModeNoShadows);
     const rhi::PipelineHandle pipeline = terrain_lit_pipelines_[mode];
-    cmd.bind_pipeline(pipeline);
+    bind_lit_pipeline(cmd, pipeline);
     // The terrain fragment stage reads its material from the terrain record, not from the push
     // constants' material and texture indices.
     const LitPushConstants push =
@@ -2349,7 +2114,7 @@ void SceneRenderer::draw_terrain(rhi::CommandList& cmd) {
 }
 
 void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
-    ensure_instances_uploaded();
+    ensure_frame_uploaded();
     // The environment background first (ADR-0023 section 7): a full-screen triangle with no
     // depth test and no depth write, so every mesh drawn after it simply overwrites it, and its
     // id is the null entity. The sky is drawn only once a frame has written its sky view.
@@ -2363,6 +2128,7 @@ void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
         std::memcpy(background_push.up_scaled, glm::value_ptr(basis.up_scaled),
                     sizeof(background_push.up_scaled));
         cmd.bind_pipeline(background_pipeline_);
+        cmd.bind_group(background_pipeline_, "frame", frame_block());
         cmd.push_constants(background_pipeline_, &background_push, sizeof(background_push));
         cmd.draw(3);
     }
@@ -2389,7 +2155,7 @@ void SceneRenderer::draw_scene(rhi::CommandList& cmd) {
             continue;
         }
         const rhi::PipelineHandle pipeline = lit_pipeline(variant);
-        cmd.bind_pipeline(pipeline);
+        bind_lit_pipeline(cmd, pipeline);
         for (std::size_t i = begin; i < end; ++i) {
             const Draw& record = plan_.draws[i];
             if (!(record.position_buffer == bound_position) ||

@@ -146,7 +146,7 @@ TEST_CASE("the three material sets resolve with five distinct textures each",
     }
     CHECK(all_textures.size() == 15);
     CHECK(device.live_textures() == 15);
-    CHECK(device.live_materials() == 3);
+    CHECK(manager.material_table().size() == 3);
 }
 
 TEST_CASE("the NormalTangentTest model and its PNG textures load from the project",
@@ -259,5 +259,5 @@ TEST_CASE("the four Poly Haven props import in meters with their textured materi
         CHECK(serialize_material(load_material_file(sandbox_assets() / relative)) ==
               read_text(sandbox_assets() / relative));
     }
-    CHECK(device.live_materials() == 4);
+    CHECK(manager.material_table().size() == 4);
 }

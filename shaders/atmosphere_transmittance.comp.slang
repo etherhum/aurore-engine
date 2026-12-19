@@ -2,31 +2,26 @@
 // Texel (x, y) holds the transmittance from the point and direction of Bruneton's mapping (x: view
 // zenith, y: altitude; texel centres at unit i / (size - 1)) to the top of the atmosphere, by a
 // midpoint march. Recorded in-frame by the scene renderer when the atmosphere settings change; the
-// record is the device-global AtmosphereParams (set 0, binding 14), the output the storage slot of
-// the compute set.
+// frame's AtmosphereParams record and the output are in the pass block.
+import layouts.atmosphere;
 #include "atmosphere_common.slang"
 
-[[vk::binding(14, 0)]]
-StructuredBuffer<AtmosphereParams> atmosphere;
-
-[[vk::binding(2, 1)]] [format("rgba16f")]
-RWTexture2DArray<float4> destination;
-
-struct PushConstants {
-    uint width;
-    uint height;
-    uint steps;
-    uint _pad0;
+struct PassResources {
+    StructuredBuffer<AtmosphereParams> atmosphere;
+    [format("rgba16f")]
+    RWTexture2DArray<float4> destination;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+TransmittancePushConstants pc;
 
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.width || id.y >= pc.height) {
         return;
     }
-    const AtmosphereParams params = atmosphere[0];
+    const AtmosphereParams params = pass.atmosphere[0];
     const float2 unit = float2(id.xy) / float2(pc.width - 1, pc.height - 1);
     const float2 r_mu = transmittance_r_mu_from_unit(params, unit);
     const float r = r_mu.x;
@@ -39,5 +34,5 @@ PushConstants pc;
         const float ri = sqrt(r * r + t * t + 2.0 * r * mu * t);
         depth += sample_atmosphere_medium(params, ri - params.bottom_radius).extinction * dt;
     }
-    destination[uint3(id.xy, 0)] = float4(exp(-depth), 1.0);
+    pass.destination[uint3(id.xy, 0)] = float4(exp(-depth), 1.0);
 }

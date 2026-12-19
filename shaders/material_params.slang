@@ -1,45 +1,13 @@
-// The material record and the alpha test shared by the lit fragment stage (textured_mesh.frag.slang)
-// and the alpha-tested shadow caster (shadow_alpha.frag.slang), 0038:T001 (ADR-0037 section 2 and
-// its 0038:T001 amendment). The includer declares `textures` (set 0, binding 0) and
-// kInvalidBindlessIndex before including this file.
-//
-// MaterialParams must match aurore::materials::MaterialParams (64 B, std430) byte for byte:
-// tests/test_shader_ports.cpp compares the field offsets slangc reflects for the `materials`
-// buffer with the C++ struct. `alpha_cutoff` and `translucency` are the last two words, so the
-// std430 stride (the last field end rounded up to the largest alignment, 16) is 64.
-// Each *_texture member is a bindless texture index, kInvalidBindlessIndex selecting the slot's
-// neutral value (the base colour falls back to the draw's push-constant texture).
-struct MaterialParams {
-    float4 albedo;
-    float roughness;
-    float metallic;
-    float normal_scale;
-    float occlusion_strength;
-    uint base_color_texture;
-    uint normal_texture;
-    uint roughness_texture;
-    uint metallic_texture;
-    uint occlusion_texture;
-    uint flags;
-    float alpha_cutoff;
-    float translucency;
-};
-
-// aurore::materials::kMaterialFlag* (material_params.hpp).
-static const uint kMaterialFlagAlphaMask = 1u;
-static const uint kMaterialFlagDoubleSided = 2u;
-static const uint kMaterialFlagTranslucency = 4u;
-
-[[vk::binding(1, 0)]]
-StructuredBuffer<MaterialParams> materials;
+// The alpha test shared by the lit fragment stage (textured_mesh.frag.slang) and the alpha-tested
+// shadow caster (shadow_alpha.frag.slang), 0038:T001 (ADR-0037 section 2 and its 0038:T001
+// amendment). The record is MaterialParams of layouts/material.slang, read from the scene block's
+// table. The includer includes bindless.slang before this file.
+import layouts.material;
 
 // The mip level the hardware samples `texture_index` at for `uv` (from the screen derivatives of
 // the texel coordinates), at least 0.
 float alpha_mip_level(uint texture_index, float2 uv) {
-    uint width;
-    uint height;
-    textures[NonUniformResourceIndex(texture_index)].GetDimensions(width, height);
-    const float2 texel = uv * float2(float(width), float(height));
+    const float2 texel = uv * texture_size(texture_index);
     const float2 dx = ddx(texel);
     const float2 dy = ddy(texel);
     const float footprint = max(dot(dx, dx), dot(dy, dy));

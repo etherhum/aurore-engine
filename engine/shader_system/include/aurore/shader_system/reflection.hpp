@@ -1,5 +1,7 @@
 #pragma once
 
+#include <aurore/rhi/bind_group.hpp>
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -43,7 +45,10 @@ struct ShaderParameter {
 // plain, engine-owned data structure — no Slang reflection types leak
 // through this boundary (R6).
 struct ReflectionData {
+    // Global parameters outside any parameter block.
     std::vector<ShaderParameter> parameters;
+    // The parameter blocks and the bindless table: what a pipeline's layout is built from.
+    rhi::ShaderBindings bindings;
 };
 
 // Parses the JSON produced by `slangc -reflection-json` (see research.md)
@@ -57,10 +62,16 @@ struct ReflectionData {
 // array (global-scope resources, e.g. push constant blocks) and every
 // entry point's own "parameters" array.
 //
+// A ParameterBlock becomes one rhi::BindGroupLayout with a field per entry, or the bindless table's
+// set when it holds an unbounded texture array (shaders/bindless.slang). For Metal the "set" is the
+// index of the block's argument buffer; the bindings are the same numbers.
+//
 // Throws std::runtime_error (wrapping the underlying JSON parse error)
-// if `json_text` is not valid JSON. Does not throw for JSON that is
-// merely missing fields this parser does not care about — those
-// parameters are just skipped (see above).
+// if `json_text` is not valid JSON, or naming the field for a parameter
+// block that holds something the RHI cannot bind: ordinary data, a
+// combined texture-sampler, a sized array, a nested block. Does not throw
+// for JSON that is merely missing fields this parser does not care about
+// — those parameters are just skipped (see above).
 [[nodiscard]] ReflectionData parse_reflection_json(std::string_view json_text);
 
 } // namespace aurore::shader_system

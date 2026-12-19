@@ -17,8 +17,25 @@ Capability/provenance gaps below are not reported as engine runtime bugs.
 |---|---|
 | ED-6 | Closed. Hierarchy Undo and Redo dispatch editor commands. Both actions finish the stroke and rebuild Play terrain. |
 | CORE-15 | Closed. [Sidecar layouts](../engine/scene_io/include/aurore/scene_io/sidecars.hpp) specify raw little-endian heights, RGBA8 weights and versioned little-endian instances. Revisit Jolt determinism at Metal parity. |
-| RHI-12, RHI-9 | Open in [KI-0018](known-issues.md#ki-0018--m19-renderereditor-residual-hazards-found-by-the-convergence-review). M43 T001 owns upload bounds, flush and frame count. T002 owns frame recovery. |
+| RHI-12, RHI-9 | Tracked in [KI-0018](known-issues.md#ki-0018--m19-renderereditor-residual-hazards-found-by-the-convergence-review). M43 T001 resolved upload bounds, flush and frame count; T002 resolved frame recovery and typed device loss. |
 | RHI-17 | M43 T003 unifies ShaderStage. The generation pool was dropped because 64-bit IDs are never reused. |
+
+### M43 audit disposition
+
+[ADR-0043](decisions/ADR-0043-backend-neutral-rhi.md) and [0044](../.specify/specs/0044-backend-neutral-rhi/tasks.md) resolve these
+[audit](audit/2026-12-codebase-audit.md) findings.
+
+| Finding | Disposition at 0044:T009 |
+|---|---|
+| RHI-1, RHI-2, RHI-13 | Closed by T006 to T008. Feature state belongs to `SceneRenderer`; shaders declare parameter blocks that C++ binds by name. |
+| RHI-3, RND-2, RHI-17 | Closed by T003: shader blobs resolved by name, one `ShaderStage`, and a Metal-source probe without failures. |
+| RHI-4, RHI-9 | Closed by T002: push-constant size per pipeline, frames that survive an exception, typed device loss. |
+| RHI-7, RHI-12 | Closed by T001: capabilities, frame count, bounds-checked and flushed uploads. |
+| RHI-8 | Closed by T005: one upload service. Compute jobs and readbacks still block their caller by contract; a transfer queue comes with M45. |
+| RHI-10 | Partly closed. The bindless table is bounded by the device. The material, light, cluster and cascade caps have one definition (`shaders/layouts`) but stay compile-time constants; M44's quality profiles own the shadow resolution. |
+| RHI-11 | Partly closed: memory budget (T001) and timings. Indirect-count draws, dispatch-indirect and a pipeline cache wait for a first caller (ADR-0043 Decision 10). |
+| RHI-14 | Partly closed: the 680-line descriptor constructor is gone. `create_graphics_pipeline` (about 190 lines) and `create_sampled_image` (about 180) are still long; split them when a task next changes them. |
+| RHI-15, RND-3 | Closed by T004: GPU layouts and push constants are generated from Slang. |
 
 ---
 

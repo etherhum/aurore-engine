@@ -1,8 +1,12 @@
 #include <aurore/shader_system/reflection.hpp>
 
+#include <algorithm>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace aurore::shader_system {
 
@@ -117,10 +121,138 @@ std::optional<ShaderParameter> parse_parameter(const Json& param) {
     return std::nullopt;
 }
 
-void collect_parameters(const Json& array, std::vector<ShaderParameter>& out) {
+// The slot of a block's field: its binding on Vulkan. On Metal a block is an argument buffer whose
+// textures, samplers and buffers are 8-byte handles, given by offset: the same numbers then.
+std::optional<std::uint32_t> field_slot(const Json& field) {
+    constexpr std::uint32_t kMetalHandleSize = 8;
+    const Json binding = field.value("binding", Json::object());
+    const std::string kind = binding.value("kind", "");
+    if (kind == "descriptorTableSlot") {
+        return binding.value("index", 0U);
+    }
+    if (kind == "uniform") {
+        return binding.value("offset", 0U) / kMetalHandleSize;
+    }
+    return std::nullopt;
+}
+
+// The set of a block on Vulkan, the index of its argument buffer on Metal. A block holding an
+// unbounded array has several bindings there, the buffer first.
+std::uint32_t block_set(const Json& param) {
+    const Json binding = param.contains("bindings") ? param.at("bindings").at(0)
+                                                    : param.value("binding", Json::object());
+    return binding.value("index", 0U);
+}
+
+[[noreturn]] void refuse_field(const std::string& block, const std::string& field,
+                               const char* problem) {
+    throw std::runtime_error("aurore::shader_system: parameter block field '" + block + "." +
+                             field + "' " + problem);
+}
+
+rhi::TextureShape texture_shape(const std::string& block, const std::string& field,
+                                const Json& type) {
+    const std::string base_shape = type.value("baseShape", "");
+    const bool array = type.value("array", false);
+    if (base_shape == "texture2D") {
+        return array ? rhi::TextureShape::Texture2DArray : rhi::TextureShape::Texture2D;
+    }
+    if (base_shape == "textureCube" && !array) {
+        return rhi::TextureShape::TextureCube;
+    }
+    if (base_shape == "texture3D" && !array) {
+        return rhi::TextureShape::Texture3D;
+    }
+    refuse_field(block, field, "has a resource shape the RHI does not bind");
+}
+
+// One field of a block: a separate texture, a sampler or a buffer.
+rhi::BindGroupLayoutEntry parse_block_field(const std::string& block, const Json& field) {
+    rhi::BindGroupLayoutEntry entry;
+    entry.name = field.value("name", "");
+    const Json& type = field.at("type");
+    const std::string type_kind = type.value("kind", "");
+    const std::optional<std::uint32_t> slot = field_slot(field);
+    if (!slot) {
+        refuse_field(block, entry.name, "is not a texture, a sampler or a buffer");
+    }
+    entry.binding = *slot;
+    if (type_kind == "samplerState") {
+        entry.kind = rhi::BindingKind::Sampler;
+        return entry;
+    }
+    if (type_kind != "resource") {
+        refuse_field(block, entry.name, "is not a texture, a sampler or a buffer");
+    }
+    switch (classify_resource_type(type)) {
+    case ResourceKind::StorageBuffer:
+        entry.kind = type.value("access", "").empty() ? rhi::BindingKind::ReadOnlyBuffer
+                                                      : rhi::BindingKind::StorageBuffer;
+        return entry;
+    case ResourceKind::StorageImage:
+        entry.kind = rhi::BindingKind::StorageTexture;
+        entry.shape = texture_shape(block, entry.name, type);
+        if (entry.shape == rhi::TextureShape::TextureCube) {
+            refuse_field(block, entry.name, "writes a cube: declare a RWTexture2DArray");
+        }
+        return entry;
+    case ResourceKind::SampledImage:
+        entry.kind = rhi::BindingKind::SampledTexture;
+        entry.shape = texture_shape(block, entry.name, type);
+        return entry;
+    default:
+        refuse_field(block, entry.name, "combines a texture and a sampler: declare them apart");
+    }
+}
+
+// Whether `fields` are those of the bindless table (shaders/bindless.slang): an unbounded array of
+// textures makes a block the table, and the RHI owns its layout, so it must match exactly.
+bool is_bindless_table(const std::string& block, const Json& fields) {
+    const auto unbounded = [](const Json& field) {
+        const Json& type = field.at("type");
+        return type.value("kind", "") == "array" && type.value("elementCount", 1U) == 0U;
+    };
+    if (std::ranges::none_of(fields, unbounded)) {
+        return false;
+    }
+    const bool matches =
+        fields.size() == 2 && fields[0].at("type").value("kind", "") == "samplerState" &&
+        field_slot(fields[0]) == rhi::kBindlessSamplerBinding && unbounded(fields[1]) &&
+        field_slot(fields[1]) == rhi::kBindlessTextureBinding;
+    if (!matches || classify_resource_type(fields[1].at("type").at("elementType")) !=
+                        ResourceKind::SampledImage) {
+        refuse_field(block, fields.back().value("name", ""),
+                     "is unbounded outside the bindless table's layout (bindless.slang)");
+    }
+    return true;
+}
+
+bool parse_block(const Json& param, rhi::ShaderBindings& out) {
+    if (!param.contains("type") || param.at("type").value("kind", "") != "parameterBlock") {
+        return false;
+    }
+    const std::string name = param.value("name", "");
+    const std::uint32_t set = block_set(param);
+    const Json& fields = param.at("type").at("elementType").at("fields");
+    if (is_bindless_table(name, fields)) {
+        out.bindless_set = set;
+        return true;
+    }
+    rhi::BindGroupLayout layout{.name = name, .set = set, .entries = {}};
+    for (const Json& field : fields) {
+        layout.entries.push_back(parse_block_field(name, field));
+    }
+    out.groups.push_back(std::move(layout));
+    return true;
+}
+
+void collect_parameters(const Json& array, ReflectionData& out) {
     for (const Json& param : array) {
+        if (parse_block(param, out.bindings)) {
+            continue;
+        }
         if (auto parsed = parse_parameter(param)) {
-            out.push_back(std::move(*parsed));
+            out.parameters.push_back(std::move(*parsed));
         }
     }
 }
@@ -152,13 +284,13 @@ ReflectionData parse_reflection_json(std::string_view json_text) {
     ReflectionData result;
 
     if (root.contains("parameters")) {
-        collect_parameters(root.at("parameters"), result.parameters);
+        collect_parameters(root.at("parameters"), result);
     }
 
     if (root.contains("entryPoints")) {
         for (const Json& entry_point : root.at("entryPoints")) {
             if (entry_point.contains("parameters")) {
-                collect_parameters(entry_point.at("parameters"), result.parameters);
+                collect_parameters(entry_point.at("parameters"), result);
             }
         }
     }

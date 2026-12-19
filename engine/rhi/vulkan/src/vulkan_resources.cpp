@@ -1,43 +1,18 @@
 #include "vulkan_resources.hpp"
 
+#include <aurore/rhi/device.hpp>
+
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 
 #include "vulkan_barriers.hpp"
+#include "vulkan_format.hpp"
 
 namespace aurore::rhi {
 
 namespace {
-
-VkFormat to_vk_format(Format format) noexcept {
-    switch (format) {
-    case Format::Undefined:
-        return VK_FORMAT_UNDEFINED;
-    case Format::R8G8B8A8_UNORM:
-        return VK_FORMAT_R8G8B8A8_UNORM;
-    case Format::R8G8B8A8_SRGB:
-        return VK_FORMAT_R8G8B8A8_SRGB;
-    case Format::B8G8R8A8_UNORM:
-        return VK_FORMAT_B8G8R8A8_UNORM;
-    case Format::B8G8R8A8_SRGB:
-        return VK_FORMAT_B8G8R8A8_SRGB;
-    case Format::R32G32_SFLOAT:
-        return VK_FORMAT_R32G32_SFLOAT;
-    case Format::R32G32B32_SFLOAT:
-        return VK_FORMAT_R32G32B32_SFLOAT;
-    case Format::R32G32B32A32_SFLOAT:
-        return VK_FORMAT_R32G32B32A32_SFLOAT;
-    case Format::D32_SFLOAT:
-        return VK_FORMAT_D32_SFLOAT;
-    case Format::R32G32_UINT:
-        return VK_FORMAT_R32G32_UINT;
-    case Format::R16G16B16A16_SFLOAT:
-        return VK_FORMAT_R16G16B16A16_SFLOAT;
-    }
-    return VK_FORMAT_UNDEFINED;
-}
 
 VkBufferUsageFlags to_vk_buffer_usage(BufferUsage usage) noexcept {
     VkBufferUsageFlags flags = 0;
@@ -51,9 +26,7 @@ VkBufferUsageFlags to_vk_buffer_usage(BufferUsage usage) noexcept {
         flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
     }
     if (has_flag(usage, BufferUsage::StorageBuffer)) {
-        // A storage buffer may be the copy source of Device::bind_environment_diffuse, whose
-        // contract asks only for StorageBuffer usage (0035:T002b).
-        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     }
     if (has_flag(usage, BufferUsage::TransferSrc)) {
         flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
@@ -108,35 +81,21 @@ void destroy_image_views(VkDevice device, const VulkanImageRecord& record) noexc
     }
 }
 
-// Owns every Vulkan object create_texture_image creates until the upload has succeeded, so a
-// VK_CHECK that throws part-way leaks neither the image, its view, the staging buffer, the
-// command pool nor the fence (ADR-0021 section 8: no failure path leaks an image). The members
-// are references to the function's locals; a handle the success path destroyed itself is null.
-class TextureUploadScope {
+// Owns the image and views a create function makes until the resource table does, so a VK_CHECK
+// that throws part-way leaks nothing (ADR-0021 section 8).
+class ImageScope {
 public:
-    TextureUploadScope(VkDevice device, VmaAllocator allocator, VulkanImageRecord& record,
-                       VkBuffer& staging_buffer, VmaAllocation& staging_allocation,
-                       VkCommandPool& pool, VkFence& fence) noexcept
-        : device_(device), allocator_(allocator), record_(record), staging_buffer_(staging_buffer),
-          staging_allocation_(staging_allocation), pool_(pool), fence_(fence) {}
-    TextureUploadScope(const TextureUploadScope&) = delete;
-    TextureUploadScope& operator=(const TextureUploadScope&) = delete;
+    ImageScope(VkDevice device, VmaAllocator allocator, const VulkanImageRecord& record) noexcept
+        : device_(device), allocator_(allocator), record_(record) {}
+    ImageScope(const ImageScope&) = delete;
+    ImageScope& operator=(const ImageScope&) = delete;
 
     // The image now belongs to the resource table; the destructor leaves it alone.
     void keep_image() noexcept {
         keep_image_ = true;
     }
 
-    ~TextureUploadScope() {
-        if (fence_ != VK_NULL_HANDLE) {
-            vkDestroyFence(device_, fence_, nullptr);
-        }
-        if (pool_ != VK_NULL_HANDLE) {
-            vkDestroyCommandPool(device_, pool_, nullptr);
-        }
-        if (staging_buffer_ != VK_NULL_HANDLE) {
-            vmaDestroyBuffer(allocator_, staging_buffer_, staging_allocation_);
-        }
+    ~ImageScope() {
         if (!keep_image_) {
             destroy_image_views(device_, record_);
             if (record_.image != VK_NULL_HANDLE) {
@@ -148,18 +107,15 @@ public:
 private:
     VkDevice device_;
     VmaAllocator allocator_;
-    VulkanImageRecord& record_;
-    VkBuffer& staging_buffer_;
-    VmaAllocation& staging_allocation_;
-    VkCommandPool& pool_;
-    VkFence& fence_;
+    const VulkanImageRecord& record_;
     bool keep_image_ = false;
 };
 
 } // namespace
 
 VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevice physical_device,
-                                             VkDevice device, float max_sampler_anisotropy)
+                                             VkDevice device, float max_sampler_anisotropy,
+                                             bool memory_budget)
     : physical_device_(physical_device), device_(device) {
     VkFormatProperties uint2_properties{};
     vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R32G32_UINT, &uint2_properties);
@@ -170,6 +126,7 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     rgba16f_optimal_features_ = rgba16f_properties.optimalTilingFeatures;
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device_, &properties);
+    storage_buffer_offset_alignment_ = properties.limits.minStorageBufferOffsetAlignment;
     max_color_attachments_ = properties.limits.maxColorAttachments;
     max_image_dimension_2d_ = properties.limits.maxImageDimension2D;
     max_image_dimension_3d_ = properties.limits.maxImageDimension3D;
@@ -187,8 +144,15 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     allocator_info.pVulkanFunctions = &vulkan_functions;
     allocator_info.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
 
+    if (memory_budget) {
+        allocator_info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+    }
     VK_CHECK(vmaCreateAllocator(&allocator_info, &allocator_));
-    AURORE_LOG_INFO("RHI", "VMA allocator initialized.");
+    const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+    vmaGetMemoryProperties(allocator_, &memory);
+    in_place_uploads_ = supports_in_place_uploads(*memory);
+    AURORE_LOG_INFO("RHI", "VMA allocator initialized (in-place buffer uploads: {}).",
+                    in_place_uploads_);
 
     // T004 / ADR-0021: one shared sampler for all bindless textures (trilinear, repeat, anisotropic
     // when the device enabled samplerAnisotropy). maxLod is unbounded: a texture's view
@@ -216,25 +180,36 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
                         ? std::to_string(static_cast<int>(sampler_info.maxAnisotropy)) + "x"
                         : std::string("off"));
 
-    // ADR-0023 section 4: the environment bindings (7 and 8) are sampled clamp-to-edge. Trilinear
-    // with an unbounded LOD range (the cube's mip levels bound it), no anisotropy.
-    VkSamplerCreateInfo environment_sampler_info = sampler_info;
-    environment_sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    environment_sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    environment_sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    environment_sampler_info.anisotropyEnable = VK_FALSE;
-    environment_sampler_info.maxAnisotropy = 1.0F;
-    VK_CHECK(vkCreateSampler(device_, &environment_sampler_info, nullptr, &environment_sampler_));
+    // StaticSampler::LinearClamp: trilinear with an unbounded LOD range, no anisotropy. The shared
+    // sampler repeats and would wrap a lookup table at its edges.
+    VkSamplerCreateInfo linear_clamp_info = sampler_info;
+    linear_clamp_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    linear_clamp_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    linear_clamp_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    linear_clamp_info.anisotropyEnable = VK_FALSE;
+    linear_clamp_info.maxAnisotropy = 1.0F;
+    VK_CHECK(vkCreateSampler(device_, &linear_clamp_info, nullptr, &linear_clamp_sampler_));
+
+    // StaticSampler::ShadowCompare (spec 0009 T007): hardware PCF. A sample outside the shadow map
+    // reads the greatest depth, so it compares as lit.
+    VkSamplerCreateInfo shadow_compare_info = linear_clamp_info;
+    shadow_compare_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    shadow_compare_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    shadow_compare_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    shadow_compare_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    shadow_compare_info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+    shadow_compare_info.compareEnable = VK_TRUE;
+    shadow_compare_info.compareOp = VK_COMPARE_OP_LESS;
+    shadow_compare_info.maxLod = 0.0F;
+    VK_CHECK(vkCreateSampler(device_, &shadow_compare_info, nullptr, &shadow_compare_sampler_));
 }
 
 VulkanResourceManager::~VulkanResourceManager() {
-    if (environment_sampler_ != VK_NULL_HANDLE) {
-        vkDestroySampler(device_, environment_sampler_, nullptr);
-        environment_sampler_ = VK_NULL_HANDLE;
-    }
-    if (sampler_ != VK_NULL_HANDLE) {
-        vkDestroySampler(device_, sampler_, nullptr);
-        sampler_ = VK_NULL_HANDLE;
+    for (VkSampler* sampler : {&shadow_compare_sampler_, &linear_clamp_sampler_, &sampler_}) {
+        if (*sampler != VK_NULL_HANDLE) {
+            vkDestroySampler(device_, *sampler, nullptr);
+            *sampler = VK_NULL_HANDLE;
+        }
     }
 
     for (auto& [id, record] : images_) {
@@ -265,14 +240,17 @@ VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noex
       max_color_attachments_(other.max_color_attachments_),
       max_image_dimension_2d_(other.max_image_dimension_2d_),
       max_sampler_anisotropy_(other.max_sampler_anisotropy_),
-      multi_draw_indirect_(other.multi_draw_indirect_), device_(other.device_),
-      allocator_(other.allocator_), sampler_(other.sampler_),
-      environment_sampler_(other.environment_sampler_), next_buffer_id_(other.next_buffer_id_),
-      next_image_id_(other.next_image_id_), buffers_(std::move(other.buffers_)),
-      images_(std::move(other.images_)) {
+      storage_buffer_offset_alignment_(other.storage_buffer_offset_alignment_),
+      multi_draw_indirect_(other.multi_draw_indirect_), in_place_uploads_(other.in_place_uploads_),
+      device_(other.device_), allocator_(other.allocator_), sampler_(other.sampler_),
+      linear_clamp_sampler_(other.linear_clamp_sampler_),
+      shadow_compare_sampler_(other.shadow_compare_sampler_),
+      next_buffer_id_(other.next_buffer_id_), next_image_id_(other.next_image_id_),
+      buffers_(std::move(other.buffers_)), images_(std::move(other.images_)) {
     other.allocator_ = VK_NULL_HANDLE;
     other.sampler_ = VK_NULL_HANDLE;
-    other.environment_sampler_ = VK_NULL_HANDLE;
+    other.linear_clamp_sampler_ = VK_NULL_HANDLE;
+    other.shadow_compare_sampler_ = VK_NULL_HANDLE;
 }
 
 VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& other) noexcept {
@@ -284,23 +262,28 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         max_color_attachments_ = other.max_color_attachments_;
         max_image_dimension_2d_ = other.max_image_dimension_2d_;
         max_sampler_anisotropy_ = other.max_sampler_anisotropy_;
+        storage_buffer_offset_alignment_ = other.storage_buffer_offset_alignment_;
         multi_draw_indirect_ = other.multi_draw_indirect_;
+        in_place_uploads_ = other.in_place_uploads_;
         device_ = other.device_;
         allocator_ = other.allocator_;
         sampler_ = other.sampler_;
-        environment_sampler_ = other.environment_sampler_;
+        linear_clamp_sampler_ = other.linear_clamp_sampler_;
+        shadow_compare_sampler_ = other.shadow_compare_sampler_;
         next_buffer_id_ = other.next_buffer_id_;
         next_image_id_ = other.next_image_id_;
         buffers_ = std::move(other.buffers_);
         images_ = std::move(other.images_);
         other.allocator_ = VK_NULL_HANDLE;
         other.sampler_ = VK_NULL_HANDLE;
-        other.environment_sampler_ = VK_NULL_HANDLE;
+        other.linear_clamp_sampler_ = VK_NULL_HANDLE;
+        other.shadow_compare_sampler_ = VK_NULL_HANDLE;
     }
     return *this;
 }
 
-BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc) {
+BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc,
+                                                  std::uint64_t submission_count) {
     VkBufferCreateInfo buffer_info{};
     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer_info.size = desc.size;
@@ -311,6 +294,13 @@ BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc) {
     switch (desc.memory) {
     case MemoryUsage::GpuOnly:
         alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        // A buffer that cannot be a copy destination stays unmapped on every device, so that an
+        // upload to it fails validation everywhere and not only where this path is unavailable.
+        if (in_place_uploads_ && has_flag(desc.usage, BufferUsage::TransferDst)) {
+            alloc_create_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                                      VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
+                                      VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        }
         break;
     case MemoryUsage::CpuToGpu:
         alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
@@ -328,6 +318,7 @@ BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc) {
     record.size = desc.size;
     record.usage = desc.usage;
     record.memory = desc.memory;
+    record.created_at_submission = submission_count;
 
     VK_CHECK(vmaCreateBuffer(allocator_, &buffer_info, &alloc_create_info, &record.buffer,
                              &record.allocation, &record.allocation_info));
@@ -517,8 +508,8 @@ void VulkanResourceManager::destroy_image(ImageHandle handle) {
 }
 
 ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc, const void* pixels,
-                                                        std::size_t size, VkQueue queue,
-                                                        uint32_t queue_family_index) {
+                                                        std::size_t size,
+                                                        VulkanUploadService& uploads) {
     const std::uint32_t width = desc.width;
     const std::uint32_t height = desc.height;
     const std::uint32_t mip_levels = texture_mip_levels(desc);
@@ -573,12 +564,7 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
     // The range-checked CommandList::transition_image overload reads the level count from here.
     record.mip_levels = mip_levels;
 
-    VkBuffer staging_buffer = VK_NULL_HANDLE;
-    VmaAllocation staging_allocation = VK_NULL_HANDLE;
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VkFence fence = VK_NULL_HANDLE;
-    TextureUploadScope scope(device_, allocator_, record, staging_buffer, staging_allocation, pool,
-                             fence);
+    ImageScope scope(device_, allocator_, record);
 
     VmaAllocationInfo alloc_info{};
     VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
@@ -597,58 +583,21 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
 
     VK_CHECK(vkCreateImageView(device_, &view_info, nullptr, &record.view));
 
-    // 2. Staging buffer holding the decoded pixel data.
-    VkBufferCreateInfo staging_buffer_info{};
-    staging_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    staging_buffer_info.size = size;
-    staging_buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    staging_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    // 2. Stage the pixels, then register the image: nothing can fail once its copy is recorded.
+    const VulkanUploadService::Staged staged = uploads.stage(pixels, size);
+    const VkCommandBuffer cmd = staged.commands;
+    const uint64_t id = next_image_id_++;
+    images_.emplace(id, record);
+    scope.keep_image();
 
-    VmaAllocationCreateInfo staging_alloc_info{};
-    staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-    staging_alloc_info.flags =
-        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-
-    VmaAllocationInfo staging_alloc_result{};
-
-    VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info, &staging_buffer,
-                             &staging_allocation, &staging_alloc_result));
-
-    std::memcpy(staging_alloc_result.pMappedData, pixels, size);
-    VK_CHECK(vmaFlushAllocation(allocator_, staging_allocation, 0, VK_WHOLE_SIZE));
-
-    // 3. One-time command buffer: transition to TransferDst, copy, then
-    // transition to ShaderReadOnly — same synchronous fence-wait pattern
-    // as upload_buffer_data.
-    VkCommandPoolCreateInfo pool_info{};
-    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-    pool_info.queueFamilyIndex = queue_family_index;
-
-    // `pool` is destroyed by the scope on a failure after this point.
-    VK_CHECK(vkCreateCommandPool(device_, &pool_info, nullptr, &pool));
-
-    VkCommandBufferAllocateInfo cmd_alloc_info{};
-    cmd_alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cmd_alloc_info.commandPool = pool;
-    cmd_alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    cmd_alloc_info.commandBufferCount = 1;
-
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VK_CHECK(vkAllocateCommandBuffers(device_, &cmd_alloc_info, &cmd));
-
-    VkCommandBufferBeginInfo begin_info{};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
-
+    // 3. Transition to TransferDst, copy level 0, build the mip chain and end in ShaderReadOnly.
     const VkImageMemoryBarrier2 to_transfer_dst =
         make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst,
                            VK_IMAGE_ASPECT_COLOR_BIT, 0, mip_levels);
     cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
 
     VkBufferImageCopy copy_region{};
-    copy_region.bufferOffset = 0;
+    copy_region.bufferOffset = staged.offset;
     copy_region.bufferRowLength = 0;
     copy_region.bufferImageHeight = 0;
     copy_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -656,7 +605,7 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
     copy_region.imageSubresource.baseArrayLayer = 0;
     copy_region.imageSubresource.layerCount = 1;
     copy_region.imageExtent = {width, height, 1};
-    vkCmdCopyBufferToImage(cmd, staging_buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+    vkCmdCopyBufferToImage(cmd, staged.buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                            1, &copy_region);
 
     // Mip chain: level i-1 becomes the blit source (TransferDst -> TransferSrc), level i the
@@ -688,40 +637,12 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
                            VK_IMAGE_ASPECT_COLOR_BIT, mip_levels - 1, 1);
     cmd_pipeline_barrier2(cmd, {&last_to_read, 1});
 
-    VK_CHECK(vkEndCommandBuffer(cmd));
-
-    VkSubmitInfo submit_info{};
-    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit_info.commandBufferCount = 1;
-    submit_info.pCommandBuffers = &cmd;
-
-    VkFenceCreateInfo fence_info{};
-    fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    // `fence` is destroyed by the scope on a failure after this point.
-    VK_CHECK(vkCreateFence(device_, &fence_info, nullptr, &fence));
-
-    VK_CHECK(vkQueueSubmit(queue, 1, &submit_info, fence));
-    VK_CHECK(vkWaitForFences(device_, 1, &fence, VK_TRUE, std::numeric_limits<uint64_t>::max()));
-
-    // Success: the fence, pool and staging buffer are released here (the scope then sees null).
-    vkDestroyFence(device_, fence, nullptr);
-    fence = VK_NULL_HANDLE;
-    vkDestroyCommandPool(device_, pool, nullptr);
-    pool = VK_NULL_HANDLE;
-    vmaDestroyBuffer(allocator_, staging_buffer, staging_allocation);
-    staging_buffer = VK_NULL_HANDLE;
-
-    const uint64_t id = next_image_id_++;
-    images_.emplace(id, record);
-    scope.keep_image();
-
     return ImageHandle{.id = id};
 }
 
 ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& desc,
                                                         const void* data, std::size_t size,
-                                                        VkQueue queue,
-                                                        uint32_t queue_family_index) {
+                                                        VulkanUploadService& uploads) {
     const VkFormat vk_format = to_vk_format(desc.format);
     const bool upload = size > 0;
     const bool storage = has_flag(desc.usage, ImageUsage::Storage);
@@ -826,12 +747,7 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     record.mip_levels = mips;
     record.depth = depth;
 
-    VkBuffer staging_buffer = VK_NULL_HANDLE;
-    VmaAllocation staging_allocation = VK_NULL_HANDLE;
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VkFence fence = VK_NULL_HANDLE;
-    TextureUploadScope scope(device_, allocator_, record, staging_buffer, staging_allocation, pool,
-                             fence);
+    ImageScope scope(device_, allocator_, record);
 
     VmaAllocationCreateInfo alloc_create_info{};
     alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -864,186 +780,74 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
         record.mip_views.push_back(mip_view);
     }
 
-    if (upload) {
-        VkBufferCreateInfo staging_buffer_info{};
-        staging_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        staging_buffer_info.size = size;
-        staging_buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        staging_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-        VmaAllocationCreateInfo staging_alloc_info{};
-        staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-        staging_alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                                   VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        VmaAllocationInfo staging_alloc_result{};
-        VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info,
-                                 &staging_buffer, &staging_allocation, &staging_alloc_result));
-        std::memcpy(staging_alloc_result.pMappedData, data, size);
-        VK_CHECK(vmaFlushAllocation(allocator_, staging_allocation, 0, VK_WHOLE_SIZE));
-
-        // One copy region per (level, layer), mip-major then layer-major, tightly packed.
-        std::vector<VkBufferImageCopy> regions;
-        regions.reserve(static_cast<std::size_t>(mips) * layers);
-        VkDeviceSize offset = 0;
-        for (std::uint32_t level = 0; level < mips; ++level) {
-            const std::uint32_t level_width = sampled_image_mip_extent(width, level);
-            const std::uint32_t level_height = sampled_image_mip_extent(height, level);
-            for (std::uint32_t layer = 0; layer < layers; ++layer) {
-                VkBufferImageCopy region{};
-                region.bufferOffset = offset;
-                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1};
-                const std::uint32_t level_depth = sampled_image_mip_extent(depth, level);
-                region.imageExtent = {level_width, level_height, level_depth};
-                regions.push_back(region);
-                offset += static_cast<VkDeviceSize>(level_width) * level_height * level_depth *
-                          kSampledImageTexelBytes;
-            }
-        }
-
-        VkCommandPoolCreateInfo pool_info{};
-        pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-        pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-        pool_info.queueFamilyIndex = queue_family_index;
-        VK_CHECK(vkCreateCommandPool(device_, &pool_info, nullptr, &pool));
-
-        VkCommandBufferAllocateInfo cmd_alloc_info{};
-        cmd_alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        cmd_alloc_info.commandPool = pool;
-        cmd_alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        cmd_alloc_info.commandBufferCount = 1;
-        VkCommandBuffer cmd = VK_NULL_HANDLE;
-        VK_CHECK(vkAllocateCommandBuffers(device_, &cmd_alloc_info, &cmd));
-
-        VkCommandBufferBeginInfo begin_info{};
-        begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
-
-        const VkImageMemoryBarrier2 to_transfer_dst =
-            make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst,
-                               VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers);
-        cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
-        vkCmdCopyBufferToImage(cmd, staging_buffer, record.image,
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                               static_cast<std::uint32_t>(regions.size()), regions.data());
-        const VkImageMemoryBarrier2 to_shader_read = make_image_barrier(
-            record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly,
-            VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers);
-        cmd_pipeline_barrier2(cmd, {&to_shader_read, 1});
-        VK_CHECK(vkEndCommandBuffer(cmd));
-
-        VkSubmitInfo submit_info{};
-        submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        submit_info.commandBufferCount = 1;
-        submit_info.pCommandBuffers = &cmd;
-        VkFenceCreateInfo fence_info{};
-        fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        VK_CHECK(vkCreateFence(device_, &fence_info, nullptr, &fence));
-        VK_CHECK(vkQueueSubmit(queue, 1, &submit_info, fence));
-        VK_CHECK(
-            vkWaitForFences(device_, 1, &fence, VK_TRUE, std::numeric_limits<uint64_t>::max()));
-
-        vkDestroyFence(device_, fence, nullptr);
-        fence = VK_NULL_HANDLE;
-        vkDestroyCommandPool(device_, pool, nullptr);
-        pool = VK_NULL_HANDLE;
-        vmaDestroyBuffer(allocator_, staging_buffer, staging_allocation);
-        staging_buffer = VK_NULL_HANDLE;
+    const uint64_t id = next_image_id_++;
+    if (!upload) {
+        images_.emplace(id, record);
+        scope.keep_image();
+        return ImageHandle{.id = id};
     }
 
-    const uint64_t id = next_image_id_++;
+    // Every step that can fail comes before the first recorded command.
+    std::vector<VkBufferImageCopy> regions;
+    regions.reserve(static_cast<std::size_t>(mips) * layers);
+    const VulkanUploadService::Staged staged = uploads.stage(data, size);
+    const VkCommandBuffer cmd = staged.commands;
     images_.emplace(id, record);
     scope.keep_image();
+
+    // One copy region per (level, layer), mip-major then layer-major, tightly packed.
+    VkDeviceSize offset = staged.offset;
+    for (std::uint32_t level = 0; level < mips; ++level) {
+        const std::uint32_t level_width = sampled_image_mip_extent(width, level);
+        const std::uint32_t level_height = sampled_image_mip_extent(height, level);
+        const std::uint32_t level_depth = sampled_image_mip_extent(depth, level);
+        for (std::uint32_t layer = 0; layer < layers; ++layer) {
+            VkBufferImageCopy region{};
+            region.bufferOffset = offset;
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1};
+            region.imageExtent = {level_width, level_height, level_depth};
+            regions.push_back(region);
+            offset += static_cast<VkDeviceSize>(level_width) * level_height * level_depth *
+                      kSampledImageTexelBytes;
+        }
+    }
+
+    const VkImageMemoryBarrier2 to_transfer_dst =
+        make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst,
+                           VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers);
+    cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
+    vkCmdCopyBufferToImage(cmd, staged.buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           static_cast<std::uint32_t>(regions.size()), regions.data());
+    const VkImageMemoryBarrier2 to_shader_read =
+        make_image_barrier(record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly,
+                           VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers);
+    cmd_pipeline_barrier2(cmd, {&to_shader_read, 1});
     return ImageHandle{.id = id};
 }
 
 void VulkanResourceManager::upload_buffer_data(BufferHandle buffer, std::size_t offset,
-                                               const void* data, std::size_t size, VkQueue queue,
-                                               uint32_t queue_family_index) {
-    auto it = buffers_.find(buffer.id);
-    if (it == buffers_.end()) {
-        AURORE_LOG_ERROR("RHI", "upload_buffer_data: Buffer handle {} not found.", buffer.id);
+                                               const void* data, std::size_t size,
+                                               VulkanUploadService& uploads) {
+    const VulkanBufferRecord* record = find_buffer(buffer);
+    if (record == nullptr) {
+        throw std::invalid_argument("upload_buffer_data: buffer is not live");
+    }
+    validate_buffer_upload(record->size, offset, data, size);
+    if (size == 0) {
         return;
     }
 
-    if (it->second.memory == MemoryUsage::CpuToGpu) {
-        // Direct mapped copy
-        void* mapped = nullptr;
-        VK_CHECK(vmaMapMemory(allocator_, it->second.allocation, &mapped));
-        std::memcpy(static_cast<char*>(mapped) + offset, data, size);
-        vmaUnmapMemory(allocator_, it->second.allocation);
+    // Both kinds are persistently mapped; VMA leaves the pointer null when it chose memory the host
+    // cannot see. The host write is visible to every later submission.
+    void* const mapped = record->allocation_info.pMappedData;
+    const bool in_place = record->memory == MemoryUsage::GpuOnly && mapped != nullptr &&
+                          record->created_at_submission == uploads.submission_count();
+    if (record->memory == MemoryUsage::CpuToGpu || in_place) {
+        std::memcpy(static_cast<std::byte*>(mapped) + offset, data, size);
+        VK_CHECK(vmaFlushAllocation(allocator_, record->allocation, offset, size));
         return;
     }
-
-    // Staging buffer approach
-    VkBufferCreateInfo staging_buffer_info{};
-    staging_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    staging_buffer_info.size = size;
-    staging_buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    staging_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-    VmaAllocationCreateInfo staging_alloc_info{};
-    staging_alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-    staging_alloc_info.flags =
-        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-
-    VkBuffer staging_buffer = VK_NULL_HANDLE;
-    VmaAllocation staging_allocation = VK_NULL_HANDLE;
-    VmaAllocationInfo staging_alloc_result{};
-
-    VK_CHECK(vmaCreateBuffer(allocator_, &staging_buffer_info, &staging_alloc_info, &staging_buffer,
-                             &staging_allocation, &staging_alloc_result));
-
-    std::memcpy(staging_alloc_result.pMappedData, data, size);
-
-    // Command pool & buffer for single-time transfer
-    VkCommandPoolCreateInfo pool_info{};
-    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-    pool_info.queueFamilyIndex = queue_family_index;
-
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VK_CHECK(vkCreateCommandPool(device_, &pool_info, nullptr, &pool));
-
-    VkCommandBufferAllocateInfo cmd_alloc_info{};
-    cmd_alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cmd_alloc_info.commandPool = pool;
-    cmd_alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    cmd_alloc_info.commandBufferCount = 1;
-
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VK_CHECK(vkAllocateCommandBuffers(device_, &cmd_alloc_info, &cmd));
-
-    VkCommandBufferBeginInfo begin_info{};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-    VK_CHECK(vkBeginCommandBuffer(cmd, &begin_info));
-
-    VkBufferCopy copy_region{};
-    copy_region.srcOffset = 0;
-    copy_region.dstOffset = offset;
-    copy_region.size = size;
-    vkCmdCopyBuffer(cmd, staging_buffer, it->second.buffer, 1, &copy_region);
-
-    VK_CHECK(vkEndCommandBuffer(cmd));
-
-    VkSubmitInfo submit_info{};
-    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit_info.commandBufferCount = 1;
-    submit_info.pCommandBuffers = &cmd;
-
-    VkFenceCreateInfo fence_info{};
-    fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    VkFence fence = VK_NULL_HANDLE;
-    VK_CHECK(vkCreateFence(device_, &fence_info, nullptr, &fence));
-
-    VK_CHECK(vkQueueSubmit(queue, 1, &submit_info, fence));
-    VK_CHECK(vkWaitForFences(device_, 1, &fence, VK_TRUE, std::numeric_limits<uint64_t>::max()));
-
-    vkDestroyFence(device_, fence, nullptr);
-    vkDestroyCommandPool(device_, pool, nullptr);
-    vmaDestroyBuffer(allocator_, staging_buffer, staging_allocation);
+    uploads.upload_buffer(record->buffer, offset, data, size);
 }
 
 VkBuffer VulkanResourceManager::get_buffer(BufferHandle handle) const {

@@ -1,7 +1,7 @@
 # AuroreShaders.cmake
 #
-# Build-time Slang -> SPIR-V shader compilation, per ADR-0007 and
-# .specify/specs/0005-shader-system/plan.md.
+# Build-time Slang shader compilation (SPIR-V on Windows), per ADR-0007,
+# ADR-0043 Decision 4 and .specify/specs/0005-shader-system/plan.md.
 #
 # T002 covered the single-permutation, no-reflection-consumption case.
 # T009 (this version) adds permutation support (R3): each source may
@@ -17,8 +17,7 @@
 # requires >= 3.28) rather than re-invoking a C++ tool at configure
 # time. A source with no sibling metadata file (or an empty
 # "permutations" object) compiles exactly once, with no -D flags at
-# all - unchanged from T002's behavior. Reflection JSON consumption
-# (R2) is added by a later task (T015) - see tasks.md.
+# all - unchanged from T002's behavior.
 #
 # The enumeration order is: alphabetical by key name (CMake's
 # string(JSON MEMBER ...) enumerates object members in sorted order,
@@ -111,6 +110,13 @@ endfunction()
 # directory is added as a Slang module search path (`-I`) so sibling
 # `import`-able modules resolve correctly.
 #
+# Manifest: the same directory gets a manifest.json (version 1), read by
+# shader_system::ShaderLibrary - the only code that knows these file names.
+# Each permutation is one entry: logical name (the source name without
+# .slang), defines, stage (from the .vert/.frag/.comp part of the name),
+# entry point, and per format the code and reflection files. Call this
+# function at most once per directory: the manifest is the directory's.
+#
 # Dependency tracking: each compiled variant also gets a depfile
 # (`-depfile`) capturing every module the source transitively imports,
 # consumed by CMake's DEPFILE mechanism (Ninja generators only) so
@@ -140,14 +146,34 @@ function(aurore_compile_shaders TARGET_NAME)
         set(ARG_ENTRY_POINT "main")
     endif()
 
+    get_property(_manifest_owner DIRECTORY PROPERTY _AURORE_SHADER_MANIFEST_OWNER)
+    if (_manifest_owner)
+        message(FATAL_ERROR "aurore_compile_shaders(${TARGET_NAME}): ${_manifest_owner} already "
+            "owns this directory's shader manifest")
+    endif()
+    set_property(DIRECTORY PROPERTY _AURORE_SHADER_MANIFEST_OWNER "${TARGET_NAME}")
+
     set(_output_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
     file(MAKE_DIRECTORY "${_output_dir}")
 
     set(_all_outputs "")
+    set(_manifest_entries "")
     foreach (_src ${ARG_SOURCES})
         get_filename_component(_src_abs "${_src}" ABSOLUTE)
         get_filename_component(_src_name "${_src}" NAME)
         get_filename_component(_src_dir "${_src_abs}" DIRECTORY)
+
+        if (_src_name MATCHES "^(.+\\.vert)\\.slang$")
+            set(_stage vertex)
+        elseif (_src_name MATCHES "^(.+\\.frag)\\.slang$")
+            set(_stage fragment)
+        elseif (_src_name MATCHES "^(.+\\.comp)\\.slang$")
+            set(_stage compute)
+        else()
+            message(FATAL_ERROR "aurore_compile_shaders(${TARGET_NAME}): ${_src_name} is not named "
+                "<name>.<vert|frag|comp>.slang")
+        endif()
+        set(_logical_name "${CMAKE_MATCH_1}")
 
         set(_metadata_path "${_src_abs}.json")
         set(_combinations "__AURORE_NO_PERMUTATION__")
@@ -165,12 +191,16 @@ function(aurore_compile_shaders TARGET_NAME)
         foreach (_combo ${_combinations})
             set(_defines "")
             set(_suffix "")
+            set(_manifest_defines "")
             if (NOT _combo STREQUAL "__AURORE_NO_PERMUTATION__")
                 string(REPLACE "|" ";" _combo_pairs "${_combo}")
                 foreach (_pair ${_combo_pairs})
                     list(APPEND _defines "-D${_pair}")
+                    string(REGEX REPLACE "^([^=]*)=(.*)$" "\"\\1\": \"\\2\"" _define_json "${_pair}")
+                    list(APPEND _manifest_defines "${_define_json}")
                 endforeach()
                 string(REPLACE "|" "," _suffix "${_combo}")
+                list(JOIN _manifest_defines ", " _manifest_defines)
             endif()
 
             if (_suffix STREQUAL "")
@@ -203,8 +233,18 @@ function(aurore_compile_shaders TARGET_NAME)
                 VERBATIM
             )
             list(APPEND _all_outputs "${_out_spv}")
+            string(CONCAT _entry
+                "    {\"name\": \"${_logical_name}\", \"defines\": {${_manifest_defines}}, "
+                "\"stage\": \"${_stage}\", \"entry\": \"${ARG_ENTRY_POINT}\", \"formats\": "
+                "{\"spirv\": {\"code\": \"${_variant_name}.spv\", "
+                "\"reflection\": \"${_variant_name}.json\"}}}")
+            list(APPEND _manifest_entries "${_entry}")
         endforeach()
     endforeach()
+
+    list(JOIN _manifest_entries ",\n" _manifest_entries)
+    file(CONFIGURE OUTPUT "${_output_dir}/manifest.json" @ONLY CONTENT
+        "{\n  \"version\": 1,\n  \"shaders\": [\n${_manifest_entries}\n  ]\n}\n")
 
     add_custom_target(${TARGET_NAME}_shaders ALL DEPENDS ${_all_outputs})
 

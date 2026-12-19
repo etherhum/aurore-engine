@@ -92,3 +92,23 @@ TEST_CASE("DeferredDeletionQueue schedule then flush_all before any advance", "[
     queue.flush_all();
     CHECK(destroyed);
 }
+
+TEST_CASE("DeferredDeletionQueue waits for the upload value as well as the frames",
+          "[deletion_queue]") {
+    DeferredDeletionQueue queue(2);
+    bool destroyed = false;
+    queue.schedule([&destroyed]() { destroyed = true; }, 7);
+    queue.advance_frame_and_flush(7); // the upload has finished, the frames have not
+    CHECK_FALSE(destroyed);
+    queue.advance_frame_and_flush(6); // the frames have, the upload has not
+    CHECK_FALSE(destroyed);
+    queue.advance_frame_and_flush(6);
+    CHECK_FALSE(destroyed);
+    queue.advance_frame_and_flush(8);
+    CHECK(destroyed);
+
+    destroyed = false;
+    queue.schedule([&destroyed]() { destroyed = true; }, 9);
+    queue.flush_all();
+    CHECK(destroyed);
+}

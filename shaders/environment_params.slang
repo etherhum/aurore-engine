@@ -1,29 +1,6 @@
-// environment_params.slang - the device-global environment record (ADR-0023 sections 3 and 4,
-// 0024:T003). Included (never compiled alone) by the shader that lights with the environment.
-//
-// The layout must match aurore::lighting::EnvironmentParams byte-for-byte (176 B, the size of the
-// storage buffer at set 0, binding 9): tests/test_shader_ports.cpp compiles a probe that
-// includes this file and compares every field offset with the C++ struct, so a change to either
-// side fails a test. Scalar pads, not a float3 (a float3 pad would be aligned to 16 and move the
-// following members, the failure LightData once had).
-
-static const uint kEnvironmentFlagHasEnvironment = 1;
-
-struct EnvironmentParams {
-    // Nine RGB coefficients of the cosine-convolved diffuse spherical harmonics, with the basis
-    // constants and the lobe weights already folded in: evaluate_environment_diffuse_sh() below is
-    // a plain polynomial and returns irradiance / pi, so diffuse = albedo * that.
-    float4 diffuse_sh[9];
-    float intensity;
-    float yaw_cos;
-    float yaw_sin;
-    float mip_count;
-    uint flags;
-    // EV100 minus the default 15 (ADR-0033 section 5, 0035:T001b); zero is the default exposure.
-    float ev100_offset;
-    uint _pad1;
-    uint _pad2;
-};
+// environment_params.slang - the functions that read the environment record
+// (EnvironmentParams of layouts/environment.slang). Included, never compiled alone.
+import layouts.environment;
 
 // The radiance multiplier of the scene's exposure, 1 / (1.2 * 2^EV100) (core::exposure_from_ev100):
 // the lit and background shaders apply it before the tone map. kDefaultExposure is the value at
@@ -37,13 +14,13 @@ float environment_exposure(EnvironmentParams params) {
 
 // Irradiance / pi of the environment for the unit direction `n` (the same coordinate frame as the
 // source image: y up, -z forward). A constant environment of radiance L returns L.
-float3 evaluate_environment_diffuse_sh(EnvironmentParams params, float3 n) {
-    return params.diffuse_sh[0].rgb + params.diffuse_sh[1].rgb * n.y +
-           params.diffuse_sh[2].rgb * n.z + params.diffuse_sh[3].rgb * n.x +
-           params.diffuse_sh[4].rgb * (n.x * n.y) + params.diffuse_sh[5].rgb * (n.y * n.z) +
-           params.diffuse_sh[6].rgb * (3.0 * n.z * n.z - 1.0) +
-           params.diffuse_sh[7].rgb * (n.x * n.z) +
-           params.diffuse_sh[8].rgb * (n.x * n.x - n.y * n.y);
+float3 evaluate_environment_diffuse_sh(EnvironmentDiffuse diffuse, float3 n) {
+    return diffuse.coefficients[0].rgb + diffuse.coefficients[1].rgb * n.y +
+           diffuse.coefficients[2].rgb * n.z + diffuse.coefficients[3].rgb * n.x +
+           diffuse.coefficients[4].rgb * (n.x * n.y) + diffuse.coefficients[5].rgb * (n.y * n.z) +
+           diffuse.coefficients[6].rgb * (3.0 * n.z * n.z - 1.0) +
+           diffuse.coefficients[7].rgb * (n.x * n.z) +
+           diffuse.coefficients[8].rgb * (n.x * n.x - n.y * n.y);
 }
 
 // Rotates a world direction into the environment's own frame (ADR-0023 section 7, 0024:T003a). The

@@ -4,8 +4,7 @@
 #include <stdexcept>
 
 #include "vulkan_barriers.hpp"
-#include "vulkan_compute_job.hpp"
-#include "vulkan_pass_inputs.hpp"
+#include "vulkan_bind_groups.hpp"
 #include "vulkan_timings.hpp"
 #include "vulkan_vertex_input.hpp"
 
@@ -14,14 +13,15 @@ namespace aurore::rhi {
 VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                                      VkImageView swapchain_image_view, VkExtent2D extent,
                                      VulkanResourceManager& resources,
-                                     VulkanPipelineManager& pipelines, VkDescriptorSet bindless_set,
-                                     VkDescriptorSet compute_job_set,
-                                     VulkanComputeJobs* frame_compute, std::uint32_t frame_slot,
-                                     VulkanPassInputs* frame_pass_inputs, VulkanTimings* timings)
+                                     VulkanPipelineManager& pipelines, const Sets& sets,
+                                     VulkanTimings* timings)
     : cmd_(cmd), swapchain_image_(swapchain_image), swapchain_image_view_(swapchain_image_view),
-      extent_(extent), resources_(resources), pipelines_(pipelines), bindless_set_(bindless_set),
-      compute_job_set_(compute_job_set), frame_compute_(frame_compute), frame_slot_(frame_slot),
-      frame_pass_inputs_(frame_pass_inputs), timings_(timings) {}
+      extent_(extent), resources_(resources), pipelines_(pipelines), sets_(sets),
+      timings_(timings) {}
+
+bool VulkanCommandList::in_compute_job() const noexcept {
+    return sets_.arena == VulkanBindGroups::kJobArena;
+}
 
 void VulkanCommandList::begin_label(std::string_view name) {
     if (timings_) {
@@ -36,7 +36,7 @@ void VulkanCommandList::end_label() noexcept {
 }
 
 void VulkanCommandList::reject_in_compute_job(const char* command) const {
-    if (compute_job_set_ != VK_NULL_HANDLE) {
+    if (in_compute_job()) {
         throw std::logic_error(std::string("a compute job cannot record ") + command);
     }
 }
@@ -225,39 +225,27 @@ void VulkanCommandList::begin_shadow_rendering(ImageHandle depth_array_image, st
     vkCmdSetScissor(cmd_, 0, 1, &scissor);
 }
 
+void VulkanCommandList::bind_set(const VulkanPipelineRecord& pipeline, std::uint32_t index,
+                                 VkDescriptorSet set) {
+    vkCmdBindDescriptorSets(cmd_,
+                            pipeline.is_compute ? VK_PIPELINE_BIND_POINT_COMPUTE
+                                                : VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            pipeline.layout, index, 1, &set, 0, nullptr);
+}
+
 void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
-    if (compute_job_set_ != VK_NULL_HANDLE && !pipelines_.is_compute_pipeline(pipeline)) {
+    const VulkanPipelineRecord* record = pipelines_.find(pipeline);
+    if (in_compute_job() && (record == nullptr || !record->is_compute)) {
         throw std::logic_error("a compute job can only bind compute pipelines");
     }
-    VkPipeline vk_pipeline = pipelines_.get_pipeline(pipeline);
-    const VkPipelineBindPoint bind_point = pipelines_.is_compute_pipeline(pipeline)
-                                               ? VK_PIPELINE_BIND_POINT_COMPUTE
-                                               : VK_PIPELINE_BIND_POINT_GRAPHICS;
-    if (vk_pipeline != VK_NULL_HANDLE) {
-        vkCmdBindPipeline(cmd_, bind_point, vk_pipeline);
+    if (record == nullptr) {
+        return;
     }
-
-    // Bind the single global bindless descriptor set (T003) at set 0.
-    // Every pipeline layout includes this set layout (vulkan_pipeline.cpp),
-    // so this is safe even for pipelines whose shaders don't sample it
-    // (e.g. the M2 triangle demo). Compute pipelines (spec 0008 T005)
-    // reuse this exact same set-0 layout too, per plan.md's
-    // "Architecture approval gate".
-    if (bindless_set_ != VK_NULL_HANDLE) {
-        VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
-        if (layout != VK_NULL_HANDLE) {
-            vkCmdBindDescriptorSets(cmd_, bind_point, layout, 0, 1, &bindless_set_, 0, nullptr);
-        }
-    }
-
-    // The compute-job set (0024:T001a): only a running Device::run_compute_job has one, and only a
-    // compute pipeline's layout declares it.
-    if (compute_job_set_ != VK_NULL_HANDLE && bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
-        VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
-        if (layout != VK_NULL_HANDLE) {
-            vkCmdBindDescriptorSets(cmd_, bind_point, layout, kComputeJobDescriptorSet, 1,
-                                    &compute_job_set_, 0, nullptr);
-        }
+    vkCmdBindPipeline(
+        cmd_, record->is_compute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
+        record->pipeline);
+    if (record->bindings.bindless_set) {
+        bind_set(*record, *record->bindings.bindless_set, sets_.bindless);
     }
 }
 
@@ -335,13 +323,11 @@ void VulkanCommandList::draw_indexed_indirect(BufferHandle buffer, std::uint64_t
 
 void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data,
                                        std::uint32_t size) {
-    VkPipelineLayout layout = pipelines_.get_pipeline_layout(pipeline);
-    if (layout != VK_NULL_HANDLE) {
+    if (const VulkanPipelineRecord* record = pipelines_.find(pipeline)) {
         const VkShaderStageFlags stage_flags =
-            pipelines_.is_compute_pipeline(pipeline)
-                ? VK_SHADER_STAGE_COMPUTE_BIT
-                : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-        vkCmdPushConstants(cmd_, layout, stage_flags, 0, size, data);
+            record->is_compute ? VK_SHADER_STAGE_COMPUTE_BIT
+                               : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        vkCmdPushConstants(cmd_, record->layout, stage_flags, 0, size, data);
     }
 }
 
@@ -405,42 +391,23 @@ void VulkanCommandList::dispatch(std::uint32_t group_count_x, std::uint32_t grou
     vkCmdDispatch(cmd_, group_count_x, group_count_y, group_count_z);
 }
 
-void VulkanCommandList::bind_compute_resources(PipelineHandle compute_pipeline,
-                                               const ComputeJobDesc& resources) {
-    if (compute_job_set_ != VK_NULL_HANDLE || frame_compute_ == nullptr) {
-        throw std::logic_error("bind_compute_resources is only available inside render_frame (a "
-                               "compute job's set is fixed by its ComputeJobDesc)");
+void VulkanCommandList::bind_group(PipelineHandle pipeline, std::string_view group,
+                                   std::span<const BindGroupResource> resources) {
+    const VulkanPipelineRecord* record = pipelines_.find(pipeline);
+    const BindGroupLayout* layout = record != nullptr ? record->bindings.find(group) : nullptr;
+    const std::string error =
+        record == nullptr ? "the pipeline is not live"
+        : layout == nullptr
+            ? "the pipeline declares no parameter block '" + std::string(group) + "'"
+            : validate_bind_group(*layout, resources, resources_);
+    if (layout == nullptr || !error.empty()) {
+        AURORE_LOG_ERROR("RHI", "bind_group: {}; nothing was bound.", error);
+        throw std::invalid_argument("bind_group: " + error);
     }
-    const VkPipelineLayout layout = pipelines_.get_pipeline_layout(compute_pipeline);
-    if (!pipelines_.is_compute_pipeline(compute_pipeline) || layout == VK_NULL_HANDLE) {
-        AURORE_LOG_ERROR("RHI", "bind_compute_resources: the pipeline is not a live compute "
-                                "pipeline; nothing was bound.");
-        throw std::invalid_argument("bind_compute_resources: not a live compute pipeline");
-    }
-    if (const char* error = validate_compute_resources(resources, resources_); error != nullptr) {
-        AURORE_LOG_ERROR("RHI", "bind_compute_resources: {}; nothing was bound.", error);
-        throw std::invalid_argument(std::string("bind_compute_resources: ") + error);
-    }
-    frame_compute_->bind_in_frame(cmd_, layout, frame_slot_, resources, resources_);
-}
-
-void VulkanCommandList::bind_pass_inputs(PipelineHandle graphics_pipeline,
-                                         const PassInputs& inputs) {
-    reject_in_compute_job("bind_pass_inputs");
-    if (frame_pass_inputs_ == nullptr) {
-        throw std::logic_error("bind_pass_inputs is only available inside render_frame");
-    }
-    const VkPipelineLayout layout = pipelines_.get_pipeline_layout(graphics_pipeline);
-    if (pipelines_.is_compute_pipeline(graphics_pipeline) || layout == VK_NULL_HANDLE) {
-        AURORE_LOG_ERROR("RHI", "bind_pass_inputs: the pipeline is not a live graphics pipeline; "
-                                "nothing was bound.");
-        throw std::invalid_argument("bind_pass_inputs: not a live graphics pipeline");
-    }
-    if (const char* error = validate_pass_inputs(inputs, resources_); error != nullptr) {
-        AURORE_LOG_ERROR("RHI", "bind_pass_inputs: {}; nothing was bound.", error);
-        throw std::invalid_argument(std::string("bind_pass_inputs: ") + error);
-    }
-    frame_pass_inputs_->bind_in_frame(cmd_, layout, frame_slot_, inputs, resources_);
+    const auto index = static_cast<std::size_t>(layout - record->bindings.groups.data());
+    const VkDescriptorSet set = sets_.groups.write(
+        sets_.arena, *layout, record->group_layouts.at(index), resources, resources_);
+    bind_set(*record, layout->set, set);
 }
 
 void VulkanCommandList::memory_barrier(ResourceState before, ResourceState after) {

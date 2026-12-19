@@ -42,34 +42,38 @@ std::string read_file_text(const std::filesystem::path& path) {
     return buffer.str();
 }
 
-std::vector<uint32_t> read_spirv(const std::filesystem::path& path) {
+// slangc's arguments for one output format.
+std::wstring_view target_arguments(rhi::ShaderFormat format) {
+    switch (format) {
+    case rhi::ShaderFormat::Spirv:
+        return L"-target spirv -profile spirv_1_6";
+    case rhi::ShaderFormat::MetalSource:
+        return L"-target metal";
+    case rhi::ShaderFormat::Unknown:
+        break;
+    }
+    throw std::invalid_argument("aurore::shader_system: no shader format given");
+}
+
+std::vector<std::uint8_t> read_code(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary | std::ios::ate);
     if (!stream.is_open()) {
         throw std::runtime_error(
-            "aurore::shader_system: slangc reported success but its SPIR-V output is missing: " +
+            "aurore::shader_system: slangc reported success but its output is missing: " +
             core::to_utf8(path));
     }
     const std::streamsize size = stream.tellg();
-    if (size < 0 || size % 4 != 0) {
-        throw std::runtime_error(
-            "aurore::shader_system: SPIR-V output size is not a multiple of 4 bytes: " +
-            core::to_utf8(path));
+    if (size <= 0) {
+        throw std::runtime_error("aurore::shader_system: slangc's output is empty: " +
+                                 core::to_utf8(path));
     }
     stream.seekg(0);
-    std::vector<uint32_t> words(static_cast<std::size_t>(size) / 4);
-    stream.read(reinterpret_cast<char*>(words.data()), size);
-    return words;
-}
-
-std::string build_suffix(const std::vector<std::pair<std::string, std::string>>& defines) {
-    std::ostringstream out;
-    for (std::size_t i = 0; i < defines.size(); ++i) {
-        if (i != 0) {
-            out << ',';
-        }
-        out << defines[i].first << '=' << defines[i].second;
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    if (!stream.read(reinterpret_cast<char*>(bytes.data()), size)) {
+        throw std::runtime_error("aurore::shader_system: failed to read slangc's output: " +
+                                 core::to_utf8(path));
     }
-    return out.str();
+    return bytes;
 }
 
 // Runs `command_line` synchronously with stdout+stderr redirected to
@@ -123,18 +127,32 @@ DWORD run_process(std::wstring command_line, const std::filesystem::path& log_pa
 
 } // namespace
 
+std::string_view code_file_extension(rhi::ShaderFormat format) {
+    switch (format) {
+    case rhi::ShaderFormat::Spirv:
+        return ".spv";
+    case rhi::ShaderFormat::MetalSource:
+        return ".metal";
+    case rhi::ShaderFormat::Unknown:
+        break;
+    }
+    throw std::invalid_argument("aurore::shader_system: no shader format given");
+}
+
 CompiledShader compile(const CompileRequest& request) {
+    const std::wstring_view target = target_arguments(request.format);
     const std::filesystem::path intermediate_dir = request.intermediate_dir.empty()
                                                        ? std::filesystem::temp_directory_path()
                                                        : request.intermediate_dir;
     std::filesystem::create_directories(intermediate_dir);
 
-    const std::string suffix = build_suffix(request.defines);
+    const std::string suffix = PermutationCombination{.defines = request.defines}.suffix();
     const std::string base_name = core::to_utf8(request.source_path.filename()) +
                                   (suffix.empty() ? std::string{} : ("." + suffix));
 
-    const std::filesystem::path spv_path =
-        intermediate_dir / core::path_from_utf8(base_name + ".spv");
+    const std::filesystem::path code_path =
+        intermediate_dir /
+        core::path_from_utf8(base_name + std::string(code_file_extension(request.format)));
     const std::filesystem::path json_path =
         intermediate_dir / core::path_from_utf8(base_name + ".json");
     const std::filesystem::path dep_path =
@@ -151,11 +169,11 @@ CompiledShader compile(const CompileRequest& request) {
         // which all of Aurore's C++ side assumes for push
         // constants/uniforms. See also textured_mesh.vert.slang's
         // comment on Slang's mul() operand order.
-        L" -target spirv -profile spirv_1_6 -matrix-layout-row-major -entry " +
+        L" " + std::wstring(target) + L" -matrix-layout-row-major -entry " +
         core::utf8_to_wide(request.entry_point) + L" -I \"" +
         request.source_path.parent_path().wstring() + L"\"" + L" -depfile \"" + dep_path.wstring() +
         L"\"" + L" -reflection-json \"" + json_path.wstring() + L"\"" + L" -o \"" +
-        spv_path.wstring() + L"\"";
+        code_path.wstring() + L"\"";
 
     for (const auto& [key, value] : request.defines) {
         command_line += L" -D" + core::utf8_to_wide(key) + L"=" + core::utf8_to_wide(value);
@@ -175,7 +193,8 @@ CompiledShader compile(const CompileRequest& request) {
     CompiledShader result;
     result.stage = request.stage;
     result.entry_point = request.entry_point;
-    result.spirv = read_spirv(spv_path);
+    result.format = request.format;
+    result.bytes = read_code(code_path);
     result.reflection = parse_reflection_json(read_file_text(json_path));
     return result;
 }

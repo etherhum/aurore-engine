@@ -17,7 +17,7 @@ TEST_CASE("LightData has the documented 48-byte std430-friendly layout", "[light
     CHECK(offsetof(LightData, color) == 16);
     CHECK(offsetof(LightData, intensity) == 28);
     CHECK(offsetof(LightData, type) == 32);
-    CHECK(offsetof(LightData, _pad) == 36);
+    CHECK(offsetof(LightData, _pad0) == 36);
 }
 
 TEST_CASE("LightData default-constructs to a sane directional light", "[lighting]") {

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 #include "vulkan_common.hpp"
 
@@ -13,50 +14,43 @@ namespace aurore::rhi {
 struct VulkanPipelineRecord {
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    // spec 0008 T005: distinguishes graphics vs compute pipelines so
-    // VulkanCommandList::bind_pipeline() can pick the correct
-    // VkPipelineBindPoint - a PipelineHandle is opaque to RHI
-    // consumers, but the Vulkan backend still needs this internally.
     bool is_compute = false;
+    // What the shaders declare, and the set layout of each block in the same order.
+    ShaderBindings bindings;
+    std::vector<VkDescriptorSetLayout> group_layouts;
 };
 
 class VulkanPipelineManager {
 public:
-    // `bindless_set_layout` (may be VK_NULL_HANDLE) is wired into every
-    // pipeline's layout at set 0, alongside a push constant range for a
-    // view-projection matrix + bindless texture index (see .cpp for the
-    // exact byte layout). One shared layout is sufficient: M3 has a single
-    // global bindless descriptor set (T003). `compute_job_set_layout` (may be
-    // VK_NULL_HANDLE; 0024:T001a) is added at set kComputeJobDescriptorSet to
-    // every COMPUTE pipeline's layout, behind a non-null set-0 layout, and
-    // `pass_input_set_layout` (may be VK_NULL_HANDLE; 0036:T001) at set
-    // kPassInputDescriptorSet to every GRAPHICS pipeline's layout the same way.
-    explicit VulkanPipelineManager(VkDevice device,
-                                   VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE,
-                                   VkDescriptorSetLayout compute_job_set_layout = VK_NULL_HANDLE,
-                                   VkDescriptorSetLayout pass_input_set_layout = VK_NULL_HANDLE);
+    // `bindless_layout` is the set layout of the device's bindless table, used at the set where a
+    // shader declares the table.
+    VulkanPipelineManager(VkDevice device, VkDescriptorSetLayout bindless_layout);
     ~VulkanPipelineManager();
 
     VulkanPipelineManager(const VulkanPipelineManager&) = delete;
     VulkanPipelineManager& operator=(const VulkanPipelineManager&) = delete;
-    VulkanPipelineManager(VulkanPipelineManager&& other) noexcept;
-    VulkanPipelineManager& operator=(VulkanPipelineManager&& other) noexcept;
+    VulkanPipelineManager(VulkanPipelineManager&&) = delete;
+    VulkanPipelineManager& operator=(VulkanPipelineManager&&) = delete;
 
+    // Both throw std::invalid_argument for a shader of another stage or format, or bindings the
+    // stages cannot share (add_stage_bindings).
     [[nodiscard]] PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc);
     [[nodiscard]] PipelineHandle create_compute_pipeline(const ComputePipelineDesc& desc);
     void destroy_pipeline(PipelineHandle handle);
 
-    [[nodiscard]] VkPipeline get_pipeline(PipelineHandle handle) const;
-    [[nodiscard]] VkPipelineLayout get_pipeline_layout(PipelineHandle handle) const;
-    [[nodiscard]] bool is_compute_pipeline(PipelineHandle handle) const;
+    // nullptr for a pipeline that is not live.
+    [[nodiscard]] const VulkanPipelineRecord* find(PipelineHandle handle) const;
 
 private:
-    [[nodiscard]] VkShaderModule create_shader_module(std::span<const std::uint8_t> spirv);
+    [[nodiscard]] VkShaderModule create_shader_module(const ShaderBlob& code);
+
+    // Creates `record`'s group layouts and pipeline layout from its bindings.
+    void create_layout(VulkanPipelineRecord& record, std::uint32_t push_constant_size) const;
+    void destroy(const VulkanPipelineRecord& record) const noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout bindless_set_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout compute_job_set_layout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout pass_input_set_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout bindless_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout empty_set_layout_ = VK_NULL_HANDLE; // the sets a pipeline leaves unused
     std::uint64_t next_pipeline_id_ = 1;
     std::unordered_map<std::uint64_t, VulkanPipelineRecord> pipelines_;
 };

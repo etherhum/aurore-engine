@@ -3,10 +3,9 @@
 // rather than copying it", 0037:T002a). Moved unchanged from textured_mesh.frag.slang; included
 // (never compiled alone) after the includer has set its permutation keys:
 //   DEBUG_HEATMAP, ENABLE_SHADOWS (see textured_mesh.frag.slang).
-// It declares the push constants, the set 0 lighting, shadow, environment and atmosphere bindings
-// and the bindless texture table, and ends with shade_surface(), the lit colour of one surface
-// point. The material inputs (MaterialParams at binding 1, or the terrain's layers at binding 17)
-// stay in the includer.
+// It declares the push constants, the scene and frame blocks (scene_block.slang, frame_block.slang)
+// and the bindless texture table, and ends with shade_surface(), the lit colour of one surface point.
+// Reading the material inputs (the scene block's materials or terrain) stays in the includer.
 //
 // PBR BRDF (spec 0007 T006): Cook-Torrance microfacet model - GGX
 // (Trowbridge-Reitz) normal distribution, Smith height-correlated
@@ -21,9 +20,7 @@
 // camera_forward) rather than via a full view matrix - cheaper and
 // avoids needing the view matrix in this shader at all). This MUST
 // match light_culling.comp.slang's slice_to_z() formula exactly (same
-// near/far/kClusterGridZ constants) - both are duplicated, cross-
-// checked constants, not a shared include (mirrors this codebase's
-// existing MaterialParams/LightData duplication pattern). The always-
+// near and far; the grid is layouts/lighting.slang's). The always-
 // on directional light (LightData[0] - see research.md Question 3) is
 // added unconditionally; the cluster's culled point lights (from the
 // cluster range + light index list buffers, populated by the compute
@@ -38,12 +35,11 @@
 //
 // Cascaded shadow mapping (spec 0009 T012): per-fragment cascade
 // selection against the uploaded far_split_depth values (T004/T005's
-// CPU-computed splits/view-projections, ShadowCascadeData - binding
-// 5), light-space transform with a normal offset applied before the
+// CPU-computed splits/view-projections, ShadowCascadeData),
+// light-space transform with a normal offset applied before the
 // transform and a slope-scaled bias applied to the comparison depth
-// (R5), 3x3 PCF against the shadow map array (binding 6, hardware
-// comparison sampler set up in T007) using Slang's combined
-// Sampler2DArrayShadow type (SampleCmp -> single-tap hardware PCF per
+// (R5), 3x3 PCF against the shadow map array with the
+// hardware comparison sampler (SampleCmp -> single-tap hardware PCF per
 // call, this shader does 9 calls for a 3x3 kernel). Only the
 // directional light's contribution is multiplied by the resulting
 // shadow factor - point lights are unshadowed (research.md Question 3,
@@ -52,6 +48,11 @@
 // documented expectation: these require scene-specific visual tuning,
 // not a first-attempt-correct formula) - T014 tunes them against
 // samples/lighting_demo's specific geometry/light setup.
+
+import layouts.frame;
+import layouts.lighting;
+import layouts.material;
+import layouts.shadows;
 
 #ifndef DEBUG_HEATMAP
 #define DEBUG_HEATMAP 0
@@ -65,28 +66,10 @@
 // HDR target, which the post pass resolves. Lit pixels carry pre-exposed radiance (radiance times
 // the scene's exposure) with alpha 1; display-referred pixels (unlit draws, the preview rig, the
 // heatmap) alpha 0, which the post pass passes through. The aerial perspective and ACES are applied
-// by the post pass (the in-shader sRGB path of the retired legacy samples was removed by 0043:T001,
-// ADR-0042; the aerial-perspective bindings below stay part of the shared set 0 layout until M43).
+// by the post pass.
 static const float kDisplayReferredAlpha = 0.0;
 
-static const uint kInvalidBindlessIndex = 0xFFFFFFFFu;
 static const float kPi = 3.14159265358979323846;
-
-// Must match engine/lighting/include/aurore/lighting/cluster_config.hpp
-// exactly (see light_culling.comp.slang's identical duplication).
-static const uint kClusterGridX = 16;
-static const uint kClusterGridY = 9;
-static const uint kClusterGridZ = 24;
-static const uint kMaxLightsPerCluster = 32;
-static const uint kLightTypePoint = 1;
-
-// Must match engine/shadows/include/aurore/shadows/cascade_data.hpp's
-// kCascadeCount/kShadowMapResolution exactly (spec 0009 T012 - shaders
-// cannot depend on engine/shadows, per ADR-0003 layering, same
-// duplicated-and-cross-checked-constant pattern as the cluster
-// constants above).
-static const uint kCascadeCount = 4;
-static const float kShadowMapResolution = 2048.0;
 
 // Provisional shadow-mapping tuning constants (T014 tunes these against
 // real geometry - see file header comment).
@@ -112,116 +95,14 @@ static const float kShadowNormalOffsetTexels = 2.0;
 // (scene_renderer::kShadowFadeFraction).
 static const float kShadowFadeFraction = 0.1;
 
-struct PushConstants {
-    float4x4 view_projection;
-    uint bindless_texture_index;
-    uint material_index;
-    float3 camera_position;
-    float3 camera_forward;
-    float screen_width;
-    float screen_height;
-    float near_plane;
-    float far_plane;
-};
-
-// Must match aurore::lighting::LightData
-// (engine/lighting/include/aurore/lighting/light_data.hpp) byte-for-
-// byte under std430 (storage buffer) layout rules - verified via the
-// reflection JSON (tests/test_shader_ports.cpp), not assumed. The pad is three
-// scalars, not a float3: a float3 is 16-byte aligned in std430, which moved it to
-// offset 48 and made the element stride 64 instead of 48 (0021:T004 found that every light
-// but a few was read from the wrong offset).
-struct LightData {
-    float3 position_or_direction;
-    float range;
-    float3 color;
-    float intensity;
-    uint type;
-    float _pad0;
-    float _pad1;
-    float _pad2;
-};
-
-// Must match aurore::lighting::ClusterLightRange exactly.
-struct ClusterLightRange {
-    uint offset;
-    uint count;
-};
-
-// Must match aurore::shadows::ShadowCascadeData
-// (engine/shadows/include/aurore/shadows/cascade_data.hpp) byte-for-
-// byte under std430 layout rules exactly (spec 0009 T012 - mirrors
-// LightData/ClusterLightRange's verification style, `slangc -target
-// glsl` layout inspection, not just assumed field order). Compiled out
-// entirely when ENABLE_SHADOWS = 0 (spec 0009 T013) - the fixed RHI
-// pipeline layout still declares bindings 5/6 regardless (created once,
-// shared by every pipeline variant), but this permutation's SPIR-V
-// simply never references them, which Vulkan allows.
-//
-// The pad is three scalars, not a float3: std430 aligns a float3 to 16, which
-// put it at offset 80 and made the element stride 96 instead of the CPU's 80
-// (0021:T005 found that every cascade but 0 was read from the wrong offset;
-// LightData had the same defect, 0021:T004).
-#if ENABLE_SHADOWS
-struct ShadowCascadeData {
-    float4x4 view_projection;
-    float far_split_depth;
-    float texel_world_size; // m: one shadow-map texel of this cascade (0038:T005b)
-    float _pad1;
-    float _pad2;
-};
-#endif
-
 [[vk::push_constant]]
-PushConstants pc;
+LitPushConstants pc;
 
-[[vk::binding(0, 0)]]
-Sampler2D textures[];
-
-[[vk::binding(2, 0)]]
-StructuredBuffer<LightData> lights;
-
-[[vk::binding(3, 0)]]
-StructuredBuffer<ClusterLightRange> clusterRanges;
-
-[[vk::binding(4, 0)]]
-StructuredBuffer<uint> lightIndexList;
+#include "scene_block.slang"
+#include "bindless.slang"
 
 #include "environment_params.slang"
-
-#if ENABLE_SHADOWS
-[[vk::binding(5, 0)]]
-StructuredBuffer<ShadowCascadeData> shadowCascades;
-
-[[vk::binding(6, 0)]]
-Sampler2DArrayShadow shadowMap;
-#endif
-
-// The device-global environment (ADR-0023 section 4, 0024:T001 and T003a): set 0, bindings 7 to 9
-// (aurore::rhi::kEnvironment*DescriptorBinding). A device that has none bound exposes 1 x 1
-// placeholders and a zeroed record (has_environment = 0), so these are always valid to read.
-// The record's layout is pinned in environment_params.slang.
-[[vk::binding(7, 0)]]
-SamplerCube<float4> environmentSpecular;
-
-[[vk::binding(8, 0)]]
-Sampler2D environmentBrdf;
-
-[[vk::binding(9, 0)]]
-StructuredBuffer<EnvironmentParams> environmentParams;
-
-// The device-global aerial perspective (ADR-0033 section 3, 0035:T002a): the camera froxel volume
-// (set 0, binding 13) and the atmosphere record (binding 14). Placeholders and a zeroed record
-// without a sky, and the record's aerial-perspective flag is set only once the bound volume has
-// been written, so the volume is read only then.
-#include "atmosphere_common.slang"
-
-[[vk::binding(13, 0)]]
-Sampler3D<float4> atmosphereAerialPerspective;
-
-[[vk::binding(14, 0)]]
-StructuredBuffer<AtmosphereParams> atmosphere;
-
+#include "frame_block.slang"
 #include "tone_mapping.slang"
 
 // Cook-Torrance BRDF for one light's already-attenuated radiance
@@ -273,7 +154,7 @@ float slice_to_z(uint slice) {
 // ENABLE_SHADOWS = 0 (spec 0009 T013).
 #if ENABLE_SHADOWS
 float compute_shadow_factor(float3 worldPosition, float3 N, float3 sun_L, float view_z) {
-    const float shadow_end = shadowCascades[kCascadeCount - 1].far_split_depth;
+    const float shadow_end = frame.shadow_cascades[kCascadeCount - 1].far_split_depth;
     if (view_z >= shadow_end) {
         return 1.0;
     }
@@ -281,7 +162,7 @@ float compute_shadow_factor(float3 worldPosition, float3 N, float3 sun_L, float 
                                 max(shadow_end * kShadowFadeFraction, 1e-4));
     uint cascade_index = kCascadeCount - 1;
     for (uint i = 0; i < kCascadeCount; ++i) {
-        if (view_z <= shadowCascades[i].far_split_depth) {
+        if (view_z <= frame.shadow_cascades[i].far_split_depth) {
             cascade_index = i;
             break;
         }
@@ -292,10 +173,10 @@ float compute_shadow_factor(float3 worldPosition, float3 N, float3 sun_L, float 
     // without needing an excessively large depth bias.
     const float3 offset_world_position =
         worldPosition +
-        N * (kShadowNormalOffsetTexels * shadowCascades[cascade_index].texel_world_size);
+        N * (kShadowNormalOffsetTexels * frame.shadow_cascades[cascade_index].texel_world_size);
 
     const float4 light_clip =
-        mul(float4(offset_world_position, 1.0), shadowCascades[cascade_index].view_projection);
+        mul(float4(offset_world_position, 1.0), frame.shadow_cascades[cascade_index].view_projection);
     const float3 light_ndc = light_clip.xyz / light_clip.w;
     const float2 shadow_uv = light_ndc.xy * 0.5 + 0.5;
 
@@ -305,12 +186,13 @@ float compute_shadow_factor(float3 worldPosition, float3 N, float3 sun_L, float 
     const float bias = max(kShadowBiasMax * (1.0 - NoL), kShadowBiasMin);
     const float compare_depth = light_ndc.z - bias;
 
-    const float texel_size = 1.0 / kShadowMapResolution;
+    const float texel_size = 1.0 / float(kShadowMapResolution);
     float shadow_sum = 0.0;
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
             const float2 tap_uv = shadow_uv + float2(float(dx), float(dy)) * texel_size;
-            shadow_sum += shadowMap.SampleCmp(float3(tap_uv, float(cascade_index)), compare_depth);
+            shadow_sum += frame.shadow_map.SampleCmp(
+                frame.shadow_sampler, float3(tap_uv, float(cascade_index)), compare_depth);
         }
     }
     return lerp(shadow_sum / 9.0, 1.0, fade);
@@ -332,7 +214,6 @@ float3 heatmap_color(uint count) {
     return lerp(kStops[i0], kStops[i0 + 1], frac);
 }
 
-
 // Image-based ambient light (ADR-0023 sections 3 to 5 and 7, 0024:T003a). The environment image
 // is authored in its own frame (environment_direction in environment_params.slang rotates a world
 // direction into it by the authored yaw). The path is
@@ -349,24 +230,29 @@ float3 environment_ambient(EnvironmentParams env, float3 N, float3 V, float3 alb
                            float perceptual_roughness, float metallic, float occlusion) {
     const float NoV = max(dot(N, V), 1e-4);
     const float3 F0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
-    const float2 dfg = environmentBrdf.SampleLevel(float2(NoV, perceptual_roughness), 0.0).rg;
+    const float2 dfg = frame.environment_brdf
+                           .SampleLevel(frame.linear_clamp, float2(NoV, perceptual_roughness), 0.0)
+                           .rg;
     const float3 specular_weight = F0 * dfg.x + float3(dfg.y, dfg.y, dfg.y);
     const float3 R = reflect(-V, N);
     const float lod = perceptual_roughness * max(env.mip_count - 1.0, 0.0);
     const float3 prefiltered =
-        environmentSpecular.SampleLevel(environment_direction(env, R), lod).rgb;
-    const float3 irradiance = max(
-        evaluate_environment_diffuse_sh(env, environment_direction(env, N)), float3(0.0, 0.0, 0.0));
+        frame.environment_specular
+            .SampleLevel(frame.linear_clamp, environment_direction(env, R), lod)
+            .rgb;
+    const float3 irradiance =
+        max(evaluate_environment_diffuse_sh(frame.environment_diffuse[0], environment_direction(env, N)),
+            float3(0.0, 0.0, 0.0));
     const float3 kd = (1.0 - metallic) * saturate(float3(1.0, 1.0, 1.0) - specular_weight);
     return (kd * albedo * irradiance + prefiltered * specular_weight) * (env.intensity * occlusion);
 }
 
 // The preview rig (instance flag bit 1, ADR-0022 section 2, 0023:T003): three fixed directional
 // lights expressed relative to the camera (key from the upper left, a cooler fill from the right,
-// a rim from behind) and a raised constant ambient term. It reads no device light, cluster or
+// a rim from behind) and a raised constant ambient term. It reads no light, cluster or
 // shadow data, so a thumbnail never depends on the scene's lighting state. The BRDF is the scene's
 // own, so a metal stays dark here even when the scene has an environment (ADR-0023 section 5: the
-// rig never reads the device-global environment and the preview renderer never writes it).
+// rig never reads the environment).
 // The constants are provisional look values, tuned by eye against the real previews.
 float3 preview_rig_color(float3 N, float3 V, float3 albedo, float roughness, float metallic,
                          float occlusion) {
@@ -424,10 +310,10 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
     // In cd/m2 (ADR-0033 section 5): the relative 0.03 of before, scaled like the migrated lights,
     // so at the default exposure it shades exactly as before.
     static const float3 kAmbientColor = float3(0.03, 0.03, 0.035) * kRelativeIntensityScale;
-    // Ambient light (ADR-0023 sections 3 to 5): the device-global environment when one is bound
+    // Ambient light (ADR-0023 sections 3 to 5): the frame's environment when it has one
     // (has_environment), the constant term otherwise.
     float3 color;
-    const EnvironmentParams environment = environmentParams[0];
+    const EnvironmentParams environment = frame.environment[0];
     if ((environment.flags & kEnvironmentFlagHasEnvironment) != 0u) {
         color = environment_ambient(environment, N, V, albedo, perceptual_roughness, metallic,
                                     occlusion);
@@ -439,7 +325,7 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
     // research.md Question 3). Its contribution is attenuated by the
     // cascaded shadow map's shadow factor (spec 0009 T012) - point
     // lights below are unshadowed (deferred, research.md Question 3).
-    const LightData sun = lights[0];
+    const LightData sun = frame.lights[0];
     const float3 sun_L = normalize(-sun.position_or_direction);
 #if ENABLE_SHADOWS
     const float shadow_factor =
@@ -447,7 +333,7 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
 #else
     // spec 0009 T013: shadows disabled - compiled out entirely, not
     // just multiplied by 1.0, so this permutation never touches the
-    // shadowCascades/shadowMap bindings at all.
+    // cascades or the shadow map at all.
     const float shadow_factor = 1.0;
 #endif
     color += evaluate_brdf(N, V, sun_L, albedo, roughness, metallic,
@@ -474,7 +360,7 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
 
     // Beyond the clusters' range (far_plane carries SceneRenderer's cluster_range, ADR-0036
     // section 4) no point light reaches the surface.
-    ClusterLightRange range = clusterRanges[cluster_index];
+    ClusterLightRange range = frame.cluster_ranges[cluster_index];
     if (view_z > pc.far_plane) {
         range.count = 0;
     }
@@ -483,8 +369,8 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
     return float4(heatmap_color(range.count), kDisplayReferredAlpha);
 #else
     for (uint i = 0; i < range.count; ++i) {
-        const uint light_index = lightIndexList[range.offset + i];
-        const LightData point_light = lights[light_index];
+        const uint light_index = frame.light_indices[range.offset + i];
+        const LightData point_light = frame.lights[light_index];
         const float3 to_light = point_light.position_or_direction - worldPosition;
         const float dist = length(to_light);
         const float3 point_L = to_light / max(dist, 1e-4);

@@ -30,9 +30,12 @@ add_executable(aurore_tests
     test_rhi_types.cpp
     test_vulkan_readback.cpp
     test_gpu_timestamps.cpp
+    test_gpu_frame_recovery.cpp
+    test_upload_service.cpp
     test_editor_gpu_timing.cpp
     test_sampled_image.cpp
     test_compute_job.cpp
+    test_bind_group.cpp
     test_rhi_volumes.cpp
     test_render_graph.cpp
     test_deletion_queue.cpp
@@ -40,6 +43,9 @@ add_executable(aurore_tests
     test_shader_permutation.cpp
     test_shader_compiler.cpp
     test_shader_cache.cpp
+    test_shader_library.cpp
+    test_metal_probe.cpp
+    test_gpu_layouts.cpp
     test_hot_reload_watcher.cpp
     test_shader_ports.cpp
     test_material_params.cpp
@@ -171,20 +177,37 @@ target_compile_definitions(aurore_tests
     PRIVATE
         AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
         AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
+        AURORE_METAL_PROBE_LIST="${CMAKE_SOURCE_DIR}/.specify/specs/0044-backend-neutral-rhi/metal-probe-failures.txt"
         AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
         AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"
         AURORE_IMAGE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/images"
+        AURORE_GPU_LAYOUT_PROBES_DIR="${CMAKE_BINARY_DIR}/engine/gpu_layouts/probes"
 )
+
+# The shader directories test_gpu_layouts.cpp walks: every one whose shaders use a layout module.
+set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
+if (AURORE_BUILD_SAMPLES)
+    foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
+        string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
+        add_dependencies(aurore_tests ${_aurore_sample}_shaders)
+    endforeach ()
+endif ()
+target_compile_definitions(aurore_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
 
 # stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of
 # test_vegetation_scene.cpp (0038:T004b); its implementation lives in that test file only.
 find_package(Stb REQUIRED)
 target_include_directories(aurore_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 
+# gpu_bench.hpp drives the Vulkan backend's resources and upload service directly (0044:T005).
+find_package(VulkanMemoryAllocator CONFIG REQUIRED)
+
 target_link_libraries(aurore_tests
     PRIVATE
+        GPUOpen::VulkanMemoryAllocator
         aurore_editor_core
         aurore_cli_core
+        aurore_gpu_layout_gen_core
         aurore_engine
         aurore_compiler_options
         Catch2::Catch2WithMain

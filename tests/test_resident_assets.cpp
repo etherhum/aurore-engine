@@ -7,7 +7,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -16,7 +15,9 @@
 #include <vector>
 
 #include "counting_device.hpp"
+#include "material_slots.hpp"
 #include "project_test_support.hpp"
+#include "record_bytes.hpp"
 
 using aurore::assets::AssetKind;
 using aurore::assets::AssetManager;
@@ -33,6 +34,7 @@ using aurore::rhi::Format;
 using aurore::rhi::kInvalidBindlessIndex;
 using aurore::test::count_temporary_files;
 using aurore::test::CountingDevice;
+using aurore::test::leave_free_slots;
 using aurore::test::TempDir;
 using aurore::test::write_project;
 using aurore::test::write_sidecar;
@@ -88,12 +90,10 @@ struct ResidentProject {
     }
 };
 
-MaterialParams params_of(const CountingDevice& device, std::uint32_t slot) {
-    const std::vector<std::uint8_t>& bytes = device.material_bytes(slot);
-    REQUIRE(bytes.size() == sizeof(MaterialParams));
-    MaterialParams params;
-    std::memcpy(&params, bytes.data(), sizeof(params));
-    return params;
+// The record a draw of `slot` reads.
+MaterialParams params_of(AssetManager& manager, std::uint32_t slot) {
+    REQUIRE(slot < manager.material_table().records().size());
+    return manager.material_table().records()[slot];
 }
 
 std::string read_text(const std::filesystem::path& path) {
@@ -234,9 +234,9 @@ TEST_CASE("a material resolves its five maps into the resident caches",
           manager.find_texture(normal, TextureRole::Data)->bindless_index);
     CHECK(manager.find_texture(orm, TextureRole::Color) == nullptr);
 
-    // The device record holds the factors and the bindless index of every slot.
-    REQUIRE(device.live_materials() == 1);
-    const MaterialParams params = params_of(device, resident->instance.material_index());
+    // The record holds the factors and the bindless index of every slot.
+    REQUIRE(manager.material_table().size() == 1);
+    const MaterialParams params = params_of(manager, resident->instance.material_index());
     CHECK(params.albedo[0] == 0.5F);
     CHECK(params.albedo[1] == 0.25F);
     CHECK(params.albedo[2] == 0.75F);
@@ -252,7 +252,7 @@ TEST_CASE("a material resolves its five maps into the resident caches",
     CHECK(params.flags == 0);
 
     CHECK(manager.resolve_material(id).status == ResolveStatus::AlreadyLoaded);
-    CHECK(device.materials_created() == 1);
+    CHECK(manager.material_table().size() == 1);
 }
 
 TEST_CASE("an unusable texture empties its slot and leaves the rest of the material intact",
@@ -339,7 +339,7 @@ TEST_CASE("an invalid material file is unresolvable and caches nothing",
     CHECK(manager.resolve_material(garbage).status == ResolveStatus::ImportFailed);
 
     // Never half-loaded: no slot, no texture, no entry.
-    CHECK(device.materials_created() == 0);
+    CHECK(manager.material_table().records().empty());
     CHECK(device.textures_created() == 0);
     CHECK(manager.find_material(out_of_range) == nullptr);
 }
@@ -353,9 +353,9 @@ TEST_CASE("material capacity exhaustion fails the resolve before anything is cac
     textured.texture(TextureSlot::BaseColor) = project.add_texture("Textures/color.png");
     const AssetId second = project.add_material("Materials/b.material.json", textured);
     CountingDevice device;
-    device.set_material_capacity(1);
     AssetManager manager(device);
     manager.open_project(project.open());
+    const auto held = leave_free_slots(manager.material_table(), 1);
 
     REQUIRE(manager.resolve_material(first).ok());
     const auto refused = manager.resolve_material(second);
@@ -363,12 +363,12 @@ TEST_CASE("material capacity exhaustion fails the resolve before anything is cac
     CHECK(refused.status == ResolveStatus::ImportFailed);
     CHECK_THAT(refused.detail, ContainsSubstring("capacity"));
     CHECK(manager.find_material(second) == nullptr);
-    CHECK(device.live_materials() == 1);
+    CHECK(manager.material_table().free_count() == 0);
     // The refusal came before any texture was resolved.
     CHECK(device.textures_created() == 0);
 }
 
-TEST_CASE("update_material reuses the device slot, marks the material dirty and is atomic",
+TEST_CASE("update_material reuses the table slot, marks the material dirty and is atomic",
           "[assets][resident][material]") {
     const ResidentProject project;
     const AssetId color = project.add_texture("Textures/color.png");
@@ -388,16 +388,14 @@ TEST_CASE("update_material reuses the device slot, marks the material dirty and 
         edited.roughness_factor = 0.2F;
         edited.metallic_factor = 0.9F;
         edited.texture(TextureSlot::Normal) = other;
-        const std::size_t updates = device.material_updates();
 
         CHECK(manager.update_material(id, edited).status == ResolveStatus::Loaded);
 
         const aurore::assets::ResidentMaterial* resident = manager.find_material(id);
         CHECK(resident->asset == edited);
         CHECK(resident->instance.material_index() == slot);
-        CHECK(device.materials_created() == 1);
-        CHECK(device.material_updates() == updates + 1);
-        const MaterialParams params = params_of(device, slot);
+        CHECK(manager.material_table().size() == 1);
+        const MaterialParams params = params_of(manager, slot);
         CHECK(params.roughness == 0.2F);
         CHECK(params.metallic == 0.9F);
         CHECK(resident->texture_indices[static_cast<std::size_t>(TextureSlot::Normal)] ==
@@ -411,24 +409,24 @@ TEST_CASE("update_material reuses the device slot, marks the material dirty and 
             edited.texture(TextureSlot::BaseColor) = AssetId::null();
             CHECK(manager.update_material(id, edited).ok());
             CHECK(manager.find_material(id)->texture_indices[0] == kInvalidBindlessIndex);
-            CHECK(params_of(device, slot).base_color_texture == kInvalidBindlessIndex);
+            CHECK(params_of(manager, slot).base_color_texture == kInvalidBindlessIndex);
         }
     }
 
     SECTION("an unchanged material is not an edit") {
-        const std::size_t updates = device.material_updates();
+        const MaterialParams before = params_of(manager, slot);
         CHECK(manager.update_material(id, file).status == ResolveStatus::AlreadyLoaded);
         CHECK_FALSE(manager.material_dirty(id));
-        CHECK(device.material_updates() == updates);
+        CHECK(aurore::test::same_bytes(params_of(manager, slot), before));
     }
 
     SECTION("a refused edit changes nothing") {
-        const std::size_t updates = device.material_updates();
+        const MaterialParams before = params_of(manager, slot);
         const std::size_t textures = device.textures_created();
         const auto unchanged = [&] {
             CHECK(manager.find_material(id)->asset == file);
             CHECK_FALSE(manager.material_dirty(id));
-            CHECK(device.material_updates() == updates);
+            CHECK(aurore::test::same_bytes(params_of(manager, slot), before));
             CHECK(device.textures_created() == textures);
         };
 
@@ -634,8 +632,7 @@ TEST_CASE("create_material_asset needs an open project", "[assets][resident][mat
                       ContainsSubstring("no project is open"));
 }
 
-TEST_CASE("destroying the manager frees every resident texture and material slot",
-          "[assets][resident][lifetime]") {
+TEST_CASE("destroying the manager frees every resident texture", "[assets][resident][lifetime]") {
     const ResidentProject project;
     const AssetId color = project.add_texture("Textures/color.png");
     const AssetId normal = project.add_texture("Textures/normal.png");
@@ -653,12 +650,10 @@ TEST_CASE("destroying the manager frees every resident texture and material slot
         // First material: color (sRGB), normal (linear), orm (linear). Second: normal (sRGB),
         // orm (linear, already resident), color (linear). Five distinct (image, role) textures.
         CHECK(device.live_textures() == 5);
-        CHECK(device.live_materials() == 2);
+        CHECK(manager.material_table().size() == 2);
     }
     CHECK(device.live_textures() == 0);
-    CHECK(device.live_materials() == 0);
     CHECK(device.textures_destroyed() == device.textures_created());
-    CHECK(device.materials_destroyed() == device.materials_created());
 }
 
 TEST_CASE("an edit that changes two textures is all-or-nothing", "[assets][resident][material]") {

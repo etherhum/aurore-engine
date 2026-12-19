@@ -1,12 +1,10 @@
 // grass.slang - the procedural ground grass's shared maths (ADR-0037 sections 1, 5 and 6,
 // 0038:T003b). Included (never compiled alone) by grass_generate.comp.slang and grass.vert.slang,
-// after vegetation_params.slang.
+// after layouts.vegetation.
 //
 // The C++ mirror is aurore::scene_renderer's grass_logic.{hpp,cpp}, tested window-free; the
 // constants below must match its own.
 
-static const uint kGrassBladeIndexCount = 15;
-static const uint kGrassBladeSize = 32; // scene_renderer::GrassBlade
 static const float kGrassThinStart = 0.25;
 static const float kGrassShrinkSharpness = 3.0;
 static const float kGrassMaxLean = 0.35;

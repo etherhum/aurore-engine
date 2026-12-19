@@ -1,7 +1,7 @@
 // grass_generate.comp.slang - ADR-0037 section 1 (0038:T003b): the procedural ground grass's
-// generation and culling. The grass buffer (set 1 binding 5, one storage range) holds the one
+// generation and culling. The grass buffer (pass.grass, one storage range) holds the one
 // indirect draw's arguments, the terrain's heights and layer weights and the generated blades, at
-// the byte offsets of the VegetationParams record's grass block (set 0 binding 18); its C++ twin
+// the byte offsets of the VegetationParams record's grass block (pass.params); its C++ twin
 // is scene_renderer/grass_logic.{hpp,cpp} (grass_blade), whose maths this shader mirrors.
 //
 // Mode 0 (one thread): resets the arguments (the blade strip's index count, no instance).
@@ -12,34 +12,27 @@
 // capacity is not written.
 // Mode 2 (one thread): clamps the instance count to the capacity.
 
-#include "vegetation_params.slang"
+import layouts.vegetation;
 #include "grass.slang"
 
-[[vk::binding(18, 0)]]
-StructuredBuffer<VegetationParams> vegetation_params;
-
-[[vk::binding(5, 1)]]
-RWByteAddressBuffer grass;
-
-// Matches aurore::scene_renderer's GrassPushConstants (16 B).
-struct PushConstants {
-    uint mode; // 0: reset, 1: generate, 2: clamp
-    uint _pad0;
-    uint _pad1;
-    uint _pad2;
+struct PassResources {
+    StructuredBuffer<VegetationParams> params; // one record
+    RWByteAddressBuffer grass;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+GrassPushConstants pc;
 
 float sample_height(VegetationParams params, uint x, uint z) {
     const uint index = z * params.grass_sample_count + x;
-    const uint word = grass.Load(params.grass_heights_offset + (index >> 1u) * 4u);
+    const uint word = pass.grass.Load(params.grass_heights_offset + (index >> 1u) * 4u);
     return float((index & 1u) != 0u ? word >> 16u : word & 0xFFFFu);
 }
 
 float4 sample_weights(VegetationParams params, uint x, uint z) {
-    const uint word = grass.Load(params.grass_weights_offset + (z * params.grass_sample_count + x) * 4u);
+    const uint word = pass.grass.Load(params.grass_weights_offset + (z * params.grass_sample_count + x) * 4u);
     return float4(float(word & 0xFFu), float((word >> 8u) & 0xFFu), float((word >> 16u) & 0xFFu),
                   float(word >> 24u));
 }
@@ -84,24 +77,24 @@ bool ground_at(VegetationParams params, float x, float z, out float height, out 
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 id: SV_DispatchThreadID) {
-    const VegetationParams params = vegetation_params[0];
+    const VegetationParams params = pass.params[0];
     if ((params.flags & kVegetationFlagGrass) == 0u) {
         return;
     }
     const uint args = params.grass_args_offset;
     if (pc.mode == 0u) {
         if (id.x == 0u && id.y == 0u) {
-            grass.Store(args + 0u, kGrassBladeIndexCount);
-            grass.Store(args + 4u, 0u);
-            grass.Store(args + 8u, 0u);
-            grass.Store(args + 12u, 0u);
-            grass.Store(args + 16u, 0u);
+            pass.grass.Store(args + 0u, kGrassBladeIndexCount);
+            pass.grass.Store(args + 4u, 0u);
+            pass.grass.Store(args + 8u, 0u);
+            pass.grass.Store(args + 12u, 0u);
+            pass.grass.Store(args + 16u, 0u);
         }
         return;
     }
     if (pc.mode == 2u) {
         if (id.x == 0u && id.y == 0u) {
-            grass.Store(args + 4u, min(grass.Load(args + 4u), params.grass_capacity));
+            pass.grass.Store(args + 4u, min(pass.grass.Load(args + 4u), params.grass_capacity));
         }
         return;
     }
@@ -148,14 +141,14 @@ void main(uint3 id: SV_DispatchThreadID) {
         return;
     }
     uint slot;
-    grass.InterlockedAdd(args + 4u, 1u, slot);
+    pass.grass.InterlockedAdd(args + 4u, 1u, slot);
     if (slot >= params.grass_capacity) {
         return;
     }
     const uint variation = uint(round(saturate(random[7]) * 255.0)) |
                            (uint(round(saturate(random[8]) * 255.0)) << 8u);
     const uint address = params.grass_output_offset + slot * kGrassBladeSize;
-    grass.Store4(address, uint4(asuint(x), asuint(ground_height), asuint(z), asuint(height)));
-    grass.Store4(address + 16u, uint4(asuint(width), asuint(random[6] * kGrassTwoPi),
+    pass.grass.Store4(address, uint4(asuint(x), asuint(ground_height), asuint(z), asuint(height)));
+    pass.grass.Store4(address + 16u, uint4(asuint(width), asuint(random[6] * kGrassTwoPi),
                                       grass_pack_normal(ground_normal), variation));
 }

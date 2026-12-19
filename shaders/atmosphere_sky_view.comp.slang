@@ -1,40 +1,28 @@
 // atmosphere_sky_view.comp.slang - ADR-0033 section 1 (0035:T002): the per-frame sky-view lookup.
 // Texel (x, y) is the view direction of the sky-view mapping (atmosphere_common.slang: x from the
 // azimuth relative to the sun, y from the zenith angle with the horizon at 0.5) seen from the
-// camera of the device-global AtmosphereParams record: the single-scattered (Rayleigh and Mie) and
+// camera of the frame's AtmosphereParams record: the single-scattered (Rayleigh and Mie) and
 // multiple-scattered luminance per unit sun illuminance along that ray, marched in `steps` uniform
 // steps to the ground or the top of the atmosphere, plus the ground's Lambert bounce. The sun's
-// transmittance and the multiple scattering come from the device-global lookups (set 0, bindings
-// 10 and 11, in ComputeShaderReadOnly while this runs); the output is the storage slot of the
-// compute set. Mirrors lighting::reference_sky_view_texel (the CPU oracle).
+// transmittance and the multiple scattering come from the settings-dependent lookups (in
+// ComputeShaderReadOnly while this runs). Everything is in the pass block. Mirrors
+// lighting::reference_sky_view_texel (the CPU oracle).
+import layouts.atmosphere;
 #include "atmosphere_common.slang"
 
-[[vk::binding(10, 0)]]
-Sampler2D<float4> atmosphereTransmittance;
-
-[[vk::binding(11, 0)]]
-Sampler2D<float4> atmosphereMultiScattering;
-
-[[vk::binding(14, 0)]]
-StructuredBuffer<AtmosphereParams> atmosphere;
-
-[[vk::binding(2, 1)]] [format("rgba16f")]
-RWTexture2DArray<float4> destination;
-
-// Matches aurore::scene_renderer's SkyViewPushConstants (32 B).
-struct PushConstants {
-    uint width;
-    uint height;
-    uint steps;
-    uint _pad0;
-    float transmittance_width;
-    float transmittance_height;
-    float multi_scattering_size;
-    float _pad1;
+struct PassResources {
+    StructuredBuffer<AtmosphereParams> atmosphere;
+    Texture2D<float4> transmittance;
+    Texture2D<float4> multi_scattering;
+    SamplerState linear_clamp;
+    [format("rgba16f")]
+    RWTexture2DArray<float4> destination;
 };
 
+ParameterBlock<PassResources> pass;
+
 [[vk::push_constant]]
-PushConstants pc;
+SkyViewPushConstants pc;
 
 float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     if (mu_s < -planet_horizon_sine(params, r)) {
@@ -42,14 +30,14 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     }
     const float2 uv = transmittance_lookup_uv(params, r, mu_s,
                                               float2(pc.transmittance_width, pc.transmittance_height));
-    return atmosphereTransmittance.SampleLevel(uv, 0.0).rgb;
+    return pass.transmittance.SampleLevel(pass.linear_clamp, uv, 0.0).rgb;
 }
 
 [shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.width || id.y >= pc.height) {
         return;
     }
-    const AtmosphereParams params = atmosphere[0];
+    const AtmosphereParams params = pass.atmosphere[0];
     const float r = length(params.camera_position);
     const float3 up = r > 0.0 ? params.camera_position / r : float3(0.0, 1.0, 0.0);
     const float mu_s = clamp(dot(up, params.sun_direction), -1.0, 1.0);
@@ -85,8 +73,9 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
             const float altitude = ri - params.bottom_radius;
             const AtmosphereMedium medium = sample_atmosphere_medium(params, altitude);
             const float mu_i = dot(p / ri, sun);
-            const float3 multi = atmosphereMultiScattering
-                                     .SampleLevel(multi_scattering_lookup_uv(
+            const float3 multi = pass.multi_scattering
+                                     .SampleLevel(pass.linear_clamp,
+                                                  multi_scattering_lookup_uv(
                                                       params, mu_i, altitude, pc.multi_scattering_size),
                                                   0.0)
                                      .rgb;
@@ -105,5 +94,5 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
                          max(mu_g, 0.0) * params.ground_albedo / kAtmospherePi;
         }
     }
-    destination[uint3(id.xy, 0)] = float4(luminance, 1.0);
+    pass.destination[uint3(id.xy, 0)] = float4(luminance, 1.0);
 }

@@ -9,77 +9,26 @@
 // before optimizing, per the constitution's priority order; revisit
 // only if profiling shows this pass is a real bottleneck).
 //
-// Cluster grid/light constants mirror
-// engine/lighting/include/aurore/lighting/cluster_config.hpp exactly
-// (kClusterGridX/Y/Z, kMaxLights, kMaxLightsPerCluster) - duplicated
-// here rather than shared via a common include, matching this
-// codebase's existing pattern of cross-checked-but-duplicated GPU
-// struct/constant declarations between C++ and each Slang shader file
-// (see MaterialParams/LightData's precedent).
-//
-// LightData/ClusterLightRange struct layouts must match
-// engine/lighting/include/aurore/lighting/light_data.hpp byte-for-byte
-// - verified via `slangc -target glsl`, not assumed (mirrors M5 T012/
-// M6 T007/M7's technique).
+// The grid constants and the records are layouts/lighting.slang.
 //
 // Directional lights are NOT tested/culled here (research.md Question
 // 3) - a directional light affects every cluster and is instead added
 // unconditionally by the fragment shader (T010), not stored in any
 // cluster's index list; this pass only processes Point-type lights.
 
-static const uint kClusterGridX = 16;
-static const uint kClusterGridY = 9;
-static const uint kClusterGridZ = 24;
-static const uint kMaxLightsPerCluster = 32;
-
-static const uint kLightTypePoint = 1;
-
-// Three scalar pads, not a float3 (16-byte aligned in std430, which made the stride 64): the
-// 48-byte layout must match aurore::lighting::LightData (tests/test_shader_ports.cpp).
-struct LightData {
-    float3 position_or_direction;
-    float range;
-    float3 color;
-    float intensity;
-    uint type;
-    float _pad0;
-    float _pad1;
-    float _pad2;
-};
-
-struct ClusterLightRange {
-    uint offset;
-    uint count;
-};
-
-// Per-frame camera data needed to reconstruct each cluster's view-space
-// AABB and to transform light positions into view space for the
-// sphere-vs-AABB test - discovered necessary during implementation
-// (T008), not anticipated when compute-pipeline push constants were
-// first added (T005/T007 assumed none needed).
-struct CullingPushConstants {
-    float4x4 view;
-    float near_plane;
-    float far_plane;
-    float tan_half_fov_y;
-    float aspect;
-    uint light_count;
-    uint _pad0;
-    uint _pad1;
-    uint _pad2;
-};
+import layouts.lighting;
 
 [[vk::push_constant]]
 CullingPushConstants pc;
 
-[[vk::binding(2, 0)]]
-StructuredBuffer<LightData> lights;
+// The buffers the frame block (frame_block.slang) hands to the passes that shade.
+struct PassResources {
+    StructuredBuffer<LightData> lights;
+    RWStructuredBuffer<ClusterLightRange> cluster_ranges;
+    RWStructuredBuffer<uint> light_indices;
+};
 
-[[vk::binding(3, 0)]]
-RWStructuredBuffer<ClusterLightRange> clusterRanges;
-
-[[vk::binding(4, 0)]]
-RWStructuredBuffer<uint> lightIndexList;
+ParameterBlock<PassResources> pass;
 
 // Logarithmic depth-slice boundary (Doom 2016's published clustered-
 // forward formula, cited in research.md): slice 0 starts at near_plane,
@@ -147,7 +96,7 @@ float slice_to_z(uint slice) {
     uint count = 0;
     const uint base_offset = cluster_index * kMaxLightsPerCluster;
     for (uint i = 0; i < pc.light_count && count < kMaxLightsPerCluster; ++i) {
-        const LightData light = lights[i];
+        const LightData light = pass.lights[i];
         if (light.type != kLightTypePoint) {
             continue;
         }
@@ -159,11 +108,11 @@ float slice_to_z(uint slice) {
         const float3 d = view_pos - closest;
         const float dist_sq = dot(d, d);
         if (dist_sq <= light.range * light.range) {
-            lightIndexList[base_offset + count] = i;
+            pass.light_indices[base_offset + count] = i;
             count++;
         }
     }
 
-    clusterRanges[cluster_index].offset = base_offset;
-    clusterRanges[cluster_index].count = count;
+    pass.cluster_ranges[cluster_index].offset = base_offset;
+    pass.cluster_ranges[cluster_index].count = count;
 }

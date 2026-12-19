@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/rhi/bind_group.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/types.hpp>
@@ -10,6 +11,7 @@
 #include <vk_mem_alloc.h>
 
 #include "vulkan_common.hpp"
+#include "vulkan_upload_service.hpp"
 
 namespace aurore::rhi {
 
@@ -23,6 +25,10 @@ struct VulkanBufferRecord {
     // Set by VulkanDevice::destroy_buffer while the deferred destruction waits for the frames in
     // flight: find_buffer then refuses the handle, so no new descriptor can name it (0035:T001).
     bool retired = false;
+    // Uploads write a mapped GpuOnly buffer in place until the first queue submission after its
+    // creation (VulkanUploadService::submission_count() has moved past this value): no GPU work can
+    // name the buffer before that (0044:T005).
+    std::uint64_t created_at_submission = 0;
 };
 
 struct VulkanImageRecord {
@@ -66,7 +72,7 @@ public:
     // `max_sampler_anisotropy` > 1 enables anisotropic filtering on the shared sampler (the
     // device must have been created with samplerAnisotropy); 0 or 1 keeps it off.
     VulkanResourceManager(VkInstance instance, VkPhysicalDevice physical_device, VkDevice device,
-                          float max_sampler_anisotropy);
+                          float max_sampler_anisotropy, bool memory_budget);
     ~VulkanResourceManager();
 
     VulkanResourceManager(const VulkanResourceManager&) = delete;
@@ -74,7 +80,9 @@ public:
     VulkanResourceManager(VulkanResourceManager&& other) noexcept;
     VulkanResourceManager& operator=(VulkanResourceManager&& other) noexcept;
 
-    [[nodiscard]] BufferHandle create_buffer(const BufferDesc& desc);
+    // `submission_count` is the upload service's at this moment.
+    [[nodiscard]] BufferHandle create_buffer(const BufferDesc& desc,
+                                             std::uint64_t submission_count);
     void destroy_buffer(BufferHandle handle);
     void retire_buffer(BufferHandle handle) noexcept;
 
@@ -88,6 +96,10 @@ public:
     [[nodiscard]] const VulkanBufferRecord* find_buffer(BufferHandle handle) const noexcept;
     void require_uint2_attachment_support() const;
 
+    [[nodiscard]] std::size_t storage_buffer_offset_alignment() const noexcept {
+        return storage_buffer_offset_alignment_;
+    }
+
     // Whether the logical device enabled multiDrawIndirect (ADR-0037 section 8); the command lists
     // read it for draw_indexed_indirect. Set once by the device after creation.
     void set_multi_draw_indirect(bool enabled) noexcept {
@@ -97,31 +109,30 @@ public:
         return multi_draw_indirect_;
     }
 
+    // Writes mapped CpuToGpu memory directly, a GpuOnly buffer the GPU has not seen yet in place
+    // when its memory allows it, and any other buffer through `uploads`.
     void upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
-                            std::size_t size, VkQueue queue, uint32_t queue_family_index);
+                            std::size_t size, VulkanUploadService& uploads);
 
     // Creates a sampled RGBA8 image in `desc.format` (R8G8B8A8_SRGB or _UNORM, validated by the
     // caller with texture_desc_error) with `texture_mip_levels(desc)` levels, uploads `pixels`
-    // (tightly packed, `size` bytes) via a staging buffer + one-time command buffer and, when
-    // more than one level is requested, fills the chain with a linear blit chain (each level is
-    // filtered in the image's own format, so sRGB images are filtered in linear space). Ends in
-    // ShaderReadOnlyOptimal on every level. Mirrors upload_buffer_data's synchronous staging
-    // pattern. Returns an invalid handle (and logs an error) when the extent exceeds the device
-    // limit or the format cannot be blitted/filtered for a mip chain.
+    // (tightly packed, `size` bytes) with `uploads` and, when more than one level is requested,
+    // fills the chain with a linear blit chain (each level is filtered in the image's own format,
+    // so sRGB images are filtered in linear space). Every level is in ShaderReadOnlyOptimal for
+    // every later submission. Returns an invalid handle (and logs an error) when the extent exceeds
+    // the device limit or the format cannot be blitted/filtered for a mip chain.
     [[nodiscard]] ImageHandle create_texture_image(const TextureDesc& desc, const void* pixels,
-                                                   std::size_t size, VkQueue queue,
-                                                   uint32_t queue_family_index);
+                                                   std::size_t size, VulkanUploadService& uploads);
 
     // Creates a sampled R16G16B16A16_SFLOAT image (Device::create_sampled_image, ADR-0023
     // section 4): `desc` was validated by the caller with sampled_image_desc_error. With `size`
     // > 0, `data` (mip-major then layer-major, exactly sampled_image_data_bytes(desc) bytes) is
-    // uploaded through a staging buffer and a one-time command buffer and every level and layer
-    // ends in ShaderReadOnly; with size 0 the image stays in the undefined layout. Returns an
+    // uploaded with `uploads` and every level and layer is in ShaderReadOnly for every later
+    // submission; with size 0 the image stays in the undefined layout. Returns an
     // invalid handle (and logs an error) when the device cannot create the image for the format,
     // usage, extent or layer count; a Vulkan error throws and leaks nothing.
     [[nodiscard]] ImageHandle create_sampled_image(const SampledImageDesc& desc, const void* data,
-                                                   std::size_t size, VkQueue queue,
-                                                   uint32_t queue_family_index);
+                                                   std::size_t size, VulkanUploadService& uploads);
 
     // One shared sampler (linear filtering, trilinear mips with an unbounded LOD range, repeat
     // addressing, anisotropy when enabled at construction).
@@ -129,11 +140,10 @@ public:
         return sampler_;
     }
 
-    // The device-owned sampler of the environment bindings 7 and 8 (ADR-0023 section 4): trilinear
-    // with an unbounded LOD range and clamp-to-edge addressing, no anisotropy (the shared sampler
-    // repeats and would wrap the BRDF lookup at its edges).
-    [[nodiscard]] VkSampler environment_sampler() const noexcept {
-        return environment_sampler_;
+    // The samplers a bind group names (bind_group.hpp, StaticSampler).
+    [[nodiscard]] VkSampler static_sampler(StaticSampler sampler) const noexcept {
+        return sampler == StaticSampler::ShadowCompare ? shadow_compare_sampler_
+                                                       : linear_clamp_sampler_;
     }
 
     [[nodiscard]] VkBuffer get_buffer(BufferHandle handle) const;
@@ -172,11 +182,14 @@ private:
     std::uint32_t max_image_dimension_2d_ = 0;
     std::uint32_t max_image_dimension_3d_ = 0;
     float max_sampler_anisotropy_ = 0.0F;
+    std::size_t storage_buffer_offset_alignment_ = 1;
     bool multi_draw_indirect_ = false;
+    bool in_place_uploads_ = false; // supports_in_place_uploads()
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;
-    VkSampler environment_sampler_ = VK_NULL_HANDLE;
+    VkSampler linear_clamp_sampler_ = VK_NULL_HANDLE;
+    VkSampler shadow_compare_sampler_ = VK_NULL_HANDLE;
 
     std::uint64_t next_buffer_id_ = 1;
     std::uint64_t next_image_id_ = 1;

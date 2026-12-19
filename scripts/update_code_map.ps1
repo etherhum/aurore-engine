@@ -83,7 +83,7 @@ foreach ($module in (Get-ChildItem -LiteralPath (Join-Path $Root 'engine') -Dire
     $cmake = Join-Path $module.FullName 'CMakeLists.txt'
     if (-not (Test-Path -LiteralPath $cmake)) { continue }
     $links = Get-ModuleLinks $cmake "aurore_$($module.Name)"
-    $size = Measure-Files (Get-CodeFiles $module.FullName)
+    $size = Measure-Files @(Get-CodeFiles $module.FullName) # none in a generated module
     $rows.Add("| ``$($module.Name)`` | $links | $($size.Files) | $($size.Lines) | $(Format-Tokens $size.Tokens) |")
 }
 $rows.Add('')
