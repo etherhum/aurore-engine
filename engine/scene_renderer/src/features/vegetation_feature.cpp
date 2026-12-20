@@ -1,0 +1,245 @@
+#include "vegetation_feature.hpp"
+
+#include <aurore/core/logging.hpp>
+#include <aurore/gpu_layouts/shadows.hpp>
+
+#include <cstddef>
+#include <cstring>
+#include <exception>
+#include <format>
+#include <string>
+#include <utility>
+
+namespace aurore::scene_renderer {
+
+namespace rg = render_graph;
+
+VegetationFeature::VegetationFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders,
+                                     bool enabled, bool entity_ids)
+    : device_(device) {
+    if (!enabled) {
+        return;
+    }
+    rhi::ComputePipelineDesc cull{};
+    cull.compute_shader = shaders.load("vegetation_cull.comp");
+    cull.push_constant_size = sizeof(gpu_layouts::VegetationCullPushConstants);
+    cull_pipeline_ = {device, device.create_compute_pipeline(cull)};
+
+    // The meshes' pipelines with the vertex stages that bend the plants in the wind (0038:T003a).
+    for_each_lit_pipeline(
+        shaders, "foliage_mesh.vert", entity_ids,
+        [&](std::size_t variant, std::size_t mode, const rhi::GraphicsPipelineDesc& desc) {
+            lit_pipelines_[variant][mode] = {device, device.create_graphics_pipeline(desc)};
+        });
+    // The casters also read the foliage word (stream 2, location 9).
+    const rhi::VertexAttribute flags =
+        attribute(9, 2, rhi::Format::R32G32_UINT, offsetof(InstanceData, flags));
+    rhi::GraphicsPipelineDesc shadow = caster_pipeline_desc(shaders);
+    shadow.vertex_shader = shaders.load("foliage_shadow.vert");
+    shadow.vertex_input.attributes.push_back(flags);
+    shadow_pipeline_ = {device, device.create_graphics_pipeline(shadow)};
+    rhi::GraphicsPipelineDesc shadow_alpha = alpha_caster_pipeline_desc(shaders);
+    shadow_alpha.vertex_shader = shaders.load("foliage_shadow_alpha.vert");
+    shadow_alpha.vertex_input.attributes.push_back(flags);
+    shadow_alpha_pipeline_ = {device, device.create_graphics_pipeline(shadow_alpha)};
+}
+
+void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
+    active_ = false;
+    culled_ = false;
+    frame.vegetation = {};
+    frame.stats.vegetation_instances = 0;
+    frame.stats.vegetation_uploaded = false;
+    if (!input.upload_environment) {
+        return;
+    }
+    const VegetationInput* vegetation = input.vegetation;
+    if (vegetation == nullptr || !cull_pipeline_.get().valid()) {
+        buffer_ = {};
+        revision_.reset();
+        draws_.clear();
+        return;
+    }
+    if (revision_ != vegetation->revision) {
+        revision_ = vegetation->revision;
+        buffer_ = {};
+        draws_.clear();
+        draw_casts_.clear();
+        const std::string error = vegetation_input_error(*vegetation);
+        if (!error.empty()) {
+            AURORE_LOG_WARN("SceneRenderer", "Vegetation not drawn: {}", error);
+        } else if (!vegetation->instances.empty() && !vegetation->draws.empty()) {
+            create_buffer(*vegetation);
+            frame.stats.vegetation_uploaded = buffer_.get().valid();
+        }
+    }
+    active_ = buffer_.get().valid();
+    // The counts of the buffer's revision, not of this frame's spans.
+    VegetationInput counts = *vegetation;
+    counts.instances = {};
+    counts.types = {};
+    counts.draws = {};
+    frame.vegetation = make_vegetation_params(
+        counts, active_ ? layout_ : VegetationBufferLayout{}, frame.camera.view_projection(),
+        frame.cascades, frame.camera.position, input.time_seconds, frame.quality.vegetation);
+    if (active_) {
+        frame.vegetation.instance_count = instance_count_;
+        frame.vegetation.type_count = type_count_;
+        frame.vegetation.draw_count = static_cast<std::uint32_t>(draws_.size());
+        frame.vegetation.flags = kVegetationFlagActive;
+        frame.stats.vegetation_instances = instance_count_;
+    }
+}
+
+void VegetationFeature::create_buffer(const VegetationInput& input) {
+    layout_ = build_vegetation_buffer(input, slot_bases_);
+    try {
+        buffer_ = create_generated_instances(device_, layout_.total_size, layout_.initial_bytes);
+    } catch (const std::exception& failure) {
+        AURORE_LOG_ERROR("SceneRenderer", "Vegetation buffer not created: {}", failure.what());
+        return;
+    }
+    layout_.initial_bytes.clear();
+    layout_.initial_bytes.shrink_to_fit();
+    draws_.assign(input.draws.begin(), input.draws.end());
+    draw_casts_.assign(draws_.size(), 0);
+    for (const VegetationTypeInput& type : input.types) {
+        for (std::uint32_t d = type.first_draw; d < type.first_draw + type.draw_count; ++d) {
+            draw_casts_[d] = type.cast_shadows ? 1 : 0;
+        }
+    }
+    instance_count_ = static_cast<std::uint32_t>(input.instances.size());
+    type_count_ = static_cast<std::uint32_t>(input.types.size());
+}
+
+void VegetationFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textures,
+                                   const FrameView& frame) {
+    if (!active_) {
+        return;
+    }
+    culled_ = true;
+    textures.plants = import_generated_instances(graph, "plants", buffer_.get());
+    // The buffer is one storage binding, so every dispatch reads and writes all of it: a pass each.
+    const auto add = [&](std::string name, const gpu_layouts::VegetationCullPushConstants& push,
+                         std::uint32_t threads) {
+        graph.add_pass(
+            {.name = std::move(name),
+             .kind = rg::PassKind::Compute,
+             .buffers = {{.buffer = textures.plants, .usage = rg::Usage::ComputeReadWrite}},
+             .execute = [this, &frame, push, threads](rhi::CommandList& cmd) {
+                 dispatch(cmd, frame, push, threads);
+             }});
+    };
+    const std::uint32_t views = frame.vegetation.view_count;
+    add("Vegetation arguments", {.mode = 0, .view = 0}, views * frame.vegetation.draw_count);
+    for (std::uint32_t view = 0; view < views; ++view) {
+        add(std::format("Vegetation culling {}", view), {.mode = 1, .view = view},
+            frame.vegetation.instance_count);
+    }
+}
+
+void VegetationFeature::dispatch(rhi::CommandList& cmd, const FrameView& frame,
+                                 const gpu_layouts::VegetationCullPushConstants& push,
+                                 std::uint32_t threads) {
+    if (!culled_) {
+        return; // an earlier pass was refused
+    }
+    const rhi::PipelineHandle pipeline = cull_pipeline_.get();
+    try {
+        cmd.bind_pipeline(pipeline);
+        cmd.bind_group(pipeline, "pass",
+                       {{"params", frame.vegetation_record},
+                        {"vegetation", rhi::BufferRange{.buffer = buffer_.get()}}});
+    } catch (const std::exception& error) {
+        AURORE_LOG_ERROR("SceneRenderer", "Vegetation culling not recorded: {}", error.what());
+        culled_ = false;
+        return;
+    }
+    cmd.push_constants(pipeline, &push, sizeof(push));
+    cmd.dispatch(group_count(threads, kVegetationGroupSize), 1, 1);
+}
+
+void VegetationFeature::draw(rhi::CommandList& cmd, const FrameView& frame) const {
+    if (!culled_) {
+        return;
+    }
+    gpu_layouts::LitPushConstants push = lit_push_constants(frame);
+    rhi::PipelineHandle bound_pipeline{};
+    for (std::uint32_t d = 0; d < draws_.size(); ++d) {
+        const VegetationDrawInput& draw = draws_[d];
+        Draw variant_of{};
+        variant_of.model = draw.part_transform;
+        variant_of.alpha_masked = draw.alpha_masked;
+        variant_of.double_sided = draw.double_sided;
+        const rhi::PipelineHandle pipeline =
+            lit_pipelines_[lit_variant(variant_of)][lit_mode(frame)].get();
+        if (!(pipeline == bound_pipeline)) {
+            bind_lit_pipeline(cmd, pipeline, frame);
+            bound_pipeline = pipeline;
+        }
+        const rhi::BufferHandle buffers[3] = {draw.position_buffer, draw.attribute_buffer,
+                                              buffer_.get()};
+        const std::uint64_t offsets[3] = {0, 0,
+                                          vegetation_output_offset(layout_, 0, slot_bases_[d])};
+        cmd.bind_vertex_buffers(0, buffers, offsets);
+        push.bindless_texture_index = draw.bindless_texture_index;
+        push.material_index = draw.material_index;
+        cmd.push_constants(pipeline, &push, sizeof(push));
+        draw_indirect(cmd, 0, d);
+    }
+}
+
+void VegetationFeature::draw_shadow(rhi::CommandList& cmd, const FrameView& frame,
+                                    std::uint32_t cascade) const {
+    if (!culled_) {
+        return;
+    }
+    const std::uint32_t view = cascade + 1; // the main view is 0
+    const auto& view_projection = frame.cascades[cascade].view_projection;
+    rhi::PipelineHandle bound_pipeline{};
+    for (std::uint32_t d = 0; d < draws_.size(); ++d) {
+        const VegetationDrawInput& draw = draws_[d];
+        if (draw_casts_[d] == 0) {
+            continue;
+        }
+        const rhi::PipelineHandle pipeline =
+            draw.alpha_masked ? shadow_alpha_pipeline_.get() : shadow_pipeline_.get();
+        if (!(pipeline == bound_pipeline)) {
+            cmd.bind_pipeline(pipeline);
+            cmd.bind_group(pipeline, "scene", frame.scene_block);
+            bound_pipeline = pipeline;
+        }
+        const std::uint64_t instances_at = vegetation_output_offset(layout_, view, slot_bases_[d]);
+        if (draw.alpha_masked) {
+            gpu_layouts::ShadowAlphaPushConstants push{};
+            std::memcpy(push.view_projection, view_projection, sizeof(push.view_projection));
+            push.material_index = draw.material_index;
+            push.bindless_texture_index = draw.bindless_texture_index;
+            cmd.push_constants(pipeline, &push, sizeof(push));
+            const rhi::BufferHandle buffers[3] = {draw.position_buffer, draw.attribute_buffer,
+                                                  buffer_.get()};
+            const std::uint64_t offsets[3] = {0, 0, instances_at};
+            cmd.bind_vertex_buffers(0, buffers, offsets);
+        } else {
+            gpu_layouts::ShadowPushConstants push{};
+            std::memcpy(push.view_projection, view_projection, sizeof(push.view_projection));
+            cmd.push_constants(pipeline, &push, sizeof(push));
+            cmd.bind_vertex_buffer(draw.position_buffer); // binding 0
+            const rhi::BufferHandle instances[1] = {buffer_.get()};
+            const std::uint64_t offset[1] = {instances_at};
+            cmd.bind_vertex_buffers(2, instances, offset);
+        }
+        draw_indirect(cmd, view, d);
+    }
+}
+
+void VegetationFeature::draw_indirect(rhi::CommandList& cmd, std::uint32_t view,
+                                      std::uint32_t draw) const {
+    cmd.bind_index_buffer(draws_[draw].index_buffer);
+    cmd.draw_indexed_indirect(
+        buffer_.get(),
+        vegetation_args_offset(layout_, static_cast<std::uint32_t>(draws_.size()), view, draw), 1,
+        rhi::kDrawIndexedIndirectCommandSize);
+}
+
+} // namespace aurore::scene_renderer

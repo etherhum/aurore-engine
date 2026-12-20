@@ -2,13 +2,51 @@
 
 #include <array>
 #include <stdexcept>
+#include <vector>
 
 #include "vulkan_barriers.hpp"
 #include "vulkan_bind_groups.hpp"
+#include "vulkan_frame_commands.hpp"
 #include "vulkan_timings.hpp"
 #include "vulkan_vertex_input.hpp"
 
 namespace aurore::rhi {
+
+namespace {
+
+[[nodiscard]] VkAttachmentLoadOp to_vk_load_op(LoadOp load) noexcept {
+    switch (load) {
+    case LoadOp::Clear:
+        return VK_ATTACHMENT_LOAD_OP_CLEAR;
+    case LoadOp::Load:
+        return VK_ATTACHMENT_LOAD_OP_LOAD;
+    case LoadOp::Discard:
+        return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    }
+    return VK_ATTACHMENT_LOAD_OP_CLEAR;
+}
+
+[[nodiscard]] VkRenderingAttachmentInfo make_attachment(VkImageView view, VkImageLayout layout,
+                                                        AttachmentOps ops,
+                                                        const VkClearValue& clear) noexcept {
+    VkRenderingAttachmentInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    info.imageView = view;
+    info.imageLayout = layout;
+    info.loadOp = to_vk_load_op(ops.load);
+    info.storeOp = ops.store == StoreOp::Store ? VK_ATTACHMENT_STORE_OP_STORE
+                                               : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    info.clearValue = clear;
+    return info;
+}
+
+[[nodiscard]] VkRenderingAttachmentInfo make_depth_attachment(VkImageView view, AttachmentOps ops,
+                                                              float clear_depth) noexcept {
+    return make_attachment(view, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, ops,
+                           {.depthStencil = {clear_depth, 0}});
+}
+
+} // namespace
 
 VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_image,
                                      VkImageView swapchain_image_view, VkExtent2D extent,
@@ -19,96 +57,132 @@ VulkanCommandList::VulkanCommandList(VkCommandBuffer cmd, VkImage swapchain_imag
       extent_(extent), resources_(resources), pipelines_(pipelines), sets_(sets),
       timings_(timings) {}
 
-bool VulkanCommandList::in_compute_job() const noexcept {
-    return sets_.arena == VulkanBindGroups::kJobArena;
+VulkanCommandList::VulkanCommandList(QueueType queue, const Frame& frame,
+                                     VulkanResourceManager& resources,
+                                     VulkanPipelineManager& pipelines, const Sets& sets)
+    : queue_(queue), frame_commands_(&frame.commands), async_(frame.async),
+      swapchain_image_(frame.swapchain_image), swapchain_image_view_(frame.swapchain_image_view),
+      extent_(frame.extent), resources_(resources), pipelines_(pipelines), sets_(sets),
+      timings_(&frame.timings) {}
+
+VkCommandBuffer VulkanCommandList::commands() {
+    if (cmd_ == VK_NULL_HANDLE) {
+        cmd_ = frame_commands_->commands(queue_);
+    }
+    recorded_ = true;
+    return cmd_;
+}
+
+QueuePoint VulkanCommandList::signal() {
+    if (frame_commands_ == nullptr) {
+        return {};
+    }
+    const QueuePoint point = frame_commands_->signal(queue_, recorded_);
+    if (recorded_) {
+        cmd_ = VK_NULL_HANDLE;
+        recorded_ = false;
+    }
+    return point;
+}
+
+void VulkanCommandList::wait(QueuePoint point) {
+    if (frame_commands_ != nullptr && frame_commands_->wait(queue_, point, recorded_)) {
+        cmd_ = VK_NULL_HANDLE;
+        recorded_ = false;
+    }
+}
+
+bool VulkanCommandList::compute_only() const noexcept {
+    return queue_ == QueueType::AsyncCompute || sets_.arena == VulkanBindGroups::kJobArena;
 }
 
 void VulkanCommandList::begin_label(std::string_view name) {
     if (timings_) {
-        timings_->begin_label(cmd_, name);
+        timings_->begin_label(commands(), name);
     }
 }
 
 void VulkanCommandList::end_label() noexcept {
     if (timings_) {
-        timings_->end_label(cmd_);
+        timings_->end_label(commands());
     }
 }
 
-void VulkanCommandList::reject_in_compute_job(const char* command) const {
-    if (in_compute_job()) {
-        throw std::logic_error(std::string("a compute job cannot record ") + command);
+void VulkanCommandList::require_graphics(const char* command) const {
+    if (compute_only()) {
+        throw std::logic_error(std::string("a compute list cannot record ") + command);
     }
 }
 
 void VulkanCommandList::transition_swapchain_image(SwapchainImageBarrier barrier) {
-    reject_in_compute_job("transition_swapchain_image");
+    require_graphics("transition_swapchain_image");
     const VkImageMemoryBarrier2 img_barrier =
         make_image_barrier(swapchain_image_, barrier.before, barrier.after);
-    cmd_pipeline_barrier2(cmd_, {&img_barrier, 1});
+    // Nothing another queue does waits for it, so a split leaves it where it is.
+    const bool recorded = recorded_;
+    cmd_pipeline_barrier2(commands(), {&img_barrier, 1});
+    recorded_ = recorded;
+}
+
+void VulkanCommandList::begin_attachments(std::span<const VkRenderingAttachmentInfo> colors,
+                                          const VkRenderingAttachmentInfo* depth,
+                                          VkExtent2D extent) {
+    const VkRect2D area{.offset = {0, 0}, .extent = extent};
+    VkRenderingInfo rendering_info{};
+    rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering_info.renderArea = area;
+    rendering_info.layerCount = 1;
+    rendering_info.colorAttachmentCount = static_cast<std::uint32_t>(colors.size());
+    rendering_info.pColorAttachments = colors.data();
+    rendering_info.pDepthAttachment = depth;
+    vkCmdBeginRendering(commands(), &rendering_info);
+
+    const VkViewport viewport{.x = 0.0F,
+                              .y = 0.0F,
+                              .width = static_cast<float>(extent.width),
+                              .height = static_cast<float>(extent.height),
+                              .minDepth = 0.0F,
+                              .maxDepth = 1.0F};
+    vkCmdSetViewport(commands(), 0, 1, &viewport);
+    vkCmdSetScissor(commands(), 0, 1, &area);
 }
 
 void VulkanCommandList::begin_rendering(const float clear_color[4], ImageHandle depth_image,
-                                        float clear_depth) {
-    reject_in_compute_job("begin_rendering");
-    VkClearValue clear_value{};
-    clear_value.color = {{clear_color[0], clear_color[1], clear_color[2], clear_color[3]}};
-
-    VkRenderingAttachmentInfo color_attachment{};
-    color_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color_attachment.imageView = swapchain_image_view_;
-    color_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    color_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    color_attachment.clearValue = clear_value;
-
-    VkRenderingAttachmentInfo depth_attachment{};
+                                        float clear_depth, AttachmentOps color_ops,
+                                        AttachmentOps depth_ops) {
+    require_graphics("begin_rendering");
+    const VkRenderingAttachmentInfo color = make_attachment(
+        swapchain_image_view_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, color_ops,
+        {.color = {.float32 = {clear_color[0], clear_color[1], clear_color[2], clear_color[3]}}});
     const bool has_depth = depth_image.valid();
-    if (has_depth) {
-        depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        depth_attachment.imageView = resources_.get_image_view(depth_image);
-        depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-        depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        depth_attachment.clearValue.depthStencil = {clear_depth, 0};
-    }
-
-    VkRenderingInfo rendering_info{};
-    rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering_info.renderArea.offset = {0, 0};
-    rendering_info.renderArea.extent = extent_;
-    rendering_info.layerCount = 1;
-    rendering_info.colorAttachmentCount = 1;
-    rendering_info.pColorAttachments = &color_attachment;
-    rendering_info.pDepthAttachment = has_depth ? &depth_attachment : nullptr;
-
-    vkCmdBeginRendering(cmd_, &rendering_info);
-
-    // Set dynamic viewport and scissor to cover the entire render area
-    VkViewport viewport{};
-    viewport.x = 0.0F;
-    viewport.y = 0.0F;
-    viewport.width = static_cast<float>(extent_.width);
-    viewport.height = static_cast<float>(extent_.height);
-    viewport.minDepth = 0.0F;
-    viewport.maxDepth = 1.0F;
-    vkCmdSetViewport(cmd_, 0, 1, &viewport);
-
-    VkRect2D scissor{};
-    scissor.offset = {0, 0};
-    scissor.extent = extent_;
-    vkCmdSetScissor(cmd_, 0, 1, &scissor);
+    const VkRenderingAttachmentInfo depth =
+        has_depth
+            ? make_depth_attachment(resources_.get_image_view(depth_image), depth_ops, clear_depth)
+            : VkRenderingAttachmentInfo{};
+    begin_attachments({&color, 1}, has_depth ? &depth : nullptr, extent_);
 }
 
 void VulkanCommandList::end_rendering() {
-    reject_in_compute_job("end_rendering");
-    vkCmdEndRendering(cmd_);
+    require_graphics("end_rendering");
+    vkCmdEndRendering(commands());
 }
 
 void VulkanCommandList::begin_offscreen_rendering(const OffscreenRenderingDesc& desc) {
-    reject_in_compute_job("begin_offscreen_rendering");
+    require_graphics("begin_offscreen_rendering");
+    const bool has_color = desc.color_image.valid();
     const bool has_auxiliary = desc.auxiliary_color_image.valid();
-    VkImageView auxiliary_view = VK_NULL_HANDLE;
+    const bool has_depth = desc.depth_image.valid();
+    if (!has_color && !has_depth) {
+        throw std::invalid_argument("Offscreen rendering requires a color or a depth attachment");
+    }
+
+    std::array<VkRenderingAttachmentInfo, 2> colors{};
+    if (has_color) {
+        const auto& clear = desc.clear_color;
+        colors[0] = make_attachment(
+            resources_.get_image_view(desc.color_image), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            desc.color_ops, {.color = {.float32 = {clear[0], clear[1], clear[2], clear[3]}}});
+    }
     if (has_auxiliary) {
         // Lookup pointers are scoped to this call and never retained by the command list.
         const auto* primary = resources_.find_image(desc.color_image);
@@ -121,113 +195,37 @@ void VulkanCommandList::begin_offscreen_rendering(const OffscreenRenderingDesc& 
             throw std::invalid_argument(
                 "Auxiliary offscreen attachment requires live matching single-layer R32G32_UINT");
         }
-        auxiliary_view = auxiliary->view;
+        const auto& clear = desc.auxiliary_clear_color;
+        colors[1] = make_attachment(
+            auxiliary->view, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, desc.auxiliary_ops,
+            {.color = {.uint32 = {clear[0], clear[1], clear[2], clear[3]}}});
     }
 
-    std::array<VkRenderingAttachmentInfo, 2> color_attachments{};
-    auto& color_attachment = color_attachments[0];
-    color_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color_attachment.imageView = resources_.get_image_view(desc.color_image);
-    color_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    color_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    for (std::size_t i = 0; i < desc.clear_color.size(); ++i) {
-        color_attachment.clearValue.color.float32[i] = desc.clear_color[i];
-    }
-
-    if (has_auxiliary) {
-        auto& auxiliary_attachment = color_attachments[1];
-        auxiliary_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        auxiliary_attachment.imageView = auxiliary_view;
-        auxiliary_attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        auxiliary_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        auxiliary_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        for (std::size_t i = 0; i < desc.auxiliary_clear_color.size(); ++i) {
-            auxiliary_attachment.clearValue.color.uint32[i] = desc.auxiliary_clear_color[i];
-        }
-    }
-
-    VkRenderingAttachmentInfo depth_attachment{};
-    const bool has_depth = desc.depth_image.valid();
+    VkRenderingAttachmentInfo depth{};
     if (has_depth) {
-        depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        depth_attachment.imageView = resources_.get_image_view(desc.depth_image);
-        depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-        depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        depth_attachment.clearValue.depthStencil = {desc.clear_depth, 0};
+        const bool array = resources_.get_image_array_layers(desc.depth_image) > 1;
+        depth = make_depth_attachment(
+            array ? resources_.get_image_layer_view(desc.depth_image, desc.depth_layer)
+                  : resources_.get_image_view(desc.depth_image),
+            desc.depth_ops, desc.clear_depth);
     }
 
-    const VkExtent2D extent = resources_.get_image_extent(desc.color_image);
-
-    VkRenderingInfo rendering_info{};
-    rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering_info.renderArea.offset = {0, 0};
-    rendering_info.renderArea.extent = extent;
-    rendering_info.layerCount = 1;
-    rendering_info.colorAttachmentCount = has_auxiliary ? 2U : 1U;
-    rendering_info.pColorAttachments = color_attachments.data();
-    rendering_info.pDepthAttachment = has_depth ? &depth_attachment : nullptr;
-
-    vkCmdBeginRendering(cmd_, &rendering_info);
-
-    VkViewport viewport{};
-    viewport.x = 0.0F;
-    viewport.y = 0.0F;
-    viewport.width = static_cast<float>(extent.width);
-    viewport.height = static_cast<float>(extent.height);
-    viewport.minDepth = 0.0F;
-    viewport.maxDepth = 1.0F;
-    vkCmdSetViewport(cmd_, 0, 1, &viewport);
-
-    VkRect2D scissor{};
-    scissor.offset = {0, 0};
-    scissor.extent = extent;
-    vkCmdSetScissor(cmd_, 0, 1, &scissor);
+    const std::size_t color_count = (has_color ? 1U : 0U) + (has_auxiliary ? 1U : 0U);
+    begin_attachments(std::span(colors).first(color_count), has_depth ? &depth : nullptr,
+                      resources_.get_image_extent(has_color ? desc.color_image : desc.depth_image));
 }
 
 void VulkanCommandList::begin_shadow_rendering(ImageHandle depth_array_image, std::uint32_t layer,
                                                std::uint32_t resolution, float clear_depth) {
-    reject_in_compute_job("begin_shadow_rendering");
-    VkImageView layer_view = resources_.get_image_layer_view(depth_array_image, layer);
-
-    VkRenderingAttachmentInfo depth_attachment{};
-    depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    depth_attachment.imageView = layer_view;
-    depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    depth_attachment.clearValue.depthStencil = {clear_depth, 0};
-
-    VkRenderingInfo rendering_info{};
-    rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering_info.renderArea.offset = {0, 0};
-    rendering_info.renderArea.extent = {resolution, resolution};
-    rendering_info.layerCount = 1;
-    rendering_info.colorAttachmentCount = 0;
-    rendering_info.pColorAttachments = nullptr;
-    rendering_info.pDepthAttachment = &depth_attachment;
-
-    vkCmdBeginRendering(cmd_, &rendering_info);
-
-    VkViewport viewport{};
-    viewport.x = 0.0F;
-    viewport.y = 0.0F;
-    viewport.width = static_cast<float>(resolution);
-    viewport.height = static_cast<float>(resolution);
-    viewport.minDepth = 0.0F;
-    viewport.maxDepth = 1.0F;
-    vkCmdSetViewport(cmd_, 0, 1, &viewport);
-
-    VkRect2D scissor{};
-    scissor.offset = {0, 0};
-    scissor.extent = {resolution, resolution};
-    vkCmdSetScissor(cmd_, 0, 1, &scissor);
+    require_graphics("begin_shadow_rendering");
+    const VkRenderingAttachmentInfo depth = make_depth_attachment(
+        resources_.get_image_layer_view(depth_array_image, layer), {}, clear_depth);
+    begin_attachments({}, &depth, {resolution, resolution});
 }
 
 void VulkanCommandList::bind_set(const VulkanPipelineRecord& pipeline, std::uint32_t index,
                                  VkDescriptorSet set) {
-    vkCmdBindDescriptorSets(cmd_,
+    vkCmdBindDescriptorSets(commands(),
                             pipeline.is_compute ? VK_PIPELINE_BIND_POINT_COMPUTE
                                                 : VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipeline.layout, index, 1, &set, 0, nullptr);
@@ -235,33 +233,34 @@ void VulkanCommandList::bind_set(const VulkanPipelineRecord& pipeline, std::uint
 
 void VulkanCommandList::bind_pipeline(PipelineHandle pipeline) {
     const VulkanPipelineRecord* record = pipelines_.find(pipeline);
-    if (in_compute_job() && (record == nullptr || !record->is_compute)) {
+    if (compute_only() && (record == nullptr || !record->is_compute)) {
         throw std::logic_error("a compute job can only bind compute pipelines");
     }
     if (record == nullptr) {
         return;
     }
-    vkCmdBindPipeline(
-        cmd_, record->is_compute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
-        record->pipeline);
+    vkCmdBindPipeline(commands(),
+                      record->is_compute ? VK_PIPELINE_BIND_POINT_COMPUTE
+                                         : VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      record->pipeline);
     if (record->bindings.bindless_set) {
         bind_set(*record, *record->bindings.bindless_set, sets_.bindless);
     }
 }
 
 void VulkanCommandList::bind_vertex_buffer(BufferHandle buffer) {
-    reject_in_compute_job("bind_vertex_buffer");
+    require_graphics("bind_vertex_buffer");
     VkBuffer vk_buffer = resources_.get_buffer(buffer);
     if (vk_buffer != VK_NULL_HANDLE) {
         const VkDeviceSize offset = 0;
-        vkCmdBindVertexBuffers(cmd_, 0, 1, &vk_buffer, &offset);
+        vkCmdBindVertexBuffers(commands(), 0, 1, &vk_buffer, &offset);
     }
 }
 
 void VulkanCommandList::bind_vertex_buffers(std::uint32_t first_binding,
                                             std::span<const BufferHandle> buffers,
                                             std::span<const std::uint64_t> offsets) {
-    reject_in_compute_job("bind_vertex_buffers");
+    require_graphics("bind_vertex_buffers");
     validate_vertex_buffer_binding(first_binding, buffers.size(), offsets.size());
     std::array<VkBuffer, kMaxVertexBindings> vk_buffers{};
     std::array<VkDeviceSize, kMaxVertexBindings> vk_offsets{};
@@ -272,33 +271,33 @@ void VulkanCommandList::bind_vertex_buffers(std::uint32_t first_binding,
         }
         vk_offsets[i] = offsets[i];
     }
-    vkCmdBindVertexBuffers(cmd_, first_binding, static_cast<std::uint32_t>(buffers.size()),
+    vkCmdBindVertexBuffers(commands(), first_binding, static_cast<std::uint32_t>(buffers.size()),
                            vk_buffers.data(), vk_offsets.data());
 }
 
 void VulkanCommandList::bind_index_buffer(BufferHandle buffer) {
-    reject_in_compute_job("bind_index_buffer");
+    require_graphics("bind_index_buffer");
     VkBuffer vk_buffer = resources_.get_buffer(buffer);
     if (vk_buffer != VK_NULL_HANDLE) {
-        vkCmdBindIndexBuffer(cmd_, vk_buffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdBindIndexBuffer(commands(), vk_buffer, 0, VK_INDEX_TYPE_UINT32);
     }
 }
 
 void VulkanCommandList::draw(std::uint32_t vertex_count) {
-    reject_in_compute_job("draw");
-    vkCmdDraw(cmd_, vertex_count, 1, 0, 0);
+    require_graphics("draw");
+    vkCmdDraw(commands(), vertex_count, 1, 0, 0);
 }
 
 void VulkanCommandList::draw_indexed(std::uint32_t index_count, std::uint32_t first_index,
                                      std::uint32_t instance_count, std::uint32_t first_instance) {
-    reject_in_compute_job("draw_indexed");
+    require_graphics("draw_indexed");
     validate_instance_range(instance_count, first_instance);
-    vkCmdDrawIndexed(cmd_, index_count, instance_count, first_index, 0, first_instance);
+    vkCmdDrawIndexed(commands(), index_count, instance_count, first_index, 0, first_instance);
 }
 
 void VulkanCommandList::draw_indexed_indirect(BufferHandle buffer, std::uint64_t offset,
                                               std::uint32_t draw_count, std::uint32_t stride) {
-    reject_in_compute_job("draw_indexed_indirect");
+    require_graphics("draw_indexed_indirect");
     if (offset % 4 != 0) {
         throw std::invalid_argument("draw_indexed_indirect: the offset must be a multiple of 4");
     }
@@ -311,12 +310,12 @@ void VulkanCommandList::draw_indexed_indirect(BufferHandle buffer, std::uint64_t
     }
     VkBuffer vk_buffer = resources_.get_buffer(buffer);
     if (draw_count == 1 || resources_.multi_draw_indirect()) {
-        vkCmdDrawIndexedIndirect(cmd_, vk_buffer, offset, draw_count,
+        vkCmdDrawIndexedIndirect(commands(), vk_buffer, offset, draw_count,
                                  draw_count == 1 ? kDrawIndexedIndirectCommandSize : stride);
         return;
     }
     for (std::uint32_t draw = 0; draw < draw_count; ++draw) {
-        vkCmdDrawIndexedIndirect(cmd_, vk_buffer, offset + (std::uint64_t{draw} * stride), 1,
+        vkCmdDrawIndexedIndirect(commands(), vk_buffer, offset + (std::uint64_t{draw} * stride), 1,
                                  kDrawIndexedIndirectCommandSize);
     }
 }
@@ -327,7 +326,7 @@ void VulkanCommandList::push_constants(PipelineHandle pipeline, const void* data
         const VkShaderStageFlags stage_flags =
             record->is_compute ? VK_SHADER_STAGE_COMPUTE_BIT
                                : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-        vkCmdPushConstants(cmd_, record->layout, stage_flags, 0, size, data);
+        vkCmdPushConstants(commands(), record->layout, stage_flags, 0, size, data);
     }
 }
 
@@ -347,6 +346,23 @@ namespace {
 
 } // namespace
 
+void VulkanCommandList::record_barriers(std::span<VkImageMemoryBarrier2> images,
+                                        std::span<VkBufferMemoryBarrier2> buffers,
+                                        std::span<VkMemoryBarrier2> memory) {
+    if (queue_ == QueueType::AsyncCompute) {
+        const auto restrict = [](auto barriers) {
+            for (auto& barrier : barriers) {
+                restrict_to_compute_queue(barrier.srcStageMask, barrier.srcAccessMask);
+                restrict_to_compute_queue(barrier.dstStageMask, barrier.dstAccessMask);
+            }
+        };
+        restrict(images);
+        restrict(buffers);
+        restrict(memory);
+    }
+    cmd_pipeline_barrier2(commands(), images, buffers, memory);
+}
+
 void VulkanCommandList::transition_image(ImageHandle image, ResourceState before,
                                          ResourceState after) {
     VkImage vk_image = resources_.get_image(image);
@@ -364,7 +380,7 @@ void VulkanCommandList::transition_image(ImageHandle image, ResourceState before
     const std::uint32_t array_layers = resources_.get_image_array_layers(image);
     VkImageMemoryBarrier2 barrier = make_image_barrier(vk_image, before, after, aspect_mask);
     barrier.subresourceRange.layerCount = array_layers;
-    cmd_pipeline_barrier2(cmd_, {&barrier, 1});
+    record_barriers({&barrier, 1}, {}, {});
 }
 
 void VulkanCommandList::transition_image(ImageHandle image, const ImageSubresourceRange& range,
@@ -380,15 +396,77 @@ void VulkanCommandList::transition_image(ImageHandle image, const ImageSubresour
     }
     // The same aspect rule as the whole-image overload above.
     const VkImageAspectFlags aspect_mask = barrier_aspect(record->format, before, after);
-    const VkImageMemoryBarrier2 barrier =
+    VkImageMemoryBarrier2 barrier =
         make_image_barrier(record->image, before, after, aspect_mask, range.base_mip,
                            range.mip_count, range.base_layer, range.layer_count);
-    cmd_pipeline_barrier2(cmd_, {&barrier, 1});
+    record_barriers({&barrier, 1}, {}, {});
+}
+
+void VulkanCommandList::barriers(std::span<const ImageBarrier> images,
+                                 std::span<const BufferBarrier> buffers,
+                                 std::span<const AliasingBarrier> memory) {
+    std::vector<VkMemoryBarrier2> memory_barriers;
+    memory_barriers.reserve(memory.size());
+    for (const AliasingBarrier& barrier : memory) {
+        memory_barriers.push_back(make_memory_barrier(barrier.before, barrier.after));
+    }
+    std::vector<VkImageMemoryBarrier2> image_barriers;
+    image_barriers.reserve(images.size());
+    for (const ImageBarrier& barrier : images) {
+        const VulkanImageRecord* record = resources_.find_image(barrier.image);
+        if (record == nullptr) {
+            throw std::invalid_argument("barriers: an image is not live");
+        }
+        const ImageSubresourceRange& range = barrier.range;
+        if (const char* error =
+                image_subresource_range_error(range, record->mip_levels, record->array_layers);
+            error != nullptr) {
+            throw std::invalid_argument(std::string("barriers: ") + error);
+        }
+        image_barriers.push_back(make_image_barrier(
+            record->image, barrier.before, barrier.after,
+            barrier_aspect(record->format, barrier.before, barrier.after), range.base_mip,
+            range.mip_count, range.base_layer, range.layer_count));
+        if (barrier.discard) {
+            // The layout change writes the memory, so what used it through another image is in its
+            // own scope too: a global barrier of the same batch does not order it.
+            VkImageMemoryBarrier2& discarding = image_barriers.back();
+            discarding.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            for (const VkMemoryBarrier2& other : memory_barriers) {
+                discarding.srcStageMask |= other.srcStageMask;
+                discarding.srcAccessMask |= other.srcAccessMask;
+            }
+        }
+    }
+    std::vector<VkBufferMemoryBarrier2> buffer_barriers;
+    buffer_barriers.reserve(buffers.size());
+    for (const BufferBarrier& barrier : buffers) {
+        VkBuffer buffer = resources_.get_buffer(barrier.buffer);
+        if (buffer == VK_NULL_HANDLE) {
+            throw std::invalid_argument("barriers: a buffer is not live");
+        }
+        buffer_barriers.push_back(make_buffer_barrier(buffer, barrier.before, barrier.after));
+    }
+    if (!image_barriers.empty() || !buffer_barriers.empty() || !memory_barriers.empty()) {
+        record_barriers(image_barriers, buffer_barriers, memory_barriers);
+    }
+}
+
+void VulkanCommandList::fill_buffer(const BufferRange& range, std::uint32_t value) {
+    const VulkanBufferRecord* record = resources_.find_buffer(range.buffer);
+    if (record == nullptr) {
+        throw std::invalid_argument("fill_buffer: the buffer is not live");
+    }
+    if (range.size == 0 || range.size % 4 != 0 || range.offset % 4 != 0 ||
+        range.offset > record->size || range.size > record->size - range.offset) {
+        throw std::invalid_argument("fill_buffer: the range does not fit the buffer");
+    }
+    vkCmdFillBuffer(commands(), record->buffer, range.offset, range.size, value);
 }
 
 void VulkanCommandList::dispatch(std::uint32_t group_count_x, std::uint32_t group_count_y,
                                  std::uint32_t group_count_z) {
-    vkCmdDispatch(cmd_, group_count_x, group_count_y, group_count_z);
+    vkCmdDispatch(commands(), group_count_x, group_count_y, group_count_z);
 }
 
 void VulkanCommandList::bind_group(PipelineHandle pipeline, std::string_view group,
@@ -411,8 +489,8 @@ void VulkanCommandList::bind_group(PipelineHandle pipeline, std::string_view gro
 }
 
 void VulkanCommandList::memory_barrier(ResourceState before, ResourceState after) {
-    const VkMemoryBarrier2 barrier = make_memory_barrier(before, after);
-    cmd_pipeline_barrier2(cmd_, {}, {}, {&barrier, 1});
+    VkMemoryBarrier2 barrier = make_memory_barrier(before, after);
+    record_barriers({}, {}, {&barrier, 1});
 }
 
 } // namespace aurore::rhi

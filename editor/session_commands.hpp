@@ -1,5 +1,7 @@
 #pragma once
 
+#include <aurore/scene_renderer/quality.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -16,7 +18,15 @@ namespace aurore::editor {
 class CommandRegistry;
 
 // Session diagnostics for the CLI and other clients of the same registry.
-void register_session_commands(CommandRegistry& commands, const rhi::Device& device);
+void register_session_commands(CommandRegistry& commands, const rhi::Device& device,
+                               const render_graph::TransientPool& transients);
+
+struct QualityState {
+    scene_renderer::QualityLevel level = scene_renderer::QualityLevel::High;
+    RenderSize render_size{}; // of the viewport
+};
+// "view.quality": the level, and what the shadow map and the fog of every level take.
+void register_quality_command(CommandRegistry& commands, std::function<QualityState()> state);
 
 struct CapturedView {
     RenderSize size;

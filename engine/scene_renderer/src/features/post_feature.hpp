@@ -1,0 +1,29 @@
+#pragma once
+
+#include <aurore/render_graph/graph.hpp>
+#include <aurore/shader_system/shader_library.hpp>
+
+#include "frame_view.hpp"
+#include "owned.hpp"
+
+namespace aurore::scene_renderer {
+
+// The post pass (ADR-0034 section 2): a full-screen triangle that reads the scene pass's targets,
+// resolves the fog, the aerial perspective and ACES for scene radiance and passes display-referred
+// pixels through, into the view's output.
+class PostFeature {
+public:
+    PostFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders,
+                rhi::Format output_format);
+
+    void add_passes(render_graph::RenderGraph& graph, const FrameTextures& textures,
+                    const FrameView& frame) const;
+
+private:
+    void draw(rhi::CommandList& cmd, const FrameView& frame, rhi::ImageHandle color,
+              rhi::ImageHandle depth) const;
+
+    OwnedPipeline pipeline_;
+};
+
+} // namespace aurore::scene_renderer

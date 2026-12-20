@@ -18,6 +18,9 @@ using Exchange = std::function<std::string(std::optional<std::uint32_t>, std::st
 struct GoldenRequest {
     bool update;
     std::optional<std::string> scene;
+    // The editor's --transient-memory, so the suite can prove that it changes no pixel.
+    std::optional<std::string> transient_memory;
+    std::optional<std::string> async_compute; // the same for --async-compute
 };
 
 // Accept a manifest case name only for comparison. An update always covers the suite.

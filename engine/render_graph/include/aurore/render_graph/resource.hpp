@@ -2,62 +2,94 @@
 
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/sync.hpp>
+#include <aurore/rhi/types.hpp>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace aurore::render_graph {
 
-// How a pass uses a resource. Maps 1:1 onto the RHI's existing
-// aurore::rhi::ResourceState (see usage_to_resource_state below) —
-// deliberately not a parallel taxonomy (spec 0003 plan.md).
-enum class Usage {
+// Identifies a resource of one RenderGraph instance; 0 is invalid.
+struct GraphImageTag {};
+struct GraphBufferTag {};
+using GraphImageHandle = rhi::Handle<GraphImageTag>;
+using GraphBufferHandle = rhi::Handle<GraphBufferTag>;
+
+// How a pass uses a resource. A read of a storage image (a shader load, not a sample) is
+// ComputeReadWrite: it needs the storage layout.
+enum class Usage : std::uint8_t {
     ColorAttachment,
     DepthAttachment,
-    Sampled,
+    FragmentRead,
+    ComputeRead,
+    ComputeWrite,
+    ComputeReadWrite,
+    VertexBuffer,
+    IndexBuffer,
+    IndirectArgument,
     TransferSrc,
     TransferDst,
-    Present,
-    // Write access to one specific array layer of an image-array
-    // resource (spec 0009 T008 — a shadow cascade pass writing layer
-    // `i` of the shadow map depth array). Maps onto the same
-    // DepthAttachmentWrite state as DepthAttachment above — no new
-    // ResourceState needed (plan.md): compile()'s existing whole-
-    // resource state tracking already derives the correct barrier
-    // schedule for N sequential layer writes (see ResourceAccess::layer
-    // below and test_render_graph.cpp for why per-layer state tracking
-    // isn't needed here).
-    DepthAttachmentLayer,
-    // Read access to the whole array of an image-array resource (spec
-    // 0009 T008 — the color pass sampling all shadow cascades via a
-    // texture2DArray). Maps onto the same ShaderReadOnly state as
-    // Sampled above.
-    SampledArray,
 };
 
-[[nodiscard]] constexpr aurore::rhi::ResourceState usage_to_resource_state(Usage usage) noexcept {
+[[nodiscard]] constexpr rhi::ResourceState usage_to_resource_state(Usage usage) noexcept {
     switch (usage) {
     case Usage::ColorAttachment:
-        return aurore::rhi::ResourceState::ColorAttachmentWrite;
+        return rhi::ResourceState::ColorAttachmentWrite;
     case Usage::DepthAttachment:
-    case Usage::DepthAttachmentLayer:
-        return aurore::rhi::ResourceState::DepthAttachmentWrite;
-    case Usage::Sampled:
-    case Usage::SampledArray:
-        return aurore::rhi::ResourceState::ShaderReadOnly;
+        return rhi::ResourceState::DepthAttachmentWrite;
+    case Usage::FragmentRead:
+        return rhi::ResourceState::ShaderReadOnly;
+    case Usage::ComputeRead:
+        return rhi::ResourceState::ComputeShaderReadOnly;
+    case Usage::ComputeWrite:
+        return rhi::ResourceState::ComputeWrite;
+    case Usage::ComputeReadWrite:
+        return rhi::ResourceState::ComputeReadWrite;
+    case Usage::VertexBuffer:
+        return rhi::ResourceState::VertexBufferRead;
+    case Usage::IndexBuffer:
+        return rhi::ResourceState::IndexBufferRead;
+    case Usage::IndirectArgument:
+        return rhi::ResourceState::IndirectArgumentRead;
     case Usage::TransferSrc:
-        return aurore::rhi::ResourceState::TransferSrc;
+        return rhi::ResourceState::TransferSrc;
     case Usage::TransferDst:
-        return aurore::rhi::ResourceState::TransferDst;
-    case Usage::Present:
-        return aurore::rhi::ResourceState::PresentSrc;
+        return rhi::ResourceState::TransferDst;
     }
-    return aurore::rhi::ResourceState::Undefined;
+    return rhi::ResourceState::Undefined;
 }
 
-struct GraphImageTag {};
-// Opaque handle identifying a resource (imported or transient) tracked by
-// a RenderGraph instance. RHI-free (ADR-0003): does not carry a Vulkan
-// type, only the RHI's own handle types are used underneath.
-using GraphImageHandle = aurore::rhi::Handle<GraphImageTag>;
+// An image the caller owns. `initial_state` is the state of its last use before this graph, with
+// Undefined meaning that it holds nothing; `final_state` is the state the graph leaves it in, so
+// the caller tracks no state of its own.
+struct ImportedImage {
+    rhi::ImageHandle image;
+    rhi::ResourceState initial_state = rhi::ResourceState::Undefined;
+    rhi::ResourceState final_state = rhi::ResourceState::ShaderReadOnly;
+    std::uint32_t mip_levels = 1;
+    std::uint32_t array_layers = 1;
+    // Created with rhi::ImageUsage::Storage, so the async compute queue may use it too.
+    bool storage = false;
+};
+
+// The same for a buffer. One that only Device::upload_buffer_data filled is already visible to
+// every use: import it in the state of its first use.
+struct ImportedBuffer {
+    rhi::BufferHandle buffer;
+    rhi::ResourceState initial_state = rhi::ResourceState::Undefined;
+    rhi::ResourceState final_state = rhi::ResourceState::ShaderReadOnly;
+};
+
+// A resource the graph creates, whose contents last for this graph only. The RHI usage flags come
+// from the passes that use it.
+struct TransientImageDesc {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    rhi::Format format = rhi::Format::Undefined;
+    std::uint32_t array_layers = 1;
+};
+struct TransientBufferDesc {
+    std::size_t size = 0;
+};
 
 } // namespace aurore::render_graph

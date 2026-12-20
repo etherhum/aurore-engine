@@ -41,9 +41,9 @@ struct PrefilterPushConstants {
     uint source_mips; // the number of mips of the source chain
     uint sample_count;
     float roughness; // perceptual roughness of this level
+    uint first_face; // the dispatch covers the cube faces from this one on
     float _pad0;
     float _pad1;
-    float _pad2;
 };
 
 // environment_brdf_lookup.comp.slang.

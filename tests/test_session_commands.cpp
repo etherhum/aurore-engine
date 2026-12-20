@@ -45,7 +45,8 @@ TEST_CASE("Session commands probe a frame and page through the editor log", "[ed
     aurore::test::NullDevice device;
     device.frame_count = 3;
     device.budget = {.usage_bytes = 12, .budget_bytes = 100};
-    aurore::editor::register_session_commands(commands, device);
+    const aurore::render_graph::TransientPool transients(device);
+    aurore::editor::register_session_commands(commands, device, transients);
     const auto before = aurore::core::Log::last_sequence();
     const auto probe = commands.run("editor.frame");
     REQUIRE(probe.ok());
@@ -53,6 +54,8 @@ TEST_CASE("Session commands probe a frame and page through the editor log", "[ed
     CHECK(probe.data.at("capabilities").at("backend") == "fake");
     CHECK(probe.data.at("capabilities").at("storage_buffer_offset_alignment") == 256);
     CHECK(probe.data.at("memory_budget").at("budget_bytes") == 100);
+    CHECK(probe.data.at("transient_memory") ==
+          nlohmann::json{{"mode", "aliased"}, {"requested_bytes", 0}, {"allocated_bytes", 0}});
     device.budget.usage_bytes = 31;
     CHECK(commands.run("editor.frame").data.at("memory_budget").at("usage_bytes") == 31);
     CHECK(aurore::core::Log::last_sequence() == before);

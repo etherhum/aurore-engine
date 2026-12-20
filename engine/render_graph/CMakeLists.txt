@@ -1,5 +1,7 @@
 add_library(aurore_render_graph STATIC
     src/render_graph.cpp
+    src/transient_memory.cpp
+    src/transient_pool.cpp
 )
 
 target_include_directories(aurore_render_graph

@@ -45,6 +45,7 @@ add_library(aurore_editor_core STATIC
     terrain_feed.cpp
     terrain_sculpt.cpp
     thumbnail_cache.cpp
+    user_settings.cpp
     vegetation_authoring.cpp
     vegetation_feed.cpp
     view_png.cpp

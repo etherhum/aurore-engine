@@ -1,0 +1,77 @@
+#include "user_settings.hpp"
+
+#include <aurore/core/fs.hpp>
+#include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
+
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <system_error>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+namespace aurore::editor {
+
+std::optional<std::filesystem::path> user_settings_path() {
+#ifdef _WIN32
+    const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+    if (size > 1) {
+        std::wstring folder(size, L'\0');
+        folder.resize(GetEnvironmentVariableW(L"LOCALAPPDATA", folder.data(), size));
+        if (!folder.empty()) {
+            return std::filesystem::path(folder) / "Aurore" / "editor_settings.json";
+        }
+    }
+#endif
+    return std::nullopt;
+}
+
+UserSettings load_user_settings(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        return {};
+    }
+    UserSettings settings;
+    try {
+        std::ifstream file(path, std::ios::binary);
+        const auto json = nlohmann::json::parse(file);
+        if (const auto quality = json.find("quality"); quality != json.end()) {
+            settings.quality =
+                scene_renderer::quality_level_named(quality->get_ref<const std::string&>());
+            if (!settings.quality.has_value()) {
+                AURORE_LOG_WARN("Editor", "{}: unknown quality {}", core::to_utf8(path),
+                                quality->dump());
+            }
+        }
+    } catch (const std::exception& error) {
+        AURORE_LOG_WARN("Editor", "User settings ignored: {}: {}", core::to_utf8(path),
+                        error.what());
+        return {};
+    }
+    return settings;
+}
+
+std::optional<std::string> save_user_settings(const std::filesystem::path& path,
+                                              const UserSettings& settings) {
+    nlohmann::json json{{"version", 1}};
+    if (settings.quality.has_value()) {
+        json["quality"] = scene_renderer::quality_level_name(*settings.quality);
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec) {
+        return ec.message();
+    }
+    const auto written = core::fs::write_atomic(path, json.dump(2) + "\n");
+    return written ? std::nullopt : std::optional(written.error().message);
+}
+
+} // namespace aurore::editor

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <limits>
+#include <span>
 #include <vector>
 
 using namespace aurore;
@@ -308,6 +309,98 @@ TEST_CASE("plan_draws keeps draws and instances parallel and skips undrawable me
         CHECK(plan.instances[i].entity_generation == plan.draws[i].entity_generation);
     }
     CHECK(plan.instances[1].model[0] == Approx(-1.0F)); // the mirrored model travels with its draw
+}
+
+namespace {
+
+// A unit box moved by `model`.
+Draw boxed(const core::Mat4& model) {
+    Draw draw = drawable(0, model);
+    draw.bounds = {.min = core::Vec3{-0.5F}, .max = core::Vec3{0.5F}, .valid = true};
+    return draw;
+}
+
+Draw boxed_at(const core::Vec3& position) {
+    return boxed(glm::translate(core::Mat4{1.0F}, position));
+}
+
+// An orthographic cascade of [-10, 10] in x and y, and of [0, 1] in z.
+shadows::ShadowCascadeData box_cascade() {
+    shadows::ShadowCascadeData cascade{};
+    cascade.view_projection[0] = 0.1F;
+    cascade.view_projection[5] = 0.1F;
+    cascade.view_projection[10] = 1.0F;
+    cascade.view_projection[15] = 1.0F;
+    return cascade;
+}
+
+} // namespace
+
+TEST_CASE("cull_draws keeps what the camera sees", "[scene_renderer][culling]") {
+    const core::Camera camera{}; // at z = 3, looking down -z to z = -97
+    const auto seen = [&](const Draw& draw) {
+        const DrawCulling culling = cull_draws(std::span(&draw, 1), camera, {});
+        REQUIRE(culling.views.size() == 1);
+        CHECK(culling.drawn + culling.culled == 1);
+        CHECK(culling.shadow_drawn + culling.shadow_culled == 0); // no cascades
+        CHECK((culling.views[0] == kCameraView) == (culling.drawn == 1));
+        return culling.drawn == 1;
+    };
+    CHECK(seen(boxed_at({0.0F, 0.0F, 0.0F})));
+    CHECK_FALSE(seen(boxed_at({0.0F, 0.0F, 10.0F}))); // behind it
+    CHECK_FALSE(seen(boxed_at({50.0F, 0.0F, 0.0F})));
+    CHECK_FALSE(seen(boxed_at({0.0F, -50.0F, 0.0F})));
+    CHECK(seen(boxed_at({0.0F, 0.0F, 3.0F})));    // around the camera
+    CHECK(seen(boxed_at({0.0F, 0.0F, -97.25F}))); // across the far plane
+    CHECK_FALSE(seen(boxed_at({0.0F, 0.0F, -98.0F})));
+
+    // The model's rotation and scale move the bounds: a long box beside the view reaches into it.
+    const core::Mat4 beside = glm::translate(core::Mat4{1.0F}, core::Vec3{20.0F, 0.0F, 0.0F});
+    const core::Vec3 stretch{60.0F, 1.0F, 1.0F};
+    const core::Vec3 up{0.0F, 1.0F, 0.0F};
+    CHECK(seen(boxed(glm::scale(beside, stretch))));
+    CHECK_FALSE(seen(boxed(glm::scale(
+        glm::rotate(beside, glm::radians(90.0F), core::Vec3{0.0F, 0.0F, 1.0F}), stretch))));
+    CHECK(seen(boxed(glm::scale(glm::rotate(beside, glm::radians(180.0F), up),
+                                core::Vec3{-60.0F, 1.0F, 1.0F})))); // mirrored
+
+    // Never culled on a guess.
+    Draw unknown = boxed_at({0.0F, 0.0F, 10.0F});
+    unknown.bounds.valid = false;
+    CHECK(seen(unknown));
+    CHECK(seen(boxed_at({std::numeric_limits<float>::quiet_NaN(), 0.0F, 10.0F})));
+}
+
+TEST_CASE("cull_draws keeps the casters of each cascade, whatever their depth",
+          "[scene_renderer][culling][shadows]") {
+    const core::Camera camera{};
+    shadows::ShadowCascadeData beside = box_cascade();
+    beside.view_projection[12] = -4.0F; // [30, 50] in x
+    const std::vector<shadows::ShadowCascadeData> cascades{box_cascade(), beside};
+
+    std::vector<Draw> draws{
+        boxed_at({0.0F, 0.0F, 0.0F}),   boxed_at({40.0F, 0.0F, 0.0F}),
+        boxed_at({10.25F, 0.0F, 0.0F}), boxed_at({0.0F, 0.0F, -500.0F}),
+        boxed_at({0.0F, 0.0F, 500.0F}), boxed_at({0.0F, 20.0F, 0.0F}),
+        boxed_at({0.0F, 0.0F, 0.0F}),
+    };
+    draws.back().casts_shadow = false;
+
+    const DrawCulling culling = cull_draws(draws, camera, cascades);
+    const std::uint32_t first = cascade_view(0);
+    const std::uint32_t second = cascade_view(1);
+    CHECK(culling.views ==
+          std::vector<std::uint32_t>{kCameraView | first, // in view and in the first cascade
+                                     second,              // beside the view: it only casts
+                                     first,               // across the cascade's edge
+                                     first,               // past the cascade's depth, either way
+                                     first,
+                                     0U,            // above everything
+                                     kCameraView}); // casts nothing
+    CHECK(culling.drawn == 2);
+    CHECK(culling.culled == 5);
+    CHECK(culling.shadow_drawn == 5);
+    CHECK(culling.shadow_culled == 7); // six casters, two cascades
 }
 
 TEST_CASE("plan_draws handles empty, all-skipped and single-variant input", "[scene_renderer]") {

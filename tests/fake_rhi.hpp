@@ -56,6 +56,26 @@ public:
         return {};
     }
     void destroy_image(rhi::ImageHandle) override {}
+    [[nodiscard]] rhi::MemoryRequirements
+    memory_requirements(const rhi::ImageDesc&) const override {
+        return {};
+    }
+    [[nodiscard]] rhi::MemoryRequirements
+    memory_requirements(const rhi::BufferDesc&) const override {
+        return {};
+    }
+    rhi::MemoryHandle create_memory(const rhi::MemoryRequirements&) override {
+        return {};
+    }
+    void destroy_memory(rhi::MemoryHandle) override {}
+    rhi::ImageHandle create_placed_image(const rhi::ImageDesc&, rhi::MemoryHandle,
+                                         std::uint64_t) override {
+        return {};
+    }
+    rhi::BufferHandle create_placed_buffer(const rhi::BufferDesc&, rhi::MemoryHandle,
+                                           std::uint64_t) override {
+        return {};
+    }
     std::optional<std::array<std::uint32_t, 2>>
     read_image_pixel_uint2_sync(rhi::ImageHandle, std::uint32_t, std::uint32_t) override {
         return std::nullopt;
@@ -144,7 +164,8 @@ struct GroupBind {
 class FakeCommandListBase : public rhi::CommandList {
 public:
     void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
-    void begin_rendering(const float*, rhi::ImageHandle, float) override {}
+    void begin_rendering(const float*, rhi::ImageHandle, float, rhi::AttachmentOps,
+                         rhi::AttachmentOps) override {}
     void end_rendering() override {}
     void begin_shadow_rendering(rhi::ImageHandle, std::uint32_t, std::uint32_t, float) override {}
     void begin_offscreen_rendering(const rhi::OffscreenRenderingDesc&) override {}
@@ -168,6 +189,9 @@ public:
     void transition_image(rhi::ImageHandle, rhi::ResourceState, rhi::ResourceState) override {}
     void transition_image(rhi::ImageHandle, const rhi::ImageSubresourceRange&, rhi::ResourceState,
                           rhi::ResourceState) override {}
+    void barriers(std::span<const rhi::ImageBarrier>, std::span<const rhi::BufferBarrier>,
+                  std::span<const rhi::AliasingBarrier>) override {}
+    void fill_buffer(const rhi::BufferRange&, std::uint32_t) override {}
     void memory_barrier(rhi::ResourceState, rhi::ResourceState) override {}
 };
 

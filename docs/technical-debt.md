@@ -37,6 +37,22 @@ Capability/provenance gaps below are not reported as engine runtime bugs.
 | RHI-14 | Partly closed: the 680-line descriptor constructor is gone. `create_graphics_pipeline` (about 190 lines) and `create_sampled_image` (about 180) are still long; split them when a task next changes them. |
 | RHI-15, RND-3 | Closed by T004: GPU layouts and push constants are generated from Slang. |
 
+### M44 audit disposition
+
+[ADR-0044](decisions/ADR-0044-graph-frame-pipeline.md) and [0045](../.specify/specs/0045-graph-frame-pipeline/tasks.md) resolve these
+[audit](audit/2026-12-codebase-audit.md) findings.
+
+| Finding | Disposition at 0045:T009 |
+|---|---|
+| RND-1, RND-12 | Closed by T001 and T002: one graph per view for the editor, the previews and `lighting_demo`; a cycle throws; one default clear colour. |
+| RHI-5 | Closed by T001, T005 and T009: the graph owns every barrier of the renderer, the editor and the samples, and derives the store operations. |
+| RND-4 | Closed by T007: four quality profiles, switched live and kept per machine. |
+| RND-5 | Closed by T006 for CPU culling. GPU-driven mesh culling needs its own ADR (ADR-0044 Decision 5). |
+| RND-7 | Closed by T003 to T005 and T008: feature modules; `SceneRenderer` orchestrates. |
+| RND-8 | Closed by T008: the sky's environment is built in the frame, over several frames. |
+| RND-9 | Open by decision: `ViewDesc` separates the output size from the render size, but there is no render scale, TAA or upscaler (ADR-0044 Decision 6). |
+| RHI-10 | The shadow map's size and the number of cascades follow the quality profile (T007). The material, light and cluster caps stay compile-time constants. |
+
 ---
 
 ### TD-0001 — Render Graph vs RHI synchronization ownership undecided

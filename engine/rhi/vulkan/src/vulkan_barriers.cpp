@@ -31,7 +31,9 @@ StateTranslation translate_state(ResourceState state) noexcept {
     case ResourceState::ColorAttachmentWrite:
         return {
             .stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            .access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            // Blending and LoadOp::Load also read.
+            .access =
+                VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
             .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         };
     case ResourceState::PresentSrc:
@@ -50,7 +52,8 @@ StateTranslation translate_state(ResourceState state) noexcept {
         return {
             .stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
                      VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-            .access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+            .access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
             .layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
         };
     case ResourceState::ComputeWrite:
@@ -69,6 +72,18 @@ StateTranslation translate_state(ResourceState state) noexcept {
         return {
             .stage = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
             .access = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
+            .layout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+    case ResourceState::ComputeReadWrite:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            .access = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+            .layout = VK_IMAGE_LAYOUT_GENERAL,
+        };
+    case ResourceState::IndexBufferRead:
+        return {
+            .stage = VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+            .access = VK_ACCESS_2_INDEX_READ_BIT,
             .layout = VK_IMAGE_LAYOUT_UNDEFINED,
         };
     }
@@ -160,6 +175,17 @@ void cmd_pipeline_barrier2(VkCommandBuffer cmd,
     dep_info.pBufferMemoryBarriers = buffer_barriers.data();
 
     vkCmdPipelineBarrier2(cmd, &dep_info);
+}
+
+void restrict_to_compute_queue(VkPipelineStageFlags2& stages, VkAccessFlags2& access) noexcept {
+    constexpr VkPipelineStageFlags2 kStages =
+        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT | VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT |
+        VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    if ((stages & ~kStages) != 0) {
+        stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        access = 0;
+    }
 }
 
 } // namespace aurore::rhi

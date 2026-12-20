@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 22> kMenuCommands = {
+constexpr std::array<MenuCommand, 26> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -33,6 +33,10 @@ constexpr std::array<MenuCommand, 22> kMenuCommands = {
     MenuCommand::CreateVegetation,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleShowAllColliders,
+    MenuCommand::QualityLow,
+    MenuCommand::QualityMedium,
+    MenuCommand::QualityHigh,
+    MenuCommand::QualityUltra,
     MenuCommand::Play,
     MenuCommand::Pause,
     MenuCommand::Step,
@@ -115,6 +119,11 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.toggle_assets_panel();
     case MenuCommand::ToggleShowAllColliders:
         return ops.toggle_show_all_colliders();
+    case MenuCommand::QualityLow:
+    case MenuCommand::QualityMedium:
+    case MenuCommand::QualityHigh:
+    case MenuCommand::QualityUltra:
+        return ops.set_quality(*menu_quality_level(command));
     case MenuCommand::Play:
         return ops.play();
     case MenuCommand::Pause:
@@ -167,6 +176,14 @@ const char* command_name(MenuCommand command) noexcept {
         return "view.toggle_assets_panel";
     case MenuCommand::ToggleShowAllColliders:
         return "view.toggle_show_all_colliders";
+    case MenuCommand::QualityLow:
+        return "view.quality_low";
+    case MenuCommand::QualityMedium:
+        return "view.quality_medium";
+    case MenuCommand::QualityHigh:
+        return "view.quality_high";
+    case MenuCommand::QualityUltra:
+        return "view.quality_ultra";
     case MenuCommand::Play:
         return "play.play";
     case MenuCommand::Pause:
@@ -224,6 +241,10 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
     case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
+    case MenuCommand::QualityLow:
+    case MenuCommand::QualityMedium:
+    case MenuCommand::QualityHigh:
+    case MenuCommand::QualityUltra:
     case MenuCommand::ImportMesh:
     case MenuCommand::ImportEnvironment:
     case MenuCommand::NewScene:
@@ -238,6 +259,21 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
 
 bool command_enabled(MenuCommand command, const MenuState& state) noexcept {
     return command_disabled_reason(command, state) == nullptr;
+}
+
+std::optional<scene_renderer::QualityLevel> menu_quality_level(MenuCommand command) noexcept {
+    switch (command) {
+    case MenuCommand::QualityLow:
+        return scene_renderer::QualityLevel::Low;
+    case MenuCommand::QualityMedium:
+        return scene_renderer::QualityLevel::Medium;
+    case MenuCommand::QualityHigh:
+        return scene_renderer::QualityLevel::High;
+    case MenuCommand::QualityUltra:
+        return scene_renderer::QualityLevel::Ultra;
+    default:
+        return std::nullopt;
+    }
 }
 
 const char* menu_description(MenuCommand command) noexcept {
@@ -278,6 +314,12 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Shows or hides the Assets window.";
     case MenuCommand::ToggleShowAllColliders:
         return "Shows or hides the collider outlines of every entity.";
+    case MenuCommand::QualityLow:
+    case MenuCommand::QualityMedium:
+    case MenuCommand::QualityHigh:
+    case MenuCommand::QualityUltra:
+        return "Renders at this quality from the next frame on, and at the next starts on this "
+               "machine.";
     case MenuCommand::Play:
         return "Starts Play, or resumes it while paused.";
     case MenuCommand::Pause:
@@ -361,6 +403,14 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Assets";
     case MenuCommand::ToggleShowAllColliders:
         return "Show All Colliders";
+    case MenuCommand::QualityLow:
+        return "Low";
+    case MenuCommand::QualityMedium:
+        return "Medium";
+    case MenuCommand::QualityHigh:
+        return "High";
+    case MenuCommand::QualityUltra:
+        return "Ultra";
     case MenuCommand::Play:
         return "Play";
     case MenuCommand::Pause:
@@ -404,6 +454,10 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
+    case MenuCommand::QualityLow:
+    case MenuCommand::QualityMedium:
+    case MenuCommand::QualityHigh:
+    case MenuCommand::QualityUltra:
         return "";
     }
     return "";

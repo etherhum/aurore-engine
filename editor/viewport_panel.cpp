@@ -1,6 +1,7 @@
 #include "viewport_panel.hpp"
 
 #include <aurore/ecs/view.hpp>
+#include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/world/physics_eligibility.hpp>
 #include <aurore/world/world_transform.hpp>
@@ -86,9 +87,7 @@ void ViewportPanel::recreate_images(int width, int height) {
 
     width_ = width;
     height_ = height;
-    // Freshly created images are in ResourceState::Undefined - render()
-    // must transition from there on its first call after (re)creation.
-    images_need_initial_transition_ = true;
+    images_written_ = false;
     ++image_generation_;
 }
 
@@ -424,9 +423,10 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
     ImGui::End();
 }
 
-void ViewportPanel::render(rhi::CommandList& cmd, scene_renderer::SceneRenderer* renderer,
-                           const core::Mat4& view, const core::Mat4& projection,
-                           std::uint64_t scene_epoch, float orbit_distance) {
+void ViewportPanel::render(rhi::CommandList& cmd, render_graph::TransientPool& transients,
+                           scene_renderer::SceneRenderer* renderer, const core::Mat4& view,
+                           const core::Mat4& projection, std::uint64_t scene_epoch,
+                           float orbit_distance) {
     // The previous snapshot cannot describe pixels after this pass overwrites
     // them, even while this new recording is not yet a submitted frame.
     submitted_frame_.reset();
@@ -435,49 +435,37 @@ void ViewportPanel::render(rhi::CommandList& cmd, scene_renderer::SceneRenderer*
         return;
     }
 
-    // Lit pre-passes (cascade shadows, clustered light culling) are outside any rendering
-    // scope; the renderer owns the shadow-map and cluster-buffer synchronization (ADR-0020
-    // section 2). The Viewport view is unlit and needs none of it.
-    if (renderer != nullptr && mode_ == ViewMode::Lit) {
-        renderer->record_prepasses(cmd);
-    }
-
-    const rhi::ResourceState color_before = images_need_initial_transition_
-                                                ? rhi::ResourceState::Undefined
-                                                : rhi::ResourceState::ShaderReadOnly;
-    cmd.transition_image(id_image_,
-                         images_need_initial_transition_ ? rhi::ResourceState::Undefined
-                                                         : rhi::ResourceState::ColorAttachmentWrite,
-                         rhi::ResourceState::ColorAttachmentWrite);
-    images_need_initial_transition_ = false;
-
-    constexpr std::array<float, 4> kClearColor = {0.02F, 0.02F, 0.03F, 1.0F};
+    // The colour rests where ImGui samples it, the ids where picking reads them back.
+    render_graph::RenderGraph graph(transients);
+    const auto import_view_image = [&](const char* name, rhi::ImageHandle image,
+                                       rhi::ResourceState rest) {
+        return graph.import_image(
+            name, {.image = image,
+                   .initial_state = images_written_ ? rest : rhi::ResourceState::Undefined,
+                   .final_state = rest});
+    };
+    const render_graph::GraphImageHandle color =
+        import_view_image("view color", color_image_, rhi::ResourceState::ShaderReadOnly);
+    const render_graph::GraphImageHandle ids =
+        import_view_image("view ids", id_image_, rhi::ResourceState::ColorAttachmentWrite);
     const std::array<std::uint32_t, 4> id_clear = {ecs::kNullEntity.index,
                                                    ecs::kNullEntity.generation, 0, 0};
-    // The scene pass renders into the renderer's own HDR and depth targets and this panel's id
-    // target (0036:T001); the post pass then resolves it into the colour image. Without a renderer
-    // the colour and id images are only cleared.
     if (renderer != nullptr) {
-        renderer->record_scene(cmd,
-                               scene_renderer::ScenePassTargets{
-                                   .entity_id = id_image_,
-                                   .entity_id_clear = id_clear,
-                                   .clear_color = {kClearColor[0], kClearColor[1], kClearColor[2]},
-                               });
+        renderer->add_passes(graph, {.color = color,
+                                     .entity_id = ids,
+                                     .entity_id_clear = id_clear,
+                                     .prepasses = mode_ == ViewMode::Lit});
+    } else {
+        constexpr std::array<float, 3> kClearColor = scene_renderer::kDefaultClearColor;
+        graph.add_pass(
+            {.name = "View clear",
+             .color = {{.image = color,
+                        .clear = {kClearColor[0], kClearColor[1], kClearColor[2], 1.0F}}},
+             .auxiliary = {{.image = ids, .clear = id_clear}}});
     }
-    cmd.transition_image(color_image_, color_before, rhi::ResourceState::ColorAttachmentWrite);
-    rhi::OffscreenRenderingDesc rendering{.color_image = color_image_, .clear_color = kClearColor};
-    if (renderer == nullptr) {
-        rendering.auxiliary_color_image = id_image_;
-        rendering.auxiliary_clear_color = id_clear;
-    }
-    cmd.begin_offscreen_rendering(rendering);
-    if (renderer != nullptr) {
-        renderer->draw_post(cmd);
-    }
-    cmd.end_rendering();
-    cmd.transition_image(color_image_, rhi::ResourceState::ColorAttachmentWrite,
-                         rhi::ResourceState::ShaderReadOnly);
+    graph.compile();
+    graph.execute(cmd);
+    images_written_ = true;
 
     if (renderer == nullptr) {
         return; // cleared only: nothing a click could pick

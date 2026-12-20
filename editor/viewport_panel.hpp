@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aurore/core/camera.hpp>
+#include <aurore/render_graph/transient_pool.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
@@ -68,16 +69,15 @@ struct TerrainToolView {
 // convention decided in 0021:T002; neither ImGui nor the swapchain changes).
 inline constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_SRGB;
 
-// Owns matching color, depth and full-Entity ID images. The same explicit
-// viewport pass writes color/IDs with identical geometry and depth coverage
-// (drawn by the shared scene renderer, ADR-0020); color is then sampled by
-// ImGui. ADR-0017 defines the bounded readback and submitted-frame exception
-// to the render graph's normal ownership. One implementation serves both docked
-// views: Viewport (ViewMode::Unlit) and Renderer (ViewMode::Lit).
+// Owns the color and full-Entity ID images of one docked view: Viewport
+// (ViewMode::Unlit) or Renderer (ViewMode::Lit). The view's render graph imports
+// both: the scene pass writes the IDs with the geometry and depth coverage the
+// color shows, and ImGui samples the color (ADR-0020, ADR-0044). Picking reads the
+// IDs back outside the graph (ADR-0017).
 class ViewportPanel {
 public:
     // `mode` selects the view: its window title ("Viewport" / "Renderer") and, in
-    // Lit mode, the light-culling/shadow pre-passes before the color pass.
+    // Lit mode, the passes before the scene (shadows, light culling, sky, fog, plants).
     ViewportPanel(rhi::Device& device, ViewMode mode,
                   std::optional<RenderSize> render_size = std::nullopt);
     ~ViewportPanel();
@@ -132,17 +132,17 @@ public:
     // (moved, resized) or the cursor is outside it.
     [[nodiscard]] std::optional<DropPoint> drop_point_at(ViewportPoint cursor) const noexcept;
 
-    // Records the same-draw color/depth/ID pass and a value-only candidate using
-    // the actual scene epoch and camera. Invalidates old admission before any
-    // ID overwrite. Call in Device::render_frame(), before the ImGui pass.
+    // Builds and executes the view's frame graph, with transient targets from `transients`, and
+    // keeps a value-only candidate using the actual scene epoch and camera. Invalidates old
+    // admission before any ID overwrite. Call in Device::render_frame(), before the ImGui pass.
     // `renderer` non-null: this view is the frame's rendered one - the caller has
-    // called renderer->begin_frame() for it; Lit mode records the pre-passes first.
+    // called renderer->begin_frame() for it.
     // `renderer` null: this view is visible but another one renders this frame; its
     // image is only cleared (a defined layout for ImGui to sample), nothing is drawn
     // and no pick candidate exists. A view without an available image records nothing.
-    void render(rhi::CommandList& cmd, scene_renderer::SceneRenderer* renderer,
-                const core::Mat4& view, const core::Mat4& projection, std::uint64_t scene_epoch,
-                float orbit_distance);
+    void render(rhi::CommandList& cmd, render_graph::TransientPool& transients,
+                scene_renderer::SceneRenderer* renderer, const core::Mat4& view,
+                const core::Mat4& projection, std::uint64_t scene_epoch, float orbit_distance);
 
     // Call immediately after Device::render_frame(). Only a submitted frame
     // whose viewport actually rendered may publish its recorded candidate.
@@ -208,7 +208,7 @@ private:
     rhi::ImageHandle color_image_{};
     rhi::ImageHandle id_image_{};
     VkDescriptorSet texture_id_ = VK_NULL_HANDLE;
-    bool images_need_initial_transition_ = true;
+    bool images_written_ = false; // a frame has been recorded into the images
     int width_ = 0;
     int height_ = 0;
     bool is_hovered_ = false;

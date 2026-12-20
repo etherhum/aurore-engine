@@ -185,15 +185,42 @@ float shadow_range_end(const core::Camera& camera, float shadow_distance) noexce
 
 std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
 fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
-                    float shadow_distance) {
-    const auto splits = shadows::compute_cascade_splits<shadows::kCascadeCount>(
-        camera.near_plane, shadow_range_end(camera, shadow_distance), kCascadeSplitLambda);
+                    float shadow_distance, const ShadowQuality& quality) {
+    const float range_end = shadow_range_end(camera, shadow_distance * quality.distance_scale);
+    const std::uint32_t count = std::clamp(quality.cascades, 1U, shadows::kCascadeCount);
     std::array<shadows::ShadowCascadeData, shadows::kCascadeCount> cascades{};
-    for (std::uint32_t i = 0; i < shadows::kCascadeCount; ++i) {
-        const float cascade_near = (i == 0) ? camera.near_plane : splits[i - 1];
+    const core::Vec3 light_dir = core::normalize(sun_direction);
+    const auto sphere_of = [&camera](float near_depth, float far_depth) {
+        return shadows::compute_bounding_sphere(
+            shadows::compute_frustum_corners(camera, near_depth, far_depth));
+    };
+    const auto default_splits = shadows::compute_cascade_splits<shadows::kCascadeCount>(
+        camera.near_plane, shadow_range_end(camera, shadow_distance), kCascadeSplitLambda);
+    // How far toward the sun the default cascades over some of these depths hold casters.
+    const auto caster_reach = [&](float near_depth, float far_depth) {
+        const core::Vec3 center = sphere_of(near_depth, far_depth).center;
+        float reach = 0.0F;
+        float default_near = camera.near_plane;
+        for (const float default_far : default_splits) {
+            if (default_far > near_depth && default_near < far_depth) {
+                const shadows::BoundingSphere sphere = sphere_of(default_near, default_far);
+                reach =
+                    std::max(reach, core::dot(center - sphere.center, light_dir) + sphere.radius);
+            }
+            default_near = default_far;
+        }
+        return reach;
+    };
+    float cascade_near = camera.near_plane;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const float cascade_far =
+            shadows::cascade_split(camera.near_plane, range_end, kCascadeSplitLambda, i, count);
         cascades[i] = shadows::compute_cascade_view_projection(
-            camera, cascade_near, splits[i], sun_direction, shadows::kShadowMapResolution);
+            camera, cascade_near, cascade_far, sun_direction, quality.map_size,
+            caster_reach(cascade_near, cascade_far));
+        cascade_near = cascade_far;
     }
+    std::fill(cascades.begin() + count, cascades.end(), cascades[count - 1]);
     return cascades;
 }
 
@@ -336,14 +363,47 @@ bool box_outside_view(const core::Mat4& view_projection, const core::Vec3& bound
                             all([](const glm::vec4& c) { return c.z > c.w; }));
 }
 
+DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
+                       std::span<const shadows::ShadowCascadeData> cascades) {
+    DrawCulling culling;
+    culling.views.reserve(draws.size());
+    // The matrix the meshes are drawn with.
+    const core::Mat4 view_projection = reverse_z_view_projection(camera);
+    for (const Draw& draw : draws) {
+        const auto sees = [&draw](const core::Mat4& matrix, bool depth_planes) {
+            return !draw.bounds.valid || !box_outside_view(matrix * draw.model, draw.bounds.min,
+                                                           draw.bounds.max, depth_planes);
+        };
+        std::uint32_t views = 0;
+        if (sees(view_projection, true)) {
+            views |= kCameraView;
+            ++culling.drawn;
+        } else {
+            ++culling.culled;
+        }
+        for (std::uint32_t cascade = 0; draw.casts_shadow && cascade < cascades.size(); ++cascade) {
+            if (sees(glm::make_mat4(cascades[cascade].view_projection), false)) {
+                views |= cascade_view(cascade);
+                ++culling.shadow_drawn;
+            } else {
+                ++culling.shadow_culled;
+            }
+        }
+        culling.views.push_back(views);
+    }
+    return culling;
+}
+
 TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
                          std::span<const shadows::ShadowCascadeData> cascades,
-                         std::uint32_t first_instance) {
+                         std::uint32_t first_instance, const TerrainQuality& quality) {
     TerrainPlan plan;
     if (!is_drawable(terrain)) {
         return plan;
     }
-    const float base = terrain_lod_base_distance(terrain.chunks);
+    const float base =
+        terrain_lod_base_distance(terrain.chunks) * std::max(quality.lod_distance_scale, 1.0F);
+    const std::uint32_t finest_lod = std::min(quality.finest_lod, kTerrainLodLevels - 1);
     const core::Mat4 model = glm::translate(core::Mat4{1.0F}, terrain.translation);
     const core::Mat4 view_projection = camera.view_projection();
     std::vector<core::Mat4> cascade_matrices;
@@ -356,8 +416,9 @@ TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera
         const TerrainChunk& chunk = terrain.chunks[index];
         const core::Vec3 world_min = chunk.bounds_min + terrain.translation;
         const core::Vec3 world_max = chunk.bounds_max + terrain.translation;
-        const std::uint32_t lod =
-            select_terrain_lod(distance_to_box(camera.position, world_min, world_max), base);
+        const std::uint32_t lod = std::max(
+            finest_lod,
+            select_terrain_lod(distance_to_box(camera.position, world_min, world_max), base));
 
         Draw draw{};
         draw.model = model;

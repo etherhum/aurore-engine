@@ -186,7 +186,7 @@ float compute_shadow_factor(float3 worldPosition, float3 N, float3 sun_L, float 
     const float bias = max(kShadowBiasMax * (1.0 - NoL), kShadowBiasMin);
     const float compare_depth = light_ndc.z - bias;
 
-    const float texel_size = 1.0 / float(kShadowMapResolution);
+    const float texel_size = frame.shadow_cascades[cascade_index].texel_uv_size;
     float shadow_sum = 0.0;
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {

@@ -18,6 +18,7 @@
 #include "counting_device.hpp"
 #include "fake_rhi.hpp"
 #include "frame_block.hpp"
+#include "view_graph.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -31,7 +32,7 @@ public:
     std::uint32_t dispatches = 0;
     std::uint32_t pipelines_bound = 0;
     std::uint32_t barriers = 0;
-    // The order of the draw calls: 'b' a non-indexed draw (the environment background), 'm' a mesh.
+    // The order of the draw calls: 'b' the environment background, 'm' a mesh, 'p' the post pass.
     std::string order;
     std::vector<std::uint32_t> push_sizes;
 
@@ -52,7 +53,7 @@ public:
         ++pipelines_bound;
     }
     void draw(std::uint32_t) override {
-        order.push_back('b');
+        order.push_back(!labels.empty() && labels.back() == "Post" ? 'p' : 'b');
     }
     void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
         order.push_back('m');
@@ -110,10 +111,8 @@ TEST_CASE("GPU labels follow recorded scene passes and distinguish the asset pre
     input.fog = &fog;
     scene.begin_frame(input);
     RecordingCommandList cmd;
-    scene.draw_post(cmd); // no scene yet
-    scene.record_prepasses(cmd);
-    scene.record_scene(cmd, {});
-    scene.draw_post(cmd);
+    test::ViewGraph view(device);
+    view.record(scene, cmd);
     CHECK(cmd.labels ==
           std::vector<std::string>{"Transmittance", "Multiple scattering", "Sky view",
                                    "Aerial perspective", "Shadow cascade 0", "Shadow cascade 1",
@@ -128,9 +127,7 @@ TEST_CASE("GPU labels follow recorded scene passes and distinguish the asset pre
     thumbnail.upload_environment = false;
     preview.begin_frame(thumbnail);
     RecordingCommandList preview_cmd;
-    preview.record_prepasses(preview_cmd);
-    preview.record_scene(preview_cmd, {});
-    preview.draw_post(preview_cmd);
+    view.record(preview, preview_cmd);
     CHECK(preview_cmd.labels == std::vector<std::string>{"Preview scene HDR", "Preview post"});
     CHECK_FALSE(preview_cmd.label_open);
     CHECK_FALSE(preview_cmd.unbalanced);
@@ -157,11 +154,10 @@ TEST_CASE("the frame block holds the frame's own lights, cascades and shadow map
             .intensity == 7.0F);
     CHECK(device.read_record<shadows::ShadowCascadeData>(first.values().range("shadow_cascades"))
               .far_split_depth > 0.0F);
-    const rhi::ImageDesc* shadow_map = device.image_desc(scene.shadow_map_image());
+    const rhi::ImageDesc* shadow_map = device.image_desc(first.values().sampled("shadow_map"));
     REQUIRE(shadow_map != nullptr);
     CHECK(shadow_map->width == shadows::kShadowMapResolution);
     CHECK(shadow_map->array_layers == shadows::kCascadeCount);
-    CHECK(first.values().sampled("shadow_map") == scene.shadow_map_image());
     for (const char* field :
          {"lights", "shadow_cascades", "environment", "environment_diffuse", "atmosphere"}) {
         CAPTURE(field);
@@ -200,12 +196,13 @@ TEST_CASE("the clusters start empty, and two renderers share no frame state",
     FrameInput input = frame_with(lights);
     preview.begin_frame(input);
     CHECK_FALSE(preview.frame_stats().shadows_active);
-    const rhi::ImageDesc* stand_in = device.image_desc(preview.shadow_map_image());
+    const test::FrameBlock scene_block(device, scene);
+    const test::FrameBlock preview_block(device, preview);
+    const rhi::ImageDesc* stand_in =
+        device.image_desc(preview_block.values().sampled("shadow_map"));
     REQUIRE(stand_in != nullptr);
     CHECK(stand_in->width == 1);
 
-    const test::FrameBlock scene_block(device, scene);
-    const test::FrameBlock preview_block(device, preview);
     for (const char* field : {"lights", "cluster_ranges", "light_indices"}) {
         CAPTURE(field);
         CHECK_FALSE(scene_block.values().buffer(field) == preview_block.values().buffer(field));
@@ -214,7 +211,7 @@ TEST_CASE("the clusters start empty, and two renderers share no frame state",
         REQUIRE(byte == 0);
     }
     RecordingCommandList cmd;
-    preview.record_prepasses(cmd);
+    test::ViewGraph(device).record(preview, cmd);
     CHECK(std::ranges::none_of(
         cmd.labels, [](const std::string& label) { return label.starts_with("Shadow cascade"); }));
 }
@@ -230,23 +227,24 @@ TEST_CASE("a renderer created without light culling never dispatches",
     SceneRenderer preview(device, preview_desc);
     // Light culling plus the transmittance, multiple-scattering, sky-view and aerial-perspective
     // pipelines, the fog injection and integration pipelines (0036:T002), the vegetation
-    // culling (0038:T003) and the grass generation (0038:T003b).
-    CHECK(compute_with_culling == 9);
+    // culling (0038:T003), the grass generation (0038:T003b) and the sky environment's five
+    // (0045:T008).
+    CHECK(compute_with_culling == 14);
     CHECK(device.compute_pipelines_created() == compute_with_culling);
 
     FrameInput input = frame_with({});
     input.upload_lights = false;
     preview.begin_frame(input);
     RecordingCommandList preview_cmd;
-    preview.record_light_culling(preview_cmd);
-    preview.record_prepasses(preview_cmd);
+    test::ViewGraph view(device);
+    view.record_prepasses(preview, preview_cmd);
     CHECK(preview_cmd.dispatches == 0);
     CHECK(preview_cmd.pipelines_bound == 0);
     CHECK(preview_cmd.barriers == 0);
 
     scene.begin_frame(frame_with({}));
     RecordingCommandList scene_cmd;
-    scene.record_prepasses(scene_cmd);
+    view.record_prepasses(scene, scene_cmd);
     CHECK(scene_cmd.dispatches == 1);
 }
 
@@ -431,6 +429,42 @@ TEST_CASE("a preview frame has no environment", "[scene_renderer][preview]") {
     device.destroy_image(lookup);
 }
 
+TEST_CASE("a frame counts the meshes it draws and those it culls", "[scene_renderer][culling]") {
+    test::CountingDevice device;
+    SceneRenderer scene(device, renderer_desc(true));
+    const lighting::LightData lights[] = {sun()};
+    test::ViewGraph view(device);
+
+    Draw mesh;
+    mesh.position_buffer = device.create_buffer({.size = 12});
+    mesh.attribute_buffer = device.create_buffer({.size = 36});
+    mesh.index_buffer = device.create_buffer({.size = 12});
+    mesh.index_count = 3;
+    mesh.bounds = {.min = core::Vec3{-0.5F}, .max = core::Vec3{0.5F}, .valid = true};
+    std::vector<Draw> draws(3, mesh);
+    draws[1].model[3] = glm::vec4(0.0F, 0.0F, 9.0F, 1.0F);   // behind the camera
+    draws[2].model[3] = glm::vec4(1.0e5F, 0.0F, 0.0F, 1.0F); // and far from every cascade
+
+    FrameInput input = frame_with(lights);
+    input.draws = draws;
+    scene.begin_frame(input);
+    const FrameStats stats = scene.frame_stats();
+    CHECK(stats.draws_submitted == 1);
+    CHECK(stats.draws_culled == 2);
+    CHECK(stats.shadow_draws_submitted > 0);
+    CHECK(stats.shadow_draws_submitted + stats.shadow_draws_culled == 3 * shadows::kCascadeCount);
+    RecordingCommandList cmd;
+    view.record(scene, cmd);
+    CHECK(std::ranges::count(cmd.order, 'm') ==
+          stats.draws_submitted + stats.shadow_draws_submitted);
+
+    input.shadows_enabled = false;
+    scene.begin_frame(input);
+    CHECK(scene.frame_stats().draws_submitted == 1);
+    CHECK(scene.frame_stats().shadow_draws_submitted == 0);
+    CHECK(scene.frame_stats().shadow_draws_culled == 0);
+}
+
 TEST_CASE("an environment changes no draw: the same frame submits the same draws with and without",
           "[scene_renderer][environment]") {
     test::CountingDevice device;
@@ -438,23 +472,20 @@ TEST_CASE("an environment changes no draw: the same frame submits the same draws
     const lighting::EnvironmentMap map(device, make_cube(device), params_with_marker());
     const rhi::ImageHandle lookup = make_lookup(device);
     const lighting::LightData lights[] = {sun()};
+    test::ViewGraph view(device);
 
     FrameInput plain = frame_with(lights);
     scene.begin_frame(plain);
     const FrameStats without = scene.frame_stats();
     RecordingCommandList plain_cmd;
-    scene.record_prepasses(plain_cmd);
-    scene.record_scene(plain_cmd, {});
-    scene.draw_post(plain_cmd);
+    view.record(scene, plain_cmd);
 
     FrameInput lit = frame_with(lights);
     lit.environment = {.map = &map, .brdf_lookup = lookup};
     scene.begin_frame(lit);
     const FrameStats with = scene.frame_stats();
     RecordingCommandList lit_cmd;
-    scene.record_prepasses(lit_cmd);
-    scene.record_scene(lit_cmd, {});
-    scene.draw_post(lit_cmd);
+    view.record(scene, lit_cmd);
 
     CHECK(with.environment_active);
     CHECK(with.draws_submitted == without.draws_submitted);
@@ -536,9 +567,10 @@ TEST_CASE("the background is the first draw of a frame and only when asked for",
         }
         return input;
     };
-    const auto record = [](SceneRenderer& renderer) {
+    test::ViewGraph view(device);
+    const auto record = [&](SceneRenderer& renderer, bool prepasses = false) {
         RecordingCommandList cmd;
-        renderer.record_scene(cmd, ScenePassTargets{.entity_id = {.id = 99}});
+        view.record(renderer, cmd, {.prepasses = prepasses});
         return cmd;
     };
 
@@ -546,7 +578,7 @@ TEST_CASE("the background is the first draw of a frame and only when asked for",
     scene.begin_frame(frame(true, true));
     CHECK(scene.frame_stats().background_active);
     RecordingCommandList on = record(scene);
-    CHECK(on.order == "bmm");
+    CHECK(on.order == "bmmp");
     REQUIRE_FALSE(on.push_sizes.empty());
     CHECK(on.push_sizes.front() == 48);
     CHECK(scene.frame_stats().draws_submitted == 2);
@@ -554,30 +586,30 @@ TEST_CASE("the background is the first draw of a frame and only when asked for",
     // Off (the default), without an environment, or with the heatmap: the same meshes only.
     scene.begin_frame(frame(false, true));
     CHECK_FALSE(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
+    CHECK(record(scene).order == "mmp");
     scene.begin_frame(frame(true, false));
     CHECK_FALSE(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
+    CHECK(record(scene).order == "mmp");
     FrameInput heatmap = frame(true, true);
     heatmap.debug_heatmap = true;
     scene.begin_frame(heatmap);
     CHECK_FALSE(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
+    CHECK(record(scene).order == "mmp");
 
     // A frame with no meshes still draws it; a frame that does not upload the environment (a
     // preview) and a renderer without the pipeline never do.
     FrameInput empty = frame_with({});
     empty.environment = {.map = &map, .brdf_lookup = lookup, .background = true};
     scene.begin_frame(empty);
-    CHECK(record(scene).order == "b");
+    CHECK(record(scene).order == "bp");
     FrameInput preview = frame(true, true);
     preview.upload_environment = false;
     scene.begin_frame(preview);
     CHECK_FALSE(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
+    CHECK(record(scene).order == "mmp");
     without_pipeline.begin_frame(frame(true, true));
     CHECK_FALSE(without_pipeline.frame_stats().background_active);
-    CHECK(record(without_pipeline).order == "mm");
+    CHECK(record(without_pipeline).order == "mmp");
     device.destroy_image(lookup);
 }
 
@@ -600,46 +632,39 @@ TEST_CASE("with a sky the background is the sky only when the frame recorded its
             .map = &map, .brdf_lookup = lookup, .background = environment_background};
         return input;
     };
-    const auto record = [](SceneRenderer& renderer) {
+    test::ViewGraph view(device);
+    const auto record = [&](SceneRenderer& renderer, bool prepasses = false) {
         RecordingCommandList cmd;
-        renderer.record_scene(cmd, ScenePassTargets{.entity_id = {.id = 99}});
+        view.record(renderer, cmd, {.prepasses = prepasses});
         return cmd;
     };
 
-    // Before any frame recorded the sky view there is nothing to draw it from.
+    // A view without prepasses records no sky view, so there is nothing to draw the sky from.
     scene.begin_frame(frame(true, false));
     CHECK(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
-    RecordingCommandList prepasses;
-    scene.record_prepasses(prepasses);
+    CHECK(record(scene).order == "mmp");
+    scene.begin_frame(frame(true, false));
+    const RecordingCommandList drawn = record(scene, true);
     // The two lookups, the sky view, the aerial perspective and the light culling.
-    CHECK(prepasses.dispatches == 5);
-    RecordingCommandList drawn = record(scene);
-    CHECK(drawn.order == "bmm");
-    REQUIRE_FALSE(drawn.push_sizes.empty());
-    CHECK(drawn.push_sizes.front() == 48);
+    CHECK(drawn.dispatches == 5);
+    const std::string shadows(std::size(draws) * shadows::kCascadeCount, 'm');
+    CHECK(drawn.order == shadows + "bmmp");
 
     // A view that does not want the sky (the editor's unlit view) draws no background, not even
     // the environment's; neither does the heatmap.
     scene.begin_frame(frame(false, true));
     CHECK_FALSE(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
+    CHECK(record(scene, true).order == shadows + "mmp");
     FrameInput heatmap = frame(true, true);
     heatmap.debug_heatmap = true;
     scene.begin_frame(heatmap);
     CHECK_FALSE(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
+    CHECK(record(scene, true).order == shadows + "mmp");
 
-    // A frame that does not record its own sky view (a render-graph caller that never calls
-    // record_sky_view) draws no sky rather than the previous frame's; once it does, the sky is
-    // drawn once before the meshes.
+    // Again without prepasses: no sky rather than the previous frame's.
     scene.begin_frame(frame(true, true));
     CHECK(scene.frame_stats().background_active);
-    CHECK(record(scene).order == "mm");
-    RecordingCommandList again;
-    scene.record_sky_view(again);
-    CHECK(again.dispatches == 1);
-    CHECK(record(scene).order == "bmm");
+    CHECK(record(scene).order == "mmp");
     device.destroy_image(lookup);
 }
 

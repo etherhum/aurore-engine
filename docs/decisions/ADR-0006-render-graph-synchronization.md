@@ -10,6 +10,8 @@ Amended: 2026-10-13 — explicit [0018:T001 human receipt](../../.specify/specs/
 accepts only [ADR-0017](ADR-0017-viewport-picking.md)'s auxiliary viewport output
 and named synchronous pixel-readback exception; no general graph bypass,
 implicit resource-state tracking, queue/thread migration or runtime claim.
+Amended: 2026-12-19 — [ADR-0044](ADR-0044-graph-frame-pipeline.md) Decision 1 (approved 2026-12-17)
+replaces the compiler domain below; see the [last section](#amendment-2026-12-19-graph-v2).
 
 ## Context
 
@@ -178,3 +180,15 @@ The current exceptions are indexed as
 ## Amendment (2026-10-16): scene renderer as single owner of the lighting-pass state
 
 Approved in [ADR-0020](ADR-0020-editor-lit-scene-rendering.md) (0021:T000). The render-graph contract above is unchanged and is not extended (no swapchain import, no compute-to-fragment modelling). The new `engine/scene_renderer` records its passes pass by pass into caller-owned targets: a graph-scheduled caller (`samples/lighting_demo`) keeps the graph as owner of the cascade-layer transitions exactly as today and the renderer only records commands; the editor's direct viewport path (the documented [KI-0003](../known-issues.md#ki-0003--out-of-graph-swapchain-and-upload-synchronization) exception) makes the renderer the single owner of the shadow-map array transitions, the cluster-buffer barriers and the compute-to-fragment barrier, with the editor owning its colour/depth/id images. This is a single-owner contract for one consumer, not general graph-bypass approval. Implementation and acceptance: 0021:T001a/T002/T005.
+
+## Amendment (2026-12-19): graph v2
+
+[ADR-0044](ADR-0044-graph-frame-pipeline.md) Decision 1, implemented by 0045:T001. The authority boundary stands: the graph decides when to synchronize, the RHI only records. This replaces the "supported compiler domain" and the cycle fallback of the Decision:
+
+- **Resources:** images and buffers, imported with an initial and a final state, or transient: described, created from a pool that survives the frame, and exported on request. State is tracked per mip level and layer.
+- **Order:** passes run in declaration order, so a resource can be written and read many times. Only a read of something not yet written waits for its writers. A cycle, or a read of contents nobody wrote, throws.
+- **Passes:** raster passes declare their targets, and the graph begins and ends the rendering. Compute and copy passes declare their uses. Opaque passes, which recorded their own barriers during the migration, were removed once it ended (0045:T009). A pass whose results nothing uses is dropped.
+- **Barriers:** one batch per pass (`CommandList::barriers`), with a barrier after every write, even in the same state. The contents of a cleared or discarded target are not kept.
+- **Load and store:** the pass declares the load operation, the graph derives the store operation: a result nothing uses later is discarded.
+
+Unchanged: the device owns the swapchain's acquire and present transitions, and uploads stay outside the graph. The editor's viewport and previews moved into it with 0045:T002. Transient memory aliasing came with 0045:T005a and async compute with 0045:T005b.

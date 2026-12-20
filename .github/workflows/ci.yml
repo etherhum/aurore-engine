@@ -224,7 +224,7 @@ jobs:
             if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
             $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
             $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
-            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && sccache --zero-stats >nul && cmake --build --preset clang-analysis && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
+            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
             if ($LASTEXITCODE -ne 0) { throw "Static analysis failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
       - name: Retain analysis evidence
@@ -360,8 +360,10 @@ jobs:
             Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
             # vcvars prepends the MSVC bin directory, which ships another DLL
             # with the same ASan filename; select the configured LLVM runtime last.
+            # A fresh sccache server: one left by an earlier job has lost its console, and the
+            # compilers it starts then answer nothing.
             $runtimePrefix = if ($env:AURORE_ASAN_RUNTIME) { "$env:AURORE_ASAN_RUNTIME;" } else { '' }
-            cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && sccache --zero-stats >nul && cmake --build --preset ${{ matrix.preset }} && sccache --show-stats" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-build-native.log
+            cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset ${{ matrix.preset }} && sccache --show-stats" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-build-native.log
             if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
 
@@ -369,6 +371,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # The runners of one machine share the account's temporary folder, where the tests use
+          # fixed names: two jobs at once deleted each other's files.
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'tests')).FullName
           Start-Transcript -Path build/evidence/${{ matrix.preset }}-test.log
           try {
             $report = Join-Path $env:GITHUB_WORKSPACE 'build/evidence/${{ matrix.preset }}.junit.xml'

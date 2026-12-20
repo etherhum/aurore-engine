@@ -77,6 +77,16 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         if (command_item(MenuCommand::ToggleShowAllColliders, state, state.show_all_colliders)) {
             activated = MenuCommand::ToggleShowAllColliders;
         }
+        if (ImGui::BeginMenu("Quality")) {
+            for (const MenuCommand command :
+                 {MenuCommand::QualityLow, MenuCommand::QualityMedium, MenuCommand::QualityHigh,
+                  MenuCommand::QualityUltra}) {
+                if (command_item(command, state, menu_quality_level(command) == state.quality)) {
+                    activated = command;
+                }
+            }
+            ImGui::EndMenu();
+        }
         ImGui::EndMenu();
     }
     constexpr std::array<MenuCommand, 4> kPlayCommands = {MenuCommand::Play, MenuCommand::Pause,

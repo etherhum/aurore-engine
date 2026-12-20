@@ -3,8 +3,8 @@
 // Asset previews of the editor (0023:T003, ADR-0022 sections 2-4): rendered thumbnails and one
 // larger preview pane for the Assets window. It owns a second, preview-only SceneRenderer (no
 // entity-id target, no light culling, never shadowed, a fixed light rig selected by an instance
-// flag), the pooled colour images the thumbnails are rendered into, one shared depth image and
-// the ImGui descriptor set of every image. The pure parts live elsewhere and are tested on the
+// flag), the pooled colour images the thumbnails are rendered into and the ImGui descriptor set
+// of every image. The pure parts live elsewhere and are tested on the
 // CPU: the cache bookkeeping (thumbnail_cache.*), the model planning (model_preview.*), the
 // sphere and quad geometry (preview_geometry.*) and the framing (fit_sphere).
 //
@@ -12,12 +12,13 @@
 // panels are built, prepare_frame() before Device::render_frame (CPU: picks at most ONE request,
 // loads its assets transiently and queues the preview draw), record() inside the render_frame
 // callback BEFORE the panels' own passes, finish_frame() after render_frame returns (completes
-// the request and ends the transient asset scope). Each image is rendered by its own direct
-// offscreen pass with manual transitions, the editor's KI-0003 exception, and is only shown once
-// its first render is submitted: a pending or failed preview is a placeholder, never stale.
+// the request and ends the transient asset scope). Each image is the output of its own
+// render graph and is only shown once its first render is submitted: a pending or failed preview
+// is a placeholder, never stale.
 
 #include <aurore/assets/asset_catalog.hpp>
 #include <aurore/assets/asset_manager.hpp>
+#include <aurore/render_graph/transient_pool.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
@@ -82,7 +83,7 @@ public:
     // ---- Around Device::render_frame ----
 
     void prepare_frame();
-    void record(rhi::CommandList& cmd);
+    void record(rhi::CommandList& cmd, render_graph::TransientPool& transients);
     // `submitted` is Device::render_frame's result.
     void finish_frame(bool submitted);
 

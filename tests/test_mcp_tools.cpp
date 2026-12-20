@@ -27,6 +27,7 @@ using nlohmann::json;
 // transport and the editor actions are simulated.
 struct Endpoint {
     aurore::test::NullDevice device;
+    aurore::render_graph::TransientPool transients{device};
     editor::CommandRegistry registry;
     aurore::cli::McpTools bridge;
     std::uint64_t frame = 0;
@@ -34,7 +35,7 @@ struct Endpoint {
     bool refuse = false;
 
     Endpoint() {
-        editor::register_session_commands(registry, device);
+        editor::register_session_commands(registry, device, transients);
         editor::add_list_command(registry);
         registry.add(editor::Command{.spec = {.name = "sample.echo_value",
                                               .label = "Echo",

@@ -76,8 +76,7 @@ TEST_CASE("a build runs the documented jobs and leaves only the cube and the loo
     test::CountingDevice device;
     {
         EnvironmentBuilder builder(device);
-        // The image path's four pipelines and the sky path's two (0035:T002b).
-        CHECK(device.compute_pipelines_created() == 6);
+        CHECK(device.compute_pipelines_created() == 4);
         CHECK_FALSE(builder.brdf_lookup().valid());
 
         const std::vector<float> rgb = sky();
@@ -88,21 +87,6 @@ TEST_CASE("a build runs the documented jobs and leaves only the cube and the loo
         CHECK(first.stats.source_face_size == 64);
         CHECK(device.compute_jobs_run() == kJobsFirstBuild);
         CHECK(device.rejected_compute_jobs() == 0);
-
-        // The last pass is the roughness-1 prefilter of level 5: the specular mip goes
-        // Undefined -> ComputeWrite -> ShaderReadOnly, every face.
-        const auto& moves = device.last_job_transitions();
-        REQUIRE(moves.size() >= 2);
-        const auto& write = moves[moves.size() - 2];
-        const auto& rest = moves.back();
-        CHECK(write.image == first.map->specular_cube());
-        CHECK(write.range.base_mip == lighting::kEnvironmentSpecularMipCount - 1);
-        CHECK(write.range.mip_count == 1);
-        CHECK(write.range.layer_count == 6);
-        CHECK(write.before == rhi::ResourceState::Undefined);
-        CHECK(write.after == rhi::ResourceState::ComputeWrite);
-        CHECK(rest.before == rhi::ResourceState::ComputeWrite);
-        CHECK(rest.after == rhi::ResourceState::ShaderReadOnly);
 
         // The persistent resources: the specular cube and the BRDF lookup. The equirect and the
         // source cube chain were released.
@@ -237,17 +221,32 @@ TEST_CASE("a build is one job whose passes move what they write and sample throu
     const auto& log = device.job_log();
     REQUIRE(log.size() == kJobsFirstBuild);
 
-    // The BRDF lookup's job: its single level, Undefined -> ComputeWrite -> ShaderReadOnly.
+    // The states mip `mip` of `image` goes through in a job; every move covers all `layers`.
+    const auto states = [&](std::size_t job, rhi::ImageHandle image, std::uint32_t mip,
+                            std::uint32_t layers) {
+        std::vector<ResourceState> path;
+        for (const auto& move : log[job].transitions) {
+            if (move.image != image || mip < move.range.base_mip ||
+                mip >= move.range.base_mip + move.range.mip_count) {
+                continue;
+            }
+            CHECK(move.range.layer_count == layers);
+            if (path.empty()) {
+                path.push_back(move.before);
+            }
+            CHECK(path.back() == move.before);
+            path.push_back(move.after);
+        }
+        return path;
+    };
+    using Path = std::vector<ResourceState>;
+    const Path written{ResourceState::Undefined, ResourceState::ComputeWrite,
+                       ResourceState::ShaderReadOnly};
+
     CHECK(log[0].dispatches == 1);
-    REQUIRE(log[0].transitions.size() == 2);
-    CHECK(log[0].transitions[0].image == builder.brdf_lookup());
-    CHECK(log[0].transitions[0].range.layer_count == 1);
-    CHECK(log[0].transitions[0].before == ResourceState::Undefined);
-    CHECK(log[0].transitions[0].after == ResourceState::ComputeWrite);
-    CHECK(log[0].transitions[1].before == ResourceState::ComputeWrite);
-    CHECK(log[0].transitions[1].after == ResourceState::ShaderReadOnly);
     REQUIRE(log[0].group_binds.size() == 1);
     CHECK(log[0].group_binds[0].storage("destination") == builder.brdf_lookup());
+    CHECK(states(0, builder.brdf_lookup(), 0, 1) == written);
 
     // The build's job: the equirect pass, a downsample per further mip and a prefilter per level,
     // each with a group of its own.
@@ -255,162 +254,35 @@ TEST_CASE("a build is one job whose passes move what they write and sample throu
     const auto& job = log[1];
     CHECK(job.dispatches == kPasses);
     REQUIRE(job.group_binds.size() == kPasses);
-    REQUIRE(job.transitions.size() == 1 + 2 * kPasses);
 
-    // The uploaded equirect moves to the compute-readable state first.
     const rhi::ImageHandle equirect = job.group_binds[0].sampled("equirect");
-    CHECK(job.transitions[0].image == equirect);
-    CHECK(job.transitions[0].before == ResourceState::ShaderReadOnly);
-    CHECK(job.transitions[0].after == ResourceState::ComputeShaderReadOnly);
+    CHECK(states(1, equirect, 0, 1) == Path{ResourceState::ShaderReadOnly,
+                                            ResourceState::ComputeShaderReadOnly,
+                                            ResourceState::ShaderReadOnly});
 
-    // Every pass writes one level, every face, and leaves it where its readers expect it.
     const rhi::ImageHandle source_cube = job.group_binds[0].storage("destination");
     const auto expect_pass = [&](std::size_t pass, rhi::ImageHandle image, std::uint32_t mip,
-                                 ResourceState resting) {
+                                 std::uint32_t source_mip, std::uint32_t source_mips) {
         CAPTURE(pass);
-        const auto& write = job.transitions[1 + 2 * pass];
-        const auto& rest = job.transitions[2 + 2 * pass];
-        for (const auto* move : {&write, &rest}) {
-            CHECK(move->image == image);
-            CHECK(move->range.base_mip == mip);
-            CHECK(move->range.mip_count == 1);
-            CHECK(move->range.layer_count == 6);
-        }
-        CHECK(write.before == ResourceState::Undefined);
-        CHECK(write.after == ResourceState::ComputeWrite);
-        CHECK(rest.before == ResourceState::ComputeWrite);
-        CHECK(rest.after == resting);
         const auto target = job.group_binds[pass].value<rhi::StorageTextureView>("destination");
         CHECK(target.image == image);
         CHECK(target.mip == mip);
-    };
-    expect_pass(0, source_cube, 0, ResourceState::ComputeShaderReadOnly);
-    for (std::uint32_t mip = 1; mip < kSourceMips; ++mip) {
-        expect_pass(mip, source_cube, mip, ResourceState::ComputeShaderReadOnly);
-        const auto read = job.group_binds[mip].value<rhi::SampledTextureView>("source");
-        CHECK(read.image == source_cube);
-        CHECK(read.base_mip == mip - 1);
-        CHECK(read.mip_count == 1);
-    }
-    for (std::uint32_t level = 0; level < lighting::kEnvironmentSpecularMipCount; ++level) {
-        const std::size_t pass = kSourceMips + level;
-        expect_pass(pass, result.map->specular_cube(), level, ResourceState::ShaderReadOnly);
         const auto read = job.group_binds[pass].value<rhi::SampledTextureView>("source");
         CHECK(read.image == source_cube);
-        CHECK(read.base_mip == 0);
-        CHECK(read.mip_count == kSourceMips);
-    }
-}
-
-namespace {
-
-// A sky view as the scene renderer makes it, and the diffuse output buffer of a sky build.
-struct SkyInputs {
-    rhi::ImageHandle sky_view;
-    rhi::BufferHandle diffuse;
-};
-
-SkyInputs make_sky_inputs(test::CountingDevice& device) {
-    return {.sky_view = device.create_sampled_image(
-                {.width = lighting::kAtmosphereSkyViewWidth,
-                 .height = lighting::kAtmosphereSkyViewHeight,
-                 .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage},
-                {}),
-            .diffuse = device.create_buffer({.size = lighting::kEnvironmentDiffuseShSize,
-                                             .usage = rhi::BufferUsage::StorageBuffer})};
-}
-
-} // namespace
-
-TEST_CASE("a sky build renders the cube from the sky view and projects the diffuse on the GPU",
-          "[scene_renderer][environment][atmosphere]") {
-    // 0035:T002b: the BRDF lookup's job (first build), then one job: the sky cube, the downsample
-    // chain of the 128 px source (8 mips), the six prefilter levels and the diffuse projection.
-    constexpr std::size_t kSkySourceMips = 8;
-    constexpr std::size_t kSkyJobs = 2;
-    constexpr std::size_t kSkyPasses = 1 + (kSkySourceMips - 1) + 6 + 1;
-    static_assert(kSkyEnvironmentDiffuseFaceSize == 32);
-
-    test::CountingDevice device;
-    const SkyInputs inputs = make_sky_inputs(device);
-    REQUIRE(inputs.sky_view.valid());
-    REQUIRE(inputs.diffuse.valid());
-    {
-        EnvironmentBuilder builder(device);
-        lighting::AtmosphereParams params =
-            lighting::make_atmosphere_params(lighting::AtmosphereSettings{});
-        params.sun_direction[1] = 1.0F;
-        params.sun_illuminance[0] = params.sun_illuminance[1] = params.sun_illuminance[2] = 1.0e5F;
-        EnvironmentBuildResult built = builder.build_sky(
-            {.sky_view = inputs.sky_view, .params = params, .diffuse_output = inputs.diffuse});
-        REQUIRE(built.map.has_value());
-        CHECK(built.error.empty());
-        CHECK(built.stats.jobs == kSkyJobs);
-        CHECK(built.stats.source_face_size == kSkyEnvironmentSourceFaceSize);
-        CHECK(device.compute_jobs_run() == kSkyJobs);
-        CHECK(device.rejected_compute_jobs() == 0);
-
-        // The first pass reads the sky view in ComputeShaderReadOnly and hands it back in
-        // ShaderReadOnly, where the frames sample it.
-        const auto& log = device.job_log();
-        REQUIRE(log.size() == kSkyJobs);
-        const auto& job = log[1];
-        CHECK(job.dispatches == kSkyPasses);
-        REQUIRE(job.group_binds.size() == kSkyPasses);
-        REQUIRE(job.transitions.size() == 2 + 2 * (kSkyPasses - 1));
-        CHECK(job.transitions[0].image == inputs.sky_view);
-        CHECK(job.transitions[0].before == rhi::ResourceState::ShaderReadOnly);
-        CHECK(job.transitions[0].after == rhi::ResourceState::ComputeShaderReadOnly);
-        CHECK(job.transitions[1].range.layer_count == 6);
-        CHECK(job.transitions[1].after == rhi::ResourceState::ComputeWrite);
-        CHECK(job.transitions[3].image == inputs.sky_view);
-        CHECK(job.transitions[3].after == rhi::ResourceState::ShaderReadOnly);
-        CHECK(job.group_binds[0].sampled("skyView") == inputs.sky_view);
-        // The last pass, the projection, reads the chain and writes the caller's buffer; it
-        // transitions nothing (its input rests in ComputeShaderReadOnly).
-        const test::GroupBind& projection = job.group_binds.back();
-        CHECK(projection.sampled("source") == job.group_binds[0].storage("destination"));
-        CHECK(projection.buffer("coefficients") == inputs.diffuse);
-
-        // The CPU record carries no diffuse coefficients: the GPU buffer replaces them.
-        const lighting::EnvironmentParams& record = built.map->params();
-        for (const auto& coefficient : record.diffuse_sh) {
-            for (const float value : coefficient) {
-                CHECK(value == 0.0F);
-            }
+        CHECK(read.base_mip == source_mip);
+        CHECK(read.mip_count == source_mips);
+    };
+    for (std::uint32_t mip = 0; mip < kSourceMips; ++mip) {
+        CAPTURE(mip);
+        CHECK(states(1, source_cube, mip, 6) ==
+              Path{ResourceState::Undefined, ResourceState::ComputeWrite,
+                   ResourceState::ComputeShaderReadOnly, ResourceState::ShaderReadOnly});
+        if (mip > 0) {
+            expect_pass(mip, source_cube, mip, mip - 1, 1);
         }
-        CHECK((record.flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
-        CHECK(record.mip_count == 6.0F);
-
-        // Persistent: the sky view, the specular cube and the BRDF lookup; the source chain went.
-        CHECK(device.live_sampled_images() == 3);
-        const rhi::SampledImageDesc* cube = device.sampled_image_desc(built.map->specular_cube());
-        REQUIRE(cube != nullptr);
-        CHECK(cube->cube);
-        CHECK(cube->width == lighting::kEnvironmentSpecularFaceSize);
-
-        // A later build reuses the lookup.
-        EnvironmentBuildResult again = builder.build_sky(
-            {.sky_view = inputs.sky_view, .params = params, .diffuse_output = inputs.diffuse});
-        REQUIRE(again.map.has_value());
-        CHECK(again.stats.jobs == kSkyJobs - 1);
     }
-    CHECK(device.live_sampled_images() == 1); // the caller's sky view
-    CHECK(device.invalid_destroys() == 0);
-}
-
-TEST_CASE("a sky build without its inputs is refused with a cause",
-          "[scene_renderer][environment][atmosphere]") {
-    test::CountingDevice device;
-    const SkyInputs inputs = make_sky_inputs(device);
-    EnvironmentBuilder builder(device);
-    const EnvironmentBuildResult no_view =
-        builder.build_sky({.sky_view = {}, .params = {}, .diffuse_output = inputs.diffuse});
-    CHECK_FALSE(no_view.map.has_value());
-    CHECK_FALSE(no_view.error.empty());
-    const EnvironmentBuildResult no_output =
-        builder.build_sky({.sky_view = inputs.sky_view, .params = {}, .diffuse_output = {}});
-    CHECK_FALSE(no_output.map.has_value());
-    CHECK(device.compute_jobs_run() == 0);
-    CHECK(device.live_sampled_images() == 1);
+    for (std::uint32_t level = 0; level < lighting::kEnvironmentSpecularMipCount; ++level) {
+        CHECK(states(1, result.map->specular_cube(), level, 6) == written);
+        expect_pass(kSourceMips + level, result.map->specular_cube(), level, 0, kSourceMips);
+    }
 }

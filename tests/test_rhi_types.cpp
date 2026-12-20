@@ -113,7 +113,8 @@ TEST_CASE("RHI ResourceState barrier translation", "[rhi]") {
     SECTION("ColorAttachmentWrite state") {
         const auto t = translate_state(ResourceState::ColorAttachmentWrite);
         CHECK(t.stage == VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-        CHECK(t.access == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        CHECK(t.access ==
+              (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT));
         CHECK(t.layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     }
 
@@ -142,6 +143,19 @@ TEST_CASE("RHI ResourceState barrier translation", "[rhi]") {
         CHECK(t.stage == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
         CHECK(t.access == VK_ACCESS_2_SHADER_WRITE_BIT);
     }
+
+    SECTION("ComputeReadWrite state") {
+        const auto t = translate_state(ResourceState::ComputeReadWrite);
+        CHECK(t.stage == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+        CHECK(t.access == (VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT));
+        CHECK(t.layout == VK_IMAGE_LAYOUT_GENERAL);
+    }
+
+    SECTION("IndexBufferRead state") {
+        const auto t = translate_state(ResourceState::IndexBufferRead);
+        CHECK(t.stage == VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT);
+        CHECK(t.access == VK_ACCESS_2_INDEX_READ_BIT);
+    }
 }
 
 TEST_CASE("RHI Barrier helper creation", "[rhi]") {
@@ -155,7 +169,8 @@ TEST_CASE("RHI Barrier helper creation", "[rhi]") {
     CHECK(img_barrier.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     CHECK(img_barrier.srcStageMask == VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
     CHECK(img_barrier.dstStageMask == VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-    CHECK(img_barrier.dstAccessMask == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    CHECK(img_barrier.dstAccessMask ==
+          (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT));
 
     VkBuffer dummy_buffer = reinterpret_cast<VkBuffer>(0x5678);
     const auto buf_barrier = make_buffer_barrier(dummy_buffer, ResourceState::TransferDst,

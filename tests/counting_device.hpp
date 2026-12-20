@@ -11,6 +11,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -113,11 +114,15 @@ public:
             return;
         }
         ++buffers_destroyed_;
+        buffer_places_.erase(buffer.id);
     }
 
     // Every image made by create_image gets a distinct valid handle and is tracked with its desc
     // (0036:T001: the scene renderer's HDR and depth targets), like the sampled images below.
     rhi::ImageHandle create_image(const rhi::ImageDesc& desc) override {
+        if (++image_attempts_ == fail_image_at_) {
+            return {};
+        }
         ++images_created_;
         const rhi::ImageHandle handle{.id = next_id_++};
         images_[handle.id] = desc;
@@ -125,6 +130,69 @@ public:
     }
     [[nodiscard]] std::size_t images_created() const {
         return images_created_;
+    }
+
+    // Shared memory. An image takes 8 bytes a texel and layer, in whole kAlignment pages like a
+    // buffer. Placed resources are ordinary images and buffers with a place; what breaks the
+    // contract throws: a resource outside its block, or memory destroyed before what lies in it.
+    static constexpr std::uint64_t kAlignment = 256;
+    struct Place {
+        rhi::MemoryHandle memory{};
+        std::uint64_t offset = 0;
+        std::uint64_t size = 0;
+    };
+    // The memory types of depth images, to test a device that keeps them apart.
+    std::uint32_t depth_memory_types = 1;
+    [[nodiscard]] rhi::MemoryRequirements
+    memory_requirements(const rhi::ImageDesc& desc) const override {
+        const bool depth = desc.format == rhi::Format::D32_SFLOAT;
+        return requirements(std::uint64_t{desc.width} * desc.height * desc.array_layers * 8,
+                            depth ? depth_memory_types : 1);
+    }
+    [[nodiscard]] rhi::MemoryRequirements
+    memory_requirements(const rhi::BufferDesc& desc) const override {
+        return requirements(desc.size, 1 | depth_memory_types);
+    }
+    rhi::MemoryHandle create_memory(const rhi::MemoryRequirements& needs) override {
+        const rhi::MemoryHandle handle{.id = next_id_++};
+        memories_[handle.id] = needs;
+        return handle;
+    }
+    void destroy_memory(rhi::MemoryHandle memory) override {
+        const auto inside = [&](const auto& place) { return place.second.memory == memory; };
+        if (memories_.erase(memory.id) == 0 || std::ranges::any_of(image_places_, inside) ||
+            std::ranges::any_of(buffer_places_, inside)) {
+            ++invalid_destroys_;
+        }
+    }
+    rhi::ImageHandle create_placed_image(const rhi::ImageDesc& desc, rhi::MemoryHandle memory,
+                                         std::uint64_t offset) override {
+        const Place place = checked_place(memory_requirements(desc), memory, offset);
+        const rhi::ImageHandle handle = create_image(desc);
+        image_places_[handle.id] = place;
+        return handle;
+    }
+    rhi::BufferHandle create_placed_buffer(const rhi::BufferDesc& desc, rhi::MemoryHandle memory,
+                                           std::uint64_t offset) override {
+        const Place place = checked_place(memory_requirements(desc), memory, offset);
+        const rhi::BufferHandle handle = create_buffer(desc);
+        buffer_places_[handle.id] = place;
+        return handle;
+    }
+    [[nodiscard]] const Place& place(rhi::ImageHandle image) const {
+        return image_places_.at(image.id);
+    }
+    [[nodiscard]] const Place& place(rhi::BufferHandle buffer) const {
+        return buffer_places_.at(buffer.id);
+    }
+    // The size of every live block.
+    [[nodiscard]] std::vector<std::uint64_t> memory_sizes() const {
+        std::vector<std::uint64_t> sizes;
+        sizes.reserve(memories_.size());
+        for (const auto& [id, needs] : memories_) {
+            sizes.push_back(needs.size);
+        }
+        return sizes;
     }
     [[nodiscard]] std::size_t live_images() const {
         return images_.size();
@@ -139,6 +207,7 @@ public:
             return;
         }
         if (images_.erase(image.id) != 0) {
+            image_places_.erase(image.id);
             return;
         }
         if (sampled_images_.erase(image.id) == 0) {
@@ -283,6 +352,10 @@ public:
         const rhi::ImageHandle handle{.id = next_id_++};
         sampled_images_[handle.id] = desc;
         return handle;
+    }
+    // The n-th create_image call from now on returns an invalid handle.
+    void fail_image_at(std::size_t n) {
+        fail_image_at_ = image_attempts_ + n;
     }
     // Fault injection for the environment build (0024:T003): the n-th (1-based, counted from now
     // on) create_sampled_image call returns an invalid handle, and the n-th valid
@@ -467,6 +540,9 @@ public:
             return false;
         }
         frame_commands_.reset();
+        async_commands_.reset();
+        queue_log_.clear();
+        frame_commands_.async = limits.async_compute ? &async_commands_ : nullptr;
         if (record) {
             record(frame_commands_);
         }
@@ -500,7 +576,8 @@ public:
         void transition_swapchain_image(rhi::SwapchainImageBarrier) override {
             reject("transition_swapchain_image");
         }
-        void begin_rendering(const float*, rhi::ImageHandle, float) override {
+        void begin_rendering(const float*, rhi::ImageHandle, float, rhi::AttachmentOps,
+                             rhi::AttachmentOps) override {
             reject("begin_rendering");
         }
         void end_rendering() override {
@@ -543,6 +620,13 @@ public:
             transitions.push_back(
                 checked_transition(device_.sampled_images_, image, range, before, after));
         }
+        void barriers(std::span<const rhi::ImageBarrier> images,
+                      std::span<const rhi::BufferBarrier>,
+                      std::span<const rhi::AliasingBarrier>) override {
+            for (const rhi::ImageBarrier& barrier : images) {
+                transition_image(barrier.image, barrier.range, barrier.before, barrier.after);
+            }
+        }
         void dispatch(std::uint32_t, std::uint32_t, std::uint32_t) override {
             ++dispatches;
         }
@@ -582,13 +666,34 @@ public:
     // the subresource transitions and dispatches are recorded; every graphics command is a no-op.
     class FrameCommandList final : public FakeCommandListBase {
     public:
-        explicit FrameCommandList(const CountingDevice& device) : device_(device) {}
+        FrameCommandList(const CountingDevice& device, rhi::QueueType queue,
+                         std::vector<std::string>& queue_log)
+            : device_(device), queue_(queue), queue_log_(queue_log) {}
+
+        FrameCommandList* async = nullptr;
+        [[nodiscard]] rhi::CommandList* async_compute() override {
+            return async;
+        }
+        [[nodiscard]] rhi::QueuePoint signal() override {
+            if (std::exchange(recorded_, false)) {
+                log("signals " + std::to_string(++signalled_));
+            }
+            return {.queue = queue_, .value = signalled_};
+        }
+        void wait(rhi::QueuePoint point) override {
+            if (point.queue != queue_ && point.value > waited_) {
+                waited_ = point.value;
+                log("waits for " + std::to_string(waited_));
+            }
+        }
 
         // Record pass names without inventing GPU durations on the CPU.
         std::vector<rhi::GpuPassTiming> timings;
         std::size_t labels_ended = 0;
         void begin_label(std::string_view name) override {
             timings.push_back({std::string(name), std::nullopt});
+            log("runs " + std::string(name));
+            recorded_ = true;
         }
         void end_label() noexcept override {
             ++labels_ended;
@@ -617,6 +722,41 @@ public:
         std::vector<rhi::PipelineHandle> bound_pipelines;
         std::vector<FrameEvent> events;
         std::uint32_t draws = 0;
+        // The batches of CommandList::barriers, with the number of dispatches recorded before each,
+        // and the passes into the swapchain image (0045:T001).
+        struct BarrierBatch {
+            std::vector<rhi::ImageBarrier> images;
+            std::vector<rhi::BufferBarrier> buffers;
+            std::vector<rhi::AliasingBarrier> memory;
+            std::uint32_t dispatches_before = 0;
+        };
+        std::vector<std::pair<rhi::BufferRange, std::uint32_t>> fills;
+        std::vector<BarrierBatch> barrier_batches;
+        // The states those batches take one image (any of its subresources) or one buffer through.
+        using StateChanges = std::vector<std::pair<rhi::ResourceState, rhi::ResourceState>>;
+        [[nodiscard]] StateChanges state_changes(rhi::ImageHandle image) const {
+            StateChanges changes;
+            for (const BarrierBatch& batch : barrier_batches) {
+                for (const rhi::ImageBarrier& barrier : batch.images) {
+                    if (barrier.image == image) {
+                        changes.emplace_back(barrier.before, barrier.after);
+                    }
+                }
+            }
+            return changes;
+        }
+        [[nodiscard]] StateChanges state_changes(rhi::BufferHandle buffer) const {
+            StateChanges changes;
+            for (const BarrierBatch& batch : barrier_batches) {
+                for (const rhi::BufferBarrier& barrier : batch.buffers) {
+                    if (barrier.buffer == buffer) {
+                        changes.emplace_back(barrier.before, barrier.after);
+                    }
+                }
+            }
+            return changes;
+        }
+        std::vector<rhi::AttachmentOps> swapchain_renderings;
         // Every push_constants call's pipeline and bytes, in order (0036:T002).
         std::vector<std::pair<rhi::PipelineHandle, std::vector<std::uint8_t>>> push_constant_log;
         // Every memory_barrier call, with the number of dispatches recorded before it (0036:T002b).
@@ -634,14 +774,39 @@ public:
             transitions.clear();
             dispatches = 0;
             image_transitions.clear();
+            indirect_draws.clear();
             offscreen_renderings.clear();
             bound_pipelines.clear();
             events.clear();
             draws = 0;
             push_constant_log.clear();
             memory_barriers.clear();
+            barrier_batches.clear();
+            swapchain_renderings.clear();
+            fills.clear();
+            recorded_ = false;
+            signalled_ = 0;
+            waited_ = 0;
         }
 
+        void fill_buffer(const rhi::BufferRange& range, std::uint32_t value) override {
+            fills.emplace_back(range, value);
+        }
+        void barriers(std::span<const rhi::ImageBarrier> images,
+                      std::span<const rhi::BufferBarrier> buffers,
+                      std::span<const rhi::AliasingBarrier> memory) override {
+            barrier_batches.push_back({.images = {images.begin(), images.end()},
+                                       .buffers = {buffers.begin(), buffers.end()},
+                                       .memory = {memory.begin(), memory.end()},
+                                       .dispatches_before = dispatches});
+            events.push_back(FrameEvent::Transition);
+            recorded_ = true;
+        }
+        void begin_rendering(const float*, rhi::ImageHandle, float, rhi::AttachmentOps color_ops,
+                             rhi::AttachmentOps) override {
+            swapchain_renderings.push_back(color_ops);
+            events.push_back(FrameEvent::BeginOffscreen);
+        }
         void end_rendering() override {
             events.push_back(FrameEvent::EndRendering);
         }
@@ -701,14 +866,51 @@ public:
         }
 
     private:
+        void log(const std::string& event) {
+            queue_log_.push_back((queue_ == rhi::QueueType::Graphics ? "graphics " : "async ") +
+                                 event);
+        }
+
         const CountingDevice& device_;
+        rhi::QueueType queue_;
+        std::vector<std::string>& queue_log_;
+        bool recorded_ = false;
+        std::uint64_t signalled_ = 0;
+        std::uint64_t waited_ = 0;
     };
-    // What the last enabled frame recorded.
+    // What the last enabled frame recorded, on the graphics queue and, when `limits.async_compute`
+    // is set, on the async compute queue.
     [[nodiscard]] const FrameCommandList& last_frame() const {
         return frame_commands_;
     }
+    [[nodiscard]] const FrameCommandList& last_async_frame() const {
+        return async_commands_;
+    }
+    // The passes, signals and waits of both queues in recording order.
+    [[nodiscard]] const std::vector<std::string>& queue_log() const {
+        return queue_log_;
+    }
 
 private:
+    [[nodiscard]] static rhi::MemoryRequirements requirements(std::uint64_t bytes,
+                                                              std::uint32_t types) {
+        return {.size = (bytes + kAlignment - 1) / kAlignment * kAlignment,
+                .alignment = kAlignment,
+                .memory_types = types};
+    }
+    [[nodiscard]] Place checked_place(const rhi::MemoryRequirements& needs,
+                                      rhi::MemoryHandle memory, std::uint64_t offset) const {
+        const rhi::MemoryRequirements& block = memories_.at(memory.id);
+        if ((block.memory_types & needs.memory_types) == 0 || offset % needs.alignment != 0 ||
+            offset + needs.size > block.size) {
+            throw std::invalid_argument("CountingDevice: the resource does not fit its memory");
+        }
+        return {.memory = memory, .offset = offset, .size = needs.size};
+    }
+
+    std::map<std::uint64_t, rhi::MemoryRequirements> memories_;
+    std::unordered_map<std::uint64_t, Place> image_places_;
+    std::unordered_map<std::uint64_t, Place> buffer_places_;
     // Bindless slots below a capacity: a freed slot is reused first.
     struct SlotPool {
         explicit SlotPool(std::uint32_t initial_capacity) : capacity(initial_capacity) {}
@@ -802,6 +1004,8 @@ private:
     std::vector<JobRecord> job_log_;
     std::size_t sampled_image_attempts_ = 0;
     std::size_t fail_sampled_image_at_ = 0;
+    std::size_t image_attempts_ = 0;
+    std::size_t fail_image_at_ = 0;
     std::size_t compute_job_attempts_ = 0;
     std::size_t fail_compute_job_at_ = 0;
     std::size_t throw_compute_job_at_ = 0;
@@ -812,7 +1016,9 @@ private:
     JobCommandList job_commands_{*this};
     bool frames_enabled_ = false;
     std::size_t frames_rendered_ = 0;
-    FrameCommandList frame_commands_{*this};
+    mutable std::vector<std::string> queue_log_; // some tests declare the device const
+    FrameCommandList frame_commands_{*this, rhi::QueueType::Graphics, queue_log_};
+    FrameCommandList async_commands_{*this, rhi::QueueType::AsyncCompute, queue_log_};
 };
 
 } // namespace aurore::test

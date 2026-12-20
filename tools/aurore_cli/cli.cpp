@@ -41,14 +41,32 @@ std::uint32_t positive(std::string_view text, std::uint32_t maximum, const char*
 GoldenRequest parse_golden(std::span<const std::string> args) {
     if (args.size() == 2 && args.front() == "golden" &&
         (args[1] == "compare" || args[1] == "update")) {
-        return {args[1] == "update", std::nullopt};
+        return {args[1] == "update", std::nullopt, std::nullopt, std::nullopt};
     }
-    if (args.size() == 4 && args.front() == "golden" && args[1] == "compare" &&
-        args[2] == "--scene" && !args[3].empty()) {
-        return {false, args[3]};
+    GoldenRequest request{false, std::nullopt, std::nullopt, std::nullopt};
+    bool valid =
+        args.size() > 2 && args.size() % 2 == 0 && args.front() == "golden" && args[1] == "compare";
+    for (std::size_t i = 2; valid && i < args.size(); i += 2) {
+        const std::string& flag = args[i];
+        const std::string& value = args[i + 1];
+        if (flag == "--scene" && !value.empty() && !request.scene) {
+            request.scene = value;
+        } else if (flag == "--transient-memory" && !request.transient_memory &&
+                   (value == "aliased" || value == "pooled" || value == "clobbered")) {
+            request.transient_memory = value;
+        } else if (flag == "--async-compute" && !request.async_compute &&
+                   (value == "on" || value == "off")) {
+            request.async_compute = value;
+        } else {
+            valid = false;
+        }
     }
-    throw std::invalid_argument(
-        "usage: aurore golden compare [--scene <name>] | aurore golden update");
+    if (valid) {
+        return request;
+    }
+    throw std::invalid_argument("usage: aurore golden compare [--scene <name>] "
+                                "[--transient-memory aliased|pooled|clobbered] [--async-compute "
+                                "on|off] | aurore golden update");
 }
 
 std::uint32_t parse_pid(std::string_view text) {

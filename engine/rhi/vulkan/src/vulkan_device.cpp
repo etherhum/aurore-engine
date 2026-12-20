@@ -58,8 +58,8 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     }
 
     // 4. Create Frame Context (per-frame synchronization)
-    frame_context_ =
-        std::make_unique<VulkanFrameContext>(device_info_.device, device_info_.queue_family_index);
+    frame_context_ = std::make_unique<VulkanFrameContext>(device_info_.device);
+    frame_commands_ = std::make_unique<VulkanFrameCommands>(device_info_);
     timings_ = std::make_unique<VulkanTimings>(instance_.handle(), device_info_);
 
     // 5. Create Resource Manager (VMA-backed)
@@ -71,18 +71,22 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
         resources_->allocator(), device_info_.properties.limits.optimalBufferCopyOffsetAlignment);
     const auto& caps = capabilities();
     resources_->set_multi_draw_indirect(caps.multi_draw_indirect);
+    if (caps.async_compute) {
+        resources_->share_queue_families(device_info_.queue_family_index,
+                                         device_info_.compute_family_index);
+    }
     const auto budget = memory_budget();
     AURORE_LOG_INFO("RHI",
                     "Capabilities: backend={} shader={} frames={} push_bytes={} "
                     "uniform_alignment={} storage_alignment={} bindless_textures={} "
                     "bindless_storage_buffers={} multi_draw_indirect={} indirect_count={} "
-                    "timestamps={} unified_memory={} hardware_ray_tracing={} "
+                    "timestamps={} async_compute={} unified_memory={} hardware_ray_tracing={} "
                     "memory_budget={} usage_bytes={} budget_bytes={}",
                     caps.backend, shader_format_name(caps.shader_format), frames_in_flight(),
                     caps.max_push_constant_size, caps.uniform_buffer_offset_alignment,
                     caps.storage_buffer_offset_alignment, caps.max_bindless_textures,
                     caps.max_bindless_storage_buffers, caps.multi_draw_indirect,
-                    caps.indirect_count, caps.timestamps, caps.unified_memory,
+                    caps.indirect_count, caps.timestamps, caps.async_compute, caps.unified_memory,
                     caps.hardware_ray_tracing, caps.memory_budget, budget.usage_bytes,
                     budget.budget_bytes);
 
@@ -116,6 +120,7 @@ VulkanDevice::~VulkanDevice() {
     uploads_.reset();
     resources_.reset();
     timings_.reset();
+    frame_commands_.reset();
     frame_context_.reset();
     swapchain_.reset();
 
@@ -180,6 +185,35 @@ void VulkanDevice::destroy_buffer(BufferHandle buffer) {
 
 ImageHandle VulkanDevice::create_image(const ImageDesc& desc) {
     return resources_->create_image(desc);
+}
+
+MemoryRequirements VulkanDevice::memory_requirements(const ImageDesc& desc) const {
+    return resources_->memory_requirements(desc);
+}
+
+MemoryRequirements VulkanDevice::memory_requirements(const BufferDesc& desc) const {
+    return resources_->memory_requirements(desc);
+}
+
+MemoryHandle VulkanDevice::create_memory(const MemoryRequirements& requirements) {
+    return resources_->create_memory(requirements);
+}
+
+void VulkanDevice::destroy_memory(MemoryHandle memory) {
+    // After the destructions of what was placed in it: the queue keeps their order.
+    defer_destruction(
+        [resources = resources_.get(), memory]() { resources->destroy_memory(memory); });
+}
+
+ImageHandle VulkanDevice::create_placed_image(const ImageDesc& desc, MemoryHandle memory,
+                                              std::uint64_t offset) {
+    return resources_->create_image(desc, {.memory = memory, .offset = offset});
+}
+
+BufferHandle VulkanDevice::create_placed_buffer(const BufferDesc& desc, MemoryHandle memory,
+                                                std::uint64_t offset) {
+    return resources_->create_placed_buffer(desc, {.memory = memory, .offset = offset},
+                                            uploads_->submission_count());
 }
 
 ImageHandle VulkanDevice::create_sampled_image(const SampledImageDesc& desc,
@@ -597,7 +631,7 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     // return (ADR-0043 Decision 7). Every unwound scope (labels, a rendering pass) has finished
     // with the command buffer when the handler resets it.
     try {
-        record_frame(frame, image_index, record_commands);
+        record_frame(image_index, record_commands);
         submit_frame(frame, image_index);
     } catch (const DeviceLostError&) {
         device_lost_ = true;
@@ -612,22 +646,29 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     return true;
 }
 
-void VulkanDevice::record_frame(const FrameData& frame, std::uint32_t image_index,
+void VulkanDevice::record_frame(std::uint32_t image_index,
                                 const std::function<void(CommandList&)>& record_commands) {
-    VK_CHECK(vkResetCommandBuffer(frame.command_buffer, 0));
-    VkCommandBufferBeginInfo begin_info{};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    VK_CHECK(vkBeginCommandBuffer(frame.command_buffer, &begin_info));
-    timings_->begin_frame(frame.command_buffer, frame_context_->current_frame_index());
+    const std::uint32_t slot = frame_context_->current_frame_index();
+    frame_commands_->begin_frame(slot);
+    timings_->begin_frame(slot);
 
-    VulkanCommandList cmd_list(frame.command_buffer, swapchain_->image(image_index),
-                               swapchain_->image_view(image_index), swapchain_->extent(),
-                               *resources_, *pipelines_,
-                               {.groups = *bind_groups_,
-                                .arena = frame_context_->current_frame_index(),
-                                .bindless = bindless_->set()},
-                               timings_.get());
+    const VulkanCommandList::Sets sets{
+        .groups = *bind_groups_, .arena = slot, .bindless = bindless_->set()};
+    VulkanCommandList async_list(QueueType::AsyncCompute,
+                                 {.commands = *frame_commands_, .timings = *timings_}, *resources_,
+                                 *pipelines_, sets);
+    VulkanCommandList cmd_list(QueueType::Graphics,
+                               {.commands = *frame_commands_,
+                                .timings = *timings_,
+                                .swapchain_image = swapchain_->image(image_index),
+                                .swapchain_image_view = swapchain_->image_view(image_index),
+                                .extent = swapchain_->extent(),
+                                .async = capabilities().async_compute ? &async_list : nullptr},
+                               *resources_, *pipelines_, sets);
+
+    // Around both queues' work: the passes of the two may overlap, so only this shows what an async
+    // one saves.
+    timings_->begin_label(frame_commands_->commands(QueueType::Graphics), "GPU frame");
 
     // Transition swapchain image: Undefined -> ColorAttachmentWrite
     cmd_list.transition_swapchain_image({
@@ -648,32 +689,25 @@ void VulkanDevice::record_frame(const FrameData& frame, std::uint32_t image_inde
         record_commands(cmd_list);
     }
 
+    // The frame's fence, signalled by the last graphics submission, covers the compute work too.
+    cmd_list.wait(async_list.signal());
+    timings_->end_label(frame_commands_->commands(QueueType::Graphics));
+
     // Transition swapchain image: ColorAttachmentWrite -> PresentSrc
     cmd_list.transition_swapchain_image({
         .before = ResourceState::ColorAttachmentWrite,
         .after = ResourceState::PresentSrc,
     });
-
-    VK_CHECK(vkEndCommandBuffer(frame.command_buffer));
 }
 
 void VulkanDevice::submit_frame(const FrameData& frame, std::uint32_t image_index) {
     // Resources uploaded since the last submission, also while this frame was recorded.
     uploads_->flush();
-    const VkPipelineStageFlags wait_stages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    const VkSemaphore render_finished_sem = swapchain_->render_finished_semaphore(image_index);
-
-    VkSubmitInfo submit_info{};
-    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit_info.waitSemaphoreCount = 1;
-    submit_info.pWaitSemaphores = &frame.image_available_semaphore;
-    submit_info.pWaitDstStageMask = &wait_stages;
-    submit_info.commandBufferCount = 1;
-    submit_info.pCommandBuffers = &frame.command_buffer;
-    submit_info.signalSemaphoreCount = 1;
-    submit_info.pSignalSemaphores = &render_finished_sem;
-
-    VK_CHECK(vkQueueSubmit(device_info_.graphics_queue, 1, &submit_info, frame.in_flight_fence));
+    frame_commands_->submit({.image_available = frame.image_available_semaphore,
+                             .render_finished = swapchain_->render_finished_semaphore(image_index),
+                             .fence = frame.in_flight_fence,
+                             .uploads = uploads_->timeline(),
+                             .upload_value = uploads_->submitted_value()});
     uploads_->note_frame_submission();
     timings_->submitted(frame.in_flight_fence);
 }
@@ -691,7 +725,7 @@ VkResult VulkanDevice::present_frame(std::uint32_t image_index) {
 void VulkanDevice::recover_frame(const FrameData& frame, std::uint32_t image_index) {
     AURORE_LOG_ERROR("RHI", "render_frame: recording failed; an empty frame is presented.");
     try {
-        record_frame(frame, image_index, {});
+        record_frame(image_index, {});
         submit_frame(frame, image_index);
     } catch (const std::exception& error) {
         // Nothing will signal this slot's fence any more: refuse later frames instead of hanging.

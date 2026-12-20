@@ -55,7 +55,7 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M41 | 0b-tooling | 0042-editor-automation | COMPLETE | M40 |
 | M42 | 0b-architecture | 0043-architecture-layering | COMPLETE | M41 |
 | M43 | 0b-architecture | 0044-backend-neutral-rhi | COMPLETE | M42 |
-| M44 | 0b-architecture | 0045-graph-frame-pipeline | PLANNED | M43 |
+| M44 | 0b-architecture | 0045-graph-frame-pipeline | COMPLETE | M43 |
 | M45 | 0b-architecture | 0046-jobs-and-scale | PLANNED | M44 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
 | MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |

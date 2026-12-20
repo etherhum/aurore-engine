@@ -82,6 +82,8 @@ struct BufferDesc {
     std::size_t size = 0;
     BufferUsage usage = BufferUsage::None;
     MemoryUsage memory = MemoryUsage::GpuOnly;
+
+    friend constexpr bool operator==(const BufferDesc&, const BufferDesc&) noexcept = default;
 };
 
 struct ImageDesc {
@@ -95,6 +97,17 @@ struct ImageDesc {
     // a whole-array view for sampling every layer and one view per layer for rendering into it
     // (CommandList::begin_shadow_rendering).
     std::uint32_t array_layers = 1;
+
+    friend constexpr bool operator==(const ImageDesc&, const ImageDesc&) noexcept = default;
+};
+
+// What a resource needs from a memory block it is placed in (Device::create_memory). Resources with
+// any of these may lie side by side: the size and the alignment already keep them apart.
+struct MemoryRequirements {
+    std::uint64_t size = 0;
+    std::uint64_t alignment = 1;
+    // An opaque set: a resource fits a block made for the same set.
+    std::uint32_t memory_types = 0;
 };
 
 } // namespace aurore::rhi

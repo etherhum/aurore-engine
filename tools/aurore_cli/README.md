@@ -34,7 +34,7 @@ git lfs pull
 
 For a focused check, run `./build/msvc-debug/tools/aurore_cli/aurore.exe golden compare --scene grass`. Specify one exact case key from the manifest, not a filename. For example, `grass` and `foliage` use the same scene with different cameras. An unknown case or malformed option exits with code 2 before rendering. Updates reject filters.
 
-The [suite](../../tests/golden/suite.json) contains eight camera and lighting setups. Each runs in a fresh editor on a disposable project copy, applies commands at frame 0, and captures frame 8 at 1920×1080 with a 1/60 s step. The JSON report names the output folder under `build`. Each scene keeps its scenario, log and actual PNG. The temporary project is removed after all cases run.
+The [suite](../../tests/golden/suite.json) contains nine camera, lighting and quality setups; all but `grass_low` use the High quality. Each runs in a fresh editor on a disposable project copy, applies commands at frame 0, and captures frame 8 at 1920×1080 with a 1/60 s step. The JSON report names the output folder under `build`. Each scene keeps its scenario, log and actual PNG. The temporary project is removed after all cases run.
 
 - Exit 0 means every selected scene passed. Exit 1 means at least one visual difference exceeded its limits. Exit 2 indicates a setup, replay or file error.
 - Compare decoded sRGB bytes. The final viewport is opaque, so alpha and PNG encoding differences do not count. A pixel with any changed RGB channel counts once. The report includes the peak absolute channel error and the mean absolute error over all channels in [0,255].

@@ -3,6 +3,19 @@
 # scene, assets or the editor: its input is a flat camera + light list + draw list.
 add_library(aurore_scene_renderer STATIC
     src/environment_builder.cpp
+    src/environment_passes.cpp
+    src/features/atmosphere_feature.cpp
+    src/features/fog_feature.cpp
+    src/features/grass_feature.cpp
+    src/features/light_culling_feature.cpp
+    src/features/mesh_pipelines.cpp
+    src/features/post_feature.cpp
+    src/features/scene_opaque_feature.cpp
+    src/features/shadow_feature.cpp
+    src/features/sky_environment_feature.cpp
+    src/features/terrain_feature.cpp
+    src/features/vegetation_feature.cpp
+    src/quality.cpp
     src/scene_logic.cpp
     src/vegetation_logic.cpp
     src/grass_logic.cpp
@@ -19,6 +32,7 @@ target_link_libraries(aurore_scene_renderer
         aurore_core
         aurore_gpu_layouts
         aurore_rhi
+        aurore_render_graph
         aurore_lighting
         aurore_shadows
     PRIVATE

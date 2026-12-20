@@ -40,6 +40,10 @@ struct DeviceCapabilities {
     bool multi_draw_indirect = false;
     bool indirect_count = false;
     bool timestamps = false;
+    // A second queue that runs compute work beside the graphics queue
+    // (CommandList::async_compute). Buffers and images with ImageUsage::Storage may be used on
+    // both; any other image belongs to the graphics queue.
+    bool async_compute = false;
     bool unified_memory = false;
     bool memory_budget = false;
     bool hardware_ray_tracing = false;
@@ -107,6 +111,20 @@ public:
     // Image lifecycle.
     virtual ImageHandle create_image(const ImageDesc& desc) = 0;
     virtual void destroy_image(ImageHandle image) = 0;
+
+    // Device-local memory that resources with disjoint lifetimes share (ADR-0044 Decision 1). The
+    // caller orders a resource's first use after the last use of what it overlaps, with a
+    // AliasingBarrier and, for an image, a barrier that discards. Placed resources are released
+    // with destroy_image and destroy_buffer, before their memory. Creation throws for a range
+    // outside the block or a memory type the resource does not take.
+    [[nodiscard]] virtual MemoryRequirements memory_requirements(const ImageDesc& desc) const = 0;
+    [[nodiscard]] virtual MemoryRequirements memory_requirements(const BufferDesc& desc) const = 0;
+    virtual MemoryHandle create_memory(const MemoryRequirements& requirements) = 0;
+    virtual void destroy_memory(MemoryHandle memory) = 0;
+    virtual ImageHandle create_placed_image(const ImageDesc& desc, MemoryHandle memory,
+                                            std::uint64_t offset) = 0;
+    virtual BufferHandle create_placed_buffer(const BufferDesc& desc, MemoryHandle memory,
+                                              std::uint64_t offset) = 0;
 
     // ADR-0017's bounded synchronous readback. Requires a live, single-layer
     // R32G32_UINT image with ColorAttachment|TransferSrc usage resting in

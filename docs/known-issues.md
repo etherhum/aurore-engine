@@ -83,49 +83,32 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   batches them between two full memory barriers, submits the batch before
   the next frame, job or readback and signals a timeline semaphore; only a
   full staging ring makes an upload wait.
-- The editor viewport is a third exception: one direct CommandList
-  offscreen scene pass transitions color attachment -> sampled image for
-  ImGui, with manual depth transitions and an idle wait on resize/teardown.
-  It is not a graph pass. Since 0036:T001 (ADR-0034 section 2) the scene
-  part renders into the scene renderer's own HDR colour and depth targets,
-  whose transitions the renderer records (attachment -> sampled for the
-  post pass), and the panel's direct pass is the post pass into its colour
-  image; the panel no longer owns a depth image. The same applies to the
-  asset previews. 0012 T003 records the approved offscreen RHI
-  addition and as-built bypass, but separate historical bypass approval
-  remains unestablished. The human explicitly approved current bounded
-  retention on 2026-10-09 (“Conserver et documenter”), not a general
-  graph-bypass policy or retroactive acceptance.
+- **Closed: the viewport part.** Since 0045:T002 each editor view and each
+  asset preview builds one render graph per frame with
+  `SceneRenderer::add_passes` and imports its images, so neither places a
+  transition ([ADR-0044](decisions/ADR-0044-graph-frame-pipeline.md)
+  Decision 2). Since 0045:T009 no code of the renderer, the editor or the
+  samples places a barrier by hand (`tests/test_graph_barriers.cpp`). The idle
+  wait on resize and teardown stays: ImGui's descriptor set cannot outlive
+  the image it names.
 - **Named readback exception:** [ADR-0017](decisions/ADR-0017-viewport-picking.md)
   explicitly approves the bounded synchronous RG32 pixel transaction added
   in 0018:T003. Backend alone restores attachment/transfer state, establishes
   staging host visibility, waits for its submission and invalidates
   through VMA. The caller owns initial/write-reuse attachment transitions;
   no automatic state inference or general graph bypass is added.
-- **Supported graph domain:** ordered writers then readers per resource;
-  readers depend on the last writer. Whole-image state tracking covers
-  the shipped cascade-write/array-read shape, not general ping-pong,
-  independent subresource hazards, or multi-queue scheduling. Same-state
-  usages do not add barriers; cycle fallback is not a validated schedule.
-  [CPU tests](../tests/test_render_graph.cpp) cover the bounded shapes,
-  not viewport integration or a GPU correctness guarantee.
+- **Supported graph domain:** since 0045:T001 the graph handles repeated
+  writes and reads, images by mip level and layer, buffers and transient
+  resources, and it refuses cycles
+  ([ADR-0006 amendment](decisions/ADR-0006-render-graph-synchronization.md#amendment-2026-12-19-graph-v2)).
+  Async compute passes run on a second queue, with the waits the graph
+  derives (0045:T005b).
 - **Revisit:** frame-orchestration changes, graph swapchain imports/Present,
-  multi-queue/asynchronous upload work, viewport postprocessing/dependent
-  passes, or access patterns outside that graph domain. Define a single
+  multi-queue/asynchronous upload work, or access patterns outside that graph domain. Define a single
   owner and initial/final-state contract before removing/adding transitions;
   obtain approval for changed boundaries. No duplicate graph/RHI barriers
   or automatic migration is authorized.
-- **Approved single-owner contract for the lit viewport (2026-10-16):**
-  [ADR-0020](decisions/ADR-0020-editor-lit-scene-rendering.md) (0021:T000, ADR-0006
-  amendment of the same date) names the `engine/scene_renderer` module as the
-  single owner of the shadow-map array transitions, cluster-buffer barriers and
-  the compute-to-fragment barrier on the editor's direct path, with the editor
-  owning its colour/depth/id images; the graph is not extended and no general
-  bypass is approved. Implemented by 0021:T001a (the renderer's direct-path pre-pass
-  recording) and 0021:T002 (the editor's two views call it; the shadow cascades are
-  recorded by 0021:T005, delivered); this entry stays ACTIVE.
-- **Asset preview passes (0023:T003, ADR-0022 section 2):** `editor/asset_preview.*` extends this exception with its own direct offscreen passes (a pooled 128 x 128 colour image per thumbnail slot, a 256 x 256 pane image and one shared depth image), recorded before the views' passes with manual transitions the class owns (Undefined once, then ShaderReadOnly and ColorAttachmentWrite around each render). It uses no graph, no shadow map and no cluster buffer, and its renderer uploads no light state (`FrameInput::upload_lights = false`, no light culling). The same revisit conditions apply.
-- **Blocking compute jobs (0024:T001a, ADR-0023 sections 3 and 4):** `Device::run_compute_job` is a named synchronous exception like the pixel readback: the upload service records the caller's compute commands in its own command buffer, submits them on the graphics queue after the pending uploads and waits for them before returning, outside `render_frame` and the graph (a call while a frame records is refused). The caller owns every image transition, including the per-subresource ones (`transition_image` with a range) and the resting state; the RHI tracks no state. It is used once per environment build, plus once for the BRDF lookup (0044:T006: 2.8 to 6.3 ms for a build on an RX 7900 XTX, Debug), adds no per-frame synchronisation owner and no frame-in-flight hazard, and is not a general compute-scheduling or graph-bypass policy; the same revisit conditions apply.
+- **Blocking compute jobs (0024:T001a, ADR-0023 sections 3 and 4):** `Device::run_compute_job` is a named synchronous exception like the pixel readback: the upload service records the caller's compute commands in its own command buffer, submits them on the graphics queue after the pending uploads and waits for them before returning, outside `render_frame` and the graph (a call while a frame records is refused). The caller owns every image transition and the resting state; the RHI tracks no state. `EnvironmentBuilder` records each job as a render graph of its own (0045:T009), and the sky's environment no longer uses jobs (0045:T008). It is used once per environment build, plus once for the BRDF lookup (0044:T006: 2.8 to 6.3 ms for a build on an RX 7900 XTX, Debug), adds no per-frame synchronisation owner and no frame-in-flight hazard, and is not a general compute-scheduling or graph-bypass policy; the same revisit conditions apply.
 
 ## KI-0004 — Push-constant headroom and hand-maintained layouts
 

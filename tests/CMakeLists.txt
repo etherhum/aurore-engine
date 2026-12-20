@@ -31,6 +31,7 @@ add_executable(aurore_tests
     test_vulkan_readback.cpp
     test_gpu_timestamps.cpp
     test_gpu_frame_recovery.cpp
+    test_gpu_render_graph.cpp
     test_upload_service.cpp
     test_editor_gpu_timing.cpp
     test_sampled_image.cpp
@@ -38,6 +39,9 @@ add_executable(aurore_tests
     test_bind_group.cpp
     test_rhi_volumes.cpp
     test_render_graph.cpp
+    test_async_compute.cpp
+    test_transient_memory.cpp
+    test_graph_barriers.cpp
     test_deletion_queue.cpp
     test_shader_reflection.cpp
     test_shader_permutation.cpp
@@ -67,6 +71,7 @@ add_executable(aurore_tests
     test_scene_renderer_atmosphere.cpp
     test_scene_renderer_post.cpp
     test_scene_renderer_fog.cpp
+    test_scene_features.cpp
     test_entity.cpp
     test_sparse_set.cpp
     test_registry.cpp
@@ -84,6 +89,7 @@ add_executable(aurore_tests
     test_terrain_drawing.cpp
     test_vegetation_drawing.cpp
     test_grass.cpp
+    test_quality.cpp
     test_asset_id.cpp
     test_core_fs.cpp
     test_core_utf8.cpp
@@ -176,6 +182,7 @@ add_executable(aurore_tests
 target_compile_definitions(aurore_tests
     PRIVATE
         AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
+        AURORE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
         AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
         AURORE_METAL_PROBE_LIST="${CMAKE_SOURCE_DIR}/.specify/specs/0044-backend-neutral-rhi/metal-probe-failures.txt"
         AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"

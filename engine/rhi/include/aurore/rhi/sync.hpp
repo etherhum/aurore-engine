@@ -32,15 +32,45 @@ enum class ResourceState {
     // memory_barrier(ComputeWrite, IndirectArgumentRead), and the next frame's rewrite with
     // memory_barrier(IndirectArgumentRead, ComputeWrite).
     IndirectArgumentRead,
+    // Read and written by a compute shader through a storage binding (a read-modify-write buffer,
+    // or a storage image a shader loads from, which needs the storage layout even to read).
+    ComputeReadWrite,
+    IndexBufferRead,
 };
 
-// A contiguous range of mip levels and array layers of one image (the colour aspect), the
-// addressing unit of the subresource-range CommandList::transition_image overload.
+// Whether an access in `state` may write, so the next access of the resource needs a barrier even
+// in the same state.
+[[nodiscard]] constexpr bool is_write_state(ResourceState state) noexcept {
+    switch (state) {
+    case ResourceState::TransferDst:
+    case ResourceState::ColorAttachmentWrite:
+    case ResourceState::DepthAttachmentWrite:
+    case ResourceState::ComputeWrite:
+    case ResourceState::ComputeReadWrite:
+        return true;
+    case ResourceState::Undefined:
+    case ResourceState::TransferSrc:
+    case ResourceState::VertexBufferRead:
+    case ResourceState::PresentSrc:
+    case ResourceState::ShaderReadOnly:
+    case ResourceState::ComputeShaderReadOnly:
+    case ResourceState::IndirectArgumentRead:
+    case ResourceState::IndexBufferRead:
+        return false;
+    }
+    return false;
+}
+
+// A contiguous range of mip levels and array layers of one image, the addressing unit of the
+// subresource transitions (CommandList::transition_image and CommandList::barriers).
 struct ImageSubresourceRange {
     std::uint32_t base_mip = 0;
     std::uint32_t mip_count = 1;
     std::uint32_t base_layer = 0;
     std::uint32_t layer_count = 1;
+
+    friend constexpr bool operator==(const ImageSubresourceRange&,
+                                     const ImageSubresourceRange&) noexcept = default;
 };
 
 // Returns nullptr when `range` lies inside an image of `mip_levels` levels and `array_layers`
@@ -61,10 +91,41 @@ image_subresource_range_error(const ImageSubresourceRange& range, std::uint32_t 
     return nullptr;
 }
 
+// One image transition of a CommandList::barriers batch. `before` is the state of the last use of
+// `range`. `discard` drops the contents: the last use is still waited for, but nothing is kept.
+struct ImageBarrier {
+    ImageHandle image;
+    ImageSubresourceRange range;
+    ResourceState before = ResourceState::Undefined;
+    ResourceState after = ResourceState::Undefined;
+    bool discard = false;
+};
+
+// The same for a whole buffer. Buffers have no layout, so a read after a read needs none.
 struct BufferBarrier {
     BufferHandle buffer;
     ResourceState before = ResourceState::Undefined;
     ResourceState after = ResourceState::Undefined;
+};
+
+// Orders every use of memory in `before` ahead of every use in `after`, whichever resource it goes
+// through. A resource placed over another one (Device::create_memory) needs it before its first
+// use: the barriers above only cover what was accessed through the resource they name.
+struct AliasingBarrier {
+    ResourceState before = ResourceState::Undefined;
+    ResourceState after = ResourceState::Undefined;
+
+    friend constexpr bool operator==(const AliasingBarrier&,
+                                     const AliasingBarrier&) noexcept = default;
+};
+
+enum class QueueType : std::uint8_t { Graphics, AsyncCompute };
+
+// A moment in the work of one queue, which another queue can wait for (CommandList::signal). The
+// default one has always passed.
+struct QueuePoint {
+    QueueType queue = QueueType::Graphics;
+    std::uint64_t value = 0;
 };
 
 // A transition of the current swapchain image, which the backend owns and no ImageHandle names

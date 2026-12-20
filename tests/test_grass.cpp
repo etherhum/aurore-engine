@@ -27,6 +27,7 @@
 #include "counting_device.hpp"
 #include "fake_rhi.hpp"
 #include "frame_block.hpp"
+#include "view_graph.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -607,7 +608,7 @@ public:
     std::vector<test::GroupBind> group_binds;
     std::vector<Indirect> indirect;
     std::vector<std::array<std::uint32_t, 3>> dispatches;
-    std::vector<std::pair<rhi::ResourceState, rhi::ResourceState>> barriers;
+    std::vector<rhi::BufferBarrier> buffer_barriers;
     rhi::PipelineHandle bound_pipeline{};
     std::uint64_t stream1_offset = 0;
 
@@ -631,8 +632,20 @@ public:
                     std::span<const rhi::BindGroupResource> resources) override {
         group_binds.emplace_back(pipeline, group, resources);
     }
-    void memory_barrier(rhi::ResourceState before, rhi::ResourceState after) override {
-        barriers.emplace_back(before, after);
+    void barriers(std::span<const rhi::ImageBarrier>, std::span<const rhi::BufferBarrier> buffers,
+                  std::span<const rhi::AliasingBarrier>) override {
+        buffer_barriers.insert(buffer_barriers.end(), buffers.begin(), buffers.end());
+    }
+    // The states the graph took `buffer` through, in order.
+    [[nodiscard]] std::vector<std::pair<rhi::ResourceState, rhi::ResourceState>>
+    state_changes(rhi::BufferHandle buffer) const {
+        std::vector<std::pair<rhi::ResourceState, rhi::ResourceState>> changes;
+        for (const rhi::BufferBarrier& barrier : buffer_barriers) {
+            if (barrier.buffer == buffer) {
+                changes.emplace_back(barrier.before, barrier.after);
+            }
+        }
+        return changes;
     }
 };
 
@@ -658,6 +671,7 @@ TEST_CASE("the scene renderer generates the grass and draws it indirectly with t
           "[scene_renderer][grass]") {
     test::CountingDevice device;
     SceneRenderer renderer(device, grass_renderer_desc());
+    test::ViewGraph view(device);
     const TestTerrain terrain;
     GrassInput grass = grass_of(terrain);
     VegetationInput vegetation;
@@ -673,10 +687,11 @@ TEST_CASE("the scene renderer generates the grass and draws it indirectly with t
     CHECK(params.grass_density[1] == 40.0F);
 
     GrassRecorder cmd;
-    renderer.record_prepasses(cmd);
-    renderer.record_scene(cmd, {});
+    view.record(renderer, cmd);
     REQUIRE_FALSE(cmd.labels.empty());
-    CHECK(cmd.labels.front() == "Grass generation");
+    REQUIRE(cmd.labels.size() > 2);
+    CHECK(std::vector(cmd.labels.begin(), cmd.labels.begin() + 3) ==
+          std::vector<std::string>{"Grass arguments", "Grass generation", "Grass clamp"});
     const auto grass_bind = std::ranges::find_if(
         cmd.group_binds, [](const test::GroupBind& bind) { return bind.buffer("grass").valid(); });
     REQUIRE(grass_bind != cmd.group_binds.end());
@@ -693,12 +708,14 @@ TEST_CASE("the scene renderer generates the grass and draws it indirectly with t
     CHECK(std::ranges::any_of(cmd.dispatches, [&](const std::array<std::uint32_t, 3>& d) {
         return d[0] == groups_x && d[2] == 1;
     }));
-    const auto has = [&](rhi::ResourceState before, rhi::ResourceState after) {
-        return std::ranges::find(cmd.barriers, std::pair{before, after}) != cmd.barriers.end();
-    };
-    CHECK(has(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite));
-    CHECK(has(rhi::ResourceState::ComputeWrite, rhi::ResourceState::IndirectArgumentRead));
-    CHECK(has(rhi::ResourceState::ComputeWrite, rhi::ResourceState::VertexBufferRead));
+    using State = rhi::ResourceState;
+    CHECK(cmd.state_changes(buffer) == std::vector<std::pair<State, State>>{
+                                           {State::VertexBufferRead, State::ComputeReadWrite},
+                                           {State::ComputeReadWrite, State::ComputeReadWrite},
+                                           {State::ComputeReadWrite, State::ComputeReadWrite},
+                                           {State::ComputeReadWrite, State::IndirectArgumentRead},
+                                           {State::ComputeReadWrite, State::VertexBufferRead},
+                                           {State::IndirectArgumentRead, State::VertexBufferRead}});
     // The draw's vertex stage is the grass blades'.
     shader_system::ShaderLibrary shaders(default_shader_directory(),
                                          device.capabilities().shader_format);
@@ -717,20 +734,26 @@ TEST_CASE("the scene renderer generates the grass and draws it indirectly with t
     grass.terrain_revision = 2;
     renderer.begin_frame(grass_frame(&vegetation));
     CHECK(renderer.frame_stats().grass_uploaded);
+
+    // A view without prepasses, such as the editor's unlit one, does not draw the last blades.
+    renderer.begin_frame(grass_frame(nullptr));
+    GrassRecorder unlit;
+    view.record(renderer, unlit, {.prepasses = false});
+    CHECK(unlit.indirect.empty());
 }
 
 TEST_CASE("no grass, zero densities or grass that cannot be drawn generate and draw nothing",
           "[scene_renderer][grass]") {
     test::CountingDevice device;
     SceneRenderer renderer(device, grass_renderer_desc());
+    test::ViewGraph view(device);
     const TestTerrain terrain;
     VegetationInput vegetation;
     vegetation.revision = 1;
     const auto draws_of = [&]() {
         renderer.begin_frame(grass_frame(&vegetation));
         GrassRecorder cmd;
-        renderer.record_prepasses(cmd);
-        renderer.record_scene(cmd, {});
+        view.record(renderer, cmd);
         return cmd.indirect.size();
     };
     CHECK(draws_of() == 0); // no grass input
@@ -760,6 +783,7 @@ TEST_CASE("the grass casts the sun's shadows into the cascades it can reach",
     // the grass draw distance plus the shadow margin, and the record carries the sun's margin.
     test::CountingDevice device;
     SceneRenderer renderer(device, grass_renderer_desc());
+    test::ViewGraph view(device);
     const TestTerrain terrain;
     GrassInput grass = grass_of(terrain);
     VegetationInput vegetation;
@@ -779,8 +803,7 @@ TEST_CASE("the grass casts the sun's shadows into the cascades it can reach",
     CHECK(params.grass_shadow_margin ==
           Approx(grass_shadow_margin(grass.height_max, {1.0F, -1.0F, 0.0F})));
     GrassRecorder cmd;
-    renderer.record_prepasses(cmd);
-    renderer.record_scene(cmd, {});
+    view.record(renderer, cmd);
     shader_system::ShaderLibrary shaders(default_shader_directory(),
                                          device.capabilities().shader_format);
     const std::size_t caster = test::shader_code_hash(shaders.load("grass_shadow.vert"));
@@ -808,8 +831,7 @@ TEST_CASE("the grass casts the sun's shadows into the cascades it can reach",
     renderer.begin_frame(frame);
     CHECK(test::SceneBlock(device, renderer).vegetation().grass_shadow_margin == 0.0F);
     GrassRecorder unshadowed;
-    renderer.record_prepasses(unshadowed);
-    renderer.record_scene(unshadowed, {});
+    view.record(renderer, unshadowed);
     CHECK(unshadowed.indirect.size() == 1);
     CHECK(renderer.frame_stats().grass_shadow_cascades == 0);
 }

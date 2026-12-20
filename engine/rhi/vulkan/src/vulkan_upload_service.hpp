@@ -76,6 +76,13 @@ public:
     [[nodiscard]] std::uint64_t pending_value() const noexcept {
         return batch_ != kNoCommands || !ended_.empty() ? submitted_ + 1 : submitted_;
     }
+    // For a wait of another queue: the timeline and the last value a submission signals.
+    [[nodiscard]] VkSemaphore timeline() const noexcept {
+        return timeline_;
+    }
+    [[nodiscard]] std::uint64_t submitted_value() const noexcept {
+        return submitted_;
+    }
     // The last value the GPU has passed.
     [[nodiscard]] std::uint64_t completed_value();
 

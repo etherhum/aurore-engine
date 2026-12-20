@@ -208,8 +208,10 @@ VegetationParams make_vegetation_params(const VegetationInput& input,
                                         const VegetationBufferLayout& layout,
                                         const core::Mat4& view_projection,
                                         std::span<const shadows::ShadowCascadeData> cascades,
-                                        core::Vec3 camera_position, double time_seconds) {
+                                        core::Vec3 camera_position, double time_seconds,
+                                        const VegetationQuality& quality) {
     VegetationParams params{};
+    params.plant_distance_scale = quality.distance_scale;
     std::memcpy(params.view_projection[0].columns, glm::value_ptr(view_projection),
                 sizeof(params.view_projection[0].columns));
     const std::size_t cascade_views =
@@ -381,7 +383,7 @@ bool vegetation_visible(const VegetationParams& params, const VegetationTypeReco
     const core::Vec3 position{instance.position[0], instance.position[1], instance.position[2]};
     const core::Vec3 camera{params.camera_position[0], params.camera_position[1],
                             params.camera_position[2]};
-    if (!(glm::length(position - camera) < type.draw_distance)) {
+    if (!(glm::length(position - camera) < type.draw_distance * params.plant_distance_scale)) {
         return false;
     }
     const core::Mat4 view_projection = glm::make_mat4(&params.view_projection[view].columns[0][0]);

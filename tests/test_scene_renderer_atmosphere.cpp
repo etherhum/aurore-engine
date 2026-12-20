@@ -12,7 +12,9 @@
 #include <glm/geometric.hpp>
 #include <vector>
 
+#include "../engine/scene_renderer/src/features/sky_environment_feature.hpp"
 #include "frame_block.hpp"
+#include "view_graph.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -38,11 +40,12 @@ FrameInput sky_frame(const lighting::AtmosphereSettings* settings) {
     return input;
 }
 
-// begin_frame then one recorded frame through the direct path.
+// begin_frame then the frame's passes before the scene.
 const auto& run_frame(test::CountingDevice& device, SceneRenderer& renderer,
                       const FrameInput& input) {
     renderer.begin_frame(input);
-    REQUIRE(device.render_frame([&](rhi::CommandList& cmd) { renderer.record_prepasses(cmd); }));
+    REQUIRE(device.render_frame(
+        [&](rhi::CommandList& cmd) { test::ViewGraph(device).record_prepasses(renderer, cmd); }));
     return device.last_frame();
 }
 
@@ -57,7 +60,7 @@ TEST_CASE("a frame without a sky reads black lookups and records no atmosphere p
     const auto& frame = run_frame(device, renderer, sky_frame(nullptr));
     CHECK(frame.group_binds.empty());
     CHECK(frame.dispatches == 0);
-    CHECK(frame.transitions.empty());
+    CHECK(frame.barrier_batches.empty());
     CHECK_FALSE(test::FrameBlock(device, renderer).image("atmosphere_transmittance").valid());
     CHECK_FALSE(test::FrameBlock(device, renderer).image("atmosphere_multi_scattering").valid());
     CHECK(test::FrameBlock(device, renderer).atmosphere().flags == 0);
@@ -125,43 +128,19 @@ TEST_CASE("the first frame with a sky builds the lookups, the sky view and the a
     }
     CHECK_FALSE(frame.group_binds[3].pipeline == frame.group_binds[2].pipeline);
 
-    // Each lookup goes from undefined to written to the read state, the transmittance through the
-    // compute read state while the second pass samples it; then both lookups are moved to the
-    // compute read state around the sky view, which goes from undefined to written to read, and
-    // the same again around the aerial-perspective volume.
-    struct Expected {
-        rhi::ImageHandle image;
-        State before;
-        State after;
-    };
-    const std::vector<Expected> expected = {
-        {bound.transmittance, State::Undefined, State::ComputeWrite},
-        {bound.transmittance, State::ComputeWrite, State::ComputeShaderReadOnly},
-        {bound.multi_scattering, State::Undefined, State::ComputeWrite},
-        {bound.multi_scattering, State::ComputeWrite, State::ShaderReadOnly},
-        {bound.transmittance, State::ComputeShaderReadOnly, State::ShaderReadOnly},
-        {bound.transmittance, State::ShaderReadOnly, State::ComputeShaderReadOnly},
-        {bound.multi_scattering, State::ShaderReadOnly, State::ComputeShaderReadOnly},
-        {bound.sky_view, State::Undefined, State::ComputeWrite},
-        {bound.sky_view, State::ComputeWrite, State::ShaderReadOnly},
-        {bound.transmittance, State::ComputeShaderReadOnly, State::ShaderReadOnly},
-        {bound.multi_scattering, State::ComputeShaderReadOnly, State::ShaderReadOnly},
-        {bound.transmittance, State::ShaderReadOnly, State::ComputeShaderReadOnly},
-        {bound.multi_scattering, State::ShaderReadOnly, State::ComputeShaderReadOnly},
-        {volume, State::Undefined, State::ComputeWrite},
-        {volume, State::ComputeWrite, State::ShaderReadOnly},
-        {bound.transmittance, State::ComputeShaderReadOnly, State::ShaderReadOnly},
-        {bound.multi_scattering, State::ComputeShaderReadOnly, State::ShaderReadOnly},
-    };
-    REQUIRE(frame.transitions.size() == expected.size());
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        CAPTURE(i);
-        CHECK(frame.transitions[i].image == expected[i].image);
-        CHECK(frame.transitions[i].before == expected[i].before);
-        CHECK(frame.transitions[i].after == expected[i].after);
-        CHECK(frame.transitions[i].range.mip_count == 1);
-        CHECK(frame.transitions[i].range.layer_count == 1);
-    }
+    // The graph takes each lookup from undefined through the write to the compute read state, where
+    // the later passes sample it, and leaves all four images in the fragment read state.
+    using Changes = test::CountingDevice::FrameCommandList::StateChanges;
+    const Changes lookup{{State::Undefined, State::ComputeWrite},
+                         {State::ComputeWrite, State::ComputeShaderReadOnly},
+                         {State::ComputeShaderReadOnly, State::ShaderReadOnly}};
+    CHECK(frame.state_changes(bound.transmittance) == lookup);
+    CHECK(frame.state_changes(bound.multi_scattering) == lookup);
+    const Changes written{{State::Undefined, State::ComputeWrite},
+                          {State::ComputeWrite, State::ShaderReadOnly}};
+    CHECK(frame.state_changes(bound.sky_view) == written);
+    CHECK(frame.state_changes(volume) == written);
+    CHECK(frame.transitions.empty()); // no pass places its own
 }
 
 TEST_CASE("the lookups are rebuilt only when the medium changes", "[scene_renderer][atmosphere]") {
@@ -171,6 +150,7 @@ TEST_CASE("the lookups are rebuilt only when the medium changes", "[scene_render
     lighting::AtmosphereSettings settings{};
 
     (void)run_frame(device, renderer, sky_frame(&settings));
+    (void)run_frame(device, renderer, sky_frame(&settings)); // builds the sky's environment
     const rhi::ImageHandle transmittance =
         test::FrameBlock(device, renderer).image("atmosphere_transmittance");
 
@@ -190,12 +170,12 @@ TEST_CASE("the lookups are rebuilt only when the medium changes", "[scene_render
             test::FrameBlock(device, renderer).atmosphere().flags ==
             (lighting::kAtmosphereFlagHasAtmosphere | lighting::kAtmosphereFlagAerialPerspective));
         // Both are rewritten from their read state.
-        REQUIRE(frame.transitions.size() == 12);
-        CHECK(frame.transitions[2].image ==
-              test::FrameBlock(device, renderer).image("atmosphere_sky_view"));
-        CHECK(frame.transitions[2].before == State::ShaderReadOnly);
-        CHECK(frame.transitions[8].image == volume);
-        CHECK(frame.transitions[8].before == State::ShaderReadOnly);
+        const rhi::ImageHandle sky_view =
+            test::FrameBlock(device, renderer).image("atmosphere_sky_view");
+        for (const rhi::ImageHandle image : {sky_view, volume}) {
+            CHECK(frame.state_changes(image).front() ==
+                  std::pair{State::ShaderReadOnly, State::ComputeWrite});
+        }
         CHECK(renderer.frame_stats().atmosphere_active);
         CHECK_FALSE(renderer.frame_stats().atmosphere_rebuild);
         CHECK(test::FrameBlock(device, renderer).image("atmosphere_transmittance") ==
@@ -206,8 +186,8 @@ TEST_CASE("the lookups are rebuilt only when the medium changes", "[scene_render
         const auto& frame = run_frame(device, renderer, sky_frame(&settings));
         CHECK(renderer.frame_stats().atmosphere_rebuild);
         CHECK(frame.dispatches == 4);
-        REQUIRE_FALSE(frame.transitions.empty());
-        CHECK(frame.transitions[0].before == State::ShaderReadOnly);
+        CHECK(frame.state_changes(transmittance).front() ==
+              std::pair{State::ShaderReadOnly, State::ComputeWrite});
         CHECK(test::FrameBlock(device, renderer).image("atmosphere_transmittance") ==
               transmittance);
         CHECK(test::FrameBlock(device, renderer).atmosphere().ground_albedo[0] == 0.3F);
@@ -281,23 +261,30 @@ TEST_CASE("a refused multiple-scattering bind leaves the lookups to be rebuilt b
     SceneRenderer renderer(device, atmosphere_desc());
     lighting::AtmosphereSettings settings{};
     (void)run_frame(device, renderer, sky_frame(&settings));
+    (void)run_frame(device, renderer, sky_frame(&settings)); // builds the sky's environment
 
     // The transmittance bind passes and the multiple-scattering one is refused.
     settings.ground_albedo = {0.5F, 0.5F, 0.5F};
     renderer.begin_frame(sky_frame(&settings));
     device.fail_group_bind_at(2);
-    REQUIRE(device.render_frame([&](rhi::CommandList& cmd) { renderer.record_prepasses(cmd); }));
+    REQUIRE(device.render_frame(
+        [&](rhi::CommandList& cmd) { test::ViewGraph(device).record_prepasses(renderer, cmd); }));
     // The transmittance only: without both lookups the sky view and the aerial perspective are
     // skipped and keep the previous images.
     CHECK(device.last_frame().dispatches == 1);
     // Both lookups end in the read state.
-    CHECK(device.last_frame().transitions.back().after == State::ShaderReadOnly);
+    const test::FrameBlock block(device, renderer);
+    for (const char* lookup : {"atmosphere_transmittance", "atmosphere_multi_scattering"}) {
+        CHECK(device.last_frame().state_changes(block.image(lookup)).back().second ==
+              State::ShaderReadOnly);
+    }
 
     // The same settings again: the stale multiple-scattering lookup is rebuilt.
     const auto& retry = run_frame(device, renderer, sky_frame(&settings));
     CHECK(retry.dispatches == 4);
     CHECK(retry.group_binds.size() == 4);
-    CHECK(retry.transitions.front().before == State::ShaderReadOnly);
+    CHECK(retry.state_changes(block.image("atmosphere_multi_scattering")).front().first ==
+          State::ShaderReadOnly);
 }
 
 namespace {
@@ -405,11 +392,24 @@ TEST_CASE("a frame with a sky uploads the frame's sun and camera and attenuates 
     CHECK(vec(test::FrameBlock(device, renderer).atmosphere().sun_illuminance) == glm::vec3(0.0F));
 }
 
+namespace {
+
+// The sky environment's build passes of a frame, in order.
+std::vector<std::string> sky_build_passes(const test::CountingDevice::FrameCommandList& frame) {
+    std::vector<std::string> names;
+    for (const rhi::GpuPassTiming& timing : frame.timings) {
+        if (timing.name == "Environment BRDF" || timing.name == "Sky diffuse" ||
+            timing.name.starts_with("Sky cube") || timing.name.starts_with("Sky specular")) {
+            names.push_back(timing.name);
+        }
+    }
+    return names;
+}
+
+} // namespace
+
 TEST_CASE("the sky lights the scene from the frame after its first sky view and rebuilds on change",
           "[scene_renderer][atmosphere][sky_environment]") {
-    // 0035:T002b (ADR-0033 section 4): BRDF lookup, sky cube, 7 downsamples, 6 prefilters and the
-    // diffuse projection on the first build; one job fewer afterwards (the lookup is kept).
-    constexpr std::size_t kFirstBuildJobs = 2;
     test::CountingDevice device;
     device.enable_frames(true);
     {
@@ -419,23 +419,31 @@ TEST_CASE("the sky lights the scene from the frame after its first sky view and 
         FrameInput input = sky_frame(&settings);
         input.lights = std::span(&sun, 1);
 
+        using Passes = std::vector<std::string>;
+        const auto build_passes = [&] {
+            return sky_build_passes(run_frame(device, renderer, input));
+        };
+
         // Frame 1 writes the first sky view: nothing to build from yet, the constant ambient term.
-        (void)run_frame(device, renderer, input);
+        CHECK(build_passes().empty());
         CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
         CHECK_FALSE(renderer.frame_stats().sky_environment_active);
-        CHECK(device.compute_jobs_run() == 0);
         CHECK((test::FrameBlock(device, renderer).environment().flags &
                lighting::kEnvironmentFlagHasEnvironment) == 0);
 
-        // Frame 2 builds the environment from it and lights with it; the diffuse comes from the
-        // GPU.
-        (void)run_frame(device, renderer, input);
+        // Frame 2 builds the whole environment from it, before it lights with it; the diffuse comes
+        // from the GPU.
+        CHECK(build_passes() ==
+              Passes{"Environment BRDF", "Sky cube", "Sky cube mip 1", "Sky cube mip 2",
+                     "Sky cube mip 3", "Sky cube mip 4", "Sky cube mip 5", "Sky cube mip 6",
+                     "Sky cube mip 7", "Sky diffuse", "Sky specular 0", "Sky specular 1",
+                     "Sky specular 2", "Sky specular 3", "Sky specular 4", "Sky specular 5"});
         CHECK(renderer.frame_stats().sky_environment_rebuilt);
         CHECK(renderer.frame_stats().sky_environment_active);
         CHECK(renderer.frame_stats().environment_active);
-        CHECK(device.compute_jobs_run() == kFirstBuildJobs);
-        CHECK(device.rejected_compute_jobs() == 0);
-        CHECK(test::FrameBlock(device, renderer).image("environment_specular").valid());
+        const rhi::ImageHandle specular =
+            test::FrameBlock(device, renderer).image("environment_specular");
+        CHECK(specular.valid());
         CHECK(test::FrameBlock(device, renderer).image("environment_brdf").valid());
         const rhi::BufferHandle diffuse = test::FrameBlock(device, renderer).sky_diffuse();
         REQUIRE(diffuse.valid());
@@ -443,39 +451,80 @@ TEST_CASE("the sky lights the scene from the frame after its first sky view and 
         CHECK((lit.flags & lighting::kEnvironmentFlagHasEnvironment) != 0);
         CHECK(lit.intensity == 1.0F); // the cube holds absolute radiance
         CHECK(lit.yaw_cos == 1.0F);
+        CHECK(lit.mip_count == 6.0F);
+        CHECK(lit.diffuse_sh[0][0] == 0.0F);
+        // Every level ends where the scene samples it.
+        const auto cube = device.last_frame().state_changes(specular);
+        REQUIRE_FALSE(cube.empty());
+        CHECK(cube.back().second == rhi::ResourceState::ShaderReadOnly);
 
         // Unchanged sun and settings, or a moved camera: no rebuild.
-        (void)run_frame(device, renderer, input);
+        CHECK(build_passes().empty());
+        CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
         input.camera.position = {3.0F, 40.0F, -7.0F};
-        (void)run_frame(device, renderer, input);
-        (void)run_frame(device, renderer, input);
-        CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
-        CHECK(device.compute_jobs_run() == kFirstBuildJobs);
+        CHECK(build_passes().empty());
+        CHECK(build_passes().empty());
 
-        // A new sun direction: the frame that sees it writes the sky view, the next one rebuilds,
-        // once.
+        // A new sun direction: the frame that sees it writes the sky view, the next ones rebuild a
+        // step each while the old environment lights them.
         sun = directional({0.6F, -0.2F, 0.0F}, glm::vec3(1.0F), 100000.0F);
-        (void)run_frame(device, renderer, input);
-        CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
-        (void)run_frame(device, renderer, input);
+        CHECK(build_passes().empty());
+        const std::vector<Passes> steps = {
+            {"Sky cube", "Sky cube mip 1", "Sky cube mip 2", "Sky cube mip 3", "Sky cube mip 4",
+             "Sky cube mip 5", "Sky cube mip 6", "Sky cube mip 7", "Sky diffuse", "Sky specular 0"},
+            {"Sky specular 1 faces 0"},
+            {"Sky specular 1 faces 2"},
+            {"Sky specular 1 faces 4"},
+            {"Sky specular 2", "Sky specular 3", "Sky specular 4", "Sky specular 5"}};
+        REQUIRE(steps.size() == kSkyEnvironmentSteps);
+        for (const Passes& step : steps) {
+            CHECK(build_passes() == step);
+            CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
+            CHECK(renderer.frame_stats().sky_environment_active);
+            CHECK(test::FrameBlock(device, renderer).image("environment_specular") == specular);
+            CHECK(test::FrameBlock(device, renderer).sky_diffuse() == diffuse);
+        }
+        // Then the new one lights, once complete.
+        CHECK(build_passes().empty());
         CHECK(renderer.frame_stats().sky_environment_rebuilt);
-        CHECK(device.compute_jobs_run() == 2 * kFirstBuildJobs - 1);
-        (void)run_frame(device, renderer, input);
+        const rhi::ImageHandle second =
+            test::FrameBlock(device, renderer).image("environment_specular");
+        CHECK(second != specular);
+        CHECK(test::FrameBlock(device, renderer).sky_diffuse() != diffuse);
+        CHECK(build_passes().empty());
         CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
-        // The same buffer serves every rebuild.
-        CHECK(test::FrameBlock(device, renderer).sky_diffuse() == diffuse);
+
+        // Nothing is created any more: the two environments take turns. A sun that moves in every
+        // frame starts a rebuild as soon as the last one ends.
+        const std::size_t images = device.sampled_images_created();
+        std::size_t rebuilt = 0;
+        for (int frame = 0; frame < 13; ++frame) {
+            sun = directional({0.6F, -0.2F - 0.01F * static_cast<float>(frame), 0.0F},
+                              glm::vec3(1.0F), 100000.0F);
+            (void)run_frame(device, renderer, input);
+            rebuilt += renderer.frame_stats().sky_environment_rebuilt ? 1U : 0U;
+        }
+        CHECK(rebuilt == 2);
+        CHECK(device.sampled_images_created() == images);
+        const auto settle = [&] {
+            for (std::uint32_t frame = 0; frame < 2 * (kSkyEnvironmentSteps + 1); ++frame) {
+                (void)run_frame(device, renderer, input);
+            }
+        };
+        settle();
+        CHECK(build_passes().empty());
 
         // So does a change of the sun's illuminance or of the settings.
         sun.color[0] = 0.5F;
-        (void)run_frame(device, renderer, input);
-        (void)run_frame(device, renderer, input);
-        CHECK(renderer.frame_stats().sky_environment_rebuilt);
+        CHECK(build_passes().empty());
+        CHECK(build_passes() == steps[0]);
+        settle();
         const lighting::AtmosphereSettings hazy{.aerosol_density = 3.0F};
         input.atmosphere = &hazy;
-        (void)run_frame(device, renderer, input);
-        (void)run_frame(device, renderer, input);
-        CHECK(renderer.frame_stats().sky_environment_rebuilt);
-        CHECK(device.compute_jobs_run() == 4 * kFirstBuildJobs - 3);
+        CHECK(build_passes().empty());
+        CHECK(build_passes() == steps[0]);
+        settle();
+        CHECK(device.compute_jobs_run() == 0); // the CPU never waits for the GPU
 
         // Without a sky the image environment (none here) applies again, with the coefficients of
         // its own record.
@@ -490,7 +539,7 @@ TEST_CASE("the sky lights the scene from the frame after its first sky view and 
         (void)run_frame(device, renderer, input);
         CHECK(renderer.frame_stats().sky_environment_active);
         CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
-        CHECK(test::FrameBlock(device, renderer).sky_diffuse() == diffuse);
+        CHECK(test::FrameBlock(device, renderer).sky_diffuse().valid());
     }
     // Destruction releases the buffer and every image.
     CHECK(device.live_buffers() == 0);
@@ -556,19 +605,97 @@ TEST_CASE("a failed sky build is retried only when the sun or the settings chang
     input.lights = std::span(&sun, 1);
     (void)run_frame(device, renderer, input); // creates the four atmosphere images
     // The first build creates the BRDF lookup, then the source cube: refuse the first.
+    const std::size_t attempts = device.sampled_image_attempts();
     device.fail_sampled_image_at(1); // the build's first image (the BRDF lookup)
     (void)run_frame(device, renderer, input);
     CHECK_FALSE(renderer.frame_stats().sky_environment_rebuilt);
     CHECK_FALSE(renderer.frame_stats().sky_environment_active);
-    const std::size_t jobs = device.compute_jobs_run();
     (void)run_frame(device, renderer, input);
     (void)run_frame(device, renderer, input);
-    CHECK(device.compute_jobs_run() == jobs); // not retried with the same sun
+    CHECK(device.sampled_image_attempts() == attempts + 1); // not retried with the same sun
     CHECK_FALSE(renderer.frame_stats().sky_environment_active);
     sun = directional({0.3F, -0.5F, -0.8F}, glm::vec3(1.0F), 100000.0F);
     (void)run_frame(device, renderer, input);
     (void)run_frame(device, renderer, input);
     CHECK(renderer.frame_stats().sky_environment_rebuilt);
+    CHECK(renderer.frame_stats().sky_environment_active);
+}
+
+TEST_CASE("a failed or interrupted rebuild keeps the environment that lights the scene",
+          "[scene_renderer][atmosphere][sky_environment]") {
+    test::CountingDevice device;
+    device.enable_frames(true);
+    SceneRenderer renderer(device, atmosphere_desc());
+    const lighting::AtmosphereSettings settings{};
+    lighting::LightData sun = directional({0.0F, -0.6F, -0.8F}, glm::vec3(1.0F), 100000.0F);
+    FrameInput input = sky_frame(&settings);
+    input.lights = std::span(&sun, 1);
+    const auto run = [&](std::uint32_t frames) {
+        for (std::uint32_t frame = 0; frame < frames; ++frame) {
+            (void)run_frame(device, renderer, input);
+        }
+    };
+    run(2);
+    const rhi::ImageHandle first = test::FrameBlock(device, renderer).image("environment_specular");
+    const auto lit_by_first = [&] {
+        return renderer.frame_stats().sky_environment_active &&
+               test::FrameBlock(device, renderer).image("environment_specular") == first;
+    };
+
+    sun = directional({0.6F, -0.2F, 0.0F}, glm::vec3(1.0F), 100000.0F);
+    SECTION("the second environment is refused") {
+        run(1);
+        device.fail_sampled_image_at(1);
+        run(kSkyEnvironmentSteps + 3);
+        CHECK(lit_by_first());
+        sun = directional({0.0F, -1.0F, 0.1F}, glm::vec3(1.0F), 100000.0F);
+        run(kSkyEnvironmentSteps + 2);
+        CHECK(renderer.frame_stats().sky_environment_rebuilt);
+    }
+    SECTION("a quality switch during the rebuild starts it again") {
+        run(3);
+        QualityProfile low = quality_profile(QualityLevel::Low);
+        CHECK_FALSE(renderer.set_quality(low).has_value());
+        run(kSkyEnvironmentSteps + 1);
+        CHECK(lit_by_first());
+        run(1);
+        CHECK(renderer.frame_stats().sky_environment_rebuilt);
+        CHECK_FALSE(lit_by_first());
+    }
+    SECTION("a frame whose graph never runs skips no step") {
+        run(2);
+        renderer.begin_frame(input);
+        renderer.begin_frame(input);
+        CHECK(sky_build_passes(run_frame(device, renderer, input)) ==
+              std::vector<std::string>{"Sky specular 1 faces 0"});
+    }
+    SECTION("a view without prepasses goes on") {
+        test::ViewGraph view(device);
+        run(1);
+        for (std::uint32_t frame = 0; frame < kSkyEnvironmentSteps; ++frame) {
+            renderer.begin_frame(input);
+            REQUIRE(device.render_frame(
+                [&](rhi::CommandList& cmd) { view.record(renderer, cmd, {.prepasses = false}); }));
+            CHECK(sky_build_passes(device.last_frame()).size() > 0);
+        }
+        CHECK(lit_by_first());
+        run(1);
+        CHECK(renderer.frame_stats().sky_environment_rebuilt);
+    }
+}
+
+TEST_CASE("a first build whose frame never ran is made by the next one",
+          "[scene_renderer][atmosphere][sky_environment]") {
+    test::CountingDevice device;
+    device.enable_frames(true);
+    SceneRenderer renderer(device, atmosphere_desc());
+    const lighting::AtmosphereSettings settings{};
+    const FrameInput input = sky_frame(&settings);
+    (void)run_frame(device, renderer, input);
+    renderer.begin_frame(input);
+    CHECK(sky_build_passes(run_frame(device, renderer, input)).size() == 16);
+    CHECK(renderer.frame_stats().sky_environment_active);
+    CHECK(sky_build_passes(run_frame(device, renderer, input)).empty());
     CHECK(renderer.frame_stats().sky_environment_active);
 }
 

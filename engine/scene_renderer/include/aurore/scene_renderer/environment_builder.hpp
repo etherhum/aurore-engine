@@ -6,17 +6,13 @@
 // creates no frame work and holds no per-frame state; SceneRenderer puts the result of
 // FrameInput::environment in its frame block, and the lit shader lights with it (0024:T003a).
 //
-// Jobs of one build, each a blocking submission: the equirect to mip 0 of a transient source cube,
-// one box downsample per further source mip, one GGX prefilter per level of the specular chain
-// (level i = perceptual roughness i / 5) and, on the first build only, the BRDF lookup. The
+// One build is one blocking job with a render graph of its own: the equirect to mip 0 of a
+// transient source cube, one box downsample per further source mip and one GGX prefilter per level
+// of the specular chain (level i = perceptual roughness i / 5). The first build makes the BRDF
+// lookup in a job before that. The
 // transient images (the half-float equirect and the source cube chain) are released through the
 // deferred queue as soon as the build ends, on every path.
-//
-// build_sky (ADR-0033 section 4, 0035:T002b) makes the computed sky's environment the same way from
-// the per-frame sky-view lookup instead of an image, and projects its diffuse coefficients on the
-// GPU into a caller buffer instead of on the CPU.
 
-#include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
 #include <aurore/rhi/device.hpp>
 
@@ -25,6 +21,10 @@
 #include <optional>
 #include <span>
 #include <string>
+
+namespace aurore::render_graph {
+class RenderGraph;
+}
 
 namespace aurore::scene_renderer {
 
@@ -40,24 +40,6 @@ struct EnvironmentSource {
     std::span<const float> rgb;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-};
-
-// The sky environment's source cube (ADR-0033 section 4, 0035:T002b): its face size, and the face
-// size of the level the GPU diffuse projection reads (mip 2 of the chain).
-inline constexpr std::uint32_t kSkyEnvironmentSourceFaceSize = 128;
-inline constexpr std::uint32_t kSkyEnvironmentDiffuseMip = 2;
-inline constexpr std::uint32_t kSkyEnvironmentDiffuseFaceSize =
-    kSkyEnvironmentSourceFaceSize >> kSkyEnvironmentDiffuseMip;
-
-// What a sky environment is built from: the sky-view lookup a frame wrote (a single-layer 2D image
-// in ShaderReadOnly, left there), that frame's atmosphere record (its camera, sun and planet rows),
-// and the storage buffer the diffuse coefficients go to (kEnvironmentDiffuseShSize bytes at
-// offset 0, created with BufferUsage::StorageBuffer), which the shaders then read in place of the
-// record's own coefficients (`environment_diffuse` of shaders/frame_block.slang).
-struct SkyEnvironmentSource {
-    rhi::ImageHandle sky_view{};
-    lighting::AtmosphereParams params{};
-    rhi::BufferHandle diffuse_output{};
 };
 
 // The face size of the transient source cube for an equirect `width`: the largest power of two not
@@ -108,16 +90,6 @@ public:
     // images were released.
     [[nodiscard]] EnvironmentBuildResult build(const EnvironmentSource& source);
 
-    // Builds the environment of the computed sky (ADR-0033 section 4, 0035:T002b) with a blocking
-    // job: the sky radiance from `source.sky_view` times the sun's top-of-atmosphere illuminance
-    // into mip 0 of a kSkyEnvironmentSourceFaceSize source cube (without the sun disc), the same
-    // downsample and prefilter chain as build(), and the diffuse projection of the source's
-    // kSkyEnvironmentDiffuseMip level into `source.diffuse_output` on the GPU. The map's record
-    // carries zero diffuse coefficients: the shaders read the buffer's instead. Never throws for a
-    // refused job (the cause is in the result); a device exception propagates after the build's
-    // transient images were released.
-    [[nodiscard]] EnvironmentBuildResult build_sky(const SkyEnvironmentSource& source);
-
     // The split-sum BRDF lookup (kEnvironmentBrdfLookupSize square, scale in r, bias in g), in the
     // shader-read state; invalid until the first successful build, owned by the builder.
     [[nodiscard]] rhi::ImageHandle brdf_lookup() const noexcept {
@@ -126,20 +98,21 @@ public:
 
 private:
     [[nodiscard]] bool ensure_brdf_lookup(EnvironmentBuildStats& stats, std::string& error);
-    // Downsamples mip 0 of `source_cube` (in ComputeShaderReadOnly) through its chain and
-    // prefilters every level of `specular` from it; the chain ends in ComputeShaderReadOnly and
-    // `specular` in ShaderReadOnly.
-    void record_filter_chains(rhi::CommandList& cmd, rhi::ImageHandle source_cube,
-                              std::uint32_t source_face, std::uint32_t source_mips,
-                              rhi::ImageHandle specular) const;
+    struct BuildImages {
+        rhi::ImageHandle equirect{};
+        rhi::ImageHandle source_cube{};
+        std::uint32_t source_face = 0;
+        std::uint32_t source_mips = 0;
+        rhi::ImageHandle specular{};
+    };
+    // The equirect to mip 0 of the source cube, its other mips, then every level of `specular`.
+    void add_build_passes(render_graph::RenderGraph& graph, const BuildImages& images) const;
 
     rhi::Device& device_;
     rhi::PipelineHandle equirect_pipeline_{};
     rhi::PipelineHandle downsample_pipeline_{};
     rhi::PipelineHandle prefilter_pipeline_{};
     rhi::PipelineHandle brdf_pipeline_{};
-    rhi::PipelineHandle sky_cube_pipeline_{};
-    rhi::PipelineHandle diffuse_projection_pipeline_{};
     rhi::ImageHandle brdf_lookup_{};
 };
 

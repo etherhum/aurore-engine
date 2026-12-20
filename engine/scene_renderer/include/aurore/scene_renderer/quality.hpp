@@ -1,0 +1,89 @@
+#pragma once
+
+// The renderer's quality profiles (ADR-0044 Decision 4, 0045:T007): what each level spends, by
+// group. A profile only holds sizes, counts and scales the shaders read at run time, so a switch
+// needs no pipeline. A default-constructed profile is High, the one the golden images are made
+// with.
+
+#include <aurore/lighting/atmosphere.hpp>
+#include <aurore/lighting/fog.hpp>
+#include <aurore/rhi/device.hpp>
+#include <aurore/shadows/cascade_data.hpp>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+namespace aurore::scene_renderer {
+
+struct ShadowQuality {
+    std::uint32_t cascades = shadows::kCascadeCount; // 1 to kCascadeCount
+    std::uint32_t map_size = shadows::kShadowMapResolution;
+    float distance_scale = 1.0F; // of FrameInput::shadow_distance
+    friend bool operator==(const ShadowQuality&, const ShadowQuality&) = default;
+};
+
+struct FogQuality {
+    std::uint32_t tile_size = lighting::kFogVolumeTileSize; // pixels per froxel, x and y
+    std::uint32_t slices = lighting::kFogVolumeSliceCount;
+    friend bool operator==(const FogQuality&, const FogQuality&) = default;
+};
+
+// The sky-view lookup, which the background and the sky's environment sample.
+struct SkyQuality {
+    std::uint32_t view_width = lighting::kAtmosphereSkyViewWidth;
+    std::uint32_t view_height = lighting::kAtmosphereSkyViewHeight;
+    std::uint32_t view_steps = lighting::kAtmosphereSkyViewSteps;
+    friend bool operator==(const SkyQuality&, const SkyQuality&) = default;
+};
+
+struct TerrainQuality {
+    // At least 1: shorter level ranges than terrain_lod_base_distance's would open cracks.
+    float lod_distance_scale = 1.0F;
+    std::uint32_t finest_lod = 0; // chunks never draw a finer level
+    friend bool operator==(const TerrainQuality&, const TerrainQuality&) = default;
+};
+
+struct VegetationQuality {
+    float distance_scale = 1.0F; // of each plant type's draw distance
+    friend bool operator==(const VegetationQuality&, const VegetationQuality&) = default;
+};
+
+struct GrassQuality {
+    float distance_scale = 1.0F;
+    float density_scale = 1.0F; // at most 1: a scene may already ask for the largest density
+    friend bool operator==(const GrassQuality&, const GrassQuality&) = default;
+};
+
+struct QualityProfile {
+    ShadowQuality shadows{};
+    FogQuality fog{};
+    SkyQuality sky{};
+    TerrainQuality terrain{};
+    VegetationQuality vegetation{};
+    GrassQuality grass{};
+    friend bool operator==(const QualityProfile&, const QualityProfile&) = default;
+};
+
+enum class QualityLevel : std::uint8_t { Low, Medium, High, Ultra };
+inline constexpr std::array<QualityLevel, 4> kQualityLevels = {
+    QualityLevel::Low, QualityLevel::Medium, QualityLevel::High, QualityLevel::Ultra};
+
+// "low", "medium", "high", "ultra".
+[[nodiscard]] const char* quality_level_name(QualityLevel level) noexcept;
+[[nodiscard]] std::optional<QualityLevel> quality_level_named(std::string_view name) noexcept;
+
+[[nodiscard]] QualityProfile quality_profile(QualityLevel level) noexcept;
+
+// The level for a device nobody has chosen one for, from its memory budget; a GPU that shares its
+// memory with the CPU counts half of it. Never Ultra, and Medium when the budget is unknown.
+[[nodiscard]] QualityLevel default_quality_level(const rhi::DeviceCapabilities& capabilities,
+                                                 const rhi::MemoryBudget& budget) noexcept;
+
+// The device memory of the shadow map, and of the three fog volumes of a render size in pixels.
+[[nodiscard]] std::uint64_t shadow_map_bytes(const ShadowQuality& quality) noexcept;
+[[nodiscard]] std::uint64_t fog_volume_bytes(const FogQuality& quality, std::uint32_t width,
+                                             std::uint32_t height) noexcept;
+
+} // namespace aurore::scene_renderer

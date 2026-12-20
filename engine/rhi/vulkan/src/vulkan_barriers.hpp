@@ -37,4 +37,8 @@ void cmd_pipeline_barrier2(VkCommandBuffer cmd,
                            std::span<const VkBufferMemoryBarrier2> buffer_barriers = {},
                            std::span<const VkMemoryBarrier2> memory_barriers = {}) noexcept;
 
+// The command list of a compute-only queue cannot name graphics stages: work in them ran on the
+// graphics queue, which a semaphore wait on every stage already covers.
+void restrict_to_compute_queue(VkPipelineStageFlags2& stages, VkAccessFlags2& access) noexcept;
+
 } // namespace aurore::rhi

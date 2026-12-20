@@ -99,6 +99,9 @@ The accepted editor/toolkit/inspector decisions above are unchanged.
 Expanding or migrating viewport synchronization still requires a concrete,
 human-approved boundary decision; no implementation change is scheduled.
 
+**Closed (2026-12-19):** [ADR-0044](ADR-0044-graph-frame-pipeline.md) Decision 2
+is that decision. Since 0045:T002 both views render through the graph.
+
 ## Consequences and rejected alternatives
 
 A standalone tool keeps UI/tool dependencies out of gameplay execution.

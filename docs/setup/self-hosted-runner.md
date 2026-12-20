@@ -162,7 +162,9 @@ cache is not a shared compilation workspace or verification evidence.
 sccache (machine-wide install, see toolchain.md) caches compiler outputs per
 lane: `%RUNNER_TOOL_CACHE%\aurore-sccache`, 20 GB, its own server port
 (4226 + the runner name's numeric suffix). Build logs print `sccache
---show-stats`; delete the directory to force full compilation. Defender
+--show-stats`; delete the directory to force full compilation. Each build restarts its
+lane's server: one that outlived its job without its console made every later
+compile fail with `Compiler not supported: ""` (run 50639381807). Defender
 real-time scanning locked freshly linked executables (run 47117192897
 attempt 2, `clang-release`); the human reported adding Defender exclusions for both
 runners' `_work` directories and the local `build/` on 2026-12-03.

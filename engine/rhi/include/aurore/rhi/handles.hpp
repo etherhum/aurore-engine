@@ -19,9 +19,11 @@ template <typename Tag> struct Handle {
 struct BufferTag {};
 struct ImageTag {};
 struct PipelineTag {};
+struct MemoryTag {};
 
 using BufferHandle = Handle<BufferTag>;
 using ImageHandle = Handle<ImageTag>;
 using PipelineHandle = Handle<PipelineTag>;
+using MemoryHandle = Handle<MemoryTag>;
 
 } // namespace aurore::rhi

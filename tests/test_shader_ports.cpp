@@ -416,8 +416,10 @@ TEST_CASE("the shadow-enabled fragment shader lays ShadowCascadeData out like th
           static_cast<long>(offsetof(ShadowCascadeData, far_split_depth)));
     CHECK(field_offset(reflection, "shadow_cascades", "texel_world_size") ==
           static_cast<long>(offsetof(ShadowCascadeData, texel_world_size)));
-    CHECK(field_offset(reflection, "shadow_cascades", "_pad1") ==
-          static_cast<long>(offsetof(ShadowCascadeData, _pad1)));
+    CHECK(field_offset(reflection, "shadow_cascades", "texel_uv_size") ==
+          static_cast<long>(offsetof(ShadowCascadeData, texel_uv_size)));
+    CHECK(field_offset(reflection, "shadow_cascades", "_pad0") ==
+          static_cast<long>(offsetof(ShadowCascadeData, _pad0)));
 }
 
 TEST_CASE("every fragment permutation lays MaterialParams out like the C++ struct",

@@ -17,14 +17,17 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "counting_device.hpp"
 #include "fake_rhi.hpp"
 #include "frame_block.hpp"
 #include "record_bytes.hpp"
+#include "view_graph.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -297,6 +300,17 @@ TEST_CASE("plan_terrain gives every chunk an instance and culls per view and per
 
     // A terrain that casts no shadow is in no cascade; an incomplete one plans nothing.
     input.casts_shadow = false;
+    // A finest level bounds every chunk from below and keeps the others; a longer range refines.
+    const TerrainPlan coarse = plan_terrain(input, camera, cascades, 12, {.finest_lod = 1});
+    const TerrainPlan far_detail =
+        plan_terrain(input, camera, cascades, 12, {.lod_distance_scale = 2.0F});
+    REQUIRE(coarse.view.size() == plan.view.size());
+    REQUIRE(far_detail.view.size() == plan.view.size());
+    for (std::size_t i = 0; i < plan.view.size(); ++i) {
+        CHECK(coarse.view[i].lod == std::max(plan.view[i].lod, 1U));
+        CHECK(far_detail.view[i].lod <= plan.view[i].lod);
+    }
+
     const TerrainPlan unshadowed = plan_terrain(input, camera, cascades, 0);
     for (const auto& cascade : unshadowed.cascades) {
         CHECK(cascade.empty());
@@ -310,27 +324,33 @@ TEST_CASE("plan_terrain gives every chunk an instance and culls per view and per
 
 namespace {
 
-// Records the draws of a pass: 'm' an indexed draw, 'b' a non-indexed one.
+// Records the draws of each pass by its label: 'm' an indexed draw, 'b' a non-indexed one.
 class TerrainRecorder final : public aurore::test::FakeCommandListBase {
 public:
-    std::string order;
-    std::vector<rhi::PipelineHandle> pipelines;
-    std::vector<std::uint32_t> first_instances;
+    std::map<std::string, std::string> order;
+    std::string label;
+    std::vector<std::uint32_t> first_instances; // the scene pass's
 
-    void bind_pipeline(rhi::PipelineHandle pipeline) override {
-        pipelines.push_back(pipeline);
+    [[nodiscard]] std::uint32_t meshes(const std::string& pass) {
+        return static_cast<std::uint32_t>(std::ranges::count(order[pass], 'm'));
+    }
+
+    void begin_label(std::string_view name) override {
+        label = name;
     }
     void draw(std::uint32_t) override {
-        order.push_back('b');
+        order[label].push_back('b');
     }
     void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t,
                       std::uint32_t first_instance) override {
-        order.push_back('m');
-        first_instances.push_back(first_instance);
+        order[label].push_back('m');
+        if (label == "Scene HDR") {
+            first_instances.push_back(first_instance);
+        }
     }
     void draw_indexed_indirect(rhi::BufferHandle, std::uint64_t, std::uint32_t,
                                std::uint32_t) override {
-        order.push_back('v');
+        order[label].push_back('v');
     }
 };
 
@@ -361,6 +381,7 @@ TEST_CASE("the scene renderer draws the terrain's visible chunks after the meshe
     SceneRendererDesc desc;
     desc.color_format = rhi::Format::R8G8B8A8_SRGB;
     SceneRenderer renderer(device, desc);
+    test::ViewGraph view(device);
     const lighting::LightData lights[] = {sun()};
     const ChunkGrid grid = make_grid(4);
     const TerrainInput terrain = make_input(grid);
@@ -372,9 +393,8 @@ TEST_CASE("the scene renderer draws the terrain's visible chunks after the meshe
     CHECK(plain.terrain_chunks_culled == 0);
     CHECK(plain.terrain_shadow_chunks == 0);
     TerrainRecorder plain_cmd;
-    renderer.record_scene(plain_cmd, {});
-    const auto plain_meshes = std::count(plain_cmd.order.begin(), plain_cmd.order.end(), 'm');
-    CHECK(plain_meshes == 0);
+    view.record(renderer, plain_cmd);
+    CHECK(plain_cmd.meshes("Scene HDR") == 0);
     CHECK(test::SceneBlock(device, renderer).terrain().flags == 0);
 
     renderer.begin_frame(terrain_frame(lights, &terrain));
@@ -388,20 +408,16 @@ TEST_CASE("the scene renderer draws the terrain's visible chunks after the meshe
     CHECK(stats.terrain_chunks_drawn + stats.terrain_chunks_culled == grid.chunks.size());
     CHECK(stats.draws_submitted == plain.draws_submitted);
 
-    TerrainRecorder scene_cmd;
-    renderer.record_scene(scene_cmd, {});
-    CHECK(std::count(scene_cmd.order.begin(), scene_cmd.order.end(), 'm') ==
-          stats.terrain_chunks_drawn);
-    for (const std::uint32_t first : scene_cmd.first_instances) {
+    TerrainRecorder cmd;
+    view.record(renderer, cmd);
+    CHECK(cmd.meshes("Scene HDR") == stats.terrain_chunks_drawn);
+    for (const std::uint32_t first : cmd.first_instances) {
         CHECK(first < grid.chunks.size());
     }
 
     std::uint32_t shadow_draws = 0;
     for (std::uint32_t cascade = 0; cascade < shadows::kCascadeCount; ++cascade) {
-        TerrainRecorder shadow_cmd;
-        renderer.record_shadow_cascade(shadow_cmd, cascade);
-        shadow_draws += static_cast<std::uint32_t>(
-            std::count(shadow_cmd.order.begin(), shadow_cmd.order.end(), 'm'));
+        shadow_draws += cmd.meshes("Shadow cascade " + std::to_string(cascade));
     }
     CHECK(shadow_draws == stats.terrain_shadow_chunks);
     CHECK(shadow_draws > 0);

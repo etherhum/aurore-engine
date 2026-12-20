@@ -3,14 +3,16 @@
 // - every frame, two in-frame compute dispatches (CommandList::bind_group) read that buffer and
 //   write a time-varying pattern into a 32 x 32 x 32 3D storage image and a 64 x 16 2D storage
 //   image;
-// - a full-screen fragment pass samples the two images, transitioned to ShaderReadOnly, into the
-//   swapchain (the 2D one on top, a moving volume slice below).
+// - a full-screen fragment pass samples the two images into the swapchain (the 2D one on top, a
+//   moving volume slice below).
+// The three passes form a render graph, which places their barriers.
 // Validation is on. `--frames N` exits cleanly after N rendered frames (0 or absent: until the
 // window is closed or Escape is pressed).
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 #include <aurore/gpu_layouts/demo.hpp>
 #include <aurore/platform/application.hpp>
+#include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/shader_system/shader_library.hpp>
 
@@ -24,6 +26,7 @@
 using aurore::platform::Application;
 using aurore::platform::Key;
 using aurore::platform::WindowDesc;
+namespace render_graph = aurore::render_graph;
 namespace rhi = aurore::rhi;
 namespace shader_system = aurore::shader_system;
 
@@ -136,7 +139,7 @@ int main(int argc, char** argv) {
                     "compute dispatches read it.",
                     kSeedBufferBytes);
 
-    const rhi::ImageSubresourceRange whole{};
+    render_graph::TransientPool pool(*device); // stays empty: the images are the sample's own
     bool first_frame = true;
     float time = 0.0F;
     std::uint64_t frames = 0;
@@ -162,42 +165,56 @@ int main(int argc, char** argv) {
             const rhi::ResourceState before =
                 first_frame ? rhi::ResourceState::Undefined : rhi::ResourceState::ShaderReadOnly;
             first_frame = false;
-            cmd.transition_image(volume, whole, before, rhi::ResourceState::ComputeWrite);
-            cmd.transition_image(sky, whole, before, rhi::ResourceState::ComputeWrite);
+            render_graph::RenderGraph graph(pool);
+            const render_graph::GraphImageHandle volume_image =
+                graph.import_image("volume", {.image = volume, .initial_state = before});
+            const render_graph::GraphImageHandle sky_image =
+                graph.import_image("sky", {.image = sky, .initial_state = before});
 
-            VolumeDemoVolumePushConstants volume_pc{.time = time, .size = kVolumeEdge};
-            cmd.bind_pipeline(volume_pipeline);
-            cmd.bind_group(volume_pipeline, "pass",
-                           {{"volume", rhi::StorageTextureView{.image = volume}},
-                            {"seed", rhi::BufferRange{.buffer = seed}}});
-            cmd.push_constants(volume_pipeline, &volume_pc, sizeof(volume_pc));
-            cmd.dispatch(kVolumeEdge / 4, kVolumeEdge / 4, kVolumeEdge / 4);
-
-            VolumeDemoSkyPushConstants sky_pc{
-                .time = time, .width = kSkyWidth, .height = kSkyHeight};
-            cmd.bind_pipeline(sky_pipeline);
-            cmd.bind_group(sky_pipeline, "pass",
-                           {{"sky", rhi::StorageTextureView{.image = sky}},
-                            {"seed", rhi::BufferRange{.buffer = seed}}});
-            cmd.push_constants(sky_pipeline, &sky_pc, sizeof(sky_pc));
-            cmd.dispatch((kSkyWidth + 7) / 8, (kSkyHeight + 7) / 8, 1);
-
-            cmd.transition_image(volume, whole, rhi::ResourceState::ComputeWrite,
-                                 rhi::ResourceState::ShaderReadOnly);
-            cmd.transition_image(sky, whole, rhi::ResourceState::ComputeWrite,
-                                 rhi::ResourceState::ShaderReadOnly);
-
-            const float clear_color[4] = {0.0F, 0.0F, 0.0F, 1.0F};
-            VolumeDemoPresentPushConstants present_pc{.time = time};
-            cmd.begin_rendering(clear_color);
-            cmd.bind_pipeline(present_pipeline);
-            cmd.bind_group(present_pipeline, "pass",
-                           {{"sky", rhi::SampledTextureView{.image = sky}},
-                            {"volume", rhi::SampledTextureView{.image = volume}},
-                            {"linear_clamp", rhi::StaticSampler::LinearClamp}});
-            cmd.push_constants(present_pipeline, &present_pc, sizeof(present_pc));
-            cmd.draw(3);
-            cmd.end_rendering();
+            graph.add_pass(
+                {.name = "Volume",
+                 .kind = render_graph::PassKind::Compute,
+                 .images = {{.image = volume_image, .usage = render_graph::Usage::ComputeWrite}},
+                 .execute = [&](rhi::CommandList& list) {
+                     const VolumeDemoVolumePushConstants push{.time = time, .size = kVolumeEdge};
+                     list.bind_pipeline(volume_pipeline);
+                     list.bind_group(volume_pipeline, "pass",
+                                     {{"volume", rhi::StorageTextureView{.image = volume}},
+                                      {"seed", rhi::BufferRange{.buffer = seed}}});
+                     list.push_constants(volume_pipeline, &push, sizeof(push));
+                     list.dispatch(kVolumeEdge / 4, kVolumeEdge / 4, kVolumeEdge / 4);
+                 }});
+            graph.add_pass(
+                {.name = "Sky",
+                 .kind = render_graph::PassKind::Compute,
+                 .images = {{.image = sky_image, .usage = render_graph::Usage::ComputeWrite}},
+                 .execute = [&](rhi::CommandList& list) {
+                     const VolumeDemoSkyPushConstants push{
+                         .time = time, .width = kSkyWidth, .height = kSkyHeight};
+                     list.bind_pipeline(sky_pipeline);
+                     list.bind_group(sky_pipeline, "pass",
+                                     {{"sky", rhi::StorageTextureView{.image = sky}},
+                                      {"seed", rhi::BufferRange{.buffer = seed}}});
+                     list.push_constants(sky_pipeline, &push, sizeof(push));
+                     list.dispatch((kSkyWidth + 7) / 8, (kSkyHeight + 7) / 8, 1);
+                 }});
+            graph.add_pass({.name = "Present",
+                            .color = {{.image = graph.import_swapchain_image(),
+                                       .clear = {0.0F, 0.0F, 0.0F, 1.0F}}},
+                            .images = {{.image = sky_image}, {.image = volume_image}},
+                            .execute = [&](rhi::CommandList& list) {
+                                const VolumeDemoPresentPushConstants push{.time = time};
+                                list.bind_pipeline(present_pipeline);
+                                list.bind_group(
+                                    present_pipeline, "pass",
+                                    {{"sky", rhi::SampledTextureView{.image = sky}},
+                                     {"volume", rhi::SampledTextureView{.image = volume}},
+                                     {"linear_clamp", rhi::StaticSampler::LinearClamp}});
+                                list.push_constants(present_pipeline, &push, sizeof(push));
+                                list.draw(3);
+                            }});
+            graph.compile();
+            graph.execute(cmd);
         });
         if (rendered) {
             ++frames;

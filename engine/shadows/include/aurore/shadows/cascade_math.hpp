@@ -14,6 +14,16 @@
 
 namespace aurore::shadows {
 
+// One split of the scheme below: the far end of cascade `index` of `count`, for a caller whose
+// count is chosen at run time (a quality profile).
+[[nodiscard]] inline float cascade_split(float near_plane, float far_plane, float lambda,
+                                         std::size_t index, std::size_t count) {
+    const float t = static_cast<float>(index + 1) / static_cast<float>(count);
+    const float log_split = near_plane * std::pow(far_plane / near_plane, t);
+    const float uniform_split = near_plane + (far_plane - near_plane) * t;
+    return lambda * log_split + (1.0F - lambda) * uniform_split;
+}
+
 // Practical split scheme (Zhang, Sun, Nguyen - GPU Gems 3, Ch. 10;
 // research.md Question 1): blends a pure logarithmic split with a pure
 // uniform (linear) split via `lambda` (0 = pure uniform, 1 = pure
@@ -32,11 +42,8 @@ namespace aurore::shadows {
 template <std::size_t N>
 std::array<float, N> compute_cascade_splits(float near_plane, float far_plane, float lambda) {
     std::array<float, N> splits{};
-    for (std::size_t i = 1; i <= N; ++i) {
-        const float t = static_cast<float>(i) / static_cast<float>(N);
-        const float log_split = near_plane * std::pow(far_plane / near_plane, t);
-        const float uniform_split = near_plane + (far_plane - near_plane) * t;
-        splits[i - 1] = lambda * log_split + (1.0F - lambda) * uniform_split;
+    for (std::size_t i = 0; i < N; ++i) {
+        splits[i] = cascade_split(near_plane, far_plane, lambda, i, N);
     }
     return splits;
 }
@@ -112,11 +119,12 @@ compute_bounding_sphere(const std::array<core::Vec3, 8>& points) {
 // Frustum-corner bounding-sphere framing + texel-snapped light-space
 // view-projection matrix construction (spec 0009 R2, research.md
 // Question 1). `light_direction` points FROM the light TOWARD the scene
-// (matches LightData's directional-light convention, spec 0008).
+// (matches LightData's directional-light convention, spec 0008). The map holds the casters up to
+// `caster_reach` from the cascade's centre toward the light, its radius at least.
 [[nodiscard]] inline ShadowCascadeData
 compute_cascade_view_projection(const core::Camera& camera, float cascade_near, float cascade_far,
                                 const core::Vec3& light_direction,
-                                std::uint32_t shadow_map_resolution) {
+                                std::uint32_t shadow_map_resolution, float caster_reach = 0.0F) {
     const std::array<core::Vec3, 8> corners =
         compute_frustum_corners(camera, cascade_near, cascade_far);
     const BoundingSphere sphere = compute_bounding_sphere(corners);
@@ -134,11 +142,12 @@ compute_cascade_view_projection(const core::Camera& camera, float cascade_near, 
     const core::Vec3 snapped_center =
         snap_to_texel_grid(sphere.center, light_right, light_up, texel_size);
 
-    const core::Vec3 eye = snapped_center - light_dir * sphere.radius;
+    const float reach = std::max(sphere.radius, caster_reach);
+    const core::Vec3 eye = snapped_center - light_dir * reach;
     const core::Mat4 light_view = core::look_at(eye, snapped_center, up_reference);
 
     core::Mat4 light_projection = glm::ortho(-sphere.radius, sphere.radius, -sphere.radius,
-                                             sphere.radius, 0.0F, 2.0F * sphere.radius);
+                                             sphere.radius, 0.0F, reach + sphere.radius);
     light_projection[1][1] *= -1.0F; // Vulkan clip-space Y flip (mirrors core::perspective()).
 
     ShadowCascadeData data{};
@@ -152,6 +161,7 @@ compute_cascade_view_projection(const core::Camera& camera, float cascade_near, 
     }
     data.far_split_depth = cascade_far;
     data.texel_world_size = texel_size;
+    data.texel_uv_size = 1.0F / static_cast<float>(shadow_map_resolution);
     return data;
 }
 

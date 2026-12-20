@@ -1,0 +1,68 @@
+#pragma once
+
+#include <aurore/gpu_layouts/vegetation.hpp>
+#include <aurore/render_graph/graph.hpp>
+#include <aurore/scene_renderer/vegetation_logic.hpp>
+#include <aurore/shader_system/shader_library.hpp>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "frame_view.hpp"
+#include "generated_instances.hpp"
+#include "mesh_pipelines.hpp"
+#include "owned.hpp"
+
+namespace aurore::scene_renderer {
+
+// The stored plants (ADR-0037 sections 3 and 5): culled on the GPU for the view and each cascade,
+// then drawn indirectly into the shadow cascades and the scene pass.
+class VegetationFeature {
+public:
+    // Not `enabled`: no frame draws plants.
+    VegetationFeature(rhi::Device& device, shader_system::ShaderLibrary& shaders, bool enabled,
+                      bool entity_ids);
+
+    // Rebuilds the buffer when the input's revision changed; an input that cannot be drawn is
+    // logged once per revision and draws nothing. Fills the frame's vegetation record, whose views
+    // and wind the grass uses too.
+    void prepare(FrameView& frame, const FrameInput& input);
+    // The argument reset, then one culling pass per view. When a bind is refused, which is logged,
+    // the frame draws no plants.
+    void add_passes(render_graph::RenderGraph& graph, FrameTextures& textures,
+                    const FrameView& frame);
+
+    void draw(rhi::CommandList& cmd, const FrameView& frame) const;
+    void draw_shadow(rhi::CommandList& cmd, const FrameView& frame, std::uint32_t cascade) const;
+
+private:
+    void create_buffer(const VegetationInput& input);
+    void dispatch(rhi::CommandList& cmd, const FrameView& frame,
+                  const gpu_layouts::VegetationCullPushConstants& push, std::uint32_t threads);
+    void draw_indirect(rhi::CommandList& cmd, std::uint32_t view, std::uint32_t draw) const;
+
+    rhi::Device& device_;
+    // All invalid when not enabled. The lit ones are [lit variant][mode].
+    OwnedPipeline cull_pipeline_;
+    std::array<std::array<OwnedPipeline, kLitModes.size()>, kLitVariantCount> lit_pipelines_;
+    OwnedPipeline shadow_pipeline_;
+    OwnedPipeline shadow_alpha_pipeline_;
+
+    // The current revision's buffer: recreated, never rewritten from the CPU, so no frame in
+    // flight reads a changed one. The rest describes what is in it.
+    OwnedBuffer buffer_;
+    std::optional<std::uint64_t> revision_;
+    VegetationBufferLayout layout_;
+    std::vector<VegetationDrawInput> draws_;
+    std::vector<std::uint32_t> slot_bases_;
+    std::vector<std::uint8_t> draw_casts_;
+    std::uint32_t instance_count_ = 0;
+    std::uint32_t type_count_ = 0;
+
+    bool active_ = false; // this frame has plants to cull
+    bool culled_ = false; // its graph culls them, and no bind was refused
+};
+
+} // namespace aurore::scene_renderer

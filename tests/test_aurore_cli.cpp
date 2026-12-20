@@ -23,6 +23,15 @@ TEST_CASE("Golden filters are explicit and cannot update a subset", "[cli][golde
     const auto one = parse({"golden", "compare", "--scene", "grass"});
     CHECK_FALSE(one.update);
     CHECK(one.scene == "grass");
+    CHECK_FALSE(one.transient_memory);
+    const auto pooled =
+        parse({"golden", "compare", "--transient-memory", "pooled", "--scene", "fog"});
+    CHECK(pooled.transient_memory == "pooled");
+    CHECK(pooled.scene == "fog");
+    CHECK_THROWS(parse({"golden", "compare", "--transient-memory", "shared"}));
+    CHECK(parse({"golden", "compare", "--async-compute", "off"}).async_compute == "off");
+    CHECK_THROWS(parse({"golden", "compare", "--async-compute", "no"}));
+    CHECK_THROWS(parse({"golden", "update", "--transient-memory", "pooled"}));
     CHECK(parse({"golden", "update"}).update);
     CHECK_THROWS(parse({"golden", "update", "--scene", "grass"}));
     CHECK_THROWS(parse({"golden", "compare", "--scene"}));

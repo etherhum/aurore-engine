@@ -14,6 +14,7 @@
 #include <aurore/lighting/light_data.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
+#include <aurore/scene_renderer/quality.hpp>
 #include <aurore/shadows/cascade_data.hpp>
 
 #include <array>
@@ -68,6 +69,14 @@ inline constexpr std::uint32_t kAttributeStride = 36;
 inline constexpr std::uint32_t kAttributeUvOffset = 12;
 inline constexpr std::uint32_t kAttributeTangentOffset = 20;
 
+// The axis-aligned box around a draw's vertices, in the mesh's own space. Not `valid` (the
+// default): unknown, so the draw is never culled.
+struct DrawBounds {
+    core::Vec3 min{0.0F};
+    core::Vec3 max{0.0F};
+    bool valid = false;
+};
+
 // One mesh range to draw. Buffer handles are non-owning; the renderer copies what it needs in
 // SceneRenderer::begin_frame() and never retains the caller's list.
 struct Draw {
@@ -77,6 +86,7 @@ struct Draw {
     rhi::BufferHandle index_buffer{}; // uint32 indices
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
+    DrawBounds bounds{};
     core::Mat4 model{1.0F};
     std::array<float, 4> color{1.0F, 1.0F, 1.0F, 1.0F};
     std::uint32_t entity_index = kNoEntity;
@@ -203,14 +213,22 @@ inline constexpr float kShadowFadeFraction = 0.1F; // lit_common.slang's kShadow
 // direction (pointing from the light toward the scene). The camera's aspect must already match the
 // extent actually rendered. Lambda 0.75 (0.5 before 0037:T003d) keeps the first cascade over
 // [0.1, 200] m about as deep (13 m) as it was over the editor's former [0.1, 100] m view (12.8 m).
+//
+// `quality` scales the distance and sets the cascades' count and size. Fewer cascades cover the
+// whole range and the last one's record fills the rest of the array: the shaders read the range's
+// end from the last record and take the first cascade that reaches a depth. Whatever the quality, a
+// cascade holds the casters as far toward the sun as the default's at the same depths, so a smaller
+// one lets no light through.
 inline constexpr float kCascadeSplitLambda = 0.75F;
 [[nodiscard]] std::array<shadows::ShadowCascadeData, shadows::kCascadeCount>
 fit_shadow_cascades(const core::Camera& camera, const core::Vec3& sun_direction,
-                    float shadow_distance = kDefaultShadowDistance);
+                    float shadow_distance = kDefaultShadowDistance,
+                    const ShadowQuality& quality = {});
 
 // The main views' projection (ADR-0036 section 1): camera.view() under core::perspective_reverse_z.
-// The scene renderer's lit and terrain draws and its post pass use it; CPU culling, the cascade
-// fit and the fog's view rays keep camera.view_projection(), which has the same x, y and w.
+// The scene renderer's lit and terrain draws, its mesh culling and its post pass use it; the
+// terrain's culling, the cascade fit and the fog's view rays keep camera.view_projection(), which
+// has the same x, y and w.
 [[nodiscard]] core::Mat4 reverse_z_view_projection(const core::Camera& camera) noexcept;
 
 // The depth the scene renderer clears its depth target to: the far plane under reverse-Z.
@@ -431,6 +449,26 @@ struct TerrainMorphRange {
 [[nodiscard]] bool box_outside_view(const core::Mat4& view_projection, const core::Vec3& bounds_min,
                                     const core::Vec3& bounds_max, bool depth_planes) noexcept;
 
+// The views that draw each of a plan's draws (ADR-0044 Decision 5): views[i] has kCameraView when
+// the camera sees draws[i], and cascade_view(c) when it casts a shadow into cascade c.
+inline constexpr std::uint32_t kCameraView = 1U;
+[[nodiscard]] constexpr std::uint32_t cascade_view(std::uint32_t cascade) noexcept {
+    return 2U << cascade;
+}
+struct DrawCulling {
+    std::vector<std::uint32_t> views;
+    std::uint32_t drawn = 0;  // in the camera's view
+    std::uint32_t culled = 0; // outside it
+    // Casters, summed over the cascades.
+    std::uint32_t shadow_drawn = 0;
+    std::uint32_t shadow_culled = 0;
+};
+// Tests each draw's bounds, moved by its model matrix, against the camera's frustum and, for a
+// caster, each cascade without its depth planes (box_outside_view). A draw with unknown bounds or a
+// non-finite matrix is in every view.
+[[nodiscard]] DrawCulling cull_draws(std::span<const Draw> draws, const core::Camera& camera,
+                                     std::span<const shadows::ShadowCascadeData> cascades);
+
 // One chunk drawn at one level, with its instance index in the frame's instance stream.
 struct TerrainChunkDraw {
     std::uint32_t chunk = 0;
@@ -450,6 +488,7 @@ struct TerrainPlan {
 };
 [[nodiscard]] TerrainPlan plan_terrain(const TerrainInput& terrain, const core::Camera& camera,
                                        std::span<const shadows::ShadowCascadeData> cascades,
-                                       std::uint32_t first_instance);
+                                       std::uint32_t first_instance,
+                                       const TerrainQuality& quality = {});
 
 } // namespace aurore::scene_renderer

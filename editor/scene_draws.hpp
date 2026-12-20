@@ -48,6 +48,9 @@ struct DrawMaterial {
     std::uint32_t bindless_texture_index = scene_renderer::kNoTexture;
 };
 
+// A mesh range's bounds as the renderer culls with them.
+[[nodiscard]] scene_renderer::DrawBounds draw_bounds(const assets::MeshBounds& bounds) noexcept;
+
 // Replaces `out` with one draw per entity that has Transform, MeshRenderer, DemoColor and a
 // WorldTransform and whose mesh resolves in `assets` to an existing sub-mesh range. An
 // unresolved mesh or a reference that selects no sub-mesh draws nothing (ADR-0019); a mesh

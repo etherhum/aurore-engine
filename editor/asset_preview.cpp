@@ -1,6 +1,7 @@
 #include "asset_preview.hpp"
 
 #include <aurore/core/logging.hpp>
+#include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
 
 #include <algorithm>
@@ -25,7 +26,7 @@ constexpr float kPreviewFovRadians = 40.0F * std::numbers::pi_v<float> / 180.0F;
 constexpr float kMinPreviewDistance = 0.1F;
 constexpr float kMaxPreviewDistance = 1.0e5F;
 constexpr float kNearFraction = 0.01F;
-constexpr std::array<float, 4> kPreviewClearColor = {0.05F, 0.05F, 0.06F, 1.0F};
+constexpr std::array<float, 3> kPreviewClearColor = {0.05F, 0.05F, 0.06F};
 // The sphere and the quad are fitted by their bounding sphere (radius 0.5 and 0.5 * sqrt(2)).
 constexpr float kSphereRadius = 0.5F;
 constexpr float kQuadRadius = 0.70710678F;
@@ -37,6 +38,7 @@ constexpr core::Vec3 kFacingDirection{0.0F, 0.0F, 1.0F};
     return static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(set));
 }
 
+// The camera frames the whole preview, so a draw carries no bounds to cull with.
 scene_renderer::Draw make_draw(const assets::MeshAsset& mesh, std::uint32_t first_index,
                                std::uint32_t index_count, const core::Mat4& model,
                                std::uint32_t flags, std::uint32_t material_index,
@@ -345,30 +347,20 @@ void AssetPreview::prepare_frame() {
     job_ = job;
 }
 
-void AssetPreview::record(rhi::CommandList& cmd) {
+void AssetPreview::record(rhi::CommandList& cmd, render_graph::TransientPool& transients) {
     if (!job_) {
         return;
     }
     Target& target = *job_->target;
-    // The scene pass into the renderer's own HDR and depth targets of this extent (0036:T001), then
-    // the post pass into the target; the rig's pixels and the clear colour pass through unchanged.
-    renderer_->record_scene(cmd, scene_renderer::ScenePassTargets{
-                                     .clear_color = {kPreviewClearColor[0], kPreviewClearColor[1],
-                                                     kPreviewClearColor[2]},
-                                 });
-    cmd.transition_image(target.image,
-                         target.rendered ? rhi::ResourceState::ShaderReadOnly
-                                         : rhi::ResourceState::Undefined,
-                         rhi::ResourceState::ColorAttachmentWrite);
-
-    rhi::OffscreenRenderingDesc rendering{};
-    rendering.color_image = target.image;
-    rendering.clear_color = kPreviewClearColor;
-    cmd.begin_offscreen_rendering(rendering);
-    renderer_->draw_post(cmd);
-    cmd.end_rendering();
-    cmd.transition_image(target.image, rhi::ResourceState::ColorAttachmentWrite,
-                         rhi::ResourceState::ShaderReadOnly);
+    // The rig's pixels and the clear colour pass through the post pass unchanged (0036:T001).
+    render_graph::RenderGraph graph(transients);
+    const render_graph::GraphImageHandle color = graph.import_image(
+        "preview color", {.image = target.image,
+                          .initial_state = target.rendered ? rhi::ResourceState::ShaderReadOnly
+                                                           : rhi::ResourceState::Undefined});
+    renderer_->add_passes(graph, {.color = color, .clear_color = kPreviewClearColor});
+    graph.compile();
+    graph.execute(cmd);
     target.rendered = true;
     job_->recorded = true;
 }

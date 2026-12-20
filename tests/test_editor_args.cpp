@@ -93,6 +93,11 @@ TEST_CASE("Frame overrides are optional and independent of paths and automation"
     CHECK(frozen.frames.render_size->width == 1920);
     CHECK(frozen.frames.render_size->height == 1080);
 
+    const std::vector<std::string> memory = {"--transient-memory", "clobbered"};
+    CHECK(parse_editor_args(memory).frames.transient_memory ==
+          aurore::render_graph::TransientMode::Clobbered);
+    const std::vector<std::string> queue = {"--async-compute=off"};
+    CHECK(parse_editor_args(queue).frames.async_compute == false);
     const std::vector<std::string> size = {"--render-size=1x4096"};
     const auto sized = parse_editor_args(size);
     CHECK_FALSE(sized.frames.fixed_step);
@@ -121,6 +126,11 @@ TEST_CASE("Invalid frame options are rejected before editor startup", "[editor][
         {"--fixed-step=0.1s"},
         {"--fixed-step=1e9999"},
         {"--render-size"},
+        {"--async-compute"},
+        {"--async-compute=yes"},
+        {"--transient-memory"},
+        {"--transient-memory=shared"},
+        {"--transient-memory=pooled", "--transient-memory=pooled"},
         {"--render-size="},
         {"--render-size", "--fixed-step", "0"},
         {"--render-size=2x3", "--render-size", "2x3"},

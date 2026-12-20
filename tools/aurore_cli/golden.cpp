@@ -75,7 +75,8 @@ int limit(const Json& value, int maximum) {
     return value.get<int>();
 }
 
-void capture(const fs::path& project, const fs::path& out, const Json& fixture) {
+void capture(const fs::path& project, const fs::path& out, const Json& fixture,
+             const GoldenRequest& request) {
     const auto scene = fixture.at("scene").get<std::string>();
     check_name(scene);
     const auto source = project / "Assets" / "Scenes" / (scene + ".json");
@@ -87,10 +88,18 @@ void capture(const fs::path& project, const fs::path& out, const Json& fixture) 
     std::ofstream file(script);
     file << frames.dump(2);
     file.close();
+    std::wstring switches;
+    const auto add_switch = [&](const wchar_t* name, const std::optional<std::string>& value) {
+        if (value) {
+            switches += std::wstring(L" ") + name + L" " + fs::path(*value).native();
+        }
+    };
+    add_switch(L"--transient-memory", request.transient_memory);
+    add_switch(L"--async-compute", request.async_compute);
     if (!file ||
         launch_editor(L"--scenario " + quoted_path(script.native()) + L" --project " +
                       quoted_path(project.native()) + L" --scene " + quoted_path(source.native()) +
-                      L" --out " + quoted_path(out.native())) != 0) {
+                      L" --out " + quoted_path(out.native()) + switches) != 0) {
         throw std::runtime_error("replay failed, see " + utf8(out / "editor.log"));
     }
 }
@@ -100,7 +109,9 @@ void capture(const fs::path& project, const fs::path& out, const Json& fixture) 
 int golden(std::span<const std::string> args) {
     Json report = Json::object();
     try {
-        const auto [update, scene] = parse_golden(args);
+        const GoldenRequest request = parse_golden(args);
+        const bool update = request.update;
+        const std::optional<std::string>& scene = request.scene;
         const auto suite = Json::parse(std::ifstream(kSuite / "suite.json"));
         if (!suite.is_object() || suite.size() < 8 || suite.size() > 12) {
             throw std::invalid_argument(
@@ -129,7 +140,7 @@ int golden(std::span<const std::string> args) {
             const int peak = limit(fixture.at("max_error"), 255);
             const auto out = work / name;
             std::cerr << "Rendering " << name << '\n';
-            capture(project, out, fixture);
+            capture(project, out, fixture, request);
             const auto actual = read_png(out / "frame-00008.png");
             if (update) {
                 continue;

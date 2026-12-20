@@ -20,6 +20,10 @@ bool background_for_view(ViewMode mode, bool scene_shows_background) noexcept {
     return mode == ViewMode::Lit && scene_shows_background;
 }
 
+scene_renderer::DrawBounds draw_bounds(const assets::MeshBounds& bounds) noexcept {
+    return {.min = bounds.min, .max = bounds.max, .valid = bounds.valid};
+}
+
 void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::Draw>& out, const DisplayWorld* display) {
@@ -50,6 +54,7 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
         draw.index_buffer = mesh->index_buffer;
         draw.first_index = sub_mesh->first_index;
         draw.index_count = sub_mesh->index_count;
+        draw.bounds = draw_bounds(sub_mesh->bounds);
         const core::Mat4* display_matrix = display != nullptr ? display->find(entity) : nullptr;
         draw.model = display_matrix != nullptr ? *display_matrix
                                                : registry.get<world::WorldTransform>(entity).matrix;

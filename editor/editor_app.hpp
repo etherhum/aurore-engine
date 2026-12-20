@@ -9,6 +9,7 @@
 #include <aurore/core/camera.hpp>
 #include <aurore/materials/material_instance.hpp>
 #include <aurore/platform/application.hpp>
+#include <aurore/render_graph/transient_pool.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene_io/scene.hpp>
@@ -100,6 +101,10 @@ private:
     std::optional<core::AssetId> find_demo_sphere();
     void build_demo_scene();
     MenuOperations make_menu_operations();
+    // This machine's quality, or the device's default; a scenario keeps High, which the golden
+    // images are made with, and neither reads nor writes the user's settings.
+    void apply_startup_quality();
+    CommandResult set_quality_action(scene_renderer::QualityLevel level);
 
     // The frame and the teardown.
     bool frame(float wall_delta, const ScenarioFrame* step = nullptr);
@@ -151,6 +156,8 @@ private:
     assets::AssetManager asset_manager_;
     bool project_opened_;
     std::unique_ptr<scene_renderer::SceneRenderer> renderer_;
+    // The transient images of the views' and the previews' frame graphs.
+    std::unique_ptr<render_graph::TransientPool> transients_;
     // The default shading inputs of every editor draw without a material reference, the error
     // material of an unresolved MaterialRef and the procedural grass's material.
     rhi::Texture white_texture_;
@@ -211,6 +218,8 @@ private:
     AssetBrowserPanel asset_browser_panel_;
     bool assets_panel_open_ = true;
     bool show_all_colliders_ = false;
+    scene_renderer::QualityLevel quality_ = scene_renderer::QualityLevel::High;
+    std::optional<std::filesystem::path> user_settings_path_; // none: nothing is kept
     std::unique_ptr<AssetPreview> asset_preview_;
     // The editor's commands (built last: they call into everything above).
     CommandRegistry commands_;

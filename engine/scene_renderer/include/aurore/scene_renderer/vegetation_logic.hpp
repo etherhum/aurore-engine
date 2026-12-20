@@ -184,12 +184,11 @@ build_vegetation_buffer(const VegetationInput& input, std::vector<std::uint32_t>
 
 // The record for one frame: the main view's view-projection, the cascades' (empty = no shadow
 // views), the camera position, the layout of the current buffer and the wind (the input's wind,
-// sanitized, at the renderer's clock `time_seconds`).
-[[nodiscard]] VegetationParams
-make_vegetation_params(const VegetationInput& input, const VegetationBufferLayout& layout,
-                       const core::Mat4& view_projection,
-                       std::span<const shadows::ShadowCascadeData> cascades,
-                       core::Vec3 camera_position, double time_seconds = 0.0);
+// sanitized, at the renderer's clock `time_seconds`) and the draw distances' scale.
+[[nodiscard]] VegetationParams make_vegetation_params(
+    const VegetationInput& input, const VegetationBufferLayout& layout,
+    const core::Mat4& view_projection, std::span<const shadows::ShadowCascadeData> cascades,
+    core::Vec3 camera_position, double time_seconds = 0.0, const VegetationQuality& quality = {});
 
 // The wind clock of `time_seconds` (any origin): wrapped into [0, kWindPeriodSeconds); a
 // non-finite time is 0.

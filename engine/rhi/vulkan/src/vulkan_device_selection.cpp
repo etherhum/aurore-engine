@@ -16,6 +16,8 @@ const std::vector<const char*> kRequiredDeviceExtensions = {
 
 struct QueueFamilyIndices {
     std::optional<uint32_t> universal_family;
+    // Compute without graphics, with timestamps of the universal family's width.
+    std::optional<uint32_t> async_compute_family;
     std::uint32_t timestamp_valid_bits = 0;
 
     [[nodiscard]] bool is_complete() const noexcept {
@@ -48,6 +50,15 @@ QueueFamilyIndices find_queue_families(VkPhysicalDevice device, VkSurfaceKHR sur
         if (has_graphics && has_compute && has_transfer && present_support) {
             indices.universal_family = i;
             indices.timestamp_valid_bits = q.timestampValidBits;
+            break;
+        }
+    }
+    for (uint32_t i = 0; i < queue_family_count; ++i) {
+        const auto& q = queue_families[i];
+        if ((q.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0 &&
+            (q.queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0 &&
+            q.timestampValidBits == indices.timestamp_valid_bits) {
+            indices.async_compute_family = i;
             break;
         }
     }
@@ -178,8 +189,10 @@ void verify_required_device_features(VkPhysicalDevice physical_device, DeviceCap
             "descriptorBindingSampledImageUpdateAfterBind");
 
     // Vulkan 1.3 features (dynamic rendering + Synchronization2, M2 baseline).
+    require(features12.hostQueryReset, "hostQueryReset");
     require(features13.dynamicRendering, "dynamicRendering");
     require(features13.synchronization2, "synchronization2");
+    require(features13.maintenance4, "maintenance4");
     // Slang lowers `discard` to OpDemoteToHelperInvocation under SPIR-V 1.6 (the alpha-tested
     // foliage pass, 0038:T001); Vulkan 1.3 makes the feature mandatory.
     require(features13.shaderDemoteToHelperInvocation, "shaderDemoteToHelperInvocation");
@@ -266,6 +279,8 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     info.queue_family_index = indices.universal_family.value();
     info.timestamp_valid_bits = indices.timestamp_valid_bits;
     caps.timestamps = info.timestamp_valid_bits != 0;
+    caps.async_compute = indices.async_compute_family.has_value();
+    info.compute_family_index = indices.async_compute_family.value_or(0);
 
     AURORE_LOG_INFO("RHI", "Selected GPU: {} (driver {}.{}.{}, API {}.{}.{})", info.device_name,
                     VK_VERSION_MAJOR(info.properties.driverVersion),
@@ -281,12 +296,18 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     queue_create_info.queueFamilyIndex = info.queue_family_index;
     queue_create_info.queueCount = 1;
     queue_create_info.pQueuePriorities = &queue_priority;
+    std::vector queue_create_infos{queue_create_info};
+    if (caps.async_compute) {
+        queue_create_info.queueFamilyIndex = info.compute_family_index;
+        queue_create_infos.push_back(queue_create_info);
+    }
 
-    // Vulkan 1.3 features: dynamicRendering, synchronization2, demote-to-helper (verified above).
+    // Vulkan 1.3 features, verified above.
     VkPhysicalDeviceVulkan13Features features13{};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     features13.dynamicRendering = VK_TRUE;
     features13.synchronization2 = VK_TRUE;
+    features13.maintenance4 = VK_TRUE; // memory requirements without creating the resource
     features13.shaderDemoteToHelperInvocation = VK_TRUE;
 
     // Vulkan 1.2 features: Descriptor Indexing (R4) & bufferDeviceAddress (R7),
@@ -295,6 +316,7 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     features12.bufferDeviceAddress = VK_TRUE;
     features12.timelineSemaphore = VK_TRUE;
+    features12.hostQueryReset = VK_TRUE; // one timestamp pool serves both queues
     features12.descriptorIndexing = VK_TRUE;
     features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
     features12.descriptorBindingVariableDescriptorCount = VK_TRUE;
@@ -315,8 +337,8 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
     VkDeviceCreateInfo create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     create_info.pNext = &features2;
-    create_info.queueCreateInfoCount = 1;
-    create_info.pQueueCreateInfos = &queue_create_info;
+    create_info.queueCreateInfoCount = static_cast<uint32_t>(queue_create_infos.size());
+    create_info.pQueueCreateInfos = queue_create_infos.data();
     auto enabled_extensions = kRequiredDeviceExtensions;
     if (caps.memory_budget) {
         enabled_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
@@ -326,6 +348,9 @@ VulkanDeviceInfo VulkanDeviceSelection::create_device(VkInstance instance, VkSur
 
     VK_CHECK(vkCreateDevice(selected_device, &create_info, nullptr, &info.device));
     vkGetDeviceQueue(info.device, info.queue_family_index, 0, &info.graphics_queue);
+    if (caps.async_compute) {
+        vkGetDeviceQueue(info.device, info.compute_family_index, 0, &info.compute_queue);
+    }
 
     AURORE_LOG_INFO("RHI", "Vulkan logical device created with universal queue family index {}.",
                     info.queue_family_index);

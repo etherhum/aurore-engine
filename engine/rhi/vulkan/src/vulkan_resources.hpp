@@ -5,6 +5,7 @@
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/types.hpp>
 
+#include <array>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -67,6 +68,12 @@ struct VulkanImageRecord {
     std::uint32_t depth = 1;
 };
 
+// Where a resource lies in a block of create_memory().
+struct VulkanPlacement {
+    MemoryHandle memory;
+    VkDeviceSize offset = 0;
+};
+
 class VulkanResourceManager {
 public:
     // `max_sampler_anisotropy` > 1 enables anisotropic filtering on the shared sampler (the
@@ -83,12 +90,23 @@ public:
     // `submission_count` is the upload service's at this moment.
     [[nodiscard]] BufferHandle create_buffer(const BufferDesc& desc,
                                              std::uint64_t submission_count);
+    [[nodiscard]] BufferHandle create_placed_buffer(const BufferDesc& desc,
+                                                    const VulkanPlacement& placement,
+                                                    std::uint64_t submission_count);
     void destroy_buffer(BufferHandle handle);
     void retire_buffer(BufferHandle handle) noexcept;
 
-    [[nodiscard]] ImageHandle create_image(const ImageDesc& desc);
+    // In its own allocation, or placed in a block.
+    [[nodiscard]] ImageHandle create_image(const ImageDesc& desc,
+                                           const VulkanPlacement& placement = {});
     void destroy_image(ImageHandle handle);
     void retire_image(ImageHandle handle) noexcept;
+
+    // Device::create_memory (ADR-0044 Decision 1). A placed resource has no allocation of its own.
+    [[nodiscard]] MemoryRequirements memory_requirements(const ImageDesc& desc) const;
+    [[nodiscard]] MemoryRequirements memory_requirements(const BufferDesc& desc) const;
+    [[nodiscard]] MemoryHandle create_memory(const MemoryRequirements& requirements);
+    void destroy_memory(MemoryHandle handle);
 
     // Backend-only, immediate-call observer; never retain across resource mutations.
     [[nodiscard]] const VulkanImageRecord* find_image(ImageHandle handle) const noexcept;
@@ -107,6 +125,14 @@ public:
     }
     [[nodiscard]] bool multi_draw_indirect() const noexcept {
         return multi_draw_indirect_;
+    }
+
+    // Creates every buffer and storage image from here on for both queue families, so neither needs
+    // ownership transfers. The other images stay with the first family: sharing an attachment may
+    // cost its compression.
+    void share_queue_families(std::uint32_t graphics, std::uint32_t compute) noexcept {
+        queue_families_ = {graphics, compute};
+        shares_queues_ = true;
     }
 
     // Writes mapped CpuToGpu memory directly, a GpuOnly buffer the GPU has not seen yet in place
@@ -175,6 +201,14 @@ public:
     }
 
 private:
+    [[nodiscard]] VkBufferCreateInfo buffer_create_info(const BufferDesc& desc) const noexcept;
+    [[nodiscard]] VkImageCreateInfo image_create_info(const ImageDesc& desc) const noexcept;
+    void share_storage_image(VkImageCreateInfo& info) const noexcept;
+    [[nodiscard]] MemoryRequirements to_requirements(const VkMemoryRequirements& needs) const;
+    // The block of a placement whose resource fits it; throws std::invalid_argument otherwise.
+    [[nodiscard]] VmaAllocation placed_allocation(const MemoryRequirements& needs,
+                                                  const VulkanPlacement& placement) const;
+
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkFormatFeatureFlags uint2_optimal_features_ = 0;
     VkFormatFeatureFlags rgba16f_optimal_features_ = 0;
@@ -183,7 +217,10 @@ private:
     std::uint32_t max_image_dimension_3d_ = 0;
     float max_sampler_anisotropy_ = 0.0F;
     std::size_t storage_buffer_offset_alignment_ = 1;
+    VkDeviceSize buffer_image_granularity_ = 1;
     bool multi_draw_indirect_ = false;
+    std::array<std::uint32_t, 2> queue_families_{};
+    bool shares_queues_ = false;
     bool in_place_uploads_ = false; // supports_in_place_uploads()
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = VK_NULL_HANDLE;
@@ -193,8 +230,10 @@ private:
 
     std::uint64_t next_buffer_id_ = 1;
     std::uint64_t next_image_id_ = 1;
+    std::uint64_t next_memory_id_ = 1;
     std::unordered_map<std::uint64_t, VulkanBufferRecord> buffers_;
     std::unordered_map<std::uint64_t, VulkanImageRecord> images_;
+    std::unordered_map<std::uint64_t, VmaAllocation> memories_;
 };
 
 } // namespace aurore::rhi

@@ -22,7 +22,6 @@
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
-#include <aurore/shadows/cascade_data.hpp>
 
 #include <cmath>
 #include <cstddef>
@@ -39,7 +38,6 @@ namespace rhi = aurore::rhi;
 namespace rg = aurore::render_graph;
 namespace core = aurore::core;
 namespace lighting = aurore::lighting;
-namespace shadows = aurore::shadows;
 namespace sr = aurore::scene_renderer;
 
 namespace {
@@ -240,6 +238,7 @@ int main() {
     std::vector<std::uint32_t> all_indices;
     std::vector<std::uint32_t> sphere_index_offsets;
     std::vector<std::uint32_t> sphere_index_counts;
+    std::vector<sr::DrawBounds> sphere_bounds;
     aurore::materials::MaterialTable material_table;
     std::vector<aurore::materials::MaterialInstance> materials;
     materials.reserve(kGridDim * kGridDim + 1);
@@ -255,6 +254,8 @@ int main() {
             append_uv_sphere(mesh, all_indices, center, kSphereRadius, kRings, kSectors);
             sphere_index_counts.push_back(static_cast<std::uint32_t>(all_indices.size()) -
                                           sphere_index_offsets.back());
+            sphere_bounds.push_back(
+                {.min = center - kSphereRadius, .max = center + kSphereRadius, .valid = true});
 
             aurore::materials::MaterialParams params{};
             params.albedo[0] = 1.0F;
@@ -286,6 +287,9 @@ int main() {
         append_ground_plane(mesh, all_indices, -kSphereRadius, kGroundHalfExtent, kGroundUvRepeat);
         sphere_index_counts.push_back(static_cast<std::uint32_t>(all_indices.size()) -
                                       sphere_index_offsets.back());
+        sphere_bounds.push_back({.min = {-kGroundHalfExtent, -kSphereRadius, -kGroundHalfExtent},
+                                 .max = {kGroundHalfExtent, -kSphereRadius, kGroundHalfExtent},
+                                 .valid = true});
 
         aurore::materials::MaterialParams ground_params{};
         ground_params.albedo[0] = 0.6F;
@@ -330,6 +334,7 @@ int main() {
         draws[i].index_buffer = index_buffer;
         draws[i].first_index = sphere_index_offsets[i];
         draws[i].index_count = sphere_index_counts[i];
+        draws[i].bounds = sphere_bounds[i];
         draws[i].material_index = materials[i].material_index();
         draws[i].bindless_texture_index = texture.bindless_index;
     }
@@ -378,11 +383,8 @@ int main() {
         lights[1 + i].color[2] = 0.5F + 0.5F * std::cos(2.0F * 3.14159265F * (hue + 0.67F));
     }
 
-    // Spec 0009 T010: the device's real shadow map image array (T009)
-    // is Undefined until this sample's first frame writes to it. The
-    // render graph schedules the shadow passes here (the renderer records them
-    // without transitioning the map: the graph owns the transitions on this path).
-    rhi::ResourceState shadow_map_state = rhi::ResourceState::Undefined;
+    // Keeps the graph's transient resources between frames.
+    rg::TransientPool transient_pool(*device);
 
     core::Camera camera{};
     camera.position = core::Vec3{0.0F, 3.5F, 8.0F};
@@ -457,102 +459,12 @@ int main() {
         renderer->begin_frame(frame_input);
 
         device->render_frame([&](rhi::CommandList& cmd) {
-            rg::RenderGraph graph;
-            const rg::GraphImageHandle color =
-                graph.import_swapchain_image(rhi::ResourceState::ColorAttachmentWrite);
-            const rg::GraphImageHandle shadow_map =
-                graph.import_resource(renderer->shadow_map_image(), shadow_map_state);
-
-            // Shadow-casting depth-only passes (spec 0009 T010) - one
-            // per cascade, declared FIRST (plan.md's "Shadow pass"
-            // section: executes before the light-culling compute pass
-            // and the color pass). Four separate PassDesc entries
-            // (declaration order deterministic scheduling, mirrors M8
-            // T006's Kahn's-algorithm tie-breaking precedent), each
-            // writing one specific layer of the same shadow_map
-            // GraphImageHandle - compile()'s whole-resource state
-            // tracking (spec 0009 T008) derives exactly one barrier
-            // before the first cascade (Undefined/ShaderReadOnly ->
-            // DepthAttachmentWrite) and none between cascades.
-            for (std::uint32_t cascade_index = 0; cascade_index < shadows::kCascadeCount;
-                 ++cascade_index) {
-                rg::PassDesc shadow_pass{};
-                shadow_pass.name = "shadow_cascade_" + std::to_string(cascade_index);
-                shadow_pass.writes = {
-                    {.resource = shadow_map,
-                     .usage = rg::Usage::DepthAttachmentLayer,
-                     .layer = cascade_index},
-                };
-                shadow_pass.execute = [&, cascade_index](rhi::CommandList& c) {
-                    renderer->record_shadow_cascade(c, cascade_index);
-                };
-                graph.add_pass(std::move(shadow_pass));
-            }
-
-            // Light-culling compute pass (spec 0008 T009) - declared
-            // FIRST, before the color+depth pass: this render graph's
-            // Kahn's-algorithm topological sort breaks ties by
-            // declaration index (verified by reading render_graph.cpp,
-            // T006), so with no shared GraphImageHandle resource
-            // between this pass and the color pass, declaring it first
-            // deterministically schedules it first. No new PassType was
-            // added to the render graph (T006's documented deviation) -
-            // this is an ordinary PassDesc whose execute() records the
-            // renderer's culling dispatch and its barriers.
-            rg::PassDesc culling_pass{};
-            culling_pass.name = "light_culling";
-            culling_pass.execute = [&](rhi::CommandList& c) { renderer->record_light_culling(c); };
-            graph.add_pass(std::move(culling_pass));
-
-            // The scene pass (0036:T001): the renderer renders into its own HDR colour and depth
-            // targets and owns their transitions (ADR-0034 section 2), so the graph sees only its
-            // shadow-map read. Declared before the post pass, which the graph then schedules after
-            // it (declaration-order tie-breaking, as for the culling pass above).
-            constexpr float kClearColor[4] = {0.02F, 0.02F, 0.03F, 1.0F};
-            rg::PassDesc scene_pass{};
-            scene_pass.name = "scene";
-            scene_pass.reads = {
-                // Spec 0009 T010: declares the scene pass's dependency
-                // on all 4 shadow cascades being written first (the
-                // render graph derives the DepthAttachmentWrite ->
-                // ShaderReadOnly barrier from this + the writes above).
-                {.resource = shadow_map, .usage = rg::Usage::SampledArray, .layer = std::nullopt},
-            };
-            scene_pass.execute = [&](rhi::CommandList& c) {
-                renderer->record_scene(
-                    c, sr::ScenePassTargets{
-                           .clear_color = {kClearColor[0], kClearColor[1], kClearColor[2]}});
-            };
-            graph.add_pass(std::move(scene_pass));
-
-            // The post pass: exposure, aerial perspective and ACES into the swapchain image.
-            rg::PassDesc post_pass{};
-            post_pass.name = "post";
-            post_pass.writes = {
-                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
-            };
-            post_pass.execute = [&](rhi::CommandList& c) {
-                c.begin_rendering(kClearColor);
-                renderer->draw_post(c);
-                c.end_rendering();
-            };
-            graph.add_pass(std::move(post_pass));
-
-            rg::PassDesc present_pass{};
-            present_pass.name = "present";
-            present_pass.reads = {
-                {.resource = color, .usage = rg::Usage::ColorAttachment, .layer = std::nullopt},
-            };
-            present_pass.execute = [](rhi::CommandList&) {};
-            graph.add_pass(std::move(present_pass));
-
+            transient_pool.begin_frame();
+            rg::RenderGraph graph(transient_pool);
+            const rg::GraphImageHandle color = graph.import_swapchain_image();
+            renderer->add_passes(graph, {.color = color});
             graph.compile();
             graph.execute(cmd);
-
-            // Spec 0009 T010: the scene pass's SampledArray read was the
-            // shadow map's last access this frame, so it ends in
-            // ShaderReadOnly.
-            shadow_map_state = rhi::ResourceState::ShaderReadOnly;
         });
     });
 

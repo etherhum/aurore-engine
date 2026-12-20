@@ -21,6 +21,10 @@ namespace aurore::editor {
 //   --automation or --no-automation enables (default) or disables the local endpoint.
 //   --fixed-step <seconds> replaces wall time with a frame delta (zero freezes time).
 //   --render-size <width>x<height> fixes the viewport render target in pixels.
+//   --transient-memory <mode> debugs the frame graph's memory: aliased (default), pooled or
+//   clobbered (render_graph::TransientMode).
+//   --async-compute on|off lets passes run on the GPU's second queue (default), or keeps them all
+//   on the graphics queue.
 struct EditorArgs {
     std::optional<std::filesystem::path> project_dir;
     std::optional<std::filesystem::path> scene;

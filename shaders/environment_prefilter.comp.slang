@@ -18,7 +18,8 @@ ParameterBlock<PassResources> pass;
 [[vk::push_constant]]
 PrefilterPushConstants pc;
 
-[shader("compute")][numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID) {
+[shader("compute")][numthreads(8, 8, 1)] void main(uint3 thread : SV_DispatchThreadID) {
+    const uint3 id = uint3(thread.xy, thread.z + pc.first_face);
     if (id.x >= pc.face_size || id.y >= pc.face_size || id.z >= 6) {
         return;
     }

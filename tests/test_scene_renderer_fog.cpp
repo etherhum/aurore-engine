@@ -12,10 +12,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+#include <span>
 #include <vector>
 
 #include "counting_device.hpp"
 #include "frame_block.hpp"
+#include "view_graph.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -42,29 +45,24 @@ FrameInput fog_frame(const lighting::FogSettings* fog, std::uint32_t width = 64,
     return input;
 }
 
-rhi::ImageHandle make_output(test::CountingDevice& device, std::uint32_t width,
-                             std::uint32_t height) {
-    rhi::ImageDesc desc{};
-    desc.width = width;
-    desc.height = height;
-    desc.format = rhi::Format::R8G8B8A8_SRGB;
-    desc.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
-    return device.create_image(desc);
-}
-
-// begin_frame then one frame through the direct path, the scene pass and the post pass.
+// begin_frame then the whole frame.
 const auto& run_frame(test::CountingDevice& device, SceneRenderer& renderer,
                       const FrameInput& input) {
-    const rhi::ImageHandle output = make_output(device, input.render_width, input.render_height);
+    test::ViewGraph view(device, input.render_width, input.render_height);
     renderer.begin_frame(input);
-    REQUIRE(device.render_frame([&](rhi::CommandList& cmd) {
-        renderer.record_prepasses(cmd);
-        renderer.record_scene(cmd, ScenePassTargets{});
-        cmd.begin_offscreen_rendering({.color_image = output});
-        renderer.draw_post(cmd);
-        cmd.end_rendering();
-    }));
+    REQUIRE(device.render_frame([&](rhi::CommandList& cmd) { view.record(renderer, cmd); }));
     return device.last_frame();
+}
+
+// The barriers the graph placed on `image`, in order.
+std::vector<rhi::ImageBarrier> image_barriers(const test::CountingDevice::FrameCommandList& frame,
+                                              rhi::ImageHandle image) {
+    std::vector<rhi::ImageBarrier> found;
+    for (const auto& batch : frame.barrier_batches) {
+        std::ranges::copy_if(batch.images, std::back_inserter(found),
+                             [&](const rhi::ImageBarrier& b) { return b.image == image; });
+    }
+    return found;
 }
 
 // The fog record and the fog volume of the renderer's frame block (an invalid handle for the black
@@ -177,53 +175,42 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     REQUIRE(first_binds.size() == 2);
     const rhi::ImageHandle injected = first_binds[0].storage("destination");
     REQUIRE(injected.valid());
-    // The other injected volume is bound as the history, which the push constants say not to read.
-    const rhi::ImageHandle unwritten = first_binds[0].sampled("history");
-    REQUIRE(unwritten.valid());
-    CHECK_FALSE(unwritten == injected);
+    // There is no history yet: the black volume takes its slot.
+    CHECK(first_binds[0].sampled("history") ==
+          test::FrameBlock(device, renderer).values().sampled("fog_volume"));
     CHECK(first_binds[1].sampled("injected") == injected);
     const rhi::ImageHandle integrated = first_binds[1].storage("destination");
     REQUIRE(integrated.valid());
     CHECK_FALSE(integrated == injected);
     CHECK_FALSE(first_binds[0].pipeline == first_binds[1].pipeline);
 
-    struct Expected {
-        rhi::ImageHandle image;
-        State before;
-        State after;
-    };
-    const std::vector<Expected> expected = {
-        {injected, State::Undefined, State::ComputeWrite},
-        {unwritten, State::Undefined, State::ComputeShaderReadOnly},
-        {injected, State::ComputeWrite, State::ComputeShaderReadOnly},
-        {integrated, State::Undefined, State::ComputeWrite},
-        {integrated, State::ComputeWrite, State::ShaderReadOnly},
-    };
-    REQUIRE(first.transitions.size() == expected.size());
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        CAPTURE(i);
-        CHECK(first.transitions[i].image == expected[i].image);
-        CHECK(first.transitions[i].before == expected[i].before);
-        CHECK(first.transitions[i].after == expected[i].after);
-    }
-    // The shadow map goes to the compute read state around the injection and back to the
-    // fragment read state for the lit draws.
-    const rhi::ImageHandle shadow_map = renderer.shadow_map_image();
-    std::vector<test::CountingDevice::ImageTransition> shadow_moves;
-    for (const auto& transition : first.image_transitions) {
-        if (transition.image == shadow_map) {
-            shadow_moves.push_back(transition);
-        }
-    }
+    using Changes = test::CountingDevice::FrameCommandList::StateChanges;
+    CHECK(first.state_changes(injected) ==
+          Changes{{State::Undefined, State::ComputeWrite},
+                  {State::ComputeWrite, State::ComputeShaderReadOnly}});
+    CHECK(first.state_changes(integrated) == Changes{{State::Undefined, State::ComputeWrite},
+                                                     {State::ComputeWrite, State::ShaderReadOnly}});
+    CHECK(first.transitions.empty()); // no pass places its own
+    // Nothing has drawn the shadow map yet, so the first frame clears its layers. It then goes to
+    // the compute read state for the injection and to the fragment read state for the lit draws.
+    const rhi::ImageHandle shadow_map =
+        test::FrameBlock(device, renderer).values().sampled("shadow_map");
+    const std::vector<rhi::ImageBarrier> shadow_moves = image_barriers(first, shadow_map);
     // The injection reads it, and the lights, through the frame block, bound before its own.
     REQUIRE_FALSE(first.group_binds.empty());
     CHECK(first.group_binds[0].group == "frame");
     CHECK(first.group_binds[0].pipeline == first_binds[0].pipeline);
     CHECK(first.group_binds[0].sampled("shadow_map") == shadow_map);
-    REQUIRE(shadow_moves.size() == 2);
-    CHECK(shadow_moves[0].after == State::ComputeShaderReadOnly);
-    CHECK(shadow_moves[1].before == State::ComputeShaderReadOnly);
-    CHECK(shadow_moves[1].after == State::ShaderReadOnly);
+    // The cascades move together: a barrier between two would make the second wait.
+    REQUIRE(shadow_moves.size() == 3);
+    CHECK(shadow_moves[0].range.layer_count == shadows::kCascadeCount);
+    CHECK(shadow_moves[0].before == State::Undefined);
+    CHECK(shadow_moves[0].after == State::DepthAttachmentWrite);
+    const std::span last_moves = std::span(shadow_moves).last(2);
+    CHECK(last_moves[0].range.layer_count == shadows::kCascadeCount);
+    CHECK(last_moves[0].after == State::ComputeShaderReadOnly);
+    CHECK(last_moves[1].before == State::ComputeShaderReadOnly);
+    CHECK(last_moves[1].after == State::ShaderReadOnly);
 
     CHECK_FALSE(renderer.frame_stats().fog_history_used);
     CHECK((inject_flags(first) & kInjectHistory) == 0);
@@ -232,6 +219,7 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     // injection writes the other injected volume and reads the first one as its history (0036:
     // T002a): the camera and the settings did not change.
     const auto& second = run_frame(device, renderer, fog_frame(&settings));
+    CHECK(image_barriers(second, shadow_map).size() == 2); // it is not cleared again
     CHECK(fog_volume(device, renderer) == integrated);
     CHECK(renderer.frame_stats().fog_volume_bound);
     CHECK(renderer.frame_stats().fog_history_used);
@@ -243,11 +231,11 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     CHECK_FALSE(injected_b == injected);
     CHECK(second_binds[0].sampled("history") == injected);
     CHECK(second_binds[1].sampled("injected") == injected_b);
-    REQUIRE(second.transitions.size() == 4);
-    CHECK(second.transitions[0].image == injected_b);
-    CHECK(second.transitions[0].before == State::ComputeShaderReadOnly);
-    CHECK(second.transitions[2].image == integrated);
-    CHECK(second.transitions[2].before == State::ShaderReadOnly);
+    CHECK(second.state_changes(injected_b).front() ==
+          std::pair{State::Undefined, State::ComputeWrite});
+    CHECK(second.state_changes(injected).empty()); // the history already rests where it is read
+    CHECK(second.state_changes(integrated).front() ==
+          std::pair{State::ShaderReadOnly, State::ComputeWrite});
 
     // The third frame writes the first injected volume again, from its resting read state.
     const auto& third = run_frame(device, renderer, fog_frame(&settings));
@@ -255,7 +243,8 @@ TEST_CASE("the first fog frame writes the volumes, which the next frame binds an
     REQUIRE(third_binds.size() == 2);
     CHECK(third_binds[0].storage("destination") == injected);
     CHECK(third_binds[0].sampled("history") == injected_b);
-    CHECK(third.transitions[0].before == State::ComputeShaderReadOnly);
+    CHECK(third.state_changes(injected).front() ==
+          std::pair{State::ComputeShaderReadOnly, State::ComputeWrite});
 
     // The volumes are 8-pixel tiles of the render size by the slice count.
     const auto* info = device.sampled_image_desc(integrated);
@@ -486,10 +475,12 @@ TEST_CASE(
     const lighting::FogSettings settings{.density = 0.05F};
     const auto barriers_into_compute_reads = [](const test::CountingDevice::FrameCommandList& f) {
         std::vector<std::uint32_t> dispatches_before;
-        for (const auto& barrier : f.memory_barriers) {
-            if (barrier.before == State::ComputeWrite &&
-                barrier.after == State::ComputeShaderReadOnly) {
-                dispatches_before.push_back(barrier.dispatches_before);
+        for (const auto& batch : f.barrier_batches) {
+            for (const rhi::BufferBarrier& barrier : batch.buffers) {
+                if (barrier.before == State::ComputeWrite &&
+                    barrier.after == State::ComputeShaderReadOnly) {
+                    dispatches_before.push_back(batch.dispatches_before);
+                }
             }
         }
         return dispatches_before;
@@ -513,8 +504,9 @@ TEST_CASE(
         // The clusters' range (ADR-0036 section 4), not the 350 m far plane: no point light
         // reaches beyond kMinClusterRange here.
         CHECK(inject_float(frame, 31) == kMinClusterRange);
-        // After the culling dispatch and before the injection's.
-        CHECK(barriers_into_compute_reads(frame) == std::vector<std::uint32_t>{1});
+        // After the culling dispatch and before the injection's: the cluster ranges and the light
+        // indices.
+        CHECK(barriers_into_compute_reads(frame) == std::vector<std::uint32_t>{1, 1});
     }
 
     SECTION("without it: no point lights and no barrier") {

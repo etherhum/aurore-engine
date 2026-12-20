@@ -2,7 +2,6 @@
 import attributes;
 
 static const uint kCascadeCount = 4;
-static const uint kShadowMapResolution = 2048;
 
 // One cascade (an array of kCascadeCount), uploaded every frame. Scalar pads, not a float2 or a
 // float3, so the stride stays 80 (the defect of 0021:T005).
@@ -12,8 +11,8 @@ struct ShadowCascadeData {
     float4x4 view_projection;
     float far_split_depth;  // the cascade's far view-space depth, read by the cascade selection
     float texel_world_size; // m: one shadow-map texel of this cascade (0038:T005b)
+    float texel_uv_size;    // one shadow-map texel in the map's [0, 1] coordinates
     float _pad0;
-    float _pad1;
 };
 
 // shadow_depth.vert.slang and grass_shadow.vert.slang: the cascade's view-projection.

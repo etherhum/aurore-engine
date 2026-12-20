@@ -178,7 +178,7 @@ current — see ROADMAP.md and MILESTONES.md.)*
 - [x] F0905 — Device-owned shadow map depth image array (4 layers,
       2048x2048, D32_SFLOAT) + `ShadowCascadeData` storage buffer,
       created and bound automatically at device-init time. 0044:T007 moved
-      both to `SceneRenderer` (`shadow_map_image()`, `frame_block()`)
+      both to `SceneRenderer` (`frame_block()`)
 - [x] F0906 — Shadow-casting depth-only pipeline + minimal vertex-only
       shader (`shaders/shadow_depth.vert.slang`, no fragment stage);
       4 sequential shadow-cascade render-graph passes wired into
@@ -790,7 +790,7 @@ Bundle (APPROVED 2026-12-17, [ADR-0042](docs/decisions/ADR-0042-layering-and-hyg
 
 Bundle (APPROVED 2026-12-17, [ADR-0043](docs/decisions/ADR-0043-backend-neutral-rhi.md)): `.specify/specs/0044-backend-neutral-rhi/` (spec R1-R9, plan, research, tasks T001-T009).
 
-- [ ] F4501 — M44 graph-built frame pipeline: a complete render graph
+- [x] F4501 — M44 graph-built frame pipeline: a complete render graph
       (buffers, compute, load/store, transient aliasing, async compute where
       faster), feature modules, CPU culling, quality profiles, an in-frame
       time-sliced sky rebuild.

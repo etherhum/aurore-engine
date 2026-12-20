@@ -22,7 +22,7 @@ bool is_flag(std::string_view text) {
     return name == "--project" || name == "--scene" || name == "--log-file" ||
            name == "--log-level" || name == "--automation" || name == "--no-automation" ||
            name == "--fixed-step" || name == "--render-size" || name == "--scenario" ||
-           name == "--out";
+           name == "--out" || name == "--transient-memory" || name == "--async-compute";
 }
 
 double fixed_step(std::string_view text) {
@@ -44,6 +44,21 @@ core::LogLevel log_level(std::string_view text) {
             "--log-level needs trace, debug, info, warning, error, critical or off");
     }
     return *level;
+}
+
+render_graph::TransientMode transient_memory(std::string_view text) {
+    const auto mode = render_graph::parse_transient_mode(text);
+    if (!mode) {
+        throw std::invalid_argument("--transient-memory needs aliased, pooled or clobbered");
+    }
+    return *mode;
+}
+
+bool on_or_off(std::string_view text) {
+    if (text != "on" && text != "off") {
+        throw std::invalid_argument("--async-compute needs on or off");
+    }
+    return text == "on";
 }
 
 RenderSize render_size(std::string_view text) {
@@ -70,7 +85,9 @@ RenderSize render_size(std::string_view text) {
 const char* editor_usage() noexcept {
     return "usage: aurore_editor [--project <project folder>] [--scene <scene file>] "
            "[--log-file <log file>] [--log-level <level>] [--automation | --no-automation] "
-           "[--fixed-step <seconds>] [--render-size WIDTHxHEIGHT] [--scenario <file> --out <dir>]";
+           "[--fixed-step <seconds>] [--render-size WIDTHxHEIGHT] "
+           "[--transient-memory <mode>] [--async-compute on|off] "
+           "[--scenario <file> --out <dir>]";
 }
 
 EditorArgs parse_editor_args(std::span<const std::string> args) {
@@ -120,6 +137,11 @@ EditorArgs parse_editor_args(std::span<const std::string> args) {
         } else if (name == "--render-size") {
             parsed.frames.render_size =
                 render_size(read(parsed.frames.render_size, "WIDTHxHEIGHT"));
+        } else if (name == "--transient-memory") {
+            parsed.frames.transient_memory =
+                transient_memory(read(parsed.frames.transient_memory, "a mode"));
+        } else if (name == "--async-compute") {
+            parsed.frames.async_compute = on_or_off(read(parsed.frames.async_compute, "on or off"));
         } else {
             throw std::invalid_argument("unknown argument '" + std::string(arg) + "'");
         }

@@ -250,6 +250,7 @@ void append_light_marker_draws(ecs::Registry& registry, const assets::AssetManag
         draw.index_buffer = mesh->index_buffer;
         draw.first_index = 0;
         draw.index_count = mesh->index_count;
+        draw.bounds = draw_bounds(mesh->bounds);
         draw.model = model;
         const auto channel = [](float value) {
             return std::isfinite(value) ? std::clamp(value, kMinMarkerChannel, 1.0F)

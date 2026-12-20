@@ -64,6 +64,10 @@ struct VegetationParams {
     uint grass_pusher_count;
     float grass_max_density;
     float4 grass_pushers[kMaxGrassPushers]; // x, z, radius, strength
+    float plant_distance_scale; // of the plant types' draw distances (the quality profile's)
+    float _pad0;
+    float _pad1;
+    float _pad2;
 };
 
 // vegetation_cull.comp.slang.

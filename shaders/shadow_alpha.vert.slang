@@ -3,7 +3,7 @@
 // model columns at locations 3-6), plus the UV of stream 1 (location 1) for the fragment stage's
 // alpha test. The push constant starts with the cascade's light view-projection, like
 // shadow_depth.vert.slang; the material and texture indices after it are read by
-// shadow_alpha.frag.slang (scene_renderer.cpp's ShadowAlphaPushConstants).
+// shadow_alpha.frag.slang (shadow_feature.cpp's ShadowAlphaPushConstants).
 
 // FOLIAGE (0038:T003a): 1 (compiled as foliage_shadow_alpha.vert.slang) bends a culled plant's
 // vertices exactly as textured_mesh.vert.slang's FOLIAGE permutation (wind.slang), reading the

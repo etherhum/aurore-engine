@@ -95,7 +95,8 @@ void store_column(uint address, float4 column) {
     const float scale = asfloat(pass.vegetation.Load(plant_address + 20));
 
     const uint type_address = params.types_offset + plant_type * kVegetationTypeSize;
-    const float draw_distance = asfloat(pass.vegetation.Load(type_address));
+    const float draw_distance =
+        asfloat(pass.vegetation.Load(type_address)) * params.plant_distance_scale;
     const uint cast_shadows = pass.vegetation.Load(type_address + 4);
     const float radius = asfloat(pass.vegetation.Load(type_address + 8));
     const uint first_draw = pass.vegetation.Load(type_address + 12);

@@ -45,7 +45,7 @@ using aurore::world::Transform;
 
 namespace {
 
-constexpr std::array<MenuCommand, 22> kAllCommands = {
+constexpr std::array<MenuCommand, 26> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -64,6 +64,10 @@ constexpr std::array<MenuCommand, 22> kAllCommands = {
     MenuCommand::CreateVegetation,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleShowAllColliders,
+    MenuCommand::QualityLow,
+    MenuCommand::QualityMedium,
+    MenuCommand::QualityHigh,
+    MenuCommand::QualityUltra,
     MenuCommand::Play,
     MenuCommand::Pause,
     MenuCommand::Step,
@@ -189,6 +193,12 @@ struct Recorder {
                     calls.emplace_back("toggle_colliders");
                     return CommandResult::success();
                 },
+            .set_quality =
+                [this](aurore::scene_renderer::QualityLevel level) {
+                    calls.push_back(std::string("quality:") +
+                                    aurore::scene_renderer::quality_level_name(level));
+                    return CommandResult::success();
+                },
             .play =
                 [this] {
                     calls.emplace_back("play");
@@ -264,7 +274,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 13> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 17> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
@@ -278,6 +288,10 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreateVegetation, "create_vegetation"},
             {MenuCommand::ToggleAssetsPanel, "toggle_assets"},
             {MenuCommand::ToggleShowAllColliders, "toggle_colliders"},
+            {MenuCommand::QualityLow, "quality:low"},
+            {MenuCommand::QualityMedium, "quality:medium"},
+            {MenuCommand::QualityHigh, "quality:high"},
+            {MenuCommand::QualityUltra, "quality:ultra"},
         }};
         for (const auto& [command, expected] : cases) {
             Recorder recorder;

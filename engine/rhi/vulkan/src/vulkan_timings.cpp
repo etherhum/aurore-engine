@@ -21,7 +21,7 @@ VulkanTimings::~VulkanTimings() {
     }
 }
 
-void VulkanTimings::begin_frame(VkCommandBuffer cmd, std::uint32_t slot) {
+void VulkanTimings::begin_frame(std::uint32_t slot) {
     current_ = &slots_[slot];
     current_->ranges.clear();
     depth_ = 0;
@@ -37,7 +37,7 @@ void VulkanTimings::begin_frame(VkCommandBuffer cmd, std::uint32_t slot) {
         desc.queryCount = count;
         VK_CHECK(vkCreateQueryPool(device_, &desc, nullptr, &current_->pool));
     }
-    vkCmdResetQueryPool(cmd, current_->pool, 0, count);
+    vkResetQueryPool(device_, current_->pool, 0, count); // the slot's fence has signalled
 }
 
 void VulkanTimings::begin_label(VkCommandBuffer cmd, std::string_view name) {

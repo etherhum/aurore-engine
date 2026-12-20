@@ -1,0 +1,91 @@
+#pragma once
+
+// What SceneRenderer's feature modules share (ADR-0044 Decision 3). A module owns its persistent
+// GPU resources. Where it has CPU work, prepare() does it in SceneRenderer::begin_frame;
+// add_passes() adds its passes to the view's graph, reading and filling the FrameTextures.
+
+#include <aurore/core/camera.hpp>
+#include <aurore/render_graph/resource.hpp>
+#include <aurore/rhi/descriptor.hpp>
+#include <aurore/rhi/handles.hpp>
+#include <aurore/scene_renderer/scene_logic.hpp>
+#include <aurore/scene_renderer/scene_renderer.hpp>
+#include <aurore/scene_renderer/vegetation_logic.hpp>
+#include <aurore/shadows/cascade_data.hpp>
+
+#include <cstdint>
+#include <span>
+
+namespace aurore::scene_renderer {
+
+// One frame as the modules read it. SceneRenderer fills it and keeps it unchanged in place until
+// the frame's graph has been executed, so a pass may refer to it.
+struct FrameView {
+    // Set by begin_frame.
+    core::Camera camera{};
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool preview = false; // an asset preview, which shares the viewport's command list
+    bool heatmap = false;
+    LightSet lights{};
+    QualityProfile quality{}; // changes only between frames, with the resources it sizes
+    float cluster_range = kMinClusterRange; // the clusters' far plane (scene_logic.hpp)
+    float background_fog_distance = 0.0F;
+    bool shadows_enabled = false; // the frame asks for the sun's shadows
+    float shadow_distance = kDefaultShadowDistance;
+    bool shadows_active = false; // ShadowFeature draws them, with these cascades
+    std::span<const shadows::ShadowCascadeData> cascades{}; // as many as the quality asks for
+    bool fog_volumes = false; // the fog passes run, if the view has prepasses
+    bool background_active = false;
+    bool sky_background = false; // the background is the sky, not the environment
+    // The drawable draws in variant order and every instance, the terrain's after the draws'.
+    DrawPlan plan{};
+    DrawCulling culling{};         // which views draw each of the plan's draws
+    VegetationParams vegetation{}; // the record of the plants and the grass
+
+    // Set by add_passes, with the frame's uploaded data.
+    ViewDesc view{};
+    rhi::BufferHandle instances{};
+    rhi::BufferRange light_records{}; // the records, for the passes that name them themselves
+    rhi::BufferRange atmosphere_record{};
+    rhi::BufferRange fog_record{};
+    rhi::BufferRange vegetation_record{};
+    std::span<const rhi::BindGroupResource> frame_block{};
+    std::span<const rhi::BindGroupResource> scene_block{};
+
+    // Set by an earlier pass of the graph while it records: the sky background may be drawn.
+    bool sky_view_written = false;
+
+    // A black 3D image, for a slot whose volume holds nothing yet.
+    rhi::ImageHandle black_volume{};
+    // Each module fills in its own; the passes add to them while they record.
+    FrameStats stats{};
+};
+
+// The graph resources the frame's passes hand on. One that this frame does not have is invalid.
+struct FrameTextures {
+    render_graph::GraphImageHandle shadow_map{};
+    render_graph::GraphBufferHandle cluster_ranges{};
+    render_graph::GraphBufferHandle light_indices{};
+    render_graph::GraphBufferHandle plants{}; // generated_instances.hpp
+    render_graph::GraphBufferHandle grass{};
+    // What lights the frame's surfaces and fog, when that is the sky's.
+    render_graph::GraphImageHandle environment_specular{};
+    render_graph::GraphImageHandle environment_brdf{};
+    render_graph::GraphBufferHandle environment_diffuse{};
+    render_graph::GraphImageHandle transmittance{};
+    render_graph::GraphImageHandle multi_scattering{};
+    render_graph::GraphImageHandle sky_view{};
+    render_graph::GraphImageHandle aerial_perspective{};
+    render_graph::GraphImageHandle fog_volume{};
+    render_graph::GraphImageHandle scene_color{};
+    render_graph::GraphImageHandle scene_depth{};
+};
+
+// The workgroups of `edge` invocations that cover `count` of them.
+[[nodiscard]] constexpr std::uint32_t group_count(std::uint32_t count,
+                                                  std::uint32_t edge) noexcept {
+    return (count + edge - 1) / edge;
+}
+
+} // namespace aurore::scene_renderer

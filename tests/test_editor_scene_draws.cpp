@@ -62,7 +62,11 @@ struct World {
         .index_count = 15,
         .attribute_buffer = kAttributes,
         .sub_meshes = {SubMesh{.first_index = 0, .index_count = 6},
-                       SubMesh{.first_index = 6, .index_count = 9}},
+                       SubMesh{.first_index = 6,
+                               .index_count = 9,
+                               .bounds = {.min = {-1.0F, -2.0F, -3.0F},
+                                          .max = {1.0F, 2.0F, 3.0F},
+                                          .valid = true}}},
     });
     std::vector<Draw> draws;
 
@@ -81,6 +85,18 @@ struct World {
 };
 
 } // namespace
+
+TEST_CASE("collect_scene_draws carries the drawn range's bounds", "[editor][draws]") {
+    World world;
+    world.make(Transform{}, world.ranged, 0);
+    world.make(Transform{}, world.ranged, 6);
+    world.collect(ViewMode::Lit);
+    REQUIRE(world.draws.size() == 2);
+    CHECK_FALSE(world.draws[0].bounds.valid); // never measured: never culled
+    CHECK(world.draws[1].bounds.valid);
+    CHECK(world.draws[1].bounds.min == aurore::core::Vec3{-1.0F, -2.0F, -3.0F});
+    CHECK(world.draws[1].bounds.max == aurore::core::Vec3{1.0F, 2.0F, 3.0F});
+}
 
 TEST_CASE("collect_scene_draws turns a mesh entity into one draw with its world matrix",
           "[editor][draws]") {

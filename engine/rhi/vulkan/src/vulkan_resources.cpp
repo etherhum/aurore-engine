@@ -127,6 +127,7 @@ VulkanResourceManager::VulkanResourceManager(VkInstance instance, VkPhysicalDevi
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device_, &properties);
     storage_buffer_offset_alignment_ = properties.limits.minStorageBufferOffsetAlignment;
+    buffer_image_granularity_ = properties.limits.bufferImageGranularity;
     max_color_attachments_ = properties.limits.maxColorAttachments;
     max_image_dimension_2d_ = properties.limits.maxImageDimension2D;
     max_image_dimension_3d_ = properties.limits.maxImageDimension3D;
@@ -227,6 +228,11 @@ VulkanResourceManager::~VulkanResourceManager() {
     }
     buffers_.clear();
 
+    for (const auto& [id, allocation] : memories_) {
+        vmaFreeMemory(allocator_, allocation);
+    }
+    memories_.clear();
+
     if (allocator_ != VK_NULL_HANDLE) {
         vmaDestroyAllocator(allocator_);
         allocator_ = VK_NULL_HANDLE;
@@ -241,12 +247,15 @@ VulkanResourceManager::VulkanResourceManager(VulkanResourceManager&& other) noex
       max_image_dimension_2d_(other.max_image_dimension_2d_),
       max_sampler_anisotropy_(other.max_sampler_anisotropy_),
       storage_buffer_offset_alignment_(other.storage_buffer_offset_alignment_),
-      multi_draw_indirect_(other.multi_draw_indirect_), in_place_uploads_(other.in_place_uploads_),
+      buffer_image_granularity_(other.buffer_image_granularity_),
+      multi_draw_indirect_(other.multi_draw_indirect_), queue_families_(other.queue_families_),
+      shares_queues_(other.shares_queues_), in_place_uploads_(other.in_place_uploads_),
       device_(other.device_), allocator_(other.allocator_), sampler_(other.sampler_),
       linear_clamp_sampler_(other.linear_clamp_sampler_),
       shadow_compare_sampler_(other.shadow_compare_sampler_),
       next_buffer_id_(other.next_buffer_id_), next_image_id_(other.next_image_id_),
-      buffers_(std::move(other.buffers_)), images_(std::move(other.images_)) {
+      next_memory_id_(other.next_memory_id_), buffers_(std::move(other.buffers_)),
+      images_(std::move(other.images_)), memories_(std::move(other.memories_)) {
     other.allocator_ = VK_NULL_HANDLE;
     other.sampler_ = VK_NULL_HANDLE;
     other.linear_clamp_sampler_ = VK_NULL_HANDLE;
@@ -263,7 +272,10 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         max_image_dimension_2d_ = other.max_image_dimension_2d_;
         max_sampler_anisotropy_ = other.max_sampler_anisotropy_;
         storage_buffer_offset_alignment_ = other.storage_buffer_offset_alignment_;
+        buffer_image_granularity_ = other.buffer_image_granularity_;
         multi_draw_indirect_ = other.multi_draw_indirect_;
+        queue_families_ = other.queue_families_;
+        shares_queues_ = other.shares_queues_;
         in_place_uploads_ = other.in_place_uploads_;
         device_ = other.device_;
         allocator_ = other.allocator_;
@@ -272,8 +284,10 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
         shadow_compare_sampler_ = other.shadow_compare_sampler_;
         next_buffer_id_ = other.next_buffer_id_;
         next_image_id_ = other.next_image_id_;
+        next_memory_id_ = other.next_memory_id_;
         buffers_ = std::move(other.buffers_);
         images_ = std::move(other.images_);
+        memories_ = std::move(other.memories_);
         other.allocator_ = VK_NULL_HANDLE;
         other.sampler_ = VK_NULL_HANDLE;
         other.linear_clamp_sampler_ = VK_NULL_HANDLE;
@@ -282,13 +296,51 @@ VulkanResourceManager& VulkanResourceManager::operator=(VulkanResourceManager&& 
     return *this;
 }
 
-BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc,
-                                                  std::uint64_t submission_count) {
+VkBufferCreateInfo
+VulkanResourceManager::buffer_create_info(const BufferDesc& desc) const noexcept {
     VkBufferCreateInfo buffer_info{};
     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer_info.size = desc.size;
     buffer_info.usage = to_vk_buffer_usage(desc.usage);
     buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (shares_queues_) {
+        buffer_info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        buffer_info.queueFamilyIndexCount = static_cast<std::uint32_t>(queue_families_.size());
+        buffer_info.pQueueFamilyIndices = queue_families_.data();
+    }
+    return buffer_info;
+}
+
+VkImageCreateInfo VulkanResourceManager::image_create_info(const ImageDesc& desc) const noexcept {
+    VkImageCreateInfo image_info{};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.extent.width = desc.width;
+    image_info.extent.height = desc.height;
+    image_info.extent.depth = 1;
+    image_info.mipLevels = 1;
+    image_info.arrayLayers = std::max(desc.array_layers, 1U);
+    image_info.format = to_vk_format(desc.format);
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.usage = to_vk_image_usage(desc.usage);
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    share_storage_image(image_info);
+    return image_info;
+}
+
+void VulkanResourceManager::share_storage_image(VkImageCreateInfo& info) const noexcept {
+    if (shares_queues_ && (info.usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0) {
+        info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        info.queueFamilyIndexCount = static_cast<std::uint32_t>(queue_families_.size());
+        info.pQueueFamilyIndices = queue_families_.data();
+    }
+}
+
+BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc,
+                                                  std::uint64_t submission_count) {
+    const VkBufferCreateInfo buffer_info = buffer_create_info(desc);
 
     VmaAllocationCreateInfo alloc_create_info{};
     switch (desc.memory) {
@@ -329,6 +381,90 @@ BufferHandle VulkanResourceManager::create_buffer(const BufferDesc& desc,
     return BufferHandle{.id = id};
 }
 
+BufferHandle VulkanResourceManager::create_placed_buffer(const BufferDesc& desc,
+                                                         const VulkanPlacement& placement,
+                                                         std::uint64_t submission_count) {
+    const VkBufferCreateInfo buffer_info = buffer_create_info(desc);
+    VulkanBufferRecord record{};
+    record.size = desc.size;
+    record.usage = desc.usage;
+    record.created_at_submission = submission_count;
+    VK_CHECK(vmaCreateAliasingBuffer2(allocator_,
+                                      placed_allocation(memory_requirements(desc), placement),
+                                      placement.offset, &buffer_info, &record.buffer));
+    const uint64_t id = next_buffer_id_++;
+    buffers_.emplace(id, record);
+    return BufferHandle{.id = id};
+}
+
+MemoryRequirements VulkanResourceManager::to_requirements(const VkMemoryRequirements& needs) const {
+    // Whole granularity pages, so a buffer and an image may be neighbours.
+    const VkDeviceSize alignment = std::max(needs.alignment, buffer_image_granularity_);
+    return {.size = (needs.size + alignment - 1) / alignment * alignment,
+            .alignment = alignment,
+            .memory_types = needs.memoryTypeBits};
+}
+
+MemoryRequirements VulkanResourceManager::memory_requirements(const ImageDesc& desc) const {
+    const VkImageCreateInfo image_info = image_create_info(desc);
+    VkDeviceImageMemoryRequirements query{};
+    query.sType = VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS;
+    query.pCreateInfo = &image_info;
+    VkMemoryRequirements2 needs{};
+    needs.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
+    vkGetDeviceImageMemoryRequirements(device_, &query, &needs);
+    return to_requirements(needs.memoryRequirements);
+}
+
+MemoryRequirements VulkanResourceManager::memory_requirements(const BufferDesc& desc) const {
+    const VkBufferCreateInfo buffer_info = buffer_create_info(desc);
+    VkDeviceBufferMemoryRequirements query{};
+    query.sType = VK_STRUCTURE_TYPE_DEVICE_BUFFER_MEMORY_REQUIREMENTS;
+    query.pCreateInfo = &buffer_info;
+    VkMemoryRequirements2 needs{};
+    needs.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
+    vkGetDeviceBufferMemoryRequirements(device_, &query, &needs);
+    return to_requirements(needs.memoryRequirements);
+}
+
+MemoryHandle VulkanResourceManager::create_memory(const MemoryRequirements& requirements) {
+    const VkMemoryRequirements needs{.size = requirements.size,
+                                     .alignment = requirements.alignment,
+                                     .memoryTypeBits = requirements.memory_types};
+    VmaAllocationCreateInfo create_info{};
+    create_info.flags = VMA_ALLOCATION_CREATE_CAN_ALIAS_BIT;
+    create_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    VmaAllocation allocation = VK_NULL_HANDLE;
+    VK_CHECK(vmaAllocateMemory(allocator_, &needs, &create_info, &allocation, nullptr));
+    const uint64_t id = next_memory_id_++;
+    memories_.emplace(id, allocation);
+    return MemoryHandle{.id = id};
+}
+
+void VulkanResourceManager::destroy_memory(MemoryHandle handle) {
+    const auto it = memories_.find(handle.id);
+    if (it != memories_.end()) {
+        vmaFreeMemory(allocator_, it->second);
+        memories_.erase(it);
+    }
+}
+
+VmaAllocation VulkanResourceManager::placed_allocation(const MemoryRequirements& needs,
+                                                       const VulkanPlacement& placement) const {
+    const auto it = memories_.find(placement.memory.id);
+    if (it == memories_.end()) {
+        throw std::invalid_argument("placed resource: the memory is not live");
+    }
+    VmaAllocationInfo info{};
+    vmaGetAllocationInfo(allocator_, it->second, &info);
+    if (placement.offset % needs.alignment != 0 || placement.offset > info.size ||
+        needs.size > info.size - placement.offset ||
+        (needs.memory_types & (1U << info.memoryType)) == 0) {
+        throw std::invalid_argument("placed resource: it does not fit the memory");
+    }
+    return it->second;
+}
+
 void VulkanResourceManager::destroy_buffer(BufferHandle handle) {
     auto it = buffers_.find(handle.id);
     if (it != buffers_.end()) {
@@ -349,24 +485,11 @@ void VulkanResourceManager::require_uint2_attachment_support() const {
     }
 }
 
-ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
-    const std::uint32_t array_layers = desc.array_layers > 0 ? desc.array_layers : 1;
+ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc,
+                                                const VulkanPlacement& placement) {
+    const VkImageCreateInfo image_info = image_create_info(desc);
+    const std::uint32_t array_layers = image_info.arrayLayers;
     const bool is_array = array_layers > 1;
-
-    VkImageCreateInfo image_info{};
-    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    image_info.imageType = VK_IMAGE_TYPE_2D;
-    image_info.extent.width = desc.width;
-    image_info.extent.height = desc.height;
-    image_info.extent.depth = 1;
-    image_info.mipLevels = 1;
-    image_info.arrayLayers = array_layers;
-    image_info.format = to_vk_format(desc.format);
-    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    image_info.usage = to_vk_image_usage(desc.usage);
-    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
-    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
     if (desc.format == Format::R32G32_UINT) {
         require_uint2_attachment_support();
@@ -414,10 +537,17 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
     record.usage = desc.usage;
     record.array_layers = array_layers;
 
+    ImageScope scope(device_, allocator_, record);
     VmaAllocationInfo alloc_info{};
-    VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
-                            &record.allocation, &alloc_info));
-    if (desc.format == Format::R32G32_UINT) {
+    if (placement.memory.valid()) {
+        VK_CHECK(vmaCreateAliasingImage2(allocator_,
+                                         placed_allocation(memory_requirements(desc), placement),
+                                         placement.offset, &image_info, &record.image));
+    } else {
+        VK_CHECK(vmaCreateImage(allocator_, &image_info, &alloc_create_info, &record.image,
+                                &record.allocation, &alloc_info));
+    }
+    if (desc.format == Format::R32G32_UINT && !placement.memory.valid()) {
         AURORE_LOG_INFO("RHI", "RG32 image allocation: bytes={}, extent={}x{}, layers={}.",
                         alloc_info.size, desc.width, desc.height, array_layers);
     }
@@ -470,6 +600,7 @@ ImageHandle VulkanResourceManager::create_image(const ImageDesc& desc) {
 
     const uint64_t id = next_image_id_++;
     images_.emplace(id, record);
+    scope.keep_image();
 
     return ImageHandle{.id = id};
 }
@@ -712,6 +843,7 @@ ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& 
     image_info.usage = usage_flags;
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    share_storage_image(image_info);
 
     VkImageFormatProperties supported{};
     const VkResult support_result = vkGetPhysicalDeviceImageFormatProperties(

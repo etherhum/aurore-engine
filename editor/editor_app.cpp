@@ -94,6 +94,7 @@
 #include "terrain_authoring.hpp"
 #include "terrain_feed.hpp"
 #include "terrain_sculpt.hpp"
+#include "user_settings.hpp"
 #include "vegetation_authoring.hpp"
 #include "vegetation_feed.hpp"
 #include "viewport_panel.hpp"
@@ -299,7 +300,11 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
       // created before any GPU content so a project whose Assets/ cannot be read fails here with
       // nothing but the device to tear down.
       asset_manager_(*device_), project_opened_(open_project()),
-      renderer_(create_editor_renderer(*device_)), white_texture_(load_white_texture(*device_)),
+      renderer_(create_editor_renderer(*device_)),
+      transients_(std::make_unique<render_graph::TransientPool>(
+          *device_, options.frames.transient_memory.value_or(render_graph::TransientMode::Aliased),
+          options.frames.async_compute.value_or(true))),
+      white_texture_(load_white_texture(*device_)),
       default_material_(asset_manager_.material_table(), default_material_params()),
       draw_material_{.material_index = default_material_.material_index(),
                      .bindless_texture_index = white_texture_.bindless_index},
@@ -367,6 +372,16 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     if (options.frames.fixed_step) {
         AURORE_LOG_INFO("Editor", "Fixed scene step: {} seconds", *options.frames.fixed_step);
     }
+    if (options.frames.transient_memory) {
+        AURORE_LOG_INFO("Editor", "Transient memory: {}",
+                        render_graph::transient_mode_name(transients_->mode()));
+    }
+    if (options.frames.async_compute) {
+        AURORE_LOG_INFO("Editor", "Async compute: {}",
+                        transients_->async_compute()    ? "on"
+                        : *options.frames.async_compute ? "not supported by this device"
+                                                        : "off");
+    }
     if (options.frames.render_size) {
         AURORE_LOG_INFO("Editor", "Explicit viewport target: {}x{}", initial.width, initial.height);
     }
@@ -422,7 +437,14 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
                    plant_tool_.stroke.has_value();
         },
         [this] { return play_session_.playing(); });
-    register_session_commands(commands_, *device_);
+    apply_startup_quality();
+    register_session_commands(commands_, *device_, *transients_);
+    register_quality_command(commands_, [this] {
+        const ViewportPanel& panel =
+            *view_panels_[static_cast<std::size_t>(rendered_view_.value_or(ViewMode::Unlit))];
+        return QualityState{.level = quality_,
+                            .render_size = {.width = panel.width(), .height = panel.height()}};
+    });
     register_capture_command(commands_, [this]() -> std::optional<CapturedView> {
         if (!rendered_view_) {
             return std::nullopt;
@@ -1146,9 +1168,50 @@ MenuState EditorApp::current_menu_state() {
                                  selection_.selected(editor_scene_->registry()) != ecs::kNullEntity,
                              .assets_panel_open = assets_panel_open_,
                              .show_all_colliders = show_all_colliders_,
+                             .quality = quality_,
                              .gizmo_active = ImGuizmo::IsUsing(),
                              .playing = play_session_.playing(),
                              .paused = play_session_.paused()};
+}
+
+void EditorApp::apply_startup_quality() {
+    if (scenario_) {
+        return;
+    }
+    user_settings_path_ = editor::user_settings_path();
+    std::optional<scene_renderer::QualityLevel> chosen;
+    if (user_settings_path_.has_value()) {
+        chosen = editor::load_user_settings(*user_settings_path_).quality;
+    }
+    const scene_renderer::QualityLevel level = chosen.value_or(
+        scene_renderer::default_quality_level(device_->capabilities(), device_->memory_budget()));
+    const char* name = scene_renderer::quality_level_name(level);
+    if (const auto error = renderer_->set_quality(scene_renderer::quality_profile(level))) {
+        AURORE_LOG_WARN("Editor", "Quality {} not applied, {} stays: {}", name,
+                        scene_renderer::quality_level_name(quality_), *error);
+        return;
+    }
+    quality_ = level;
+    AURORE_LOG_INFO("Editor", "Quality: {} ({})", name,
+                    chosen.has_value() ? "chosen on this machine" : "default for this device");
+}
+
+CommandResult EditorApp::set_quality_action(scene_renderer::QualityLevel level) {
+    const char* name = scene_renderer::quality_level_name(level);
+    if (const auto error = renderer_->set_quality(scene_renderer::quality_profile(level))) {
+        return logged_failure(std::format("Quality {} not applied, {} stays: {}", name,
+                                          scene_renderer::quality_level_name(quality_), *error));
+    }
+    quality_ = level;
+    AURORE_LOG_INFO("Editor", "Quality: {}", name);
+    if (user_settings_path_.has_value()) {
+        if (const auto error =
+                editor::save_user_settings(*user_settings_path_, {.quality = level})) {
+            AURORE_LOG_WARN("Editor", "The quality is not kept for the next start: {}", *error);
+        }
+    }
+    return CommandResult::success(std::format("Quality: {}", name),
+                                  nlohmann::json{{"level", name}});
 }
 
 MenuOperations EditorApp::make_menu_operations() {
@@ -1213,6 +1276,8 @@ MenuOperations EditorApp::make_menu_operations() {
                                                   : "Showing the selection's collider",
                                               nlohmann::json{{"on", show_all_colliders_}});
             },
+        .set_quality =
+            [this](scene_renderer::QualityLevel level) { return set_quality_action(level); },
         .play = [this] { return play_action(); },
         .pause =
             [this] {
@@ -1878,12 +1943,14 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
     asset_preview_->prepare_frame();
     const bool submitted = device_->render_frame([&](rhi::CommandList& cmd) {
+        transients_->begin_frame();
         // The preview image (at most one) before the views' passes; its renderer has its own frame
         // state.
-        asset_preview_->record(cmd);
+        asset_preview_->record(cmd, *transients_);
         for (const auto& panel : view_panels_) {
-            panel->render(cmd, panel.get() == rendered_panel ? renderer_.get() : nullptr,
-                          render_view, render_projection, selection_.scene_epoch(), view_distance);
+            panel->render(cmd, *transients_,
+                          panel.get() == rendered_panel ? renderer_.get() : nullptr, render_view,
+                          render_projection, selection_.scene_epoch(), view_distance);
         }
 
         const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
@@ -1934,6 +2001,7 @@ void EditorApp::shutdown() {
     }
     device_->destroy_texture(white_texture_);
     renderer_.reset();
+    transients_.reset();
 
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplWin32_Shutdown();

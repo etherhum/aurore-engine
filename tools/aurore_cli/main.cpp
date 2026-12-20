@@ -84,7 +84,8 @@ int scenario_run(int argc, wchar_t** argv, const std::vector<std::string>& argum
                 explicit_out = true;
                 out = arguments[static_cast<std::size_t>(i)];
             } else if (flag != L"--project" && flag != L"--scene" && flag != L"--fixed-step" &&
-                       flag != L"--render-size") {
+                       flag != L"--render-size" && flag != L"--transient-memory" &&
+                       flag != L"--async-compute") {
                 throw std::invalid_argument("unknown scenario option");
             }
             line += L" ";

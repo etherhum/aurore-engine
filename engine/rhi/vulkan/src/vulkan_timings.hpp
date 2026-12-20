@@ -23,7 +23,7 @@ public:
     VulkanTimings(VulkanTimings&&) = delete;
     VulkanTimings& operator=(VulkanTimings&&) = delete;
 
-    void begin_frame(VkCommandBuffer cmd, std::uint32_t slot);
+    void begin_frame(std::uint32_t slot);
     void begin_label(VkCommandBuffer cmd, std::string_view name);
     void end_label(VkCommandBuffer cmd) noexcept;
     void submitted(VkFence fence) noexcept;

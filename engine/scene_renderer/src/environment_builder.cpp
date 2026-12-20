@@ -1,6 +1,6 @@
 #include <aurore/core/logging.hpp>
-#include <aurore/gpu_layouts/atmosphere.hpp>
 #include <aurore/gpu_layouts/environment.hpp>
+#include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/bind_group.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/scene_renderer/environment_builder.hpp>
@@ -10,22 +10,24 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <format>
 #include <span>
 #include <utility>
 
+#include "environment_passes.hpp"
+
 namespace aurore::scene_renderer {
+
+namespace rg = render_graph;
 
 namespace {
 
-constexpr std::uint32_t kWorkgroupEdge = 8; // numthreads(8, 8, 1) of every environment shader
 constexpr std::uint32_t kCubeFaces = rhi::kCubeFaceCount;
 
 // The passes' push constants (shaders/layouts/).
 using gpu_layouts::BrdfPushConstants;
-using gpu_layouts::DiffuseProjectionPushConstants;
 using gpu_layouts::FaceSizePushConstants;
 using gpu_layouts::PrefilterPushConstants;
-using gpu_layouts::SkyCubePushConstants;
 
 // Destroys an image it still owns when it leaves scope (every failure path and exception), so a
 // failed build leaks nothing; release() hands the image over.
@@ -55,14 +57,6 @@ private:
     rhi::ImageHandle image_{};
 };
 
-[[nodiscard]] std::uint32_t groups_for(std::uint32_t edge) noexcept {
-    return (edge + kWorkgroupEdge - 1) / kWorkgroupEdge;
-}
-
-// The one subresource of a single-level 2D image.
-constexpr rhi::ImageSubresourceRange kSingleImage{
-    .base_mip = 0, .mip_count = 1, .base_layer = 0, .layer_count = 1};
-
 // Mip `mip` of a cube, all six faces.
 [[nodiscard]] constexpr rhi::ImageSubresourceRange cube_level(std::uint32_t mip) noexcept {
     return {.base_mip = mip, .mip_count = 1, .base_layer = 0, .layer_count = kCubeFaces};
@@ -75,21 +69,16 @@ constexpr rhi::ImageSubresourceRange kSingleImage{
         {.compute_shader = shaders.load(shader), .push_constant_size = push_size});
 }
 
-// One dispatch of `pipeline` that fills `written` of `destination` from the pass block's other
-// `resources`, and leaves it in `resting_state`: `groups_z` is 6 for a cube level and 1 for the
-// lookup. Every source is already in ComputeShaderReadOnly.
-template <typename PushConstants>
-void record_pass(rhi::CommandList& cmd, rhi::PipelineHandle pipeline, const PushConstants& push,
-                 std::uint32_t edge, std::uint32_t groups_z, rhi::ImageHandle destination,
-                 const rhi::ImageSubresourceRange& written, rhi::ResourceState resting_state,
-                 std::span<const rhi::BindGroupResource> resources) {
-    cmd.transition_image(destination, written, rhi::ResourceState::Undefined,
-                         rhi::ResourceState::ComputeWrite);
-    cmd.bind_pipeline(pipeline);
-    cmd.bind_group(pipeline, "pass", resources);
-    cmd.push_constants(pipeline, &push, sizeof(PushConstants));
-    cmd.dispatch(groups_for(edge), groups_for(edge), groups_z);
-    cmd.transition_image(destination, written, rhi::ResourceState::ComputeWrite, resting_state);
+// Runs the passes `add_passes` declares as one blocking job. False when the device refuses it.
+template <typename AddPasses>
+[[nodiscard]] bool run_graph_job(rhi::Device& device, const AddPasses& add_passes) {
+    return device.run_compute_job([&](rhi::CommandList& cmd) {
+        rg::TransientPool no_transients(device);
+        rg::RenderGraph graph(no_transients);
+        add_passes(graph);
+        graph.compile();
+        graph.execute(cmd);
+    });
 }
 
 } // namespace
@@ -128,8 +117,7 @@ EnvironmentBuilder::EnvironmentBuilder(rhi::Device& device,
             }
             for (rhi::PipelineHandle* pipeline :
                  {&builder.equirect_pipeline_, &builder.downsample_pipeline_,
-                  &builder.prefilter_pipeline_, &builder.brdf_pipeline_,
-                  &builder.sky_cube_pipeline_, &builder.diffuse_projection_pipeline_}) {
+                  &builder.prefilter_pipeline_, &builder.brdf_pipeline_}) {
                 if (pipeline->valid()) {
                     builder.device_.destroy_pipeline(*pipeline);
                 }
@@ -144,18 +132,12 @@ EnvironmentBuilder::EnvironmentBuilder(rhi::Device& device,
                                           sizeof(PrefilterPushConstants));
     brdf_pipeline_ = create_pipeline(device_, shaders, "environment_brdf_lookup.comp",
                                      sizeof(BrdfPushConstants));
-    sky_cube_pipeline_ =
-        create_pipeline(device_, shaders, "atmosphere_sky_cube.comp", sizeof(SkyCubePushConstants));
-    diffuse_projection_pipeline_ =
-        create_pipeline(device_, shaders, "environment_diffuse_projection.comp",
-                        sizeof(DiffuseProjectionPushConstants));
     undo.armed = false;
 }
 
 EnvironmentBuilder::~EnvironmentBuilder() {
     for (rhi::PipelineHandle* pipeline :
-         {&equirect_pipeline_, &downsample_pipeline_, &prefilter_pipeline_, &brdf_pipeline_,
-          &sky_cube_pipeline_, &diffuse_projection_pipeline_}) {
+         {&equirect_pipeline_, &downsample_pipeline_, &prefilter_pipeline_, &brdf_pipeline_}) {
         if (pipeline->valid()) {
             device_.destroy_pipeline(*pipeline);
         }
@@ -179,14 +161,16 @@ bool EnvironmentBuilder::ensure_brdf_lookup(EnvironmentBuildStats& stats, std::s
         error = "the BRDF lookup image could not be created";
         return false;
     }
-    const BrdfPushConstants push{.size = lighting::kEnvironmentBrdfLookupSize,
-                                 .sample_count = kEnvironmentBrdfSamples};
     ++stats.jobs;
-    if (!device_.run_compute_job([&](rhi::CommandList& cmd) {
-            const rhi::BindGroupResource resources[] = {
-                {"destination", rhi::StorageTextureView{.image = image.get()}}};
-            record_pass(cmd, brdf_pipeline_, push, push.size, 1, image.get(), kSingleImage,
-                        rhi::ResourceState::ShaderReadOnly, resources);
+    if (!run_graph_job(device_, [&](rg::RenderGraph& graph) {
+            const rg::GraphImageHandle lookup =
+                graph.import_image("environment BRDF", {.image = image.get()});
+            graph.add_pass({.name = "Environment BRDF",
+                            .kind = rg::PassKind::Compute,
+                            .images = {{.image = lookup, .usage = rg::Usage::ComputeWrite}},
+                            .execute = [&](rhi::CommandList& cmd) {
+                                dispatch_brdf_lookup(cmd, brdf_pipeline_, image.get());
+                            }});
         })) {
         error = "the BRDF lookup compute job was refused";
         return false;
@@ -268,17 +252,12 @@ EnvironmentBuildResult EnvironmentBuilder::build(const EnvironmentSource& source
     // One job: the equirect to mip 0 of the source cube, then the source chain and the prefiltered
     // specular chain. The upload left the equirect in ShaderReadOnly.
     ++result.stats.jobs;
-    if (!device_.run_compute_job([&](rhi::CommandList& cmd) {
-            cmd.transition_image(equirect.get(), kSingleImage, rhi::ResourceState::ShaderReadOnly,
-                                 rhi::ResourceState::ComputeShaderReadOnly);
-            const FaceSizePushConstants push{.face_size = source_face};
-            const rhi::BindGroupResource resources[] = {
-                {"equirect", rhi::SampledTextureView{.image = equirect.get()}},
-                {"destination", rhi::StorageTextureView{.image = source_cube.get()}},
-                {"linear_clamp", rhi::StaticSampler::LinearClamp}};
-            record_pass(cmd, equirect_pipeline_, push, source_face, kCubeFaces, source_cube.get(),
-                        cube_level(0), rhi::ResourceState::ComputeShaderReadOnly, resources);
-            record_filter_chains(cmd, source_cube.get(), source_face, source_mips, specular.get());
+    if (!run_graph_job(device_, [&](rg::RenderGraph& graph) {
+            add_build_passes(graph, {.equirect = equirect.get(),
+                                     .source_cube = source_cube.get(),
+                                     .source_face = source_face,
+                                     .source_mips = source_mips,
+                                     .specular = specular.get()});
         })) {
         return fail("the environment compute job was refused");
     }
@@ -290,144 +269,58 @@ EnvironmentBuildResult EnvironmentBuilder::build(const EnvironmentSource& source
     return result;
 }
 
-void EnvironmentBuilder::record_filter_chains(rhi::CommandList& cmd, rhi::ImageHandle source_cube,
-                                              std::uint32_t source_face, std::uint32_t source_mips,
-                                              rhi::ImageHandle specular) const {
-    // One box downsample per further mip of the source chain: each reads the level the previous
-    // one wrote, which its last transition released.
-    for (std::uint32_t mip = 1; mip < source_mips; ++mip) {
-        const FaceSizePushConstants push{.face_size =
-                                             rhi::sampled_image_mip_extent(source_face, mip)};
-        const rhi::BindGroupResource resources[] = {
-            {"source", rhi::SampledTextureView{.image = source_cube, .base_mip = mip - 1}},
-            {"destination", rhi::StorageTextureView{.image = source_cube, .mip = mip}},
-            {"linear_clamp", rhi::StaticSampler::LinearClamp}};
-        record_pass(cmd, downsample_pipeline_, push, push.face_size, kCubeFaces, source_cube,
-                    cube_level(mip), rhi::ResourceState::ComputeShaderReadOnly, resources);
+void EnvironmentBuilder::add_build_passes(rg::RenderGraph& graph, const BuildImages& images) const {
+    const rg::GraphImageHandle equirect =
+        graph.import_image("equirect", {.image = images.equirect,
+                                        .initial_state = rhi::ResourceState::ShaderReadOnly});
+    const rg::GraphImageHandle source =
+        graph.import_image("source cube", {.image = images.source_cube,
+                                           .mip_levels = images.source_mips,
+                                           .array_layers = kCubeFaces});
+    const rg::GraphImageHandle specular =
+        graph.import_image("specular", {.image = images.specular,
+                                        .mip_levels = lighting::kEnvironmentSpecularMipCount,
+                                        .array_layers = kCubeFaces});
+    graph.add_pass(
+        {.name = "Environment cube",
+         .kind = rg::PassKind::Compute,
+         .images = {{.image = equirect, .usage = rg::Usage::ComputeRead},
+                    {.image = source, .usage = rg::Usage::ComputeWrite, .range = cube_level(0)}},
+         .execute = [this, images](rhi::CommandList& cmd) {
+             const FaceSizePushConstants push{.face_size = images.source_face};
+             cmd.bind_pipeline(equirect_pipeline_);
+             cmd.bind_group(equirect_pipeline_, "pass",
+                            {{"equirect", rhi::SampledTextureView{.image = images.equirect}},
+                             {"destination", rhi::StorageTextureView{.image = images.source_cube}},
+                             {"linear_clamp", rhi::StaticSampler::LinearClamp}});
+             cmd.push_constants(equirect_pipeline_, &push, sizeof(push));
+             cmd.dispatch(environment_groups(images.source_face),
+                          environment_groups(images.source_face), kCubeFaces);
+         }});
+    for (std::uint32_t mip = 1; mip < images.source_mips; ++mip) {
+        graph.add_pass(
+            {.name = std::format("Environment cube mip {}", mip),
+             .kind = rg::PassKind::Compute,
+             .images =
+                 {{.image = source, .usage = rg::Usage::ComputeRead, .range = cube_level(mip - 1)},
+                  {.image = source, .usage = rg::Usage::ComputeWrite, .range = cube_level(mip)}},
+             .execute = [this, images, mip](rhi::CommandList& cmd) {
+                 dispatch_cube_downsample(cmd, downsample_pipeline_, images.source_cube,
+                                          images.source_face, mip);
+             }});
     }
-    // One prefilter per level of the specular chain, the whole source chain as input.
     for (std::uint32_t level = 0; level < lighting::kEnvironmentSpecularMipCount; ++level) {
-        const PrefilterPushConstants push{
-            .face_size =
-                rhi::sampled_image_mip_extent(lighting::kEnvironmentSpecularFaceSize, level),
-            .source_size = source_face,
-            .source_mips = source_mips,
-            .sample_count = kEnvironmentPrefilterSamples,
-            .roughness = static_cast<float>(level) /
-                         static_cast<float>(lighting::kEnvironmentSpecularMipCount - 1)};
-        const rhi::BindGroupResource resources[] = {
-            {"source", rhi::SampledTextureView{.image = source_cube, .mip_count = source_mips}},
-            {"destination", rhi::StorageTextureView{.image = specular, .mip = level}},
-            {"linear_clamp", rhi::StaticSampler::LinearClamp}};
-        record_pass(cmd, prefilter_pipeline_, push, push.face_size, kCubeFaces, specular,
-                    cube_level(level), rhi::ResourceState::ShaderReadOnly, resources);
+        graph.add_pass({.name = std::format("Environment specular {}", level),
+                        .kind = rg::PassKind::Compute,
+                        .images = {{.image = source, .usage = rg::Usage::ComputeRead},
+                                   {.image = specular,
+                                    .usage = rg::Usage::ComputeWrite,
+                                    .range = cube_level(level)}},
+                        .execute = [this, images, level](rhi::CommandList& cmd) {
+                            dispatch_prefilter(cmd, prefilter_pipeline_, images.source_cube,
+                                               images.source_face, images.specular, level);
+                        }});
     }
-}
-
-EnvironmentBuildResult EnvironmentBuilder::build_sky(const SkyEnvironmentSource& source) {
-    EnvironmentBuildResult result;
-    constexpr std::uint32_t source_face = kSkyEnvironmentSourceFaceSize;
-    const std::uint32_t source_mips = rhi::sampled_image_full_chain(source_face, source_face);
-    result.stats.source_face_size = source_face;
-
-    const auto started = std::chrono::steady_clock::now();
-    const auto fail = [&](std::string cause) -> EnvironmentBuildResult {
-        result.stats.job_milliseconds =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
-                .count();
-        AURORE_LOG_ERROR("SceneRenderer", "Sky environment build failed: {}", cause);
-        result.error = std::move(cause);
-        return std::move(result);
-    };
-    if (!source.sky_view.valid() || !source.diffuse_output.valid()) {
-        return fail("the sky view or the diffuse output is not valid");
-    }
-
-    std::string error;
-    if (!ensure_brdf_lookup(result.stats, error)) {
-        return fail(std::move(error));
-    }
-    const auto make_cube = [&](std::uint32_t face, std::uint32_t mips) {
-        return device_.create_sampled_image(
-            {.width = face,
-             .height = face,
-             .mip_levels = mips,
-             .array_layers = kCubeFaces,
-             .cube = true,
-             .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage},
-            {});
-    };
-    ImageGuard source_cube(device_);
-    source_cube.reset(make_cube(source_face, source_mips));
-    if (!source_cube.get().valid()) {
-        return fail("the sky source cube image could not be created");
-    }
-    ImageGuard specular(device_);
-    specular.reset(
-        make_cube(lighting::kEnvironmentSpecularFaceSize, lighting::kEnvironmentSpecularMipCount));
-    if (!specular.get().valid()) {
-        return fail("the sky specular cube image could not be created");
-    }
-
-    const lighting::AtmosphereParams& params = source.params;
-    const SkyCubePushConstants sky_push{
-        .camera_position = {params.camera_position[0], params.camera_position[1],
-                            params.camera_position[2]},
-        .face_size = source_face,
-        .sun_direction = {params.sun_direction[0], params.sun_direction[1],
-                          params.sun_direction[2]},
-        .bottom_radius = params.bottom_radius,
-        .sun_illuminance = {params.sun_illuminance[0], params.sun_illuminance[1],
-                            params.sun_illuminance[2]},
-        ._pad0 = 0.0F};
-    const DiffuseProjectionPushConstants diffuse_push{
-        .face_size = kSkyEnvironmentDiffuseFaceSize,
-        .lod = static_cast<float>(kSkyEnvironmentDiffuseMip)};
-    ++result.stats.jobs;
-    if (!device_.run_compute_job([&](rhi::CommandList& cmd) {
-            // 1. The sky radiance into mip 0 of the source cube. The sky view is sampled in
-            // ComputeShaderReadOnly and handed back in ShaderReadOnly, where the frames read it.
-            cmd.transition_image(source.sky_view, kSingleImage, rhi::ResourceState::ShaderReadOnly,
-                                 rhi::ResourceState::ComputeShaderReadOnly);
-            const rhi::BindGroupResource sky_resources[] = {
-                {"skyView", rhi::SampledTextureView{.image = source.sky_view}},
-                {"destination", rhi::StorageTextureView{.image = source_cube.get()}},
-                {"linear_clamp", rhi::StaticSampler::LinearClamp}};
-            record_pass(cmd, sky_cube_pipeline_, sky_push, source_face, kCubeFaces,
-                        source_cube.get(), cube_level(0), rhi::ResourceState::ComputeShaderReadOnly,
-                        sky_resources);
-            cmd.transition_image(source.sky_view, kSingleImage,
-                                 rhi::ResourceState::ComputeShaderReadOnly,
-                                 rhi::ResourceState::ShaderReadOnly);
-            // 2 and 3. The source chain and the prefiltered specular chain, as for an image.
-            record_filter_chains(cmd, source_cube.get(), source_face, source_mips, specular.get());
-            // 4. The diffuse coefficients on the GPU. Earlier frames' fragment shaders and fog
-            // injection read the buffer: their reads finish first.
-            cmd.memory_barrier(rhi::ResourceState::ShaderReadOnly,
-                               rhi::ResourceState::ComputeWrite);
-            cmd.memory_barrier(rhi::ResourceState::ComputeShaderReadOnly,
-                               rhi::ResourceState::ComputeWrite);
-            cmd.bind_pipeline(diffuse_projection_pipeline_);
-            cmd.bind_group(
-                diffuse_projection_pipeline_, "pass",
-                {{"source",
-                  rhi::SampledTextureView{.image = source_cube.get(), .mip_count = source_mips}},
-                 {"coefficients", rhi::BufferRange{.buffer = source.diffuse_output,
-                                                   .size = lighting::kEnvironmentDiffuseShSize}},
-                 {"linear_clamp", rhi::StaticSampler::LinearClamp}});
-            cmd.push_constants(diffuse_projection_pipeline_, &diffuse_push, sizeof(diffuse_push));
-            cmd.dispatch(1, 1, 1);
-        })) {
-        return fail("the sky environment compute job was refused");
-    }
-
-    result.stats.job_milliseconds =
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
-            .count();
-    result.map.emplace(device_, specular.release(),
-                       lighting::make_environment_params(lighting::DiffuseSh{},
-                                                         lighting::kEnvironmentSpecularMipCount));
-    return result;
 }
 
 } // namespace aurore::scene_renderer

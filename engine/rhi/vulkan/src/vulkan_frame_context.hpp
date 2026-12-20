@@ -8,8 +8,6 @@
 namespace aurore::rhi {
 
 struct FrameData {
-    VkCommandPool command_pool = VK_NULL_HANDLE;
-    VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     VkFence in_flight_fence = VK_NULL_HANDLE;
     VkSemaphore image_available_semaphore = VK_NULL_HANDLE;
 };
@@ -18,7 +16,7 @@ class VulkanFrameContext {
 public:
     static constexpr uint32_t kMaxFramesInFlight = 2;
 
-    VulkanFrameContext(VkDevice device, uint32_t queue_family_index);
+    explicit VulkanFrameContext(VkDevice device);
     ~VulkanFrameContext();
 
     VulkanFrameContext(const VulkanFrameContext&) = delete;

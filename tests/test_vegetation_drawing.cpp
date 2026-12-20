@@ -27,6 +27,7 @@
 #include "counting_device.hpp"
 #include "fake_rhi.hpp"
 #include "frame_block.hpp"
+#include "view_graph.hpp"
 
 using namespace aurore;
 using namespace aurore::scene_renderer;
@@ -324,7 +325,7 @@ public:
     std::vector<test::GroupBind> group_binds;
     std::vector<Indirect> indirect;
     std::vector<std::uint64_t> instance_offsets; // binding 2's offset at each indirect draw
-    std::vector<std::pair<rhi::ResourceState, rhi::ResourceState>> barriers;
+    std::vector<rhi::BufferBarrier> buffer_barriers;
     std::uint64_t bound_instance_offset = 0;
     rhi::PipelineHandle bound_pipeline{};
     std::vector<rhi::PipelineHandle> indirect_pipelines; // the pipeline of each indirect draw
@@ -353,8 +354,20 @@ public:
                     std::span<const rhi::BindGroupResource> resources) override {
         group_binds.emplace_back(pipeline, group, resources);
     }
-    void memory_barrier(rhi::ResourceState before, rhi::ResourceState after) override {
-        barriers.emplace_back(before, after);
+    void barriers(std::span<const rhi::ImageBarrier>, std::span<const rhi::BufferBarrier> buffers,
+                  std::span<const rhi::AliasingBarrier>) override {
+        buffer_barriers.insert(buffer_barriers.end(), buffers.begin(), buffers.end());
+    }
+    // The states the graph took `buffer` through, in order.
+    [[nodiscard]] std::vector<std::pair<rhi::ResourceState, rhi::ResourceState>>
+    state_changes(rhi::BufferHandle buffer) const {
+        std::vector<std::pair<rhi::ResourceState, rhi::ResourceState>> changes;
+        for (const rhi::BufferBarrier& barrier : buffer_barriers) {
+            if (barrier.buffer == buffer) {
+                changes.emplace_back(barrier.before, barrier.after);
+            }
+        }
+        return changes;
     }
 };
 
@@ -389,6 +402,7 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
           "[scene_renderer][vegetation]") {
     test::CountingDevice device;
     SceneRenderer renderer(device, scene_desc());
+    test::ViewGraph view(device);
     const std::vector<VegetationTypeInput> types = {{.draw_distance = 60.0F,
                                                      .cast_shadows = true,
                                                      .radius = 1.0F,
@@ -412,13 +426,17 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
     CHECK(params.flags == kVegetationFlagActive);
 
     VegetationRecorder cmd;
-    renderer.record_prepasses(cmd);
-    renderer.record_scene(cmd, {});
+    view.record(renderer, cmd);
     REQUIRE_FALSE(cmd.labels.empty());
-    CHECK(cmd.labels.front() == "Vegetation culling");
+    // The argument reset and one culling pass per view, before the cascades.
+    REQUIRE(cmd.labels.size() > 6);
+    CHECK(std::vector(cmd.labels.begin(), cmd.labels.begin() + 7) ==
+          std::vector<std::string>{"Vegetation arguments", "Vegetation culling 0",
+                                   "Vegetation culling 1", "Vegetation culling 2",
+                                   "Vegetation culling 3", "Vegetation culling 4",
+                                   "Shadow cascade 0"});
 
-    // One storage-buffer bind of the whole vegetation buffer, the argument reset and one
-    // culling dispatch per view (the light culling and other passes also dispatch).
+    // Each binds the whole vegetation buffer.
     const auto vegetation_bind =
         std::ranges::find_if(cmd.group_binds, [](const test::GroupBind& bind) {
             return bind.buffer("vegetation").valid();
@@ -445,14 +463,21 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
     CHECK(cmd.indirect[9].offset == vegetation_args_offset(layout, 2, 0, 1));
     CHECK(cmd.instance_offsets[9] == vegetation_output_offset(layout, 0, bases[1]));
 
-    // The compute writes are ordered after the previous frame's indirect/instance reads and
-    // before this frame's.
-    const auto has = [&](rhi::ResourceState before, rhi::ResourceState after) {
-        return std::ranges::find(cmd.barriers, std::pair{before, after}) != cmd.barriers.end();
-    };
-    CHECK(has(rhi::ResourceState::IndirectArgumentRead, rhi::ResourceState::ComputeWrite));
-    CHECK(has(rhi::ResourceState::ComputeWrite, rhi::ResourceState::IndirectArgumentRead));
-    CHECK(has(rhi::ResourceState::ComputeWrite, rhi::ResourceState::VertexBufferRead));
+    // The first write waits for the previous frame's draws, each dispatch for the one before it,
+    // and both reads of this frame's draws for the last one. The indirect reads then join the
+    // state the next frame waits for.
+    using State = rhi::ResourceState;
+    const std::pair rewrite{State::ComputeReadWrite, State::ComputeReadWrite};
+    CHECK(cmd.state_changes(buffer) == std::vector<std::pair<State, State>>{
+                                           {State::VertexBufferRead, State::ComputeReadWrite},
+                                           rewrite,
+                                           rewrite,
+                                           rewrite,
+                                           rewrite,
+                                           rewrite,
+                                           {State::ComputeReadWrite, State::IndirectArgumentRead},
+                                           {State::ComputeReadWrite, State::VertexBufferRead},
+                                           {State::IndirectArgumentRead, State::VertexBufferRead}});
 
     // The initial bytes: the stored plants at their offset.
     const std::vector<std::uint8_t>& stored = device.bytes(buffer);
@@ -472,8 +497,7 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
     // Without shadows only the main view is culled and drawn.
     renderer.begin_frame(frame({}, &vegetation));
     VegetationRecorder unshadowed;
-    renderer.record_prepasses(unshadowed);
-    renderer.record_scene(unshadowed, {});
+    view.record(renderer, unshadowed);
     CHECK(unshadowed.indirect.size() == 2);
 }
 
@@ -481,11 +505,11 @@ TEST_CASE("no vegetation, or one that cannot be drawn, records no culling and no
           "[scene_renderer][vegetation]") {
     test::CountingDevice device;
     SceneRenderer renderer(device, scene_desc());
+    test::ViewGraph view(device);
     const lighting::LightData lights[] = {sun()};
     renderer.begin_frame(frame(lights, nullptr));
     VegetationRecorder none;
-    renderer.record_prepasses(none);
-    renderer.record_scene(none, {});
+    view.record(renderer, none);
     CHECK(none.indirect.empty());
     CHECK(renderer.frame_stats().vegetation_instances == 0);
     CHECK(test::SceneBlock(device, renderer).vegetation().flags == 0);
@@ -498,8 +522,7 @@ TEST_CASE("no vegetation, or one that cannot be drawn, records no culling and no
     const std::size_t buffers_before = device.buffers_created();
     renderer.begin_frame(frame(lights, &broken));
     VegetationRecorder refused;
-    renderer.record_prepasses(refused);
-    renderer.record_scene(refused, {});
+    view.record(renderer, refused);
     CHECK(refused.indirect.empty());
     CHECK(device.buffers_created() == buffers_before);
     CHECK(test::SceneBlock(device, renderer).vegetation().flags == 0);
@@ -723,9 +746,9 @@ TEST_CASE("the plants draw with the FOLIAGE vertex stages in every view",
     CHECK(params.wind[0] == 4.0F);
     CHECK(params.wind_time == 9.5F);
 
+    test::ViewGraph view(device);
     VegetationRecorder cmd;
-    renderer.record_prepasses(cmd);
-    renderer.record_scene(cmd, {});
+    view.record(renderer, cmd);
     REQUIRE(cmd.indirect_pipelines.size() == 10);
     for (std::uint32_t cascade = 0; cascade < shadows::kCascadeCount; ++cascade) {
         CAPTURE(cascade);

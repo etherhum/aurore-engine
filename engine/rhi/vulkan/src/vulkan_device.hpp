@@ -11,6 +11,7 @@
 #include "vulkan_common.hpp"
 #include "vulkan_deletion_queue.hpp"
 #include "vulkan_device_selection.hpp"
+#include "vulkan_frame_commands.hpp"
 #include "vulkan_frame_context.hpp"
 #include "vulkan_instance.hpp"
 #include "vulkan_pipeline.hpp"
@@ -42,6 +43,14 @@ public:
     void destroy_buffer(BufferHandle buffer) override;
 
     ImageHandle create_image(const ImageDesc& desc) override;
+    [[nodiscard]] MemoryRequirements memory_requirements(const ImageDesc& desc) const override;
+    [[nodiscard]] MemoryRequirements memory_requirements(const BufferDesc& desc) const override;
+    MemoryHandle create_memory(const MemoryRequirements& requirements) override;
+    void destroy_memory(MemoryHandle memory) override;
+    ImageHandle create_placed_image(const ImageDesc& desc, MemoryHandle memory,
+                                    std::uint64_t offset) override;
+    BufferHandle create_placed_buffer(const BufferDesc& desc, MemoryHandle memory,
+                                      std::uint64_t offset) override;
     void destroy_image(ImageHandle image) override;
     [[nodiscard]] std::optional<std::array<std::uint32_t, 2>>
     read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, std::uint32_t y) override;
@@ -100,7 +109,7 @@ private:
 
     // The steps of render_frame after the fence reset. record_frame without a callback records the
     // minimal frame (the swapchain image's transitions only).
-    void record_frame(const FrameData& frame, std::uint32_t image_index,
+    void record_frame(std::uint32_t image_index,
                       const std::function<void(CommandList&)>& record_commands);
     void submit_frame(const FrameData& frame, std::uint32_t image_index);
     // VK_SUCCESS also for an out-of-date or suboptimal swapchain, recreated by the next frame.
@@ -122,6 +131,7 @@ private:
     std::uint32_t budget_frame_ = 0;
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanFrameContext> frame_context_;
+    std::unique_ptr<VulkanFrameCommands> frame_commands_;
     std::unique_ptr<VulkanTimings> timings_;
     std::unique_ptr<VulkanResourceManager> resources_;
     // Every submission but the frames' (0044:T005). Uses resources_' allocator.

@@ -16,6 +16,19 @@ namespace aurore::rhi {
 // The size of one draw_indexed_indirect record (VkDrawIndexedIndirectCommand): five 32-bit words.
 inline constexpr std::uint32_t kDrawIndexedIndirectCommandSize = 20;
 
+// What an attachment holds when a pass begins, and whether its result is kept. Discard leaves
+// undefined contents; on tile GPUs it saves the memory traffic of a load or a store.
+enum class LoadOp : std::uint8_t { Clear, Load, Discard };
+enum class StoreOp : std::uint8_t { Store, Discard };
+
+struct AttachmentOps {
+    LoadOp load = LoadOp::Clear;
+    StoreOp store = StoreOp::Store;
+
+    friend constexpr bool operator==(const AttachmentOps&, const AttachmentOps&) noexcept = default;
+};
+
+// The clear values apply to LoadOp::Clear. Without a colour image the pass is depth-only.
 struct OffscreenRenderingDesc {
     ImageHandle color_image{};
     ImageHandle depth_image{};
@@ -23,6 +36,11 @@ struct OffscreenRenderingDesc {
     float clear_depth = 1.0F;
     ImageHandle auxiliary_color_image{};
     std::array<std::uint32_t, 4> auxiliary_clear_color{};
+    AttachmentOps color_ops{};
+    AttachmentOps depth_ops{};
+    AttachmentOps auxiliary_ops{};
+    // The layer of a depth array to render into.
+    std::uint32_t depth_layer = 0;
 };
 
 // Records GPU commands for one frame (Device::render_frame) or one compute job
@@ -37,16 +55,37 @@ public:
     virtual void begin_label(std::string_view /*name*/) {}
     virtual void end_label() noexcept {}
 
+    // The list that records this frame's work for the async compute queue, or nullptr without
+    // DeviceCapabilities::async_compute and in a compute job. It takes the commands of a compute
+    // job. It belongs to this list and is the same one for the whole frame.
+    //
+    // The two queues run side by side. The async work of a frame starts after all graphics work of
+    // earlier frames and after the uploads; any other order needs signal() and wait(), which also
+    // make the results of one queue visible to the other. A barrier recorded on one queue does not
+    // wait for the other.
+    [[nodiscard]] virtual CommandList* async_compute() {
+        return nullptr;
+    }
+    // The point after everything recorded on this list so far, for a wait() of the other list in
+    // the same frame. Both calls may split the work into submissions: never inside a label or a
+    // rendering, and what is bound must be bound again.
+    [[nodiscard]] virtual QueuePoint signal() {
+        return {};
+    }
+    // What this list records from here on runs after `point`. A point of its own queue, or one it
+    // already waited for, records nothing.
+    virtual void wait(QueuePoint /*point*/) {}
+
     // Transitions the current swapchain image between states (ADR-0006). The device's frame
     // orchestration calls it around begin_rendering()/end_rendering().
     virtual void transition_swapchain_image(SwapchainImageBarrier barrier) = 0;
 
-    // Begins dynamic rendering into the current swapchain image, clearing it to `clear_color`
-    // (RGBA, 0..1). A valid `depth_image` is bound as the depth attachment and cleared to
-    // `clear_depth`; it must already be in ResourceState::DepthAttachmentWrite.
+    // Begins dynamic rendering into the current swapchain image, by default cleared to
+    // `clear_color` (RGBA, 0..1) and stored. A valid `depth_image` is bound as the depth attachment
+    // (`clear_depth`, `depth_ops`); it must already be in ResourceState::DepthAttachmentWrite.
     virtual void begin_rendering(const float clear_color[4],
-                                 ImageHandle depth_image = ImageHandle{},
-                                 float clear_depth = 1.0F) = 0;
+                                 ImageHandle depth_image = ImageHandle{}, float clear_depth = 1.0F,
+                                 AttachmentOps color_ops = {}, AttachmentOps depth_ops = {}) = 0;
     virtual void end_rendering() = 0;
 
     // Depth-only rendering into one `layer` of an image array at a square `resolution`
@@ -57,8 +96,8 @@ public:
                                         std::uint32_t resolution, float clear_depth = 1.0F) = 0;
 
     // Owned offscreen color/depth rendering with one optional R32G32_UINT
-    // auxiliary attachment (ADR-0017). All images must share the primary
-    // extent and already be in their attachment-write states. The caller
+    // auxiliary attachment (ADR-0017), or depth-only rendering. All images must share the
+    // primary extent and already be in their attachment-write states. The caller
     // owns first-use and same-state reuse barriers. Auxiliary clears are
     // unsigned words, never floats. Pair with end_rendering().
     virtual void begin_offscreen_rendering(const OffscreenRenderingDesc& desc) = 0;
@@ -118,6 +157,21 @@ public:
     // nothing is recorded then.
     virtual void transition_image(ImageHandle image, const ImageSubresourceRange& range,
                                   ResourceState before, ResourceState after) = 0;
+
+    // Records every barrier as one batch, so the GPU waits once for all of them (ADR-0044
+    // Decision 1). The render graph derives them; the same rules as transition_image apply.
+    // Throws std::invalid_argument for an image or buffer that is not live or a range outside its
+    // image; nothing is recorded then. An empty batch records nothing. The layout change of an
+    // image barrier that discards also waits for `memory`, so an image can take over aliased
+    // memory.
+    virtual void barriers(std::span<const ImageBarrier> images,
+                          std::span<const BufferBarrier> buffers,
+                          std::span<const AliasingBarrier> memory = {}) = 0;
+
+    // Writes `value` to every 32-bit word of a range of a TransferDst buffer in the TransferDst
+    // state. Throws std::invalid_argument for a buffer that is not live, or an empty, unaligned (4
+    // bytes) or too large range.
+    virtual void fill_buffer(const BufferRange& range, std::uint32_t value) = 0;
 
     // Dispatches the bound compute pipeline (bind_pipeline takes either kind). The caller orders
     // what the dispatch writes before its readers with transition_image or memory_barrier.

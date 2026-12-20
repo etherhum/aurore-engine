@@ -41,18 +41,21 @@ CommandResult logs(const json& arguments) {
 
 } // namespace
 
-void register_session_commands(CommandRegistry& commands, const rhi::Device& device) {
+void register_session_commands(CommandRegistry& commands, const rhi::Device& device,
+                               const render_graph::TransientPool& transients) {
     commands.add(Command{
         .spec = {.name = "editor.frame",
                  .label = "Frame",
                  .description =
-                     "Read the frame number, device capabilities and device-local memory budget.",
+                     "Read the frame number, device capabilities, device-local memory budget and "
+                     "the transient memory of the last frame.",
                  .arguments = {}},
         .disabled_reason = {},
         .execute =
-            [&device](const json&) {
+            [&device, &transients](const json&) {
                 const auto& caps = device.capabilities();
                 const auto budget = device.memory_budget();
+                const auto transient = transients.last_frame_memory();
                 return CommandResult::success(
                     {},
                     {{"frames_in_flight", device.frames_in_flight()},
@@ -67,12 +70,16 @@ void register_session_commands(CommandRegistry& commands, const rhi::Device& dev
                        {"multi_draw_indirect", caps.multi_draw_indirect},
                        {"indirect_count", caps.indirect_count},
                        {"timestamps", caps.timestamps},
+                       {"async_compute", caps.async_compute},
                        {"unified_memory", caps.unified_memory},
                        {"memory_budget", caps.memory_budget},
                        {"hardware_ray_tracing", caps.hardware_ray_tracing}}},
                      {"memory_budget",
-                      {{"usage_bytes", budget.usage_bytes},
-                       {"budget_bytes", budget.budget_bytes}}}});
+                      {{"usage_bytes", budget.usage_bytes}, {"budget_bytes", budget.budget_bytes}}},
+                     {"transient_memory",
+                      {{"mode", render_graph::transient_mode_name(transients.mode())},
+                       {"requested_bytes", transient.requested_bytes},
+                       {"allocated_bytes", transient.allocated_bytes}}}});
             },
     });
     commands.add(Command{
@@ -90,6 +97,36 @@ void register_session_commands(CommandRegistry& commands, const rhi::Device& dev
                                 .description = "Maximum lines to return, from 1 to 256."}}},
         .disabled_reason = {},
         .execute = logs,
+    });
+}
+
+void register_quality_command(CommandRegistry& commands, std::function<QualityState()> state) {
+    commands.add(Command{
+        .spec = {.name = "view.quality",
+                 .label = "Quality",
+                 .description = "Read the quality level and, for every level, the device memory of "
+                                "the shadow map and of the fog at the viewport's size.",
+                 .arguments = {}},
+        .disabled_reason = {},
+        .execute =
+            [state = std::move(state)](const json&) {
+                const QualityState now = state();
+                auto levels = json::object();
+                for (const scene_renderer::QualityLevel level : scene_renderer::kQualityLevels) {
+                    const auto profile = scene_renderer::quality_profile(level);
+                    levels[scene_renderer::quality_level_name(level)] = {
+                        {"shadow_map_bytes", scene_renderer::shadow_map_bytes(profile.shadows)},
+                        {"fog_bytes",
+                         scene_renderer::fog_volume_bytes(
+                             profile.fog, static_cast<std::uint32_t>(now.render_size.width),
+                             static_cast<std::uint32_t>(now.render_size.height))}};
+                }
+                return CommandResult::success(
+                    {}, {{"level", scene_renderer::quality_level_name(now.level)},
+                         {"width", now.render_size.width},
+                         {"height", now.render_size.height},
+                         {"levels", std::move(levels)}});
+            },
     });
 }
 

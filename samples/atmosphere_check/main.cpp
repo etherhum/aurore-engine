@@ -1,7 +1,7 @@
 // atmosphere_check - 0035:T001a, T002a and T002b (ADR-0033 sections 1, 3 and 4) real-GPU check of
 // the atmosphere lookups. The scene renderer builds the transmittance and multiple-scattering
 // lookups and the per-frame aerial-perspective volume in-frame for a sky
-// (SceneRenderer::record_prepasses); a full-screen pass copies the lookups of the renderer's frame
+// (SceneRenderer::add_passes); a full-screen pass copies the lookups of the renderer's frame
 // block (SceneRenderer::frame_block) or one slice of the volume into an R32G32_UINT target as raw
 // float bits,
 // which are read back texel by texel (Device::read_image_pixel_uint2_sync) and compared with the
@@ -24,6 +24,7 @@
 #include <aurore/lighting/environment.hpp>
 #include <aurore/lighting/fog.hpp>
 #include <aurore/platform/application.hpp>
+#include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
@@ -49,6 +50,7 @@ using aurore::platform::Application;
 using aurore::platform::WindowDesc;
 namespace rhi = aurore::rhi;
 namespace lighting = aurore::lighting;
+namespace render_graph = aurore::render_graph;
 namespace scene_renderer = aurore::scene_renderer;
 namespace shader_system = aurore::shader_system;
 
@@ -82,7 +84,6 @@ struct Targets {
     rhi::ImageHandle color{};
     rhi::ImageHandle depth{};
     rhi::ImageHandle bits{};
-    bool initialised = false;
 };
 
 struct ErrorStats {
@@ -135,6 +136,7 @@ int main() {
         renderer_desc.light_culling = true;
         renderer_desc.atmosphere = true;
         scene_renderer::SceneRenderer renderer(*device, renderer_desc);
+        render_graph::TransientPool transient_pool(*device);
 
         shader_system::ShaderLibrary shaders(aurore::core::path_from_utf8(AURORE_SHADERS_DIR),
                                              device->capabilities().shader_format);
@@ -220,7 +222,17 @@ int main() {
             for (int attempt = 0; attempt < 10; ++attempt) {
                 app.window().pump_events();
                 const bool rendered = device->render_frame([&](rhi::CommandList& cmd) {
-                    renderer.record_prepasses(cmd);
+                    // Nothing reads the view's output, so the graph drops its scene and post
+                    // passes.
+                    transient_pool.begin_frame();
+                    render_graph::RenderGraph prepasses(transient_pool);
+                    renderer.add_passes(prepasses,
+                                        {.color = prepasses.create_image(
+                                             "unused", {.width = input.render_width,
+                                                        .height = input.render_height,
+                                                        .format = rhi::Format::R8G8B8A8_SRGB})});
+                    prepasses.compile();
+                    prepasses.execute(cmd);
                     const std::span<const rhi::BindGroupResource> shared = renderer.frame_block();
                     std::vector<rhi::BindGroupResource> frame(shared.begin(), shared.end());
                     for (rhi::BindGroupResource& resource : frame) {
@@ -228,31 +240,33 @@ int main() {
                             resource.value = rhi::BufferRange{.buffer = diffuse};
                         }
                     }
-                    const rhi::ResourceState color_before =
-                        targets.initialised ? rhi::ResourceState::ColorAttachmentWrite
-                                            : rhi::ResourceState::Undefined;
-                    const rhi::ResourceState depth_before =
-                        targets.initialised ? rhi::ResourceState::DepthAttachmentWrite
-                                            : rhi::ResourceState::Undefined;
-                    cmd.transition_image(targets.color, color_before,
-                                         rhi::ResourceState::ColorAttachmentWrite);
-                    cmd.transition_image(targets.depth, depth_before,
-                                         rhi::ResourceState::DepthAttachmentWrite);
-                    cmd.transition_image(targets.bits, color_before,
-                                         rhi::ResourceState::ColorAttachmentWrite);
-                    targets.initialised = true;
-                    cmd.begin_offscreen_rendering({.color_image = targets.color,
-                                                   .depth_image = targets.depth,
-                                                   .auxiliary_color_image = targets.bits});
-                    cmd.bind_pipeline(check_pipeline);
-                    cmd.bind_group(check_pipeline, "frame", frame);
-                    cmd.push_constants(check_pipeline, &push, sizeof(push));
-                    cmd.draw(3);
-                    cmd.end_rendering();
+                    // Each frame replaces the targets, and the readback expects the bits where
+                    // the pass leaves them.
+                    render_graph::RenderGraph copy(transient_pool);
+                    const auto target = [&](const char* name, rhi::ImageHandle image,
+                                            rhi::ResourceState state) {
+                        return copy.import_image(name, {.image = image, .final_state = state});
+                    };
+                    copy.add_pass(
+                        {.name = "Copy",
+                         .color = {{.image = target("color", targets.color,
+                                                    rhi::ResourceState::ColorAttachmentWrite)}},
+                         .auxiliary = {{.image = target("bits", targets.bits,
+                                                        rhi::ResourceState::ColorAttachmentWrite)}},
+                         .depth = {{.image = target("depth", targets.depth,
+                                                    rhi::ResourceState::DepthAttachmentWrite)}},
+                         .execute = [&](rhi::CommandList& list) {
+                             list.bind_pipeline(check_pipeline);
+                             list.bind_group(check_pipeline, "frame", frame);
+                             list.push_constants(check_pipeline, &push, sizeof(push));
+                             list.draw(3);
+                         }});
                     // The swapchain image is cleared so every presented image is defined.
-                    const float clear[4] = {0.0F, 0.0F, 0.0F, 1.0F};
-                    cmd.begin_rendering(clear);
-                    cmd.end_rendering();
+                    copy.add_pass({.name = "Clear",
+                                   .color = {{.image = copy.import_swapchain_image(),
+                                              .clear = {0.0F, 0.0F, 0.0F, 1.0F}}}});
+                    copy.compile();
+                    copy.execute(cmd);
                 });
                 if (rendered) {
                     device->wait_idle();
@@ -338,20 +352,29 @@ int main() {
                 float lod;
                 std::uint32_t _pad[2];
             } push{kFace, 0.0F, {0, 0}};
-            const rhi::ImageSubresourceRange faces{
-                .base_mip = 0, .mip_count = 1, .base_layer = 0, .layer_count = 6};
             const bool projected = device->run_compute_job([&](rhi::CommandList& cmd) {
-                cmd.transition_image(cube, faces, rhi::ResourceState::ShaderReadOnly,
-                                     rhi::ResourceState::ComputeShaderReadOnly);
-                cmd.bind_pipeline(projection);
-                cmd.bind_group(projection, "pass",
-                               {{"source", rhi::SampledTextureView{.image = cube}},
-                                {"coefficients", rhi::BufferRange{.buffer = coefficients}},
-                                {"linear_clamp", rhi::StaticSampler::LinearClamp}});
-                cmd.push_constants(projection, &push, sizeof(push));
-                cmd.dispatch(1, 1, 1);
-                cmd.transition_image(cube, faces, rhi::ResourceState::ComputeShaderReadOnly,
-                                     rhi::ResourceState::ShaderReadOnly);
+                render_graph::RenderGraph graph(transient_pool);
+                const render_graph::GraphImageHandle source =
+                    graph.import_image("cube", {.image = cube,
+                                                .initial_state = rhi::ResourceState::ShaderReadOnly,
+                                                .array_layers = 6});
+                graph.add_pass(
+                    {.name = "Diffuse projection",
+                     .kind = render_graph::PassKind::Compute,
+                     .images = {{.image = source, .usage = render_graph::Usage::ComputeRead}},
+                     .never_cull = true, // the job hands its buffer on itself
+                     .execute = [&](rhi::CommandList& list) {
+                         list.bind_pipeline(projection);
+                         list.bind_group(
+                             projection, "pass",
+                             {{"source", rhi::SampledTextureView{.image = cube}},
+                              {"coefficients", rhi::BufferRange{.buffer = coefficients}},
+                              {"linear_clamp", rhi::StaticSampler::LinearClamp}});
+                         list.push_constants(projection, &push, sizeof(push));
+                         list.dispatch(1, 1, 1);
+                     }});
+                graph.compile();
+                graph.execute(cmd);
             });
             // An image environment with known coefficients of its own, which the buffer's replace.
             lighting::EnvironmentParams own = lighting::make_environment_params({}, 1);
@@ -564,7 +587,8 @@ int main() {
         {
             const lighting::AtmosphereSettings earth{};
             bool unused = false;
-            for (int frame = 0; frame < 3; ++frame) {
+            // An earlier configuration's rebuild, then this one's, each a step per frame.
+            for (int frame = 0; frame < 16; ++frame) {
                 (void)render_copy(&earth,
                                   {.lookup = 3, .channel_pair = 0, .width = 9, .height = 1});
             }

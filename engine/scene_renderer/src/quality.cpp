@@ -1,0 +1,88 @@
+#include <aurore/rhi/descriptor.hpp>
+#include <aurore/scene_renderer/quality.hpp>
+
+namespace aurore::scene_renderer {
+
+const char* quality_level_name(QualityLevel level) noexcept {
+    switch (level) {
+    case QualityLevel::Low:
+        return "low";
+    case QualityLevel::Medium:
+        return "medium";
+    case QualityLevel::High:
+        return "high";
+    case QualityLevel::Ultra:
+        return "ultra";
+    }
+    return "";
+}
+
+std::optional<QualityLevel> quality_level_named(std::string_view name) noexcept {
+    for (const QualityLevel level : kQualityLevels) {
+        if (name == quality_level_name(level)) {
+            return level;
+        }
+    }
+    return std::nullopt;
+}
+
+QualityProfile quality_profile(QualityLevel level) noexcept {
+    switch (level) {
+    case QualityLevel::Low:
+        return {.shadows = {.cascades = 3, .map_size = 1024, .distance_scale = 0.5F},
+                .fog = {.tile_size = 16, .slices = 64},
+                .sky = {.view_width = 96, .view_height = 54, .view_steps = 16},
+                .terrain = {.lod_distance_scale = 1.0F, .finest_lod = 1},
+                .vegetation = {.distance_scale = 0.6F},
+                .grass = {.distance_scale = 0.6F, .density_scale = 0.5F}};
+    case QualityLevel::Medium:
+        return {.shadows = {.cascades = 4, .map_size = 1536, .distance_scale = 0.75F},
+                .fog = {.tile_size = 12, .slices = 96},
+                .sky = {.view_width = 144, .view_height = 81, .view_steps = 24},
+                .terrain = {},
+                .vegetation = {.distance_scale = 0.8F},
+                .grass = {.distance_scale = 0.8F, .density_scale = 0.75F}};
+    case QualityLevel::High:
+        break;
+    case QualityLevel::Ultra:
+        return {.shadows = {.cascades = 4, .map_size = 4096, .distance_scale = 1.0F},
+                .fog = {.tile_size = 8, .slices = 192},
+                .sky = {.view_width = 256, .view_height = 144, .view_steps = 48},
+                .terrain = {.lod_distance_scale = 1.5F, .finest_lod = 0},
+                .vegetation = {.distance_scale = 1.5F},
+                .grass = {.distance_scale = 1.25F, .density_scale = 1.0F}};
+    }
+    return {};
+}
+
+QualityLevel default_quality_level(const rhi::DeviceCapabilities& capabilities,
+                                   const rhi::MemoryBudget& budget) noexcept {
+    constexpr std::uint64_t kGibibyte = std::uint64_t{1} << 30U;
+    constexpr std::uint64_t kHighBytes = 6 * kGibibyte;
+    constexpr std::uint64_t kMediumBytes = 3 * kGibibyte;
+    if (budget.budget_bytes == 0) {
+        return QualityLevel::Medium;
+    }
+    const std::uint64_t bytes =
+        capabilities.unified_memory ? budget.budget_bytes / 2 : budget.budget_bytes;
+    if (bytes >= kHighBytes) {
+        return QualityLevel::High;
+    }
+    return bytes >= kMediumBytes ? QualityLevel::Medium : QualityLevel::Low;
+}
+
+std::uint64_t shadow_map_bytes(const ShadowQuality& quality) noexcept {
+    constexpr std::uint64_t kTexelBytes = 4; // D32_SFLOAT
+    return std::uint64_t{quality.map_size} * quality.map_size * quality.cascades * kTexelBytes;
+}
+
+std::uint64_t fog_volume_bytes(const FogQuality& quality, std::uint32_t width,
+                               std::uint32_t height) noexcept {
+    const auto tiles = [&quality](std::uint32_t pixels) {
+        return (pixels + quality.tile_size - 1) / quality.tile_size;
+    };
+    return 3 * std::uint64_t{rhi::sampled_image_data_bytes(
+                   {.width = tiles(width), .height = tiles(height), .depth = quality.slices})};
+}
+
+} // namespace aurore::scene_renderer

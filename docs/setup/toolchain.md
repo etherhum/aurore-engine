@@ -98,6 +98,17 @@ change pixels even when scene time is frozen.
 of the panel. Resize the panel to see the image fit without stretching.
 Without this option the target follows the panel. Both options work separately.
 
+`--transient-memory <mode>` debugs the memory of the frame graph's temporary
+images and buffers: `aliased` (default), `pooled` (nothing is shared) or
+`clobbered` (filled with NaNs before each first use, so a pass that reads stale
+contents shows it). `aurore golden compare` takes it too, and
+`aurore run editor.frame` reports the bytes of the last frame.
+
+`--async-compute off` keeps every pass on the graphics queue. By default the
+passes marked `AsyncCompute` (sky view and aerial perspective) run beside the
+shadow cascades on the GPU's second queue, when it has one.
+`aurore golden compare` takes the switch too.
+
 ## GPU pass timings
 
 From the repository root with an msvc-debug build and a Vulkan GPU, run
@@ -113,7 +124,7 @@ Preview passes are excluded. The overlay leaves the captured PNG unchanged.
 
 The table uses the last completed submission. A busy GPU can delay updates.
 An unsupported timestamp reads `n/a`. Pass intervals can overlap, so adding
-the rows does not give frame time. Values from a Debug build or an instrumented
+the rows does not give frame time; the **GPU frame** row does. Values from a Debug build or an instrumented
 session are diagnostic only.
 
 To inspect the same labels, launch the editor under RenderDoc on a temporary

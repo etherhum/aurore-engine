@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aurore/core/utf8.hpp>
+#include <aurore/scene_renderer/quality.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -49,6 +50,11 @@ enum class MenuCommand : std::uint8_t {
     // View > Show All Colliders: session-only toggle of the collider outlines of every entity
     // (0026:T003a, ADR-0025 section 8); the selected entity's outline is always drawn.
     ToggleShowAllColliders,
+    // View > Quality (0045:T007): the renderer's quality profile, kept for this machine.
+    QualityLow,
+    QualityMedium,
+    QualityHigh,
+    QualityUltra,
     // The Play menu and the bar's Play controls (ADR-0026 section 5). Play starts Play from edit
     // mode and resumes while paused; Pause holds the simulation; Step (while paused) runs one
     // 1/60 s tick; Stop restores the authored scene.
@@ -74,6 +80,8 @@ struct MenuState {
     bool assets_panel_open = false;
     // "Show All Colliders" is on (the View check mark).
     bool show_all_colliders = false;
+    // The renderer's level (the View > Quality check mark).
+    scene_renderer::QualityLevel quality = scene_renderer::QualityLevel::High;
     // A gizmo drag owns the pointer and an edit interaction is open: nothing that replaces,
     // saves or replays the scene may run until it ends (the shortcuts are gated the same way,
     // ADR-0018 section 3). Quit is always available.
@@ -110,6 +118,10 @@ enum class EditorMode : std::uint8_t { Edit, Playing, Paused };
 [[nodiscard]] const char* menu_shortcut(MenuCommand command) noexcept;
 // One line on what the command does, for the registry's listing.
 [[nodiscard]] const char* menu_description(MenuCommand command) noexcept;
+
+// The level a View > Quality command sets; nullopt for any other command.
+[[nodiscard]] std::optional<scene_renderer::QualityLevel>
+menu_quality_level(MenuCommand command) noexcept;
 
 // What a command calls. The editor fills every member; nothing is owned here. Each operation
 // returns the command's result (0041:T003). The `choose_*` callables show the OS dialogs and
@@ -149,6 +161,8 @@ struct MenuOperations {
     std::function<CommandResult()> toggle_assets_panel;
     // View > Show All Colliders: flips the session-only flag (never persisted).
     std::function<CommandResult()> toggle_show_all_colliders;
+    // View > Quality: from the next frame on; a level the device refuses changes nothing.
+    std::function<CommandResult(scene_renderer::QualityLevel)> set_quality;
     // The Play controls: the editor's PlaySession (start or resume, pause, one tick, stop).
     std::function<CommandResult()> play;
     std::function<CommandResult()> pause;
