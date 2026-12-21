@@ -3,7 +3,6 @@
 // entry, the "why Play does not use it" message and the capsule outline, all through the
 // ImGui-free code the Inspector and the viewport call.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/physics_eligibility.hpp>
@@ -22,16 +21,17 @@
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
 #include "../editor/physics_authoring.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "fake_rhi.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::editor::ColliderShapeKind;
 using aurore::editor::EditHistory;
 using aurore::editor::PhysicsState;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::editor::WorldSegment;
 using aurore::scene_io::Scene;
@@ -50,7 +50,10 @@ constexpr float kInf = std::numeric_limits<float>::infinity();
 
 struct World {
     aurore::test::NullDevice device;
-    AssetManager assets{device};
+    aurore::assets::AssetDatabase assets_db;
+    aurore::residency::ResidencyManager assets_gpu{device, assets_db,
+                                                   aurore::core::jobs::engine_pool()};
+    SceneAssets assets{assets_db, assets_gpu};
     Scene scene;
     SelectionState selection;
     EditHistory history;

@@ -111,6 +111,10 @@ TEST_CASE("the quality levels have names and grow from low to ultra", "[scene_re
             CHECK(profile.sky.view_width > lower.sky.view_width);
             CHECK(profile.vegetation.distance_scale > lower.vegetation.distance_scale);
             CHECK(profile.grass.distance_scale > lower.grass.distance_scale);
+            CHECK(profile.residency.memory_bytes > lower.residency.memory_bytes);
+            CHECK(profile.residency.texture_slots > lower.residency.texture_slots);
+            CHECK(profile.residency.upload_bytes_per_frame >=
+                  lower.residency.upload_bytes_per_frame);
         }
     }
     // Three RGBA16F volumes of 480 x 270 x 128.

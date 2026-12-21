@@ -67,6 +67,9 @@ public:
 
     Texture create_texture_from_file(const std::filesystem::path& path) override;
     Texture create_texture(const TextureDesc& desc, std::span<const std::byte> pixels) override;
+    Texture begin_texture(const TextureDesc& desc) override;
+    void upload_texture_rows(Texture texture, std::uint32_t first_row,
+                             std::span<const std::byte> pixels) override;
     void destroy_texture(Texture texture) override;
 
     [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override;
@@ -99,8 +102,9 @@ public:
     }
 
 private:
-    // Shared texture path of create_texture and create_texture_from_file: allocates the bindless
-    // slot first (so exhaustion creates no image), uploads, and writes the descriptor. Returns an
+    // Shared texture path of create_texture, begin_texture (no pixels) and
+    // create_texture_from_file: checks for a bindless slot first (so exhaustion creates no image),
+    // uploads, and writes the descriptor. Returns an
     // invalid Texture, with the error logged, on slot exhaustion or an image the backend refuses.
     Texture make_texture(const TextureDesc& desc, const void* pixels, std::size_t size);
 

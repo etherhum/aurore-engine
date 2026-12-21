@@ -26,8 +26,7 @@ target_link_libraries(aurore_shader_system PRIVATE aurore_compiler_options)
 
 # Hot reload (T008, R5) is a Debug-only feature (per ADR-0007/plan.md).
 # AURORE_SHADER_HOT_RELOAD_ENABLED gates hot_reload_watcher.hpp's
-# declarations to a no-op outside Debug, mirroring aurore_core's
-# AURORE_TRACKED_ALLOCATOR_ENABLED pattern.
+# declarations to a no-op outside Debug.
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_sources(aurore_shader_system PRIVATE src/hot_reload_watcher.cpp)
     target_compile_definitions(aurore_shader_system PUBLIC AURORE_SHADER_HOT_RELOAD_ENABLED)

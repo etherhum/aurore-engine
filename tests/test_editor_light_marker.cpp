@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/world/components.hpp>
@@ -16,9 +15,9 @@
 
 #include "../editor/builtin_assets.hpp"
 #include "../editor/light_marker.hpp"
+#include "../editor/scene_assets.hpp"
 #include "fake_rhi.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::core::Mat4;
 using aurore::core::Vec3;
@@ -29,6 +28,7 @@ using aurore::editor::DrawMaterial;
 using aurore::editor::light_marker_model;
 using aurore::editor::MarkerGeometry;
 using aurore::editor::point_marker_geometry;
+using aurore::editor::SceneAssets;
 using aurore::rhi::BufferHandle;
 using aurore::scene_io::Scene;
 using aurore::scene_renderer::Draw;
@@ -98,7 +98,10 @@ constexpr DrawMaterial kMaterial{.material_index = 5, .bindless_texture_index = 
 
 struct World {
     aurore::test::NullDevice device;
-    AssetManager assets{device};
+    aurore::assets::AssetDatabase assets_db;
+    aurore::residency::ResidencyManager assets_gpu{device, assets_db,
+                                                   aurore::core::jobs::engine_pool()};
+    SceneAssets assets{assets_db, assets_gpu};
     Scene scene;
     std::vector<Draw> draws;
 

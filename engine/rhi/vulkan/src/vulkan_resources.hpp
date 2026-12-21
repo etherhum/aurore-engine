@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include <vk_mem_alloc.h>
@@ -66,6 +67,10 @@ struct VulkanImageRecord {
     // image. A 3D image has one layer and one mip level; `view` is then a 3D view and `mip_views`
     // holds one more 3D view of mip 0 (the storage target of the compute side).
     std::uint32_t depth = 1;
+
+    // A texture of begin_texture_image whose pixels are still arriving: the rows of level 0
+    // uploaded so far. Absent for every other image.
+    std::optional<std::uint32_t> uploaded_rows;
 };
 
 // Where a resource lies in a block of create_memory().
@@ -149,6 +154,11 @@ public:
     // the device limit or the format cannot be blitted/filtered for a mip chain.
     [[nodiscard]] ImageHandle create_texture_image(const TextureDesc& desc, const void* pixels,
                                                    std::size_t size, VulkanUploadService& uploads);
+    // The two steps of create_texture_image: the image without pixels, then its rows
+    // (Device::upload_texture_rows, whose errors it throws).
+    [[nodiscard]] ImageHandle begin_texture_image(const TextureDesc& desc);
+    void upload_texture_rows(ImageHandle image, std::uint32_t first_row, const void* pixels,
+                             std::size_t size, VulkanUploadService& uploads);
 
     // Creates a sampled R16G16B16A16_SFLOAT image (Device::create_sampled_image, ADR-0023
     // section 4): `desc` was validated by the caller with sampled_image_desc_error. With `size`

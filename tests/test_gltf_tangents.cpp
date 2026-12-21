@@ -1,5 +1,5 @@
 #include <aurore/assets/gltf_mesh_importer.hpp>
-#include <aurore/assets/mesh_asset.hpp>
+#include <aurore/assets/mesh_data.hpp>
 
 #include <array>
 #include <catch2/catch_approx.hpp>
@@ -14,7 +14,6 @@
 #include <string>
 #include <vector>
 
-#include "counting_device.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::import_gltf_mesh;
@@ -22,7 +21,6 @@ using aurore::assets::ImportedModel;
 using aurore::assets::ImportError;
 using aurore::assets::ImportErrorKind;
 using aurore::assets::MeshAttributeVertex;
-using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_text_file;
 using Catch::Approx;
@@ -140,20 +138,19 @@ Prim quad() {
 }
 
 struct Imported {
-    CountingDevice device;
     ImportedModel model;
     std::vector<MeshAttributeVertex> attributes() const {
-        return device.read_as<MeshAttributeVertex>(model.mesh.attribute_buffer);
+        return model.mesh.attributes;
     }
     std::vector<std::uint32_t> indices() const {
-        return device.read_as<std::uint32_t>(model.mesh.index_buffer);
+        return model.mesh.indices;
     }
 };
 
 Imported import_prim(const Prim& prim) {
     const TempDir dir("aurore_gltf_tangent_");
     Imported imported;
-    imported.model = import_gltf_mesh(write_gltf(dir, prim), imported.device);
+    imported.model = import_gltf_mesh(write_gltf(dir, prim));
     return imported;
 }
 
@@ -274,7 +271,7 @@ TEST_CASE("a vertex whose faces disagree on the tangent is split on import",
     const auto indices = imported.indices();
     REQUIRE(indices.size() == 6);
     CHECK(attributes.size() == 6); // vertices 0 and 2 each gained a duplicate
-    CHECK(imported.model.mesh.index_count == 6);
+    CHECK(imported.model.mesh.indices.size() == 6);
     for (std::size_t corner = 0; corner < 3; ++corner) {
         check_tangent(attributes[indices[corner]], 1, 0, 0, 1);
     }
@@ -282,7 +279,7 @@ TEST_CASE("a vertex whose faces disagree on the tangent is split on import",
         check_tangent(attributes[indices[corner]], 0, 1, 0, -1);
     }
     // Every duplicate keeps its source vertex's position stream entry.
-    const auto positions = imported.device.read_as<Vec3>(imported.model.mesh.vertex_buffer);
+    const auto positions = imported.model.mesh.positions;
     REQUIRE(positions.size() == attributes.size());
     CHECK(positions[indices[0]] == Vec3{0, 0, 0});
     CHECK(positions[indices[3]] == Vec3{0, 0, 0});
@@ -295,41 +292,36 @@ TEST_CASE("a malformed TANGENT accessor refuses the file like a malformed NORMAL
         Prim prim = quad();
         prim.tangents_as_vec3 = std::vector<Vec3>(4, Vec3{1, 0, 0});
         const TempDir dir("aurore_gltf_tangent_");
-        CountingDevice device;
         try {
-            (void)import_gltf_mesh(write_gltf(dir, prim), device);
+            (void)import_gltf_mesh(write_gltf(dir, prim));
             FAIL("expected an ImportError");
         } catch (const ImportError& error) {
             CHECK(error.kind() == ImportErrorKind::InvalidAttribute);
             CHECK_THAT(error.what(), ContainsSubstring("TANGENT"));
         }
-        CHECK(device.buffers_created() == 0);
     }
     SECTION("a TANGENT with the wrong element count") {
         Prim prim = quad();
         prim.tangents = std::vector<Vec4>(3, Vec4{1, 0, 0, 1});
         const TempDir dir("aurore_gltf_tangent_");
-        CountingDevice device;
         try {
-            (void)import_gltf_mesh(write_gltf(dir, prim), device);
+            (void)import_gltf_mesh(write_gltf(dir, prim));
             FAIL("expected an ImportError");
         } catch (const ImportError& error) {
             CHECK(error.kind() == ImportErrorKind::InvalidAttribute);
             CHECK_THAT(error.what(), ContainsSubstring("TANGENT has 3 elements"));
         }
-        CHECK(device.buffers_created() == 0);
     }
 }
 
 TEST_CASE("the committed NormalTangentTest model (no TANGENT) imports with a full basis",
           "[assets][import][tangent][content]") {
-    CountingDevice device;
     const std::filesystem::path model = std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) /
                                         "Assets" / "Models" / "NormalTangentTest" /
                                         "NormalTangentTest.gltf";
-    const ImportedModel imported = import_gltf_mesh(model, device);
+    const ImportedModel imported = import_gltf_mesh(model);
 
-    const auto attributes = device.read_as<MeshAttributeVertex>(imported.mesh.attribute_buffer);
+    const auto& attributes = imported.mesh.attributes;
     REQUIRE_FALSE(attributes.empty());
     for (const MeshAttributeVertex& vertex : attributes) {
         const float length = std::sqrt((vertex.tangent[0] * vertex.tangent[0]) +

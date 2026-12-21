@@ -6,7 +6,7 @@ static const uint kInvalidBindlessIndex = 0xFFFFFFFFu;
 
 // The records of a material table (aurore::materials::MaterialTable), which a draw's material_index
 // selects from.
-static const uint kMaxMaterials = 256;
+static const uint kMaxMaterials = 1024;
 
 // MaterialParams::flags.
 static const uint kMaterialFlagAlphaMask = 1;    // alpha-tested (cut-out)

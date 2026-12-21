@@ -66,7 +66,7 @@ TEST_CASE("AssetId JSON round-trip via to_json/from_json", "[assets]") {
 
 TEST_CASE("AssetId is usable as an unordered_set/map key", "[assets]") {
     // Exercises std::hash<AssetId> - required by plan.md's
-    // AssetManager::cache_ (std::unordered_map<AssetId, MeshAsset>, T006).
+    // the scene mesh map (std::unordered_map<AssetId, MeshAsset>, T006).
     std::unordered_set<AssetId> ids;
     for (int i = 0; i < 100; ++i) {
         ids.insert(AssetId::generate());

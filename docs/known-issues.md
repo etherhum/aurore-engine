@@ -243,28 +243,30 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0010 — Mesh-reference resolution is session-scoped
 
-- **Classification / status / severity:** accepted persistence limitation; ACCEPTED; low (mitigated for the editor by M18/0020, 2026-10-16; the residual is session-scoped procedural ids in samples and the absence of an unload API).
+- **Classification / status / severity:** accepted persistence limitation; ACCEPTED; low (mitigated for the editor by M18/0020, 2026-10-16; the residual is session-scoped procedural ids; assets are unloaded since 0046:T005).
 - **Owner:** [ADR-0011](decisions/ADR-0011-asset-identity.md),
-  [AssetManager contract](../engine/assets/include/aurore/assets/asset_manager.hpp).
+  [ADR-0045](decisions/ADR-0045-jobs-physics-scale-asset-residency.md) Decision 4.
 - File-backed UUIDs persist only with their sidecars. Lost/deleted sidecars
   mint new identity; restore the original when scenes must retain references.
-- Loading a Scene (`Scene::load`) does not itself resolve UUIDs to source
-  paths; since 0020:T003 the editor does it eagerly after every scene build/load
-  through `AssetManager::resolve` (an id that cannot be resolved keeps its entity
-  and reference, is logged once with its cause, is counted in the Scene panel and
-  is not drawn). Other callers (samples) still load source assets explicitly.
-  Procedural meshes mint fresh session-only IDs, so saved procedural references
-  can fail to draw after relaunch. `find` returns null for unloaded IDs;
-  consumers skip those draws.
-- The runtime `MeshRenderer::material` observer was removed by 0022:T004; a material is referenced by the persisted `MaterialRef` asset id and resolved through `AssetManager::resolve_material` (ADR-0021 section 6). Material and texture references now resolve after restart (delivered by 0022:T002-T005, validated live by 0022:T006).
-- ADR-0022 (approved 2026-11-06, implemented by 0023:T002) keeps this limitation for scene content: asset previews load textures, materials and meshes in a transient `AssetManager` scope (`begin_preview()`/`PreviewScope`) outside the resident caches, so browsing does not consume the 1024/256 caps permanently (a real-device smoke of 3000 frames recycled more than 3600 transient texture slots through a 1024-slot table). There is still no unload API; the thumbnail renderer that uses the scope was delivered by 0023:T003 (PR#134). Since 0023:T005a (2026-11-09, human-approved) a transient preview load leaves a reserve for the scene (32 texture and 8 material slots, `Device::free_texture_slots()`/`free_material_slots()`); the resident path may still use every slot, so a scene that fills the tables itself (the live 300-material scene: 254 resident, 46 unresolved with the device's `[critical]` line each) is not prevented by it, only previews are refused (one warning per asset).
+- On scene load the [editor](../editor/asset_resolution.cpp) requests meshes and
+  materials by id. The [database](../engine/assets/include/aurore/assets/asset_database.hpp)
+  resolves file-backed ids through the project catalog. A failed mesh lookup
+  keeps the entity and reference, reports the cause once and counts the missing
+  mesh in the Scene panel. The renderer skips meshes until they are resident.
+- Material and texture references resolve after restart through the persisted
+  material id and its texture references (0022:T002-T006). The built-in cube
+  has a stable id. A procedural mesh with a freshly generated id remains
+  session-only and can fail to draw after relaunch.
+- Previews request residency handles directly (0046:T005-T006). They leave
+  32 texture and 8 material slots for the scene (ADR-0022). The scene can
+  still exhaust the tables by itself.
 - **Approved scheduling (2026-10-13):** M18/project assets and M20/material
   assets in the [approved queue](../MILESTONES.md#approved-scene-authoring-queue-2026-10-13)
   must resolve authored mesh/material/texture references after restart.
   Catalog/import design is **approved** ([ADR-0019](decisions/ADR-0019-project-assets-static-import.md),
   2026-10-15: derived project catalog, built-in cube id, eager resolution that
   keeps unresolved references) and **delivered**: the engine side (`Project`,
-  `AssetCatalog`, `AssetManager::resolve`, the cube's fixed id) by 0020:T001
+  `AssetCatalog`, mesh resolution, the cube's fixed id) by 0020:T001
   (PR#104), the editor resolution (`--project`, `resolve_mesh_references`) by
   0020:T003 (PR#108), and the real-editor save/restart/reload acceptance (a
   saved scene resolved 9 mesh references with 0 unresolved in a moved project,
@@ -272,25 +274,26 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   one diagnostic per id with the references kept) by 0020:T004 (PR#110). The
   editor no longer depends on session-scoped ids; this entry stays ACCEPTED for
   what remains below.
-- **Lifetime:** AssetManager owns CPU map entries and mesh handle values, not
-  RAII GPU allocations: its destruction does not destroy cached mesh buffers; the
-  Device/backend retains and frees remaining GPU records at teardown. Since
-  0022:T002 it also owns the resident textures (keyed by asset id and role) and
-  materials: `~AssetManager` destroys every resident texture through the device's
-  deferred deletion queue and each resident `MaterialInstance` returns its slot when
-  the manager's members are destroyed (ADR-0021 section 8). Consumers must stop
-  using destroyed handles; Device must outlive cache operations. There is still no
-  cache-unload API: a changed or removed texture stays resident and the 1024-texture
-  and 256-material caps fail with a diagnostic (0022:T006 exercised both); the caps
-  are the budget M21 previews must plan for.
+- **Lifetime (0046:T005-T006):** the
+  [ResidencyManager](../engine/residency/include/aurore/residency/residency_manager.hpp)
+  owns every loaded texture, mesh buffer and material slot. Reference-counted
+  handles keep an asset; one nobody references is evicted, least recently used
+  first, when memory or texture slots reach the quality profile's budget, and
+  loads again when asked for. [SceneAssets](../editor/scene_assets.hpp)
+  keeps scene handles, built-ins and materials with unsaved edits. The
+  1,024-texture limit is gone (the device table holds 16,384) and the material
+  table holds 1,024; when assets in use fill it, the next material fails with a
+  diagnostic. Built-in meshes stay owned by their creator.
   See [ADR-0003 ownership](decisions/ADR-0003-renderer-rhi-abstraction.md#resource-ownership-and-teardown).
+- **Loading latency (0046:T008):** the editor waits for mesh and material decode
+  during scene resolution. A large Debug load can exceed the automation client's
+  response timeout even though the editor completes the request. Check the
+  editor log for `Scene reloaded`, `Assets loaded` and unresolved counts before
+  retrying. The upload budget limits bytes per update, not elapsed time.
+  See the [load measurements](performance/residency-load-baseline.md).
 - **Revisit:** cross-launch procedural content or general scene-asset
   resolution is required by an approved feature. Do not call a generated
   sidecar disposable or promise recovery that does not exist.
-  Revisit GPU reclamation separately when an approved workload needs
-  manager replacement/asset eviction before Device shutdown; document the
-  ownership/observer boundary first, rather than assuming CPU-map removal
-  releases GPU memory. No unload API is introduced by this registry.
 
 ## KI-0011 — glTF import is a bounded geometry slice
 
@@ -518,3 +521,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Workaround:** use a project path representable in the active code page. Keep scene paths within the separate 511-byte UTF-8 field limit.
 - **Exit:** verify opening projects with names outside the active code page and exercise scene loading and saving within the field limit.
 - **Resolution:** product code converts paths to and from text only through `core::to_utf8`, `to_generic_utf8` and `path_from_utf8` ([utf8.hpp](../engine/core/include/aurore/core/utf8.hpp)); stb_image and stb_image_write take UTF-8 file names (`STBI_WINDOWS_UTF8`); MSVC and clang-cl build with `/utf-8`; [check_path_strings.ps1](../scripts/check_path_strings.ps1), run by the Format check, rejects new `path.string()` and `generic_string()` calls outside tests; text becomes a path through `path_from_utf8` (scene sidecar names, shader intermediates, CMake directory macros). Verified live: the reproduction above opens its project, and a Sandbox copy under `%TEMP%\aurore-界面テスト` loads `vegetation_scene`, saves it as `copie-é界.json` with its three sidecars named `copie-é界.terrain.<hash>.r16`/`.splat` and `copie-é界.vegetation.<hash>.veg` on disk, reloads with an identical capture and imports a mesh; `[scene][save]` covers the same round trip. The 511-byte UTF-8 scene path field limit stays: the 150-character reproduction folder exceeds it, so scene files there are refused with that message.
+
+## KI-0024 — A last plant type without plants binds past the instance buffer
+
+- **Status:** RESOLVED (2026-12-20), was low. Found by the [0046:T003](../.specify/specs/0046-jobs-and-scale/tasks.md) live check on the RX 7900 XTX, MSVC Debug 8615437. The renderer is outside that task's scope.
+- **Reproduction:** render a vegetation whose last plant type has parts but no stored instance, for example `vegetation_scene.json` with its "Small Tree" instances removed. Validation reports VUID-vkCmdBindVertexBuffers-pOffsets-00626 while it draws the last sun cascade.
+- **Cause:** `build_vegetation_buffer` gives such a draw an empty slot range, so its offset equals the buffer size. The indirect draw has no instances and draws nothing.
+- **Workaround:** remove the unused plant type or give it one plant.
+- **Exit:** skip draws whose type has no instance in `vegetation_feature.cpp`, with a regression test and a clean validation log for the reproduction.
+- **Resolution:** `VegetationFeature` skips the draws of plant types without instances in the lit and shadow passes ([regression test](../tests/test_vegetation_drawing.cpp)). The 50,000-tree scene that logged 10 validation errors replays with none on the RX 7900 XTX, and the grass, grass_low and foliage golden cases are unchanged.

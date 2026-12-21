@@ -52,3 +52,12 @@ Which scheduler, physics representation and asset architecture should the engine
 - Tree felling or editing during Play makes tile rebuilds costly.
 - Texture memory requires mip-level streaming.
 - The world-partition ADR is accepted (its implementation becomes a stage of its own).
+
+## As built by 0046:T005 (2026-12-20): Decision 4, residency
+
+- [`ResidencyManager`](../../engine/residency/include/aurore/residency/residency_manager.hpp) implements the handles, states, budgets, eviction and unload. A decode runs as a `background` job, a third affinity of the pool: workers take it last, a thread waiting for other work never does, and `run_frame` does not wait for it. At most four loads are in flight.
+- The upload budget is never exceeded by `update()`. A texture larger than what is left is uploaded in rows over several frames through two additive `rhi::Device` calls, `begin_texture` and `upload_texture_rows`; `create_texture` is built on them. `finish()` ignores the budget: it serves an explicit user action that needs its result, such as placing a model or choosing a texture.
+- A material takes its slot when its file is read and draws with the slots' neutral values until its textures arrive; this is the fallback, so no placeholder texture exists.
+- `QualityProfile::residency` carries the budgets: 512 MiB, 1.5, 3 and 6 GiB of textures and meshes; 2,048, 4,096, 8,192 and 16,384 texture slots; 4, 8, 8 and 8 MiB per frame. Assets in use may exceed memory and slots, with one warning. `kMaxMaterials` is 1,024.
+- Outside the budget: the scene environment, terrain and vegetation buffers, and render targets.
+- ADR-0022 section 3 is replaced: a preview holds a residency handle instead of a transient scope, and keeps the reserve of 32 textures and 8 materials.

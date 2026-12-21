@@ -10,15 +10,16 @@
 //
 // Per frame, on the main thread: begin_frame() and the thumbnail()/pane() lookups while the
 // panels are built, prepare_frame() before Device::render_frame (CPU: picks at most ONE request,
-// loads its assets transiently and queues the preview draw), record() inside the render_frame
-// callback BEFORE the panels' own passes, finish_frame() after render_frame returns (completes
-// the request and ends the transient asset scope). Each image is the output of its own
+// asks the residency manager for its asset and, once that is loaded, queues the preview draw),
+// record() inside the render_frame callback BEFORE the panels' own passes, finish_frame() after
+// render_frame returns (completes the request and lets go of the asset, which stays loaded until
+// its space is needed). Each image is the output of its own
 // render graph and is only shown once its first render is submitted: a pending or failed preview
 // is a placeholder, never stale.
 
 #include <aurore/assets/asset_catalog.hpp>
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/render_graph/transient_pool.hpp>
+#include <aurore/residency/residency_manager.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/device.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
@@ -27,6 +28,7 @@
 #include <imgui.h>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 #include <vulkan/vulkan.h>
 
@@ -57,10 +59,10 @@ public:
 
     // `plain_material` shades meshes and textures (the editor's default material slot and white
     // texture). Throws when the preview renderer cannot be created (the shaders are missing).
-    AssetPreview(rhi::Device& device, assets::AssetManager& assets,
+    AssetPreview(rhi::Device& device, residency::ResidencyManager& residency,
                  const DrawMaterial& plain_material);
     // Waits for the device, then releases every image and descriptor set. Destroy before ImGui's
-    // Vulkan backend is shut down and before the AssetManager and the device.
+    // Vulkan backend is shut down and before the residency manager and the device.
     ~AssetPreview();
 
     AssetPreview(const AssetPreview&) = delete;
@@ -111,18 +113,19 @@ private:
         std::uint32_t extent = 0;
         bool recorded = false;
     };
-    enum class Build : std::uint8_t { Ready, Deferred, Failed };
+    enum class Build : std::uint8_t { Ready, Loading, Failed };
 
     [[nodiscard]] bool ensure_target(Target& target, std::uint32_t extent);
     void retire(Target& target);
     void release_retired(bool everything);
-    // Loads the assets of `key` through the transient scope and fills draws_ and camera_.
+    // Asks for the asset of `key`; once it is loaded, fills draws_ and camera_.
     [[nodiscard]] Build build(const PreviewKey& key);
     void mark_failed(const Job& job);
+    void let_go();
     [[nodiscard]] PreviewImage image_of(const Target& target, ThumbnailState state) const;
 
     rhi::Device& device_;
-    assets::AssetManager& assets_;
+    residency::ResidencyManager& residency_;
     DrawMaterial plain_material_;
     std::unique_ptr<scene_renderer::SceneRenderer> renderer_;
 
@@ -132,7 +135,11 @@ private:
     std::vector<Target> thumbnails_;
     Target pane_target_;
 
-    std::optional<assets::PreviewScope> scope_;
+    // The asset being loaded or drawn: at most one at a time.
+    std::optional<PreviewKey> held_key_;
+    std::variant<std::monostate, residency::TextureHandle, residency::MeshHandle,
+                 residency::MaterialHandle>
+        held_;
     std::optional<Job> job_;
     std::vector<scene_renderer::Draw> draws_;
     core::Camera camera_;

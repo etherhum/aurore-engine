@@ -39,12 +39,12 @@ std::vector<core::AssetId> distinct_mesh_ids(ecs::Registry& registry) {
 
 } // namespace
 
-MeshResolution resolve_mesh_references(ecs::Registry& registry, assets::AssetManager& assets) {
+MeshResolution resolve_mesh_references(ecs::Registry& registry, editor::SceneAssets& assets) {
     MeshResolution resolution;
     const std::vector<core::AssetId> ids = distinct_mesh_ids(registry);
     resolution.distinct_ids = ids.size();
     for (const core::AssetId id : ids) {
-        assets::ResolveResult result = assets.resolve(id);
+        assets::ResolveResult result = assets.stream(id);
         if (result.ok()) {
             continue;
         }
@@ -58,7 +58,7 @@ MeshResolution resolve_mesh_references(ecs::Registry& registry, assets::AssetMan
     return resolution;
 }
 
-std::size_t count_unresolved_meshes(ecs::Registry& registry, const assets::AssetManager& assets) {
+std::size_t count_unresolved_meshes(ecs::Registry& registry, const editor::SceneAssets& assets) {
     // Runs every frame for the Scene panel: only ids that are NOT loaded are remembered, so the
     // common all-resolved case allocates nothing.
     std::vector<core::AssetId> unresolved;
@@ -75,7 +75,7 @@ std::size_t count_unresolved_meshes(ecs::Registry& registry, const assets::Asset
 }
 
 MaterialResolution resolve_material_references(ecs::Registry& registry,
-                                               assets::AssetManager& assets) {
+                                               editor::SceneAssets& assets) {
     MaterialResolution resolution;
     std::vector<core::AssetId> ids;
     std::unordered_set<core::AssetId> seen;
@@ -98,7 +98,7 @@ MaterialResolution resolve_material_references(ecs::Registry& registry,
     }
     resolution.distinct_ids = ids.size();
     for (const core::AssetId id : ids) {
-        assets::ResolveResult result = assets.resolve_material(id);
+        assets::ResolveResult result = assets.stream_material(id);
         if (result.ok()) {
             continue;
         }
@@ -112,7 +112,7 @@ MaterialResolution resolve_material_references(ecs::Registry& registry,
     return resolution;
 }
 
-SceneResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets) {
+SceneResolution prepare_editor_scene(ecs::Registry& registry, editor::SceneAssets& assets) {
     SceneResolution resolution;
     resolution.meshes = resolve_mesh_references(registry, assets);
     AURORE_LOG_INFO("Editor", "Scene references {} mesh(es), {} unresolved",

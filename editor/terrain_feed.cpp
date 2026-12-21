@@ -36,8 +36,6 @@ void TerrainFeed::release_material() noexcept {
     weight_texture_ = {};
     weights_.clear();
     weights_known_ = false;
-    layers_ = {};
-    layers_known_ = false;
     material_ = {};
 }
 
@@ -212,11 +210,6 @@ void TerrainFeed::update_weights(const world::Terrain& terrain) {
 
 void TerrainFeed::update_layers(const world::Terrain& terrain,
                                 const TerrainTextureResolver& resolver) {
-    if (layers_known_ && terrain.layers == layers_) {
-        return;
-    }
-    layers_ = terrain.layers;
-    layers_known_ = true;
     const auto resolve = [&resolver](core::AssetId id, assets::TextureRole role) {
         return id.is_null() || !resolver ? scene_renderer::kNoTexture : resolver(id, role);
     };

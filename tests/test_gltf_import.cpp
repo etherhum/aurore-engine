@@ -1,5 +1,5 @@
 #include <aurore/assets/gltf_mesh_importer.hpp>
-#include <aurore/assets/mesh_asset.hpp>
+#include <aurore/assets/mesh_data.hpp>
 
 #include <algorithm>
 #include <array>
@@ -12,19 +12,15 @@
 #include <string>
 #include <vector>
 
-#include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::find_sub_mesh;
 using aurore::assets::import_gltf_mesh;
 using aurore::assets::ImportedModel;
 using aurore::assets::ImportError;
 using aurore::assets::ImportErrorKind;
-using aurore::assets::MeshAsset;
 using aurore::assets::MeshAttributeVertex;
+using aurore::assets::MeshData;
 using aurore::assets::ModelNode;
-using aurore::assets::SubMesh;
-using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
@@ -35,7 +31,7 @@ using Position = std::array<float, 3>;
 using Indices = std::vector<std::uint32_t>;
 
 // The project-authored fixtures live outside any project's Assets/ and are copied into a temp
-// directory first: importing writes nothing today, but callers (AssetManager) write sidecars
+// directory first: importing writes nothing today, but callers (SceneAssets) write sidecars
 // beside the source, so the committed files are never used in place.
 struct FixtureDir {
     TempDir dir{"aurore_gltf_"};
@@ -52,7 +48,6 @@ struct FixtureDir {
 };
 
 struct Loaded {
-    CountingDevice device;
     ImportedModel model;
 };
 
@@ -63,18 +58,18 @@ Loaded import_fixture(const std::string& name) {
                                 ? std::initializer_list<std::string>{"triangle_external.bin"}
                                 : std::initializer_list<std::string>{});
     Loaded loaded;
-    loaded.model = import_gltf_mesh(path, loaded.device);
+    loaded.model = import_gltf_mesh(path);
     return loaded;
 }
 
 std::vector<Position> positions_of(const Loaded& loaded) {
-    return loaded.device.read_as<Position>(loaded.model.mesh.vertex_buffer);
+    return loaded.model.mesh.positions;
 }
 std::vector<MeshAttributeVertex> attributes_of(const Loaded& loaded) {
-    return loaded.device.read_as<MeshAttributeVertex>(loaded.model.mesh.attribute_buffer);
+    return loaded.model.mesh.attributes;
 }
 Indices indices_of(const Loaded& loaded) {
-    return loaded.device.read_as<std::uint32_t>(loaded.model.mesh.index_buffer);
+    return loaded.model.mesh.indices;
 }
 
 void check_normal(const MeshAttributeVertex& vertex, float x, float y, float z) {
@@ -89,7 +84,7 @@ void check_uv(const MeshAttributeVertex& vertex, float u, float v) {
 }
 
 void check_triangle(const Loaded& loaded) {
-    const MeshAsset& mesh = loaded.model.mesh;
+    const MeshData& mesh = loaded.model.mesh;
     CHECK(positions_of(loaded) == std::vector<Position>{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}});
     const auto attributes = attributes_of(loaded);
     REQUIRE(attributes.size() == 3);
@@ -100,7 +95,7 @@ void check_triangle(const Loaded& loaded) {
     check_uv(attributes[1], 1, 0);
     check_uv(attributes[2], 0, 1);
     CHECK(indices_of(loaded) == Indices{0, 1, 2});
-    CHECK(mesh.index_count == 3);
+    CHECK(mesh.indices.size() == 3);
     REQUIRE(mesh.sub_meshes.size() == 1);
     CHECK(mesh.sub_meshes[0].first_index == 0);
     CHECK(mesh.sub_meshes[0].index_count == 3);
@@ -120,18 +115,6 @@ TEST_CASE("a self-contained GLB imports positions, normals, UVs, indices and bou
     CHECK(loaded.model.nodes[0].parent == -1);
     CHECK(loaded.model.nodes[0].sub_meshes == std::vector<std::uint32_t>{0});
     CHECK(loaded.model.warnings.empty());
-
-    // One vertex, one index and one attribute buffer, each uploaded once and typed for its use.
-    CHECK(loaded.device.buffers_created() == 3);
-    CHECK(loaded.device.uploads() == 3);
-    CHECK(loaded.device.live_buffers() == 3);
-    CHECK(loaded.device.bytes(loaded.model.mesh.vertex_buffer).size() == 3 * 12);
-    CHECK(loaded.device.bytes(loaded.model.mesh.attribute_buffer).size() == 3 * 36);
-    CHECK(loaded.device.bytes(loaded.model.mesh.index_buffer).size() == 3 * 4);
-    CHECK((static_cast<std::uint32_t>(loaded.device.usage(loaded.model.mesh.vertex_buffer)) &
-           static_cast<std::uint32_t>(aurore::rhi::BufferUsage::VertexBuffer)) != 0);
-    CHECK((static_cast<std::uint32_t>(loaded.device.usage(loaded.model.mesh.index_buffer)) &
-           static_cast<std::uint32_t>(aurore::rhi::BufferUsage::IndexBuffer)) != 0);
 }
 
 TEST_CASE("a .gltf with an external .bin imports the same model as the GLB", "[assets][import]") {
@@ -148,7 +131,7 @@ TEST_CASE("non-ASCII file and folder names import (lossless native paths)", "[as
         const std::filesystem::path target = folder / std::filesystem::path(u8"三角形.glb");
         std::filesystem::copy_file(source / "triangle.glb", target);
         Loaded loaded;
-        loaded.model = import_gltf_mesh(target, loaded.device);
+        loaded.model = import_gltf_mesh(target);
         check_triangle(loaded);
     }
     SECTION("a .gltf and its external buffer in a non-ASCII folder") {
@@ -157,7 +140,7 @@ TEST_CASE("non-ASCII file and folder names import (lossless native paths)", "[as
         std::filesystem::copy_file(source / "triangle_external.bin",
                                    folder / "triangle_external.bin");
         Loaded loaded;
-        loaded.model = import_gltf_mesh(target, loaded.device);
+        loaded.model = import_gltf_mesh(target);
         check_triangle(loaded);
     }
 }
@@ -240,13 +223,13 @@ TEST_CASE("a mesh instanced by two nodes is stored once", "[assets][import][node
 TEST_CASE("every primitive is imported with rebased indices, ranges and bounds",
           "[assets][import][submesh]") {
     const Loaded loaded = import_fixture("two_primitives.gltf");
-    const MeshAsset& mesh = loaded.model.mesh;
+    const MeshData& mesh = loaded.model.mesh;
 
     CHECK(positions_of(loaded).size() == 7);
     CHECK(attributes_of(loaded).size() == 7);
     // The quad's indices {0,1,2,0,2,3} are rebased past the triangle's three vertices.
     CHECK(indices_of(loaded) == Indices{0, 1, 2, 3, 4, 5, 3, 5, 6});
-    CHECK(mesh.index_count == 9);
+    CHECK(mesh.indices.size() == 9);
 
     REQUIRE(mesh.sub_meshes.size() == 2);
     CHECK(mesh.sub_meshes[0].first_index == 0);
@@ -290,7 +273,7 @@ TEST_CASE("a non-indexed primitive gets sequential indices and a missing UV is (
 
 TEST_CASE("a missing NORMAL gets flat face normals on de-indexed vertices", "[assets][import]") {
     const Loaded loaded = import_fixture("flat_normals.gltf");
-    const MeshAsset& mesh = loaded.model.mesh;
+    const MeshData& mesh = loaded.model.mesh;
 
     // The roof's two triangles {p0,p1,p2} and {p0,p2,p3} own six vertices each with its own
     // normal; the degenerate third triangle has no direction and gets +Y.
@@ -349,7 +332,7 @@ TEST_CASE("a file with meshes but no nodes gets one root per mesh", "[assets][im
     CHECK(loaded.model.nodes[0].name == "Lone");
     CHECK(loaded.model.nodes[0].parent == -1);
     CHECK(loaded.model.nodes[0].sub_meshes == std::vector<std::uint32_t>{0});
-    CHECK(loaded.model.mesh.index_count == 3);
+    CHECK(loaded.model.mesh.indices.size() == 3);
 }
 
 TEST_CASE("cameras, lights, materials, textures and images warn but never fail",
@@ -405,9 +388,8 @@ TEST_CASE("every unsupported input is refused with its own kind, naming the file
         DYNAMIC_SECTION(c.file) {
             const FixtureDir fixtures;
             const std::filesystem::path path = fixtures.copy(c.file);
-            CountingDevice device;
             try {
-                (void)import_gltf_mesh(path, device);
+                (void)import_gltf_mesh(path);
                 FAIL("expected an ImportError");
             } catch (const ImportError& error) {
                 CHECK(error.kind() == c.kind);
@@ -415,92 +397,17 @@ TEST_CASE("every unsupported input is refused with its own kind, naming the file
                 CHECK(error.path() == path);
                 CHECK_FALSE(error.detail().empty());
             }
-            CHECK(device.buffers_created() == 0);
-            CHECK(device.live_buffers() == 0);
         }
     }
 }
 
 TEST_CASE("a missing file is refused as malformed", "[assets][import][reject]") {
     const FixtureDir fixtures;
-    CountingDevice device;
     try {
-        (void)import_gltf_mesh(fixtures.dir.root / "absent.glb", device);
+        (void)import_gltf_mesh(fixtures.dir.root / "absent.glb");
         FAIL("expected an ImportError");
     } catch (const ImportError& error) {
         CHECK(error.kind() == ImportErrorKind::Malformed);
         CHECK_THAT(error.what(), ContainsSubstring("absent.glb"));
     }
-    CHECK(device.buffers_created() == 0);
-}
-
-TEST_CASE("a GPU failure at any upload step destroys every buffer created for the import",
-          "[assets][import][lifetime]") {
-    const FixtureDir fixtures;
-    const std::filesystem::path path = fixtures.copy("two_primitives.gltf");
-
-    // The import creates three buffers and uploads to each; fail each creation and each upload in
-    // turn. The exception is the device's own, and nothing stays alive.
-    for (std::size_t step = 1; step <= 3; ++step) {
-        for (const bool at_upload : {false, true}) {
-            CAPTURE(step, at_upload);
-            CountingDevice device;
-            if (at_upload) {
-                device.fail_upload_at(step);
-            } else {
-                device.fail_creation_at(step);
-            }
-            try {
-                (void)import_gltf_mesh(path, device);
-                FAIL("expected the device failure to propagate");
-            } catch (const ImportError&) {
-                FAIL("a device failure is not an ImportError");
-            } catch (const std::runtime_error&) {
-                SUCCEED();
-            }
-            CHECK(device.live_buffers() == 0);
-        }
-    }
-
-    // A retry on a healthy device still works.
-    CountingDevice device;
-    CHECK_NOTHROW(import_gltf_mesh(path, device));
-    CHECK(device.live_buffers() == 3);
-}
-
-TEST_CASE("find_sub_mesh selects by exact first_index and never a different range",
-          "[assets][submesh]") {
-    MeshAsset imported;
-    imported.index_count = 9;
-    imported.bounds = {.min = {0, 0, 0}, .max = {2, 2, 0}, .valid = true};
-    imported.sub_meshes = {
-        SubMesh{.first_index = 0,
-                .index_count = 3,
-                .bounds = {.min = {0, 0, 0}, .max = {1, 1, 0}, .valid = true}},
-        SubMesh{.first_index = 3,
-                .index_count = 6,
-                .bounds = {.min = {0, 0, 0}, .max = {2, 2, 0}, .valid = true}},
-    };
-
-    const auto second = find_sub_mesh(imported, 3);
-    REQUIRE(second.has_value());
-    CHECK(second->first_index == 3);
-    CHECK(second->index_count == 6);
-    CHECK(second->bounds.max == aurore::core::Vec3{2, 2, 0});
-    CHECK(find_sub_mesh(imported, 0)->index_count == 3);
-    // Between two ranges, past the end, and an off-by-one are all "not drawn".
-    CHECK_FALSE(find_sub_mesh(imported, 1).has_value());
-    CHECK_FALSE(find_sub_mesh(imported, 9).has_value());
-    CHECK_FALSE(find_sub_mesh(imported, 4).has_value());
-
-    // A procedural/legacy asset (empty table) keeps today's meaning: the whole index_count
-    // starting at the entity's first_index (the retired pbr_demo sample's slice pattern).
-    MeshAsset legacy;
-    legacy.index_count = 36;
-    legacy.bounds = {.min = {-0.5F, -0.5F, -0.5F}, .max = {0.5F, 0.5F, 0.5F}, .valid = true};
-    const auto slice = find_sub_mesh(legacy, 72);
-    REQUIRE(slice.has_value());
-    CHECK(slice->first_index == 72);
-    CHECK(slice->index_count == 36);
-    CHECK(slice->bounds.valid);
 }

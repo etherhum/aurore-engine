@@ -3,12 +3,18 @@
 #include <aurore/core/math.hpp>
 #include <aurore/physics/body_handle.hpp>
 #include <aurore/physics/character.hpp>
+#include <aurore/physics/physics_settings.hpp>
 #include <aurore/physics/types.hpp>
 
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
+#include <vector>
+
+namespace aurore::core::jobs {
+class Pool;
+}
 
 namespace aurore::physics {
 
@@ -36,6 +42,27 @@ struct HeightFieldDesc {
 inline constexpr std::uint32_t kMinHeightFieldSampleCount = 3;
 inline constexpr std::uint32_t kMaxHeightFieldSampleCount = 2049;
 
+// One shape of a static compound (ADR-0045 Decision 3), placed relative to the compound's origin.
+struct CompoundPart {
+    // Finite position, finite nonzero rotation (normalized).
+    core::Vec3 position{0.0F, 0.0F, 0.0F};
+    glm::quat rotation{1.0F, 0.0F, 0.0F, 0.0F};
+    // Finite positive dimensions in meters.
+    Shape shape{BoxShape{}};
+    // The shape's centre in the part's local frame, in meters (finite).
+    core::Vec3 shape_offset{0.0F, 0.0F, 0.0F};
+};
+
+// Many shapes in one static, unrotated body: a tile of tree trunks, for example. Its parts are
+// fixed once created.
+struct StaticCompoundDesc {
+    core::Vec3 origin{0.0F, 0.0F, 0.0F};
+    // At least one. Read during the call only.
+    std::span<const CompoundPart> parts;
+    float friction = 0.5F;
+    float restitution = 0.0F;
+};
+
 // A sphere swept along a straight line (ADR-0029 section 3), in world meters.
 struct SphereCast {
     // The sphere's centre at the start (finite).
@@ -55,13 +82,21 @@ struct SphereCastHit {
     float distance = 0.0F;
     // The touched surface's unit normal, facing back toward the sphere.
     core::Vec3 normal{0.0F, 1.0F, 0.0F};
+    // The touched body.
+    BodyHandle body{};
+    // The index of the touched shape in StaticCompoundDesc::parts; 0 for every other body.
+    std::uint32_t part = 0;
 };
 
 // Jolt-free body lifecycle and fixed-step simulation boundary (ADR-0013).
 class PhysicsBackend {
 public:
     virtual ~PhysicsBackend() = default;
-    static std::unique_ptr<PhysicsBackend> create();
+    // Invalid settings throw std::invalid_argument.
+    static std::unique_ptr<PhysicsBackend> create(const PhysicsSettings& settings = {});
+    // An explicit pool (e.g. for deterministic replay tests) must outlive the world.
+    static std::unique_ptr<PhysicsBackend> create(core::jobs::Pool& pool,
+                                                  const PhysicsSettings& settings = {});
 
     // Invalid descriptors throw std::invalid_argument before body creation.
     // Finite, nonzero quaternions are normalized; static/kinematic mass is unused.
@@ -76,6 +111,14 @@ public:
     // touched its old or new surface. A handle that is not a height field, or an invalid
     // descriptor, throws std::invalid_argument without mutation.
     virtual void rebuild_height_field(BodyHandle body, const HeightFieldDesc& desc) = 0;
+    // Creates one static body per description, in order, adds them to the world in one batch and
+    // then optimises the broad phase, so call it while loading rather than per frame. They are
+    // bodies like the others for destroy_body, get_transform (the origin, no rotation),
+    // set_driven_transform, the characters and the sphere cast. All or nothing: an invalid
+    // description throws std::invalid_argument and too little capacity std::runtime_error, and
+    // neither leaves a body behind.
+    [[nodiscard]] virtual std::vector<BodyHandle>
+    create_static_compounds(std::span<const StaticCompoundDesc> descs) = 0;
     virtual void destroy_body(BodyHandle body) = 0;
 
     // Static poses apply immediately; kinematic targets move on the next tick.

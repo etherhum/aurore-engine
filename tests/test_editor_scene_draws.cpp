@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/simulation/display_poses.hpp>
@@ -12,11 +11,11 @@
 
 #include "../editor/demo_color.hpp"
 #include "../editor/display_world.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/scene_draws.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::SubMesh;
 using aurore::core::AssetId;
@@ -25,6 +24,7 @@ using aurore::editor::choose_rendered_view;
 using aurore::editor::collect_scene_draws;
 using aurore::editor::DemoColor;
 using aurore::editor::DrawMaterial;
+using aurore::editor::SceneAssets;
 using aurore::editor::ViewMode;
 using aurore::editor::ViewState;
 using aurore::rhi::BufferHandle;
@@ -44,11 +44,14 @@ constexpr BufferHandle kIndices{.id = 13};
 constexpr DrawMaterial kMaterial{.material_index = 7, .bindless_texture_index = 3};
 constexpr DrawMaterial kErrorMaterial{.material_index = 9, .bindless_texture_index = 4};
 
-// A real AssetManager (over a counting device that hands out distinct material slots) holding a
+// A real SceneAssets (over a counting device that hands out distinct material slots) holding a
 // whole-buffer mesh and a two-range imported-style mesh (sub-meshes at index 0 and 6).
 struct World {
     aurore::test::CountingDevice device;
-    AssetManager assets{device};
+    aurore::assets::AssetDatabase assets_db;
+    aurore::residency::ResidencyManager assets_gpu{device, assets_db,
+                                                   aurore::core::jobs::engine_pool()};
+    SceneAssets assets{assets_db, assets_gpu};
     Scene scene;
     AssetId whole = assets.register_procedural_mesh(MeshAsset{
         .vertex_buffer = kPositions,
@@ -272,7 +275,7 @@ struct MaterialWorld : World {
         std::filesystem::create_directories(file.parent_path());
         aurore::assets::write_material_file(file, aurore::assets::MaterialAsset{});
         aurore::test::write_sidecar(file, material, aurore::assets::AssetKind::Material);
-        assets.open_project(aurore::assets::load_project(project_dir.root).value());
+        assets.database.open_project(aurore::assets::load_project(project_dir.root).value());
     }
 
     void reference(Entity entity, AssetId id) {

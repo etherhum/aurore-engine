@@ -3,7 +3,6 @@
 // delete and its undo, a save/load of the edited scene and the "why Play does not use it" message,
 // all through the ImGui-free code the Inspector calls.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/camera_eligibility.hpp>
 #include <aurore/world/components.hpp>
@@ -19,14 +18,15 @@
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
 #include "../editor/physics_authoring.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "fake_rhi.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
 using aurore::editor::EditHistory;
 using aurore::editor::PhysicsState;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::scene_io::Scene;
 using aurore::world::Camera;
@@ -42,7 +42,10 @@ constexpr float kInf = std::numeric_limits<float>::infinity();
 
 struct World {
     aurore::test::NullDevice device;
-    AssetManager assets{device};
+    aurore::assets::AssetDatabase assets_db;
+    aurore::residency::ResidencyManager assets_gpu{device, assets_db,
+                                                   aurore::core::jobs::engine_pool()};
+    SceneAssets assets{assets_db, assets_gpu};
     Scene scene;
     SelectionState selection;
     EditHistory history;

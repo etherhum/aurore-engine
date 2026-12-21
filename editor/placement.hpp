@@ -1,6 +1,5 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
@@ -11,6 +10,7 @@
 
 #include "edit_history.hpp"
 #include "material_authoring.hpp"
+#include "scene_assets.hpp"
 #include "selection_state.hpp"
 #include "viewport_pick.hpp"
 
@@ -62,7 +62,7 @@ viewport_drop_point(const ViewportImageRegion& image, ViewportPoint point, const
 // drop texel (nullopt: unavailable, kNullEntity: background). Nothing is assigned, and one line
 // says why, for an unavailable frame, background, a stale handle or an entity without a
 // MeshRenderer; otherwise the existing undoable assign_material runs.
-AuthoringResult assign_dropped_material(assets::AssetManager& manager, ecs::Registry& registry,
+AuthoringResult assign_dropped_material(editor::SceneAssets& manager, ecs::Registry& registry,
                                         EditHistory& history,
                                         std::optional<ecs::Entity> entity_under_drop,
                                         const core::AssetId& material);
@@ -70,7 +70,7 @@ AuthoringResult assign_dropped_material(assets::AssetManager& manager, ecs::Regi
 // Reads the entity under `texel` with the selection's current scene epoch (the readback refuses
 // a frame rendered for another scene) and assigns the material to it.
 template <typename ReadPixel>
-AuthoringResult drop_material(assets::AssetManager& manager, ecs::Registry& registry,
+AuthoringResult drop_material(editor::SceneAssets& manager, ecs::Registry& registry,
                               EditHistory& history, const SelectionState& selection,
                               ViewportTexel texel, const core::AssetId& material,
                               ReadPixel&& read_pixel) {

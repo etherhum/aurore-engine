@@ -1,6 +1,5 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/material_asset.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/entity.hpp>
@@ -14,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "scene_assets.hpp"
 #include "terrain_authoring.hpp"
 #include "terrain_sculpt.hpp"
 #include "vegetation_authoring.hpp"
@@ -53,7 +53,7 @@ struct ComponentInspectorEntry {
 
 // The mutable state the Material inspector entry shares with `main` across frames (ADR-0021
 // section 9). `assets` is the resident material store the entry reads and edits (the components
-// themselves cannot reach an AssetManager). Choosing a texture file needs the OS dialog, which
+// themselves cannot reach the scene assets). Choosing a texture file needs the OS dialog, which
 // `main` runs after the panels like the menu commands: the entry only records the request in
 // `texture_pick`, and `main` clears it once it has handled it. `status` is the last one-line
 // outcome of an authoring action (shown under the entry; red when !status_ok).
@@ -70,9 +70,9 @@ struct TerrainPickRequest {
     TerrainLayerMap map = TerrainLayerMap::BaseColor;
 };
 struct MaterialInspectorContext {
-    explicit MaterialInspectorContext(assets::AssetManager& manager) : assets(manager) {}
+    explicit MaterialInspectorContext(editor::SceneAssets& manager) : assets(manager) {}
 
-    assets::AssetManager& assets;
+    editor::SceneAssets& assets;
     std::optional<TexturePickRequest> texture_pick;
     // Set by `main` each frame while playing (ADR-0026 section 3): material asset editing
     // (values, texture slots, New Material) is shown disabled with this reason; assigning an

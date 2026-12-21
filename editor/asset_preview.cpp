@@ -59,9 +59,9 @@ scene_renderer::Draw make_draw(const assets::MeshAsset& mesh, std::uint32_t firs
 
 } // namespace
 
-AssetPreview::AssetPreview(rhi::Device& device, assets::AssetManager& assets,
+AssetPreview::AssetPreview(rhi::Device& device, residency::ResidencyManager& residency,
                            const DrawMaterial& plain_material)
-    : device_(device), assets_(assets), plain_material_(plain_material),
+    : device_(device), residency_(residency), plain_material_(plain_material),
       thumbnails_(ThumbnailCache::kDefaultCapacity) {
     scene_renderer::SceneRendererDesc desc;
     desc.color_format = rhi::Format::R8G8B8A8_SRGB;
@@ -75,8 +75,6 @@ AssetPreview::AssetPreview(rhi::Device& device, assets::AssetManager& assets,
 }
 
 AssetPreview::~AssetPreview() {
-    scope_.reset();
-    job_.reset();
     // The sets may still be sampled by frames in flight, so everything waits once here.
     device_.wait_idle();
     clear();
@@ -131,7 +129,7 @@ void AssetPreview::release_retired(bool everything) {
 
 void AssetPreview::clear() {
     job_.reset();
-    scope_.reset();
+    let_go();
     for (Target& target : thumbnails_) {
         retire(target);
     }
@@ -141,7 +139,7 @@ void AssetPreview::clear() {
 
 void AssetPreview::begin_frame(const assets::AssetCatalog& catalog) {
     // A material edited through the material-authoring path (or its undo/redo) is stale.
-    const std::vector<core::AssetId> updated = assets_.take_updated_materials();
+    const std::vector<core::AssetId> updated = residency_.take_updated_materials();
     state_.begin_frame(
         catalog.revision(), [&](core::AssetId id) { return catalog.find(id) != nullptr; }, updated);
 }
@@ -174,8 +172,31 @@ void AssetPreview::mark_failed(const Job& job) {
     state_.fail(NextPreview{.key = job.key, .is_pane = job.is_pane, .slot = 0});
 }
 
+void AssetPreview::let_go() {
+    held_key_.reset();
+    held_ = {};
+}
+
 AssetPreview::Build AssetPreview::build(const PreviewKey& key) {
     draws_.clear();
+    if (held_key_ != key) {
+        constexpr auto kPreview = residency::Priority::Preview;
+        switch (key.kind) {
+        case assets::AssetKind::Material:
+            held_ = residency_.request_material(key.id, kPreview);
+            break;
+        case assets::AssetKind::Texture:
+            held_ = residency_.request_texture(key.id, assets::TextureRole::Color, kPreview);
+            break;
+        case assets::AssetKind::Environment:
+            held_ = residency_.request_environment_thumbnail(key.id, kPreview);
+            break;
+        case assets::AssetKind::Mesh:
+            held_ = residency_.request_mesh(key.id, kPreview);
+            break;
+        }
+        held_key_ = key;
+    }
     const auto frame = [&](const core::Vec3& center, float radius, const core::Vec3& direction) {
         const FrameCamera facts{.vertical_fov_radians = kPreviewFovRadians,
                                 .aspect = 1.0F,
@@ -199,80 +220,70 @@ AssetPreview::Build AssetPreview::build(const PreviewKey& key) {
         return Build::Failed;
     };
 
+    // Why the asset failed, or nothing while it loads.
+    const auto unavailable = [&](const auto& handle) {
+        return handle.state() == residency::State::Failed ? fail(handle.failure().detail)
+                                                          : Build::Loading;
+    };
+
     switch (key.kind) {
     case assets::AssetKind::Material: {
-        const assets::MeshAsset* sphere = assets_.find(builtin_preview_sphere_id());
-        if (sphere == nullptr) {
+        const residency::MeshHandle sphere = residency_.find_mesh(builtin_preview_sphere_id());
+        if (!sphere) {
             return fail("the preview sphere is not registered");
         }
-        const assets::PreviewMaterial material = scope_->material(key.id);
-        if (material.status == assets::PreviewStatus::Deferred) {
-            return Build::Deferred;
+        const auto& handle = std::get<residency::MaterialHandle>(held_);
+        const residency::MaterialResource* resource = handle.get();
+        if (resource == nullptr) {
+            return unavailable(handle);
         }
-        if (material.status == assets::PreviewStatus::Failed) {
-            return Build::Failed; // the scope reported it
+        if (!resource->complete) {
+            return Build::Loading;
         }
-        draws_.push_back(make_draw(*sphere, 0, sphere->index_count, core::Mat4{1.0F},
-                                   scene_renderer::kInstanceFlagPreviewRig, material.material_index,
-                                   plain_material_.bindless_texture_index));
-        draws_.back().alpha_masked = material.alpha_masked;
-        draws_.back().double_sided = material.double_sided;
+        const residency::ResidentMaterial& material = *resource->material;
+        const assets::MeshAsset& mesh = sphere.get()->mesh;
+        draws_.push_back(make_draw(
+            mesh, 0, mesh.index_count, core::Mat4{1.0F}, scene_renderer::kInstanceFlagPreviewRig,
+            material.instance.material_index(), plain_material_.bindless_texture_index));
+        draws_.back().alpha_masked = material.asset.alpha_mode == assets::AlphaMode::Mask;
+        draws_.back().double_sided = material.asset.double_sided;
         return frame(core::Vec3{0.0F}, kSphereRadius, kPreviewDirection) ? Build::Ready
                                                                          : fail("cannot frame it");
     }
-    case assets::AssetKind::Texture: {
-        const assets::MeshAsset* quad = assets_.find(builtin_preview_quad_id());
-        if (quad == nullptr) {
-            return fail("the preview quad is not registered");
-        }
-        const assets::PreviewTexture texture = scope_->texture(key.id);
-        if (texture.status == assets::PreviewStatus::Deferred) {
-            return Build::Deferred;
-        }
-        if (texture.status == assets::PreviewStatus::Failed) {
-            return Build::Failed;
-        }
-        // The image is shown unlit through the plain material, stretched over the unit quad.
-        draws_.push_back(make_draw(*quad, 0, quad->index_count, core::Mat4{1.0F},
-                                   scene_renderer::kInstanceFlagUnlit,
-                                   plain_material_.material_index, texture.texture.bindless_index));
-        return frame(core::Vec3{0.0F}, kQuadRadius, kFacingDirection) ? Build::Ready
-                                                                      : fail("cannot frame it");
-    }
+    case assets::AssetKind::Texture:
     case assets::AssetKind::Environment: {
-        const assets::MeshAsset* quad = assets_.find(builtin_preview_quad_id());
-        if (quad == nullptr) {
+        const residency::MeshHandle quad = residency_.find_mesh(builtin_preview_quad_id());
+        if (!quad) {
             return fail("the preview quad is not registered");
         }
-        // The CPU-tone-mapped, letterboxed thumbnail of the equirect image (ADR-0023 section 2),
-        // shown unlit on the quad exactly like a texture.
-        const assets::PreviewTexture texture = scope_->environment(key.id);
-        if (texture.status == assets::PreviewStatus::Deferred) {
-            return Build::Deferred;
+        const auto& handle = std::get<residency::TextureHandle>(held_);
+        const residency::TextureResource* texture = handle.get();
+        if (texture == nullptr) {
+            return unavailable(handle);
         }
-        if (texture.status == assets::PreviewStatus::Failed) {
-            return Build::Failed;
-        }
-        draws_.push_back(make_draw(*quad, 0, quad->index_count, core::Mat4{1.0F},
-                                   scene_renderer::kInstanceFlagUnlit,
-                                   plain_material_.material_index, texture.texture.bindless_index));
+        // Shown unlit through the plain material, stretched over the unit quad. An environment is
+        // its tone-mapped, letterboxed thumbnail (ADR-0023 section 2).
+        const assets::MeshAsset& mesh = quad.get()->mesh;
+        draws_.push_back(make_draw(
+            mesh, 0, mesh.index_count, core::Mat4{1.0F}, scene_renderer::kInstanceFlagUnlit,
+            plain_material_.material_index, texture->texture.bindless_index));
         return frame(core::Vec3{0.0F}, kQuadRadius, kFacingDirection) ? Build::Ready
                                                                       : fail("cannot frame it");
     }
     case assets::AssetKind::Mesh: {
-        const assets::PreviewMesh mesh = scope_->mesh(key.id);
-        if (mesh.status == assets::PreviewStatus::Deferred) {
-            return Build::Deferred;
+        const auto& handle = std::get<residency::MeshHandle>(held_);
+        const residency::MeshResource* resource = handle.get();
+        if (resource == nullptr) {
+            return unavailable(handle);
         }
-        if (mesh.status == assets::PreviewStatus::Failed) {
-            return Build::Failed;
-        }
-        const std::optional<ModelPreview> plan = plan_model_preview(*mesh.mesh, mesh.nodes);
+        const assets::MeshAsset& mesh = resource->mesh;
+        const std::optional<ModelPreview> plan =
+            plan_model_preview(mesh, resource->has_nodes ? &resource->nodes : nullptr);
         if (!plan) {
             return fail("the model has no drawable geometry with usable bounds");
         }
         for (const ModelPreviewDraw& part : plan->draws) {
-            draws_.push_back(make_draw(*mesh.mesh, part.first_index, part.index_count, part.model,
+            draws_.push_back(make_draw(mesh, part.first_index, part.index_count, part.model,
                                        scene_renderer::kInstanceFlagPreviewRig,
                                        plain_material_.material_index,
                                        plain_material_.bindless_texture_index));
@@ -286,15 +297,13 @@ AssetPreview::Build AssetPreview::build(const PreviewKey& key) {
 
 void AssetPreview::prepare_frame() {
     job_.reset();
-    scope_.reset();
     // The policy picks the preview: none after a frame that could not be submitted (nothing would
     // draw it, the device frees no slot while it skips frames, and the loop does not wait), else
     // the pane first, then the oldest visible thumbnail; one render per frame.
     const std::optional<NextPreview> next = state_.next_preview();
     if (!next) {
-        return;
+        return; // a load under way goes on: scrolling back finds it
     }
-    assets_.begin_preview_frame();
     Job job;
     if (next->is_pane) {
         job = Job{.key = next->key,
@@ -314,13 +323,12 @@ void AssetPreview::prepare_frame() {
         mark_failed(job);
         return;
     }
-    scope_.emplace(assets_.begin_preview());
     const Build built = build(job.key);
+    if (built == Build::Failed) {
+        let_go();
+        mark_failed(job);
+    }
     if (built != Build::Ready) {
-        scope_.reset();
-        if (built == Build::Failed) {
-            mark_failed(job);
-        }
         return;
     }
 
@@ -329,7 +337,7 @@ void AssetPreview::prepare_frame() {
     input.render_width = job.extent;
     input.render_height = job.extent;
     input.draws = draws_;
-    input.materials = assets_.material_table().records();
+    input.materials = residency_.material_table().records();
     input.shadows_enabled = false;
     input.upload_lights = false;
     // A preview has no environment (ADR-0022 section 2), so a thumbnail does not depend on the open
@@ -340,7 +348,7 @@ void AssetPreview::prepare_frame() {
         // A mesh without an attribute stream draws nothing: a blank image would pass for a result.
         AURORE_LOG_WARN("Editor", "Cannot preview asset {}: nothing in it can be drawn",
                         job.key.id.to_string());
-        scope_.reset();
+        let_go();
         mark_failed(job);
         return;
     }
@@ -368,10 +376,9 @@ void AssetPreview::record(rhi::CommandList& cmd, render_graph::TransientPool& tr
 void AssetPreview::finish_frame(bool submitted) {
     if (job_ && job_->recorded && submitted) {
         state_.complete(NextPreview{.key = job_->key, .is_pane = job_->is_pane, .slot = 0});
+        let_go(); // the frame that drew with it is recorded
     }
     job_.reset();
-    // The transient assets end here, after the frame that drew with them was recorded.
-    scope_.reset();
     state_.finish_frame(submitted);
     release_retired(false);
 }

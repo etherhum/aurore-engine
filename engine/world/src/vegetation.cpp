@@ -3,7 +3,10 @@
 #include <aurore/world/vegetation.hpp>
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <glm/gtc/quaternion.hpp>
+#include <map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -206,23 +209,36 @@ physics::BodyDesc tree_trunk_body(const PlantType& type, const PlantInstance& in
     };
 }
 
-std::vector<physics::BodyDesc> tree_trunk_bodies(ecs::Registry& registry) {
-    std::vector<physics::BodyDesc> bodies;
+std::vector<TreeTrunkTile> tree_trunk_tiles(ecs::Registry& registry) {
     const VegetationChoice choice = choose_vegetation(registry);
     if (!choice.found) {
-        return bodies;
+        return {};
     }
     const Vegetation& vegetation = registry.get<Vegetation>(choice.entity);
     if (!validate_vegetation(vegetation)) {
-        return bodies;
+        return {};
     }
-    for (const PlantInstance& instance : vegetation.instances) {
+    // Keyed by the tile's origin: it stays a float, as far out as a position can be.
+    std::map<std::pair<float, float>, TreeTrunkTile> tiles;
+    for (std::size_t i = 0; i < vegetation.instances.size(); ++i) {
+        const PlantInstance& instance = vegetation.instances[i];
         const PlantType& type = vegetation.plant_types[instance.plant_type];
-        if (type.tree) {
-            bodies.push_back(tree_trunk_body(type, instance));
+        if (!type.tree) {
+            continue;
         }
+        const float x = std::floor(instance.position[0] / kTreeTileSize) * kTreeTileSize;
+        const float z = std::floor(instance.position[2] / kTreeTileSize) * kTreeTileSize;
+        TreeTrunkTile& tile = tiles[{x, z}];
+        tile.origin = {x, 0.0F, z};
+        tile.trunks.push_back(tree_trunk_body(type, instance));
+        tile.instances.push_back(static_cast<std::uint32_t>(i));
     }
-    return bodies;
+    std::vector<TreeTrunkTile> ordered;
+    ordered.reserve(tiles.size());
+    for (auto& [key, tile] : tiles) {
+        ordered.push_back(std::move(tile));
+    }
+    return ordered;
 }
 
 } // namespace aurore::world

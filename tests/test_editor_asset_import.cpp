@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene_io/scene.hpp>
@@ -21,11 +20,11 @@
 #include "../editor/asset_import.hpp"
 #include "../editor/demo_color.hpp"
 #include "../editor/edit_history.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::ModelNode;
 using aurore::assets::SubMesh;
@@ -37,6 +36,7 @@ using aurore::editor::build_model_snapshot;
 using aurore::editor::DemoColor;
 using aurore::editor::EditHistory;
 using aurore::editor::import_model;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::scene_io::Scene;
 using aurore::test::CountingDevice;
@@ -57,14 +57,17 @@ struct Session {
     TempDir project_dir{"aurore_editor_import_"};
     TempDir outside{"aurore_editor_outside_"};
     CountingDevice device;
-    AssetManager manager{device};
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
     Scene scene;
     SelectionState selection;
     EditHistory history;
 
     Session() {
         aurore::test::write_project(project_dir.root, "Import");
-        manager.open_project(aurore::assets::load_project(project_dir.root).value());
+        manager.database.open_project(aurore::assets::load_project(project_dir.root).value());
     }
 
     [[nodiscard]] std::filesystem::path assets() const {
@@ -216,7 +219,7 @@ TEST_CASE("Importing a GLB from outside copies it into the project and places it
     CHECK(std::filesystem::exists(copied.string() + ".meta.json"));
     CHECK(file_text(copied) == file_text(source));
     CHECK(std::filesystem::exists(source)); // copied, not moved
-    CHECK(s.manager.resolve_path("Models/triangle/triangle.glb") == result.id);
+    CHECK(s.manager.database.resolve_path("Models/triangle/triangle.glb") == result.id);
 
     // The placed entity: named after the glTF node, drawn from sub-mesh 0, colored, selected.
     REQUIRE(s.entity_count() == 1);
@@ -367,8 +370,11 @@ TEST_CASE("A .gltf brings its external buffer along", "[editor][import]") {
           file_text(kFixtures / "triangle_external.bin"));
     // The copy is self-sufficient: a fresh manager resolves and imports it from the project alone.
     CountingDevice other_device;
-    AssetManager other(other_device);
-    other.open_project(aurore::assets::load_project(s.project_dir.root).value());
+    aurore::assets::AssetDatabase other_db;
+    aurore::residency::ResidencyManager other_gpu{other_device, other_db,
+                                                  aurore::core::jobs::engine_pool()};
+    SceneAssets other{other_db, other_gpu};
+    other.database.open_project(aurore::assets::load_project(s.project_dir.root).value());
     CHECK(other.resolve(result.id).ok());
 }
 
@@ -413,7 +419,7 @@ TEST_CASE("A refused file changes nothing and names the cause", "[editor][import
         CHECK(s.selection.selected(s.scene.registry()) == keep);
         CHECK(s.selection.scene_epoch() == epoch_before);
         CHECK_FALSE(std::filesystem::exists(s.assets() / "Models")); // nothing copied
-        CHECK(s.manager.catalog().size() == 0);
+        CHECK(s.manager.database.catalog().size() == 0);
         CHECK(s.device.buffers_created() == 0);
     }
 }
@@ -493,7 +499,7 @@ TEST_CASE("A failure after the copy removes everything this import created", "[e
     CHECK_THAT(result.message, ContainsSubstring("Import failed"));
     CHECK_FALSE(std::filesystem::exists(s.assets() / "Models")); // folders it created are gone too
     CHECK(s.device.live_buffers() == 0);
-    CHECK(s.manager.catalog().size() == 0);
+    CHECK(s.manager.database.catalog().size() == 0);
     CHECK(s.entity_count() == 0);
     CHECK(s.history.undo_count() == 0);
 
@@ -552,7 +558,7 @@ TEST_CASE("A failed in-place import leaves the file alone and writes no sidecar"
     CHECK_FALSE(result.ok);
     CHECK(std::filesystem::exists(in_project));
     CHECK_FALSE(std::filesystem::exists(in_project.string() + ".meta.json"));
-    CHECK(s.manager.catalog().size() == 0);
+    CHECK(s.manager.database.catalog().size() == 0);
     CHECK(s.entity_count() == 0);
     CHECK(s.history.undo_count() == 0);
 }
@@ -578,7 +584,10 @@ TEST_CASE("Undo, redo and undo again keep removing and restoring the whole hiera
 
 TEST_CASE("Importing without an open project fails cleanly", "[editor][import]") {
     CountingDevice device;
-    AssetManager manager(device);
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
     Scene scene;
     SelectionState selection;
     EditHistory history;

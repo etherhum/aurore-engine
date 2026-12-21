@@ -7,7 +7,7 @@
 
 namespace aurore::editor {
 
-EnvironmentState::EnvironmentState(rhi::Device& device, assets::AssetManager& assets,
+EnvironmentState::EnvironmentState(rhi::Device& device, editor::SceneAssets& assets,
                                    std::filesystem::path shader_directory)
     : device_(device), assets_(assets), shader_directory_(std::move(shader_directory)) {}
 
@@ -55,7 +55,7 @@ void EnvironmentState::sync(const scene_io::Scene& scene) {
              std::string(assets::to_string(resolved.status)) + ": " + resolved.detail);
         return;
     }
-    const assets::ResidentEnvironment* resident = assets_.find_environment(wanted->asset);
+    const editor::ResidentEnvironment* resident = assets_.find_environment(wanted->asset);
     if (resident == nullptr) {
         fail(wanted->asset, "the resolved environment is not resident");
         return;

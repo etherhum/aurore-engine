@@ -3,6 +3,10 @@
 
 namespace aurore::scene_renderer {
 
+namespace {
+constexpr std::uint64_t kMebibyte = std::uint64_t{1} << 20U;
+} // namespace
+
 const char* quality_level_name(QualityLevel level) noexcept {
     switch (level) {
     case QualityLevel::Low:
@@ -34,14 +38,20 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
                 .sky = {.view_width = 96, .view_height = 54, .view_steps = 16},
                 .terrain = {.lod_distance_scale = 1.0F, .finest_lod = 1},
                 .vegetation = {.distance_scale = 0.6F},
-                .grass = {.distance_scale = 0.6F, .density_scale = 0.5F}};
+                .grass = {.distance_scale = 0.6F, .density_scale = 0.5F},
+                .residency = {.memory_bytes = 512 * kMebibyte,
+                              .texture_slots = 2048,
+                              .upload_bytes_per_frame = 4 * kMebibyte}};
     case QualityLevel::Medium:
         return {.shadows = {.cascades = 4, .map_size = 1536, .distance_scale = 0.75F},
                 .fog = {.tile_size = 12, .slices = 96},
                 .sky = {.view_width = 144, .view_height = 81, .view_steps = 24},
                 .terrain = {},
                 .vegetation = {.distance_scale = 0.8F},
-                .grass = {.distance_scale = 0.8F, .density_scale = 0.75F}};
+                .grass = {.distance_scale = 0.8F, .density_scale = 0.75F},
+                .residency = {.memory_bytes = 1536 * kMebibyte,
+                              .texture_slots = 4096,
+                              .upload_bytes_per_frame = 8 * kMebibyte}};
     case QualityLevel::High:
         break;
     case QualityLevel::Ultra:
@@ -50,7 +60,10 @@ QualityProfile quality_profile(QualityLevel level) noexcept {
                 .sky = {.view_width = 256, .view_height = 144, .view_steps = 48},
                 .terrain = {.lod_distance_scale = 1.5F, .finest_lod = 0},
                 .vegetation = {.distance_scale = 1.5F},
-                .grass = {.distance_scale = 1.25F, .density_scale = 1.0F}};
+                .grass = {.distance_scale = 1.25F, .density_scale = 1.0F},
+                .residency = {.memory_bytes = 6144 * kMebibyte,
+                              .texture_slots = 16384,
+                              .upload_bytes_per_frame = 8 * kMebibyte}};
     }
     return {};
 }

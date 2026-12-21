@@ -55,7 +55,7 @@ void add_mesh_bounds(WorldBox& box, const core::Mat4& world, const assets::MeshB
 // reaches below an entity lacking a Transform. `seen` guards a malformed hierarchy
 // (KI-0016: drag-drop can currently create a parent cycle) against endless traversal.
 [[nodiscard]] WorldBox subtree_box(const ecs::Registry& registry,
-                                   const assets::AssetManager& asset_manager, ecs::Entity root) {
+                                   const editor::SceneAssets& scene_assets, ecs::Entity root) {
     WorldBox box;
     std::vector<ecs::Entity> pending{root};
     std::unordered_set<std::uint64_t> seen;
@@ -68,7 +68,7 @@ void add_mesh_bounds(WorldBox& box, const core::Mat4& world, const assets::MeshB
         }
         if (registry.has<world::MeshRenderer>(entity)) {
             const auto& renderer = registry.get<world::MeshRenderer>(entity);
-            const assets::MeshAsset* mesh = asset_manager.find(renderer.mesh);
+            const assets::MeshAsset* mesh = scene_assets.find(renderer.mesh);
             // The bounds of the sub-mesh the entity draws; an entity whose first_index selects
             // none (or whose asset is unloaded) contributes nothing, like an unmeasured mesh.
             const std::optional<assets::SubMesh> sub_mesh =
@@ -98,7 +98,7 @@ void add_mesh_bounds(WorldBox& box, const core::Mat4& world, const assets::MeshB
 } // namespace
 
 std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
-                                     const assets::AssetManager& asset_manager, ecs::Entity entity,
+                                     const editor::SceneAssets& scene_assets, ecs::Entity entity,
                                      const FrameCamera& camera) {
     if (!usable(camera) || !registry.valid(entity) ||
         !registry.has<world::WorldTransform>(entity)) {
@@ -107,7 +107,7 @@ std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
 
     core::Vec3 center{};
     float radius = kFrameFallbackRadius;
-    const WorldBox box = subtree_box(registry, asset_manager, entity);
+    const WorldBox box = subtree_box(registry, scene_assets, entity);
     if (box.any) {
         center = 0.5F * (box.min + box.max);
         radius = 0.5F * glm::length(box.max - box.min);

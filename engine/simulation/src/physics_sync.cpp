@@ -5,12 +5,14 @@
 #include <aurore/world/terrain.hpp>
 #include <aurore/world/vegetation.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace aurore::simulation {
@@ -229,36 +231,54 @@ void PhysicsSync::destroy_terrain() {
 
 std::size_t PhysicsSync::create_tree_trunks() {
     destroy_tree_trunks();
-    const std::vector<physics::BodyDesc> descs = world::tree_trunk_bodies(registry_);
-    tree_trunks_.reserve(descs.size());
-    // No half-built forest: if a creation throws, the trunks created so far go with the failure.
-    // A scope guard rather than a catch-and-rethrow (TD-0005: Windows clang-cl ASan fast-fails on
-    // a throw from inside a handler).
-    struct Undo {
-        PhysicsSync& sync;
-        bool armed = true;
-        ~Undo() {
-            if (armed) {
-                sync.destroy_tree_trunks();
-            }
+    std::vector<world::TreeTrunkTile> tiles = world::tree_trunk_tiles(registry_);
+    std::vector<std::vector<physics::CompoundPart>> parts;
+    std::vector<physics::StaticCompoundDesc> descs;
+    parts.reserve(tiles.size());
+    descs.reserve(tiles.size());
+    std::size_t trees = 0;
+    for (const world::TreeTrunkTile& tile : tiles) {
+        std::vector<physics::CompoundPart>& tile_parts = parts.emplace_back();
+        tile_parts.reserve(tile.trunks.size());
+        for (const physics::BodyDesc& trunk : tile.trunks) {
+            tile_parts.push_back({.position = trunk.position - tile.origin,
+                                  .rotation = trunk.rotation,
+                                  .shape = trunk.shape,
+                                  .shape_offset = trunk.shape_offset});
         }
-    } undo{.sync = *this};
-    for (const physics::BodyDesc& desc : descs) {
-        // Reserved above: push_back does not throw, so a created body is never lost.
-        tree_trunks_.push_back(backend_.create_body(desc));
+        descs.push_back({.origin = tile.origin, .parts = tile_parts});
+        trees += tile_parts.size();
     }
-    undo.armed = false;
-    return tree_trunks_.size();
+    // Every allocation comes before the bodies, so created bodies are never lost.
+    std::vector<TreeTile> created(tiles.size());
+    const std::vector<physics::BodyHandle> bodies = backend_.create_static_compounds(descs);
+    for (std::size_t i = 0; i < created.size(); ++i) {
+        created[i].body = bodies[i];
+        created[i].instances = std::move(tiles[i].instances);
+    }
+    tree_tiles_ = std::move(created);
+    return trees;
 }
 
-std::span<const physics::BodyHandle> PhysicsSync::tree_trunks() const noexcept {
-    return tree_trunks_;
+std::span<const PhysicsSync::TreeTile> PhysicsSync::tree_tiles() const noexcept {
+    return tree_tiles_;
+}
+
+std::optional<std::uint32_t>
+PhysicsSync::tree_instance(const physics::SphereCastHit& hit) const noexcept {
+    const auto tile = std::ranges::find(tree_tiles_, hit.body.value, [](const TreeTile& candidate) {
+        return candidate.body.value;
+    });
+    if (tile == tree_tiles_.end() || hit.part >= tile->instances.size()) {
+        return std::nullopt;
+    }
+    return tile->instances[hit.part];
 }
 
 void PhysicsSync::destroy_tree_trunks() {
-    while (!tree_trunks_.empty()) {
-        const physics::BodyHandle body = tree_trunks_.back();
-        tree_trunks_.pop_back();
+    while (!tree_tiles_.empty()) {
+        const physics::BodyHandle body = tree_tiles_.back().body;
+        tree_tiles_.pop_back();
         backend_.destroy_body(body);
     }
 }

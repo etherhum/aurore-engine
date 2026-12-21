@@ -1,6 +1,5 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/lighting/atmosphere.hpp>
 #include <aurore/lighting/environment.hpp>
@@ -14,6 +13,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+
+#include "scene_assets.hpp"
 
 namespace aurore::editor {
 
@@ -41,7 +42,7 @@ struct EnvironmentStatus {
 class EnvironmentState {
 public:
     // `shader_directory` empty = the scene renderer's default.
-    EnvironmentState(rhi::Device& device, assets::AssetManager& assets,
+    EnvironmentState(rhi::Device& device, editor::SceneAssets& assets,
                      std::filesystem::path shader_directory = {});
     ~EnvironmentState();
 
@@ -69,7 +70,7 @@ private:
     void fail(const core::AssetId& asset, std::string cause);
 
     rhi::Device& device_;
-    assets::AssetManager& assets_;
+    editor::SceneAssets& assets_;
     std::filesystem::path shader_directory_;
     std::unique_ptr<scene_renderer::EnvironmentBuilder> builder_; // created on first use
     std::optional<lighting::EnvironmentMap> map_;

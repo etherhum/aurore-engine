@@ -1,10 +1,8 @@
 find_package(Vulkan REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
-find_package(Stb REQUIRED)
 
 add_library(aurore_rhi STATIC
     vulkan/src/vma_impl.cpp
-    vulkan/src/stb_image_impl.cpp
     vulkan/src/vulkan_instance.cpp
     vulkan/src/vulkan_device_selection.cpp
     vulkan/src/vulkan_swapchain.cpp
@@ -28,7 +26,6 @@ target_include_directories(aurore_rhi
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/vulkan/src
-        ${Stb_INCLUDE_DIR}
 )
 
 target_link_libraries(aurore_rhi
@@ -36,6 +33,7 @@ target_link_libraries(aurore_rhi
         aurore_core
         Vulkan::Vulkan
     PRIVATE
+        aurore_stb_image
         GPUOpen::VulkanMemoryAllocator
 )
 

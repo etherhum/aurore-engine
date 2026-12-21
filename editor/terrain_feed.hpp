@@ -24,9 +24,9 @@
 
 namespace aurore::editor {
 
-// Makes a texture asset resident in a role and returns its bindless index, or
-// scene_renderer::kNoTexture when it cannot (the editor's is AssetManager::resolve_texture then
-// find_texture). Never called with a null id.
+// The bindless index of a texture asset in a role, or scene_renderer::kNoTexture while it loads and
+// when it cannot be used (the editor's is SceneAssets::stream_texture). Called every frame the
+// terrain is drawn, never with a null id.
 using TerrainTextureResolver =
     std::function<std::uint32_t(core::AssetId id, assets::TextureRole role)>;
 
@@ -40,9 +40,8 @@ using TerrainTextureResolver =
 // device error) logs once and leaves the terrain undrawn until its geometry changes.
 // The material (0037:T002a): the weight map is uploaded as an RGBA8 linear texture with mips, one
 // texel per height sample, when the terrain appears or its weights change (a refused texture logs
-// once and shades layer 0 alone until the next change); the layers' texture assets are resolved
-// through the resolver when the terrain appears or a layer's asset ids change (a map that does not
-// resolve shades with its neutral value until then).
+// once and shades layer 0 alone until the next change); the layers' texture assets go
+// through the resolver every update (a map that is not loaded shades with its neutral value).
 class TerrainFeed {
 public:
     explicit TerrainFeed(rhi::Device& device);
@@ -95,7 +94,7 @@ private:
     // After a change of heights alone: rebuilds the chunks whose samples or normals changed and
     // remembers the heights. False when the held meshes do not match the terrain's shape.
     bool rebuild_changed_chunks(const world::Terrain& terrain);
-    // Uploads the weight map when the weights changed; resolves the layers when their ids changed.
+    // Uploads the weight map when the weights changed; fills the layers.
     void update_weights(const world::Terrain& terrain);
     void update_layers(const world::Terrain& terrain, const TerrainTextureResolver& resolver);
     void release_material() noexcept;
@@ -118,8 +117,6 @@ private:
     std::vector<std::uint8_t> weights_; // the weights the weight map was made from
     bool weights_known_ = false;
     rhi::Texture weight_texture_{};
-    std::array<world::TerrainLayer, world::kTerrainLayerCount> layers_{}; // last resolved
-    bool layers_known_ = false;
     scene_renderer::TerrainMaterial material_{};
     std::size_t warned_ignored_ = 0;
     bool warned_undrawn_ = false;

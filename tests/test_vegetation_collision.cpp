@@ -1,6 +1,6 @@
 // Tree collision in Play (ADR-0037 section 6, 0038:T004a): the trunk body rule of
-// world::tree_trunk_bodies and the static trunk bodies PhysicsSync creates from it, against the
-// real Jolt backend. Grass and the other plant types never collide.
+// world::tree_trunk_tiles and the static tile bodies (ADR-0045 Decision 3) PhysicsSync creates from
+// it, against the real Jolt backend. Grass and the other plant types never collide.
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/physics/physics_backend.hpp>
@@ -40,8 +40,9 @@ using aurore::world::PlantInstance;
 using aurore::world::PlantType;
 using aurore::world::RigidBody;
 using aurore::world::Transform;
-using aurore::world::tree_trunk_bodies;
 using aurore::world::tree_trunk_body;
+using aurore::world::tree_trunk_tiles;
+using aurore::world::TreeTrunkTile;
 using aurore::world::Vegetation;
 using Catch::Matchers::WithinAbs;
 
@@ -152,7 +153,7 @@ TEST_CASE("A tree's trunk body is placed, turned and scaled like the drawn plant
 TEST_CASE("Only the stored instances of tree types of the scene's valid vegetation collide",
           "[vegetation][physics][tree_collision]") {
     Registry registry;
-    CHECK(tree_trunk_bodies(registry).empty()); // no vegetation
+    CHECK(tree_trunk_tiles(registry).empty()); // no vegetation
 
     Vegetation vegetation;
     vegetation.plant_types = {fern_type(), tree_type()};
@@ -160,30 +161,36 @@ TEST_CASE("Only the stored instances of tree types of the scene's valid vegetati
                             plant(0, {1.0F, 0.0F, 1.0F}), plant(1, {-5.0F, 2.0F, 3.0F})};
     const Entity entity = add_vegetation(registry, vegetation);
 
-    const std::vector<BodyDesc> bodies = tree_trunk_bodies(registry);
-    REQUIRE(bodies.size() == 2);
-    CHECK(bodies[0].position == Vec3{5.0F, 1.0F, 0.0F}); // instance order
-    CHECK(bodies[1].position == Vec3{-5.0F, 2.0F, 3.0F});
+    const std::vector<TreeTrunkTile> tiles = tree_trunk_tiles(registry);
+    REQUIRE(tiles.size() == 2); // one on each side of x = 0, ordered by x
+    CHECK(tiles[0].origin == Vec3{-64.0F, 0.0F, 0.0F});
+    REQUIRE(tiles[0].trunks.size() == 1);
+    CHECK(tiles[0].trunks[0].position == Vec3{-5.0F, 2.0F, 3.0F});
+    CHECK(tiles[0].instances == std::vector<std::uint32_t>{3});
+    CHECK(tiles[1].origin == Vec3{0.0F, 0.0F, 0.0F});
+    REQUIRE(tiles[1].trunks.size() == 1);
+    CHECK(tiles[1].trunks[0].position == Vec3{5.0F, 1.0F, 0.0F});
+    CHECK(tiles[1].instances == std::vector<std::uint32_t>{1});
 
     // A second vegetation is not the scene's (world::choose_vegetation): its trees do not collide.
     Vegetation other;
     other.plant_types = {tree_type()};
     other.instances = {plant(0, {9.0F, 0.0F, 9.0F})};
     static_cast<void>(add_vegetation(registry, other));
-    CHECK(tree_trunk_bodies(registry).size() == 2);
+    CHECK(tree_trunk_tiles(registry).size() == 2);
 
     // Unticking the tree flag removes its trunks.
     registry.get<Vegetation>(entity).plant_types[1].tree = false;
-    CHECK(tree_trunk_bodies(registry).empty());
+    CHECK(tree_trunk_tiles(registry).empty());
     registry.get<Vegetation>(entity).plant_types[1].tree = true;
 
     // Invalid data collides nowhere rather than in part.
     registry.get<Vegetation>(entity).instances.push_back(plant(7, {0.0F, 0.0F, 0.0F}));
-    CHECK(tree_trunk_bodies(registry).empty());
+    CHECK(tree_trunk_tiles(registry).empty());
     registry.get<Vegetation>(entity).instances.pop_back();
     registry.get<Vegetation>(entity).plant_types[1].trunk.shape =
         BoxShape{.half_extents = {0.0F, 1.0F, 1.0F}};
-    CHECK(tree_trunk_bodies(registry).empty());
+    CHECK(tree_trunk_tiles(registry).empty());
 }
 
 TEST_CASE("The character stops at a tree trunk and walks through the other plants",
@@ -200,7 +207,7 @@ TEST_CASE("The character stops at a tree trunk and walks through the other plant
     PhysicsSync sync(registry, *backend);
     sync.reconcile();
     CHECK(sync.create_tree_trunks() == 1);
-    CHECK(sync.tree_trunks().size() == 1);
+    CHECK(sync.tree_tiles().size() == 1);
 
     const CharacterHandle blocked =
         backend->create_character(CharacterDesc{.position = {0.0F, 0.0F, 0.0F}});
@@ -229,7 +236,7 @@ TEST_CASE("The character stops at a tree trunk and walks through the other plant
     // The trunks are made once: removing the vegetation in Play does not remove them.
     registry.remove<Vegetation>(entity);
     walk(sync, *backend, blocked, {3.0F, 0.0F, 0.0F}, 30);
-    CHECK(sync.tree_trunks().size() == 1);
+    CHECK(sync.tree_tiles().size() == 1);
     CHECK(backend->get_character_state(blocked).position.x <= stop_x + 0.001F);
     backend->destroy_character(blocked);
     backend->destroy_character(unblocked);
@@ -256,17 +263,19 @@ TEST_CASE("Tree trunks are replaced by a second creation and removed by reset",
 
     // Creating again replaces the trunks rather than adding a second set.
     CHECK(sync.create_tree_trunks() == 2);
-    CHECK(sync.tree_trunks().size() == 2);
+    REQUIRE(sync.tree_tiles().size() == 1); // both stand in one tile
+    CHECK(sync.tree_tiles()[0].instances == std::vector<std::uint32_t>{0, 1});
     sync.reset();
-    CHECK(sync.tree_trunks().empty());
+    CHECK(sync.tree_tiles().empty());
     CHECK_FALSE(hits_along_x(*backend, probe, 10.0F));
     CHECK_FALSE(hits_along_x(*backend, probe + Vec3{0.0F, 0.0F, 4.0F}, 10.0F));
 }
 
 TEST_CASE("A backend failure while creating tree trunks leaves none behind",
           "[vegetation][physics][tree_collision][simulation]") {
-    // The backend holds at most 1024 bodies (ADR-0026 section 7). With 1022 taken, three trunks do
-    // not fit: the creation throws, the two created are destroyed, and both slots are free again.
+    // The backend holds 1024 bodies by default. With 1022 taken, trunks in
+    // three tiles do not fit: the creation throws, the two created are destroyed, and both slots
+    // are free again.
     constexpr std::size_t kCapacity = 1024;
     auto backend = PhysicsBackend::create();
     std::vector<BodyHandle> taken;
@@ -280,13 +289,13 @@ TEST_CASE("A backend failure while creating tree trunks leaves none behind",
     Registry registry;
     Vegetation vegetation;
     vegetation.plant_types = {tree_type()};
-    vegetation.instances = {plant(0, {0.0F, 0.0F, 0.0F}), plant(0, {2.0F, 0.0F, 0.0F}),
-                            plant(0, {4.0F, 0.0F, 0.0F})};
+    vegetation.instances = {plant(0, {0.0F, 0.0F, 0.0F}), plant(0, {70.0F, 0.0F, 0.0F}),
+                            plant(0, {140.0F, 0.0F, 0.0F})};
     static_cast<void>(add_vegetation(registry, std::move(vegetation)));
     {
         PhysicsSync sync(registry, *backend);
         CHECK_THROWS_AS(sync.create_tree_trunks(), std::runtime_error);
-        CHECK(sync.tree_trunks().empty());
+        CHECK(sync.tree_tiles().empty());
     }
     BodyDesc probe;
     probe.position = {0.0F, 80.0F, 0.0F};
@@ -298,4 +307,79 @@ TEST_CASE("A backend failure while creating tree trunks leaves none behind",
     for (const BodyHandle body : taken) {
         backend->destroy_body(body);
     }
+}
+
+TEST_CASE("Trees on a tile's edge belong to the tile that starts there",
+          "[vegetation][physics][tree_collision]") {
+    Registry registry;
+    Vegetation vegetation;
+    vegetation.plant_types = {tree_type()};
+    vegetation.instances = {plant(0, {64.0F, 0.0F, 0.0F}), plant(0, {63.9F, 0.0F, 0.0F}),
+                            plant(0, {0.0F, 0.0F, -0.1F}), plant(0, {1.0F, 0.0F, 1.0F})};
+    static_cast<void>(add_vegetation(registry, std::move(vegetation)));
+    const std::vector<TreeTrunkTile> tiles = tree_trunk_tiles(registry);
+    REQUIRE(tiles.size() == 3);
+    CHECK(tiles[0].origin == Vec3{0.0F, 0.0F, -64.0F});
+    CHECK(tiles[0].instances == std::vector<std::uint32_t>{2});
+    CHECK(tiles[1].origin == Vec3{0.0F, 0.0F, 0.0F});
+    CHECK(tiles[1].instances == std::vector<std::uint32_t>{1, 3}); // instance order
+    CHECK(tiles[2].origin == Vec3{64.0F, 0.0F, 0.0F});
+    CHECK(tiles[2].instances == std::vector<std::uint32_t>{0});
+}
+
+TEST_CASE("A 50,000-tree forest collides tree by tree within the default body capacity",
+          "[vegetation][physics][tree_collision][simulation]") {
+    constexpr std::uint32_t kSide = 250;
+    constexpr std::uint32_t kTrees = 50000;
+    constexpr float kSpacing = 4.0F;
+    auto backend = PhysicsBackend::create();
+    Registry registry;
+    add_floor(registry);
+    Vegetation vegetation;
+    vegetation.plant_types = {fern_type(), tree_type()};
+    vegetation.instances.push_back(plant(0, {1.0F, 0.0F, 1.0F})); // shifts the tree indices by one
+    for (std::uint32_t i = 0; i < kTrees; ++i) {
+        const std::uint32_t column = i % kSide;
+        const std::uint32_t row = i / kSide;
+        vegetation.instances.push_back(plant(
+            1, {static_cast<float>(column) * kSpacing, 0.0F, static_cast<float>(row) * kSpacing}));
+    }
+    static_cast<void>(add_vegetation(registry, std::move(vegetation)));
+
+    PhysicsSync sync(registry, *backend);
+    sync.reconcile();
+    CHECK(sync.create_tree_trunks() == kTrees);
+    CHECK(sync.tree_tiles().size() == 16 * 13); // 996 m by 796 m of 64 m tiles
+
+    // Queries name the tree they touch, in the first, an inner and the last tile.
+    for (const std::uint32_t tree : {0U, 1U, 25130U, kTrees - 1U}) {
+        const std::uint32_t column = tree % kSide;
+        const std::uint32_t row = tree / kSide;
+        const Vec3 position{static_cast<float>(column) * kSpacing, 1.0F,
+                            static_cast<float>(row) * kSpacing};
+        const auto hit =
+            backend->cast_sphere(SphereCast{.origin = position - Vec3{2.0F, 0.0F, 0.0F},
+                                            .direction = {1.0F, 0.0F, 0.0F},
+                                            .max_distance = 3.0F,
+                                            .radius = 0.1F});
+        REQUIRE(hit.has_value());
+        CHECK_THAT(hit->distance, WithinAbs(2.0F - 0.25F - 0.1F, 0.01F));
+        CHECK(sync.tree_instance(*hit) == tree + 1);
+    }
+    // The floor is no tree.
+    const auto floor = backend->cast_sphere(SphereCast{.origin = {2.0F, 2.0F, 2.0F},
+                                                       .direction = {0.0F, -1.0F, 0.0F},
+                                                       .max_distance = 5.0F,
+                                                       .radius = 0.1F});
+    REQUIRE(floor.has_value());
+    CHECK_FALSE(sync.tree_instance(*floor).has_value());
+
+    const CharacterHandle character =
+        backend->create_character(CharacterDesc{.position = {2.0F, 0.0F, 4.0F}});
+    walk(sync, *backend, character, {3.0F, 0.0F, 0.0F}, 120);
+    const float stop_x = 4.0F - 0.25F - CharacterDesc{}.radius;
+    const float x = backend->get_character_state(character).position.x;
+    CHECK(x <= stop_x + 0.001F);
+    CHECK(x >= stop_x - kContactTolerance);
+    backend->destroy_character(character);
 }

@@ -24,7 +24,7 @@ scene_renderer::DrawBounds draw_bounds(const assets::MeshBounds& bounds) noexcep
     return {.min = bounds.min, .max = bounds.max, .valid = bounds.valid};
 }
 
-void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
+void collect_scene_draws(ecs::Registry& registry, const editor::SceneAssets& assets, ViewMode mode,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::Draw>& out, const DisplayWorld* display) {
     out.clear();
@@ -74,7 +74,8 @@ void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& as
             const core::AssetId material_id = registry.get<world::MaterialRef>(entity).material;
             if (!material_id.is_null()) {
                 draw.color = {1.0F, 1.0F, 1.0F, 1.0F};
-                if (const assets::ResidentMaterial* resident = assets.find_material(material_id)) {
+                if (const residency::ResidentMaterial* resident =
+                        assets.find_material(material_id)) {
                     draw.material_index = resident->instance.material_index();
                     // The material's render state (ADR-0037 section 2, 0038:T001).
                     draw.alpha_masked = resident->asset.alpha_mode == assets::AlphaMode::Mask;

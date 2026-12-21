@@ -1,9 +1,30 @@
 {
   "benchmark": "job_system_array_sum",
+  "date": "2026-12-20",
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "platform": "Windows x64",
+  "compiler": "MSVC 19.51.36252.0",
+  "preset": "msvc-release",
+  "command": "./build/msvc-release/benchmarks/aurore_bench_job_system.exe",
+  "method": "Seven fresh processes per revision on the same host. Run from build/ for the old binary to avoid overwriting the baseline. One sequential warmup, then one timed volatile sequential sum, then eight submitted chunks with a final drain. Pool startup excluded. Samples in process order, milliseconds rounded to three decimals. Compare medians.",
   "array_size": 50000000,
   "chunk_count": 8,
   "worker_count": 32,
-  "single_threaded_ms": 15.6561,
-  "parallel_ms": 4.5722,
-  "speedup": 3.42419
+  "before": {
+    "revision": "72485761891d569b7dc211293fc724df22c4858d",
+    "scheduler": "FIFO",
+    "single_threaded_ms": [14.974, 15.004, 14.946, 14.963, 14.656, 14.939, 14.923],
+    "parallel_ms": [4.248, 4.310, 4.315, 4.553, 4.320, 4.191, 4.318],
+    "median_single_threaded_ms": 14.946,
+    "median_parallel_ms": 4.315
+  },
+  "after": {
+    "revision": "6ac484d5d32ac70aff1140c9cca54dc06879c333",
+    "scheduler": "enkiTS 1.12 with main thread helping",
+    "single_threaded_ms": [19.385, 19.348, 19.414, 19.323, 19.401, 19.351, 19.368],
+    "parallel_ms": [4.248, 4.341, 4.314, 4.116, 4.263, 4.224, 4.146],
+    "median_single_threaded_ms": 19.368,
+    "median_parallel_ms": 4.248
+  },
+  "interpretation": "Parallel ranges overlap. The unchanged sequential loop slowed by about 30% before pool construction. Five additional alternating runs with the old source rebuilt using MSVC /O2 reproduced the gap. Cause unresolved. Do not infer a scheduler speedup from the ratios."
 }

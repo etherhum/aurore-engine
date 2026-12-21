@@ -2,8 +2,7 @@
 
 // Debug-only (per R5/ADR-0007): this entire header is a no-op outside
 // Debug builds. AURORE_SHADER_HOT_RELOAD_ENABLED is only defined by
-// engine/shader_system/CMakeLists.txt when CMAKE_BUILD_TYPE == "Debug",
-// mirroring engine/core's AURORE_TRACKED_ALLOCATOR_ENABLED pattern.
+// engine/shader_system/CMakeLists.txt when CMAKE_BUILD_TYPE == "Debug".
 #if defined(AURORE_SHADER_HOT_RELOAD_ENABLED)
 
 #include <aurore/shader_system/compiled_shader.hpp>

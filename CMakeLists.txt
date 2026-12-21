@@ -135,6 +135,19 @@ include(cmake/AuroreShaders.cmake)
 add_subdirectory(tools/gpu_layout_gen)
 
 # Concrete engine modules and the consumer umbrella target.
+find_package(enkiTS CONFIG REQUIRED)
+
+# vcpkg app-local picks debug/bin for Debug even when the sanitizer presets
+# map imports to Release (/MD). Both enkiTS DLLs have the same basename.
+function(aurore_stage_jobs_runtime target)
+    if (WIN32 AND (AURORE_ENABLE_ASAN OR AURORE_ENABLE_UBSAN))
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:enkiTS::enkiTS>" "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM)
+    endif()
+endfunction()
+
 add_subdirectory(engine)
 
 if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)

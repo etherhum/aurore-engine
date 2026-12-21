@@ -7,7 +7,7 @@ vertices whose positions, normals, UVs and indices are hand-computable; the expe
 written in `tests/test_gltf_import.cpp`, not derived from the importer.
 
 They sit outside any project's `Assets/` and have no `.meta.json` sidecars. Tests copy a fixture
-into a temporary directory before importing it (callers that go through `AssetManager` write a
+into a temporary directory before importing it (project imports write a
 sidecar beside the source).
 
 | File | Content |

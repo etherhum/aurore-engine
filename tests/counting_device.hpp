@@ -278,6 +278,7 @@ public:
         rhi::validate_buffer_upload(it->second.bytes.size(), offset, data, size);
         if (size != 0) {
             ++uploads_;
+            uploaded_bytes_ += size;
             std::memcpy(it->second.bytes.data() + offset, data, size);
         }
     }
@@ -288,6 +289,16 @@ public:
     [[nodiscard]] rhi::Texture create_texture(const rhi::TextureDesc& desc,
                                               std::span<const std::byte> pixels) override {
         if (rhi::texture_desc_error(desc, pixels.size()) != nullptr) {
+            return {};
+        }
+        const rhi::Texture texture = begin_texture(desc);
+        if (texture.valid()) {
+            upload_texture_rows(texture, 0, pixels);
+        }
+        return texture;
+    }
+    [[nodiscard]] rhi::Texture begin_texture(const rhi::TextureDesc& desc) override {
+        if (rhi::texture_desc_error(desc, std::size_t{desc.width} * desc.height * 4) != nullptr) {
             return {};
         }
         if (throw_texture_creation_) {
@@ -303,7 +314,32 @@ public:
         textures_[texture.image.id] = desc;
         return texture;
     }
+    // Enforces the real backend's contract: whole rows, in order, inside the texture.
+    void upload_texture_rows(rhi::Texture texture, std::uint32_t first_row,
+                             std::span<const std::byte> pixels) override {
+        const auto it = textures_.find(texture.image.id);
+        if (it == textures_.end()) {
+            throw std::invalid_argument("CountingDevice: rows for an unknown texture");
+        }
+        std::vector<std::byte>& held = texture_pixels_[texture.image.id];
+        const std::size_t row = std::size_t{it->second.width} * 4;
+        if (pixels.empty() || pixels.size() % row != 0 || held.size() != first_row * row ||
+            held.size() + pixels.size() > row * it->second.height) {
+            throw std::invalid_argument("CountingDevice: rows out of order or incomplete");
+        }
+        held.insert(held.end(), pixels.begin(), pixels.end());
+        uploaded_bytes_ += pixels.size();
+    }
+    // Every byte given to buffers and textures since the last call.
+    [[nodiscard]] std::size_t take_uploaded_bytes() {
+        return std::exchange(uploaded_bytes_, 0);
+    }
+    // Level 0 of a live texture as far as it was uploaded.
+    [[nodiscard]] const std::vector<std::byte>& texture_pixels(rhi::Texture texture) const {
+        return texture_pixels_.at(texture.image.id);
+    }
     void destroy_texture(rhi::Texture texture) override {
+        texture_pixels_.erase(texture.image.id);
         if (textures_.erase(texture.image.id) == 0) {
             ++invalid_destroys_;
             return;
@@ -942,6 +978,8 @@ private:
 
     std::unordered_map<std::uint64_t, Buffer> buffers_;
     std::unordered_map<std::uint64_t, rhi::TextureDesc> textures_;
+    std::unordered_map<std::uint64_t, std::vector<std::byte>> texture_pixels_;
+    std::size_t uploaded_bytes_ = 0;
     SlotPool texture_slots_{1024};
     std::size_t textures_created_ = 0;
     std::size_t textures_destroyed_ = 0;

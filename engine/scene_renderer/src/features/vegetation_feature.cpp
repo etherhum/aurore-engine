@@ -65,6 +65,7 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
         buffer_ = {};
         draws_.clear();
         draw_casts_.clear();
+        draw_has_plants_.clear();
         const std::string error = vegetation_input_error(*vegetation);
         if (!error.empty()) {
             AURORE_LOG_WARN("SceneRenderer", "Vegetation not drawn: {}", error);
@@ -103,9 +104,16 @@ void VegetationFeature::create_buffer(const VegetationInput& input) {
     layout_.initial_bytes.shrink_to_fit();
     draws_.assign(input.draws.begin(), input.draws.end());
     draw_casts_.assign(draws_.size(), 0);
-    for (const VegetationTypeInput& type : input.types) {
+    draw_has_plants_.assign(draws_.size(), 0);
+    std::vector<std::uint8_t> type_has_plants(input.types.size(), 0);
+    for (const VegetationInstance& instance : input.instances) {
+        type_has_plants[instance.plant_type] = 1;
+    }
+    for (std::size_t t = 0; t < input.types.size(); ++t) {
+        const VegetationTypeInput& type = input.types[t];
         for (std::uint32_t d = type.first_draw; d < type.first_draw + type.draw_count; ++d) {
             draw_casts_[d] = type.cast_shadows ? 1 : 0;
+            draw_has_plants_[d] = type_has_plants[t];
         }
     }
     instance_count_ = static_cast<std::uint32_t>(input.instances.size());
@@ -167,6 +175,9 @@ void VegetationFeature::draw(rhi::CommandList& cmd, const FrameView& frame) cons
     rhi::PipelineHandle bound_pipeline{};
     for (std::uint32_t d = 0; d < draws_.size(); ++d) {
         const VegetationDrawInput& draw = draws_[d];
+        if (draw_has_plants_[d] == 0) {
+            continue;
+        }
         Draw variant_of{};
         variant_of.model = draw.part_transform;
         variant_of.alpha_masked = draw.alpha_masked;
@@ -199,7 +210,7 @@ void VegetationFeature::draw_shadow(rhi::CommandList& cmd, const FrameView& fram
     rhi::PipelineHandle bound_pipeline{};
     for (std::uint32_t d = 0; d < draws_.size(); ++d) {
         const VegetationDrawInput& draw = draws_[d];
-        if (draw_casts_[d] == 0) {
+        if (draw_casts_[d] == 0 || draw_has_plants_[d] == 0) {
             continue;
         }
         const rhi::PipelineHandle pipeline =

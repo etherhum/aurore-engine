@@ -1,12 +1,13 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/registry.hpp>
 
 #include <cstddef>
 #include <string>
 #include <vector>
+
+#include "scene_assets.hpp"
 
 namespace aurore::editor {
 
@@ -15,7 +16,7 @@ namespace aurore::editor {
 // project's catalog, without the editor code naming any asset.
 //
 // Policy: an id that cannot be loaded keeps its entity and its reference untouched (so saving
-// preserves it; no remap, no placeholder mesh) and is not drawn (AssetManager::find returns
+// preserves it; no remap, no placeholder mesh) and is not drawn (SceneAssets::find returns
 // nullptr). It is never an error: a scene load does not fail for unresolved meshes.
 struct UnresolvedMesh {
     core::AssetId id;
@@ -26,25 +27,26 @@ struct UnresolvedMesh {
 struct MeshResolution {
     // Distinct non-null mesh ids referenced by the registry.
     std::size_t distinct_ids = 0;
-    // The distinct ids that are still not loaded afterwards, in first-seen order, one entry per
-    // id however many entities reference it.
+    // The distinct ids whose file cannot be used, in first-seen order, one entry per id however
+    // many entities reference it.
     std::vector<UnresolvedMesh> unresolved;
 };
 
-// Calls AssetManager::resolve once per distinct non-null MeshRenderer id and plant type mesh id
+// Calls SceneAssets::stream once per distinct non-null MeshRenderer id and plant type mesh id
 // (a Vegetation's types, 0038:T003; a null id references nothing). Logs each unresolved id once,
 // with its cause. Never throws for an asset problem (the outcome is returned); an unexpected
 // failure such as an exhausted allocation still propagates.
 [[nodiscard]] MeshResolution resolve_mesh_references(ecs::Registry& registry,
-                                                     assets::AssetManager& assets);
+                                                     editor::SceneAssets& assets);
 
-// The number of distinct non-null MeshRenderer ids that are not loaded right now. Pure query for
+// The number of distinct non-null MeshRenderer ids that are not loaded right now, those still
+// being uploaded included. Pure query for
 // the Scene panel status (no resolve, no logging); it follows edits, duplicates and undo.
 [[nodiscard]] std::size_t count_unresolved_meshes(ecs::Registry& registry,
-                                                  const assets::AssetManager& assets);
+                                                  const editor::SceneAssets& assets);
 
 // Editor-side material reference resolution (ADR-0021 section 6). Each distinct non-null
-// MaterialRef id is resolved once through AssetManager::resolve_material. An id that cannot be
+// MaterialRef id is resolved once through SceneAssets::stream_material. An id that cannot be
 // loaded keeps its entities and its reference untouched (saving preserves it) and draws the
 // editor's error material (collect_scene_draws); it is reported by one warning, never an error.
 struct UnresolvedMaterial {
@@ -61,12 +63,12 @@ struct MaterialResolution {
     std::vector<UnresolvedMaterial> unresolved;
 };
 
-// Calls AssetManager::resolve_material once per distinct non-null MaterialRef id and plant part
+// Calls SceneAssets::stream_material once per distinct non-null MaterialRef id and plant part
 // material id (0038:T003). Logs each
 // unresolved id once, with its cause. Never throws for an asset problem (the outcome is
 // returned); an unexpected failure such as an exhausted allocation still propagates.
 [[nodiscard]] MaterialResolution resolve_material_references(ecs::Registry& registry,
-                                                             assets::AssetManager& assets);
+                                                             editor::SceneAssets& assets);
 
 // What preparing a freshly loaded scene resolved.
 struct SceneResolution {
@@ -80,6 +82,6 @@ struct SceneResolution {
 // re-attaches the never-serialized DemoColor to entities that draw a mesh. It never adds or
 // removes a MeshRenderer or a MaterialRef. Used as the `prepare` callback of
 // load_scene_preserving_selection.
-SceneResolution prepare_editor_scene(ecs::Registry& registry, assets::AssetManager& assets);
+SceneResolution prepare_editor_scene(ecs::Registry& registry, editor::SceneAssets& assets);
 
 } // namespace aurore::editor

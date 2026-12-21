@@ -5,7 +5,7 @@
 //
 // Content the editor builds in code (not from a project file) that scenes must still reference
 // across launches gets a FIXED AssetId instead of a session-only procedural one, so a scene saved
-// with it resolves again after a relaunch (AssetManager::register_builtin_mesh). The value is part
+// with it resolves again after a relaunch (SceneAssets::register_builtin_mesh). The value is part
 // of the persistent scene contract: never change it, and never reuse it for anything else.
 
 #include <aurore/core/asset_id.hpp>

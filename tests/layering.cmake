@@ -1,8 +1,8 @@
-# ADR-0042. Walk both private and exported links, including interface-only targets.
+# ADR-0042, and ADR-0045 Decision 4 for the assets. Walk both private and exported links, including interface-only targets.
 # Inspect target properties at configure time, while the targets still exist.
 function(aurore_check_layering)
     set(check "")
-    foreach(root IN ITEMS aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation)
+    foreach(root IN ITEMS aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation aurore_assets)
         set(pending "${root}")
         set(visited "")
         while(pending)
@@ -34,7 +34,7 @@ function(aurore_check_layering)
     file(CONFIGURE OUTPUT "${script}" CONTENT [=[
 function(check_links root)
     foreach(link IN LISTS ARGN)
-        if(link MATCHES "^aurore_(rhi|assets|materials)$"
+        if(link MATCHES "^aurore_(rhi|assets|materials|residency)$"
            OR (root STREQUAL "aurore_world" AND link MATCHES "^aurore_(procedural|scene_io)$")
            OR (root STREQUAL "aurore_procedural" AND link MATCHES "^aurore_scene_io$")
            OR (root STREQUAL "aurore_ecs" AND link MATCHES "^aurore_(physics_types|world|procedural|scene_io)$"))
@@ -45,7 +45,7 @@ endfunction()
 @check@
 ]=] @ONLY)
     add_test(NAME layering COMMAND "${CMAKE_COMMAND}" -P "${script}")
-    set_tests_properties(layering PROPERTIES LABELS "ecs;world;procedural;scene_io;simulation")
+    set_tests_properties(layering PROPERTIES LABELS "ecs;world;procedural;scene_io;simulation;assets")
 endfunction()
 
 aurore_check_layering()

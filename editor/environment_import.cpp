@@ -1,6 +1,6 @@
 #include "environment_import.hpp"
 
-#include <aurore/assets/asset_manager.hpp>
+#include <aurore/assets/asset_database.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 
@@ -14,7 +14,7 @@
 
 namespace aurore::editor {
 
-EnvironmentImportResult import_environment(assets::AssetManager& manager,
+EnvironmentImportResult import_environment(assets::AssetDatabase& manager,
                                            const std::filesystem::path& source) {
     EnvironmentImportResult result;
     CopyLedger ledger;

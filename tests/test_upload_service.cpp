@@ -238,6 +238,45 @@ TEST_CASE("uploaded textures and sampled images hold their pixels", "[.][gpu][rh
     check_clean(validation, rhi_log);
 }
 
+TEST_CASE("a texture uploaded in parts equals one uploaded at once", "[.][gpu][rhi]") {
+    const test::LogCapture validation("VulkanValidation");
+    const test::LogCapture rhi_log("RHI");
+    {
+        UploadBench bench;
+        std::mt19937 random(9); // NOLINT(bugprone-random-generator-seed): reproducible
+        const rhi::TextureDesc desc{.width = 100,
+                                    .height = 90,
+                                    .format = rhi::Format::R8G8B8A8_UNORM,
+                                    .generate_mips = true};
+        const std::size_t row = std::size_t{desc.width} * 4;
+        const Bytes pixels = random_bytes(random, row * desc.height);
+        const rhi::ImageHandle whole = bench.resources().create_texture_image(
+            desc, pixels.data(), pixels.size(), bench.uploads());
+        const rhi::ImageHandle parts = bench.resources().begin_texture_image(desc);
+        const rhi::ImageHandle unfinished = bench.resources().begin_texture_image(desc);
+        REQUIRE(parts.valid());
+        const auto upload = [&](rhi::ImageHandle image, std::uint32_t first, std::size_t rows) {
+            bench.resources().upload_texture_rows(image, first, pixels.data() + first * row,
+                                                  rows * row, bench.uploads());
+        };
+        upload(parts, 0, 1);
+        upload(unfinished, 0, 10);
+        bench.uploads().submit_and_wait([](VkCommandBuffer) {}); // a frame between two parts
+        upload(parts, 1, 60);
+        CHECK_THROWS_AS(upload(parts, 60, 1), std::invalid_argument); // out of order
+        CHECK_THROWS_AS(bench.resources().upload_texture_rows(parts, 61, pixels.data(), row + 1,
+                                                              bench.uploads()),
+                        std::invalid_argument);
+        bench.uploads().submit_and_wait([](VkCommandBuffer) {});
+        upload(parts, 61, 29);
+        CHECK_THROWS_AS(upload(parts, 0, 1), std::invalid_argument); // complete
+        CHECK(bench.read_image(parts, 4) == bench.read_image(whole, 4));
+        // Destroyed halfway, as an asset nobody waits for any more.
+        bench.resources().destroy_image(unfinished);
+    }
+    check_clean(validation, rhi_log);
+}
+
 TEST_CASE("a job whose recording throws keeps the pending uploads", "[.][gpu][rhi]") {
     const test::LogCapture validation("VulkanValidation");
     const test::LogCapture rhi_log("RHI");

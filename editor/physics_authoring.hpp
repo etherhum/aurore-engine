@@ -4,18 +4,19 @@
 // mesh-bounds fit and the add/remove/shape/fit operations, each applied and recorded as one
 // PhysicsEdit. ImGui-free so every rule is testable; the widgets live in inspector_panel.cpp.
 
-#include <aurore/assets/asset_manager.hpp>
-#include <aurore/assets/mesh_asset.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/physics/physics_backend.hpp>
+#include <aurore/residency/mesh_asset.hpp>
 #include <aurore/world/components.hpp>
 
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+
+#include "scene_assets.hpp"
 
 namespace aurore::editor {
 
@@ -62,7 +63,7 @@ void clamp_character(world::CharacterController& controller) noexcept;
 // when the entity has no MeshRenderer, the asset is not loaded, the sub-mesh does not exist or
 // its bounds are unmeasured or not finite.
 [[nodiscard]] std::optional<assets::MeshBounds>
-entity_mesh_bounds(const ecs::Registry& registry, const assets::AssetManager& asset_manager,
+entity_mesh_bounds(const ecs::Registry& registry, const editor::SceneAssets& scene_assets,
                    ecs::Entity entity);
 
 // A collider of `kind` fitted to `bounds` scaled by `scale` (ADR-0025 section 5): the box takes
@@ -86,7 +87,7 @@ entity_mesh_bounds(const ecs::Registry& registry, const assets::AssetManager& as
 bool add_rigid_body(ecs::Registry& registry, EditHistory& history, ecs::Entity entity);
 // The new collider is fitted to the entity's mesh times its Transform scale when the entity has
 // a MeshRenderer (fit_collider), and centred at 0 with kDefaultColliderSize otherwise.
-bool add_collider(ecs::Registry& registry, const assets::AssetManager& asset_manager,
+bool add_collider(ecs::Registry& registry, const editor::SceneAssets& scene_assets,
                   EditHistory& history, ecs::Entity entity, ColliderShapeKind kind);
 bool remove_rigid_body(ecs::Registry& registry, EditHistory& history, ecs::Entity entity);
 bool remove_collider(ecs::Registry& registry, EditHistory& history, ecs::Entity entity);
@@ -96,7 +97,7 @@ bool set_motion_type(ecs::Registry& registry, EditHistory& history, ecs::Entity 
                      physics::MotionType motion_type);
 // "Fit to Mesh": refits the existing collider (same shape) to the entity's mesh. Requires a
 // Collider and a MeshRenderer; unusable bounds give the default collider, as on Add.
-bool fit_collider_to_mesh(ecs::Registry& registry, const assets::AssetManager& asset_manager,
+bool fit_collider_to_mesh(ecs::Registry& registry, const editor::SceneAssets& scene_assets,
                           EditHistory& history, ecs::Entity entity);
 
 // Add Component > Character Controller (ADR-0028 section 4): the component defaults; and its

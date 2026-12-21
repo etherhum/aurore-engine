@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/hierarchy_components.hpp>
@@ -13,9 +12,9 @@
 #include <limits>
 
 #include "../editor/frame_selection.hpp"
+#include "../editor/scene_assets.hpp"
 #include "fake_rhi.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::core::AssetId;
 using aurore::core::Vec3;
@@ -24,6 +23,7 @@ using aurore::editor::frame_entity;
 using aurore::editor::FrameCamera;
 using aurore::editor::kFrameFallbackRadius;
 using aurore::editor::kFrameMargin;
+using aurore::editor::SceneAssets;
 using aurore::scene_io::Scene;
 using aurore::world::MeshRenderer;
 using aurore::world::Transform;
@@ -48,11 +48,14 @@ float expected_distance(float radius, float aspect) {
     return radius / std::sin(std::min(kVerticalFov, horizontal) / 2.0F) * kFrameMargin;
 }
 
-// A real AssetManager (over a no-op device) and Scene; entities reference a unit cube with
+// A real SceneAssets (over a no-op device) and Scene; entities reference a unit cube with
 // valid +-0.5 bounds, or other procedural meshes registered by the test.
 struct World {
     aurore::test::NullDevice device;
-    AssetManager assets{device};
+    aurore::assets::AssetDatabase assets_db;
+    aurore::residency::ResidencyManager assets_gpu{device, assets_db,
+                                                   aurore::core::jobs::engine_pool()};
+    SceneAssets assets{assets_db, assets_gpu};
     Scene scene;
     AssetId cube = assets.register_procedural_mesh(MeshAsset{
         .vertex_buffer = {},

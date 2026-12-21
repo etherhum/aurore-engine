@@ -80,12 +80,12 @@ Engine
 The [asset identity decision](ADR-0011-asset-identity.md) owns UUID/cache
 semantics; GPU allocation and destruction remain in Device/backend:
 
-- [AssetManager](../../engine/assets/include/aurore/assets/asset_manager.hpp)
-  owns CPU cache entries containing
-  [MeshAsset](../../engine/assets/include/aurore/assets/mesh_asset.hpp) handle
-  values. These values are not RAII GPU owners. Destroying the manager
-  releases its map, not its vertex/index buffers; there is no cache unload
-  API or per-manager GPU reclamation contract.
+- As amended by [ADR-0045](ADR-0045-jobs-physics-scale-asset-residency.md)
+  Decision 4 (0046:T005-T006), [ResidencyManager](../../engine/residency/include/aurore/residency/residency_manager.hpp)
+  releases imported GPU resources on eviction or shutdown. A copied
+  [MeshAsset](../../engine/residency/include/aurore/residency/mesh_asset.hpp)
+  does not extend their lifetime. The creator retains ownership of buffers
+  passed to `adopt_mesh`.
 - Device owns actual GPU records. Explicit `destroy_buffer`/`destroy_image`/
   `destroy_pipeline`/`destroy_texture` calls use the existing deferred
   deletion discipline ([TD-0002](../technical-debt.md#td-0002--bindless-descriptor-slot-reuse-vs-in-flight-command-buffers)).
@@ -95,7 +95,7 @@ semantics; GPU allocation and destruction remain in Device/backend:
   frees remaining buffer/image records before the VMA allocator.
 - ECS mesh/material values are observers. Rendering requires live cache
   entries and GPU handles; callers must stop using them before destroying
-  their resources. Device must outlive operations through AssetManager and
+  their resources. Device must outlive operations through ResidencyManager and
   resource-owning tools. [Editor teardown](../../editor/main.cpp) destroys
   the viewport/ImGui texture registration before shutting down ImGui and
   before Device teardown. This documents existing lifetime boundaries,

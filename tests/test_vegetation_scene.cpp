@@ -14,9 +14,7 @@
 //   build\msvc-debug\tests\aurore_tests.exe "[vegetation-scene-generate]"
 // The other cases read the committed files, so they test what File > Load opens in the editor.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/material_asset.hpp>
-#include <aurore/assets/mesh_asset.hpp>
 #include <aurore/assets/texture_asset.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/core/math.hpp>
@@ -25,6 +23,7 @@
 #include <aurore/ecs/view.hpp>
 #include <aurore/physics/physics_backend.hpp>
 #include <aurore/procedural/vegetation_scatter.hpp>
+#include <aurore/residency/mesh_asset.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/terrain.hpp>
@@ -47,6 +46,7 @@
 #include <vector>
 
 #include "../editor/play_session.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
 #include "sandbox_entity.hpp"
@@ -58,7 +58,6 @@
 #include <stb_image_write.h>
 
 using aurore::assets::AlphaMode;
-using aurore::assets::AssetManager;
 using aurore::assets::MaterialAsset;
 using aurore::assets::ResolveStatus;
 using aurore::assets::TextureSlot;
@@ -70,6 +69,7 @@ using aurore::ecs::Name;
 using aurore::ecs::Registry;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::physics::BoxShape;
 using aurore::scene_io::Scene;
@@ -482,10 +482,13 @@ TEST_CASE("Write the vegetation content and scene", "[.][vegetation-scene-genera
     }
     // Registering writes the sidecars on the first run and reuses them after.
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const ProjectTexture& texture : kTextures) {
-        const AssetId id = manager.import_project_texture(assets_dir() / texture.file);
+        const AssetId id = manager.database.import_project_texture(assets_dir() / texture.file);
         INFO(texture.file << " is " << id.to_string());
         CHECK(id == texture.id);
     }
@@ -513,13 +516,13 @@ TEST_CASE("Write the vegetation content and scene", "[.][vegetation-scene-genera
     for (const ProjectMaterial& material : kMaterials) {
         const std::filesystem::path relative = material.file;
         const MaterialAsset asset = material_asset(material);
-        if (const auto existing = manager.resolve_path(relative)) {
+        if (const auto existing = manager.database.resolve_path(relative)) {
             // A committed material stays: regenerating it means deleting the file and sidecar.
             INFO(material.file << " is " << existing->to_string());
             CHECK(*existing == material.id);
             CHECK(aurore::assets::load_material_file(assets_dir() / relative) == asset);
         } else {
-            const AssetId id = manager.create_material_asset(relative, asset);
+            const AssetId id = manager.database.create_material_asset(relative, asset);
             INFO(material.file << " is " << id.to_string());
             CHECK(id == material.id);
         }
@@ -612,10 +615,10 @@ TEST_CASE("The committed vegetation scene holds plants of every type on the terr
         CHECK(counts[i] > 0);
         trees += vegetation.plant_types[i].tree ? counts[i] : 0;
     }
-    // A small forest: the tree trunks Play builds stay well under the body capacity.
+    // A small forest.
     INFO(trees << " trees");
     CHECK(trees >= 10);
-    CHECK(trees < aurore::editor::kMaxPlayBodies / 4);
+    CHECK(trees < 256);
 
     // Every plant stands on the ground: putting them back on the terrain moves none.
     const Vec3 translation = registry.get<Transform>(ground).position;
@@ -626,13 +629,16 @@ TEST_CASE("The committed vegetation scene holds plants of every type on the terr
 TEST_CASE("The vegetation materials resolve with their textures and foliage keys",
           "[vegetation][vegetation-scene][assets]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const ProjectMaterial& material : kMaterials) {
         INFO(material.file);
-        CHECK(manager.resolve_path(material.file) == material.id);
+        CHECK(manager.database.resolve_path(material.file) == material.id);
         REQUIRE(manager.resolve_material(material.id).status == ResolveStatus::Loaded);
-        const aurore::assets::ResidentMaterial* resident = manager.find_material(material.id);
+        const aurore::residency::ResidentMaterial* resident = manager.find_material(material.id);
         REQUIRE(resident != nullptr);
         CHECK(resident->asset == material_asset(material));
         for (std::size_t slot = 0; slot < aurore::assets::kTextureSlotCount; ++slot) {
@@ -646,18 +652,21 @@ TEST_CASE("The vegetation materials resolve with their textures and foliage keys
     }
     for (const ProjectTexture& texture : kTextures) {
         INFO(texture.file);
-        CHECK(manager.resolve_path(texture.file) == texture.id);
+        CHECK(manager.database.resolve_path(texture.file) == texture.id);
     }
 }
 
 TEST_CASE("The vegetation models import with the parts the plant types draw",
           "[vegetation][vegetation-scene][assets]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const ProjectModel& model : kModels) {
         INFO(model.file);
-        CHECK(manager.resolve_path(model.file) == model.id);
+        CHECK(manager.database.resolve_path(model.file) == model.id);
     }
     // The tree (2 million triangles) is left to the live run; the other models are imported and
     // every part's first index is the start of one of the model's sub-meshes.
@@ -685,7 +694,11 @@ TEST_CASE("In Play the vegetation scene's trees collide and the other plants do 
     auto scene = std::make_unique<Scene>();
     REQUIRE(scene->load(vegetation_scene_path()));
     Registry& registry = scene->registry();
-    const std::size_t trunks = aurore::world::tree_trunk_bodies(registry).size();
+    const auto tiles = aurore::world::tree_trunk_tiles(registry);
+    std::size_t trunks = 0;
+    for (const auto& tile : tiles) {
+        trunks += tile.trunks.size();
+    }
     std::size_t trees = 0;
     const Vegetation& vegetation =
         registry.get<Vegetation>(aurore::world::choose_vegetation(registry).entity);
@@ -700,6 +713,7 @@ TEST_CASE("In Play the vegetation scene's trees collide and the other plants do 
     const aurore::editor::PlayStartResult started = session.play(scene, selection, no_prepare);
     REQUIRE(started.status == PlayStartStatus::Started);
     const StopOnExit stop(session, scene, selection);
-    // The terrain, the player's capsule is a character (not a body), and one body per trunk.
-    CHECK(started.bodies == trunks + 1);
+    // The terrain, the player's capsule is a character (not a body), and one body per tile of
+    // trunks.
+    CHECK(started.bodies == tiles.size() + 1);
 }

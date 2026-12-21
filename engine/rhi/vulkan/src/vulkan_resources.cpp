@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <exception>
 #include <stdexcept>
 #include <string>
 
@@ -641,6 +642,24 @@ void VulkanResourceManager::destroy_image(ImageHandle handle) {
 ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc, const void* pixels,
                                                         std::size_t size,
                                                         VulkanUploadService& uploads) {
+    const ImageHandle image = begin_texture_image(desc);
+    if (!image.valid()) {
+        return image;
+    }
+    std::exception_ptr failure;
+    try {
+        upload_texture_rows(image, 0, pixels, size, uploads);
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    if (failure) {
+        destroy_image(image); // staging failed before any command used the image
+        std::rethrow_exception(failure);
+    }
+    return image;
+}
+
+ImageHandle VulkanResourceManager::begin_texture_image(const TextureDesc& desc) {
     const std::uint32_t width = desc.width;
     const std::uint32_t height = desc.height;
     const std::uint32_t mip_levels = texture_mip_levels(desc);
@@ -714,18 +733,41 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
 
     VK_CHECK(vkCreateImageView(device_, &view_info, nullptr, &record.view));
 
-    // 2. Stage the pixels, then register the image: nothing can fail once its copy is recorded.
-    const VulkanUploadService::Staged staged = uploads.stage(pixels, size);
-    const VkCommandBuffer cmd = staged.commands;
+    record.uploaded_rows = 0;
     const uint64_t id = next_image_id_++;
     images_.emplace(id, record);
     scope.keep_image();
+    return ImageHandle{.id = id};
+}
 
-    // 3. Transition to TransferDst, copy level 0, build the mip chain and end in ShaderReadOnly.
-    const VkImageMemoryBarrier2 to_transfer_dst =
-        make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst,
-                           VK_IMAGE_ASPECT_COLOR_BIT, 0, mip_levels);
-    cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
+void VulkanResourceManager::upload_texture_rows(ImageHandle image, std::uint32_t first_row,
+                                                const void* pixels, std::size_t size,
+                                                VulkanUploadService& uploads) {
+    const auto found = images_.find(image.id);
+    if (found == images_.end() || found->second.retired || !found->second.uploaded_rows) {
+        throw std::invalid_argument("upload_texture_rows: the texture is not waiting for pixels");
+    }
+    VulkanImageRecord& record = found->second;
+    const std::uint32_t width = record.width;
+    const std::uint32_t height = record.height;
+    const std::uint32_t mip_levels = record.mip_levels;
+    const std::size_t row_bytes = std::size_t{width} * 4;
+    if (first_row != *record.uploaded_rows || pixels == nullptr || size == 0 ||
+        size % row_bytes != 0 || size / row_bytes > height - first_row) {
+        throw std::invalid_argument("upload_texture_rows: rows must be whole, in order and inside "
+                                    "the texture");
+    }
+    const auto rows = static_cast<std::uint32_t>(size / row_bytes);
+
+    // Nothing can fail once the pixels are staged.
+    const VulkanUploadService::Staged staged = uploads.stage(pixels, size);
+    const VkCommandBuffer cmd = staged.commands;
+    if (first_row == 0) {
+        const VkImageMemoryBarrier2 to_transfer_dst =
+            make_image_barrier(record.image, ResourceState::Undefined, ResourceState::TransferDst,
+                               VK_IMAGE_ASPECT_COLOR_BIT, 0, mip_levels);
+        cmd_pipeline_barrier2(cmd, {&to_transfer_dst, 1});
+    }
 
     VkBufferImageCopy copy_region{};
     copy_region.bufferOffset = staged.offset;
@@ -735,9 +777,15 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
     copy_region.imageSubresource.mipLevel = 0;
     copy_region.imageSubresource.baseArrayLayer = 0;
     copy_region.imageSubresource.layerCount = 1;
-    copy_region.imageExtent = {width, height, 1};
+    copy_region.imageOffset = {0, static_cast<std::int32_t>(first_row), 0};
+    copy_region.imageExtent = {width, rows, 1};
     vkCmdCopyBufferToImage(cmd, staged.buffer, record.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                            1, &copy_region);
+    record.uploaded_rows = first_row + rows;
+    if (first_row + rows < height) {
+        return; // stays in TransferDst for the next rows
+    }
+    record.uploaded_rows.reset();
 
     // Mip chain: level i-1 becomes the blit source (TransferDst -> TransferSrc), level i the
     // destination (already TransferDst). Every source level then goes to ShaderReadOnly; the last
@@ -767,8 +815,6 @@ ImageHandle VulkanResourceManager::create_texture_image(const TextureDesc& desc,
         make_image_barrier(record.image, ResourceState::TransferDst, ResourceState::ShaderReadOnly,
                            VK_IMAGE_ASPECT_COLOR_BIT, mip_levels - 1, 1);
     cmd_pipeline_barrier2(cmd, {&last_to_read, 1});
-
-    return ImageHandle{.id = id};
 }
 
 ImageHandle VulkanResourceManager::create_sampled_image(const SampledImageDesc& desc,

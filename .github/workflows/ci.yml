@@ -334,7 +334,7 @@ jobs:
             cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 && cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-configure-native.log
             if ($LASTEXITCODE -ne 0) { throw "Environment/configure failed: $LASTEXITCODE" }
             if ('${{ matrix.preset }}' -eq 'clang-asan') {
-              $compilerEntry = @(Select-String -Path build/clang-asan/CMakeCache.txt -Pattern '^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING)=(.+)$')
+              $compilerEntry = @(Select-String -Path build/clang-asan/CMakeCache.txt -Pattern '^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING|UNINITIALIZED)=(.+)$')
               if ($compilerEntry.Count -ne 1) { throw 'Cannot read the configured ASan compiler.' }
               $compiler = $compilerEntry[0].Matches[0].Groups[1].Value
               $resource = @(& $compiler /clang:-print-resource-dir)

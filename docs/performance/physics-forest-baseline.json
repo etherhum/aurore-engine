@@ -1,0 +1,21 @@
+{
+  "benchmark": "physics_forest",
+  "date": "2026-12-20",
+  "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+  "platform": "Windows x64",
+  "compiler": "MSVC 19.51.36252.0",
+  "revision": "861543702c250abd10c8dfb0158f493dce3a959c",
+  "command": "./build/<preset>/benchmarks/aurore_bench_physics_forest.exe",
+  "method": "Fresh processes, seven in msvc-release and three in msvc-debug. Box trunks on a 4 m grid, 250 per row, over one static floor. play_start_ms groups the trunks by 64 m tile, creates the backend, reconciles the floor and creates the tile bodies. It excludes the editor's scene copy. Each run then times 1200 ticks of PhysicsSync with one character walking among the trunks at 3 m/s. Values are medians over the processes, tick_p99_ms the median of each process's 99th percentile.",
+  "before": "Not measurable: the backend held 1024 bodies and every tree was one.",
+  "msvc-release": [
+    {"trees": 1000, "bodies": 17, "play_start_ms": 0.757, "tick_median_ms": 0.0021, "tick_p99_ms": 0.0045},
+    {"trees": 10000, "bodies": 49, "play_start_ms": 4.335, "tick_median_ms": 0.0021, "tick_p99_ms": 0.0047},
+    {"trees": 50000, "bodies": 209, "play_start_ms": 19.844, "tick_median_ms": 0.0023, "tick_p99_ms": 0.0052}
+  ],
+  "msvc-debug": [
+    {"trees": 1000, "bodies": 17, "play_start_ms": 7.880, "tick_median_ms": 0.0405, "tick_p99_ms": 0.1130},
+    {"trees": 10000, "bodies": 49, "play_start_ms": 48.890, "tick_median_ms": 0.0440, "tick_p99_ms": 0.1237},
+    {"trees": 50000, "bodies": 209, "play_start_ms": 240.148, "tick_median_ms": 0.0483, "tick_p99_ms": 0.1404}
+  ]
+}

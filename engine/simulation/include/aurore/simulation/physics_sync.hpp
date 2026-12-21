@@ -28,7 +28,8 @@ namespace aurore::simulation {
 // changed entity, sample count, spacing or height scale (rebuilt) and a moved translation (moved);
 // it does not compare the samples themselves: after editing heights call rebuild_terrain().
 //
-// And the tree trunks (ADR-0037 section 6): static bodies created once by create_tree_trunks().
+// And the tree trunks (ADR-0037 section 6): one static body per tile of trees (ADR-0045 Decision
+// 3), created once by create_tree_trunks().
 class PhysicsSync final {
 public:
     PhysicsSync(ecs::Registry& registry, physics::PhysicsBackend& backend);
@@ -55,17 +56,27 @@ public:
     // The terrain's height-field body, if the terrain collides.
     [[nodiscard]] std::optional<physics::BodyHandle> terrain_body() const noexcept;
 
-    // Creates the static tree trunk bodies (ADR-0037 section 6, 0038:T004a) from the registry's
-    // vegetation as it is now (world::tree_trunk_bodies), replacing any created before, and returns
-    // how many. Call it once at Play start: unlike the entities' bodies and the terrain, the trunks
-    // are not reconciled afterwards, so later vegetation edits do not move them (vegetation data
-    // edits are refused in Play); reset() removes them. Private to the simulation: no entity, no
-    // component and nothing saved. A backend failure destroys the trunks created so far and
-    // propagates.
+    // Creates the static tree trunk bodies (ADR-0037 section 6, ADR-0045 Decision 3) from the
+    // registry's vegetation as it is now (one body per world::tree_trunk_tiles tile), replacing any
+    // created before, and returns how many trees collide. Call it once at Play start: unlike the
+    // entities' bodies and the terrain, the trunks are not reconciled afterwards, so later
+    // vegetation edits do not move them (vegetation data edits are refused in Play); reset()
+    // removes them. Private to the simulation: no entity, no component and nothing saved. A backend
+    // failure leaves no trunk and propagates.
     std::size_t create_tree_trunks();
 
-    // The trunk bodies created by create_tree_trunks(), in instance order.
-    [[nodiscard]] std::span<const physics::BodyHandle> tree_trunks() const noexcept;
+    // One body created by create_tree_trunks().
+    struct TreeTile {
+        physics::BodyHandle body;
+        // The index in world::Vegetation::instances of each of the body's parts
+        // (physics::SphereCastHit::part), as it was when the trunks were created.
+        std::vector<std::uint32_t> instances;
+    };
+    // The bodies created by create_tree_trunks(), in world::tree_trunk_tiles order.
+    [[nodiscard]] std::span<const TreeTile> tree_tiles() const noexcept;
+    // The vegetation instance of the trunk a query touched; none when it touched something else.
+    [[nodiscard]] std::optional<std::uint32_t>
+    tree_instance(const physics::SphereCastHit& hit) const noexcept;
 
     void reset();
 
@@ -115,7 +126,7 @@ private:
     physics::PhysicsBackend& backend_;
     std::unordered_map<ecs::Entity, BodyRecord, EntityHash> bodies_;
     std::optional<TerrainRecord> terrain_;
-    std::vector<physics::BodyHandle> tree_trunks_;
+    std::vector<TreeTile> tree_tiles_;
 };
 
 } // namespace aurore::simulation

@@ -59,9 +59,6 @@ namespace aurore::editor {
 // straight up or down has no horizontal facing and gives 0 (forward -Z). Non-finite input gives 0.
 [[nodiscard]] float reference_yaw_from_view(core::Vec3 view_forward) noexcept;
 
-// The physics backend's body capacity: Play is refused above it (ADR-0026 section 7).
-inline constexpr std::size_t kMaxPlayBodies = 1024;
-
 // The runtime copy and, for every copied entity, its authored handle (`from`) and its runtime
 // handle (`to`), in copy order.
 struct RuntimeCopy {
@@ -77,8 +74,12 @@ struct RuntimeCopy {
 
 // The backend bodies Play creates for `registry`: the entities that become physics bodies
 // (world::classify_physics_body) plus the colliding terrain's height field
-// (world::colliding_terrain) and the tree trunks (world::tree_trunk_bodies).
-[[nodiscard]] std::size_t count_physics_bodies(ecs::Registry& registry);
+// (world::colliding_terrain) and the tiles of tree trunks (world::tree_trunk_tiles).
+struct PhysicsBodyCount {
+    std::size_t total = 0;
+    std::size_t moving = 0; // kinematic and dynamic
+};
+[[nodiscard]] PhysicsBodyCount count_physics_bodies(ecs::Registry& registry);
 
 enum class PlayStartStatus : std::uint8_t {
     Started,
@@ -126,7 +127,7 @@ public:
     // with a follow camera it is the camera's starting yaw and `move` then follows the live camera
     // yaw (ADR-0029 sections 2 and 5); without one `move` stays relative to it for the whole
     // session (ADR-0028 section 6).
-    // Refused when already playing or when the copy has more than kMaxPlayBodies bodies; any
+    // Refused when already playing or when the copy has more than physics::kMaxBodies bodies; any
     // failure leaves the scene slot, the selection and this session unchanged.
     template <typename PrepareScene>
     PlayStartResult play(std::unique_ptr<scene_io::Scene>& current_scene, SelectionState& selection,

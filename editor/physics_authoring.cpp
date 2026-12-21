@@ -84,13 +84,13 @@ void clamp_character(world::CharacterController& controller) noexcept {
 }
 
 std::optional<assets::MeshBounds> entity_mesh_bounds(const ecs::Registry& registry,
-                                                     const assets::AssetManager& asset_manager,
+                                                     const editor::SceneAssets& scene_assets,
                                                      ecs::Entity entity) {
     if (!registry.valid(entity) || !registry.has<world::MeshRenderer>(entity)) {
         return std::nullopt;
     }
     const auto& renderer = registry.get<world::MeshRenderer>(entity);
-    const assets::MeshAsset* mesh = asset_manager.find(renderer.mesh);
+    const assets::MeshAsset* mesh = scene_assets.find(renderer.mesh);
     if (mesh == nullptr) {
         return std::nullopt;
     }
@@ -151,14 +151,14 @@ bool add_rigid_body(ecs::Registry& registry, EditHistory& history, ecs::Entity e
     return apply_and_record(registry, history, entity, before, after);
 }
 
-bool add_collider(ecs::Registry& registry, const assets::AssetManager& asset_manager,
+bool add_collider(ecs::Registry& registry, const editor::SceneAssets& scene_assets,
                   EditHistory& history, ecs::Entity entity, ColliderShapeKind kind) {
     if (!registry.valid(entity) || registry.has<world::Collider>(entity)) {
         return false;
     }
     const PhysicsState before = capture_physics(registry, entity);
     PhysicsState after = before;
-    after.collider = fit_collider(entity_mesh_bounds(registry, asset_manager, entity),
+    after.collider = fit_collider(entity_mesh_bounds(registry, scene_assets, entity),
                                   entity_scale(registry, entity), kind);
     return apply_and_record(registry, history, entity, before, after);
 }
@@ -205,7 +205,7 @@ bool set_motion_type(ecs::Registry& registry, EditHistory& history, ecs::Entity 
     return apply_and_record(registry, history, entity, before, after);
 }
 
-bool fit_collider_to_mesh(ecs::Registry& registry, const assets::AssetManager& asset_manager,
+bool fit_collider_to_mesh(ecs::Registry& registry, const editor::SceneAssets& scene_assets,
                           EditHistory& history, ecs::Entity entity) {
     if (!registry.valid(entity) || !registry.has<world::Collider>(entity) ||
         !registry.has<world::MeshRenderer>(entity)) {
@@ -214,7 +214,7 @@ bool fit_collider_to_mesh(ecs::Registry& registry, const assets::AssetManager& a
     const PhysicsState before = capture_physics(registry, entity);
     PhysicsState after = before;
     after.collider =
-        fit_collider(entity_mesh_bounds(registry, asset_manager, entity),
+        fit_collider(entity_mesh_bounds(registry, scene_assets, entity),
                      entity_scale(registry, entity), collider_shape_kind(*before.collider));
     return apply_and_record(registry, history, entity, before, after);
 }

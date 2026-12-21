@@ -73,3 +73,7 @@ As built, with no deviation from the decisions above: `engine/simulation` (`auro
 ## Amendment (2026-12-04, ADR-0030)
 
 [ADR-0030](ADR-0030-playable-walking-skeleton.md) (human-approved in 0033:T000) section 5: while Play runs, the editor draws the Play-moved root entities and renders through the follow camera at the blend of their last two tick states; paused or right after Step it shows the exact tick state. The blended poses are runtime-only display data in `aurore_simulation`; the ticks, the registry, picking, gizmos and the exact restore at Stop are unchanged. Not yet implemented (0033 T002, T003).
+
+## Amendment (2026-12-20, ADR-0045)
+
+[ADR-0045](ADR-0045-jobs-physics-scale-asset-residency.md) Decision 3 (implemented in 0046:T003) replaces section 7's fixed 1024-body capacity. The backend is sized from the copy's bodies with headroom, and Play is refused above `physics::kMaxBodies` (65,536), a limit the physics module owns. Exhausting the headroom during Play still stops it and restores the authored scene.

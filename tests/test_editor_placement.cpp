@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/asset_metadata.hpp>
 #include <aurore/assets/material_asset.hpp>
 #include <aurore/core/camera.hpp>
@@ -27,13 +26,13 @@
 #include "../editor/edit_history.hpp"
 #include "../editor/material_authoring.hpp"
 #include "../editor/placement.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "../editor/viewport_pick.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetKind;
-using aurore::assets::AssetManager;
 using aurore::assets::MaterialAsset;
 using aurore::core::AssetId;
 using aurore::core::Mat4;
@@ -49,6 +48,7 @@ using aurore::editor::drop_point;
 using aurore::editor::EditHistory;
 using aurore::editor::kPlacementGroundRange;
 using aurore::editor::place_cataloged_mesh;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::editor::viewport_accepts_asset;
 using aurore::editor::viewport_drop_point;
@@ -276,7 +276,10 @@ namespace {
 struct Session {
     TempDir dir{"aurore_placement_"};
     CountingDevice device;
-    AssetManager manager{device};
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
     aurore::scene_io::Scene scene;
     SelectionState selection;
     EditHistory history;
@@ -285,13 +288,13 @@ struct Session {
     Session() {
         aurore::test::write_project(dir.root, "Placement");
         history.set_material_applier(&applier);
-        manager.open_project(aurore::assets::load_project(dir.root).value());
+        manager.database.open_project(aurore::assets::load_project(dir.root).value());
     }
     [[nodiscard]] std::filesystem::path assets() const {
         return dir.root / "Assets";
     }
     void reopen() {
-        manager.open_project(aurore::assets::load_project(dir.root).value());
+        manager.database.open_project(aurore::assets::load_project(dir.root).value());
     }
     // Copies the glTF fixture into the project, mints its sidecar through a separate manager
     // (so nothing is resident here) and rescans.
@@ -301,8 +304,11 @@ struct Session {
         std::filesystem::copy_file(std::filesystem::path(AURORE_GLTF_FIXTURES_DIR) / fixture,
                                    target);
         CountingDevice importer_device;
-        AssetManager importer(importer_device);
-        importer.open_project(aurore::assets::load_project(dir.root).value());
+        aurore::assets::AssetDatabase importer_db;
+        aurore::residency::ResidencyManager importer_gpu{importer_device, importer_db,
+                                                         aurore::core::jobs::engine_pool()};
+        SceneAssets importer{importer_db, importer_gpu};
+        importer.database.open_project(aurore::assets::load_project(dir.root).value());
         const AssetId id = importer.import_project_mesh(target).id;
         reopen();
         return id;

@@ -6,12 +6,11 @@
 // ADR-0019 section 3).
 
 #include <aurore/core/math.hpp>
-#include <aurore/rhi/handles.hpp>
 
-#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <glm/gtc/quaternion.hpp>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,7 +27,7 @@ struct MeshBounds {
     bool valid = false;
 };
 
-// One drawable range of a MeshAsset's shared index buffer (ADR-0019 section 3):
+// One drawable range of a mesh's shared index array (ADR-0019 section 3):
 // an imported glTF primitive. `first_index` is the value an entity stores in
 // world::MeshRenderer::first_index to select it, and its indices are absolute
 // vertex indices (the draw passes vertexOffset = 0).
@@ -54,54 +53,22 @@ static_assert(offsetof(MeshAttributeVertex, normal) == 0);
 static_assert(offsetof(MeshAttributeVertex, uv) == 12);
 static_assert(offsetof(MeshAttributeVertex, tangent) == 20);
 
-// The runtime, GPU-resident form of an imported mesh (spec.md R2/R3) -
-// vertex/index buffers already uploaded via rhi::Device::create_buffer,
-// ready to bind/draw. Owned by AssetManager's cache (T006); a
-// render-sync step resolves an entity's MeshRenderer::mesh (an
-// AssetId, T007) to one of these immediately before binding/drawing,
-// mirroring M10 T009's existing buffer-id-resolution pattern.
-//
-// `vertex_buffer` holds `float pos[3]` per vertex (12 bytes). A mesh imported
-// from a file also has `attribute_buffer` (MeshAttributeVertex per vertex, the
-// same vertex order) and a non-empty `sub_meshes` table sorted strictly
-// ascending by `first_index`; `bounds` is then the union of the sub-meshes'
-// bounds (invalid if any sub-mesh bounds are invalid). A procedural/built-in
-// mesh leaves both empty: its draw range is `index_count` from the entity's
-// first_index (see find_sub_mesh).
-struct MeshAsset {
-    rhi::BufferHandle vertex_buffer;
-    rhi::BufferHandle index_buffer;
-    std::uint32_t index_count = 0;
+// The CPU form of an imported mesh (ADR-0045 Decision 4): the two vertex streams (the same vertex
+// order and count), 32-bit indices, a non-empty `sub_meshes` table sorted strictly ascending by
+// `first_index`, and `bounds`, the union of the sub-meshes' bounds (invalid if any of them is).
+struct MeshData {
+    std::vector<std::array<float, 3>> positions;
+    std::vector<MeshAttributeVertex> attributes;
+    std::vector<std::uint32_t> indices;
+    std::vector<SubMesh> sub_meshes;
     MeshBounds bounds{};
-    rhi::BufferHandle attribute_buffer{};
-    std::vector<SubMesh> sub_meshes{};
 };
-
-// The range an entity with `first_index` draws, or nullopt when it draws
-// nothing (ADR-0019 clarifications). A mesh with an empty sub-mesh table keeps
-// the legacy meaning - `{first_index, asset.index_count, asset.bounds}`, so
-// samples that share one asset between slices of equal size are unchanged. A
-// non-empty table returns the entry whose `first_index` is exactly the
-// argument; no match is nullopt - never a silently different range.
-[[nodiscard]] inline std::optional<SubMesh> find_sub_mesh(const MeshAsset& asset,
-                                                          std::uint32_t first_index) {
-    if (asset.sub_meshes.empty()) {
-        return SubMesh{
-            .first_index = first_index, .index_count = asset.index_count, .bounds = asset.bounds};
-    }
-    const auto it =
-        std::ranges::lower_bound(asset.sub_meshes, first_index, {}, &SubMesh::first_index);
-    if (it == asset.sub_meshes.end() || it->first_index != first_index) {
-        return std::nullopt;
-    }
-    return *it;
-}
 
 // One node of an imported model's hierarchy (ADR-0019 section 3), local to its
 // parent: the node's TRS (a glTF `matrix` is decomposed), never baked into the
 // geometry. `parent` indexes the node list (always smaller than the node's own
 // index, so parents precede children) or is -1 for a root. `sub_meshes` are
-// indices into MeshAsset::sub_meshes drawn by this node (empty for a group).
+// indices into MeshData::sub_meshes drawn by this node (empty for a group).
 struct ModelNode {
     std::string name;
     std::int32_t parent = -1;

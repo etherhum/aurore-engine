@@ -79,7 +79,7 @@ DecodedImage decode_image(std::span<const std::byte> encoded) {
     if (stbi_info_from_memory(data, size, &width, &height, &components) == 0) {
         throw ImageDecodeError("cannot read the image header: " + stb_reason());
     }
-    const int limit = static_cast<int>(rhi::kMaxTextureExtent);
+    const int limit = static_cast<int>(kMaxImageExtent);
     if (width < 1 || height < 1 || width > limit || height > limit) {
         throw ImageDecodeError("image size " + std::to_string(width) + "x" +
                                std::to_string(height) + " is outside 1.." + std::to_string(limit) +

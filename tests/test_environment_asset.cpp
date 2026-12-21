@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/environment_asset.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -13,11 +12,11 @@
 #include <string>
 #include <vector>
 
+#include "../editor/scene_assets.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetKind;
-using aurore::assets::AssetManager;
 using aurore::assets::clamp_radiance_to_half_range;
 using aurore::assets::decode_hdr_image;
 using aurore::assets::decode_hdr_image_file;
@@ -25,9 +24,12 @@ using aurore::assets::environment_thumbnail_rgba8;
 using aurore::assets::HdrDecodeError;
 using aurore::assets::HdrImage;
 using aurore::assets::kHalfFloatMax;
-using aurore::assets::PreviewStatus;
 using aurore::assets::ResolveStatus;
 using aurore::core::AssetId;
+using aurore::editor::SceneAssets;
+using aurore::residency::Priority;
+using aurore::residency::State;
+using aurore::residency::TextureHandle;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_project;
@@ -449,7 +451,10 @@ namespace {
 struct EnvironmentProject {
     TempDir dir{"aurore_environment_"};
     CountingDevice device;
-    AssetManager manager{device};
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
 
     EnvironmentProject() {
         write_project(dir.root, "Env");
@@ -473,7 +478,7 @@ struct EnvironmentProject {
         return id;
     }
     void open() {
-        manager.open_project(aurore::assets::load_project(dir.root).value());
+        manager.database.open_project(aurore::assets::load_project(dir.root).value());
     }
 };
 
@@ -493,7 +498,7 @@ TEST_CASE("an environment resolves to one resident float image and keeps it on a
 
     CHECK(project.manager.find_environment(first) == nullptr);
     CHECK(project.manager.resolve_environment(first).status == ResolveStatus::Loaded);
-    const aurore::assets::ResidentEnvironment* resident = project.manager.find_environment(first);
+    const aurore::editor::ResidentEnvironment* resident = project.manager.find_environment(first);
     REQUIRE(resident != nullptr);
     CHECK(resident->image.width == 8);
     CHECK(resident->image.height == 4);
@@ -541,7 +546,7 @@ TEST_CASE("an environment id used as a texture, material or mesh is WrongKind an
     CHECK(as_environment.status == ResolveStatus::WrongKind);
     CHECK_THAT(as_environment.detail, ContainsSubstring("is a texture asset, not an environment"));
     CHECK(project.device.textures_created() == 0);
-    CHECK(project.manager.material_table().size() == 0);
+    CHECK(project.manager.residency.material_table().size() == 0);
     CHECK(project.manager.find_environment(texture) == nullptr);
 }
 
@@ -551,9 +556,9 @@ TEST_CASE("an environment is registered by its decoded file and gets an environm
     project.open();
     const std::filesystem::path good = project.write_file("Sky/good.hdr", rle_image_8x4());
 
-    const AssetId id = project.manager.import_project_environment(good);
+    const AssetId id = project.manager.database.import_project_environment(good);
     CHECK_FALSE(id.is_null());
-    CHECK(project.manager.catalog().find(id)->kind == AssetKind::Environment);
+    CHECK(project.manager.database.catalog().find(id)->kind == AssetKind::Environment);
     const nlohmann::json sidecar = [&] {
         std::ifstream in(good.string() + ".meta.json");
         return nlohmann::json::parse(in);
@@ -562,89 +567,56 @@ TEST_CASE("an environment is registered by its decoded file and gets an environm
     CHECK(sidecar.at("importer_name") == "environment_hdr");
     CHECK(sidecar.at("importer_version") == 1);
     // The same file again is the same asset.
-    CHECK(project.manager.import_project_environment(good) == id);
+    CHECK(project.manager.database.import_project_environment(good) == id);
     CHECK(project.manager.resolve_environment(id).status == ResolveStatus::Loaded);
 
     // A file decode_hdr_image refuses is not registered and leaves no sidecar.
     Bytes broken = rle_image_8x4();
     broken.resize(broken.size() - 5);
     const std::filesystem::path bad = project.write_file("Sky/bad.hdr", broken);
-    CHECK_THROWS_WITH(project.manager.import_project_environment(bad),
+    CHECK_THROWS_WITH(project.manager.database.import_project_environment(bad),
                       ContainsSubstring("truncated pixel data"));
     CHECK_FALSE(std::filesystem::exists(bad.string() + ".meta.json"));
-    CHECK(project.manager.catalog().size() == 1);
+    CHECK(project.manager.database.catalog().size() == 1);
 
     // A texture's file is refused with its kind, leaving the texture's sidecar alone.
     const std::filesystem::path other = project.write_file("Sky/other.hdr", rle_image_8x4());
     write_sidecar(other, AssetId::generate(), AssetKind::Texture);
-    CHECK_THROWS_WITH(project.manager.import_project_environment(other),
+    CHECK_THROWS_WITH(project.manager.database.import_project_environment(other),
                       ContainsSubstring("texture asset, not an environment"));
 }
 
-TEST_CASE("an environment preview is one transient texture and never replaces the resident one",
+TEST_CASE("an environment thumbnail is one small texture and never replaces the resident one",
           "[assets][environment][preview]") {
     EnvironmentProject project;
     const AssetId scene_sky = project.add("scene.hdr");
     const AssetId browsed = project.add("browsed.hdr");
-    const AssetId other = project.add("other.hdr");
     Bytes broken = rle_image_8x4();
     broken.resize(broken.size() - 5);
     const AssetId bad = project.add("bad.hdr", broken);
     project.open();
     REQUIRE(project.manager.resolve_environment(scene_sky).ok());
+    auto& residency = project.manager.residency;
 
-    {
-        project.manager.begin_preview_frame();
-        aurore::assets::PreviewScope scope = project.manager.begin_preview();
-        const aurore::assets::PreviewTexture preview = scope.environment(browsed);
-        REQUIRE(preview.status == PreviewStatus::Ready);
-        const auto* desc = project.device.texture_desc(preview.texture);
-        REQUIRE(desc != nullptr);
-        CHECK(desc->width == 128);
-        CHECK(desc->height == 128);
-        CHECK(desc->format == aurore::rhi::Format::R8G8B8A8_SRGB);
-        CHECK_FALSE(desc->generate_mips);
-        CHECK(project.device.live_textures() == 1);
-        // The same asset again in the scope is reused; another one waits for the next frame.
-        CHECK(scope.environment(browsed).texture.bindless_index == preview.texture.bindless_index);
-        CHECK(scope.environment(other).status == PreviewStatus::Deferred);
-        CHECK(project.device.live_textures() == 1);
-        project.manager.begin_preview_frame();
-        CHECK(scope.environment(other).status == PreviewStatus::Ready);
-        CHECK(project.device.live_textures() == 2);
-        // A refused file fails with its cause, and nothing is left behind.
-        project.manager.begin_preview_frame();
-        const auto failed = scope.environment(bad);
-        CHECK(failed.status == PreviewStatus::Failed);
-        CHECK_THAT(failed.detail, ContainsSubstring("truncated pixel data"));
-        CHECK(project.device.live_textures() == 2);
-    }
-    // Ending the scope releases its textures; the scene's environment was never touched.
+    TextureHandle preview = residency.request_environment_thumbnail(browsed, Priority::Preview);
+    residency.finish(preview);
+    REQUIRE(preview.get() != nullptr);
+    const auto* desc = project.device.texture_desc(preview.get()->texture);
+    REQUIRE(desc != nullptr);
+    CHECK(desc->width == 128);
+    CHECK(desc->height == 128);
+    CHECK(desc->format == aurore::rhi::Format::R8G8B8A8_SRGB);
+    CHECK_FALSE(desc->generate_mips);
+    // A refused file fails with its cause, and nothing is left behind.
+    const TextureHandle failed = residency.request_environment_thumbnail(bad, Priority::Preview);
+    residency.finish(failed);
+    CHECK(failed.state() == State::Failed);
+    CHECK_THAT(failed.failure().detail, ContainsSubstring("truncated pixel data"));
+    CHECK(project.device.live_textures() == 1);
+
+    preview = {};
+    residency.evict_unreferenced();
     CHECK(project.device.live_textures() == 0);
     REQUIRE(project.manager.find_environment(scene_sky) != nullptr);
     CHECK(project.manager.find_environment(browsed) == nullptr);
-}
-
-TEST_CASE("an environment preview keeps the texture reserve for the scene",
-          "[assets][environment][preview]") {
-    EnvironmentProject project;
-    const AssetId sky = project.add("sky.hdr");
-    project.open();
-    const std::uint32_t reserve = AssetManager::kPreviewTextureReserve;
-
-    project.device.set_texture_capacity(reserve); // no slot beyond the reserve
-    {
-        project.manager.begin_preview_frame();
-        aurore::assets::PreviewScope scope = project.manager.begin_preview();
-        const auto refused = scope.environment(sky);
-        CHECK(refused.status == PreviewStatus::Failed);
-        CHECK_THAT(refused.detail, ContainsSubstring("capacity leaves no spare slot"));
-    }
-    project.device.set_texture_capacity(reserve + 1); // exactly one spare slot
-    {
-        project.manager.begin_preview_frame();
-        aurore::assets::PreviewScope scope = project.manager.begin_preview();
-        CHECK(scope.environment(sky).status == PreviewStatus::Ready);
-    }
-    CHECK(project.device.live_textures() == 0);
 }

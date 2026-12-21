@@ -11,9 +11,7 @@
 using aurore::assets::decode_image;
 using aurore::assets::decode_image_file;
 using aurore::assets::DecodedImage;
-using aurore::assets::format_of;
 using aurore::assets::ImageDecodeError;
-using aurore::assets::TextureRole;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {
@@ -43,11 +41,6 @@ std::vector<std::byte> bytes_of(const std::string& text) {
 }
 
 } // namespace
-
-TEST_CASE("a colour slot samples sRGB and a data slot samples linear", "[assets][texture][role]") {
-    CHECK(format_of(TextureRole::Color) == aurore::rhi::Format::R8G8B8A8_SRGB);
-    CHECK(format_of(TextureRole::Data) == aurore::rhi::Format::R8G8B8A8_UNORM);
-}
 
 TEST_CASE("an 8-bit RGBA PNG decodes to its exact pixels", "[assets][texture]") {
     const DecodedImage image = decode_image_file(fixture("rgba_4x2.png"));

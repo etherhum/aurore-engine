@@ -57,7 +57,7 @@ format, importer dependency, and the existing `MeshRenderer` boundary change.
 As-built sources: [identity value](../../engine/assets/include/aurore/assets/asset_id.hpp),
 [sidecar handling](../../engine/assets/src/asset_metadata.cpp),
 [importer](../../engine/assets/src/gltf_mesh_importer.cpp),
-[cache contract](../../engine/assets/include/aurore/assets/asset_manager.hpp),
+[residency contract under ADR-0045](../../engine/residency/include/aurore/residency/residency_manager.hpp),
 [component](../../engine/world/include/aurore/world/components.hpp),
 [serializer](../../engine/scene/src/component_serialization.cpp), and
 [ECS dependencies](../../engine/ecs/CMakeLists.txt).

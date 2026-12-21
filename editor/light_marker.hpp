@@ -7,10 +7,9 @@
 // geometry, the camera-distance scaling and the draw list are device-free so they are testable;
 // main.cpp uploads the geometry and registers it.
 
-#include <aurore/assets/asset_manager.hpp>
-#include <aurore/assets/mesh_asset.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/residency/mesh_asset.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/world/components.hpp>
 
@@ -18,6 +17,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "scene_assets.hpp"
 #include "scene_draws.hpp"
 
 namespace aurore::editor {
@@ -55,7 +55,7 @@ inline constexpr float kMinMarkerChannel = 0.2F;
 // built-in marker mesh of its type (a marker mesh that is not registered draws nothing). Each
 // draw carries the light entity's id, the light's color (clamped to
 // [kMinMarkerChannel, 1]) as albedo and casts no shadow.
-void append_light_marker_draws(ecs::Registry& registry, const assets::AssetManager& assets,
+void append_light_marker_draws(ecs::Registry& registry, const editor::SceneAssets& assets,
                                const core::Vec3& camera_position, const DrawMaterial& material,
                                std::vector<scene_renderer::Draw>& out);
 

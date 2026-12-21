@@ -101,6 +101,10 @@ public:
                                               std::span<const std::byte>) override {
         return {};
     }
+    [[nodiscard]] rhi::Texture begin_texture(const rhi::TextureDesc&) override {
+        return {};
+    }
+    void upload_texture_rows(rhi::Texture, std::uint32_t, std::span<const std::byte>) override {}
     void destroy_texture(rhi::Texture) override {}
 
     [[nodiscard]] std::uint32_t free_texture_slots() const noexcept override {

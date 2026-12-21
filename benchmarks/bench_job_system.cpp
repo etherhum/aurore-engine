@@ -1,20 +1,10 @@
-// Benchmark for spec 0001-platform-layer, R6 acceptance criteria: measures
-// whether JobSystem parallelism actually helps versus doing the same work
-// single-threaded, and records a baseline (see AGENTS.md performance
-// rules: never accept "this should be faster" without a measurement).
-//
-// Not a Catch2 test (this is a standalone timing measurement, not a
-// pass/fail correctness test) - run manually via the
-// aurore_bench_job_system executable and commit the resulting
-// docs/performance/job-system-baseline.json when the numbers change
-// meaningfully.
-
 #include <aurore/core/jobs/job_system.hpp>
 
 #include <chrono>
 #include <cstdio>
-#include <fstream>
+#include <cstdlib>
 #include <numeric>
+#include <thread>
 #include <vector>
 
 using Clock = std::chrono::steady_clock;
@@ -34,7 +24,7 @@ double sum_single_threaded(const std::vector<int>& data) {
     return elapsed.count();
 }
 
-double sum_with_job_system(const std::vector<int>& data, aurore::core::JobSystem& jobs) {
+double sum_with_job_system(const std::vector<int>& data, aurore::core::jobs::Pool& jobs) {
     std::vector<long long> partial_sums(kChunkCount, 0);
     const std::size_t chunk_size = data.size() / kChunkCount;
 
@@ -54,6 +44,11 @@ double sum_with_job_system(const std::vector<int>& data, aurore::core::JobSystem
     jobs.wait_all();
 
     const std::chrono::duration<double, std::milli> elapsed = Clock::now() - start;
+    constexpr auto expected = static_cast<long long>(kArraySize) * (kArraySize - 1LL) / 2;
+    if (std::accumulate(partial_sums.begin(), partial_sums.end(), 0LL) != expected) {
+        std::fputs("Incorrect parallel sum\n", stderr);
+        std::exit(EXIT_FAILURE);
+    }
     return elapsed.count();
 }
 
@@ -68,26 +63,15 @@ int main() {
 
     const double single_threaded_ms = sum_single_threaded(data);
 
-    aurore::core::JobSystem jobs;
+    aurore::core::jobs::Pool jobs({.workers = std::thread::hardware_concurrency()});
     const double parallel_ms = sum_with_job_system(data, jobs);
 
     const double speedup = single_threaded_ms / parallel_ms;
 
     std::printf("Single-threaded: %.3f ms\n", single_threaded_ms);
-    std::printf("JobSystem (%zu workers, %d chunks): %.3f ms\n", jobs.worker_count(), kChunkCount,
+    std::printf("JobSystem (%u workers, %d chunks): %.3f ms\n", jobs.worker_count(), kChunkCount,
                 parallel_ms);
     std::printf("Speedup: %.2fx\n", speedup);
-
-    std::ofstream out("docs/performance/job-system-baseline.json");
-    out << "{\n"
-        << "  \"benchmark\": \"job_system_array_sum\",\n"
-        << "  \"array_size\": " << kArraySize << ",\n"
-        << "  \"chunk_count\": " << kChunkCount << ",\n"
-        << "  \"worker_count\": " << jobs.worker_count() << ",\n"
-        << "  \"single_threaded_ms\": " << single_threaded_ms << ",\n"
-        << "  \"parallel_ms\": " << parallel_ms << ",\n"
-        << "  \"speedup\": " << speedup << "\n"
-        << "}\n";
 
     return 0;
 }

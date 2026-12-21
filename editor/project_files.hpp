@@ -17,7 +17,7 @@
 namespace aurore::editor {
 
 // `path` lies under `directory` (both compared in canonical form, so spelling, case and `..` do
-// not matter; neither has to exist for the comparison, as in AssetManager's project imports).
+// not matter; neither has to exist for the comparison, as in project imports).
 [[nodiscard]] inline bool is_inside(const std::filesystem::path& directory,
                                     const std::filesystem::path& path) {
     std::error_code ec;

@@ -231,7 +231,8 @@ void finish_material_widget(MaterialInspectorContext& context, EditHistory& hist
 // The texture slot rows: the current texture, a catalog list and a "Browse..." request (the OS
 // dialog runs in `main`, after the panels).
 void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
-                        const core::AssetId& material, const assets::ResidentMaterial& resident) {
+                        const core::AssetId& material,
+                        const residency::ResidentMaterial& resident) {
     static constexpr std::array<const char*, assets::kTextureSlotCount> kSlotLabels = {
         "Base Color (sRGB)", "Normal (data)", "Roughness (data)", "Metallic (data)",
         "Occlusion (data)"};
@@ -255,7 +256,7 @@ void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
                 context.report(result.ok, result.message);
             }
             for (const assets::CatalogEntry& entry :
-                 context.assets.catalog().entries_of_kind(assets::AssetKind::Texture)) {
+                 context.assets.database.catalog().entries_of_kind(assets::AssetKind::Texture)) {
                 const std::string label = core::to_generic_utf8(entry.relative_path);
                 if (ImGui::Selectable(label.c_str(), entry.id == texture)) {
                     const AuthoringResult result =
@@ -275,11 +276,11 @@ void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
 
 bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
                              MaterialInspectorContext& context) {
-    assets::AssetManager& manager = context.assets;
+    editor::SceneAssets& manager = context.assets;
     const core::AssetId assigned = registry.has<world::MaterialRef>(entity)
                                        ? registry.get<world::MaterialRef>(entity).material
                                        : core::AssetId::null();
-    const assets::ResidentMaterial* resident =
+    const residency::ResidentMaterial* resident =
         assigned.is_null() ? nullptr : manager.find_material(assigned);
 
     std::string label = "(none)";
@@ -295,7 +296,7 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
             changed = true;
         }
         for (const assets::CatalogEntry& entry :
-             manager.catalog().entries_of_kind(assets::AssetKind::Material)) {
+             manager.database.catalog().entries_of_kind(assets::AssetKind::Material)) {
             const std::string entry_label = core::to_generic_utf8(entry.relative_path);
             if (ImGui::Selectable(entry_label.c_str(), entry.id == assigned)) {
                 const AuthoringResult result =

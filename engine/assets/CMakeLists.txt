@@ -1,8 +1,4 @@
 find_package(nlohmann_json CONFIG REQUIRED)
-# stb_image.h is only declared here (texture decode, 0022:T002, ADR-0021 section 1); the single
-# STB_IMAGE_IMPLEMENTATION translation unit stays in aurore_rhi (vulkan/src/stb_image_impl.cpp).
-find_package(Stb REQUIRED)
-
 # mikktspace (0022:T003, ADR-0021 section 5, human-approved 2026-11-03): the vcpkg port installs
 # a CMake config exporting mikktspace::mikktspace (a C library, linked privately: only the tangent
 # generation translation unit includes its header).
@@ -27,8 +23,7 @@ add_library(aurore_assets STATIC
     src/environment_asset.cpp
     src/height_image.cpp
     src/material_asset.cpp
-    src/asset_manager.cpp
-    src/asset_preview.cpp
+    src/asset_database.cpp
 )
 
 target_include_directories(aurore_assets
@@ -36,16 +31,14 @@ target_include_directories(aurore_assets
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
         ${TINYGLTF_INCLUDE_DIR}
-        ${Stb_INCLUDE_DIR}
 )
 
 target_link_libraries(aurore_assets
     PUBLIC
         aurore_core
-        aurore_rhi
-        aurore_materials
         nlohmann_json::nlohmann_json
     PRIVATE
+        aurore_stb_image
         mikktspace::mikktspace
 )
 

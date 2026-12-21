@@ -1,6 +1,6 @@
 # Research: 0046 - Jobs and data at scale (M45)
 
-Planner slice for the `/objective` run "architecture and cleanup (M42-M45)" (2026-12-17), branch `feature/0043-architecture-objective`, HEAD 9faa7d1. Program: [ADR-0038](../../docs/decisions/ADR-0038-agentic-foundation-program.md) Decision 1 (stage 4, "job and threading foundations") and the 2026-12-11 amendment (M42-M45 = `0b-architecture`). Audit: [2026-12 audit](../../docs/audit/2026-12-codebase-audit.md) section 4.3 (CORE-2, -3, -4, -6, -13), section 5 (target layering) and section 7 row 8 (M45). Program goal: an engine that scales to large simulations (forests of many thousands of trees), with macOS (Apple M2 Pro, 16 GB unified memory) later. Nothing here is approved; every material choice below is an option with a recommendation.
+Planner slice for the `/objective` run "architecture and cleanup (M42-M45)" (2026-12-17), branch `feature/0043-architecture-objective`, HEAD 9faa7d1. Program: [ADR-0038](../../../docs/decisions/ADR-0038-agentic-foundation-program.md) Decision 1 (stage 4, "job and threading foundations") and the 2026-12-11 amendment (M42-M45 = `0b-architecture`). Audit: [2026-12 audit](../../../docs/audit/2026-12-codebase-audit.md) section 4.3 (CORE-2, -3, -4, -6, -13), section 5 (target layering) and section 7 row 8 (M45). Program goal: an engine that scales to large simulations (forests of many thousands of trees), with macOS (Apple M2 Pro, 16 GB unified memory) later. Nothing here is approved; every material choice below is an option with a recommendation.
 
 ## Re-verified findings
 
@@ -50,6 +50,15 @@ Other facts: `vcpkg.json` (baseline b81cab76) has spdlog, vulkan, VMA, stb, glm,
 - Common shape: a database (identity, metadata, import, CPU products, no GPU) separate from runtime residency (ref-counted handles, async load on workers, GPU upload on the render side under a budget, eviction). This matches the audit's section 5 layers 5 and 7.
 
 ### World partition and precision
+
+T007 recheck (2026-12-21, dc28bc4): [scene v6](../../../engine/scene_io/src/scene.cpp)
+already persists entity GUIDs. Only parent indices are file-local in the hierarchy.
+The [terrain limits](../../../engine/world/include/aurore/world/terrain.hpp) still
+allow a 131,072 m span. The [translation probe](../../../docs/decisions/ADR-0046-world-partition.md#measured-translation-error)
+found 872 unchanged steps out of 1,000 at 100 km. Epic documents
+[early conversion to camera-relative coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5).
+The grid size in the proposal is an experiment aligned with Aurore's tree grid.
+
 - Unreal World Partition: one persistent level split into grid cells (default cell 128 m, loading range 256 m), streaming sources, cell states unloaded/loaded/activated, data layers, HLOD per runtime partition, One File Per Actor with stable actor GUIDs. https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-in-unreal-engine
 - Unreal Large World Coordinates: doubles in core types (`WORLD_MAX` 88 million km), explicit double-to-float conversions; GPU and Niagara keep floats via cell-plus-offset positions (rendering is camera-relative). https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-in-unreal-engine-5
 - Godot: "large world coordinates" is a `precision=double` engine build with a performance and memory cost; an on-foot area of 8192 x 8192 m around the origin is fine in float; origin shifting works with floats but complicates game logic, especially multiplayer. https://docs.godotengine.org/en/stable/tutorials/physics/large_world_coordinates.html

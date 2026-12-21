@@ -1,5 +1,4 @@
 #include <aurore/assets/asset_catalog.hpp>
-#include <aurore/assets/asset_manager.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -12,16 +11,17 @@
 #include <string>
 #include <vector>
 
+#include "../editor/scene_assets.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetCatalog;
 using aurore::assets::AssetKind;
-using aurore::assets::AssetManager;
 using aurore::assets::ImportError;
 using aurore::assets::ImportErrorKind;
 using aurore::assets::inspect_gltf_model;
 using aurore::core::AssetId;
+using aurore::editor::SceneAssets;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_project;
@@ -122,15 +122,18 @@ TEST_CASE("import_project_mesh imports in place, writes the sidecar and catalogs
           "[assets][import]") {
     const Fixture fixture("triangle.glb", "Models/tri/triangle.glb");
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(fixture.open());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(fixture.open());
     REQUIRE_FALSE(std::filesystem::exists(fixture.sidecar()));
 
     const auto imported = manager.import_project_mesh(fixture.file);
 
     CHECK_FALSE(imported.id.is_null());
     CHECK(std::filesystem::exists(fixture.sidecar()));
-    CHECK(manager.resolve_path("Models/tri/triangle.glb") == imported.id);
+    CHECK(manager.database.resolve_path("Models/tri/triangle.glb") == imported.id);
     REQUIRE(manager.find(imported.id) != nullptr);
     CHECK(manager.find(imported.id)->sub_meshes.size() == 1);
     REQUIRE(manager.find_nodes(imported.id) != nullptr);
@@ -144,9 +147,12 @@ TEST_CASE("import_project_mesh imports in place, writes the sidecar and catalogs
     }
     SECTION("a fresh manager resolves the same id from the sidecar alone (a rescan agrees)") {
         CountingDevice other_device;
-        AssetManager other(other_device);
-        other.open_project(fixture.open());
-        CHECK(other.resolve_path("Models/tri/triangle.glb") == imported.id);
+        aurore::assets::AssetDatabase other_db;
+        aurore::residency::ResidencyManager other_gpu{other_device, other_db,
+                                                      aurore::core::jobs::engine_pool()};
+        SceneAssets other{other_db, other_gpu};
+        other.database.open_project(fixture.open());
+        CHECK(other.database.resolve_path("Models/tri/triangle.glb") == imported.id);
         CHECK(other.resolve(imported.id).ok());
     }
     SECTION("a differently spelled path to the same file is the same asset") {
@@ -161,7 +167,10 @@ TEST_CASE("import_project_mesh refuses what it cannot import and leaves nothing 
     SECTION("no project open") {
         const Fixture fixture("triangle.glb", "a.glb");
         CountingDevice device;
-        AssetManager manager(device);
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
         CHECK_THROWS_AS(manager.import_project_mesh(fixture.file), std::runtime_error);
         CHECK_FALSE(std::filesystem::exists(fixture.sidecar()));
     }
@@ -171,8 +180,11 @@ TEST_CASE("import_project_mesh refuses what it cannot import and leaves nothing 
         const std::filesystem::path outside = other.root / "outside.glb";
         std::filesystem::copy_file(kFixtures / "triangle.glb", outside);
         CountingDevice device;
-        AssetManager manager(device);
-        manager.open_project(fixture.open());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(fixture.open());
         CHECK_THROWS_WITH(manager.import_project_mesh(outside),
                           ContainsSubstring("not inside the project's Assets folder"));
         CHECK_FALSE(std::filesystem::exists(outside.string() + ".meta.json"));
@@ -181,8 +193,11 @@ TEST_CASE("import_project_mesh refuses what it cannot import and leaves nothing 
     SECTION("a folder is not a file") {
         const Fixture fixture("triangle.glb", "Models/a.glb");
         CountingDevice device;
-        AssetManager manager(device);
-        manager.open_project(fixture.open());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(fixture.open());
         CHECK_THROWS_AS(manager.import_project_mesh(fixture.file.parent_path()),
                         std::runtime_error);
         CHECK_FALSE(std::filesystem::exists(fixture.file.parent_path().string() + ".meta.json"));
@@ -190,32 +205,41 @@ TEST_CASE("import_project_mesh refuses what it cannot import and leaves nothing 
     SECTION("a refused model: ImportError, no sidecar, no cache, no catalog entry") {
         const Fixture fixture("reject_skin.gltf", "Models/skin.gltf");
         CountingDevice device;
-        AssetManager manager(device);
-        manager.open_project(fixture.open());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(fixture.open());
         CHECK_THROWS_AS(manager.import_project_mesh(fixture.file), ImportError);
         CHECK_FALSE(std::filesystem::exists(fixture.sidecar()));
-        CHECK(manager.catalog().size() == 0);
-        CHECK(manager.resolve_path("Models/skin.gltf") == std::nullopt);
+        CHECK(manager.database.catalog().size() == 0);
+        CHECK(manager.database.resolve_path("Models/skin.gltf") == std::nullopt);
         CHECK(device.buffers_created() == 0);
     }
     SECTION("a failing upload: nothing leaked, the new sidecar removed again") {
         const Fixture fixture("triangle.glb", "Models/tri.glb");
         CountingDevice device;
         device.fail_creation_at(2);
-        AssetManager manager(device);
-        manager.open_project(fixture.open());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(fixture.open());
         CHECK_THROWS_AS(manager.import_project_mesh(fixture.file), std::runtime_error);
         CHECK(device.live_buffers() == 0);
         CHECK_FALSE(std::filesystem::exists(fixture.sidecar()));
-        CHECK(manager.catalog().size() == 0);
+        CHECK(manager.database.catalog().size() == 0);
     }
     SECTION("a failure keeps a sidecar that already existed") {
         const Fixture fixture("reject_skin.gltf", "Models/skin.gltf");
         const AssetId id = AssetId::generate();
         write_sidecar(fixture.file, id);
         CountingDevice device;
-        AssetManager manager(device);
-        manager.open_project(fixture.open());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(fixture.open());
         CHECK_THROWS_AS(manager.import_project_mesh(fixture.file), ImportError);
         CHECK(std::filesystem::exists(fixture.sidecar()));
     }
@@ -227,9 +251,12 @@ TEST_CASE("import_project_mesh refuses what it cannot import and leaves nothing 
         std::filesystem::copy_file(fixture.file, copy);
         write_sidecar(copy, id); // the same id on a second file
         CountingDevice device;
-        AssetManager manager(device);
-        manager.open_project(fixture.open()); // the scan keeps "one.glb" (sorted first)
-        REQUIRE(manager.resolve_path("Models/one.glb") == id);
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(fixture.open()); // the scan keeps "one.glb" (sorted first)
+        REQUIRE(manager.database.resolve_path("Models/one.glb") == id);
 
         CHECK_THROWS_WITH(manager.import_project_mesh(copy), ContainsSubstring("already used by"));
         CHECK(device.buffers_created() == 0);

@@ -31,7 +31,7 @@ Capability/provenance gaps below are not reported as engine runtime bugs.
 | RHI-3, RND-2, RHI-17 | Closed by T003: shader blobs resolved by name, one `ShaderStage`, and a Metal-source probe without failures. |
 | RHI-4, RHI-9 | Closed by T002: push-constant size per pipeline, frames that survive an exception, typed device loss. |
 | RHI-7, RHI-12 | Closed by T001: capabilities, frame count, bounds-checked and flushed uploads. |
-| RHI-8 | Closed by T005: one upload service. Compute jobs and readbacks still block their caller by contract; a transfer queue comes with M45. |
+| RHI-8 | T005 consolidated uploads. Compute jobs and readbacks still block their caller by contract. M45 uses the graphics queue. The dedicated transfer queue remains deferred under [ADR-0043 Decision 6](decisions/ADR-0043-backend-neutral-rhi.md), amended 2026-12-21. The Vulkan RHI owner should profile copy waits and frame-time tails during world partition streaming before introducing another queue. |
 | RHI-10 | Partly closed. The bindless table is bounded by the device. The material, light, cluster and cascade caps have one definition (`shaders/layouts`) but stay compile-time constants; M44's quality profiles own the shadow resolution. |
 | RHI-11 | Partly closed: memory budget (T001) and timings. Indirect-count draws, dispatch-indirect and a pipeline cache wait for a first caller (ADR-0043 Decision 10). |
 | RHI-14 | Partly closed: the 680-line descriptor constructor is gone. `create_graphics_pipeline` (about 190 lines) and `create_sampled_image` (about 180) are still long; split them when a task next changes them. |
@@ -140,26 +140,13 @@ debt, not a reproduced engine bug. CI publication evidence remains in 0016:T007.
 
 ---
 
-### TD-0004 — Job-system baseline lacks self-contained provenance
+### TD-0004 — Job-system baseline provenance
 
-**Status: OPEN (2026-10-06). Classification: measurement provenance debt.
-Severity: low.**
-
-- **Problem / impact:** [job-system-baseline.json](performance/job-system-baseline.json)
-  records dimensions/timings/worker count but no measurement date, hardware,
-  compiler/build configuration, source revision, or run methodology. Its
-  numbers are preserved historical data, not a portable performance promise.
-- **Owner:** platform/core job-system measurement
-  ([0001 feature bundle](../.specify/specs/0001-platform-layer/)).
-- **Resolution / exit:** recover provenance only from a real existing record
-  or perform a new controlled measurement. Future baselines should carry
-  date, machine/CPU, compiler and configuration, revision, command/workload,
-  and sampling methodology. Never infer hardware from the current workstation
-  or invent a historical run date.
-- **Reason deferred / trigger:** no new performance measurement is requested
-  by this protocol maintenance. Revisit at the next baseline comparison or
-  job-system optimization; until then comparisons must disclose missing
-  historical provenance.
+**Resolved 2026-12-20 by 0046:T001.** The new
+[before/after measurements](performance/job-system-baseline.json) include
+source revisions, CPU, compiler, preset, command, method and samples.
+The old undated result remains in Git history. The sequential control
+varied between binaries, so compare parallel timings directly.
 
 ### TD-0005 — Windows clang-cl ASan exception-cleanup compatibility workaround
 
@@ -183,14 +170,19 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   inline form in an isolated build; remove this workaround only after the
   original malformed-JSON scenario, full suite and memory-fault probe pass.
 - **Spread (2026-11-04/05, 0022:T005, PR#128):** the same "throw outside the catch handler"
-  pattern now also appears in `engine/assets/src/asset_manager.cpp`
-  (`import_project_texture`, `resolve_texture`, `resolve_material`, `update_material`,
-  `save_material`; found by the clang-asan job as `0xc0000409` on the first CI run of
-  PR#128, fixed in `f1f377f`) as well as in `project.cpp`. New code that must report a
+  pattern affected texture import, texture and material resolution, editing and saving
+  before the 0046 asset split (clang-asan `0xc0000409` on the first CI run of
+  PR#128, fixed in `f1f377f`) as well as `project.cpp`. New code that must report a
   failure captures the message inside the handler and throws or returns after it.
 - **Spread (2026-12-11, 0038:T004a, PR#250):** `simulation::PhysicsSync::create_tree_trunks`
   first undid its partial creation in a catch-and-rethrow; the clang-asan job failed it as
   `0xc0000409` on the first Ready run, and it now uses a scope guard like `EnvironmentBuilder`.
+- **Follow-up (0046:T008):** [T005](../.specify/specs/0046-jobs-and-scale/tasks.md)
+  observed a clang-asan abort during the hidden GPU frame recovery test in
+  `recover_frame`. The standard sanitizer suite excludes these GPU cases.
+  The relationship to this compiler issue is unconfirmed. Reproduce with
+  `aurore_tests.exe "[gpu]"` on the sanitizer build and capture the native stack
+  before attributing it to the same cause.
 
 ### TD-0006 — Retained static-analysis advice needs scoped triage
 
@@ -254,7 +246,8 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
 
 - **Classification / status:** deliberate deferral; OPEN; low until measured.
 - **Owner:** [ADR-0022](decisions/ADR-0022-asset-browser-placement.md) section 4 (0023:T000, approved 2026-11-06), 0023:T003.
-- **Problem / impact:** thumbnails live in an in-memory LRU of 256 entries and are regenerated each session through transient asset loads (a decode and upload of up to five 1K textures per material preview, one transient load per frame). A first view of a large catalog pays that cost on every session. The cost is an unmeasured hypothesis.
+- **Problem / impact:** thumbnails live in an in-memory LRU of 256 entries and are regenerated each session. A first view of a large catalog can incur decode, upload and preview rendering costs.
+- **Revisit (0046:T008):** background decode is available. [Previews](../editor/asset_preview.cpp) now request residency handles and can reuse scene resources. The M21 transient-load measurements below predate that change. Measure first-view latency with the current path before proposing a disk cache. The M45 scene load measurements do not isolate thumbnail latency.
 - **Update (2026-11-09, 0023:T005):** measured in a Debug build ([record](performance/asset-browser-baseline.md)): a sweep over 1440 assets rendered a preview on 5.7-7.8% of the frames, adding about 0.003 ms of GPU time to the frame mean and at most 0.026 ms of wall time over the vsync pace; the 256-entry cache costs 15.81 MiB. No first-view latency in isolation and no hitch distribution were captured, so the exit condition below has not fired; the catalog scan and the first list build (about 1.6 s at 5000 entries in Debug) are the larger first-session cost.
 - **Resolution / exit:** a disk cache (a whole-image RHI readback, a PNG writer, a location beside the project that does not touch sidecars, an invalidation rule on content hash and preview version) approved as its own decision once 0023:T005's measurements show an unacceptable first-view latency or hitch, or background decode is approved.
 - **Reason deferred / trigger:** a disk cache needs a public RHI change and a new file format (ADR-0003 and format gates); Unreal and Godot persist thumbnails, so the revisit is expected.

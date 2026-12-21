@@ -176,7 +176,9 @@ void draw_pane(const assets::CatalogEntry& entry, const PreviewImage& image) {
 
 } // namespace
 
-void AssetBrowserPanel::draw_toolbar(assets::AssetManager& manager) {
+void AssetBrowserPanel::draw_toolbar(const assets::AssetCatalog& catalog,
+                                     const residency::ResidencyManager& residency,
+                                     const std::function<assets::RescanResult()>& rescan_project) {
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * kSearchWidthFraction);
     if (ImGui::InputTextWithHint("##asset_search", "Search: every word must match the path",
                                  search_buffer_.data(), search_buffer_.size())) {
@@ -191,15 +193,20 @@ void AssetBrowserPanel::draw_toolbar(assets::AssetManager& manager) {
     }
     ImGui::SameLine();
     if (ImGui::Button("Refresh")) {
-        const assets::RescanResult rescan = manager.rescan_project();
+        const assets::RescanResult rescan = rescan_project();
         status_is_error_ = !rescan.ok;
         status_ = rescan.ok ? std::string("Rescanned the project's Assets folder.")
                             : "Rescan failed, the list is unchanged: " + rescan.detail;
-        browser_.refresh(manager.catalog());
+        browser_.refresh(catalog);
     }
 
-    const std::string count =
-        std::format("{} of {} assets", browser_.visible().size(), browser_.total());
+    const residency::Stats stats = residency.stats();
+    std::string count = std::format(
+        "{} of {} assets; {} of {} MiB loaded", browser_.visible().size(), browser_.total(),
+        stats.resident_bytes >> 20U, residency.budget().memory_bytes >> 20U);
+    if (stats.loading != 0) {
+        count += std::format(", {} loading", stats.loading);
+    }
     ImGui::TextDisabled("%s", count.c_str());
     if (!status_.empty()) {
         ImGui::SameLine();
@@ -207,20 +214,23 @@ void AssetBrowserPanel::draw_toolbar(assets::AssetManager& manager) {
     }
 }
 
-void AssetBrowserPanel::draw(assets::AssetManager& manager, AssetPreview& previews, bool& open) {
+void AssetBrowserPanel::draw(const assets::AssetCatalog& catalog,
+                             const residency::ResidencyManager& residency,
+                             const std::function<assets::RescanResult()>& rescan_project,
+                             AssetPreview& previews, bool& open) {
     if (!open) {
         return;
     }
     // Only used when the window has no saved placement (an existing imgui.ini keeps its own).
     ImGui::SetNextWindowSize(kDefaultWindowSize, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Assets", &open)) {
-        browser_.refresh(manager.catalog());
-        draw_toolbar(manager);
+        browser_.refresh(catalog);
+        draw_toolbar(catalog, residency, rescan_project);
 
         // The selected asset's key; the pane shows its preview while it exists in the catalog.
         std::optional<PreviewKey> selected_key;
         const assets::CatalogEntry* selected_entry =
-            browser_.selected() ? manager.catalog().find(*browser_.selected()) : nullptr;
+            browser_.selected() ? catalog.find(*browser_.selected()) : nullptr;
         if (selected_entry != nullptr) {
             selected_key = PreviewKey{.id = selected_entry->id, .kind = selected_entry->kind};
         }

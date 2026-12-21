@@ -398,6 +398,43 @@ SceneRendererDesc scene_desc() {
 
 } // namespace
 
+// KI-0024: such a draw has an empty slot range, which for the last type ends the buffer.
+TEST_CASE("plant types without plants are neither bound nor drawn",
+          "[scene_renderer][vegetation]") {
+    test::CountingDevice device;
+    SceneRenderer renderer(device, scene_desc());
+    test::ViewGraph view(device);
+    std::vector<VegetationTypeInput> types(3, {.draw_distance = 60.0F,
+                                               .cast_shadows = true,
+                                               .radius = 1.0F,
+                                               .first_draw = 0,
+                                               .draw_count = 1});
+    types[1].first_draw = 1;
+    types[2].first_draw = 2;
+    const std::vector<VegetationDrawInput> draws = {part(0, 6), part(6, 6), part(12, 6, false)};
+    const std::vector<VegetationInstance> instances = {plant(1, 0.0F, -5.0F)};
+    const VegetationInput vegetation{
+        .types = types, .draws = draws, .instances = instances, .revision = 1};
+    const lighting::LightData lights[] = {sun()};
+
+    renderer.begin_frame(frame(lights, &vegetation));
+    REQUIRE(renderer.frame_stats().shadows_active);
+    VegetationRecorder cmd;
+    view.record(renderer, cmd);
+
+    // Only the middle type: once per cascade, then the main view.
+    std::vector<std::uint32_t> bases;
+    const VegetationBufferLayout layout = build_vegetation_buffer(vegetation, bases);
+    REQUIRE(cmd.indirect.size() == shadows::kCascadeCount + 1);
+    REQUIRE(cmd.instance_offsets.size() == cmd.indirect.size());
+    for (std::uint32_t i = 0; i <= shadows::kCascadeCount; ++i) {
+        CAPTURE(i);
+        const std::uint32_t drawn_view = i < shadows::kCascadeCount ? i + 1 : 0;
+        CHECK(cmd.indirect[i].offset == vegetation_args_offset(layout, 3, drawn_view, 1));
+        CHECK(cmd.instance_offsets[i] < layout.total_size);
+    }
+}
+
 TEST_CASE("the scene renderer culls the plants per view and cascade and draws them indirectly",
           "[scene_renderer][vegetation]") {
     test::CountingDevice device;

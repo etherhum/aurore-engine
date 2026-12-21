@@ -5,6 +5,7 @@ add_library(aurore_editor_core STATIC
     asset_browser.cpp
     asset_import.cpp
     asset_resolution.cpp
+    scene_assets.cpp
     automation_commands.cpp
     automation_rpc.cpp
     session_commands.cpp
@@ -92,6 +93,8 @@ add_executable(aurore_editor
 )
 
 # The viewport shaders are owned by the scene renderer module (ADR-0020); the editor compiles none.
+aurore_stage_jobs_runtime(aurore_editor)
+
 target_link_libraries(aurore_editor
     PRIVATE
         aurore_editor_core

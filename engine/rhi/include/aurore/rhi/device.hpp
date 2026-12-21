@@ -175,6 +175,18 @@ public:
     // destroy_texture.
     [[nodiscard]] virtual Texture create_texture(const TextureDesc& desc,
                                                  std::span<const std::byte> pixels) = 0;
+    // create_texture in parts, so that a large texture can be spread over frames (ADR-0045
+    // Decision 4): the same description, result and refusals, but no pixels yet. The texture takes
+    // its slot at once and must not be sampled before upload_texture_rows has given it every row.
+    // destroy_texture may end it at any point.
+    [[nodiscard]] virtual Texture begin_texture(const TextureDesc& desc) = 0;
+    // Copies whole rows of the largest level, top-down and in order: `first_row` is the number of
+    // rows given so far. The last row builds the mip chain and makes the texture ready for every
+    // later frame, compute job and readback. Render thread only; the pixels are copied before the
+    // call returns. Throws std::invalid_argument for a texture begin_texture did not make, rows out
+    // of order or beyond the texture, or a partial row.
+    virtual void upload_texture_rows(Texture texture, std::uint32_t first_row,
+                                     std::span<const std::byte> pixels) = 0;
     // Frees the bindless descriptor slot and destroys the underlying image.
     virtual void destroy_texture(Texture texture) = 0;
 

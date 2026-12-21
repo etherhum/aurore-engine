@@ -7,7 +7,6 @@
 #define NOMINMAX
 #include "editor_app.hpp"
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/camera.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
@@ -23,6 +22,8 @@
 #include <aurore/world/terrain.hpp>
 #include <aurore/world/vegetation.hpp>
 #include <aurore/world/world_transform.hpp>
+
+#include "scene_assets.hpp"
 
 // ImGuizmo.h requires imgui.h's types (ImDrawList, ImVec2, etc.) to
 // already be visible - clang-format's include-sorting would otherwise
@@ -296,22 +297,21 @@ CommandResult created_result(const ecs::Registry& registry, std::string_view wha
 EditorApp::EditorApp(assets::Project project, EditorOptions options)
     : project_(std::move(project)), scenario_(std::move(options.scenario)),
       app_(editor_window_desc(scenario_.has_value())), device_(create_editor_device(app_)),
-      // One AssetManager per process, bound to the one open project (ADR-0019 section 1). It is
-      // created before any GPU content so a project whose Assets/ cannot be read fails here with
-      // nothing but the device to tear down.
-      asset_manager_(*device_), project_opened_(open_project()),
+      // Open the project before creating the renderer. Scene handles die before residency.
+      residency_(*device_, database_, core::jobs::engine_pool()),
+      scene_assets_(database_, residency_), project_opened_(open_project()),
       renderer_(create_editor_renderer(*device_)),
       transients_(std::make_unique<render_graph::TransientPool>(
           *device_, options.frames.transient_memory.value_or(render_graph::TransientMode::Aliased),
           options.frames.async_compute.value_or(true))),
       white_texture_(load_white_texture(*device_)),
-      default_material_(asset_manager_.material_table(), default_material_params()),
+      default_material_(residency_.material_table(), default_material_params()),
       draw_material_{.material_index = default_material_.material_index(),
                      .bindless_texture_index = white_texture_.bindless_index},
-      error_material_(asset_manager_.material_table(), error_material_params()),
+      error_material_(residency_.material_table(), error_material_params()),
       error_draw_material_{.material_index = error_material_.material_index(),
                            .bindless_texture_index = white_texture_.bindless_index},
-      grass_material_(asset_manager_.material_table(), grass_material_params()),
+      grass_material_(residency_.material_table(), grass_material_params()),
       grass_draw_material_{.material_index = grass_material_.material_index(),
                            .bindless_texture_index = white_texture_.bindless_index},
       native_(rhi::vulkan::native_handles(*device_)), imgui_initialized_(initialize_imgui()),
@@ -325,17 +325,12 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
                                        builtin_cube_geometry().indices.data(),
                                        sizeof(builtin_cube_geometry().indices))),
       builtin_meshes_registered_(register_builtin_meshes()), sphere_mesh_(find_demo_sphere()),
-      editor_scene_(std::make_unique<scene_io::Scene>()), material_applier_(asset_manager_),
-      material_context_(asset_manager_), environment_state_(*device_, asset_manager_),
+      editor_scene_(std::make_unique<scene_io::Scene>()), material_applier_(scene_assets_),
+      material_context_(scene_assets_), environment_state_(*device_, scene_assets_),
       scene_clock_(options.frames.fixed_step, std::move(options.now)), terrain_feed_(*device_),
       terrain_textures_([this](core::AssetId id, assets::TextureRole role) {
-          const assets::ResolveResult resolved = asset_manager_.resolve_texture(id, role);
-          if (!resolved.ok()) {
-              AURORE_LOG_WARN("Editor", "A terrain layer texture does not resolve: {}",
-                              resolved.detail);
-          }
-          const rhi::Texture* texture = asset_manager_.find_texture(id, role);
-          return texture != nullptr ? texture->bindless_index : scene_renderer::kNoTexture;
+          const std::uint32_t index = scene_assets_.stream_texture(id, role);
+          return index != rhi::kInvalidBindlessIndex ? index : scene_renderer::kNoTexture;
       }) {
 
     // Owned beside the scene and selection; cleared when a scene load commits. Replays of
@@ -350,6 +345,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // A scene given on the command line replaces the demo scene; run() loads it once the editor
     // is complete, so a failure still tears everything down.
     startup_scene_ = std::move(options.scene);
+    scene_assets_.set_blocking(scenario_.has_value());
     if (!startup_scene_.has_value()) {
         build_demo_scene();
     }
@@ -406,7 +402,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // preview-only scene renderer plus pooled images, shading with the editor's default material.
     try {
         asset_preview_ =
-            std::make_unique<editor::AssetPreview>(*device_, asset_manager_, draw_material_);
+            std::make_unique<editor::AssetPreview>(*device_, residency_, draw_material_);
     } catch (const std::exception& ex) {
         AURORE_LOG_ERROR("Editor", "Cannot create the asset previews: {}", ex.what());
         throw EditorStartupError("asset previews");
@@ -422,10 +418,10 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         [this](std::string_view component) {
             auto& registry = editor_scene_->registry();
             if (component == "MeshRenderer" || component == "Vegetation") {
-                static_cast<void>(resolve_mesh_references(registry, asset_manager_));
+                static_cast<void>(resolve_mesh_references(registry, scene_assets_));
             }
             if (component == "MaterialRef" || component == "Vegetation") {
-                static_cast<void>(resolve_material_references(registry, asset_manager_));
+                static_cast<void>(resolve_material_references(registry, scene_assets_));
             }
         });
     register_automation_commands(
@@ -471,7 +467,7 @@ EditorApp::~EditorApp() = default;
 
 bool EditorApp::open_project() {
     try {
-        asset_manager_.open_project(project_);
+        database_.open_project(project_);
     } catch (const std::exception& ex) {
         AURORE_LOG_ERROR("Editor", "Cannot open the project: {}", ex.what());
         throw EditorStartupError("project");
@@ -559,7 +555,7 @@ void EditorApp::register_marker_mesh(core::AssetId id, const MarkerGeometry& geo
         create_cube_buffer(rhi::BufferUsage::IndexBuffer, geometry.indices.data(),
                            geometry.indices.size() * sizeof(geometry.indices[0]));
     marker_buffers_.insert(marker_buffers_.end(), {positions, attributes, indices});
-    asset_manager_.register_builtin_mesh(
+    scene_assets_.register_builtin_mesh(
         id, assets::MeshAsset{.vertex_buffer = positions,
                               .index_buffer = indices,
                               .index_count = static_cast<std::uint32_t>(geometry.indices.size()),
@@ -571,7 +567,7 @@ bool EditorApp::register_builtin_meshes() {
     // The built-in cube: 24 vertices with per-face normals in the same position + attribute
     // stream form as an imported mesh (builtin_cube.hpp), uploaded once by the constructor.
     // The cube's already-uploaded buffers are adopted as a BUILT-IN mesh asset under a
-    // fixed, well-known id (AssetManager::register_builtin_mesh, ADR-0019 section 2; this cube
+    // fixed, well-known id (SceneAssets::register_builtin_mesh, ADR-0019 section 2; this cube
     // has no source glTF file to import from) so every entity can reference it the same way a
     // real imported mesh is referenced (an core::AssetId, world::MeshRenderer::mesh) and a saved
     // scene's cube references resolve again after a relaunch.
@@ -579,7 +575,7 @@ bool EditorApp::register_builtin_meshes() {
     // entity the same way it fits an imported one.
     const core::AssetId cube_mesh = editor::builtin_cube_id();
     constexpr float kCubeHalf = editor::kBuiltinCubeHalfExtent;
-    asset_manager_.register_builtin_mesh(
+    scene_assets_.register_builtin_mesh(
         cube_mesh, assets::MeshAsset{
                        .vertex_buffer = vertex_buffer_,
                        .index_buffer = index_buffer_,
@@ -608,7 +604,7 @@ std::optional<core::AssetId> EditorApp::find_demo_sphere() {
     // catalog, not loaded by a hardcoded path. A project without it simply gets no sphere. It is
     // a CC0 sphere, deliberately visually distinct from every other entity in the demo scene (all
     // cubes), so a screenshot alone makes "this is a real imported mesh" legible.
-    std::optional<core::AssetId> sphere = asset_manager_.resolve_path("sphere.glb");
+    std::optional<core::AssetId> sphere = database_.resolve_path("sphere.glb");
     if (!sphere.has_value()) {
         AURORE_LOG_INFO("Editor", "The project has no sphere.glb; the demo scene has no sphere");
     }
@@ -658,7 +654,7 @@ void EditorApp::build_demo_scene() {
     editor_scene_->registry().get<editor::DemoColor>(child_x) = {.r = 0.3F, .g = 0.9F, .b = 0.3F};
     editor_scene_->registry().get<editor::DemoColor>(child_y) = {.r = 0.3F, .g = 0.3F, .b = 0.9F};
     // The demo scene goes through the same resolution as a loaded one (loads the sphere).
-    static_cast<void>(editor::resolve_mesh_references(editor_scene_->registry(), asset_manager_));
+    static_cast<void>(editor::resolve_mesh_references(editor_scene_->registry(), scene_assets_));
 
     // The demo scene's sun: a real `Sun` entity (ADR-0020 section 5), created after the cube
     // renderables so it carries a Light and no mesh. Loaded scenes are never given one.
@@ -776,8 +772,7 @@ CommandResult EditorApp::save_scene_to(const std::filesystem::path& path) {
     }
     // Edited materials are written with the scene (ADR-0021 section 9); a failure keeps
     // that material dirty and is reported, and the scene is still written.
-    const editor::MaterialSaveSummary saved_materials =
-        editor::save_dirty_materials(asset_manager_);
+    const editor::MaterialSaveSummary saved_materials = editor::save_dirty_materials(scene_assets_);
     if (!saved_materials.failures.empty()) {
         material_context_.report(false, "Material save failed: " + saved_materials.failures[0]);
     } else if (saved_materials.saved != 0) {
@@ -854,17 +849,19 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
     // so the reloaded hierarchy remains visible. A load error (ADR-0042 Decision 4) or a
     // preparation exception is reported and leaves the editor running on the current scene
     // (spec 0012 R4).
+    scene_assets_.begin_scene();
     try {
         auto loaded = editor::load_scene_preserving_selection(
             editor_scene_, selection_, edit_history_, path, [&](scene_io::Scene& reloaded) {
                 // A scene load never fails for unresolved meshes: they are logged once per
                 // id, keep their entities and references, and are counted in the Scene panel.
-                static_cast<void>(
-                    editor::prepare_editor_scene(reloaded.registry(), asset_manager_));
+                static_cast<void>(editor::prepare_editor_scene(reloaded.registry(), scene_assets_));
             });
         if (!loaded) {
             return logged_failure("Scene load failed: " + loaded.error().message);
         }
+        scene_assets_.end_scene();
+        scene_loading_ = true;
         environment_state_.scene_replaced();
         reset_fog_history_ = true;
         std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
@@ -890,6 +887,8 @@ CommandResult EditorApp::new_scene_action() {
     }
     finish_stroke();
     editor::replace_with_empty_scene(editor_scene_, selection_, edit_history_);
+    scene_assets_.begin_scene();
+    scene_assets_.end_scene();
     environment_state_.scene_replaced();
     reset_fog_history_ = true;
     std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
@@ -998,7 +997,7 @@ CommandResult EditorApp::frame_action() {
                                            .min_distance = kMinOrbitDistance,
                                            .max_distance = kMaxOrbitDistance};
     const auto fit =
-        editor::frame_entity(editor_scene_->registry(), asset_manager_, framed, frame_camera);
+        editor::frame_entity(editor_scene_->registry(), scene_assets_, framed, frame_camera);
     if (fit.has_value()) {
         orbit_state_.target = fit->target;
         orbit_state_.distance = fit->distance;
@@ -1035,8 +1034,7 @@ CommandResult EditorApp::import_environment_from(const std::filesystem::path& pa
             editor::refuse_while_playing(play_session_, PlayGuardedAction::ImportEnvironment)) {
         return CommandResult::refused(std::move(*refusal));
     }
-    const editor::EnvironmentImportResult imported =
-        editor::import_environment(asset_manager_, path);
+    const editor::EnvironmentImportResult imported = editor::import_environment(database_, path);
     if (!imported.ok) {
         return CommandResult::failed(imported.message);
     }
@@ -1050,7 +1048,7 @@ CommandResult EditorApp::import_mesh_from(const std::filesystem::path& path) {
         return CommandResult::refused(std::move(*refusal));
     }
     const editor::ImportResult imported =
-        editor::import_model(asset_manager_, *editor_scene_, selection_, active_history(), path);
+        editor::import_model(scene_assets_, *editor_scene_, selection_, active_history(), path);
     if (!imported.ok) {
         return CommandResult::failed(imported.message);
     }
@@ -1068,7 +1066,7 @@ void EditorApp::handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& 
         const std::optional<editor::DropPoint> point = panel.drop_point_at(drop.cursor);
         editor::ImportResult placed;
         if (point.has_value()) {
-            placed = editor::place_cataloged_mesh(asset_manager_, *editor_scene_, selection_,
+            placed = editor::place_cataloged_mesh(scene_assets_, *editor_scene_, selection_,
                                                   active_history(), drop.id, point->position);
         } else {
             placed.message = "Not placed: the view under the cursor is not available";
@@ -1083,12 +1081,12 @@ void EditorApp::handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& 
         editor::AuthoringResult assigned;
         if (texel.has_value()) {
             assigned = editor::drop_material(
-                asset_manager_, editor_scene_->registry(), active_history(), selection_, *texel,
+                scene_assets_, editor_scene_->registry(), active_history(), selection_, *texel,
                 drop.id, [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
                     return panel.read_pixel(x, y, scene_epoch);
                 });
         } else {
-            assigned = editor::assign_dropped_material(asset_manager_, editor_scene_->registry(),
+            assigned = editor::assign_dropped_material(scene_assets_, editor_scene_->registry(),
                                                        active_history(), std::nullopt, drop.id);
         }
         material_context_.report(assigned.ok, assigned.message);
@@ -1099,7 +1097,7 @@ void EditorApp::handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& 
         // The scene environment (ADR-0023 sections 2 and 6): one undo step; the asset must be
         // an environment of the project. The GPU build follows on the next frame.
         const editor::AuthoringResult set = editor::drop_environment(
-            asset_manager_.catalog(), *editor_scene_, active_history(), drop.id);
+            database_.catalog(), *editor_scene_, active_history(), drop.id);
         report(outcome(set.ok, set.message));
         if (set.ok) {
             AURORE_LOG_INFO("Editor", "{}", set.message);
@@ -1124,7 +1122,7 @@ CommandResult EditorApp::play_action() {
     const editor::PlayStartResult started = play_session_.play(
         editor_scene_, selection_,
         [&](scene_io::Scene& runtime) {
-            static_cast<void>(editor::prepare_editor_scene(runtime.registry(), asset_manager_));
+            static_cast<void>(editor::prepare_editor_scene(runtime.registry(), scene_assets_));
         },
         editor::reference_yaw_from_view(camera_.target - camera_.position));
     if (started.status == editor::PlayStartStatus::Started) {
@@ -1192,8 +1190,33 @@ void EditorApp::apply_startup_quality() {
         return;
     }
     quality_ = level;
+    apply_asset_budget();
     AURORE_LOG_INFO("Editor", "Quality: {} ({})", name,
                     chosen.has_value() ? "chosen on this machine" : "default for this device");
+}
+
+void EditorApp::apply_asset_budget() {
+    const scene_renderer::ResidencyQuality quality =
+        scene_renderer::quality_profile(quality_).residency;
+    residency_.set_budget({.memory_bytes = quality.memory_bytes,
+                           .texture_slots = quality.texture_slots,
+                           .upload_bytes_per_frame = quality.upload_bytes_per_frame});
+}
+
+// One line once a loaded scene is complete, with the figures the budget is judged by.
+void EditorApp::log_loaded_scene() {
+    const residency::Stats stats = residency_.stats();
+    if (scene_loading_ && stats.loading == 0) {
+        scene_loading_ = false;
+        const residency::Budget& budget = residency_.budget();
+        AURORE_LOG_INFO("Editor",
+                        "Assets loaded: {} of {} MiB, {} of {} texture slots, {} materials, {} "
+                        "evicted, at most {:.1f} of {:.1f} MiB uploaded in a frame",
+                        stats.resident_bytes >> 20U, budget.memory_bytes >> 20U, stats.textures,
+                        budget.texture_slots, stats.materials, stats.evictions,
+                        static_cast<double>(stats.peak_uploaded_bytes) / (1U << 20U),
+                        static_cast<double>(budget.upload_bytes_per_frame) / (1U << 20U));
+    }
 }
 
 CommandResult EditorApp::set_quality_action(scene_renderer::QualityLevel level) {
@@ -1203,6 +1226,7 @@ CommandResult EditorApp::set_quality_action(scene_renderer::QualityLevel level) 
                                           scene_renderer::quality_level_name(quality_), *error));
     }
     quality_ = level;
+    apply_asset_budget();
     AURORE_LOG_INFO("Editor", "Quality: {}", name);
     if (user_settings_path_.has_value()) {
         if (const auto error =
@@ -1436,6 +1460,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             }
         }
     }
+
+    // What finished loading is used by everything this frame draws.
+    residency_.update();
+    log_loaded_scene();
 
     world::propagate_world_transforms(editor_scene_->registry());
     // The scene's lights for this frame: the panel's count lines and the renderer both use
@@ -1682,8 +1710,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         editor::play_refusal(play_session_, editor::PlayGuardedAction::EditVegetationData);
     editor::draw_inspector_panel(*editor_scene_, selection_.selected(editor_scene_->registry()),
                                  selection_.scene_epoch(), active_history(), material_context_);
-    asset_preview_->begin_frame(asset_manager_.catalog());
-    asset_browser_panel_.draw(asset_manager_, *asset_preview_, assets_panel_open_);
+    asset_preview_->begin_frame(database_.catalog());
+    asset_browser_panel_.draw(
+        database_.catalog(), residency_, [this] { return scene_assets_.rescan_project(); },
+        *asset_preview_, assets_panel_open_);
     // A browser asset released over a view image (0023:T004), handled after the panels like
     // the menu commands so a scene change never lands between two panels of one frame.
     for (const auto& panel : view_panels_) {
@@ -1707,13 +1737,13 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const std::string light_warning = editor::light_warning_text(light_summary);
     const editor::SceneIoAction io_action = editor::draw_scene_io_panel(
         scene_path_buffer_, sizeof(scene_path_buffer_),
-        editor::count_unresolved_meshes(editor_scene_->registry(), asset_manager_),
-        asset_manager_.dirty_materials().size(), light_status, light_warning, import_status_,
+        editor::count_unresolved_meshes(editor_scene_->registry(), scene_assets_),
+        scene_assets_.dirty_materials().size(), light_status, light_warning, import_status_,
         import_failed_);
     // The scene's environment (ADR-0023 section 6): reconcile the GPU build with the scene's
     // value (assignment, load, undo/redo), then draw the Scene panel's section.
     environment_state_.sync(*editor_scene_);
-    editor::draw_environment_section(*editor_scene_, active_history(), asset_manager_.catalog(),
+    editor::draw_environment_section(*editor_scene_, active_history(), database_.catalog(),
                                      environment_state_.status());
     // The scene's exposure and computed sky (ADR-0033 section 6).
     editor::draw_sky_section(*editor_scene_, active_history());
@@ -1730,7 +1760,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                        platform::open_file_dialog(app_.window(), "Choose Texture",
                                                   texture_file_filters, project_.assets_dir())) {
             const editor::AuthoringResult result = editor::set_material_texture_from_file(
-                asset_manager_, active_history(), request.material, request.slot, *chosen);
+                scene_assets_, active_history(), request.material, request.slot, *chosen);
             material_context_.report(result.ok, result.message);
         }
     }
@@ -1758,7 +1788,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                        platform::open_file_dialog(app_.window(), "Choose Terrain Texture",
                                                   texture_file_filters, project_.assets_dir())) {
             const editor::TextureImport imported =
-                editor::import_texture_file(asset_manager_, *chosen);
+                editor::import_texture_file(scene_assets_, *chosen);
             result = imported.error.empty()
                          ? editor::set_terrain_layer_texture(
                                editor_scene_->registry(), active_history(), request.entity,
@@ -1858,10 +1888,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         // section 5); the registry keeps the tick state for everything else.
         display_world_.rebuild(editor_scene_->registry(), play_session_.display_poses(),
                                play_session_.display_alpha());
-        editor::collect_scene_draws(editor_scene_->registry(), asset_manager_, *rendered_view_,
+        editor::collect_scene_draws(editor_scene_->registry(), scene_assets_, *rendered_view_,
                                     draw_material_, error_draw_material_, draw_list_,
                                     &display_world_);
-        editor::append_light_marker_draws(editor_scene_->registry(), asset_manager_,
+        editor::append_light_marker_draws(editor_scene_->registry(), scene_assets_,
                                           render_camera.position, draw_material_, draw_list_);
         scene_renderer::EnvironmentFrame environment_frame =
             environment_state_.frame(*editor_scene_);
@@ -1894,7 +1924,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             grass_trail_.pushers(scene_seconds);
         // The stored plants, culled and drawn on the GPU (0038:T003), and the grass.
         const scene_renderer::VegetationInput* vegetation = vegetation_feed_.update(
-            editor_scene_->registry(), asset_manager_, *rendered_view_, draw_material_,
+            editor_scene_->registry(), scene_assets_, *rendered_view_, draw_material_,
             error_draw_material_, editor_scene_->wind(),
             editor::GrassFrame{.material = grass_draw_material_, .pushers = grass_pushers});
         renderer_->begin_frame(scene_renderer::FrameInput{
@@ -1903,7 +1933,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .render_height = static_cast<std::uint32_t>(rendered_panel->height()),
             .lights = light_feed_.lights,
             .draws = draw_list_,
-            .materials = asset_manager_.material_table().records(),
+            .materials = residency_.material_table().records(),
             .terrain = terrain_feed_.input(*rendered_view_),
             .vegetation = vegetation,
             .shadows_enabled =
@@ -1980,7 +2010,7 @@ void EditorApp::shutdown() {
 
     // ADR-0021 section 9: edited materials are written by File > Save; one that was not is
     // reported here (the editor has no exit prompt).
-    if (const std::vector<std::string> unsaved = editor::dirty_material_labels(asset_manager_);
+    if (const std::vector<std::string> unsaved = editor::dirty_material_labels(scene_assets_);
         !unsaved.empty()) {
         for (const std::string& label : unsaved) {
             AURORE_LOG_WARN("Editor", "Exiting with an unsaved material edit: {}", label);

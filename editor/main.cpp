@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <aurore/assets/project.hpp>
+#include <aurore/core/jobs/job_system.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 
@@ -103,6 +104,8 @@ int main() {
         if (parsed.scenario) {
             options.scenario = editor::load_scenario(*parsed.scenario, *parsed.out);
         }
+        auto& jobs = aurore::core::jobs::engine_pool();
+        AURORE_LOG_INFO("Editor", "Engine job pool started with {} workers", jobs.worker_count());
         editor::EditorApp app(std::move(project), std::move(options));
         return app.run();
     } catch (const editor::EditorStartupError&) {

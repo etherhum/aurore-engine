@@ -332,6 +332,10 @@ suppress. Ordinary Debug jobs retain their Debug CRT/iterator coverage.
 The sanitizer presets map imported Debug configurations to Release (or
 configuration-less C ABI/header-only targets), and inherit the matching
 vcpkg Release DLL directory on PATH for build-time discovery and CTest.
+The job tests and benchmark also stage the mapped enkiTS DLL after vcpkg
+app-local deployment. Both variants use the same filename, and a local
+Debug CRT DLL would take precedence over the Release directory on PATH.
+Call `aurore_stage_jobs_runtime` for new executables that use the pool.
 Catch2 is built locally with the same `/MD` runtime and is also instrumented
 in the ASan preset so STL container annotations agree across linked objects.
 No annotations or ABI-mismatch checks are disabled. `/RTC1` is not used in
@@ -517,8 +521,10 @@ build, run from the repository root:
 ./build/msvc-release/benchmarks/aurore_bench_job_system.exe
 ```
 
-This writes `docs/performance/job-system-baseline.json`; preserve the BEFORE
-measurement and review the AFTER result before accepting a baseline update.
-Do not run it in CI to overwrite the committed baseline or treat one timing
-measurement as an automatic regression gate. RenderDoc captures and interactive
+The executable checks the parallel sum and prints timings. For a baseline, run
+seven fresh processes per revision on the same idle machine. Record the samples
+and medians in `docs/performance/job-system-baseline.json` with date, CPU,
+compiler, preset, source revisions, command and workload. Preserve both sides
+of the comparison. CI does not update the baseline or gate on one timing.
+RenderDoc captures and interactive
 GPU/performance evidence require the approved feature-specific procedure.

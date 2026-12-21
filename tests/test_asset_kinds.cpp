@@ -1,5 +1,4 @@
 #include <aurore/assets/asset_catalog.hpp>
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/asset_metadata.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -10,17 +9,18 @@
 #include <sstream>
 #include <string>
 
+#include "../editor/scene_assets.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetCatalog;
 using aurore::assets::AssetKind;
-using aurore::assets::AssetManager;
 using aurore::assets::AssetMetadata;
 using aurore::assets::CatalogDiagnostic;
 using aurore::assets::load_or_create_sidecar;
 using aurore::assets::ResolveStatus;
 using aurore::core::AssetId;
+using aurore::editor::SceneAssets;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_project;
@@ -166,8 +166,11 @@ TEST_CASE("an asset of another kind is a specific failure, never a mesh import",
     write_sidecar(dir.root / "Assets" / "x.glb", mesh);
 
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(dir.root).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(dir.root).value());
 
     const auto as_mesh = manager.resolve(texture);
     CHECK(as_mesh.status == ResolveStatus::WrongKind);
@@ -183,7 +186,7 @@ TEST_CASE("an asset of another kind is a specific failure, never a mesh import",
     CHECK(manager.resolve_material(texture).status == ResolveStatus::WrongKind);
     CHECK(manager.resolve_material(mesh).status == ResolveStatus::WrongKind);
     CHECK(device.textures_created() == 0);
-    CHECK(manager.material_table().size() == 0);
+    CHECK(manager.residency.material_table().size() == 0);
 
     // The file-based entry points refuse another kind's file too, leaving its sidecar alone.
     const std::string sidecar_before = read_text(dir.root / "Assets" / "t.png.meta.json");
@@ -192,5 +195,5 @@ TEST_CASE("an asset of another kind is a specific failure, never a mesh import",
     CHECK_THROWS_WITH(manager.load_mesh(dir.root / "Assets" / "t.png"),
                       ContainsSubstring("texture asset, not a mesh"));
     CHECK(read_text(dir.root / "Assets" / "t.png.meta.json") == sidecar_before);
-    CHECK(manager.catalog().find(texture)->kind == AssetKind::Texture);
+    CHECK(manager.database.catalog().find(texture)->kind == AssetKind::Texture);
 }

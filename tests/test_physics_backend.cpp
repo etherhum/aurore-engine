@@ -1,9 +1,13 @@
+#include <aurore/core/jobs/job_system.hpp>
 #include <aurore/physics/physics_backend.hpp>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <latch>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -52,6 +56,66 @@ void check_pose(const BodyTransform& actual, const BodyTransform& expected) {
                    glm::length(actual.rotation + expected.rotation)) <= pose_tolerance);
 }
 } // namespace
+
+TEST_CASE("Jolt produces identical transforms with one and four engine workers",
+          "[physics][jobs]") {
+    const auto simulate = [](std::uint32_t workers) {
+        aurore::core::jobs::Pool pool({.workers = workers});
+        auto backend = PhysicsBackend::create(pool);
+        backend->create_body(floor_desc());
+        std::vector<BodyHandle> bodies;
+        bodies.reserve(64);
+        for (int layer = 0; layer < 4; ++layer) {
+            const float y = 2.0F + static_cast<float>(layer) * 1.1F;
+            for (float z : {-1.5F, -0.5F, 0.5F, 1.5F}) {
+                for (float x : {-1.5F, -0.5F, 0.5F, 1.5F}) {
+                    bodies.push_back(backend->create_body(box_desc({x, y, z})));
+                }
+            }
+        }
+        // Include free fall, impact and stacked contacts. Sample all components
+        // individually, so padding cannot influence the comparison.
+        std::vector<std::uint32_t> bits;
+        bits.reserve(bodies.size() * 120 * 7);
+        for (int i = 0; i < 120; ++i) {
+            backend->step_one_tick();
+            for (auto body : bodies) {
+                const auto [p, q] = backend->get_transform(body);
+                for (float value : {p.x, p.y, p.z, q.w, q.x, q.y, q.z}) {
+                    bits.push_back(std::bit_cast<std::uint32_t>(value));
+                }
+            }
+        }
+        return bits;
+    };
+    const auto single = simulate(1);
+    const auto multiple = simulate(4);
+    REQUIRE(std::ranges::equal(single, multiple));
+}
+
+TEST_CASE("Repeated Jolt worlds run inside a pool job without restarting workers",
+          "[physics][jobs]") {
+    static std::atomic<int> starts{};
+    starts = 0;
+    {
+        aurore::core::jobs::Pool pool(
+            {.workers = 1, .on_worker_start = [](std::uint32_t) noexcept { ++starts; }});
+        for (int i = 0; i < 10; ++i) {
+            auto backend = PhysicsBackend::create(pool);
+            const auto body = backend->create_body(box_desc({0.0F, 2.0F, 0.0F}));
+            std::latch started(1);
+            auto tick_job = pool.submit([&] {
+                started.count_down();
+                backend->step_one_tick();
+            });
+            // Do not let the caller steal the outer task before the worker starts.
+            started.wait();
+            pool.wait(tick_job);
+            REQUIRE(backend->get_transform(body).position.y < 2.0F);
+        }
+    }
+    REQUIRE(starts.load() == 1);
+}
 
 TEST_CASE("PhysicsBackend box and sphere fall and settle on a real floor", "[physics]") {
     auto backend = PhysicsBackend::create();
@@ -689,4 +753,101 @@ TEST_CASE("PhysicsBackend clock frames match explicit ticks through contact, bit
               reference->get_transform(reference_kinematic).position);
     }
     CHECK_THAT(backend->get_transform(body).position.y, WithinAbs(0.5F, resting_tolerance));
+}
+
+TEST_CASE("Scene settings leave headroom and stop at the limits", "[physics][settings]") {
+    using aurore::physics::kMaxBodies;
+    using aurore::physics::settings_for_scene;
+    const aurore::physics::PhysicsSettings defaults;
+    const auto small = settings_for_scene(10, 4);
+    CHECK(small.max_bodies == 1034);
+    CHECK(small.max_body_pairs == defaults.max_body_pairs);
+    CHECK(small.max_contact_constraints == defaults.max_contact_constraints);
+    CHECK(small.temp_allocator_bytes == defaults.temp_allocator_bytes);
+
+    const auto moving = settings_for_scene(4000, 4000);
+    CHECK(moving.max_bodies == 6000);
+    CHECK(moving.max_contact_constraints == 60000);
+    // Static bodies need no contacts.
+    CHECK(settings_for_scene(4000, 0).max_contact_constraints == defaults.max_contact_constraints);
+
+    const auto largest = settings_for_scene(kMaxBodies * 2, kMaxBodies * 2);
+    CHECK(largest.max_bodies == kMaxBodies);
+    CHECK(largest.max_contact_constraints == 163840);
+}
+
+TEST_CASE("Invalid physics settings are rejected", "[physics][settings]") {
+    using aurore::physics::PhysicsSettings;
+    CHECK_THROWS_AS(PhysicsBackend::create(PhysicsSettings{.max_bodies = 0}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(PhysicsBackend::create(PhysicsSettings{
+                        .max_bodies = static_cast<std::uint32_t>(aurore::physics::kMaxBodies + 1)}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(PhysicsBackend::create(PhysicsSettings{.max_body_pairs = 0}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(PhysicsBackend::create(PhysicsSettings{.max_contact_constraints = 0}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(PhysicsBackend::create(PhysicsSettings{.temp_allocator_bytes = 0}),
+                    std::invalid_argument);
+}
+
+TEST_CASE("Static compounds report the part a cast touches and are created all or none",
+          "[physics][static_compound]") {
+    using aurore::physics::CompoundPart;
+    using aurore::physics::StaticCompoundDesc;
+    auto backend = PhysicsBackend::create(aurore::physics::PhysicsSettings{.max_bodies = 3});
+    // Part 1 is turned a quarter about +Y, so its offset along x lands on -z and its long side
+    // lies along z.
+    const std::vector<CompoundPart> pair{
+        CompoundPart{.position = {0.0F, 0.0F, 0.0F}},
+        CompoundPart{.position = {10.0F, 0.0F, 0.0F},
+                     .rotation = glm::angleAxis(glm::radians(90.0F), Vec3{0.0F, 1.0F, 0.0F}),
+                     .shape = BoxShape{.half_extents = {2.0F, 0.5F, 0.5F}},
+                     .shape_offset = {3.0F, 0.0F, 0.0F}}};
+    const std::vector<CompoundPart> single{CompoundPart{.shape = SphereShape{.radius = 1.0F}}};
+    const std::vector<StaticCompoundDesc> descs{
+        StaticCompoundDesc{.origin = {100.0F, 0.0F, 0.0F}, .parts = pair},
+        StaticCompoundDesc{.origin = {200.0F, 0.0F, 0.0F}, .parts = single}};
+    const auto bodies = backend->create_static_compounds(descs);
+    REQUIRE(bodies.size() == 2);
+    CHECK(backend->get_transform(bodies[0]).position == Vec3{100.0F, 0.0F, 0.0F});
+
+    const auto cast_down = [&](Vec3 origin) {
+        return backend->cast_sphere(aurore::physics::SphereCast{.origin = origin,
+                                                                .direction = {0.0F, -1.0F, 0.0F},
+                                                                .max_distance = 10.0F,
+                                                                .radius = 0.1F});
+    };
+    const auto first = cast_down({100.0F, 5.0F, 0.0F});
+    REQUIRE(first.has_value());
+    CHECK(first->body.value == bodies[0].value);
+    CHECK(first->part == 0);
+    for (const float z : {-1.5F, -4.5F}) {
+        const auto second = cast_down({110.0F, 5.0F, z});
+        REQUIRE(second.has_value());
+        CHECK(second->body.value == bodies[0].value);
+        CHECK(second->part == 1);
+    }
+    CHECK_FALSE(cast_down({110.0F, 5.0F, 0.0F}).has_value());
+    const auto alone = cast_down({200.0F, 5.0F, 0.0F});
+    REQUIRE(alone.has_value());
+    CHECK(alone->body.value == bodies[1].value);
+    CHECK(alone->part == 0);
+
+    // Only one slot is left: neither of two more fits, and the slot stays free.
+    CHECK_THROWS_AS(backend->create_static_compounds(descs), std::runtime_error);
+    const std::vector<CompoundPart> flat{
+        CompoundPart{.shape = BoxShape{.half_extents = {1.0F, 0.0F, 1.0F}}}};
+    const std::vector<StaticCompoundDesc> invalid{StaticCompoundDesc{.parts = single},
+                                                  StaticCompoundDesc{.parts = flat}};
+    CHECK_THROWS_AS(backend->create_static_compounds(invalid), std::invalid_argument);
+    const std::vector<StaticCompoundDesc> empty{StaticCompoundDesc{}};
+    CHECK_THROWS_AS(backend->create_static_compounds(empty), std::invalid_argument);
+    CHECK(backend->create_static_compounds({}).empty());
+    const auto last = backend->create_body(BodyDesc{.position = {0.0F, 50.0F, 0.0F}});
+    backend->destroy_body(last);
+
+    backend->destroy_body(bodies[0]);
+    CHECK_FALSE(cast_down({100.0F, 5.0F, 0.0F}).has_value());
+    CHECK(cast_down({200.0F, 5.0F, 0.0F}).has_value());
 }

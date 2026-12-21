@@ -318,8 +318,7 @@ TEST_CASE("a throwing weight map upload leaves no destroyed handle behind", "[ed
     CHECK(device.live_textures() == 0);
 }
 
-TEST_CASE("the terrain feed resolves the layers' textures when their assets change",
-          "[editor][terrain]") {
+TEST_CASE("the terrain feed asks for the layers' textures every update", "[editor][terrain]") {
     using aurore::assets::TextureRole;
     using aurore::core::AssetId;
     aurore::test::CountingDevice device;
@@ -371,13 +370,14 @@ TEST_CASE("the terrain feed resolves the layers' textures when their assets chan
     CHECK(dirt.base_color_texture == scene_renderer::kNoTexture);
     CHECK_FALSE(dirt.triplanar);
 
-    // Unchanged layers are not resolved again, not even after a geometry change.
+    // A texture that was still loading is used as soon as the resolver has it.
+    feed.update(registry, [](AssetId, TextureRole) { return scene_renderer::kNoTexture; });
+    CHECK(rock.base_color_texture == scene_renderer::kNoTexture);
     feed.update(registry, resolver);
-    registry.get<Terrain>(entity).heights[3] += 7;
-    feed.update(registry, resolver);
-    CHECK(calls == 2);
+    CHECK(rock.base_color_texture == resolved.at({rock_color.to_string(), TextureRole::Color}));
+    CHECK(calls == 4);
 
-    // A layer edit resolves the layers again; a map that does not resolve keeps its neutral value.
+    // A layer edit is seen at once; a map that does not resolve keeps its neutral value.
     registry.get<Terrain>(entity).layers[aurore::world::kTerrainGrassLayer].height =
         AssetId::generate();
     feed.update(registry, [&](AssetId id, TextureRole role) {

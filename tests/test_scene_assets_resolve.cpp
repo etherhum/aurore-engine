@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/asset_metadata.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene_io/scene.hpp>
@@ -15,14 +14,15 @@
 #include <vector>
 
 #include "../editor/builtin_assets.hpp"
+#include "../editor/scene_assets.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::ResolveStatus;
 using aurore::core::AssetId;
 using aurore::editor::builtin_cube_id;
+using aurore::editor::SceneAssets;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
 using aurore::test::write_project;
@@ -68,8 +68,11 @@ MeshAsset cube_like_mesh() {
 TEST_CASE("resolve loads a cataloged id without any manual preloading", "[assets][resolve]") {
     const SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(project.open());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(project.open());
 
     REQUIRE(manager.find(kSphereId) == nullptr);
     CHECK(device.buffers_created() == 0);
@@ -90,8 +93,11 @@ TEST_CASE("Resolving the same id again, or load_mesh of its path, uploads exactl
           "[assets][resolve]") {
     const SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(project.open());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(project.open());
 
     REQUIRE(manager.resolve(kSphereId).status == ResolveStatus::Loaded);
     const std::size_t buffers = device.buffers_created();
@@ -115,7 +121,10 @@ TEST_CASE("resolve reports every failure as a status with a cause and never subs
           "[assets][resolve]") {
     SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
 
     SECTION("no project is open") {
         const auto result = manager.resolve(kSphereId);
@@ -123,7 +132,7 @@ TEST_CASE("resolve reports every failure as a status with a cause and never subs
         CHECK_THAT(result.detail, ContainsSubstring("no project is open"));
     }
     SECTION("a stale id that no sidecar claims") {
-        manager.open_project(project.open());
+        manager.database.open_project(project.open());
         const AssetId stale = AssetId::generate();
         const auto result = manager.resolve(stale);
         CHECK(result.status == ResolveStatus::NotInCatalog);
@@ -132,14 +141,14 @@ TEST_CASE("resolve reports every failure as a status with a cause and never subs
     }
     SECTION("a lost sidecar: the source exists but its identity is gone") {
         std::filesystem::remove(project.source.string() + ".meta.json");
-        manager.open_project(project.open());
+        manager.database.open_project(project.open());
         const auto result = manager.resolve(kSphereId);
         CHECK(result.status == ResolveStatus::NotInCatalog);
         CHECK(std::filesystem::exists(project.source));
         CHECK(manager.find(kSphereId) == nullptr);
     }
     SECTION("the source file was deleted") {
-        manager.open_project(project.open());
+        manager.database.open_project(project.open());
         std::filesystem::remove(project.source);
         const auto result = manager.resolve(kSphereId);
         CHECK(result.status == ResolveStatus::SourceMissing);
@@ -151,7 +160,7 @@ TEST_CASE("resolve reports every failure as a status with a cause and never subs
         const auto broken_source = project.dir.root / "Assets" / "broken.glb";
         write_text_file(broken_source, "this is not a glTF file");
         write_sidecar(broken_source, broken);
-        manager.open_project(project.open());
+        manager.database.open_project(project.open());
 
         const auto result = manager.resolve(broken);
 
@@ -167,19 +176,25 @@ TEST_CASE("resolve reports every failure as a status with a cause and never subs
     CHECK(device.buffers_created() <= 3); // at most the one sphere import (3 buffers)
 }
 
-TEST_CASE("A fresh AssetManager over the same project resolves the same ids after a relaunch",
+TEST_CASE("A fresh SceneAssets over the same project resolves the same ids after a relaunch",
           "[assets][resolve]") {
     const SphereProject project;
     {
         CountingDevice first_launch;
-        AssetManager manager(first_launch);
-        manager.open_project(project.open());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{first_launch, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(project.open());
         REQUIRE(manager.resolve(kSphereId).ok());
     }
 
     CountingDevice second_launch;
-    AssetManager manager(second_launch);
-    manager.open_project(project.open());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{second_launch, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(project.open());
     CHECK(manager.find(kSphereId) == nullptr); // nothing carried over; nothing preloaded
     CHECK(manager.resolve(kSphereId).status == ResolveStatus::Loaded);
     CHECK(manager.find(kSphereId) != nullptr);
@@ -193,8 +208,11 @@ TEST_CASE("A project moved to another folder still resolves its ids", "[assets][
     std::filesystem::rename(project.dir.root, moved_root);
 
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(moved_root).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(moved_root).value());
 
     CHECK(manager.resolve(kSphereId).status == ResolveStatus::Loaded);
     CHECK(manager.find(kSphereId) != nullptr);
@@ -204,16 +222,20 @@ TEST_CASE("resolve_path finds a catalog id by its project-relative source path w
           "[assets][resolve]") {
     const SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
 
-    CHECK_FALSE(manager.resolve_path("models/sphere.glb").has_value()); // no project yet
+    CHECK_FALSE(manager.database.resolve_path("models/sphere.glb").has_value()); // no project yet
 
-    manager.open_project(project.open());
-    REQUIRE(manager.resolve_path("models/sphere.glb").has_value());
-    CHECK(*manager.resolve_path("models/sphere.glb") == kSphereId);
-    CHECK(manager.resolve_path("models/./sphere.glb") == std::optional<AssetId>(kSphereId));
-    CHECK_FALSE(manager.resolve_path("models/missing.glb").has_value());
-    CHECK_FALSE(manager.resolve_path("sphere.glb").has_value());
+    manager.database.open_project(project.open());
+    REQUIRE(manager.database.resolve_path("models/sphere.glb").has_value());
+    CHECK(*manager.database.resolve_path("models/sphere.glb") == kSphereId);
+    CHECK(manager.database.resolve_path("models/./sphere.glb") ==
+          std::optional<AssetId>(kSphereId));
+    CHECK_FALSE(manager.database.resolve_path("models/missing.glb").has_value());
+    CHECK_FALSE(manager.database.resolve_path("sphere.glb").has_value());
     CHECK(manager.find(kSphereId) == nullptr);
     CHECK(device.buffers_created() == 0);
 }
@@ -222,31 +244,38 @@ TEST_CASE("open_project rescans, and a failed open keeps the previous project an
           "[assets][resolve]") {
     const SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(project.open());
-    REQUIRE(manager.catalog().size() == 1);
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(project.open());
+    REQUIRE(manager.database.catalog().size() == 1);
 
     const AssetId added = AssetId::generate();
     write_text_file(project.dir.root / "Assets" / "later.glb", "x");
     write_sidecar(project.dir.root / "Assets" / "later.glb", added);
-    CHECK(manager.catalog().find(added) == nullptr); // derived index: only a rescan sees it
-    manager.open_project(project.open());
-    CHECK(manager.catalog().find(added) != nullptr);
+    CHECK(manager.database.catalog().find(added) ==
+          nullptr); // derived index: only a rescan sees it
+    manager.database.open_project(project.open());
+    CHECK(manager.database.catalog().find(added) != nullptr);
 
     const TempDir other("aurore_resolve_nodir_");
     aurore::assets::Project unreadable;
     unreadable.root = other.root / "nowhere";
     unreadable.name = "Unreadable";
-    REQUIRE_THROWS_AS(manager.open_project(unreadable), std::runtime_error);
-    REQUIRE(manager.project().has_value());
-    CHECK(manager.project()->name == "Resolve");
-    CHECK(manager.catalog().find(added) != nullptr);
+    REQUIRE_THROWS_AS(manager.database.open_project(unreadable), std::runtime_error);
+    REQUIRE(manager.database.project().has_value());
+    CHECK(manager.database.project()->name == "Resolve");
+    CHECK(manager.database.catalog().find(added) != nullptr);
 }
 
 TEST_CASE("register_builtin_mesh adopts a mesh under a stable id and rejects bad ids",
           "[assets][resolve]") {
     CountingDevice device;
-    AssetManager manager(device);
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
 
     SECTION("registered id is findable and resolves as already loaded without a project") {
         manager.register_builtin_mesh(builtin_cube_id(), cube_like_mesh());
@@ -269,7 +298,7 @@ TEST_CASE("register_builtin_mesh adopts a mesh under a stable id and rejects bad
     }
     SECTION("an id already loaded from a project is rejected") {
         const SphereProject project;
-        manager.open_project(project.open());
+        manager.database.open_project(project.open());
         REQUIRE(manager.resolve(kSphereId).ok());
         REQUIRE_THROWS_AS(manager.register_builtin_mesh(kSphereId, cube_like_mesh()),
                           std::invalid_argument);
@@ -312,9 +341,12 @@ TEST_CASE("A scene saved with built-in and project mesh references resolves in a
     REQUIRE(referenced.size() == 2);
 
     CountingDevice device;
-    AssetManager manager(device);
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
     manager.register_builtin_mesh(builtin_cube_id(), cube_like_mesh()); // editor startup
-    manager.open_project(project.open());
+    manager.database.open_project(project.open());
     for (const AssetId id : referenced) {
         INFO(id.to_string());
         CHECK(manager.resolve(id).ok());
@@ -334,8 +366,11 @@ TEST_CASE("resolve imports every primitive and keeps the node tree beside the me
           "[assets][resolve][submesh]") {
     const SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(project.open());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(project.open());
     REQUIRE(manager.resolve(kSphereId).status == ResolveStatus::Loaded);
 
     const MeshAsset* mesh = manager.find(kSphereId);
@@ -381,8 +416,11 @@ TEST_CASE("a failed import leaves nothing cached, no buffer alive and is retried
         write_sidecar(source, id);
 
         CountingDevice device;
-        AssetManager manager(device);
-        manager.open_project(aurore::assets::load_project(dir.root).value());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(aurore::assets::load_project(dir.root).value());
         for (int attempt = 0; attempt < 2; ++attempt) {
             const auto result = manager.resolve(id);
             CHECK(result.status == ResolveStatus::ImportFailed);
@@ -397,8 +435,11 @@ TEST_CASE("a failed import leaves nothing cached, no buffer alive and is retried
         const SphereProject project;
         CountingDevice device;
         device.fail_creation_at(2); // the index buffer, after the vertex buffer exists
-        AssetManager manager(device);
-        manager.open_project(project.open());
+        aurore::assets::AssetDatabase manager_db;
+        aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                        aurore::core::jobs::engine_pool()};
+        SceneAssets manager{manager_db, manager_gpu};
+        manager.database.open_project(project.open());
 
         const auto failed = manager.resolve(kSphereId);
         CHECK(failed.status == ResolveStatus::ImportFailed);
@@ -415,10 +456,13 @@ TEST_CASE("rescan_project picks up files added and removed outside the editor",
           "[assets][rescan]") {
     SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(project.open());
-    REQUIRE(manager.catalog().entries().size() == 1);
-    const std::uint64_t revision = manager.catalog().revision();
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(project.open());
+    REQUIRE(manager.database.catalog().entries().size() == 1);
+    const std::uint64_t revision = manager.database.catalog().revision();
 
     const AssetId added = AssetId::generate();
     write_text_file(project.dir.root / "Assets" / "extra" / "tree.glb", "x");
@@ -428,17 +472,17 @@ TEST_CASE("rescan_project picks up files added and removed outside the editor",
 
     CHECK(result.ok);
     CHECK(result.detail.empty());
-    CHECK(manager.catalog().revision() > revision);
-    REQUIRE(manager.catalog().entries().size() == 2);
-    REQUIRE(manager.catalog().find(added) != nullptr);
+    CHECK(manager.database.catalog().revision() > revision);
+    REQUIRE(manager.database.catalog().entries().size() == 2);
+    REQUIRE(manager.database.catalog().find(added) != nullptr);
 
     SECTION("a removed source's sidecar disappears from the listing") {
         std::filesystem::remove(project.dir.root / "Assets" / "extra" / "tree.glb.meta.json");
-        const std::uint64_t before = manager.catalog().revision();
+        const std::uint64_t before = manager.database.catalog().revision();
         REQUIRE(manager.rescan_project().ok);
-        CHECK(manager.catalog().revision() > before);
-        CHECK(manager.catalog().find(added) == nullptr);
-        CHECK(manager.catalog().entries().size() == 1);
+        CHECK(manager.database.catalog().revision() > before);
+        CHECK(manager.database.catalog().find(added) == nullptr);
+        CHECK(manager.database.catalog().entries().size() == 1);
     }
 }
 
@@ -446,8 +490,11 @@ TEST_CASE("rescan_project keeps everything resident, even an asset whose sidecar
           "[assets][rescan]") {
     SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(project.open());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(project.open());
     REQUIRE(manager.resolve(kSphereId).status == ResolveStatus::Loaded);
     const std::size_t live_buffers = device.live_buffers();
     const std::size_t created = device.buffers_created();
@@ -456,7 +503,7 @@ TEST_CASE("rescan_project keeps everything resident, even an asset whose sidecar
     std::filesystem::remove(project.source.string() + ".meta.json");
     REQUIRE(manager.rescan_project().ok);
 
-    CHECK(manager.catalog().find(kSphereId) == nullptr);
+    CHECK(manager.database.catalog().find(kSphereId) == nullptr);
     REQUIRE(manager.find(kSphereId) != nullptr);
     CHECK(manager.find(kSphereId)->vertex_buffer == before.vertex_buffer);
     CHECK(manager.resolve(kSphereId).status == ResolveStatus::AlreadyLoaded);
@@ -468,7 +515,10 @@ TEST_CASE("rescan_project reports and keeps the old catalog when it cannot scan"
           "[assets][rescan]") {
     SphereProject project;
     CountingDevice device;
-    AssetManager manager(device);
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
 
     SECTION("no project is open") {
         const auto result = manager.rescan_project();
@@ -476,16 +526,16 @@ TEST_CASE("rescan_project reports and keeps the old catalog when it cannot scan"
         CHECK_THAT(result.detail, ContainsSubstring("no project"));
     }
     SECTION("the Assets folder disappeared") {
-        manager.open_project(project.open());
-        const std::uint64_t revision = manager.catalog().revision();
+        manager.database.open_project(project.open());
+        const std::uint64_t revision = manager.database.catalog().revision();
         std::filesystem::remove_all(project.dir.root / "Assets");
 
         const auto result = manager.rescan_project();
 
         CHECK_FALSE(result.ok);
         CHECK_FALSE(result.detail.empty());
-        CHECK(manager.catalog().revision() == revision);
-        CHECK(manager.catalog().find(kSphereId) != nullptr);
-        CHECK(manager.catalog().entries().size() == 1);
+        CHECK(manager.database.catalog().revision() == revision);
+        CHECK(manager.database.catalog().find(kSphereId) != nullptr);
+        CHECK(manager.database.catalog().entries().size() == 1);
     }
 }

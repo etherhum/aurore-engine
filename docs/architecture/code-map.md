@@ -32,33 +32,35 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Module | Direct links | Files | Lines | Tokens |
 |---|---|---|---|---|
-| `assets` | core, rhi, materials, nlohmann_json; private: mikktspace | 22 | 4992 | 62k |
-| `core` | glm, nlohmann_json; private: spdlog | 21 | 1628 | 16k |
+| `assets` | core, nlohmann_json; private: stb_image, mikktspace | 21 | 3913 | 48k |
+| `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1616 | 17k |
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform | 2 | 247 | 3k |
 | `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
-| `physics` | core, physics_types; private: Jolt | 9 | 1139 | 14k |
+| `physics` | core, physics_types; private: Jolt | 12 | 1478 | 18k |
 | `platform` | core; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1355 | 14k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
-| `rhi` | core, Vulkan; private: VulkanMemoryAllocator | 51 | 8093 | 100k |
+| `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
+| `rhi` | core, Vulkan; private: stb_image, VulkanMemoryAllocator | 50 | 8175 | 101k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7039 | 95k |
-| `shader_system` | core, rhi; private: nlohmann_json | 16 | 1466 | 16k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
+| `shader_system` | core, rhi; private: nlohmann_json | 16 | 1465 | 16k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
-| `simulation` | ecs, world, physics, input | 10 | 1426 | 17k |
-| `world` | core, ecs, physics_types | 19 | 1865 | 24k |
+| `simulation` | ecs, world, physics, input | 10 | 1457 | 17k |
+| `stb_image` | - | 1 | 7 | <1k |
+| `world` | core, ecs, physics_types | 19 | 1897 | 24k |
 
 ### Other trees
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 131 | 21620 | 272k |
+| `editor/` | 133 | 22134 | 278k |
 | `tools/` | 18 | 1941 | 21k |
 | `samples/` | 5 | 1690 | 24k |
-| `tests/` | 172 | 55465 | 706k |
+| `tests/` | 173 | 56270 | 718k |
 | `shaders/` | 60 | 4565 | 60k |
 
 ### Most-included project headers
@@ -69,15 +71,15 @@ Changing one needs a grep of its includers.
 |---|---|
 | `aurore/world/components.hpp` | 86 |
 | `aurore/scene_io/scene.hpp` | 69 |
-| `aurore/core/asset_id.hpp` | 55 |
+| `aurore/core/asset_id.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 53 |
-| `aurore/core/logging.hpp` | 51 |
-| `aurore/core/math.hpp` | 49 |
+| `aurore/core/logging.hpp` | 50 |
+| `aurore/core/math.hpp` | 50 |
 | `editor/edit_history.hpp` | 47 |
-| `aurore/core/utf8.hpp` | 43 |
+| `aurore/core/utf8.hpp` | 45 |
 | `editor/selection_state.hpp` | 43 |
-| `aurore/assets/asset_manager.hpp` | 41 |
 | `aurore/ecs/view.hpp` | 41 |
+| `editor/scene_assets.hpp` | 37 |
 | `aurore/ecs/name.hpp` | 34 |
 
 ### Largest source files
@@ -86,17 +88,17 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2013 |
-| `editor/inspector_panel.cpp` | 1537 |
+| `editor/editor_app.cpp` | 2043 |
+| `editor/inspector_panel.cpp` | 1538 |
 | `editor/edit_history.cpp` | 1280 |
-| `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1022 |
-| `engine/assets/src/gltf_mesh_importer.cpp` | 1007 |
+| `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
+| `engine/assets/src/gltf_mesh_importer.cpp` | 961 |
+| `engine/residency/src/residency_manager.cpp` | 955 |
 | `engine/render_graph/src/render_graph.cpp` | 877 |
-| `engine/assets/src/asset_manager.cpp` | 866 |
+| `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
 | `samples/atmosphere_check/main.cpp` | 776 |
-| `engine/rhi/vulkan/src/vulkan_device.cpp` | 744 |
+| `engine/rhi/vulkan/src/vulkan_device.cpp` | 761 |
 | `engine/scene_io/src/scene.cpp` | 718 |
-| `engine/physics/jolt/src/jolt_physics_backend.cpp` | 674 |
 | `engine/scene_io/src/component_serialization.cpp` | 625 |
 
 <!-- code-map:generated:end -->
@@ -160,7 +162,7 @@ Read these in ranges.
   environment, atmosphere, fog) and `scene_block()` (`shaders/scene_block.slang`: materials, terrain,
   vegetation). Include `scene_block.slang` before any other block: the two stages of a pipeline must
   give it the same set. A pass that writes one of these resources names what it reads in its own block.
-- A material is a slot of a CPU `materials::MaterialTable` (the asset manager's holds the project's).
+- The project stores material slots in `ResidencyManager::material_table()` on the CPU.
   Give its `records()` to every `FrameInput::materials`; the renderer copies them each frame.
 - GPU layouts: `shaders/layouts/*.slang` is the only definition of every record, push-constant
   block and cap shared with C++. The build generates `<aurore/gpu_layouts/<module>.hpp>` from it
@@ -170,8 +172,9 @@ Read these in ranges.
   Field defaults are `[CppDefault("...")]` attributes.
 - The stored plants and the generated grass (`grass_logic.hpp`) draw through
   `CommandList::draw_indexed_indirect` from GPU-written buffers.
-- Textures (16384, less on a device with a lower limit) and materials (256) are capped with no
-  unload (KI-0010, ADR-0021).
+- Keep a residency handle while using an asset. The manager evicts unreferenced assets under
+  the quality profile's memory and texture slot budgets (KI-0010, ADR-0045). Scene handles
+  live in `editor/scene_assets.hpp`. The catalog and decoders live in `engine/assets`.
 
 ## Work slices
 
@@ -183,7 +186,7 @@ splits its reading with read-only subagents and keeps one integrating owner.
 | Vulkan backend | `engine/rhi` (`rhi/vulkan/src` is the backend) |
 | Render graph, materials, lighting, shadows, shaders | `engine/render_graph`, `materials`, `lighting`, `shadows`, `scene_renderer`, `shaders/` |
 | Scene data and generation | `engine/ecs`, `engine/world`, `engine/procedural`, `engine/scene_io` |
-| Assets | `engine/assets`, `tests/test_gltf_import.cpp`, `test_asset_*` |
+| Assets | `engine/assets` (CPU), `engine/residency` (GPU), `tests/test_gltf_import.cpp`, `test_asset_*` |
 | Physics and simulation | `engine/physics`, `engine/simulation`, `engine/input`, `tests/test_physics_*` |
 | Editor | `editor/`, `tests/test_editor_*` |
 | Platform and shader system | `engine/platform`, `engine/shader_system` |

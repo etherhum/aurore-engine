@@ -2,10 +2,9 @@
 // culling radius, and a revision that changes only with the data; 0038:T003b: the grass input from
 // the drawn terrain, its revision, its material and its pushers.
 
-#include <aurore/assets/asset_manager.hpp>
-#include <aurore/assets/mesh_asset.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/registry.hpp>
+#include <aurore/residency/mesh_asset.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
@@ -19,6 +18,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "../editor/scene_assets.hpp"
 #include "../editor/vegetation_feed.hpp"
 #include "counting_device.hpp"
 
@@ -45,7 +45,10 @@ constexpr DrawMaterial kErrorMaterial{.material_index = 9, .bindless_texture_ind
 
 struct World {
     aurore::test::CountingDevice device;
-    aurore::assets::AssetManager assets{device};
+    aurore::assets::AssetDatabase assets_db;
+    aurore::residency::ResidencyManager assets_gpu{device, assets_db,
+                                                   aurore::core::jobs::engine_pool()};
+    aurore::editor::SceneAssets assets{assets_db, assets_gpu};
     ecs::Registry registry;
     // Two primitives: a 1 m box around the origin at index 0, a 2 m-high one at index 6.
     AssetId plant_mesh = assets.register_procedural_mesh(MeshAsset{

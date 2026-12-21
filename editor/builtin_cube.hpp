@@ -6,7 +6,7 @@
 // testable; main.cpp uploads it and registers it under `builtin_cube_id()` (builtin_assets.hpp,
 // whose identity and the +-0.5 extents are unchanged).
 
-#include <aurore/assets/mesh_asset.hpp>
+#include <aurore/assets/mesh_data.hpp>
 
 #include <array>
 #include <cstddef>

@@ -21,7 +21,6 @@ endif()
 add_executable(aurore_tests
     smoke_test.cpp
     test_frame_allocator.cpp
-    test_tracked_allocator.cpp
     test_job_system.cpp
     test_input.cpp
     test_input_actions.cpp
@@ -96,13 +95,13 @@ add_executable(aurore_tests
     test_asset_metadata.cpp
     test_project.cpp
     test_asset_catalog.cpp
-    test_asset_manager_resolve.cpp
+    test_scene_assets_resolve.cpp
     test_asset_kinds.cpp
     test_texture_asset.cpp
     test_environment_asset.cpp
     test_material_asset.cpp
     test_resident_assets.cpp
-    test_preview_loads.cpp
+    test_residency.cpp
     test_sandbox_content.cpp
     test_tangent_generation.cpp
     test_gltf_tangents.cpp
@@ -176,6 +175,7 @@ add_executable(aurore_tests
     test_editor_vegetation_authoring.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
+    test_mesh_upload.cpp
     test_asset_import_project.cpp
 )
 
@@ -220,11 +220,29 @@ target_link_libraries(aurore_tests
         Catch2::Catch2WithMain
 )
 
+# The asset database's tests link aurore_assets alone, so its importers and decoders provably run
+# without the RHI (ADR-0045 Decision 4); Catch2 and the fixtures are the only other inputs.
+add_executable(aurore_asset_tests test_asset_database.cpp)
+target_compile_definitions(aurore_asset_tests
+    PRIVATE
+        AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"
+        AURORE_IMAGE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/images"
+)
+target_link_libraries(aurore_asset_tests
+    PRIVATE
+        aurore_assets
+        aurore_compiler_options
+        Catch2::Catch2WithMain
+)
+
 include(CTest)
 include(Catch)
 include(layering.cmake)
 
+aurore_stage_jobs_runtime(aurore_tests)
 catch_discover_tests(aurore_tests)
+aurore_stage_jobs_runtime(aurore_asset_tests)
+catch_discover_tests(aurore_asset_tests PROPERTIES LABELS assets)
 
 # CTest labels per module (ADR-0039 Decision 5): each test is labelled with the
 # engine modules its source file includes directly (<aurore/<module>/...>), plus

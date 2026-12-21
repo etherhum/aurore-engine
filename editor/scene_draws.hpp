@@ -4,7 +4,6 @@
 // 0021:T002): the draw list the scene renderer consumes, built from the entities that carry a
 // MeshRenderer, and the rule that picks which of the two views renders in a frame.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 
@@ -15,6 +14,7 @@
 #include <vector>
 
 #include "display_world.hpp"
+#include "scene_assets.hpp"
 
 namespace aurore::editor {
 
@@ -66,7 +66,7 @@ struct DrawMaterial {
 // While Play runs (ADR-0030 section 5) the editor passes its display matrices: an entity found
 // there draws with its display matrix (its blended pose) instead of its WorldTransform; without
 // display, or for an entity not in it, the draw uses the WorldTransform (the tick state).
-void collect_scene_draws(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
+void collect_scene_draws(ecs::Registry& registry, const editor::SceneAssets& assets, ViewMode mode,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::Draw>& out,
                          const DisplayWorld* display = nullptr);

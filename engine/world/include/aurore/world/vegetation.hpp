@@ -2,6 +2,7 @@
 
 // Vegetation limits, selection and collision shapes (ADR-0037).
 
+#include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/physics/types.hpp>
@@ -54,11 +55,26 @@ struct VegetationChoice {
 [[nodiscard]] physics::BodyDesc tree_trunk_body(const PlantType& type,
                                                 const PlantInstance& instance);
 
-// The trunks that collide in Play (ADR-0037 section 6, 0038:T004a): one tree_trunk_body per stored
-// instance whose plant type is a tree, in instance order, for choose_vegetation's vegetation when
-// it is valid data (validate_vegetation); none otherwise (no vegetation, or invalid data). Grass
-// and the other plant types never collide. The one copy of the rule: the simulation's PhysicsSync
-// creates the bodies at Play start and the editor counts them as Play bodies.
-[[nodiscard]] std::vector<physics::BodyDesc> tree_trunk_bodies(ecs::Registry& registry);
+// The side of a tree trunk tile in meters (ADR-0045 Decision 3), on a grid through the world
+// origin.
+inline constexpr float kTreeTileSize = 64.0F;
+
+// The trunks of the trees that stand in one tile: they share one static body.
+struct TreeTrunkTile {
+    // The tile's corner with the smallest x and z, at height 0.
+    core::Vec3 origin{0.0F, 0.0F, 0.0F};
+    // One tree_trunk_body per tree, in world space and in instance order.
+    std::vector<physics::BodyDesc> trunks;
+    // The index in Vegetation::instances of each trunk.
+    std::vector<std::uint32_t> instances;
+};
+
+// The trunks that collide in Play (ADR-0037 section 6, ADR-0045 Decision 3): every stored instance
+// whose plant type is a tree, grouped by the tile that holds its position and ordered by tile x
+// then z, for choose_vegetation's vegetation when it is valid data (validate_vegetation); none
+// otherwise (no vegetation, or invalid data). Grass and the other plant types never collide. The
+// one copy of the rule: the simulation's PhysicsSync creates one body per tile at Play start and
+// the editor counts the tiles as Play bodies.
+[[nodiscard]] std::vector<TreeTrunkTile> tree_trunk_tiles(ecs::Registry& registry);
 
 } // namespace aurore::world

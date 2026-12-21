@@ -364,7 +364,7 @@ std::vector<Tangent> read_tangents(const std::filesystem::path& path, const tiny
     return values;
 }
 
-// rhi's Vulkan backend hardcodes VK_INDEX_TYPE_UINT32, so every glTF index type is widened.
+// A MeshData has 32-bit indices only, so every glTF index type is widened.
 std::vector<std::uint32_t> read_indices(const std::filesystem::path& path,
                                         const tinygltf::Model& model, int index) {
     const tinygltf::Accessor& accessor = get_accessor(path, model, index, "index");
@@ -895,7 +895,7 @@ void collect_warnings(const std::filesystem::path& path, const tinygltf::Model& 
     }
 }
 
-// Everything that can refuse a file happens here, before any GPU buffer exists.
+// Everything that can refuse a file happens here.
 ParsedModel parse_model(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes,
                         bool log_warnings) {
     if (bytes.size() > std::numeric_limits<unsigned int>::max()) {
@@ -923,70 +923,24 @@ ParsedModel parse_model(const std::filesystem::path& path, const std::vector<std
     return parsed;
 }
 
-// Destroys every buffer created for one import unless release()d, so a failure at any step of
-// the upload leaves no GPU resource behind.
-class BufferSet {
-public:
-    explicit BufferSet(rhi::Device& device) : device_(device) {}
-    ~BufferSet() {
-        for (const rhi::BufferHandle buffer : created_) {
-            device_.destroy_buffer(buffer);
-        }
-    }
-    BufferSet(const BufferSet&) = delete;
-    BufferSet& operator=(const BufferSet&) = delete;
-    BufferSet(BufferSet&&) = delete;
-    BufferSet& operator=(BufferSet&&) = delete;
-
-    rhi::BufferHandle upload(const void* data, std::size_t size, rhi::BufferUsage usage) {
-        rhi::BufferDesc desc{};
-        desc.size = size;
-        desc.usage = usage | rhi::BufferUsage::TransferDst;
-        desc.memory = rhi::MemoryUsage::GpuOnly;
-        const rhi::BufferHandle buffer = device_.create_buffer(desc);
-        if (buffer.valid()) {
-            created_.push_back(buffer);
-        }
-        device_.upload_buffer_data(buffer, 0, data, size);
-        return buffer;
-    }
-    void release() noexcept {
-        created_.clear();
-    }
-
-private:
-    rhi::Device& device_;
-    std::vector<rhi::BufferHandle> created_;
-};
-
 } // namespace
 
-ImportedModel import_gltf_mesh(const std::filesystem::path& path, rhi::Device& device) {
+ImportedModel import_gltf_mesh(const std::filesystem::path& path) {
     ParsedModel parsed = parse_model(path, read_file(path), true);
-    const Geometry& geometry = parsed.geometry;
+    Geometry& geometry = parsed.geometry;
 
-    BufferSet buffers(device);
     ImportedModel result;
-    result.mesh.vertex_buffer = buffers.upload(
-        geometry.positions.data(), geometry.positions.size() * sizeof(geometry.positions.front()),
-        rhi::BufferUsage::VertexBuffer);
-    result.mesh.index_buffer =
-        buffers.upload(geometry.indices.data(), geometry.indices.size() * sizeof(std::uint32_t),
-                       rhi::BufferUsage::IndexBuffer);
-    result.mesh.attribute_buffer = buffers.upload(
-        geometry.attributes.data(), geometry.attributes.size() * sizeof(MeshAttributeVertex),
-        rhi::BufferUsage::VertexBuffer);
-    buffers.release();
-
-    result.mesh.index_count = static_cast<std::uint32_t>(geometry.indices.size());
-    result.mesh.sub_meshes = geometry.sub_meshes;
     result.mesh.bounds = union_bounds(geometry.sub_meshes);
+    result.mesh.positions = std::move(geometry.positions);
+    result.mesh.attributes = std::move(geometry.attributes);
+    result.mesh.indices = std::move(geometry.indices);
+    result.mesh.sub_meshes = std::move(geometry.sub_meshes);
     result.nodes = std::move(parsed.nodes);
     result.warnings = std::move(parsed.warnings);
 
     AURORE_LOG_INFO("Assets", "Imported {}: {} node(s), {} sub-mesh(es), {} vertices, {} indices",
                     core::to_utf8(path), result.nodes.size(), result.mesh.sub_meshes.size(),
-                    geometry.positions.size(), geometry.indices.size());
+                    result.mesh.positions.size(), result.mesh.indices.size());
     return result;
 }
 

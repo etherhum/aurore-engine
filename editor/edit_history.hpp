@@ -21,7 +21,7 @@
 namespace aurore::editor {
 
 // The resident material store as the history sees it (ADR-0021 section 9): replaces the values
-// of a resident material and reads them back. Implemented over the AssetManager by
+// of a resident material and reads them back. Implemented over the SceneAssets by
 // material_authoring.hpp; fakes implement it in tests.
 class MaterialApplier {
 public:

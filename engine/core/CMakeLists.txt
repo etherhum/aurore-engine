@@ -8,7 +8,6 @@ add_library(aurore_core STATIC
     src/utf8.cpp
     src/logging.cpp
     src/log_ring.cpp
-    src/tracked_allocator.cpp
     src/job_system.cpp
 )
 
@@ -22,6 +21,7 @@ target_link_libraries(aurore_core
         glm::glm
         nlohmann_json::nlohmann_json
     PRIVATE
+        enkiTS::enkiTS
         # Behind the logging facade only (ADR-0042 Decision 7): no public header includes it.
         spdlog::spdlog
 )
@@ -34,7 +34,3 @@ target_compile_definitions(aurore_core PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
 target_compile_features(aurore_core PUBLIC cxx_std_23)
 target_link_libraries(aurore_core PRIVATE aurore_compiler_options)
-
-if (CMAKE_BUILD_TYPE STREQUAL "Debug")
-    target_compile_definitions(aurore_core PUBLIC AURORE_TRACKED_ALLOCATOR_ENABLED)
-endif()

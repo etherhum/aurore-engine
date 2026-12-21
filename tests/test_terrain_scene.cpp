@@ -10,7 +10,6 @@
 //   build\msvc-debug\tests\aurore_tests.exe "[terrain-scene-generate]"
 // The other cases load the committed files, so they test what File > Load opens in the editor.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/core/utf8.hpp>
 #include <aurore/ecs/name.hpp>
@@ -40,11 +39,11 @@
 
 #include "../editor/builtin_assets.hpp"
 #include "../editor/play_session.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
 #include "sandbox_entity.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::ResolveStatus;
 using aurore::assets::TextureRole;
 using aurore::core::AssetId;
@@ -55,6 +54,7 @@ using aurore::ecs::Name;
 using aurore::ecs::Registry;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::input::ActionState;
 using aurore::scene_io::Scene;
@@ -335,10 +335,14 @@ private:
 TEST_CASE("Write the terrain scene", "[.][terrain-scene-generate]") {
     // Registering the textures writes their sidecars on the first run and reuses them after.
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     for (const LayerTexture* texture : kLayerTextures) {
-        const AssetId id = manager.import_project_texture(project_dir() / "Assets" / texture->file);
+        const AssetId id =
+            manager.database.import_project_texture(project_dir() / "Assets" / texture->file);
         INFO(texture->file << " is " << id.to_string());
         CHECK(id == texture->id);
     }
@@ -409,8 +413,11 @@ TEST_CASE("The committed terrain scene holds a valid terrain under the sky and t
 TEST_CASE("The terrain scene's layer textures resolve from the project",
           "[terrain][terrain-scene]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     Scene scene;
     REQUIRE(scene.load(terrain_scene_path()));
     const Terrain& terrain = scene.registry().get<Terrain>(named(scene.registry(), "Terrain"));

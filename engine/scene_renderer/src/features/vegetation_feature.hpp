@@ -58,6 +58,9 @@ private:
     std::vector<VegetationDrawInput> draws_;
     std::vector<std::uint32_t> slot_bases_;
     std::vector<std::uint8_t> draw_casts_;
+    // A draw whose type has no plant owns no instance slot. Its offset may be the buffer's end,
+    // which must not be bound (KI-0024).
+    std::vector<std::uint8_t> draw_has_plants_;
     std::uint32_t instance_count_ = 0;
     std::uint32_t type_count_ = 0;
 

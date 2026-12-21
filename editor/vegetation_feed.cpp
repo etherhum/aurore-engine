@@ -56,7 +56,7 @@ namespace {
 
 } // namespace
 
-float resolve_plant_type(const world::PlantType& type, const assets::AssetManager& assets,
+float resolve_plant_type(const world::PlantType& type, const editor::SceneAssets& assets,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::VegetationDrawInput>& out) {
     const assets::MeshAsset* mesh = type.mesh.is_null() ? nullptr : assets.find(type.mesh);
@@ -76,7 +76,7 @@ float resolve_plant_type(const world::PlantType& type, const assets::AssetManage
         draw.material_index = default_material.material_index;
         draw.bindless_texture_index = default_material.bindless_texture_index;
         if (!material_id.is_null()) {
-            if (const assets::ResidentMaterial* resident = assets.find_material(material_id)) {
+            if (const residency::ResidentMaterial* resident = assets.find_material(material_id)) {
                 draw.material_index = resident->instance.material_index();
                 draw.alpha_masked = resident->asset.alpha_mode == assets::AlphaMode::Mask;
                 draw.double_sided = resident->asset.double_sided;
@@ -113,7 +113,7 @@ float resolve_plant_type(const world::PlantType& type, const assets::AssetManage
 }
 
 const scene_renderer::VegetationInput*
-VegetationFeed::update(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
+VegetationFeed::update(ecs::Registry& registry, const editor::SceneAssets& assets, ViewMode mode,
                        const DrawMaterial& default_material, const DrawMaterial& error_material,
                        const world::WindSettings& wind, const GrassFrame& grass) {
     const world::VegetationChoice choice = world::choose_vegetation(registry);

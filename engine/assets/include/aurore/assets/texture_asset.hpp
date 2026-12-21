@@ -7,9 +7,6 @@
 // per-texture settings: the colour-space role belongs to the material slot that references the
 // image (ADR-0021 section 2), so the same image can be a colour map and a data map.
 
-#include <aurore/rhi/descriptor.hpp>
-#include <aurore/rhi/types.hpp>
-
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -26,9 +23,8 @@ enum class TextureRole : std::uint8_t {
     Data,
 };
 
-[[nodiscard]] constexpr rhi::Format format_of(TextureRole role) noexcept {
-    return role == TextureRole::Color ? rhi::Format::R8G8B8A8_SRGB : rhi::Format::R8G8B8A8_UNORM;
-}
+// The largest side an image may have. The residency module checks that it fits a GPU texture.
+inline constexpr std::uint32_t kMaxImageExtent = 8192;
 
 // 8-bit RGBA pixels, tightly packed, top row first.
 struct DecodedImage {
@@ -38,7 +34,7 @@ struct DecodedImage {
 };
 
 // Thrown for an image that cannot be used: not a PNG/JPEG, undecodable or truncated, or with a
-// side outside 1..rhi::kMaxTextureExtent (8192). The message names the cause.
+// side outside 1..kMaxImageExtent. The message names the cause.
 class ImageDecodeError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;

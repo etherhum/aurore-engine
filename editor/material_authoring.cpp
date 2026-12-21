@@ -55,7 +55,7 @@ bool is_windows_device_name(std::string_view stem) {
 
 bool AssetMaterialApplier::apply(const core::AssetId& material,
                                  const assets::MaterialAsset& values) {
-    const assets::ResolveResult result = manager_->update_material(material, values);
+    const assets::ResolveResult result = manager_->residency.update_material(material, values);
     if (!result.ok()) {
         AURORE_LOG_ERROR("Editor", "Material {} could not be changed: {}", material.to_string(),
                          result.detail);
@@ -66,7 +66,7 @@ bool AssetMaterialApplier::apply(const core::AssetId& material,
 
 std::optional<assets::MaterialAsset>
 AssetMaterialApplier::current(const core::AssetId& material) const {
-    const assets::ResidentMaterial* resident = manager_->find_material(material);
+    const residency::ResidentMaterial* resident = manager_->find_material(material);
     if (resident == nullptr) {
         return std::nullopt;
     }
@@ -101,14 +101,14 @@ std::optional<std::string> material_file_stem(std::string_view name) {
     return std::string(name);
 }
 
-std::string asset_label(const assets::AssetManager& manager, const core::AssetId& id) {
-    if (const assets::CatalogEntry* entry = manager.catalog().find(id)) {
+std::string asset_label(const editor::SceneAssets& manager, const core::AssetId& id) {
+    if (const assets::CatalogEntry* entry = manager.database.catalog().find(id)) {
         return core::to_generic_utf8(entry->relative_path);
     }
     return id.to_string();
 }
 
-AuthoringResult assign_material(assets::AssetManager& manager, ecs::Registry& registry,
+AuthoringResult assign_material(editor::SceneAssets& manager, ecs::Registry& registry,
                                 EditHistory& history, ecs::Entity entity,
                                 const core::AssetId& material) {
     if (!registry.valid(entity) || !registry.has<world::MeshRenderer>(entity)) {
@@ -141,7 +141,7 @@ AuthoringResult assign_material(assets::AssetManager& manager, ecs::Registry& re
                                       : "Assigned " + asset_label(manager, material));
 }
 
-AuthoringResult create_and_assign_material(assets::AssetManager& manager, ecs::Registry& registry,
+AuthoringResult create_and_assign_material(editor::SceneAssets& manager, ecs::Registry& registry,
                                            EditHistory& history, ecs::Entity entity,
                                            std::string_view name) {
     if (!registry.valid(entity) || !registry.has<world::MeshRenderer>(entity)) {
@@ -155,9 +155,9 @@ AuthoringResult create_and_assign_material(assets::AssetManager& manager, ecs::R
     }
     core::AssetId id = core::AssetId::null();
     try {
-        id = manager.create_material_asset(std::filesystem::path("Materials") /
-                                               (*stem + std::string(assets::kMaterialFileSuffix)),
-                                           new_material_defaults());
+        id = manager.database.create_material_asset(
+            std::filesystem::path("Materials") / (*stem + std::string(assets::kMaterialFileSuffix)),
+            new_material_defaults());
     } catch (const std::exception& ex) {
         return fail(std::string("New material not created: ") + ex.what());
     }
@@ -169,19 +169,19 @@ AuthoringResult create_and_assign_material(assets::AssetManager& manager, ecs::R
     return succeed("Created " + asset_label(manager, id) + " and assigned it");
 }
 
-AuthoringResult apply_material_values(assets::AssetManager& manager, const core::AssetId& material,
+AuthoringResult apply_material_values(editor::SceneAssets& manager, const core::AssetId& material,
                                       const assets::MaterialAsset& values) {
-    const assets::ResolveResult result = manager.update_material(material, values);
+    const assets::ResolveResult result = manager.residency.update_material(material, values);
     if (!result.ok()) {
         return fail("Material not changed: " + result.detail);
     }
     return AuthoringResult{.ok = true, .message = {}};
 }
 
-AuthoringResult set_material_texture(assets::AssetManager& manager, EditHistory& history,
+AuthoringResult set_material_texture(editor::SceneAssets& manager, EditHistory& history,
                                      const core::AssetId& material, assets::TextureSlot slot,
                                      const core::AssetId& texture) {
-    const assets::ResidentMaterial* resident = manager.find_material(material);
+    const residency::ResidentMaterial* resident = manager.find_material(material);
     if (resident == nullptr) {
         return fail("Texture not changed: the material is not loaded");
     }
@@ -191,7 +191,7 @@ AuthoringResult set_material_texture(assets::AssetManager& manager, EditHistory&
     if (edited == before) {
         return succeed("The slot already has that texture");
     }
-    const assets::ResolveResult result = manager.update_material(material, edited);
+    const assets::ResolveResult result = manager.residency.update_material(material, edited);
     if (!result.ok()) {
         return fail("Texture not changed: " + result.detail);
     }
@@ -202,12 +202,11 @@ AuthoringResult set_material_texture(assets::AssetManager& manager, EditHistory&
                        : "Set the " + key + " texture to " + asset_label(manager, texture));
 }
 
-TextureImport import_texture_file(assets::AssetManager& manager,
-                                  const std::filesystem::path& file) {
+TextureImport import_texture_file(editor::SceneAssets& manager, const std::filesystem::path& file) {
     TextureImport result;
     CopyLedger ledger;
     try {
-        const std::optional<assets::Project>& project = manager.project();
+        const std::optional<assets::Project>& project = manager.database.project();
         if (!project.has_value()) {
             throw std::runtime_error("no project is open");
         }
@@ -228,7 +227,7 @@ TextureImport import_texture_file(assets::AssetManager& manager,
             ledger.make_directories(in_project.parent_path());
             ledger.copy_file(file, in_project);
         }
-        result.id = manager.import_project_texture(in_project);
+        result.id = manager.database.import_project_texture(in_project);
         ledger.release();
     } catch (const std::exception& ex) {
         ledger.rollback();
@@ -238,7 +237,7 @@ TextureImport import_texture_file(assets::AssetManager& manager,
     return result;
 }
 
-AuthoringResult set_material_texture_from_file(assets::AssetManager& manager, EditHistory& history,
+AuthoringResult set_material_texture_from_file(editor::SceneAssets& manager, EditHistory& history,
                                                const core::AssetId& material,
                                                assets::TextureSlot slot,
                                                const std::filesystem::path& file) {
@@ -252,7 +251,7 @@ AuthoringResult set_material_texture_from_file(assets::AssetManager& manager, Ed
     return set_material_texture(manager, history, material, slot, imported.id);
 }
 
-MaterialSaveSummary save_dirty_materials(assets::AssetManager& manager) {
+MaterialSaveSummary save_dirty_materials(editor::SceneAssets& manager) {
     MaterialSaveSummary summary;
     for (const core::AssetId& id : manager.dirty_materials()) {
         const assets::SaveResult saved = manager.save_material(id);
@@ -267,7 +266,7 @@ MaterialSaveSummary save_dirty_materials(assets::AssetManager& manager) {
     return summary;
 }
 
-std::vector<std::string> dirty_material_labels(const assets::AssetManager& manager) {
+std::vector<std::string> dirty_material_labels(const editor::SceneAssets& manager) {
     std::vector<std::string> labels;
     for (const core::AssetId& id : manager.dirty_materials()) {
         labels.push_back(asset_label(manager, id));

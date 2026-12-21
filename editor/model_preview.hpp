@@ -4,8 +4,8 @@
 // index ranges to draw, with which matrices, and the bounding sphere used to
 // frame them.
 
-#include <aurore/assets/mesh_asset.hpp>
 #include <aurore/core/math.hpp>
+#include <aurore/residency/mesh_asset.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -28,7 +28,7 @@ struct ModelPreview {
 };
 
 // Plans how to draw `mesh`. `nodes` is the model's node hierarchy
-// (AssetManager::find_nodes) or nullptr for a built-in/procedural mesh. Returns
+// (SceneAssets::find_nodes) or nullptr for a built-in/procedural mesh. Returns
 // nullopt when nothing can be drawn or no drawn range has finite valid bounds
 // to frame; a radius of 0 (a point) is allowed.
 [[nodiscard]] std::optional<ModelPreview>

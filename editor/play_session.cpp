@@ -57,20 +57,21 @@ RuntimeCopy copy_scene_for_play(scene_io::Scene& authored) {
     return copy;
 }
 
-std::size_t count_physics_bodies(ecs::Registry& registry) {
-    std::size_t bodies = 0;
+PhysicsBodyCount count_physics_bodies(ecs::Registry& registry) {
+    PhysicsBodyCount bodies;
     for (auto [entity, transform] : ecs::View<world::Transform>(registry)) {
         static_cast<void>(transform);
-        if (world::classify_physics_body(registry, entity).has_value()) {
-            ++bodies;
+        if (const auto body = world::classify_physics_body(registry, entity)) {
+            ++bodies.total;
+            bodies.moving += body->rigid_body->motion_type != physics::MotionType::Static ? 1U : 0U;
         }
     }
     // The terrain's height field is a backend body too (ADR-0035 section 3).
     if (world::colliding_terrain(registry)) {
-        ++bodies;
+        ++bodies.total;
     }
-    // So is each tree trunk (ADR-0037 section 6).
-    bodies += world::tree_trunk_bodies(registry).size();
+    // So is each tile of tree trunks (ADR-0045 Decision 3).
+    bodies.total += world::tree_trunk_tiles(registry).size();
     return bodies;
 }
 
@@ -95,20 +96,22 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
                                          std::unique_ptr<scene_io::Scene>& current_scene,
                                          SelectionState& selection, Clock::time_point started,
                                          float reference_yaw_radians) {
-    const std::size_t bodies = count_physics_bodies(copy.scene->registry());
-    if (bodies > kMaxPlayBodies) {
+    const PhysicsBodyCount count = count_physics_bodies(copy.scene->registry());
+    const std::size_t bodies = count.total;
+    if (bodies > physics::kMaxBodies) {
         PlayStartResult refused{.status = PlayStartStatus::TooManyBodies,
                                 .bodies = bodies,
                                 .message = "Play refused: the scene has " + std::to_string(bodies) +
                                            " physics bodies, more than the limit of " +
-                                           std::to_string(kMaxPlayBodies)};
+                                           std::to_string(physics::kMaxBodies)};
         AURORE_LOG_WARN("Editor", "{}", refused.message);
         return refused;
     }
 
     // Bodies are created now (reconciled without a tick), so a backend failure refuses Play
     // before anything is swapped.
-    auto backend = physics::PhysicsBackend::create();
+    auto backend =
+        physics::PhysicsBackend::create(physics::settings_for_scene(count.total, count.moving));
     auto sync = std::make_unique<simulation::PhysicsSync>(copy.scene->registry(), *backend);
     sync->reconcile();
     // The tree trunks, from the stored instances, once (ADR-0037 section 6).
@@ -151,7 +154,8 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
 
     stats_.copy_seconds = std::chrono::duration<double>(Clock::now() - started).count();
     if (trunks > 0) {
-        AURORE_LOG_INFO("Editor", "Play: {} tree trunk bodies from the vegetation", trunks);
+        AURORE_LOG_INFO("Editor", "Play: {} tree trunks from the vegetation in {} bodies", trunks,
+                        sync_->tree_tiles().size());
     }
     return {.status = PlayStartStatus::Started, .bodies = bodies, .message = {}};
 }

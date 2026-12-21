@@ -12,6 +12,7 @@
 #include <aurore/world/environment_settings.hpp>
 #include <aurore/world/hierarchy_components.hpp>
 #include <aurore/world/terrain.hpp>
+#include <aurore/world/vegetation.hpp>
 #include <aurore/world/vegetation_data.hpp>
 
 #include <algorithm>
@@ -48,11 +49,11 @@ using aurore::editor::copy_scene_for_play;
 using aurore::editor::count_physics_bodies;
 using aurore::editor::DemoColor;
 using aurore::editor::EditHistory;
-using aurore::editor::kMaxPlayBodies;
 using aurore::editor::PlaySession;
 using aurore::editor::PlayStartStatus;
 using aurore::editor::SelectionState;
 using aurore::physics::BoxShape;
+using aurore::physics::kMaxBodies;
 using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
 using aurore::physics::SphereShape;
@@ -347,7 +348,7 @@ TEST_CASE("The Play copy carries every registered component, the hierarchy and t
     CHECK(copy.scene->fog() == f.scene->fog());
     CHECK(copy.scene->wind() == f.scene->wind());
     // The two authored bodies and the terrain's height field (0037:T001a).
-    CHECK(count_physics_bodies(runtime) == 3);
+    CHECK(count_physics_bodies(runtime).total == 3);
 }
 
 TEST_CASE("Stop puts back the identical authored scene after simulated frames", "[editor][play]") {
@@ -458,9 +459,32 @@ TEST_CASE("Pause stops stepping and Step advances exactly one tick", "[editor][p
     REQUIRE(session.stop(f.scene, selection));
 }
 
+// A vegetation whose trees each stand in a tile of their own, so each is a Play body.
+Entity add_scattered_trees(Scene& scene, std::size_t count) {
+    aurore::world::PlantType tree;
+    tree.name = "tree";
+    tree.tree = true;
+    aurore::world::Vegetation vegetation;
+    vegetation.plant_types = {tree};
+    vegetation.instances.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t column = i % 256;
+        const std::size_t row = i / 256;
+        vegetation.instances.push_back(aurore::world::PlantInstance{
+            .plant_type = 0,
+            .position = {static_cast<float>(column) * aurore::world::kTreeTileSize, 0.0F,
+                         static_cast<float>(row) * aurore::world::kTreeTileSize},
+            .yaw = 0.0F,
+            .scale = 1.0F});
+    }
+    const Entity holder = add(scene, Transform{}, "Vegetation");
+    scene.registry().emplace<aurore::world::Vegetation>(holder, std::move(vegetation));
+    return holder;
+}
+
 TEST_CASE("Play is refused above the body limit and changes nothing", "[editor][play]") {
     auto scene = std::make_unique<Scene>();
-    add_static_boxes(*scene, kMaxPlayBodies + 1);
+    const Entity holder = add_scattered_trees(*scene, kMaxBodies + 1);
     SelectionState selection;
     PlaySession session;
     const Scene* authored_object = scene.get();
@@ -468,17 +492,17 @@ TEST_CASE("Play is refused above the body limit and changes nothing", "[editor][
 
     const auto refused = session.play(scene, selection, no_prepare);
     CHECK(refused.status == PlayStartStatus::TooManyBodies);
-    CHECK(refused.bodies == kMaxPlayBodies + 1);
-    CHECK(refused.message.find("1025") != std::string::npos);
+    CHECK(refused.bodies == kMaxBodies + 1);
+    CHECK(refused.message.find("65537") != std::string::npos);
     CHECK_FALSE(session.playing());
     CHECK(scene.get() == authored_object);
     CHECK(selection.scene_epoch() == epoch);
 
-    // At the limit Play starts (the first entity of a fresh registry is index 0, generation 0).
-    scene->registry().destroy(Entity{.index = 0, .generation = 0});
+    // At the limit Play starts.
+    scene->registry().get<aurore::world::Vegetation>(holder).instances.pop_back();
     const auto started = session.play(scene, selection, no_prepare);
     CHECK(started.status == PlayStartStatus::Started);
-    CHECK(started.bodies == kMaxPlayBodies);
+    CHECK(started.bodies == kMaxBodies);
     REQUIRE(session.stop(scene, selection));
     CHECK(scene.get() == authored_object);
 }
@@ -486,20 +510,24 @@ TEST_CASE("Play is refused above the body limit and changes nothing", "[editor][
 TEST_CASE("A backend failure during Play stops it and restores the authored scene",
           "[editor][play]") {
     auto scene = std::make_unique<Scene>();
-    add_static_boxes(*scene, kMaxPlayBodies);
+    constexpr std::size_t authored_bodies = 1024;
+    add_static_boxes(*scene, authored_bodies);
     SelectionState selection;
     PlaySession session;
     const Scene* authored_object = scene.get();
     REQUIRE(session.play(scene, selection, no_prepare).status == PlayStartStatus::Started);
 
-    // One more body on the copy exceeds the backend capacity at the next step.
+    // One body more than the headroom of the session's capacity fails at the next step.
+    const std::size_t capacity = aurore::physics::settings_for_scene(authored_bodies, 0).max_bodies;
+    add_static_boxes(*scene, capacity - authored_bodies);
+    REQUIRE(session.advance(scene, selection, kTick).error.empty());
     add_static_boxes(*scene, 1);
     const auto failed = session.advance(scene, selection, kTick);
     CHECK_FALSE(failed.stepped);
     CHECK_FALSE(failed.error.empty());
     CHECK_FALSE(session.playing());
     CHECK(scene.get() == authored_object);
-    CHECK(count_physics_bodies(scene->registry()) == kMaxPlayBodies);
+    CHECK(count_physics_bodies(scene->registry()).total == authored_bodies);
 
     // A refused Play start leaves nothing behind either.
     const auto throwing =
@@ -510,8 +538,8 @@ TEST_CASE("A backend failure during Play stops it and restores the authored scen
     CHECK(scene.get() == authored_object);
 }
 
-// 0038:T004a (ADR-0037 section 6): each stored tree is a Play body, made at Play start from the
-// copy's vegetation and gone at Stop; the authored vegetation is untouched.
+// ADR-0037 section 6, ADR-0045 Decision 3: each tile of stored trees is a Play body, made at Play
+// start from the copy's vegetation and gone at Stop; the authored vegetation is untouched.
 TEST_CASE("Play counts and creates the tree trunks and Stop restores the vegetation",
           "[editor][play][tree_collision]") {
     auto scene = std::make_unique<Scene>();
@@ -534,26 +562,19 @@ TEST_CASE("Play counts and creates the tree trunks and Stop restores the vegetat
     const Entity holder = add(*scene, Transform{}, "Vegetation");
     scene->registry().emplace<aurore::world::Vegetation>(holder, vegetation);
     add_static_boxes(*scene, 2);
-    CHECK(count_physics_bodies(scene->registry()) == 2 + 3);
+    CHECK(count_physics_bodies(scene->registry()).total == 2 + 1);
 
     SelectionState selection;
     PlaySession session;
     const Scene* authored_object = scene.get();
     const auto started = session.play(scene, selection, no_prepare);
     REQUIRE(started.status == PlayStartStatus::Started);
-    CHECK(started.bodies == 2 + 3);
-    CHECK(session.stats().bodies == 2 + 3);
+    CHECK(started.bodies == 2 + 1);
+    CHECK(session.stats().bodies == 2 + 1);
     CHECK(session.advance(scene, selection, 0.25F).stepped);
     REQUIRE(session.stop(scene, selection));
     CHECK(scene.get() == authored_object);
     CHECK(scene->registry().get<aurore::world::Vegetation>(holder) == vegetation);
-
-    // The trunks count against the backend capacity: one tree too many refuses Play.
-    add_static_boxes(*scene, kMaxPlayBodies - (2 + 3) + 1);
-    const auto refused = session.play(scene, selection, no_prepare);
-    CHECK(refused.status == PlayStartStatus::TooManyBodies);
-    CHECK(refused.bodies == kMaxPlayBodies + 1);
-    CHECK_FALSE(session.playing());
 }
 
 TEST_CASE("Play runs the prepare step on the copy only, and twice-Play is refused",

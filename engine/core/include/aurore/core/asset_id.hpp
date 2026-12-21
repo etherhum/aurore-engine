@@ -55,7 +55,7 @@ template <> struct std::hash<aurore::core::AssetId> {
     // hash family this project's content-hashing (T004) also uses,
     // though this is a distinct computation over different input data)
     // - needed so AssetId works as a std::unordered_map/set key
-    // (AssetManager::cache_, T006).
+    // (the scene mesh map, T006).
     std::size_t operator()(const aurore::core::AssetId& id) const noexcept {
         std::uint64_t hash = 0xcbf29ce484222325ULL; // FNV offset basis
         for (const std::uint8_t byte : id.bytes) {

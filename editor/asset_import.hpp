@@ -1,10 +1,9 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
-#include <aurore/assets/mesh_asset.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
+#include <aurore/residency/mesh_asset.hpp>
 #include <aurore/scene_io/scene.hpp>
 
 #include <filesystem>
@@ -13,6 +12,7 @@
 #include <vector>
 
 #include "entity_ops.hpp"
+#include "scene_assets.hpp"
 
 namespace aurore::editor {
 
@@ -43,7 +43,7 @@ class SelectionState;
 // The snapshot of the model `id` the manager holds (its mesh and node tree), named from
 // `file_stem` like build_model_snapshot. Shared by import_model and place_cataloged_mesh.
 // Throws std::runtime_error when the model is not loaded or has no nodes to place.
-[[nodiscard]] EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager,
+[[nodiscard]] EntitySnapshot loaded_model_snapshot(const editor::SceneAssets& manager,
                                                    core::AssetId id, std::string_view file_stem);
 
 // The outcome of one import: `message` is a single line for the Scene panel (and was logged).
@@ -61,13 +61,13 @@ struct ImportResult {
 //     Assets/Models/<stem>/ with the external buffers a .gltf names (relative paths inside the
 //     model's folder only). An existing destination file is refused, never overwritten;
 //  3. the sidecar is written (or reused: re-importing an in-project file keeps its id), the
-//     catalog entry added and the GPU buffers uploaded (AssetManager::import_project_mesh);
+//     catalog entry added and the GPU buffers uploaded (SceneAssets::import_project_mesh);
 //  4. the model's node tree is instantiated as the last child of the current selection (a root
 //     when nothing is selected) as ONE history entry, and its root is selected.
 // Any failure through step 3 removes the files this call copied or created and leaves the scene,
 // selection and history unchanged. Undo removes the placed subtree only; imported project files
 // and the loaded asset stay (ADR-0019 section 5). Never throws.
-ImportResult import_model(assets::AssetManager& manager, scene_io::Scene& current_scene,
+ImportResult import_model(editor::SceneAssets& manager, scene_io::Scene& current_scene,
                           SelectionState& selection, EditHistory& history,
                           const std::filesystem::path& source);
 
@@ -81,7 +81,7 @@ ImportResult import_model(assets::AssetManager& manager, scene_io::Scene& curren
 // (insert_subtree) and selects the new root; every failure changes the scene, selection and
 // history not at all and is logged once. The new entity has no WorldTransform until the next
 // propagation. Never throws.
-ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene_io::Scene& current_scene,
+ImportResult place_cataloged_mesh(editor::SceneAssets& manager, scene_io::Scene& current_scene,
                                   SelectionState& selection, EditHistory& history, core::AssetId id,
                                   const core::Vec3& position);
 

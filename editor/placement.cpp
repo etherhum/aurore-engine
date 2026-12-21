@@ -105,7 +105,7 @@ std::optional<DropPoint> viewport_drop_point(const ViewportImageRegion& image, V
     return drop_point(*ray, orbit_distance);
 }
 
-AuthoringResult assign_dropped_material(assets::AssetManager& manager, ecs::Registry& registry,
+AuthoringResult assign_dropped_material(editor::SceneAssets& manager, ecs::Registry& registry,
                                         EditHistory& history,
                                         std::optional<ecs::Entity> entity_under_drop,
                                         const core::AssetId& material) {

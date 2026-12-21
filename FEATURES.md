@@ -797,10 +797,11 @@ Bundle (APPROVED 2026-12-17, [ADR-0043](docs/decisions/ADR-0043-backend-neutral-
 
 Bundle (APPROVED 2026-12-17, [ADR-0044](docs/decisions/ADR-0044-graph-frame-pipeline.md)): `.specify/specs/0045-graph-frame-pipeline/` (spec R1-R7 with R3a-R3b, plan, research, tasks T001-T009 with T005a-T005b).
 
-- [ ] F4601 — M45 jobs and data at scale: enkiTS jobs shared with Jolt,
+- [x] F4601 — M45 jobs and data at scale: enkiTS jobs shared with Jolt,
       settings-driven physics capacity with per-tile tree compounds, an asset
-      database and budgeted residency replacing `AssetManager`, a
-      world-partition ADR.
+      database and budgeted residency with scene and preview handles,
+      [world partition design](docs/decisions/ADR-0046-world-partition.md)
+      and [load measurements](docs/performance/residency-load-baseline.md).
 
 Bundle (APPROVED 2026-12-17, [ADR-0045](docs/decisions/ADR-0045-jobs-physics-scale-asset-residency.md)): `.specify/specs/0046-jobs-and-scale/` (spec R1-R7, plan, research, tasks T001-T008).
 

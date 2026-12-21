@@ -220,7 +220,7 @@ core::Mat4 light_marker_model(world::LightType type, const core::Mat4& world,
     return glm::scale(model, Vec3{scale});
 }
 
-void append_light_marker_draws(ecs::Registry& registry, const assets::AssetManager& assets,
+void append_light_marker_draws(ecs::Registry& registry, const editor::SceneAssets& assets,
                                const core::Vec3& camera_position, const DrawMaterial& material,
                                std::vector<scene_renderer::Draw>& out) {
     const assets::MeshAsset* point_mesh = assets.find(builtin_point_marker_id());

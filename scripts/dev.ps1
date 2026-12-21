@@ -95,7 +95,7 @@ function Add-AsanRuntime([string]$PresetName) {
     if ($PresetName -ne 'clang-asan') { return }
     $cache = Join-Path $repoRoot 'build/clang-asan/CMakeCache.txt'
     if (-not (Test-Path -LiteralPath $cache)) { return }
-    $entry = @(Select-String -LiteralPath $cache -Pattern '^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING)=(.+)$')
+    $entry = @(Select-String -LiteralPath $cache -Pattern '^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING|UNINITIALIZED)=(.+)$')
     if ($entry.Count -ne 1) { throw 'Cannot read the configured ASan compiler.' }
     $resource = @(& $entry[0].Matches[0].Groups[1].Value /clang:-print-resource-dir)
     if ($LASTEXITCODE -ne 0 -or $resource.Count -ne 1) { throw 'Cannot locate the ASan runtime.' }

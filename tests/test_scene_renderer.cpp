@@ -1,4 +1,4 @@
-#include <aurore/assets/mesh_asset.hpp>
+#include <aurore/assets/mesh_data.hpp>
 #include <aurore/lighting/cluster_config.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
 #include <aurore/shadows/cascade_math.hpp>

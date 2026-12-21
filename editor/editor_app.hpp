@@ -4,7 +4,6 @@
 // held as locals and lambdas. Members are declared in the order main() created them, so they are
 // built and destroyed in the same order; run() drives the frame loop and the explicit teardown.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/core/camera.hpp>
 #include <aurore/materials/material_instance.hpp>
@@ -43,6 +42,7 @@
 #include "play_input.hpp"
 #include "play_session.hpp"
 #include "scenario.hpp"
+#include "scene_assets.hpp"
 #include "scene_clock.hpp"
 #include "scene_draws.hpp"
 #include "selection_state.hpp"
@@ -104,6 +104,9 @@ private:
     // This machine's quality, or the device's default; a scenario keeps High, which the golden
     // images are made with, and neither reads nor writes the user's settings.
     void apply_startup_quality();
+    // Gives the quality level's asset budget to the residency manager.
+    void apply_asset_budget();
+    void log_loaded_scene();
     CommandResult set_quality_action(scene_renderer::QualityLevel level);
 
     // The frame and the teardown.
@@ -153,7 +156,10 @@ private:
     std::optional<Scenario> scenario_;
     platform::Application app_;
     std::unique_ptr<rhi::Device> device_;
-    assets::AssetManager asset_manager_;
+    assets::AssetDatabase database_;
+    residency::ResidencyManager residency_;
+    SceneAssets scene_assets_;
+    bool scene_loading_ = false; // until log_loaded_scene reports it
     bool project_opened_;
     std::unique_ptr<scene_renderer::SceneRenderer> renderer_;
     // The transient images of the views' and the previews' frame graphs.

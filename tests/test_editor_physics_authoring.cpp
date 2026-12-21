@@ -2,7 +2,6 @@
 // limits, the mesh-bounds fit, the add/remove/shape/fit/motion operations and the PhysicsEdit
 // history entry, all through the ImGui-free code the Inspector calls.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/physics_eligibility.hpp>
@@ -16,10 +15,10 @@
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
 #include "../editor/physics_authoring.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "fake_rhi.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::MeshBounds;
 using aurore::assets::SubMesh;
@@ -30,6 +29,7 @@ using aurore::ecs::kNullEntity;
 using aurore::editor::ColliderShapeKind;
 using aurore::editor::EditHistory;
 using aurore::editor::PhysicsState;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::physics::BoxShape;
 using aurore::physics::MotionType;
@@ -48,10 +48,13 @@ constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInf = std::numeric_limits<float>::infinity();
 constexpr float kThird = 1.0F / 3.0F;
 
-// A real AssetManager over a no-op device, a Scene, the shared selection and a history.
+// A real SceneAssets over a no-op device, a Scene, the shared selection and a history.
 struct World {
     aurore::test::NullDevice device;
-    AssetManager assets{device};
+    aurore::assets::AssetDatabase assets_db;
+    aurore::residency::ResidencyManager assets_gpu{device, assets_db,
+                                                   aurore::core::jobs::engine_pool()};
+    SceneAssets assets{assets_db, assets_gpu};
     Scene scene;
     SelectionState selection;
     EditHistory history;

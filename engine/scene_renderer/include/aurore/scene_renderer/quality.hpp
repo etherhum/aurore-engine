@@ -56,6 +56,15 @@ struct GrassQuality {
     friend bool operator==(const GrassQuality&, const GrassQuality&) = default;
 };
 
+// What loaded assets may take (ADR-0045 Decision 4). The renderer does not read it: the host gives
+// it to the residency manager.
+struct ResidencyQuality {
+    std::uint64_t memory_bytes = std::uint64_t{3} << 30U; // textures and meshes
+    std::uint32_t texture_slots = 8192;                   // of the bindless table
+    std::uint64_t upload_bytes_per_frame = std::uint64_t{8} << 20U;
+    friend bool operator==(const ResidencyQuality&, const ResidencyQuality&) = default;
+};
+
 struct QualityProfile {
     ShadowQuality shadows{};
     FogQuality fog{};
@@ -63,6 +72,7 @@ struct QualityProfile {
     TerrainQuality terrain{};
     VegetationQuality vegetation{};
     GrassQuality grass{};
+    ResidencyQuality residency{};
     friend bool operator==(const QualityProfile&, const QualityProfile&) = default;
 };
 

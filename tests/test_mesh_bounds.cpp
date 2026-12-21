@@ -1,5 +1,5 @@
 #include <aurore/assets/gltf_mesh_importer.hpp>
-#include <aurore/assets/mesh_asset.hpp>
+#include <aurore/assets/mesh_data.hpp>
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -13,10 +13,7 @@
 #include <string_view>
 #include <vector>
 
-#include "fake_rhi.hpp"
-
 using aurore::assets::import_gltf_mesh;
-using aurore::test::NullDevice;
 
 namespace {
 
@@ -78,14 +75,13 @@ TEST_CASE("import_gltf_mesh records the local min/max of the vertex positions",
     const std::vector<std::array<float, 3>> positions{
         {-1.0F, -2.0F, -3.0F}, {4.0F, -2.0F, 0.5F}, {0.0F, 5.0F, -3.0F}, {2.0F, 1.0F, 7.0F}};
     ScopedGltf gltf("known", positions);
-    NullDevice device;
 
-    const auto mesh = import_gltf_mesh(gltf.path, device).mesh;
+    const auto mesh = import_gltf_mesh(gltf.path).mesh;
 
     REQUIRE(mesh.bounds.valid);
     CHECK(mesh.bounds.min == aurore::core::Vec3{-1.0F, -2.0F, -3.0F});
     CHECK(mesh.bounds.max == aurore::core::Vec3{4.0F, 5.0F, 7.0F});
-    CHECK(mesh.index_count == 6);
+    CHECK(mesh.indices.size() == 6);
 }
 
 TEST_CASE("import_gltf_mesh bounds are not valid when a position is non-finite",
@@ -94,10 +90,9 @@ TEST_CASE("import_gltf_mesh bounds are not valid when a position is non-finite",
     ScopedGltf gltf(
         "nonfinite",
         {{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {inf, 1.0F, 0.0F}, {0.0F, 1.0F, 1.0F}});
-    NullDevice device;
 
-    const auto mesh = import_gltf_mesh(gltf.path, device).mesh;
+    const auto mesh = import_gltf_mesh(gltf.path).mesh;
 
     CHECK_FALSE(mesh.bounds.valid);
-    CHECK(mesh.index_count == 6); // the mesh itself still imports
+    CHECK(mesh.indices.size() == 6); // the mesh itself still imports
 }

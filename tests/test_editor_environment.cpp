@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/environment_asset.hpp>
 #include <aurore/scene_io/scene.hpp>
 
@@ -15,6 +14,7 @@
 #include "../editor/edit_history.hpp"
 #include "../editor/environment_authoring.hpp"
 #include "../editor/environment_state.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
@@ -266,7 +266,10 @@ namespace {
 struct StateFixture {
     TempDir dir{"aurore_envstate_"};
     CountingDevice device;
-    assets::AssetManager manager{device};
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    editor::SceneAssets manager{manager_db, manager_gpu};
     AssetId sky_a = AssetId::generate();
     AssetId sky_b = AssetId::generate();
     AssetId texture = AssetId::generate();
@@ -278,7 +281,7 @@ struct StateFixture {
         const std::filesystem::path wall = dir.root / "Assets" / "wall.png";
         test::write_text_file(wall, "x");
         test::write_sidecar(wall, texture, AssetKind::Texture);
-        manager.open_project(assets::load_project(dir.root).value());
+        manager.database.open_project(assets::load_project(dir.root).value());
     }
     void add_environment(const std::string& name, const AssetId& id) const {
         const std::filesystem::path path = dir.root / "Assets" / name;

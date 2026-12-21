@@ -82,7 +82,7 @@ TEST_CASE("MaterialTable gives each material its own slot and reuses the last on
 }
 
 TEST_CASE("a full MaterialTable refuses a material and keeps the ones it holds", "[materials]") {
-    CHECK(MaterialTable::kCapacity == 256);
+    CHECK(MaterialTable::kCapacity == 1024);
     MaterialTable table;
     auto held = aurore::test::leave_free_slots(table, 0);
     CHECK(held.size() == MaterialTable::kCapacity);

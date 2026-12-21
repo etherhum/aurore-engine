@@ -14,7 +14,6 @@
 //   build\msvc-debug\tests\aurore_tests.exe "[starter-generate]"
 // The other cases load the committed file, so they test what File > Load opens in the editor.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
@@ -46,15 +45,16 @@
 
 #include "../editor/builtin_assets.hpp"
 #include "../editor/play_session.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
 #include "sandbox_entity.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshBounds;
 using aurore::assets::ResolveStatus;
 using aurore::core::AssetId;
 using aurore::core::Vec3;
+using aurore::editor::SceneAssets;
 using Quat = glm::quat;
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
@@ -230,8 +230,11 @@ struct ImportedFacts {
 
 ImportedFacts read_imported_facts() {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
     const auto first_bounds = [&](AssetId id) {
         REQUIRE(manager.resolve(id).status == ResolveStatus::Loaded);
         const aurore::assets::MeshAsset* mesh = manager.find(id);
@@ -904,8 +907,11 @@ TEST_CASE("The starter scene's meshes, materials and sky resolve from the projec
     REQUIRE(scene.load(starter_path()));
     Registry& registry = scene.registry();
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     std::unordered_set<AssetId> materials;
     for (auto [entity, material] : aurore::ecs::View<MaterialRef>(registry)) {

@@ -1,9 +1,11 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
+#include <aurore/assets/asset_database.hpp>
+#include <aurore/residency/residency_manager.hpp>
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <string>
 
 #include "asset_browser.hpp"
@@ -21,7 +23,9 @@ class AssetBrowserPanel {
 public:
     // Draws the window while `open`; the close button clears it. Call once per frame between
     // ImGui::NewFrame() and ImGui::Render(), after AssetPreview::begin_frame.
-    void draw(assets::AssetManager& manager, AssetPreview& previews, bool& open);
+    void draw(const assets::AssetCatalog& catalog, const residency::ResidencyManager& residency,
+              const std::function<assets::RescanResult()>& rescan_project, AssetPreview& previews,
+              bool& open);
 
     [[nodiscard]] const AssetBrowser& browser() const noexcept {
         return browser_;
@@ -30,7 +34,9 @@ public:
 private:
     static constexpr std::size_t kSearchBufferSize = 256;
 
-    void draw_toolbar(assets::AssetManager& manager);
+    void draw_toolbar(const assets::AssetCatalog& catalog,
+                      const residency::ResidencyManager& residency,
+                      const std::function<assets::RescanResult()>& rescan_project);
 
     AssetBrowser browser_;
     std::array<char, kSearchBufferSize> search_buffer_{};

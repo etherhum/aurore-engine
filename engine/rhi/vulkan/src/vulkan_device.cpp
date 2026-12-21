@@ -490,7 +490,9 @@ Texture VulkanDevice::make_texture(const TextureDesc& desc, const void* pixels, 
                          bindless_->members().capacity());
         return Texture{};
     }
-    const ImageHandle image = resources_->create_texture_image(desc, pixels, size, *uploads_);
+    const ImageHandle image = pixels == nullptr
+                                  ? resources_->begin_texture_image(desc)
+                                  : resources_->create_texture_image(desc, pixels, size, *uploads_);
     if (!image.valid()) {
         return Texture{};
     }
@@ -516,6 +518,21 @@ Texture VulkanDevice::create_texture(const TextureDesc& desc, std::span<const st
                         texture.bindless_index);
     }
     return texture;
+}
+
+Texture VulkanDevice::begin_texture(const TextureDesc& desc) {
+    const std::size_t bytes = std::size_t{desc.width} * desc.height * 4;
+    if (const char* error = texture_desc_error(desc, bytes); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "begin_texture: {}.", error);
+        return Texture{};
+    }
+    return make_texture(desc, nullptr, 0);
+}
+
+void VulkanDevice::upload_texture_rows(Texture texture, std::uint32_t first_row,
+                                       std::span<const std::byte> pixels) {
+    resources_->upload_texture_rows(texture.image, first_row, pixels.data(), pixels.size(),
+                                    *uploads_);
 }
 
 Texture VulkanDevice::create_texture_from_file(const std::filesystem::path& path) {

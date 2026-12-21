@@ -6,7 +6,7 @@
 #include <string>
 
 namespace aurore::assets {
-class AssetManager;
+class AssetDatabase;
 }
 
 namespace aurore::editor {
@@ -23,7 +23,7 @@ struct EnvironmentImportResult {
 };
 
 // Registers the Radiance `.hdr` file `source` as an environment asset of the manager's open
-// project (AssetManager::import_project_environment):
+// project (AssetDatabase::import_project_environment):
 //  1. a file already under the project's Assets/ is registered in place; any other file is first
 //     copied to Assets/Environments/<file name>, and an existing destination is refused, never
 //     overwritten (so importing the same outside file twice is refused the second time, while an
@@ -34,7 +34,7 @@ struct EnvironmentImportResult {
 // sidecar that already existed is reused and kept) and leaves the catalog as it was. The scene, the
 // selection, the undo history and the resident environment are never touched: assigning the
 // environment is the Scene window's combo or a drop. Never throws.
-EnvironmentImportResult import_environment(assets::AssetManager& manager,
+EnvironmentImportResult import_environment(assets::AssetDatabase& manager,
                                            const std::filesystem::path& source);
 
 } // namespace aurore::editor

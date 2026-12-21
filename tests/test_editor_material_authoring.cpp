@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/asset_metadata.hpp>
 #include <aurore/assets/material_asset.hpp>
 #include <aurore/materials/material_params.hpp>
@@ -14,13 +13,13 @@
 
 #include "../editor/edit_history.hpp"
 #include "../editor/material_authoring.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
 #include "material_slots.hpp"
 #include "project_test_support.hpp"
 
 using aurore::assets::AssetKind;
-using aurore::assets::AssetManager;
 using aurore::assets::MaterialAsset;
 using aurore::assets::TextureSlot;
 using aurore::core::AssetId;
@@ -30,6 +29,7 @@ using aurore::editor::assign_material;
 using aurore::editor::create_and_assign_material;
 using aurore::editor::EditHistory;
 using aurore::editor::material_file_stem;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::test::CountingDevice;
 using aurore::test::TempDir;
@@ -44,7 +44,10 @@ namespace {
 struct Session {
     TempDir dir{"aurore_material_authoring_"};
     CountingDevice device;
-    AssetManager manager{device};
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
     aurore::scene_io::Scene scene;
     SelectionState selection;
     EditHistory history;
@@ -56,7 +59,7 @@ struct Session {
         history.set_material_applier(&applier);
         entity = scene.registry().create();
         scene.registry().emplace<MeshRenderer>(entity, MeshRenderer{});
-        manager.open_project(aurore::assets::load_project(dir.root).value());
+        manager.database.open_project(aurore::assets::load_project(dir.root).value());
     }
     [[nodiscard]] std::filesystem::path assets() const {
         return dir.root / "Assets";
@@ -84,7 +87,7 @@ struct Session {
         return id;
     }
     void reopen() {
-        manager.open_project(aurore::assets::load_project(dir.root).value());
+        manager.database.open_project(aurore::assets::load_project(dir.root).value());
     }
     [[nodiscard]] AssetId assigned() {
         return registry().has<MaterialRef>(entity) ? registry().get<MaterialRef>(entity).material
@@ -149,7 +152,7 @@ TEST_CASE("assign_material makes the material resident, sets the reference and i
     REQUIRE(session.history.redo(session.scene, session.selection));
     CHECK(session.assigned() == rock);
     // Replaying an assignment never re-resolves and never leaks a slot.
-    CHECK(session.manager.material_table().size() == 1);
+    CHECK(session.manager.residency.material_table().size() == 1);
 }
 
 TEST_CASE("assign_material replaces and clears a reference, and assigning the same changes nothing",
@@ -216,7 +219,8 @@ TEST_CASE("assign_material that cannot succeed changes nothing and records nothi
     }
     SECTION("a full material table") {
         const AssetId wood = session.add_material("Materials/wood.material.json", MaterialAsset{});
-        const auto held = aurore::test::leave_free_slots(session.manager.material_table(), 0);
+        const auto held =
+            aurore::test::leave_free_slots(session.manager.residency.material_table(), 0);
         const auto result = assign_material(session.manager, session.registry(), session.history,
                                             session.entity, wood);
         CHECK_FALSE(result.ok);
@@ -251,7 +255,7 @@ TEST_CASE("create_and_assign_material writes the file, mints the sidecar and ass
     CHECK(written == aurore::editor::new_material_defaults());
     const AssetId id = session.assigned();
     REQUIRE_FALSE(id.is_null());
-    CHECK(session.manager.catalog().find(id)->kind == AssetKind::Material);
+    CHECK(session.manager.database.catalog().find(id)->kind == AssetKind::Material);
     CHECK(session.manager.find_material(id) != nullptr);
     CHECK_FALSE(session.manager.material_dirty(id));
     REQUIRE(session.history.undo_count() == 1);
@@ -273,7 +277,7 @@ TEST_CASE("create_and_assign_material refuses a bad or taken name and creates no
     const AssetId before = session.assigned();
     const std::size_t undo_before = session.history.undo_count();
     const std::size_t entries_before =
-        session.manager.catalog().entries_of_kind(AssetKind::Material).size();
+        session.manager.database.catalog().entries_of_kind(AssetKind::Material).size();
 
     for (const std::string& name :
          {std::string("Taken"), std::string(""), std::string("a/b"), std::string("..")}) {
@@ -289,7 +293,8 @@ TEST_CASE("create_and_assign_material refuses a bad or taken name and creates no
 
     CHECK(session.assigned() == before);
     CHECK(session.history.undo_count() == undo_before);
-    CHECK(session.manager.catalog().entries_of_kind(AssetKind::Material).size() == entries_before);
+    CHECK(session.manager.database.catalog().entries_of_kind(AssetKind::Material).size() ==
+          entries_before);
     CHECK_FALSE(std::filesystem::exists(session.assets() / "Materials" / "NoMesh.material.json"));
     CHECK(aurore::test::count_temporary_files(session.dir.root) == 0);
 }
@@ -430,7 +435,7 @@ TEST_CASE("A texture file outside the project is copied to Assets/Textures with 
     const AssetId texture =
         session.manager.find_material(material)->asset.texture(TextureSlot::Normal);
     REQUIRE_FALSE(texture.is_null());
-    CHECK(session.manager.catalog().find(texture)->relative_path.generic_string() ==
+    CHECK(session.manager.database.catalog().find(texture)->relative_path.generic_string() ==
           "Textures/wall.png");
     CHECK(session.history.undo_count() == undo_before + 1);
 
@@ -493,7 +498,7 @@ TEST_CASE("A texture file that is not an image changes nothing and leaves no cop
     // The project is exactly as before: the copy and the Textures folder this call created are
     // gone.
     CHECK_FALSE(std::filesystem::exists(session.assets() / "Textures"));
-    CHECK(session.manager.catalog().entries_of_kind(AssetKind::Texture).empty());
+    CHECK(session.manager.database.catalog().entries_of_kind(AssetKind::Texture).empty());
 }
 
 TEST_CASE("A live value drag is one history step and undoes through the resident material",
@@ -614,7 +619,7 @@ TEST_CASE("A refused copy leaves an existing Assets/Textures folder and its file
     CHECK(result.id.is_null());
     CHECK_FALSE(std::filesystem::exists(session.assets() / "Textures" / "broken.png"));
     CHECK(std::filesystem::is_regular_file(session.assets() / "Textures" / "kept.png"));
-    CHECK(session.manager.catalog().find(kept) != nullptr);
+    CHECK(session.manager.database.catalog().find(kept) != nullptr);
 }
 
 TEST_CASE("The foliage values reach the device record and undo as one step",

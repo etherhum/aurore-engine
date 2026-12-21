@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/ecs/view.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/world/components.hpp>
@@ -20,11 +19,11 @@
 #include "../editor/demo_color.hpp"
 #include "../editor/demo_scene.hpp"
 #include "../editor/edit_history.hpp"
+#include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
-using aurore::assets::AssetManager;
 using aurore::assets::MeshAsset;
 using aurore::assets::ResolveStatus;
 using aurore::core::AssetId;
@@ -39,6 +38,7 @@ using aurore::editor::EditHistory;
 using aurore::editor::prepare_editor_scene;
 using aurore::editor::resolve_material_references;
 using aurore::editor::resolve_mesh_references;
+using aurore::editor::SceneAssets;
 using aurore::editor::SelectionState;
 using aurore::scene_io::Scene;
 using aurore::test::CountingDevice;
@@ -71,7 +71,10 @@ struct SphereProject {
 // built-in mesh and the project open.
 struct Session {
     CountingDevice device;
-    AssetManager manager{device};
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
 
     explicit Session(const std::filesystem::path& project_root) {
         manager.register_builtin_mesh(builtin_cube_id(),
@@ -81,7 +84,13 @@ struct Session {
                                                 .bounds = {.min = {-0.5F, -0.5F, -0.5F},
                                                            .max = {0.5F, 0.5F, 0.5F},
                                                            .valid = true}});
-        manager.open_project(aurore::assets::load_project(project_root).value());
+        manager.database.open_project(aurore::assets::load_project(project_root).value());
+    }
+    // The frames that upload what the scene asked for.
+    void finish_loads() {
+        do {
+            manager.residency.update();
+        } while (manager.residency.stats().loading != 0);
     }
 };
 
@@ -122,6 +131,7 @@ TEST_CASE("Scene references resolve through the catalog without any preloading",
 
     CHECK(resolution.distinct_ids == 2);
     CHECK(resolution.unresolved.empty());
+    session.finish_loads();
     CHECK(session.manager.find(kSphereId) != nullptr);
     CHECK(session.manager.find(builtin_cube_id()) != nullptr);
     CHECK(count_unresolved_meshes(scene.registry(), session.manager) == 0);
@@ -191,6 +201,7 @@ TEST_CASE("count_unresolved_meshes follows the scene, not the last load", "[edit
     // Both are "not loaded" until resolution runs.
     CHECK(count_unresolved_meshes(scene.registry(), session.manager) == 2);
     static_cast<void>(resolve_mesh_references(scene.registry(), session.manager));
+    session.finish_loads();
     CHECK(count_unresolved_meshes(scene.registry(), session.manager) == 1);
 
     // Deleting the entity that holds the stale reference clears the status without a reload.
@@ -232,6 +243,7 @@ TEST_CASE("A saved scene reloads in a fresh session with no preloading and keeps
     CHECK(resolution.meshes.unresolved[0].id == stale);
     CHECK(resolution.materials.distinct_ids == 0);
     CHECK(fresh.manager.find(builtin_cube_id()) != nullptr);
+    fresh.finish_loads();
     CHECK(fresh.manager.find(kSphereId) != nullptr);
     CHECK(count_unresolved_meshes(current->registry(), fresh.manager) == 1);
 
@@ -369,7 +381,7 @@ TEST_CASE("Material references resolve once per distinct id and report an unreso
     CHECK(session.manager.find_material(broken) == nullptr);
     CHECK(session.manager.find_material(stale) == nullptr);
     // One slot for the one loadable material; the failures leaked none.
-    CHECK(session.manager.material_table().size() == 1);
+    CHECK(session.manager.residency.material_table().size() == 1);
 }
 
 TEST_CASE("A scene without material references resolves no material", "[editor][resolution]") {
@@ -384,7 +396,7 @@ TEST_CASE("A scene without material references resolves no material", "[editor][
 
     CHECK(resolution.distinct_ids == 0);
     CHECK(resolution.unresolved.empty());
-    CHECK(session.manager.material_table().records().empty());
+    CHECK(session.manager.residency.material_table().records().empty());
 }
 
 TEST_CASE("A saved scene reloads its material references in a fresh session and keeps an "
@@ -479,6 +491,7 @@ TEST_CASE("A vegetation's plant meshes and part materials resolve with the scene
     CHECK(meshes.distinct_ids == 2);
     REQUIRE(meshes.unresolved.size() == 1);
     CHECK(meshes.unresolved[0].id == missing.mesh);
+    session.finish_loads();
     CHECK(session.manager.find(kSphereId) != nullptr);
 
     const auto materials = resolve_material_references(scene.registry(), session.manager);

@@ -4,7 +4,6 @@
 // 0038:T003): the frame's scene_renderer::VegetationInput of the one vegetation a scene draws
 // (world::choose_vegetation), with each plant type's parts resolved to mesh ranges and materials.
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_renderer/grass_logic.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
@@ -16,6 +15,7 @@
 #include <span>
 #include <vector>
 
+#include "scene_assets.hpp"
 #include "scene_draws.hpp"
 
 namespace aurore::editor {
@@ -27,7 +27,7 @@ namespace aurore::editor {
 // every primitive of its mesh with the default material. A mesh that is not loaded gives no draw.
 // The radius bounds every drawn part's box around the plant's origin (1 m for a part without
 // bounds). Returns the radius.
-float resolve_plant_type(const world::PlantType& type, const assets::AssetManager& assets,
+float resolve_plant_type(const world::PlantType& type, const editor::SceneAssets& assets,
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::VegetationDrawInput>& out);
 
@@ -51,7 +51,7 @@ public:
     // wind (0038:T003a; a wind change does not change the revision). Valid until the next
     // update().
     [[nodiscard]] const scene_renderer::VegetationInput*
-    update(ecs::Registry& registry, const assets::AssetManager& assets, ViewMode mode,
+    update(ecs::Registry& registry, const editor::SceneAssets& assets, ViewMode mode,
            const DrawMaterial& default_material, const DrawMaterial& error_material,
            const world::WindSettings& wind = {}, const GrassFrame& grass = {});
 

@@ -108,3 +108,7 @@ The independent convergence review of M21 found no P0/P1 and led to these correc
 ## Amendment (2026-11-28): the browser's fourth kind and the preview isolation
 
 Approved in [ADR-0023](ADR-0023-hdr-skylight.md) sections 2 and 5 (0024:T000); implemented by 0024:T002 and T005. The Assets window gains a fourth kind filter for `environment` assets with a CPU-tone-mapped RGBA8 thumbnail (one transient texture under the existing preview reserve), and a drop of an environment on the Viewport or Renderer image sets the scene environment as one undo step (T004). The question left open by this ADR's revisit list is answered: previews keep their isolation, the preview rig ignores the device-global environment and never writes it, and thumbnails of metals stay dark.
+
+## Amendment (2026-12-20, 0046:T005): previews use the residency manager
+
+[ADR-0045](ADR-0045-jobs-physics-scale-asset-residency.md) Decision 4 replaces the mechanism of section 3. `PreviewScope`, `begin_preview_frame` and the one-load-per-frame count are gone: the preview asks the residency manager for one asset at a time with `Priority::Preview`, shows the placeholder while it loads on a worker, and lets go of it once drawn. The asset stays loaded until its space is needed. The reserve (32 texture and 8 material slots) is unchanged, and a preview also never takes the asset budget over.

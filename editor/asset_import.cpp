@@ -173,7 +173,7 @@ EntitySnapshot build_model_snapshot(const assets::MeshAsset& mesh,
     return group;
 }
 
-EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager, core::AssetId id,
+EntitySnapshot loaded_model_snapshot(const editor::SceneAssets& manager, core::AssetId id,
                                      std::string_view file_stem) {
     const assets::MeshAsset* mesh = manager.find(id);
     const std::vector<assets::ModelNode>* nodes = manager.find_nodes(id);
@@ -187,14 +187,14 @@ EntitySnapshot loaded_model_snapshot(const assets::AssetManager& manager, core::
     return snapshot;
 }
 
-ImportResult import_model(assets::AssetManager& manager, scene_io::Scene& current_scene,
+ImportResult import_model(editor::SceneAssets& manager, scene_io::Scene& current_scene,
                           SelectionState& selection, EditHistory& history,
                           const std::filesystem::path& source) {
     ImportResult result;
     CopyLedger ledger;
     const std::string file_text = core::to_utf8(source.filename());
     try {
-        const std::optional<assets::Project>& project = manager.project();
+        const std::optional<assets::Project>& project = manager.database.project();
         if (!project.has_value()) {
             throw std::runtime_error("no project is open");
         }
@@ -249,14 +249,14 @@ ImportResult import_model(assets::AssetManager& manager, scene_io::Scene& curren
     return result;
 }
 
-ImportResult place_cataloged_mesh(assets::AssetManager& manager, scene_io::Scene& current_scene,
+ImportResult place_cataloged_mesh(editor::SceneAssets& manager, scene_io::Scene& current_scene,
                                   SelectionState& selection, EditHistory& history, core::AssetId id,
                                   const core::Vec3& position) {
     ImportResult result;
     std::string label = id.to_string();
     try {
         std::string stem;
-        if (const assets::CatalogEntry* entry = manager.catalog().find(id)) {
+        if (const assets::CatalogEntry* entry = manager.database.catalog().find(id)) {
             label = core::to_generic_utf8(entry->relative_path);
             stem = core::to_utf8(entry->relative_path.stem());
         }

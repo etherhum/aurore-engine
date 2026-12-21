@@ -1,4 +1,3 @@
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/assets/asset_metadata.hpp>
 #include <aurore/assets/material_asset.hpp>
 
@@ -12,10 +11,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../editor/scene_assets.hpp"
 #include "counting_device.hpp"
 
 using aurore::assets::AssetKind;
-using aurore::assets::AssetManager;
 using aurore::assets::AssetMetadata;
 using aurore::assets::CatalogEntry;
 using aurore::assets::compute_content_hash;
@@ -26,6 +25,7 @@ using aurore::assets::serialize_material;
 using aurore::assets::TextureRole;
 using aurore::assets::TextureSlot;
 using aurore::core::AssetId;
+using aurore::editor::SceneAssets;
 using aurore::test::CountingDevice;
 
 namespace {
@@ -58,31 +58,37 @@ constexpr PropFacts kProps[] = {
 
 TEST_CASE("the committed Sandbox content catalogs cleanly by kind", "[assets][content]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
-    CHECK(manager.catalog().diagnostics().empty());
+    CHECK(manager.database.catalog().diagnostics().empty());
     // sphere.glb, NormalTangentTest.gltf and the four Poly Haven props (0033:T001); 15 ambientCG
     // maps, the model's 3 PNGs and 3 maps per prop; 3 ambientCG materials, one per prop and the
     // NormalTangentTest plaque's (0033:T001a); the terrain's 7 ambientCG dirt and grass maps
     // (0037:T002b); the five Poly Haven vegetation models, their 21 maps and 7 materials
     // (0038:T004b).
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Mesh).size() == 11);
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Texture).size() == 58);
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Material).size() == 15);
+    CHECK(manager.database.catalog().entries_of_kind(AssetKind::Mesh).size() == 11);
+    CHECK(manager.database.catalog().entries_of_kind(AssetKind::Texture).size() == 58);
+    CHECK(manager.database.catalog().entries_of_kind(AssetKind::Material).size() == 15);
     // The licensed Poly Haven sky (0024:T002).
-    CHECK(manager.catalog().entries_of_kind(AssetKind::Environment).size() == 1);
+    CHECK(manager.database.catalog().entries_of_kind(AssetKind::Environment).size() == 1);
 }
 
 TEST_CASE("every committed sidecar matches its file and every id is unique", "[assets][content]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     std::unordered_set<AssetId> ids;
     for (const AssetKind kind :
          {AssetKind::Mesh, AssetKind::Texture, AssetKind::Material, AssetKind::Environment}) {
-        for (const CatalogEntry& entry : manager.catalog().entries_of_kind(kind)) {
+        for (const CatalogEntry& entry : manager.database.catalog().entries_of_kind(kind)) {
             INFO(entry.relative_path.generic_string());
             const std::filesystem::path source = sandbox_assets() / entry.relative_path;
             REQUIRE(std::filesystem::is_regular_file(source));
@@ -102,19 +108,22 @@ TEST_CASE("every committed sidecar matches its file and every id is unique", "[a
 TEST_CASE("the three material sets resolve with five distinct textures each",
           "[assets][content][material]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     std::unordered_set<AssetId> all_textures;
     for (const char* set : kMaterialSets) {
         INFO(set);
         const std::filesystem::path relative =
             std::filesystem::path("Materials") / (std::string(set) + ".material.json");
-        const auto id = manager.resolve_path(relative);
+        const auto id = manager.database.resolve_path(relative);
         REQUIRE(id.has_value());
         REQUIRE(manager.resolve_material(*id).status == ResolveStatus::Loaded);
 
-        const aurore::assets::ResidentMaterial* resident = manager.find_material(*id);
+        const aurore::residency::ResidentMaterial* resident = manager.find_material(*id);
         REQUIRE(resident != nullptr);
         std::unordered_set<AssetId> textures;
         std::set<std::uint32_t> slots;
@@ -146,17 +155,20 @@ TEST_CASE("the three material sets resolve with five distinct textures each",
     }
     CHECK(all_textures.size() == 15);
     CHECK(device.live_textures() == 15);
-    CHECK(manager.material_table().size() == 3);
+    CHECK(manager.residency.material_table().size() == 3);
 }
 
 TEST_CASE("the NormalTangentTest model and its PNG textures load from the project",
           "[assets][content]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     const std::filesystem::path folder = std::filesystem::path("Models") / "NormalTangentTest";
-    const auto model = manager.resolve_path(folder / "NormalTangentTest.gltf");
+    const auto model = manager.database.resolve_path(folder / "NormalTangentTest.gltf");
     REQUIRE(model.has_value());
     CHECK(manager.resolve(*model).status == ResolveStatus::Loaded);
     REQUIRE(manager.find(*model) != nullptr);
@@ -165,7 +177,7 @@ TEST_CASE("the NormalTangentTest model and its PNG textures load from the projec
     for (const char* name : {"NormalTangentTest_BaseColor.png", "NormalTangentTest_Normal.png",
                              "NormalTangentTest_OcclusionRoughnessMetallic.png"}) {
         INFO(name);
-        const auto id = manager.resolve_path(folder / name);
+        const auto id = manager.database.resolve_path(folder / name);
         REQUIRE(id.has_value());
         CHECK(manager.resolve_texture(*id, TextureRole::Data).status == ResolveStatus::Loaded);
         const aurore::rhi::Texture* gpu = manager.find_texture(*id, TextureRole::Data);
@@ -177,20 +189,20 @@ TEST_CASE("the NormalTangentTest model and its PNG textures load from the projec
     // Its material (0033:T001a, the starter scene's plaque): the base colour, the normal map and
     // the packed occlusion/roughness/metallic map, in the writer's exact format.
     const std::filesystem::path relative = folder / "NormalTangentTest.material.json";
-    const auto material = manager.resolve_path(relative);
+    const auto material = manager.database.resolve_path(relative);
     REQUIRE(material.has_value());
     REQUIRE(manager.resolve_material(*material).status == ResolveStatus::Loaded);
-    const aurore::assets::ResidentMaterial* resident = manager.find_material(*material);
+    const aurore::residency::ResidentMaterial* resident = manager.find_material(*material);
     REQUIRE(resident != nullptr);
     const auto texture_at = [&](TextureSlot slot) {
         return resident->asset.textures[static_cast<std::size_t>(slot)];
     };
     CHECK(texture_at(TextureSlot::BaseColor) ==
-          manager.resolve_path(folder / "NormalTangentTest_BaseColor.png"));
+          manager.database.resolve_path(folder / "NormalTangentTest_BaseColor.png"));
     CHECK(texture_at(TextureSlot::Normal) ==
-          manager.resolve_path(folder / "NormalTangentTest_Normal.png"));
+          manager.database.resolve_path(folder / "NormalTangentTest_Normal.png"));
     const auto orm =
-        manager.resolve_path(folder / "NormalTangentTest_OcclusionRoughnessMetallic.png");
+        manager.database.resolve_path(folder / "NormalTangentTest_OcclusionRoughnessMetallic.png");
     CHECK(texture_at(TextureSlot::Occlusion) == orm);
     CHECK(texture_at(TextureSlot::Roughness) == orm);
     CHECK(texture_at(TextureSlot::Metallic) == orm);
@@ -201,15 +213,19 @@ TEST_CASE("the NormalTangentTest model and its PNG textures load from the projec
 TEST_CASE("the four Poly Haven props import in meters with their textured materials",
           "[assets][content][material]") {
     CountingDevice device;
-    AssetManager manager(device);
-    manager.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
+    aurore::assets::AssetDatabase manager_db;
+    aurore::residency::ResidencyManager manager_gpu{device, manager_db,
+                                                    aurore::core::jobs::engine_pool()};
+    SceneAssets manager{manager_db, manager_gpu};
+    manager.database.open_project(aurore::assets::load_project(AURORE_DEFAULT_PROJECT_DIR).value());
 
     for (const PropFacts& prop : kProps) {
         INFO(prop.id);
         const std::filesystem::path folder = std::filesystem::path("Props") / prop.id;
 
         // The mesh: geometry only (KI-0011), in meters, standing on y = 0.
-        const auto mesh = manager.resolve_path(folder / (std::string(prop.id) + "_1k.gltf"));
+        const auto mesh =
+            manager.database.resolve_path(folder / (std::string(prop.id) + "_1k.gltf"));
         REQUIRE(mesh.has_value());
         CHECK(manager.resolve(*mesh).status == ResolveStatus::Loaded);
         const aurore::assets::MeshAsset* asset = manager.find(*mesh);
@@ -231,10 +247,10 @@ TEST_CASE("the four Poly Haven props import in meters with their textured materi
         // The material: diff as base colour, nor_gl as normal, the packed arm map in the
         // occlusion, roughness and metallic slots; every slot resolves to a 1024x1024 image.
         const std::filesystem::path relative = folder / (std::string(prop.id) + ".material.json");
-        const auto material = manager.resolve_path(relative);
+        const auto material = manager.database.resolve_path(relative);
         REQUIRE(material.has_value());
         REQUIRE(manager.resolve_material(*material).status == ResolveStatus::Loaded);
-        const aurore::assets::ResidentMaterial* resident = manager.find_material(*material);
+        const aurore::residency::ResidentMaterial* resident = manager.find_material(*material);
         REQUIRE(resident != nullptr);
         const auto texture_at = [&](TextureSlot slot) {
             return resident->asset.textures[static_cast<std::size_t>(slot)];
@@ -259,5 +275,5 @@ TEST_CASE("the four Poly Haven props import in meters with their textured materi
         CHECK(serialize_material(load_material_file(sandbox_assets() / relative)) ==
               read_text(sandbox_assets() / relative));
     }
-    CHECK(manager.material_table().size() == 4);
+    CHECK(manager.residency.material_table().size() == 4);
 }

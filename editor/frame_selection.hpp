@@ -1,11 +1,12 @@
 #pragma once
 
-#include <aurore/assets/asset_manager.hpp>
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 
 #include <optional>
+
+#include "scene_assets.hpp"
 
 namespace aurore::editor {
 
@@ -69,7 +70,7 @@ struct FrameFit {
 // values only and retains no Registry/component/asset observer. Call after
 // world::propagate_world_transforms(), on the frame being framed.
 [[nodiscard]] std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
-                                                   const assets::AssetManager& asset_manager,
+                                                   const editor::SceneAssets& scene_assets,
                                                    ecs::Entity entity, const FrameCamera& camera);
 
 } // namespace aurore::editor

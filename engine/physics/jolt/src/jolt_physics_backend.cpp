@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <algorithm>
@@ -19,7 +20,6 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace aurore::physics {
@@ -28,13 +28,6 @@ namespace {
 constexpr double fixed_step_seconds = kFixedTickSeconds;
 constexpr float jolt_step_seconds = static_cast<float>(fixed_step_seconds);
 
-constexpr JPH::uint max_bodies = 1024;
-// Every body may touch at once: equal to max_bodies, the pair and contact buffers overflowed with
-// about 1000 bodies resting on one floor (a Jolt assertion in Debug, 0029:T004). These are the
-// ratios of Jolt's own samples (65536 pairs, 10240 contact constraints), approved 2026-12-03.
-constexpr JPH::uint max_body_pairs = 65536;
-constexpr JPH::uint max_contact_constraints = 10240;
-constexpr std::size_t temp_allocator_bytes = 10 * 1024 * 1024;
 // Jolt's finest height-field sample precision (its maximum), as fine as the terrain's own samples.
 constexpr JPH::uint32 height_field_bits_per_sample = 16;
 
@@ -76,17 +69,21 @@ void validate_shape(const Shape& shape) {
     }
 }
 
+void validate_surface(float friction, float restitution) {
+    if (!std::isfinite(friction) || friction < 0.0F) {
+        throw std::invalid_argument("Body friction must be finite and nonnegative");
+    }
+    if (!std::isfinite(restitution) || restitution < 0.0F || restitution > 1.0F) {
+        throw std::invalid_argument("Body restitution must be finite and in [0, 1]");
+    }
+}
+
 JPH::EMotionType validate_desc(const BodyDesc& desc) {
     validate_shape(desc.shape);
     if (!core::is_finite(desc.shape_offset)) {
         throw std::invalid_argument("Body shape offset must be finite");
     }
-    if (!std::isfinite(desc.friction) || desc.friction < 0.0F) {
-        throw std::invalid_argument("Body friction must be finite and nonnegative");
-    }
-    if (!std::isfinite(desc.restitution) || desc.restitution < 0.0F || desc.restitution > 1.0F) {
-        throw std::invalid_argument("Body restitution must be finite and in [0, 1]");
-    }
+    validate_surface(desc.friction, desc.restitution);
     switch (desc.motion_type) {
     case MotionType::Static:
         return JPH::EMotionType::Static;
@@ -142,6 +139,33 @@ JPH::ShapeRefC create_shape(const BodyDesc& desc) {
     return result.Get();
 }
 
+// Each part's index is its sub-shape's user data, which touched_part reads back.
+JPH::ShapeRefC create_compound_shape(std::span<const CompoundPart> parts) {
+    if (parts.empty()) {
+        throw std::invalid_argument("Static compound must have at least one part");
+    }
+    JPH::StaticCompoundShapeSettings settings;
+    settings.SetEmbedded();
+    settings.mSubShapes.reserve(parts.size());
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const CompoundPart& part = parts[i];
+        validate_shape(part.shape);
+        if (!core::is_finite(part.position) || !core::is_finite(part.shape_offset)) {
+            throw std::invalid_argument("Static compound part position must be finite");
+        }
+        const auto rotation = jolt_rotation(part.rotation);
+        const JPH::Vec3 position{part.position.x, part.position.y, part.position.z};
+        const JPH::Vec3 offset{part.shape_offset.x, part.shape_offset.y, part.shape_offset.z};
+        settings.AddShape(position + rotation * offset, rotation,
+                          create_primitive_shape(part.shape).GetPtr(), static_cast<JPH::uint32>(i));
+    }
+    const auto result = settings.Create();
+    if (result.HasError()) {
+        throw std::invalid_argument(result.GetError().c_str());
+    }
+    return result.Get();
+}
+
 void validate_height_field_desc(const HeightFieldDesc& desc) {
     if (!core::is_finite(desc.origin)) {
         throw std::invalid_argument("Height field origin must be finite");
@@ -161,12 +185,7 @@ void validate_height_field_desc(const HeightFieldDesc& desc) {
     if (!std::isfinite(desc.height_scale) || desc.height_scale <= 0.0F) {
         throw std::invalid_argument("Height field height scale must be finite and positive");
     }
-    if (!std::isfinite(desc.friction) || desc.friction < 0.0F) {
-        throw std::invalid_argument("Body friction must be finite and nonnegative");
-    }
-    if (!std::isfinite(desc.restitution) || desc.restitution < 0.0F || desc.restitution > 1.0F) {
-        throw std::invalid_argument("Body restitution must be finite and in [0, 1]");
-    }
+    validate_surface(desc.friction, desc.restitution);
 }
 
 // Jolt's height field (v5.6): samples in meters with a unit vertical scale, so its own 16-bit
@@ -273,6 +292,22 @@ core::Vec3 to_vec3(JPH::Vec3Arg value) {
     return {value.GetX(), value.GetY(), value.GetZ()};
 }
 
+PhysicsSettings validated(PhysicsSettings settings) {
+    static_assert(kMaxBodies <= JPH::PhysicsSystem::cMaxBodiesLimit);
+    if (settings.max_bodies == 0 || settings.max_bodies > kMaxBodies) {
+        throw std::invalid_argument("Physics body capacity must be in [1, " +
+                                    std::to_string(kMaxBodies) + "]");
+    }
+    if (settings.max_body_pairs == 0 ||
+        settings.max_body_pairs > JPH::PhysicsSystem::cMaxBodyPairsLimit ||
+        settings.max_contact_constraints == 0 ||
+        settings.max_contact_constraints > JPH::PhysicsSystem::cMaxContactConstraintsLimit ||
+        settings.temp_allocator_bytes == 0) {
+        throw std::invalid_argument("Physics pair, contact or workspace capacity is out of range");
+    }
+    return settings;
+}
+
 void throw_on_update_error(JPH::EPhysicsUpdateError error) {
     if (error != JPH::EPhysicsUpdateError::None) {
         throw std::runtime_error("Jolt physics update failed with error flags " +
@@ -280,24 +315,22 @@ void throw_on_update_error(JPH::EPhysicsUpdateError error) {
     }
 }
 
-int worker_count() noexcept {
-    const auto cores = std::thread::hardware_concurrency();
-    // Keep independent worlds cheap while retaining an actual worker pool even
-    // when hardware concurrency is unknown or only one core is reported.
-    return static_cast<int>(cores > 1 ? std::min(2U, cores - 1U) : 1U);
-}
-
 } // namespace
 
-std::unique_ptr<PhysicsBackend> PhysicsBackend::create() {
-    return std::make_unique<JoltPhysicsBackend>();
+std::unique_ptr<PhysicsBackend> PhysicsBackend::create(const PhysicsSettings& settings) {
+    return create(core::jobs::engine_pool(), settings);
 }
 
-JoltPhysicsBackend::JoltPhysicsBackend()
-    : temp_allocator_(temp_allocator_bytes),
-      job_system_(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, worker_count()) {
-    physics_system_.Init(max_bodies, 0, max_body_pairs, max_contact_constraints,
-                         broad_phase_layers_, broad_phase_filter_, object_pair_filter_);
+std::unique_ptr<PhysicsBackend> PhysicsBackend::create(core::jobs::Pool& pool,
+                                                       const PhysicsSettings& settings) {
+    return std::make_unique<JoltPhysicsBackend>(pool, validated(settings));
+}
+
+JoltPhysicsBackend::JoltPhysicsBackend(core::jobs::Pool& pool, const PhysicsSettings& settings)
+    : temp_allocator_(settings.temp_allocator_bytes), job_system_(pool) {
+    physics_system_.Init(settings.max_bodies, 0, settings.max_body_pairs,
+                         settings.max_contact_constraints, broad_phase_layers_, broad_phase_filter_,
+                         object_pair_filter_);
     physics_system_.SetGravity(JPH::Vec3(0.0F, -kGravityMetersPerSecondSquared, 0.0F));
 }
 
@@ -367,33 +400,121 @@ void JoltPhysicsBackend::rebuild_height_field(BodyHandle body, const HeightField
 
 BodyHandle JoltPhysicsBackend::add_body(const JPH::BodyCreationSettings& settings,
                                         MotionType motion_type, bool height_field) {
+    const auto handle = create_record(settings, BodyRecord{.id = {},
+                                                           .motion_type = motion_type,
+                                                           .target_position = settings.mPosition,
+                                                           .target_rotation = settings.mRotation,
+                                                           .height_field = height_field});
+    physics_system_.GetBodyInterface().AddBody(
+        body_record(handle).id, motion_type == MotionType::Static ? JPH::EActivation::DontActivate
+                                                                  : JPH::EActivation::Activate);
+    return handle;
+}
+
+BodyHandle JoltPhysicsBackend::create_record(JPH::BodyCreationSettings settings,
+                                             BodyRecord record) {
     const auto handle = next_body_handle();
-    auto& body_interface = physics_system_.GetBodyInterface();
-    const auto* body = body_interface.CreateBody(settings);
+    // Queries report Jolt bodies: the user data leads back to the handle.
+    settings.mUserData = handle.value;
+    // Recorded before the body exists, so failed bookkeeping cannot leave a ghost body or consume
+    // a body slot. A scope guard rather than a catch-and-rethrow (TD-0005).
+    struct Undo {
+        JoltPhysicsBackend& backend;
+        std::uint64_t handle;
+        bool armed = true;
+        ~Undo() {
+            if (armed) {
+                backend.kinematic_.erase(handle);
+                backend.bodies_.erase(handle);
+            }
+        }
+    } undo{.backend = *this, .handle = handle.value};
+    auto& stored = bodies_.emplace(handle.value, record).first->second;
+    if (stored.motion_type == MotionType::Kinematic) {
+        kinematic_.emplace(handle.value, &stored); // unordered_map nodes never move
+    }
+    const auto* body = physics_system_.GetBodyInterface().CreateBody(settings);
     if (body == nullptr) {
         throw std::runtime_error("Jolt physics body capacity exhausted");
     }
-    const auto id = body->GetID();
-    try {
-        bodies_.emplace(handle.value, BodyRecord{.id = id,
-                                                 .motion_type = motion_type,
-                                                 .target_position = settings.mPosition,
-                                                 .target_rotation = settings.mRotation,
-                                                 .height_field = height_field});
-        body_interface.AddBody(id, motion_type == MotionType::Static
-                                       ? JPH::EActivation::DontActivate
-                                       : JPH::EActivation::Activate);
-    } catch (...) {
-        // Failed bookkeeping cannot leave a ghost body or consume a body slot.
-        // RemoveBody requires prior addition; insertion may have thrown first.
-        if (body_interface.IsAdded(id)) {
-            body_interface.RemoveBody(id);
-        }
-        body_interface.DestroyBody(id);
-        bodies_.erase(handle.value);
-        throw;
-    }
+    stored.id = body->GetID();
+    undo.armed = false;
     return handle;
+}
+
+void JoltPhysicsBackend::remove_record(BodyHandle body) {
+    const auto id = body_record(body).id;
+    auto& body_interface = physics_system_.GetBodyInterface();
+    if (body_interface.IsAdded(id)) {
+        body_interface.RemoveBody(id);
+    }
+    body_interface.DestroyBody(id);
+    kinematic_.erase(body.value);
+    bodies_.erase(body.value);
+}
+
+std::vector<BodyHandle>
+JoltPhysicsBackend::create_static_compounds(std::span<const StaticCompoundDesc> descs) {
+    // Everything is validated and every shape built before the first body exists.
+    std::vector<JPH::BodyCreationSettings> settings;
+    settings.reserve(descs.size());
+    for (const StaticCompoundDesc& desc : descs) {
+        validate_surface(desc.friction, desc.restitution);
+        const auto shape = create_compound_shape(desc.parts);
+        auto& body = settings.emplace_back(shape.GetPtr(), jolt_position(desc.origin),
+                                           JPH::Quat::sIdentity(), JPH::EMotionType::Static,
+                                           jolt_layers::non_moving);
+        body.mFriction = desc.friction;
+        body.mRestitution = desc.restitution;
+    }
+    if (descs.empty()) {
+        return {};
+    }
+
+    std::vector<BodyHandle> handles;
+    std::vector<JPH::BodyID> ids;
+    handles.reserve(descs.size());
+    ids.reserve(descs.size());
+    struct Undo {
+        JoltPhysicsBackend& backend;
+        std::vector<BodyHandle>& handles;
+        bool armed = true;
+        ~Undo() {
+            if (armed) {
+                for (const BodyHandle handle : handles) {
+                    backend.remove_record(handle);
+                }
+            }
+        }
+    } undo{.backend = *this, .handles = handles};
+    for (std::size_t i = 0; i < descs.size(); ++i) {
+        handles.push_back(create_record(
+            settings[i], BodyRecord{.id = {},
+                                    .motion_type = MotionType::Static,
+                                    .target_position = settings[i].mPosition,
+                                    .target_rotation = settings[i].mRotation,
+                                    .parts = static_cast<std::uint32_t>(descs[i].parts.size())}));
+        ids.push_back(body_record(handles.back()).id);
+    }
+    auto& body_interface = physics_system_.GetBodyInterface();
+    const auto count = static_cast<int>(ids.size());
+    const auto batch = body_interface.AddBodiesPrepare(ids.data(), count);
+    body_interface.AddBodiesFinalize(ids.data(), count, batch, JPH::EActivation::DontActivate);
+    undo.armed = false;
+    physics_system_.OptimizeBroadPhase();
+    return handles;
+}
+
+std::uint32_t JoltPhysicsBackend::touched_part(const BodyRecord& record,
+                                               const JPH::SubShapeID& sub_shape) const {
+    // Jolt makes no compound of a single shape.
+    if (record.parts == 1) {
+        return 0;
+    }
+    const auto shape = physics_system_.GetBodyInterface().GetShape(record.id);
+    const auto* compound = static_cast<const JPH::StaticCompoundShape*>(shape.GetPtr());
+    JPH::SubShapeID remainder;
+    return compound->GetCompoundUserData(compound->GetSubShapeIndexFromID(sub_shape, remainder));
 }
 
 JoltPhysicsBackend::BodyRecord& JoltPhysicsBackend::body_record(BodyHandle body) {
@@ -430,12 +551,8 @@ void JoltPhysicsBackend::wake_bodies_near(JPH::AABox bounds) {
 }
 
 void JoltPhysicsBackend::destroy_body(BodyHandle body) {
-    const auto& record = body_record(body);
-    wake_bodies_near(body_bounds(record.id));
-    auto& body_interface = physics_system_.GetBodyInterface();
-    body_interface.RemoveBody(record.id);
-    body_interface.DestroyBody(record.id);
-    bodies_.erase(body.value);
+    wake_bodies_near(body_bounds(body_record(body).id));
+    remove_record(body);
 }
 
 void JoltPhysicsBackend::set_driven_transform(BodyHandle body, const BodyTransform& target) {
@@ -470,15 +587,16 @@ void JoltPhysicsBackend::step_one_tick() {
 JPH::EPhysicsUpdateError JoltPhysicsBackend::run_tick() {
     update_characters();
     auto& body_interface = physics_system_.GetBodyInterface();
-    for (const auto& [handle, record] : bodies_) {
-        if (record.motion_type == MotionType::Kinematic) {
-            // Re-submit every tick so a completed move holds the target
-            // rather than retaining the previous tick's nonzero velocity.
-            body_interface.MoveKinematic(record.id, record.target_position, record.target_rotation,
-                                         jolt_step_seconds);
-        }
+    for (const auto& [handle, record] : kinematic_) {
+        // Re-submit every tick so a completed move holds the target
+        // rather than retaining the previous tick's nonzero velocity.
+        body_interface.MoveKinematic(record->id, record->target_position, record->target_rotation,
+                                     jolt_step_seconds);
     }
-    return physics_system_.Update(jolt_step_seconds, 1, &temp_allocator_, &job_system_);
+    const auto result =
+        physics_system_.Update(jolt_step_seconds, 1, &temp_allocator_, &job_system_);
+    job_system_.drain();
+    return result;
 }
 
 BodyTransform JoltPhysicsBackend::get_transform(BodyHandle body) const {
@@ -638,6 +756,8 @@ std::optional<SphereCastHit> JoltPhysicsBackend::cast_sphere(const SphereCast& c
     const float axis_length = axis.Length();
     hit.normal = std::isfinite(axis_length) && axis_length > 1.0e-6F ? to_vec3(-axis / axis_length)
                                                                      : -direction;
+    hit.body = BodyHandle{physics_system_.GetBodyInterface().GetUserData(result.mBodyID2)};
+    hit.part = touched_part(body_record(hit.body), result.mSubShapeID2);
     return hit;
 }
 

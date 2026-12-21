@@ -6,6 +6,7 @@ find_package(Jolt CONFIG REQUIRED)
 
 add_library(aurore_physics STATIC
     jolt/src/jolt_runtime.cpp
+    jolt/src/jolt_jobs.cpp
     jolt/src/jolt_physics_backend.cpp
 )
 
