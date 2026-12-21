@@ -20,6 +20,8 @@ public:
     int GetMaxConcurrency() const override;
     JobHandle CreateJob(const char* name, JPH::ColorArg color, const JobFunction& work,
                         JPH::uint32 dependencies) override;
+    void CreateJobs(const char* name, JPH::ColorArg color, const JobFunction& work,
+                    JobHandle* handles, JPH::uint32 count, JPH::uint32 dependencies) override;
 
     // A barrier can execute a job before its queued wrapper even starts.
     // Join those wrappers before releasing any tick or world resources.

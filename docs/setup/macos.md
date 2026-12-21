@@ -64,7 +64,8 @@ rejection cases without the network.
 
 `vcpkg.json` restricts Vulkan, VMA, GameInput and the Win32 and Vulkan ImGui bindings to
 Windows, and SDL3 to macOS. Both platforms share the registry baseline and the
-tinygltf overlay. macOS uses the stock `arm64-osx` triplet: static libraries, built
+overlays for tinygltf and Jolt. The Jolt overlay moved 5.6.0 to 5.7.0 on 2026-12-22 and
+the probe passed again; the table below records the earlier run. macOS uses the stock `arm64-osx` triplet: static libraries, built
 for the macOS version of the build machine.
 
 ## Verified configuration
