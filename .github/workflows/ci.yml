@@ -8,16 +8,13 @@ on:
     # ready_for_review starts the real run.
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   workflow_dispatch:
-  # Daily full matrix (ADR-0039 Decision 5, "au demarrage du pc"): the run is
-  # queued at 02:00 UTC and starts when the self-hosted runner (the human's PC)
-  # comes online, within GitHub's 24-hour queue limit. A Windows logon task
-  # (scripts/dispatch_full_ci.ps1) also dispatches one when main's head has no
-  # recent successful full run.
+  # Daily full matrix (ADR-0039 Decision 5). It also refreshes the dependency and
+  # compiler caches of main, the only ones every pull request can read.
   schedule:
     - cron: '0 2 * * *'
 
-# This workflow executes only trusted repository changes on a persistent
-# development-machine runner; see docs/setup/self-hosted-runner.md.
+# Every job runs on a disposable GitHub-hosted machine (ADR-0050). Never add a
+# self-hosted runner here: a pull request from a fork could run code on it.
 permissions:
   contents: read
 
@@ -25,15 +22,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  CMAKE_BUILD_PARALLEL_LEVEL: 16
-  VCPKG_MAX_CONCURRENCY: 16
-
 jobs:
   scope:
     name: change-scope
     if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
@@ -86,7 +79,7 @@ jobs:
   project-state:
     name: project-state
     if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
@@ -139,45 +132,25 @@ jobs:
     name: clang-tidy
     needs: scope
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
-    runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 90
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
         with:
           persist-credentials: false
           # The PR merge commit and its base parent: the changed-file Tidy delta.
           fetch-depth: 2
-      - name: Setup vcpkg
-        shell: pwsh
-        env:
-          AURORE_VCPKG_COMMIT: 'b81cab76a175645e047601da8f982ad86bff1cc3'
-        run: |
-          # Persistent per-lane checkout of the official repository at the pinned
-          # commit (outside _work): no re-clone or tool download per job.
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $false
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-vcpkg'
-          if (-not (Test-Path -LiteralPath (Join-Path $root '.git'))) {
-            git clone --quiet https://github.com/microsoft/vcpkg.git $root
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg clone failed: $LASTEXITCODE" }
-          }
-          git -C $root cat-file -e "$($env:AURORE_VCPKG_COMMIT)^{commit}" 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            git -C $root fetch --quiet origin
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg fetch failed: $LASTEXITCODE" }
-          }
-          git -C $root -c advice.detachedHead=false checkout --quiet --force $env:AURORE_VCPKG_COMMIT
-          if ($LASTEXITCODE -ne 0) { throw "vcpkg checkout failed: $LASTEXITCODE" }
-          $marker = Join-Path $root '.aurore-bootstrap-commit'
-          $exe = Join-Path $root 'vcpkg.exe'
-          $bootstrapped = (Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -ceq $env:AURORE_VCPKG_COMMIT)
-          if (-not (Test-Path -LiteralPath $exe) -or -not $bootstrapped) {
-            & (Join-Path $root 'bootstrap-vcpkg.bat') -disableMetrics
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed: $LASTEXITCODE" }
-            Set-Content -LiteralPath $marker -Value $env:AURORE_VCPKG_COMMIT -NoNewline
-          }
-          & $exe version | Select-Object -First 1
-          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Set up the Windows toolchain
+        uses: ./.github/actions/setup-windows
+      - name: Restore dependency and compiler caches
+        id: caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: |
+            ${{ runner.tool_cache }}/aurore-vcpkg-binary
+            ${{ runner.tool_cache }}/aurore-sccache
+          key: build-clang-analysis-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-clang-analysis-
       - name: Configure, build and analyze project translation units
         shell: pwsh
         run: |
@@ -199,34 +172,24 @@ jobs:
             }
             Write-Host "Commit: $env:GITHUB_SHA; preset: clang-analysis"
             Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
-            # Persistent per-lane binary cache keyed by vcpkg ABI hashes, outside _work
-            # (replaces the removed x-gha provider, which cached nothing).
-            $vcpkgCache = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-vcpkg-binary'
-            New-Item -ItemType Directory -Path $vcpkgCache -Force | Out-Null
-            $env:VCPKG_BINARY_SOURCES = "clear;files,$vcpkgCache,readwrite"
             Write-Host "VCPKG_BINARY_SOURCES=$env:VCPKG_BINARY_SOURCES"
-            # Compiler cache: one sccache server (own port) and cache directory per lane,
-            # outside _work. Persisted for the build step through GITHUB_ENV.
-            $sccachePort = if ($env:RUNNER_NAME -match '-(\d+)$') { 4226 + [int]$Matches[1] } else { 4226 }
-            $sccacheEnv = [ordered]@{
-              SCCACHE_DIR = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-sccache'
-              SCCACHE_SERVER_PORT = "$sccachePort"
-              SCCACHE_CACHE_SIZE = '20G'
-              SCCACHE_IDLE_TIMEOUT = '0'
-            }
-            foreach ($entry in $sccacheEnv.GetEnumerator()) {
-              Set-Item -Path "env:$($entry.Key)" -Value $entry.Value
-              "$($entry.Key)=$($entry.Value)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-              Write-Host "$($entry.Key)=$($entry.Value)"
-            }
             $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
             $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
             if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
             $vcvars = "$vsPath\VC\Auxiliary\Build\vcvarsall.bat"
             $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
-            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
+            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 -AllowNoVulkanDevice && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
             if ($LASTEXITCODE -ne 0) { throw "Static analysis failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
+      # Saved even after a failure, so a retry does not compile everything again.
+      - name: Save dependency and compiler caches
+        if: ${{ !cancelled() && steps.caches.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: |
+            ${{ runner.tool_cache }}/aurore-vcpkg-binary
+            ${{ runner.tool_cache }}/aurore-sccache
+          key: build-clang-analysis-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain analysis evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
@@ -242,8 +205,8 @@ jobs:
     name: ${{ matrix.preset }}
     needs: scope
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
-    runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 90
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -255,44 +218,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
         with:
           persist-credentials: false
-          lfs: true
-      # An earlier non-LFS job on the same runner can leave unchanged pointers
-      # at this exact revision. Populate them from checkout's local LFS cache.
+      # The images change rarely and Git LFS bandwidth is metered: keep them in the cache.
+      - name: Cache golden images
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('tests/golden/*.png') }}
       - name: Materialize golden images
         shell: pwsh
-        run: git lfs checkout "tests/golden/*.png"
-
-      - name: Setup vcpkg
-        shell: pwsh
-        env:
-          AURORE_VCPKG_COMMIT: 'b81cab76a175645e047601da8f982ad86bff1cc3'
         run: |
-          # Persistent per-lane checkout of the official repository at the pinned
-          # commit (outside _work): no re-clone or tool download per job.
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $false
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-vcpkg'
-          if (-not (Test-Path -LiteralPath (Join-Path $root '.git'))) {
-            git clone --quiet https://github.com/microsoft/vcpkg.git $root
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg clone failed: $LASTEXITCODE" }
-          }
-          git -C $root cat-file -e "$($env:AURORE_VCPKG_COMMIT)^{commit}" 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            git -C $root fetch --quiet origin
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg fetch failed: $LASTEXITCODE" }
-          }
-          git -C $root -c advice.detachedHead=false checkout --quiet --force $env:AURORE_VCPKG_COMMIT
-          if ($LASTEXITCODE -ne 0) { throw "vcpkg checkout failed: $LASTEXITCODE" }
-          $marker = Join-Path $root '.aurore-bootstrap-commit'
-          $exe = Join-Path $root 'vcpkg.exe'
-          $bootstrapped = (Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -ceq $env:AURORE_VCPKG_COMMIT)
-          if (-not (Test-Path -LiteralPath $exe) -or -not $bootstrapped) {
-            & (Join-Path $root 'bootstrap-vcpkg.bat') -disableMetrics
-            if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed: $LASTEXITCODE" }
-            Set-Content -LiteralPath $marker -Value $env:AURORE_VCPKG_COMMIT -NoNewline
-          }
-          & $exe version | Select-Object -First 1
-          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          git lfs pull --include "tests/golden/*.png"
+          if ($LASTEXITCODE -ne 0) { throw "git lfs pull failed: $LASTEXITCODE" }
+      - name: Set up the Windows toolchain
+        uses: ./.github/actions/setup-windows
+      - name: Restore dependency and compiler caches
+        id: caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: |
+            ${{ runner.tool_cache }}/aurore-vcpkg-binary
+            ${{ runner.tool_cache }}/aurore-sccache
+          key: build-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-${{ matrix.preset }}-
 
       - name: Verify environment and configure
         shell: pwsh
@@ -303,26 +250,7 @@ jobs:
           try {
             Write-Host "Commit: $env:GITHUB_SHA; preset: ${{ matrix.preset }}"
             Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
-            # Persistent per-lane binary cache keyed by vcpkg ABI hashes, outside _work
-            # (replaces the removed x-gha provider, which cached nothing).
-            $vcpkgCache = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-vcpkg-binary'
-            New-Item -ItemType Directory -Path $vcpkgCache -Force | Out-Null
-            $env:VCPKG_BINARY_SOURCES = "clear;files,$vcpkgCache,readwrite"
             Write-Host "VCPKG_BINARY_SOURCES=$env:VCPKG_BINARY_SOURCES"
-            # Compiler cache: one sccache server (own port) and cache directory per lane,
-            # outside _work. Persisted for the build step through GITHUB_ENV.
-            $sccachePort = if ($env:RUNNER_NAME -match '-(\d+)$') { 4226 + [int]$Matches[1] } else { 4226 }
-            $sccacheEnv = [ordered]@{
-              SCCACHE_DIR = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-sccache'
-              SCCACHE_SERVER_PORT = "$sccachePort"
-              SCCACHE_CACHE_SIZE = '20G'
-              SCCACHE_IDLE_TIMEOUT = '0'
-            }
-            foreach ($entry in $sccacheEnv.GetEnumerator()) {
-              Set-Item -Path "env:$($entry.Key)" -Value $entry.Value
-              "$($entry.Key)=$($entry.Value)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-              Write-Host "$($entry.Key)=$($entry.Value)"
-            }
             $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
             $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
             if ($LASTEXITCODE -ne 0 -or -not $vsPath) { throw 'The MSVC x64 workload was not found.' }
@@ -331,7 +259,7 @@ jobs:
             "AURORE_VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             $llvmBin = Split-Path (Get-Command clang-cl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source -Parent
             "AURORE_LLVM_BIN=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 && cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-configure-native.log
+            cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 -AllowNoVulkanDevice && cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-configure-native.log
             if ($LASTEXITCODE -ne 0) { throw "Environment/configure failed: $LASTEXITCODE" }
             if ('${{ matrix.preset }}' -eq 'clang-asan') {
               $compilerEntry = @(Select-String -Path build/clang-asan/CMakeCache.txt -Pattern '^CMAKE_CXX_COMPILER:(?:FILEPATH|STRING|UNINITIALIZED)=(.+)$')
@@ -371,17 +299,25 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # The runners of one machine share the account's temporary folder, where the tests use
-          # fixed names: two jobs at once deleted each other's files.
+          # The tests use fixed names in the temporary folder: give them a folder of their own.
           $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'tests')).FullName
           Start-Transcript -Path build/evidence/${{ matrix.preset }}-test.log
           try {
             $report = Join-Path $env:GITHUB_WORKSPACE 'build/evidence/${{ matrix.preset }}.junit.xml'
             $runtimePrefix = if ($env:AURORE_ASAN_RUNTIME) { "$env:AURORE_ASAN_RUNTIME;" } else { '' }
-            cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && ctest --preset ${{ matrix.preset }} --output-on-failure --output-junit `"$report`"" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-test-native.log
+            cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && ctest --preset ${{ matrix.preset }} -j %NUMBER_OF_PROCESSORS% --output-on-failure --output-junit `"$report`"" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-test-native.log
             if ($LASTEXITCODE -ne 0) { throw "CTest failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
 
+      # Saved even after a failure, so a retry does not compile everything again.
+      - name: Save dependency and compiler caches
+        if: ${{ !cancelled() && steps.caches.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: |
+            ${{ runner.tool_cache }}/aurore-vcpkg-binary
+            ${{ runner.tool_cache }}/aurore-sccache
+          key: build-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain build and test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
@@ -395,12 +331,16 @@ jobs:
     name: clang-format
     needs: scope
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: windows-2025-vs2026
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
         with:
           persist-credentials: false
+      - name: Set up LLVM
+        uses: ./.github/actions/setup-windows
+        with:
+          tools: format
       - name: Check all maintained project C++ formatting
         shell: pwsh
         run: |
@@ -430,7 +370,7 @@ jobs:
     name: quality-gate
     needs: [scope, project-state, build, analysis, format-check]
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Require every applicable current-run result

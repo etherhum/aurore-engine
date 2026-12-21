@@ -84,7 +84,7 @@ if ($Check -eq 'Format') {
 
     if ($ChangedPathsFile) {
         $changed = @(Get-Content -LiteralPath $ChangedPathsFile | ForEach-Object { $_.Trim() -replace '\\', '/' } | Where-Object { $_ })
-        $fullTrigger = '(?:^|/)\.clang-tidy$|(?:^|/)CMakeLists\.txt$|\.cmake$|^CMakePresets\.json$|^vcpkg(?:-configuration)?\.json$|^vcpkg-overlays/|^scripts/verify_quality\.ps1$|^\.github/workflows/'
+        $fullTrigger = '(?:^|/)\.clang-tidy$|(?:^|/)CMakeLists\.txt$|\.cmake$|^CMakePresets\.json$|^vcpkg(?:-configuration)?\.json$|^vcpkg-overlays/|^scripts/verify_quality\.ps1$|^\.github/(?:workflows|actions)/'
         $triggers = @($changed | Where-Object { $_ -match $fullTrigger })
         if ($triggers.Count -gt 0) {
             Write-Host "clang-tidy: full analysis, configuration changed: $($triggers -join ', ')"
