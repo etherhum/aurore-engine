@@ -16,7 +16,7 @@ No live runner installation, engine change or task completion in that PR.
 ## Order and ownership
 
 - **T001–T003.** Establish host selection, inventory Windows tests and probe the Mac.
-  The current CI remains in effect until T016. First prove selection on fixtures and preserve
+  The current CI stays in effect until T004a adds the Mac job. First prove selection on fixtures and preserve
   old ledgers. Apply explicit host tags only when the selector and verifier understand them.
   Before T001, execute in file order. T001 itself remains a Windows task.
   T002 keeps `aurore_engine` for Windows applications. The editor logic and
@@ -24,6 +24,8 @@ No live runner installation, engine change or task completion in that PR.
   have a separate executable so T006 can supply native tools. Generate the
   [inventory](../../../scripts/test_inventory.ps1) for each build. Compare CTest
   names and labels across the split and review changes of target separately.
+- **T004a.** Add a hosted Mac job as soon as the core builds, so that Windows work cannot break it unnoticed.
+  Every code PR then runs both platforms until T016.
 - **T004–T007.** Separate neutral targets in [engine](../../../engine/CMakeLists.txt),
   [tests](../../../tests/CMakeLists.txt) and tooling. Build portable CPU slices without
   the Vulkan backend. Verify Mac process execution, hot reload, generated layouts and actual libraries.
@@ -35,9 +37,9 @@ No live runner installation, engine change or task completion in that PR.
   Baseline the old UI before cutover. Use [the code map](../../../docs/architecture/code-map.md)
   to identify every native execution and texture consumer. No feature flag that leaves a second renderer behind.
 - **T014–T017.** Exercise local automation against a fixture, reconcile case inventories and
-  activate CI on both hosts. T015a isolates runner setup and T015b tests the classifier.
-  Stage CI changes under the old protection. Prove the aggregate gate
-  using both hosts before switching. Test the PC-off case in a real subsequent PR.
+  complete CI on both hosts. T015a extends the hosted Mac checks and T015b tests the classifier.
+  Prove the aggregate gate on both platforms before T016 lets a change skip one of them.
+  Test a Mac-only change in a real subsequent PR.
 - **T018.** Reconcile code, spec, ADRs and tasks, verify the demo on both hosts and check all gates.
 
 Use only `any`, `windows` and `mac`. Record GPU and interactive requirements under validation.
@@ -66,7 +68,7 @@ A failed probe stops dependent tasks. Do not swap compilers, ports or backend po
   cases on both hosts when available. Run `verify_project_state.ps1 -CheckTracked` and
   `update_state.ps1 -Check`. Verify old ledgers and exact-head recovery. No real merges in fixtures.
 - **C.** Exercise applicable jobs, negative fixtures and the protected PR gate.
-  Prove the Windows-off path on a trusted Mac-only code PR and test a docs PR without Windows.
+  Prove on a Mac-only code PR and on a docs PR that no Windows job starts.
   Run both full matrices on the final convergence commit. Verify the SHA before delivery.
   Preserve evidence in the owning PR, including exclusions, head, tool versions and logs.
 
@@ -78,7 +80,7 @@ A failed probe stops dependent tasks. Do not swap compilers, ports or backend po
 2. Run the Mac platform sample. Resize the window, change scale, capture and release input,
    reconnect a controller, open and cancel a dialog and quit cleanly. The sample needs a
    graphical session. No Metal device or rendered editor is implied.
-3. Show the Mac-only PR checks with the PC unavailable and the selector choosing an eligible
+3. Show the Mac-only PR checks without a Windows job and the selector choosing an eligible
    task while preserving blocked work. Show a mixed-change fixture failing without Windows.
 4. On Windows, run `./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json`.
    Inspect both docked views, glyph updates, gizmos and previews through resize and Play/Stop.
