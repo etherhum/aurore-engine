@@ -1,6 +1,6 @@
 # Windows Development Toolchain (Aurore)
 
-This is the reference for the Windows development and trusted self-hosted CI
+This is the reference for the Windows development and GitHub-hosted CI
 installation. Protocol amendment: 2026-10-06. The gates below are executable
 requirements, not a claim that newly added checks have already passed.
 The Apple Silicon toolchain and its probe are in [macos.md](macos.md).
@@ -432,10 +432,11 @@ No exception contract, test or sanitizer/annotation is disabled by it.
 
 ## CI installation, trust and retained evidence
 
-CI uses the installed Windows x64 self-hosted SDK/Ninja/MSVC/LLVM/PowerShell
-baseline. It **does not install the Vulkan SDK**. Install/update it for the
-runner account and restart the service as described in
-[self-hosted-runner.md](self-hosted-runner.md). vcpkg bootstrap remains pinned.
+CI runs on GitHub-hosted machines ([ADR-0050](../decisions/ADR-0050-hosted-ci-runners.md)).
+Visual Studio, CMake and Ninja come from the `windows-2025-vs2026` image.
+[`setup-windows`](../../.github/actions/setup-windows/install.ps1) installs LLVM, the
+Vulkan SDK, sccache and vcpkg at pinned versions and checks each downloaded file's
+SHA-256. When you change a version, change its hash in the same commit.
 Action SHAs are verified against their official repository tags; token access
 is `contents: read`, and checkout does not persist credentials.
 
@@ -448,20 +449,12 @@ build/test, clang-tidy on the changed translation units, formatting and state.
 The full matrix (all five CI presets, whole-tree clang-tidy, formatting, state)
 runs on `main` daily, on manual dispatch and before a milestone converges:
 
-- a `schedule` run is queued at 02:00 UTC and starts when the self-hosted runner
-  comes online (the human's PC), within GitHub's 24-hour queue limit;
-- the per-user Windows logon task `Aurore full CI`
-  (`pwsh -NoProfile -File scripts/register_full_ci_logon_task.ps1`; remove with
-  `-Unregister`) runs `scripts/dispatch_full_ci.ps1` two minutes after logon. It
-  dispatches `gh workflow run CI --ref main` unless a full run is queued or
-  running, main's head already has a successful one, or one succeeded in the
-  last 24 hours; decisions go to `build/full-ci-dispatch.log`;
+- a `schedule` run starts daily at 02:00 UTC;
 - `gh workflow run CI --ref main` (or `--ref <branch>`) starts one by hand.
 
 A failed daily full run blocks the next `/next`, which selects or adds its fix
 first (ADR-0039; the `/next` check arrives with 0040:T004).
-Mac-side work will need a `quality-gate` that does not depend on this PC
-(ADR-0039 Decision 10, M46). An explicit non-executable documentation/evidence-only
+An explicit non-executable documentation/evidence-only
 allowlist runs current mandatory scope/state/fixture checks without compiling
 the engine; skipped checks are not claimed as passing tests.
 
@@ -473,10 +466,9 @@ no bypass remain. The state job uses `-CheckTracked` without `-RequireReady`:
 consistent blocked/approval checkpoints are valid, not permission to proceed.
 All actions stay SHA-pinned and the token contents:read. New PR runs cancel
 superseded runs, including conversion back to draft; draft jobs do not run
-on the host. Two isolated runner services share the installed toolchain,
-not workspaces; CMAKE_BUILD_PARALLEL_LEVEL=8 caps project builds and
-VCPKG_MAX_CONCURRENCY=8 caps underlying dependency build parallelism.
-Timeouts remain 10 minutes for state, 15 for formatting, 90 for build/analysis;
+on any machine. Each job uses all the cores of its own machine, and restores the
+vcpkg and sccache directories from `actions/cache`.
+Timeouts are 10 minutes for state, 15 for formatting and 180 for build/analysis;
 new scope/gate jobs have their bounded workflow timeouts. Actual deployment/
 overlap and protected publication evidence belong to 0017, not this policy.
 

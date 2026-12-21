@@ -3,6 +3,7 @@
 Status: ACCEPTED (2026-12-21)
 
 Amended 2026-12-21 by [ADR-0049](ADR-0049-public-release.md): the repository becomes public, and self-hosted runners stay with the private archive.
+Amended 2026-12-21 by [ADR-0050](ADR-0050-hosted-ci-runners.md): CI runs on GitHub-hosted runners.
 
 Human decision (2026-12-21, verbatim) “ok je valide”. Option A throughout [0047](../../.specify/specs/0047-cross-platform/spec.md#decisions).
 Scope in [0047](../../.specify/specs/0047-cross-platform/spec.md#objective-and-decision-batch), D5–D7.

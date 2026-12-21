@@ -1,6 +1,8 @@
 # ADR-0014: Task-final, applicable CI and clean publication
 
 Status: ACCEPTED (2026-10-12)
+
+Amended 2026-12-21 by [ADR-0050](ADR-0050-hosted-ci-runners.md): CI runs on GitHub-hosted runners.
 Approval evidence: [0017 spec receipt](../../.specify/specs/0017-ci-task-delivery/spec.md) records the human request for concurrent jobs, task-final CI and automatic merge/cleanup, then explicit selections **Deux runners locaux** and **CI adaptée aux changements**.
 Amends: [ADR-0012](ADR-0012-resumable-task-protocol.md)'s former prohibition of auto-merge, not one-task selection, human architecture/GPU gates, constitution DoD or private trusted-code ownership.
 Clarification approval (2026-10-12): the human states "You can merge if everything is good" and requests explicit /next authority without end approval; recorded in [0015:T002](../../.specify/specs/0015-physics-foundation/tasks.md) and [0017:T005](../../.specify/specs/0017-ci-task-delivery/tasks.md). This clarifies existing trusted native delivery authority, not a new approval waiver.
