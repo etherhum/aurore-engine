@@ -76,9 +76,8 @@ The diagnostic records the first-resolved application path/version for each
 LLVM tool and fails if the three versions or bin directories differ. When
 switching LLVM installations, refresh the affected CMake caches as documented
 in [toolchain.md](toolchain.md); the sanitizer runtime must match the configured
-compiler. For CI's service account, install tools/environment variables
-machine-wide rather than relying on interactive user PATH; see
-[self-hosted-runner.md](self-hosted-runner.md).
+compiler. CI installs its own copies; see
+[toolchain.md](toolchain.md#ci-installation-trust-and-retained-evidence).
 
 ## Vulkan diagnosis and manual frame capture
 

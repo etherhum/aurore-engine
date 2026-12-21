@@ -7,7 +7,12 @@
     mixed LLVM installations, failed native commands, and incomplete SDKs are
     FAIL. Vulkan enumeration is not rendering/validation-layer acceptance;
     GPU inventory and RenderDoc remain optional observations.
+.PARAMETER AllowNoVulkanDevice
+    For CI machines without a GPU (ADR-0050): the loader must still answer, but
+    finding no Vulkan driver is a WARN instead of a FAIL.
 #>
+[CmdletBinding()]
+param([switch]$AllowNoVulkanDevice)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $results = @()
@@ -130,6 +135,8 @@ if ($vulkanInfoExe) {
     $info = Invoke-Tool $vulkanInfoExe @('--summary')
     if ($info.ExitCode -eq 0 -and $info.Output.Trim()) {
         Add-Result 'Vulkan loader/device query' 'PASS' "$vulkanInfoExe --summary succeeded (enumeration only, not rendering/validation acceptance):`n$($info.Output)"
+    } elseif ($AllowNoVulkanDevice -and $info.Output -match 'ERROR_INCOMPATIBLE_DRIVER') {
+        Add-Result 'Vulkan loader/device query' 'WARN' "The loader found no Vulkan driver (exit $($info.ExitCode)); accepted on a machine without a GPU."
     } else {
         Add-Result 'Vulkan loader/device query' 'FAIL' "Native exit $($info.ExitCode): $($info.Output)"
     }

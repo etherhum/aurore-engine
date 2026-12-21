@@ -158,7 +158,7 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   two C++ throws then an AV during temporary-string cleanup in the reflection
   translation funclet. This is stronger than the original exit code; the
   precise upstream codegen defect is not established as a known fixed issue.
-- **Workaround:** [reflection translation](../engine/shader_system/src/reflection_json.cpp)
+- **Original workaround (replaced 2026-12-21):** [reflection translation](../engine/shader_system/src/reflection_json.cpp)
   formats the same std::runtime_error in an ordinary, fully instrumented
   private frame, explicitly non-inlined only under Windows Clang ASan. Parsing,
   exception type/message and the original regression test are unchanged.
@@ -177,6 +177,8 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
 - **Spread (2026-12-11, 0038:T004a, PR#250):** `simulation::PhysicsSync::create_tree_trunks`
   first undid its partial creation in a catch-and-rethrow; the clang-asan job failed it as
   `0xc0000409` on the first Ready run, and it now uses a scope guard like `EnvironmentBuilder`.
+- **Spread (2026-12-21, first hosted CI run):** the non-inlined helper of the reflection parser was not enough with the
+  newer compiler of the GitHub image. The parser now throws after its handler too, and the helper is gone.
 - **Follow-up (0046:T008):** [T005](../.specify/specs/0046-jobs-and-scale/tasks.md)
   observed a clang-asan abort during the hidden GPU frame recovery test in
   `recover_frame`. The standard sanitizer suite excludes these GPU cases.

@@ -1,0 +1,99 @@
+#Requires -Version 7.2
+<#
+.SYNOPSIS
+    Fixtures for the clang-tidy result cache and parts of verify_quality.ps1.
+.DESCRIPTION
+    Runs the real script on a small project with stub clang-tidy and ninja
+    commands, and checks which units reach clang-tidy. Needs no compiler.
+#>
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+
+$root = Join-Path ([IO.Path]::GetTempPath()) "aurore-tidy-fixture-$PID"
+$passed = 0
+$failed = 0
+$savedPath = $env:PATH
+function Write-Fixture([string]$Path, [string]$Text) {
+    $full = Join-Path $root $Path
+    New-Item -ItemType Directory -Force -Path (Split-Path $full -Parent) | Out-Null
+    [IO.File]::WriteAllText($full, $Text)
+}
+function Invoke-Tidy([string[]]$Arguments) {
+    $log = Join-Path $root 'calls.log'
+    if (Test-Path $log) { Remove-Item $log }
+    $output = @(& pwsh -NoProfile -File (Join-Path $root 'scripts/verify_quality.ps1') -Check Tidy -BuildDirectory build -Jobs 1 @Arguments 2>&1)
+    $code = $LASTEXITCODE
+    $units = @(if (Test-Path $log) { Get-Content $log | ForEach-Object { [IO.Path]::GetFileName($_.Trim()) } | Sort-Object })
+    [pscustomobject]@{ Code = $code; Units = $units -join ','; Output = $output -join "`n" }
+}
+function Assert-Run([string]$Name, $Run, [string]$Units, [int]$Code = 0) {
+    if ($Run.Units -ceq $Units -and $Run.Code -eq $Code) { $script:passed++; Write-Host "PASS: $Name"; return }
+    $script:failed++
+    Write-Host "FAIL: $Name - expected [$Units] exit $Code, got [$($Run.Units)] exit $($Run.Code)`n$($Run.Output)"
+}
+
+try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $root 'scripts'), (Join-Path $root 'build'), (Join-Path $root 'bin') | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'verify_quality.ps1') (Join-Path $root 'scripts')
+    Write-Fixture '.clang-tidy' 'Checks: a'
+    Write-Fixture 'tests/.clang-tidy' 'Checks: b'
+    Write-Fixture 'engine/shared.hpp' 'int shared;'
+    $names = @('a', 'b', 'c', 'd')
+    foreach ($name in $names) { Write-Fixture "engine/$name.cpp" "int $name;" }
+    function Write-Database([string]$Flag) {
+        $entries = @($names | ForEach-Object {
+            @{ directory = (Join-Path $root 'build'); file = (Join-Path $root "engine/$_.cpp"); output = "$_.obj"; command = "clang-cl $Flag -c $_.cpp" } })
+        Write-Fixture 'build/compile_commands.json' (ConvertTo-Json $entries)
+    }
+    Write-Database '/O2'
+    # a and b read the shared header; d has no recorded dependencies.
+    $deps = "a.obj: #deps 2, deps mtime 1 (VALID)`n    ../engine/a.cpp`n    ../engine/shared.hpp`n`n" +
+        "b.obj: #deps 2, deps mtime 1 (VALID)`n    ../engine/b.cpp`n    ../engine/shared.hpp`n`n" +
+        "c.obj: #deps 1, deps mtime 1 (VALID)`n    ../engine/c.cpp`n"
+    Write-Fixture 'deps.txt' $deps
+    # The stubs: clang-tidy logs its unit and fails when the unit contains BAD.
+    if ($IsWindows) {
+        Write-Fixture 'bin/ninja.cmd' "@type `"$root\deps.txt`"`r`n"
+        Write-Fixture 'bin/clang-tidy.cmd' ("@if `"%1`"==`"--version`" (type `"$root\version.txt`" & exit /b 0)`r`n" +
+            "@echo %~2>> `"$root\calls.log`"`r`n@findstr /c:BAD `"%~2`" >nul && exit /b 1`r`n@exit /b 0`r`n")
+    } else {
+        Write-Fixture 'bin/ninja' "#!/bin/sh`ncat '$root/deps.txt'`n"
+        Write-Fixture 'bin/clang-tidy' ("#!/bin/sh`nif [ `"`$1`" = --version ]; then cat '$root/version.txt'; exit 0; fi`n" +
+            "echo `"`$2`" >> '$root/calls.log'`nif grep -q BAD `"`$2`"; then exit 1; fi`n")
+        chmod +x (Join-Path $root 'bin/ninja') (Join-Path $root 'bin/clang-tidy')
+    }
+    Write-Fixture 'version.txt' "LLVM version 1.0.0`n  Host CPU: one`n"
+    $env:PATH = (Join-Path $root 'bin') + [IO.Path]::PathSeparator + $env:PATH
+    $env:VSCMD_ARG_TGT_ARCH = 'x64'; $env:INCLUDE = 'x'; $env:LIB = 'x'
+    $cache = @('-ResultCacheDirectory', (Join-Path $root 'results'))
+
+    Assert-Run 'without-cache-everything-runs' (Invoke-Tidy @()) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Assert-Run 'empty-cache-everything-runs' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Assert-Run 'same-inputs-are-skipped-unless-unknown' (Invoke-Tidy $cache) 'd.cpp'
+    Assert-Run 'ignore-cached-results' (Invoke-Tidy ($cache + '-IgnoreCachedResults')) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Write-Fixture 'version.txt' "LLVM version 1.0.0`n  Host CPU: two`n"
+    Assert-Run 'another-processor-keeps-results' (Invoke-Tidy $cache) 'd.cpp'
+    Write-Fixture 'engine/shared.hpp' 'long shared;'
+    Assert-Run 'header-change-runs-its-readers' (Invoke-Tidy $cache) 'a.cpp,b.cpp,d.cpp'
+    Write-Fixture 'engine/c.cpp' 'BAD'
+    Assert-Run 'failure-is-reported' (Invoke-Tidy $cache) 'c.cpp,d.cpp' 1
+    Assert-Run 'failure-is-not-kept' (Invoke-Tidy $cache) 'c.cpp,d.cpp' 1
+    Write-Fixture 'engine/c.cpp' 'int c;'
+    Assert-Run 'restored-source-reuses-its-result' (Invoke-Tidy $cache) 'd.cpp'
+    Write-Fixture 'tests/.clang-tidy' 'Checks: c'
+    Assert-Run 'configuration-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Write-Database '/Od'
+    Assert-Run 'command-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Write-Fixture 'version.txt' "LLVM version 2.0.0`n"
+    Assert-Run 'tool-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Write-Fixture 'changed.txt' "engine/shared.hpp`n"
+    Assert-Run 'changed-header-selects-its-readers' (Invoke-Tidy @('-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'a.cpp,b.cpp'
+    $parts = @(1..3 | ForEach-Object { (Invoke-Tidy @('-Shard', "$_/3")).Units -split ',' } | Where-Object { $_ } | Sort-Object) -join ','
+    Assert-Run 'parts-cover-each-unit-once' ([pscustomobject]@{ Units = $parts; Code = 0; Output = '' }) 'a.cpp,b.cpp,c.cpp,d.cpp'
+} finally {
+    $env:PATH = $savedPath
+    if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+}
+Write-Host "Verify-quality fixtures: $passed passed, $failed failed"
+if ($failed -gt 0) { exit 1 }

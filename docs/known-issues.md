@@ -25,8 +25,8 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   verifies PNG headers and comparison logic. Service rendering remains unmeasured
   by decision (ADR-0040 Decision 7 amended 2026-12-17).
 - GitHub-hosted Windows runners' lack of a real Vulkan GPU motivated manual
-  verification. CI now targets self-hosted Windows/X64 machines; that
-  infrastructure change does **not** establish automated instance/device,
+  verification. CI runs on those machines again
+  ([ADR-0050](decisions/ADR-0050-hosted-ci-runners.md)); it does **not** establish automated instance/device,
   swapchain, rendering, interaction, or validation-layer coverage.
 - [CI](../.github/workflows/ci.yml) build/CTest jobs alone are not evidence
   of a GPU scenario. A rendering feature still needs the real-hardware

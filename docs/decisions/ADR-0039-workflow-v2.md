@@ -1,6 +1,8 @@
 # ADR-0039: Workflow v2, a lighter objective-driven agent protocol
 
 Status: ACCEPTED (2026-12-11, 0040:T000). The exact texts are in [protocol-texts.md](../../.specify/specs/0040-workflow-v2/protocol-texts.md).
+
+Amended 2026-12-21 by [ADR-0050](ADR-0050-hosted-ci-runners.md): CI runs on GitHub-hosted runners.
 Approval evidence: the human's answers at 0040:T000 on 2026-12-11 (AskUserQuestion):
 - **Protocol:** "Approuver tel quel (Recommandé)".
 - **Full-matrix timing:** "J'allume mon pc a des moments aleatoires. Je pense le meilleur serait si possible au demarrage du pc. Aussi petite question mais on fera comment sur macOS une fois que le projet sera compatible et que je pourrais bosser dessus ? attention a ca". This amends Decision 5's schedule; the macOS concern becomes Decision 10.

@@ -8,7 +8,8 @@ the checksum-verified elevated STATION-2 installation, online service/API
 inventory, actual eight-worker build overlap, full/documentary CI and
 protected source/evidence-receipt merge/cleanup were observed. Durable
 raw evidence belongs to the [0017 task ledger](../../.specify/specs/0017-ci-task-delivery/tasks.md).
-All jobs use `[self-hosted, Windows, X64]`, not `windows-latest`.
+In the archive, all jobs use `[self-hosted, Windows, X64]`. The public repository uses
+GitHub-hosted runners ([ADR-0050](../decisions/ADR-0050-hosted-ci-runners.md)).
 
 ## Why
 

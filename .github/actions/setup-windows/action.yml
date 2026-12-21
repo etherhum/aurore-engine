@@ -1,0 +1,16 @@
+name: Set up the Windows toolchain
+description: Installs the pinned tools that the GitHub-hosted Windows image lacks (ADR-0050).
+
+inputs:
+  tools:
+    description: "'format' installs LLVM only; 'build' installs everything needed to compile and test."
+    default: build
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned tools
+      shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/install.ps1" -Tools $env:AURORE_TOOLS'
+      env:
+        AURORE_TOOLS: ${{ inputs.tools }}
