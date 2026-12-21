@@ -94,7 +94,7 @@ jobs:
           Start-Transcript -Path build/evidence/project-state.log
           try {
             Write-Host "Commit: $env:GITHUB_SHA; PowerShell: $($PSVersionTable.PSVersion)"
-            # The six independent checks run concurrently; output is printed per
+            # The independent checks run concurrently; output is printed per
             # check in this order and any nonzero exit fails the step.
             $checks = @(
               @{ Name = 'Project-state consistency'; Args = @('scripts/verify_project_state.ps1', '-CheckTracked') },
@@ -103,9 +103,10 @@ jobs:
               @{ Name = 'Delivery fixtures'; Args = @('scripts/test_deliver.ps1') },
               @{ Name = 'Generated state'; Args = @('scripts/update_state.ps1', '-Check') },
               @{ Name = 'Generated-state fixtures'; Args = @('scripts/test_update_state.ps1') },
-              @{ Name = 'Full-CI dispatch fixtures'; Args = @('scripts/test_dispatch_full_ci.ps1') }
+              @{ Name = 'Full-CI dispatch fixtures'; Args = @('scripts/test_dispatch_full_ci.ps1') },
+              @{ Name = 'Analysis cache fixtures'; Args = @('scripts/test_verify_quality.ps1') }
             )
-            $results = $checks | ForEach-Object -ThrottleLimit 7 -Parallel {
+            $results = $checks | ForEach-Object -ThrottleLimit 8 -Parallel {
               $output = @(pwsh -NoProfile -File @($_.Args) 2>&1 | ForEach-Object { "$_" })
               [pscustomobject]@{ Name = $_.Name; ExitCode = $LASTEXITCODE; Output = $output }
             }
@@ -127,13 +128,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Queued before the build matrix: clang-tidy is the longest job.
+  # Four machines each analyze a part of the files. A unit that already passed with the same
+  # inputs is skipped on pull requests; scheduled and manual runs analyze everything again.
   analysis:
-    name: clang-tidy
+    name: clang-tidy ${{ matrix.part }}/4
     needs: scope
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
         with:
@@ -147,11 +153,20 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
-            ${{ runner.tool_cache }}/aurore-vcpkg-binary
-            ${{ runner.tool_cache }}/aurore-sccache
+            ${{ runner.temp }}/aurore-vcpkg-binary
+            ${{ runner.temp }}/aurore-sccache
           key: build-clang-analysis-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: build-clang-analysis-
+      - name: Restore earlier analysis results
+        id: results
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: ${{ runner.temp }}/aurore-tidy-results
+          key: tidy-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tidy-${{ matrix.part }}-
       - name: Configure, build and analyze project translation units
+        env:
+          TIDY_PART: ${{ matrix.part }}/4
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -161,14 +176,16 @@ jobs:
             # Pull requests analyze only changed translation units and the units
             # that include a changed header (full on configuration changes);
             # manual runs analyze everything (ADR-0014 2026-12-03 amendment).
-            $tidyScope = ''
+            $tidyScope = " -Shard $env:TIDY_PART -ResultCacheDirectory `"$env:RUNNER_TEMP\aurore-tidy-results`""
             if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
               $changedList = 'build/evidence/tidy-changed-paths.txt'
               $changedPaths = @(git diff --name-only --no-renames HEAD^1 HEAD)
               if ($LASTEXITCODE -ne 0) { throw "Could not list the PR delta: $LASTEXITCODE" }
               $changedPaths | Out-File -FilePath $changedList -Encoding utf8
               Write-Host "Changed paths against the base: $($changedPaths.Count)"
-              $tidyScope = " -ChangedPathsFile $changedList"
+              $tidyScope += " -ChangedPathsFile $changedList"
+            } else {
+              $tidyScope += ' -IgnoreCachedResults'
             }
             Write-Host "Commit: $env:GITHUB_SHA; preset: clang-analysis"
             Write-Host "CMAKE_BUILD_PARALLEL_LEVEL=$env:CMAKE_BUILD_PARALLEL_LEVEL; VCPKG_MAX_CONCURRENCY=$env:VCPKG_MAX_CONCURRENCY"
@@ -181,20 +198,27 @@ jobs:
             cmd /v:on /c "`"$vcvars`" x64 && set `"VCPKG_ROOT=$env:VCPKG_ROOT`" && set `"PATH=$llvmBin;!PATH!`" && pwsh -NoProfile -File scripts/verify_environment.ps1 -AllowNoVulkanDevice && cmake --preset clang-analysis -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_C_COMPILER_LAUNCHER=sccache && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset clang-analysis && sccache --show-stats && pwsh -NoProfile -File scripts/verify_quality.ps1 -Check Tidy -BuildDirectory build/clang-analysis$tidyScope" 2>&1 | Tee-Object -FilePath build/evidence/clang-tidy-native.log
             if ($LASTEXITCODE -ne 0) { throw "Static analysis failed: $LASTEXITCODE" }
           } finally { Stop-Transcript }
-      # Saved even after a failure, so a retry does not compile everything again.
+      # Saved even after a failure, so a retry does not compile everything again. The four parts
+      # compile the same files: one copy is enough.
       - name: Save dependency and compiler caches
-        if: ${{ !cancelled() && steps.caches.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 1 && steps.caches.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
-            ${{ runner.tool_cache }}/aurore-vcpkg-binary
-            ${{ runner.tool_cache }}/aurore-sccache
+            ${{ runner.temp }}/aurore-vcpkg-binary
+            ${{ runner.temp }}/aurore-sccache
           key: build-clang-analysis-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save analysis results
+        if: ${{ !cancelled() && steps.results.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: ${{ runner.temp }}/aurore-tidy-results
+          key: tidy-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain analysis evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
         with:
-          name: evidence-clang-tidy
+          name: evidence-clang-tidy-${{ matrix.part }}
           path: |
             build/evidence/
             build/clang-analysis/compile_commands.json
@@ -236,8 +260,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
-            ${{ runner.tool_cache }}/aurore-vcpkg-binary
-            ${{ runner.tool_cache }}/aurore-sccache
+            ${{ runner.temp }}/aurore-vcpkg-binary
+            ${{ runner.temp }}/aurore-sccache
           key: build-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: build-${{ matrix.preset }}-
 
@@ -315,8 +339,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
-            ${{ runner.tool_cache }}/aurore-vcpkg-binary
-            ${{ runner.tool_cache }}/aurore-sccache
+            ${{ runner.temp }}/aurore-vcpkg-binary
+            ${{ runner.temp }}/aurore-sccache
           key: build-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain build and test evidence
         if: always()

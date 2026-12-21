@@ -34,8 +34,11 @@ Option B.
    checks the SHA-256 of each downloaded file. Visual Studio, CMake and Ninja come from the image.
 3. **Caches.** `actions/cache` keeps the vcpkg packages, the sccache directory and the golden images. A pull request can
    read the caches of `main` but cannot write to them.
-4. **Checks.** The jobs, the presets, the daily full run and the required `quality-gate` do not change.
-5. **No GPU.** `verify_environment.ps1 -AllowNoVulkanDevice` accepts a machine without a Vulkan driver. It is for CI only.
+4. **Checks.** The rules, the presets, the daily full run and the required `quality-gate` do not change.
+5. **Static analysis.** Four machines share the files. `verify_quality.ps1` records each unit that passes, under a hash of
+   the clang-tidy version, its configuration, the compile command, the source and every header the unit read. A pull
+   request skips a unit that already passed with the same hash. The daily and manual runs analyze every unit again.
+6. **No GPU.** `verify_environment.ps1 -AllowNoVulkanDevice` accepts a machine without a Vulkan driver. It is for CI only.
 
 ## Consequences
 
@@ -48,7 +51,9 @@ Option B.
 
 ## Rejected alternatives
 
-Option A makes local and CI results differ. Option C adds an image to maintain for a small gain.
+Fewer clang-tidy rules: in a local profile of four engine files, the slowest rule took about 10% of the time, so removing
+some would lose coverage for a small gain. The `ctcache` tool: Ninja already records the headers of each unit, so a new
+dependency is not necessary. Option A makes local and CI results differ. Option C adds an image to maintain for a small gain.
 
 ## Future reconsideration criteria
 

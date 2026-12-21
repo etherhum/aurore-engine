@@ -22,7 +22,16 @@ param(
     # units plus every unit whose recorded Ninja dependencies include a changed
     # header; a changed tool/build configuration still analyzes everything.
     # Omit it for a full analysis.
-    [string]$ChangedPathsFile
+    [string]$ChangedPathsFile,
+    # Tidy only: a directory of results to keep between runs. A unit is skipped
+    # when it already passed with the same clang-tidy, configuration, compile
+    # command, source and headers (system headers included). Failures are never kept.
+    [string]$ResultCacheDirectory,
+    # Tidy only: analyze every selected unit, but still record the results.
+    [switch]$IgnoreCachedResults,
+    # Tidy only: 'i/n' analyzes the i-th of n stable parts of the selection.
+    [ValidatePattern('^[1-9][0-9]*/[1-9][0-9]*$')]
+    [string]$Shard = '1/1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,6 +69,7 @@ if ($Check -eq 'Format') {
     $entries = @(Get-Content -LiteralPath $database -Raw | ConvertFrom-Json)
     $ownedPaths = @($sourceRoots | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $repoRoot $_)) + [IO.Path]::DirectorySeparatorChar })
     $sourceByObject = @{}
+    $commandBySource = @{}
     $files = @($entries | ForEach-Object {
         $file = $_.file
         if (-not [IO.Path]::IsPathRooted($file)) { $file = Join-Path $_.directory $file }
@@ -77,10 +87,43 @@ if ($Check -eq 'Format') {
                 $object = if ([IO.Path]::IsPathRooted($_.output)) { $_.output } else { Join-Path $_.directory $_.output }
                 $sourceByObject[[IO.Path]::GetFullPath($object).ToLowerInvariant()] = $file
             }
+            $commandBySource[$file] = "$($commandBySource[$file])`n$command"
             $file
         }
     } | Sort-Object -Unique)
     if ($files.Count -eq 0) { throw 'No project translation units found in compile_commands.json.' }
+
+    # Ninja's recorded dependencies: every file each unit really read.
+    function Get-BuildPathKey([string]$Path) {
+        $full = if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $BuildDirectory $Path }
+        return [IO.Path]::GetFullPath($full).ToLowerInvariant()
+    }
+    $dependenciesBySource = $null
+    function Read-BuildDependency {
+        if ($sourceByObject.Count -eq 0) { throw 'compile_commands.json has no "output" fields; cannot map header dependencies.' }
+        $ninja = (Get-Command ninja -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        $lines = @(& $ninja -C $BuildDirectory -t deps)
+        if ($LASTEXITCODE -ne 0) { throw "ninja -t deps failed: $LASTEXITCODE" }
+        $keys = @{}
+        $table = @{}
+        $current = $null
+        foreach ($line in $lines) {
+            if ($line -match '^(\S.*?): #deps ') {
+                $source = $sourceByObject[(Get-BuildPathKey $Matches[1])]
+                $current = $null
+                if ($source) {
+                    if (-not $table.ContainsKey($source)) { $table[$source] = [System.Collections.Generic.List[string]]::new() }
+                    $current = $table[$source]
+                }
+            } elseif ($null -ne $current -and $line.StartsWith(' ')) {
+                $path = $line.Trim()
+                if (-not $path) { continue }
+                if (-not $keys.ContainsKey($path)) { $keys[$path] = Get-BuildPathKey $path }
+                $current.Add($keys[$path])
+            }
+        }
+        return $table
+    }
 
     if ($ChangedPathsFile) {
         $changed = @(Get-Content -LiteralPath $ChangedPathsFile | ForEach-Object { $_.Trim() -replace '\\', '/' } | Where-Object { $_ })
@@ -95,21 +138,11 @@ if ($Check -eq 'Format') {
             foreach ($file in $files) { if ($changedFull.ContainsKey($file.ToLowerInvariant())) { $selected[$file] = 'changed' } }
             $headers = @($changed | Where-Object { $_ -match '\.(?:h|hh|hpp|hxx|inl|ipp)$' })
             if ($headers.Count -gt 0) {
-                if ($sourceByObject.Count -eq 0) { throw 'compile_commands.json has no "output" fields; cannot map header dependencies.' }
-                $ninja = (Get-Command ninja -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-                $deps = @(& $ninja -C $BuildDirectory -t deps)
-                if ($LASTEXITCODE -ne 0) { throw "ninja -t deps failed: $LASTEXITCODE" }
-                function Get-BuildPathKey([string]$Path) {
-                    $full = if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $BuildDirectory $Path }
-                    return [IO.Path]::GetFullPath($full).ToLowerInvariant()
-                }
-                $currentSource = $null
-                foreach ($line in $deps) {
-                    if ($line -match '^(\S.*?): #deps ') {
-                        $currentSource = $sourceByObject[(Get-BuildPathKey $Matches[1])]
-                    } elseif ($currentSource -and $line -match '^\s+(\S.*)$') {
-                        $dep = Get-BuildPathKey $Matches[1].Trim()
-                        if ($changedFull.ContainsKey($dep) -and -not $selected.ContainsKey($currentSource)) { $selected[$currentSource] = 'includes a changed header' }
+                $dependenciesBySource = Read-BuildDependency
+                foreach ($source in $dependenciesBySource.Keys) {
+                    if ($selected.ContainsKey($source)) { continue }
+                    foreach ($dependency in $dependenciesBySource[$source]) {
+                        if ($changedFull.ContainsKey($dependency)) { $selected[$source] = 'includes a changed header'; break }
                     }
                 }
             }
@@ -119,6 +152,57 @@ if ($Check -eq 'Format') {
                 Write-Host 'Tidy: no changed project translation unit or included header; nothing to analyze.'
                 exit 0
             }
+        }
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    function Get-TextHash([string]$Text) { [Convert]::ToHexString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))) }
+    $shardIndex, $shardCount = $Shard -split '/' | ForEach-Object { [int]$_ }
+    if ($shardIndex -gt $shardCount) { throw "Invalid shard: $Shard" }
+    if ($shardCount -gt 1) {
+        # By path, not by position: adding a file does not move the others.
+        $files = @($files | Where-Object {
+            $relative = [IO.Path]::GetRelativePath($repoRoot, $_).Replace('\', '/')
+            ([Convert]::ToInt64((Get-TextHash $relative).Substring(0, 8), 16) % $shardCount) -eq ($shardIndex - 1)
+        })
+        Write-Host "clang-tidy: part $Shard, $($files.Count) translation unit(s)"
+    }
+
+    $resultBySource = @{}
+    if ($ResultCacheDirectory -and $files.Count -gt 0) {
+        New-Item -ItemType Directory -Force -Path $ResultCacheDirectory | Out-Null
+        $ResultCacheDirectory = (Resolve-Path -LiteralPath $ResultCacheDirectory).Path
+        if ($null -eq $dependenciesBySource) { $dependenciesBySource = Read-BuildDependency }
+        $version = @(& $tool --version) -join "`n"
+        if ($LASTEXITCODE -ne 0) { throw "clang-tidy --version failed: $LASTEXITCODE" }
+        # The version line only: the rest names the processor, which varies between CI machines.
+        $version = @($version -split "`n" | Where-Object { $_ -match 'version' }) -join "`n"
+        $configuration = @(Get-ChildItem -LiteralPath $repoRoot -Filter '.clang-tidy' -File -Force) +
+            @($ownedPaths | Where-Object { Test-Path -LiteralPath $_ } |
+                ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter '.clang-tidy' -File -Force -Recurse }) |
+            Sort-Object FullName | ForEach-Object { "$($_.FullName)=$((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+        $common = Get-TextHash "1`n$version`n$($configuration -join "`n")"
+        $fileHashes = @{}
+        foreach ($file in $files) {
+            # A unit without recorded dependencies is always analyzed.
+            if (-not $dependenciesBySource.ContainsKey($file)) { continue }
+            $text = [Text.StringBuilder]::new("$common`n$file`n$($commandBySource[$file])")
+            foreach ($path in @($file) + @($dependenciesBySource[$file] | Sort-Object -Unique)) {
+                if (-not $fileHashes.ContainsKey($path)) { $fileHashes[$path] = (Get-FileHash -LiteralPath $path).Hash }
+                [void]$text.Append("`n$path=$($fileHashes[$path])")
+            }
+            $resultBySource[$file] = Join-Path $ResultCacheDirectory (Get-TextHash $text.ToString())
+        }
+        if (-not $IgnoreCachedResults) {
+            $selectedCount = $files.Count
+            $files = @($files | Where-Object {
+                $result = $resultBySource[$_]
+                if ($result -and (Test-Path -LiteralPath $result)) {
+                    (Get-Item -LiteralPath $result).LastWriteTimeUtc = [DateTime]::UtcNow
+                    return $false
+                }
+                return $true
+            })
+            Write-Host "clang-tidy: $($selectedCount - $files.Count) of $selectedCount unit(s) already passed with the same inputs"
         }
     }
     Write-Host "clang-tidy: $($files.Count) translation unit(s), $Jobs parallel job(s)"
@@ -132,9 +216,16 @@ if ($Check -eq 'Format') {
         if ($result.ExitCode -ne 0) {
             $failures++
             Write-Host "clang-tidy failed ($($result.ExitCode)): $($result.File)"
+        } elseif ($resultBySource[$result.File]) {
+            Set-Content -LiteralPath $resultBySource[$result.File] -Value $result.File
         }
     }
 }
 
+if ($ResultCacheDirectory) {
+    # Results of old versions of a file stop being used: forget them after a month.
+    Get-ChildItem -LiteralPath $ResultCacheDirectory -File |
+        Where-Object { $_.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-30) } | Remove-Item
+}
 if ($failures -gt 0) { throw "$Check failed for $failures project file(s). See diagnostics above." }
 Write-Host "$Check passed for $($files.Count) project file(s)."

@@ -18,8 +18,9 @@ $sdkVersion = '1.4.357.0'
 $sccacheVersion = '0.20.1'
 $vcpkgCommit = 'b81cab76a175645e047601da8f982ad86bff1cc3'
 
+# RUNNER_TEMP is on the fast work drive (D:); the tool cache is on the slower system drive.
 $downloads = Join-Path $env:RUNNER_TEMP 'aurore-downloads'
-$toolRoot = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-tools'
+$toolRoot = Join-Path $env:RUNNER_TEMP 'aurore-tools'
 New-Item -ItemType Directory -Force -Path $downloads, $toolRoot | Out-Null
 
 $jobs = @(
@@ -97,10 +98,10 @@ if ($Tools -eq 'build') {
     Add-JobVariable 'VULKAN_SDK' $sdk
     Add-JobVariable 'VCPKG_ROOT' (Join-Path $toolRoot 'vcpkg')
     # The two directories the workflow restores and saves with actions/cache.
-    $binaryCache = Join-Path $env:RUNNER_TOOL_CACHE 'aurore-vcpkg-binary'
+    $binaryCache = Join-Path $env:RUNNER_TEMP 'aurore-vcpkg-binary'
     New-Item -ItemType Directory -Force -Path $binaryCache | Out-Null
     Add-JobVariable 'VCPKG_BINARY_SOURCES' "clear;files,$binaryCache,readwrite"
-    Add-JobVariable 'SCCACHE_DIR' (Join-Path $env:RUNNER_TOOL_CACHE 'aurore-sccache')
+    Add-JobVariable 'SCCACHE_DIR' (Join-Path $env:RUNNER_TEMP 'aurore-sccache')
     Add-JobVariable 'SCCACHE_CACHE_SIZE' '2G'
     Add-JobVariable 'SCCACHE_IDLE_TIMEOUT' '0'
     Add-JobVariable 'CMAKE_BUILD_PARALLEL_LEVEL' "$([Environment]::ProcessorCount)"

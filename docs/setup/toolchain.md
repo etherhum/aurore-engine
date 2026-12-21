@@ -467,7 +467,9 @@ consistent blocked/approval checkpoints are valid, not permission to proceed.
 All actions stay SHA-pinned and the token contents:read. New PR runs cancel
 superseded runs, including conversion back to draft; draft jobs do not run
 on any machine. Each job uses all the cores of its own machine, and restores the
-vcpkg and sccache directories from `actions/cache`.
+vcpkg and sccache directories from `actions/cache`. Four `clang-tidy` jobs share the
+files; on a pull request they skip a unit that already passed with the same inputs
+(`-ResultCacheDirectory`, `-Shard` in `scripts/verify_quality.ps1`).
 Timeouts are 10 minutes for state, 15 for formatting and 180 for build/analysis;
 new scope/gate jobs have their bounded workflow timeouts. Actual deployment/
 overlap and protected publication evidence belong to 0017, not this policy.
