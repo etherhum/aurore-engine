@@ -7,7 +7,7 @@ Amends: [ADR-0013](ADR-0013-physics-foundation-integration.md)'s immediate-next-
 
 ## Context
 
-M15/Phase 13a is delivered with actual CPU/quality/live GPU acceptance and final convergence, supplemented by its verified [native closure receipt](https://github.com/etherhum/aurore-engine/releases/tag/evidence-0015-T007). The editor can display a hardcoded imported mesh, select through the hierarchy and edit transforms/gizmos, but its viewport remains unlit and position-only. General asset discovery/relaunch resolution, user-facing import, richer mesh attributes, persistent materials/textures/lights, browser previews/placement, skylight and spotlights are not delivered editor capabilities.
+M15/Phase 13a is delivered with actual CPU/quality/live GPU acceptance and final convergence, supplemented by its verified [native closure receipt](https://github.com/etherhum/aurore-engine-archive/releases/tag/evidence-0015-T007). The editor can display a hardcoded imported mesh, select through the hierarchy and edit transforms/gizmos, but its viewport remains unlit and position-only. General asset discovery/relaunch resolution, user-facing import, richer mesh attributes, persistent materials/textures/lights, browser previews/placement, skylight and spotlights are not delivered editor capabilities.
 
 The human prefers a scene that can be composed and visually inspected before implementing the playable character, and explicitly approves the preceding recommendation. This is new product priority, not evidence that missing functionality exists.
 

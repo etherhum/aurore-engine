@@ -11,7 +11,7 @@
 // The hidden case "[.][vegetation-scene-generate]" writes the merged PNGs, registers the textures
 // and models (their sidecars are committed), writes the materials and the scene; run it only to
 // change the content on purpose:
-//   build\msvc-debug\tests\aurore_tests.exe "[vegetation-scene-generate]"
+//   build\msvc-debug\tests\aurore_cpu_tests.exe "[vegetation-scene-generate]"
 // The other cases read the committed files, so they test what File > Load opens in the editor.
 
 #include <aurore/assets/material_asset.hpp>

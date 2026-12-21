@@ -1,7 +1,16 @@
+add_library(aurore_rhi INTERFACE)
+target_include_directories(aurore_rhi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(aurore_rhi INTERFACE aurore_core)
+target_compile_features(aurore_rhi INTERFACE cxx_std_23)
+
+if (NOT WIN32)
+    return()
+endif()
+
 find_package(Vulkan REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 
-add_library(aurore_rhi STATIC
+add_library(aurore_rhi_vulkan STATIC
     vulkan/src/vma_impl.cpp
     vulkan/src/vulkan_instance.cpp
     vulkan/src/vulkan_device_selection.cpp
@@ -21,21 +30,21 @@ add_library(aurore_rhi STATIC
     vulkan/src/vulkan_native_handles.cpp
 )
 
-target_include_directories(aurore_rhi
+target_include_directories(aurore_rhi_vulkan
     PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/vulkan/include
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/vulkan/src
 )
 
-target_link_libraries(aurore_rhi
+target_link_libraries(aurore_rhi_vulkan
     PUBLIC
-        aurore_core
+        aurore_rhi
         Vulkan::Vulkan
     PRIVATE
         aurore_stb_image
         GPUOpen::VulkanMemoryAllocator
 )
 
-target_compile_features(aurore_rhi PUBLIC cxx_std_23)
-target_link_libraries(aurore_rhi PRIVATE aurore_compiler_options)
+target_compile_features(aurore_rhi_vulkan PUBLIC cxx_std_23)
+target_link_libraries(aurore_rhi_vulkan PRIVATE aurore_compiler_options)

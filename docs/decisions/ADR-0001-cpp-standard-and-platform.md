@@ -2,6 +2,8 @@
 
 Status: ACCEPTED (2026-08-18)
 
+[ADR-0047](ADR-0047-cross-platform-foundations.md) amends the platform scope on 2026-12-21. Windows remains primary. M46 adds Apple Silicon macOS for development and portable CPU tests with C++23.
+
 ## Context
 
 Aurore is a from-scratch engine intended to demonstrate AAA-grade

@@ -1,7 +1,7 @@
 # ADR-0018: Editor authoring essentials — names, duplicate, history, framing
 
 Status: ACCEPTED (2026-10-15) — human architecture decision: all five proposed per-area options were approved exactly as the recommended packet (see the [0019:T000 receipt](../../.specify/specs/0019-editor-authoring-essentials/tasks.md#t000-architecture-approval-receipt)). Implementation/acceptance/publication state is owned by the 0019 task ledger; no implementation, runtime result or measurement is claimed by this decision. The 256-entry/~16 MiB bound, the 1.15 framing margin and all cost figures are unmeasured initial constants.
-Owning task: [0019:T000](../../.specify/specs/0019-editor-authoring-essentials/tasks.md#atomic-tasks), sole draft [PR #94](https://github.com/etherhum/aurore-engine/pull/94).
+Owning task: [0019:T000](../../.specify/specs/0019-editor-authoring-essentials/tasks.md#atomic-tasks), sole draft [PR #94](https://github.com/etherhum/aurore-engine-archive/pull/94).
 Approval evidence: selections `names` = Approve additive Name, version stays 1; `duplicate` = Approve subtree duplicate (D2); `history` = Approve U3 command+snapshot history; `framing` = Approve retained AABB on MeshAsset; `surface` = Approve shortcuts + Hierarchy entries/buttons, given after reviewing this packet in draft PR#94 at `a849d02e1961d4fbd0d9b6fa31fdefa68cb59d05`. Product approval alone did not supply them.
 Amends (accepted; only at the clauses below): ADR-0009 (additive component entries), ADR-0010 (editor-local history/entity operations and shortcut input gating), ADR-0011 (bounds metadata on `MeshAsset`) — each carries a dated amendment section. ADR-0008 (ECS storage), ADR-0003 (RHI) and ADR-0017 (picking) are unchanged.
 

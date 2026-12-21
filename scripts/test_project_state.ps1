@@ -36,7 +36,7 @@ function New-StateFixture([string]$Name, [hashtable]$Changes) {
     $settings = @{
         Ledger = $validLedger; Rows = $validRows; Task = '9001:T005'; Phase = 'implementation'
         Branch = 'chore/state-fixture'; Base = '260de38'; Checkpoint = 'none'; BlockedBy = 'none'
-        SpecStatus = 'APPROVED'; PlanStatus = 'APPROVED'
+        SpecStatus = 'APPROVED'; PlanStatus = 'APPROVED'; ExecutionHost = ''
     }
     foreach ($key in $Changes.Keys) {
         if (-not $settings.ContainsKey($key)) { throw "Unknown fixture setting: $key" }
@@ -71,6 +71,7 @@ function New-StateFixture([string]$Name, [hashtable]$Changes) {
 - Milestone: MAINT-9001
 - Feature: 9001-state-fixture
 - Task: $($settings.Task)
+$(if ($settings.ExecutionHost) { "- Execution host: $($settings.ExecutionHost)" })
 - Phase: $($settings.Phase)
 - Branch: $($settings.Branch)
 - Integration base: $($settings.Base)
@@ -128,6 +129,32 @@ function Assert-StateFixture(
 $exitCode = 0
 try {
     Assert-StateFixture 'valid-suffixed-and-qualified' @{} -ExitCode 0 -Consistent $true -Ready $true -RequireReady
+    $tagged = @'
+- [x] T004 — Setup.
+  Host: windows
+  Depends on: none
+- [ ] T004b — Mac probe.
+  Host: mac
+  Depends on: T004
+- [ ] T005 — Independent work.
+  Host: any
+  Depends on: T004, 9002:T001
+'@
+    Assert-StateFixture 'host-independent' @{ Ledger = $tagged; ExecutionHost = 'windows' } -ExitCode 0 -Consistent $true -Ready $true
+    Assert-StateFixture 'host-mac-replay' @{ Ledger = $tagged; ExecutionHost = 'mac'; Task = '9001:T004b' } -ExitCode 0 -Consistent $true -Ready $true
+    Assert-StateFixture 'host-publication' @{ Ledger = $tagged.Replace('[ ] T005','[x] T005'); ExecutionHost = 'windows'; Phase = 'publication' } -ExitCode 0 -Consistent $true -Ready $true
+    Assert-StateFixture 'host-wrong-replay' @{ Ledger = $tagged; ExecutionHost = 'mac' } -ErrorLike 'Unexpected selection'
+    Assert-StateFixture 'host-unknown' @{ Ledger = $tagged; ExecutionHost = 'linux' } -ErrorLike 'Invalid or duplicate execution host'
+    Assert-StateFixture 'host-missing' @{ Ledger = $tagged } -ErrorLike 'Unknown execution host'
+    Assert-StateFixture 'host-unmet' @{ Ledger = $tagged.Replace('T004, 9002','T004b, 9002'); ExecutionHost = 'windows' } -ExitCode 0 -Consistent $true -BlockerLike 'requires 9001:T004b'
+    foreach ($mark in '!','~') {
+        Assert-StateFixture "host-barrier-$mark" @{ Ledger = $tagged.Replace('[ ] T004b',"[$mark] T004b"); ExecutionHost = 'windows' } -ErrorLike 'Unexpected selection'
+    }
+    Assert-StateFixture 'host-approval' @{ Ledger = $tagged.Replace('Host: mac',"Host: mac`n  Approval: pending"); ExecutionHost = 'windows' } -ErrorLike 'Unexpected selection'
+    Assert-StateFixture 'host-cycle' @{ Ledger = $tagged.Replace('Depends on: none','Depends on: T004b'); ExecutionHost = 'windows' } -ErrorLike 'out-of-order dependency'
+    foreach ($bad in 'Host: mac-ui','Host: windows-gpu','Host: Mac','Host: linux','',"Host: mac`n  Host: windows") {
+        Assert-StateFixture "host-tag-$script:passed" @{ Ledger = $tagged.Replace('Host: mac',$bad); ExecutionHost = 'windows' } -ErrorLike 'exactly one Host'
+    }
     Assert-StateFixture 'selected-suffixed-task' @{ Task = '9001:T004b'; Phase = 'publication' } -ExitCode 0 -Consistent $true -Ready $true
     Assert-StateFixture 'unknown-task-dependency' @{ Ledger = $validLedger.Replace('T004b, 9002:T001', 'T999') } -ErrorLike 'Unknown task dependency'
     Assert-StateFixture 'unknown-work-dependency' @{ Rows = @($validRows[0], $activeRow.Replace('MAINT-9002 |', 'M99 |'), $dependencyRow) } -ErrorLike 'Unknown work-item dependency'

@@ -1,0 +1,85 @@
+# macOS setup (Apple Silicon)
+
+macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
+Windows stays primary: [windows.md](windows.md). This page covers the toolchain and its
+probe. The engine presets for macOS arrive with 0047:T004, so `cmake --preset` does not work here yet.
+
+## Requirements
+
+| Tool | Version | Source |
+|---|---|---|
+| Mac | Apple Silicon. Rosetta and Intel Macs are refused | |
+| macOS | The current public release, 26.0 or later: libc++ provides the floating-point `std::from_chars` the engine uses from 26.0 | Software Update |
+| Xcode | A stable release with the macOS 26 SDK or later (AppleClang, libc++). The Command Line Tools alone have no Metal compiler | App Store. Open it once |
+| Metal toolchain | The component of the selected Xcode (about 840 MB) | `xcodebuild`, below |
+| CMake, Ninja | 3.28+, 1.11+ | Homebrew |
+| PowerShell | 7.2+, for the state and delivery scripts | Homebrew |
+| Git LFS | For the golden images | Homebrew |
+| vcpkg | The `builtin-baseline` commit of `vcpkg.json` | `bootstrap_mac.sh install` |
+| Slang | 2026.13.1, the Windows release, pinned by SHA-256 | `bootstrap_mac.sh install` |
+
+No Vulkan SDK is needed or used.
+
+## Install
+
+1. Install Xcode, open it once and accept its licence. The scripts use
+   `/Applications/Xcode.app` even when `xcode-select` points to the Command Line Tools.
+   Set `DEVELOPER_DIR` to choose another Xcode.
+2. Install the Metal toolchain. Repeat this after each Xcode update.
+
+   ```bash
+   DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -downloadComponent MetalToolchain
+   ```
+
+3. Install the Homebrew tools.
+
+   ```bash
+   brew install cmake ninja powershell git-lfs
+   ```
+
+4. From the repository root, fetch the pinned vcpkg and Slang. They go to
+   `~/Library/Caches/Aurore` (`AURORE_TOOLS_ROOT` changes it), without `sudo`. A vcpkg
+   checkout you use for other projects is left alone.
+
+   ```bash
+   scripts/bootstrap_mac.sh install
+   ```
+
+## Check and probe
+
+`scripts/bootstrap_mac.sh check` lists each tool with its version, architecture and
+digest. It exits 1 with the command to run when one is missing, old, unpinned or not arm64.
+
+`scripts/bootstrap_mac.sh probe` then builds [tools/mac_probe](../../tools/mac_probe/CMakeLists.txt)
+against the repository's own manifest and runs it: the C++23 library operations of the
+engine, enkiTS, a Jolt simulation and every other portable port. It fails if a Windows or
+Vulkan port enters the Mac closure, and compiles one shader per stage to a Metal
+library. It opens no window and needs no GPU. Expect `PASS` lines, then `Mac probe passed.`
+
+Add `--clean` after a change of compiler or port: every dependency is rebuilt from
+source and nothing prebuilt is reused. `scripts/test_bootstrap_mac.sh` runs the
+rejection cases without the network.
+
+## Dependencies by platform
+
+`vcpkg.json` restricts Vulkan, VMA, GameInput and the Win32 and Vulkan ImGui bindings to
+Windows, and SDL3 to macOS. Both platforms share the registry baseline and the
+tinygltf overlay. macOS uses the stock `arm64-osx` triplet: static libraries, built
+for the macOS version of the build machine.
+
+## Verified configuration
+
+0047:T003, 2026-12-21.
+
+| Item | Value |
+|---|---|
+| Machine | Apple M2 Pro, 16 GB, macOS 27.3.1 (26C91) |
+| Xcode, SDK | 27.3 (27C47), macOS SDK 27.3. Deployment target 27.3 (the host's) |
+| Compiler | AppleClang 21.0.0 (clang-2100.5.3.3) |
+| Metal | 32023.928, `metal` SHA-256 `0e74f7be1ed1cf5b104056f0fd3a06759d9fe8c782b6ecd6c7acc742ccda3a3f` |
+| Slang | 2026.13.1, archive SHA-256 `cf58b42ba87f66f58e0de297da57f4a5c92d00b7e7f38a708d2a4244abd8d003`, `slangc` SHA-256 `1a244ac01f11bbf96bc1a3f71e2aa509285ad4f7f1f3914dc4f8b592cf7da4a1` |
+| CMake, Ninja, PowerShell | 3.31.6, 1.13.2, 7.7.1 |
+| vcpkg | `b81cab76a175645e047601da8f982ad86bff1cc3`, tool 2026-07-13, triplet `arm64-osx` |
+| Ports | enkiTS 1.12, Jolt 5.6.0, SDL3 3.4.12, ImGui 1.92.8 docking, ImGuizmo 1.10, glm 1.0.3, spdlog 1.17.0, fmt 12.2.0, nlohmann-json 3.12.0, tinygltf 3.0.0, stb 2024-07-29, mikktspace 2020-10-06 |
+| Clean probe | 81 s, 1.6 GB peak for the build processes, sources already downloaded |
+| Cached probe | 9 s, 0.5 GB peak |

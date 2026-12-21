@@ -10,15 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M45
-- Feature: 0046-jobs-and-scale
-- Task: 0046:T008
+- Milestone: M46
+- Feature: 0047-cross-platform
+- Task: 0047:T003
+- Execution host: mac
 - Phase: publication
-- Branch: feature/0046-convergence
-- Integration base: 7724b9e047a600ec30622c306051e2bee2bc6eba
+- Branch: feature/0047-mac-toolchain
+- Integration base: 4a76129dfbe04a79c1c400343bbec8c722a00ad7
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0046:T008's open PR with `scripts/deliver.ps1` (branch `feature/0046-convergence`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+- Resume: Run `/next`: deliver 0047:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-toolchain`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -41,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0046:T008's open PR with `scripts/deliver.ps1` (branch `feature/0046-convergence`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+**Only allowed action:** `/next` — deliver 0047:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-toolchain`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

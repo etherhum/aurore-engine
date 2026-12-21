@@ -11,9 +11,11 @@ Arguments: whatever the user gave with the request.
 
 ## 2. Recover, then select
 - If the selected task's branch has an open PR, resume it: fix, then `scripts/deliver.ps1`. Never start another task meanwhile. A MERGED PR means the task is delivered (`scripts/verify_delivery.ps1 -Pr <n> -Json` confirms it on demand).
-- Otherwise take the first task that is not `[x]` in the active ledger's order (MILESTONES execution index). A `[!]` task stays selected: report its blocker and stop.
+- Recover implementation, validation and waiting checkpoints first. Never split a batch.
+- For tagged ledgers run `./scripts/update_state.ps1 -Preview` on this machine. Add `-AfterMerge` only for a publication checkpoint confirmed MERGED on GitHub. Report the task ID and Host. A reason means resume, report a blocker or switch hosts before selecting. Never use a simulated host to accept work.
+- Only independent, incompatible pending rows can be passed (ADR-0048). Stop at an earlier compatible row, active work, blocked task or pending approval. Untagged ledgers keep strict first-incomplete order.
 - **Light batch:** the selected task plus up to four immediately following light tasks may share one PR. A task is light when it is declared `Weight: light`, or when it has no approval, GPU/UI acceptance, public API, data-model, format, threading, renderer or dependency change. When in doubt, it is heavy.
-- When the milestone is complete, continue with the next milestone that `/objective` registered. If there is none, report and stop.
+- Batch only contiguous eligible tasks on this host. When the milestone is complete, continue with the next milestone that `/objective` registered. If there is none, report and stop.
 
 ## 3. Context and contract
 - Read the spec, the selected task(s) and their `Read:` set, and the ADRs they name. Find with grep and read in ranges, never whole large files (`docs/architecture/code-map.md` locates modules).
@@ -24,7 +26,7 @@ Arguments: whatever the user gave with the request.
 
 ## 4. Implement
 - Branch `feature/<id>-<slug>` from `main`, and mark the task `[~]`.
-- Generate the checkpoint: `pwsh -NoProfile -File scripts/update_state.ps1 -Task <id> -Phase implementation -Branch <branch> -Base <main sha>`, then `verify_project_state.ps1 -RequireReady -Json`. Never hand-edit generated content.
+- Generate the checkpoint with `pwsh -NoProfile -File scripts/update_state.ps1 -Task <id> -Phase implementation -Branch <branch> -Base <main sha>`. For tagged ledgers append `-ExecutionHost windows` or `-ExecutionHost mac` for the actual machine, plus `-AfterMerge` when advancing from confirmed publication. Then run `verify_project_state.ps1 -RequireReady -Json`. Never hand-edit generated content.
 - Implement the task, its callers, tests and docs; nothing out of scope.
 - Delegate (subagents, parallel sessions) only for independent slices. Main owns integration, state and delivery.
 

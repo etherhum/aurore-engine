@@ -120,6 +120,7 @@ Remove what only costs context and time.
     - M46 must therefore make Mac-side work deliverable without the Windows PC: a `quality-gate` reachable from a runner that is available (GitHub-hosted CPU runners, a self-hosted runner on the M2 Pro, or both), designed and costed in M46.
     - M46 must also add host-aware task selection: a ledger field such as `Host: any | windows-gpu | mac-gpu`. On the Mac, `/next` skips Windows-GPU acceptance (and the reverse) without skipping the order of dependent tasks.
     - Until M46, development stays on the Windows PC.
+    - Amendment (2026-12-21) [ADR-0048](ADR-0048-host-aware-delivery.md) governs Decisions 5, 7 and 10. Only `any`, `windows` and `mac` apply from 0047:T001. GPU and UI requirements stay in validation. CI applicability changes at 0047:T016.
 
 ### Implementation note (0040:T001)
 

@@ -435,7 +435,7 @@ Status: APPROVED (2026-09-16); COMPLETE (2026-10-12) — human full-workflow acc
       This source/ledger review performed no GPU run or historical test replay.
       Delivery: documentary amendment `50edba4` pushed to PR #62, OPEN/unmerged.
       All nine checks in run
-      https://github.com/etherhum/aurore-engine/actions/runs/38230977712 pass;
+      https://github.com/etherhum/aurore-engine-archive/actions/runs/38230977712 pass;
       `gh pr checks 62 --watch --interval 30` exits 0. Exact local state,
       49-fixture, 147-file formatting, 109-link and fresh-checkout receipts are
       retained by 0005:T017 with `validation-evidence-2026-10-12.zip` and

@@ -25,7 +25,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: `aurore_tests "[gpu]"` 169 assertions in 8 cases with Vulkan and synchronization validation. The new `tests/test_gpu_render_graph.cpp` runs 5 frames of 8 passes (depth layers, storage image and buffer, auxiliary target, load and discard, swapchain) and reads back the loaded colour; no validation message.
   Evidence: V-GOLDEN: `aurore golden compare`, 8 scenes, 0 changed pixels, max error 0, editor logs without error. `lighting_demo`: window grabs of main (6c61c0f) and of this code, both with `elapsed_seconds` fixed at 1 in a scratch worktree, two runs each: 0 differing bytes at 1264 x 681, no validation message.
   Evidence: Live editor on a Sandbox copy (%TEMP%/aurore-live-0045-t001): terrain and vegetation scenes with Play and Stop, four window sizes, minimise, HDR import, fog, material edit and undo, previews and pass timings shown, clean quit; validation=true and no Vulkan message.
-  PR: [#302](https://github.com/etherhum/aurore-engine/pull/302) (sole owned PR).
+  PR: [#302](https://github.com/etherhum/aurore-engine-archive/pull/302) (sole owned PR).
 
 - [x] T002 — Build each view's whole frame as one graph and import it in the viewport.
   Weight: heavy
@@ -39,7 +39,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: V-GOLDEN on aabf4e4: `aurore golden compare`, 8 scenes, 0 changed pixels, max error 0, editor logs without error. Unlit view: `capture` of starter_scene and terrain_scene byte-identical to the build of e76325f. `lighting_demo` with `elapsed_seconds` fixed at 1: window grabs of e76325f and ffd0356, two runs each, 0 differing bytes at 1264 x 681, no validation message.
   Evidence: Live editor on Sandbox copies (%TEMP%/aurore-live-0045-t002*): picking by click in the lit and unlit views (entity, and background clears the selection), thumbnails and preview pane, three window sizes, both views side by side (the idle one only cleared), clean quit; validation=true, no Vulkan message.
   Evidence: GPU timings on vegetation_scene, e76325f against this code, 2 runs of 6 samples each: every pass within the noise of main (shadow cascade 0 0.67 ms, scene 2.1 ms, post 0.019 ms). Post first read 1.16 ms because its label included the wait for the scene pass; b309cbb records the barriers before the label.
-  PR: [#303](https://github.com/etherhum/aurore-engine/pull/303) (sole owned PR).
+  PR: [#303](https://github.com/etherhum/aurore-engine-archive/pull/303) (sole owned PR).
 
 - [x] T003 — Split shadows, light culling, scene and post into feature modules.
   Weight: heavy
@@ -53,7 +53,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: V-GOLDEN on fd16f7c: `aurore golden compare`, 8 scenes, 0 changed pixels, max error 0. `aurore_tests "[gpu]"` 169 assertions in 8 cases and `atmosphere_check` pass with no validation message.
   Evidence: Live editor on Sandbox copies (%TEMP%/aurore-live-0045-t003*): terrain, vegetation, fog and starter scenes, play mode, three window sizes, minimize and restore, picking, thumbnails; a fresh start on fog_scene with the sun's shadows off (the map is cleared before the fog binds it); clean quits, validation=true, no Vulkan message.
   Evidence: GPU timings on vegetation_scene, 24c6a75 against this code, 2 runs of 6 samples each: light culling 0.003 ms in every sample, against 0.04 to 1.86 ms, because its label no longer includes the wait for the cascades (attribution, not less work). Other passes within the noise of main.
-  PR: [#304](https://github.com/etherhum/aurore-engine/pull/304) (sole owned PR).
+  PR: [#304](https://github.com/etherhum/aurore-engine-archive/pull/304) (sole owned PR).
 
 - [x] T004 — Split atmosphere and fog into feature modules.
   Weight: heavy
@@ -67,7 +67,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: V-GOLDEN on 28da99d: `aurore golden compare`, 8 scenes, 0 changed pixels (sky: noon, sunset; fog; heatmap: clusters). `aurore_tests "[gpu]"` 169 assertions in 8 cases and `atmosphere_check` pass with no validation message.
   Evidence: Live editor on a Sandbox copy (%TEMP%/aurore-live-0045-t004): fog_scene from a fresh start, a camera cut, a moved sun and its undo, three window sizes, minimize and restore; sky_scene with a low sun; starter_scene without a sky; vegetation_scene in play mode; clean quit, validation=true, no Vulkan message.
   Evidence: GPU timings against 1c7d0d7, vegetation_scene (2 runs of 6 samples per build) and fog_scene (1 run of 6): fog injection 0.070 to 0.080 ms in every sample, against 0.068 to 0.190 ms, because its label no longer includes the waits before it. Other passes within the noise of main.
-  PR: [#305](https://github.com/etherhum/aurore-engine/pull/305) (sole owned PR).
+  PR: [#305](https://github.com/etherhum/aurore-engine-archive/pull/305) (sole owned PR).
 
 - [x] T005 — Split terrain, vegetation and grass into modules and remove the last manual barriers.
   Weight: heavy
@@ -81,7 +81,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: V-GOLDEN on b230451: `aurore golden compare`, 8 scenes (grass, foliage and terrain among them), 0 changed pixels, synchronization validation on, no message. `aurore_tests "[gpu]"` 169 assertions in 8 cases; `atmosphere_check` and `volume_demo --frames 200`, both now on the graph, exit 0 with no validation message.
   Evidence: Live editor on a Sandbox copy (%TEMP%/aurore-live-0045-t005), vegetation_scene: sun shadows off, terrain moved (the grass follows), Vegetation entity deleted, each undone; play mode; three window sizes, minimize and restore; terrain_scene, starter_scene and back; clean quit, validation=true, no Vulkan message.
   Evidence: GPU timings on vegetation_scene against 7a3c62a, 2 runs of 6 samples per build: the six vegetation passes sum to about 0.023 ms (one label, 0.037 to 0.041 before) and the three grass passes to about 0.023 ms (0.027 to 0.028 before), because labels leave out the waits between dispatches. Other passes within the range of main.
-  PR: [#306](https://github.com/etherhum/aurore-engine/pull/306) (sole owned PR).
+  PR: [#306](https://github.com/etherhum/aurore-engine-archive/pull/306) (sole owned PR).
 
 - [x] T005a — Alias transient memory between passes with disjoint lifetimes.
   Weight: heavy
@@ -97,7 +97,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: Transient memory (`editor.frame`, 1600x900 window): one view 9,502,720 B pooled, 9,568,256 B aliased (no gain: its two transients share a pass; alignment adds 64 KiB); with a thumbnail in the frame 10,027,008 B pooled, 9,568,256 B aliased.
   Evidence: GPU timings on vegetation_scene against 5370bdf, 2 runs of 6 samples per build: Scene HDR mean 2.031 ms before, 2.026 ms after; Post 0.018 to 0.019 ms in both; the other passes within the range of main.
   Evidence: Live editor on Sandbox copies (%TEMP%/aurore-live-0045-t005a-*) in the three modes: four window sizes, minimize and restore, play mode, terrain_scene and starter_scene, thumbnails (aliased and pooled), clean quit, validation=true, no Vulkan message; starter_scene captures byte-identical across modes.
-  PR: [#307](https://github.com/etherhum/aurore-engine/pull/307) (sole owned PR).
+  PR: [#307](https://github.com/etherhum/aurore-engine-archive/pull/307) (sole owned PR).
 
 - [x] T005b — Run eligible compute passes on an async compute queue.
   Weight: heavy
@@ -114,7 +114,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: Per-pass times in the same runs, graphics then async queue: sky view 0.018 to 0.021 ms and aerial perspective 0.046 to 0.052 ms on vegetation_scene, light culling 0.002 to 0.005 ms: each pass is slower alone and the pair gains only by overlapping the cascades. Fog injection reads the shadow map and feeds the scene, so it has nothing to overlap and stays on the graphics queue.
   Evidence: Debug timings on vegetation_scene against 5b2faae, 2 runs of 6 samples per build at the 60 Hz cap: Scene HDR 1.97 to 2.15 ms before and 1.44 to 1.53 ms after, the four cascades together lower too; cascade 0, which the async passes overlap, reads higher (0.63 to 0.67 ms before, 0.65 to 0.73 ms after). The GPU clock differs between the builds, so this shows no large regression, not a gain.
   Evidence: Live editor on Sandbox copies (%TEMP%/aurore-live-0045-t005b-on and -off): four window sizes, minimize and restore, play mode, terrain_scene and starter_scene, clean quit, validation=true, no Vulkan message; starter_scene captures byte-identical both ways.
-  PR: [#308](https://github.com/etherhum/aurore-engine/pull/308) (sole owned PR).
+  PR: [#308](https://github.com/etherhum/aurore-engine-archive/pull/308) (sole owned PR).
 
 - [x] T006 — Cull meshes against the view and each shadow cascade on the CPU.
   Weight: heavy
@@ -128,7 +128,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: V-GOLDEN: `aurore golden compare`, 8 scenes, 0 changed pixels, max error 0. Also 74 pairs of editor scenario captures (12 cameras in each of the 6 Sandbox scenes, 2 more in starter_scene), culling on and off through a temporary switch: every pair byte-identical, validation=true, no Vulkan message. `aurore_tests "[gpu]"` 301 assertions in 8 cases; `lighting_demo` exits 0 with no validation message.
   Evidence: Draw counts on starter_scene: 35 camera draws become 5 to 34 over 11 of those cameras (the last logged none), and 34 in the courtyard golden view. Its 136 shadow draws (34 casters, 4 cascades) stay at 135 or 136 there, because the first cascade alone is about as wide as the courtyard; from 45 m away they become 76.
   Evidence: GPU timings on starter_scene at 1920x1080, culling off then on in alternating 120-frame blocks (2 runs of 22 blocks): looking out of the courtyard (35 to 5 draws) Scene HDR 0.224 to 0.220 ms, cascades unchanged; from 45 m Scene HDR 0.051 to 0.045 ms, cascade 0 0.014 to 0.008 ms, cascade 1 0.013 to 0.009 ms, GPU frame 0.196 to 0.178 ms. vegetation_scene (4 meshes): no change beyond noise.
-  PR: [#309](https://github.com/etherhum/aurore-engine/pull/309) (sole owned PR).
+  PR: [#309](https://github.com/etherhum/aurore-engine-archive/pull/309) (sole owned PR).
 
 - [x] T007 — Add quality profiles with a capability-chosen default and a runtime switch.
   Weight: heavy
@@ -142,7 +142,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: V-LIVE: 7 golden views in the editor, 8 levels in turn each (low, medium, high, ultra, low, high, ultra, high): validation=true, no error. High after a round trip is byte-identical in the 3 scenes without fog or wind. Normal starts with a temporary LOCALAPPDATA: default High, `view.quality_low` kept for the next start, a broken file ignored with a warning.
   Evidence: GPU frame in ms, Low/Medium/High/Ultra, 1920x1080: fog 0.37/0.42/0.55/0.83; courtyard 0.36/0.41/0.42/0.59; terrain 0.53/0.63/0.70/1.03; grass 3.85/6.14/6.89/7.78; foliage 4.12/5.85/6.77/7.53. Fog volumes 12.5/33.2/99.5/149.3 MB, shadow map 12.6/37.7/67.1/268.4 MB.
   Evidence: V-GOLDEN: before any reference changed, 7 of 8 scenes had 0 changed pixels and `grass` had 1 pixel off by 1/255, because the shadow filter's texel size is no longer a shader constant (twelve run-time forms give the same pixel). On 2026-12-20 the human accepted that pixel and the proposed `grass_low` case after seeing both images. With the two references, two full runs: 9 scenes, 0 changed.
-  PR: [#310](https://github.com/etherhum/aurore-engine/pull/310) (sole owned PR).
+  PR: [#310](https://github.com/etherhum/aurore-engine-archive/pull/310) (sole owned PR).
 
 - [x] T008 — Rebuild the sky environment inside the frame and spread it over frames.
   Weight: heavy
@@ -155,7 +155,7 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: 2026-12-20, code at 6960e59, Windows 11, RX 7900 XTX, msvc-debug: CTest 1409/1409. clang-asan `-L scene_renderer|render_graph|editor` 786/786. Format and clang-tidy on the changed files pass. `aurore_tests "[gpu]"` 301 assertions in 8 cases and `atmosphere_check` pass with no validation message.
   Evidence: V-GOLDEN: 9 scenes, 0 changed, also with pooled and clobbered transient memory and without the async queue. The first build stays in the second frame with a sky.
   Evidence: V-LIVE: `sky_scene` in the editor, the sun turned in each of 120 frames, validation=true and no error. CPU time of `begin_frame`, median: 0.477 ms while it turns, 0.474 ms still (max 0.751 and 0.485). Before, each rebuild blocked the CPU for 2.7 ms (median of 165 logged builds, max 13.5). The environment is swapped 23 times; its passes cost 0.12 ms of GPU time per frame (median, max 0.77) against 1.07 ms for a build in one frame. 20 frames after the sun stops, the image is identical to a scene opened with that sun.
-  PR: [#311](https://github.com/etherhum/aurore-engine/pull/311) (sole owned PR).
+  PR: [#311](https://github.com/etherhum/aurore-engine-archive/pull/311) (sole owned PR).
 
 - [x] T009 — Converge M44 and give the human demo.
   Weight: heavy
@@ -173,5 +173,5 @@ Status: APPROVED (2026-12-17: the human's decision batch for the `/objective` "a
   Evidence: GPU frame in ms, same label in both builds, msvc-debug, 1920x1080, medians of 3 alternating runs of 90 frames, before and after: courtyard 0.398-0.401 and 0.399-0.403; terrain 0.792-1.068 and 0.735-0.738; grass 7.076-7.096 and 7.014-7.016; foliage 6.407-6.616 and 6.347-6.545; noon 0.481-0.508 and 0.357-0.375; fog 0.832-0.853 and 0.542-0.551. No view is slower beyond the spread. In noon, fog and terrain nearly every pass reads lower, so the GPU clock probably differs and the gain is not proven.
   Evidence: The same measure first showed courtyard 0.027 ms slower: the graph placed one barrier per cascade, so cascades waited for each other. c12a03f moves them in one batch. Frame 160 of these views is identical before and after, except one pixel of foliage off by 1/255: the size and kind of T007's accepted `grass` pixel, its cause not checked separately.
   Evidence: M44 demo: `./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json`, the four levels switched live through the commands behind View > Quality, clean quit, validation=true, no Vulkan message; a scenario also captured each level, and another turned the sun in 120 frames of sky_scene, both clean. Repeated on a58f524.
-  Evidence: Full-matrix CI: [run 50640228777](https://github.com/etherhum/aurore-engine/actions/runs/50640228777) on a58f524 passed. Two runs failed before it: 50637901276 on a T007 test that compared two float computations exactly in clang-release (it now allows rounding), 50639381807 on a stale sccache server (each build now starts its own). A full run on the final head is required before delivery. Not tested in M44: another GPU vendor.
-  PR: [#312](https://github.com/etherhum/aurore-engine/pull/312) (sole owned PR).
+  Evidence: Full-matrix CI: [run 50640228777](https://github.com/etherhum/aurore-engine-archive/actions/runs/50640228777) on a58f524 passed. Two runs failed before it: 50637901276 on a T007 test that compared two float computations exactly in clang-release (it now allows rounding), 50639381807 on a stale sccache server (each build now starts its own). A full run on the final head is required before delivery. Not tested in M44: another GPU vendor.
+  PR: [#312](https://github.com/etherhum/aurore-engine-archive/pull/312) (sole owned PR).

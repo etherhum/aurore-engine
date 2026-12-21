@@ -7,7 +7,7 @@
 //
 // The hidden case "[.][terrain-scene-generate]" registers the layer textures (their sidecars are
 // committed) and writes the scene; run it only to change the scene on purpose:
-//   build\msvc-debug\tests\aurore_tests.exe "[terrain-scene-generate]"
+//   build\msvc-debug\tests\aurore_cpu_tests.exe "[terrain-scene-generate]"
 // The other cases load the committed files, so they test what File > Load opens in the editor.
 
 #include <aurore/core/asset_id.hpp>

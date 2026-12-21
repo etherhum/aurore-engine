@@ -238,9 +238,9 @@ is added.
       markers, ROADMAP, ADRs, architecture/research/debt and performance
       baselines need no change: no API, runtime or milestone closure changed.
       Delivery: amendment `99e2ca9` pushed in PR #62; its scope/body and
-      https://github.com/etherhum/aurore-engine/pull/62#issuecomment-6084122167
+      https://github.com/etherhum/aurore-engine-archive/pull/62#issuecomment-6084122167
       record the explicit waiver. Run
-      https://github.com/etherhum/aurore-engine/actions/runs/37953109800
+      https://github.com/etherhum/aurore-engine-archive/actions/runs/37953109800
       passes all nine checks after the targeted analysis-job recovery below;
       `gh run watch 37953109800 --exit-status --interval 30` exits 0.
       Initial attempt: eight checks passed; clang-tidy's prerequisite build
@@ -425,7 +425,7 @@ is added.
       owning acceptance ledgers are synchronized. M15 stays DRAFT/unstarted.
       Delivery: amendment `50edba4` pushed to existing PR #62, OPEN/unmerged.
       `gh pr checks 62 --watch --interval 30` exits 0; all nine checks in
-      https://github.com/etherhum/aurore-engine/actions/runs/38230977712 pass:
+      https://github.com/etherhum/aurore-engine-archive/actions/runs/38230977712 pass:
       project-state, MSVC/Clang Debug/Release, ASan, UBSan, tidy and format.
       `ci-evidence-38230977712.zip` beside this ledger durably retains all nine
       evidence artifacts/native logs/JUnit, run/job/artifact receipts and the

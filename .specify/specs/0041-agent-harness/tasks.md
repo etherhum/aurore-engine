@@ -26,7 +26,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   - `compile_commands.json`: 52 editor sources, each compiled once (before: 39 twice). Build clean; `ctest --preset msvc-debug` 1244/1244.
   - `-DAURORE_BUILD_EDITOR=OFF`: configure and `aurore_editor_core` build pass with no editor executable.
   - Live: the editor on a temp Sandbox copy ran 20 s and rendered the scene; its log has no validation, error or warning line (only `validation=true`).
-  PR: [#264](https://github.com/etherhum/aurore-engine/pull/264) (sole owned PR).
+  PR: [#264](https://github.com/etherhum/aurore-engine-archive/pull/264) (sole owned PR).
 
 - [x] T002 — Move the editor state and frame steps out of `main()` into `EditorApp`.
   Weight: heavy
@@ -41,7 +41,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   - Build clean with no new warning; `ctest --preset msvc-debug` 1244/1244; clang-tidy (clang-analysis) on the changed units passes; format check passes.
   - Live run 1 (`%TEMP%\aurore-live-20261212-132420`): Create Entity then Undo, viewport pick of the cube (gizmo, Inspector), Play (input panel, PLAYING) then Escape and Stop (scene restored), Save, Load, the Lit view, window close; log ends `Editor exiting cleanly`, device and instance destroyed.
   - Live run 2 (`%TEMP%\aurore-live-20261212-132612`): File > Import Mesh through the OS dialog (145 entities, 123 primitives), Undo, File > Quit. Both logs have no VUID, validation, error or warning line; stderr empty.
-  PR: [#265](https://github.com/etherhum/aurore-engine/pull/265) (sole owned PR).
+  PR: [#265](https://github.com/etherhum/aurore-engine-archive/pull/265) (sole owned PR).
 
 - [x] T003 — Route menu commands and shortcuts through a command registry with one result type.
   Weight: heavy
@@ -55,7 +55,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   - `editor/command_registry.{hpp,cpp}` (core): `CommandRegistry` (name, JSON Schema arguments, `enabled` with a reason, `execute`), `CommandResult` (status, message, data), `commands.list`. `menu_bar` registers the 21 menu commands under stable names; the file commands take an optional `path`. Menu, Ctrl+Z/Y/D/P, F, Escape, the Hierarchy header buttons and the Scene panel's Save/Load run through `EditorApp::run_command`; operations return `CommandResult` and `EditorApp::report` is the one status line.
   - Build clean; `ctest --preset msvc-debug` 1261/1261 (17 new: registry dispatch, argument validation, disabled reasons, results, schemas, listing, menu names, path arguments, refusals); clang-analysis build and clang-tidy on the changed units pass; format passes.
   - Live (`%TEMP%\aurore-live-20261212-135216`): Hierarchy Create Entity, Create Point Light and Undo; Ctrl+Z, Ctrl+Y, Ctrl+D, F; Ctrl+P, then Save during Play (refused "Stop Play first"), Escape stops; Save, Load; Create > Terrain twice (the second refused); Escape closes cleanly. The status line showed each result; the log has no VUID, validation or error line; stderr empty.
-  PR: [#266](https://github.com/etherhum/aurore-engine/pull/266) (sole owned PR).
+  PR: [#266](https://github.com/etherhum/aurore-engine-archive/pull/266) (sole owned PR).
 
 - [x] T004 — Open a scene by flag, add New Scene, and log to a file and a ring buffer.
   Weight: heavy
@@ -69,7 +69,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   - `editor_args`: `--scene` and `--log-file` (next argument or `=`; repeated, empty or missing values refused). `EditorApp::run()` loads `--scene` (a failure tears down and exits 1). `core` logging: one shared sink to the console, a `LogRing` of the last 4096 numbered lines (`Log::lines_after`) and the optional file (path-based, flushed per line). File > New Scene is the registry command `file.new_scene` (named like the other File commands, not `scene.new`): an empty scene committed like a load (selection dropped, history cleared), refused in Play, Save target `Assets/Scenes/untitled.json`.
   - Build clean; `ctest --preset msvc-debug` 1269/1269 (8 new: flag parsing, ring order, drop and cap, category lines, file sink, empty-scene commit); clang-tidy passes (102 units); format passes.
   - Live (`%TEMP%\aurore-live-20261212-162115`): `--bogus` exit 2; a missing `--scene` exit 1 after a clean teardown (the first version left 13 Vulkan objects alive and was fixed); `--scene Sandbox/Assets/Scenes/sky_scene.json --log-file session.log` opened that scene, and the file equals the console (190 lines, no difference); File > New Scene, Create Entity, Save wrote `untitled.json`; Escape closed cleanly. No VUID, validation or error line; stderr empty.
-  PR: [#267](https://github.com/etherhum/aurore-engine/pull/267) (sole owned PR).
+  PR: [#267](https://github.com/etherhum/aurore-engine-archive/pull/267) (sole owned PR).
 
 - [x] T004a — Make the workflow agent-agnostic.
   Weight: heavy
@@ -83,7 +83,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   - `.agents/` holds the protocols (next, objective), 8 roles and 2 procedures once; `.claude/commands`, `agents` and `skills` are pointer adapters; `AGENTS.md` (sections 1, 10, 14, 15), `CLAUDE.md`, the README, the constitution's adapter row and the state checker name `.agents/`. 0041:T005-T007 moved to 0042:T005a-T005c (R5-R7 to R9-R11).
   - `scripts/dev.ps1` from a plain shell without Visual Studio paths: `shell` found `cl`, `clang-cl` and `C:\vcpkg`; `configure`, `build`, `test` (1269/1269) and `format` passed; `editor -Scene Assets/Scenes/terrain_scene.json` (waiting, then `-Detach`, which now starts through WMI so the caller's pipe is not held) opened the scene and closed cleanly with no validation line.
   - State checker consistent; project-state fixtures 52/52; CI-scope fixtures 59/59; code map up to date.
-  PR: [#268](https://github.com/etherhum/aurore-engine/pull/268) (sole owned PR).
+  PR: [#268](https://github.com/etherhum/aurore-engine-archive/pull/268) (sole owned PR).
 
 - [x] T004b — Isolate hot-reload test intermediates across concurrent runners.
   Weight: light
@@ -94,7 +94,7 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   Acceptance: concurrent copies pass with shared temp storage and leave no new compiler artifacts behind.
   Validation: msvc-debug build, shader_system tests, overlapping watcher runs, V-CI.
   Evidence: 2026-12-13 Windows, 722d12d, scripts/dev.ps1 configure, build and test -Label shader_system passed (52/52) on msvc-debug. Changed-file clang-format passed. Four simultaneous build/msvc-debug/tests/aurore_tests.exe "[hot_reload]" processes with TMP and TEMP set to one empty directory failed 4/4 on 4138d0e (slangc log collisions, nine compiler artifacts left), then passed 4/4 (12 cases, 40 assertions, no compiler artifacts) with WatchFiles in tests/test_hot_reload_watcher.cpp.
-  PR: [#269](https://github.com/etherhum/aurore-engine/pull/269) (sole owned PR).
+  PR: [#269](https://github.com/etherhum/aurore-engine-archive/pull/269) (sole owned PR).
 
 - [x] T008 — Converge M40 and give the human demo.
   Weight: heavy
@@ -108,4 +108,4 @@ Status: APPROVED (2026-12-12: ADR-0040 decision batch; prepared by 0040:T005)
   - Convergence against spec, plan and T001-T004b: R1 shared aurore_editor_core, R2 EditorApp lifecycle, R3 registry (22 menu commands plus commands.list), R4 flags, New Scene and numbered logging, R8 shared protocols and dev.ps1. Widget-local edits remain direct as recorded in T003's plan. ADR-0041 moves R5-R7 to M41. Reviewed overview, code map, issues and debt. No renderer or performance change.
   - Live [demo](plan.md#human-demo), %TEMP%/aurore-live-20261213-133014/editor.log: sky_scene.json reloaded, File > New Scene, Create Entity, Save, Escape. untitled.json held one entity, sky_scene.json hash unchanged. "Editor exiting cleanly", validation enabled, no warnings, errors or VUIDs.
   - Regression in plan.md: %TEMP%/m40-16947505/editor.log, 523-byte target. "New scene failed: path longer than 511 bytes" was the expected editor error. Three cubes, Sun and editor_scene.json remained, clean shutdown, no validation messages. Separate project-open limitation recorded in KI-0023.
-  PR: [#270](https://github.com/etherhum/aurore-engine/pull/270) (sole owned PR).
+  PR: [#270](https://github.com/etherhum/aurore-engine-archive/pull/270) (sole owned PR).

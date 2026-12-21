@@ -34,7 +34,7 @@ Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/obje
   - **Texts:** [ADR-0039](../../../docs/decisions/ADR-0039-workflow-v2.md) and [protocol-texts.md](protocol-texts.md).
   - **Human's answers:** "Approuver tel quel (Recommandé)"; full matrix "au demarrage du pc", with a macOS concern (Decisions 5 and 10); "L'agent, toi à la fin (Recommandé)". ADR-0039 is ACCEPTED.
   - **Checks:** the checker reports consistent; links resolve.
-  PR: [#258](https://github.com/etherhum/aurore-engine/pull/258) (sole owned PR).
+  PR: [#258](https://github.com/etherhum/aurore-engine-archive/pull/258) (sole owned PR).
   Publication: delivered — PR#258 reviewed `4c6cbd501276cd9fd2ea8d28c0d6fc07862236e1` MERGED at `29fc8058cc59f19abf6f0d928c122b3b2645bdcb`; workflow `CI` run `48886780688` success including `quality-gate`; branches deleted (`scripts/verify_delivery.ps1 -Pr 258`, 2026-12-11, folded by 0040:T001, the last fold-forward record under ADR-0039).
 
 - [x] T001 — Deliver tasks in their own PR with one command.
@@ -53,7 +53,7 @@ Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/obje
   - `scripts/deliver.ps1` (prepare, Ready, exact-head gate wait, `--match-head-commit` merge, cleanup) and `scripts/test_deliver.ps1`: 7 fixture cases pass (bare origin plus a fake `gh`): happy path, draft reuse, prepare then deliver, failed gate exits 2 without merging, refusal from main, dirty tree, missing title.
   - The delivery texts are installed: `next.md` sections 2, 5, 7, 8; AGENTS.md sections 1, 2, 11; the task template; constitution 2.0.0 sections 4, 5 (the `tasks.md` row) and 6; amendment lines in ADR-0012, ADR-0014 and ADR-0015; the ADR-0039 implementation note (`-Prepare`). CI gains the `opened` trigger and runs the delivery fixtures.
   - `test_project_state.ps1` 49 pass, `test_ci_change_scope.ps1` 58 pass, the checker reports consistent and ready. This PR is itself delivered by `deliver.ps1` (acceptance).
-  PR: [#259](https://github.com/etherhum/aurore-engine/pull/259) (sole owned PR).
+  PR: [#259](https://github.com/etherhum/aurore-engine-archive/pull/259) (sole owned PR).
 
 - [x] T002 — Generate the status, index and rollups, and lint evidence length.
   Weight: heavy
@@ -75,7 +75,7 @@ Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/obje
   - PROJECT_STATUS went from 19 KB to 2 KB, with its history archived verbatim (links fixed) in `docs/history/project-status-2026.md`. Status lines over 300 characters were shortened in 70 spec/plan/tasks files (about 38k characters). Installed: constitution section 5 rows, the `next.md` sections 5 and 7 state steps, the template header, AGENTS.md 14.4.
   - The checker reports consistent; `update_state -Check` is clean; 0 new broken links.
   - Live fix: PR#260's first run `48961491204` was cancelled, because the draft push's run and the Ready run raced in one concurrency group. `deliver.ps1` now waits for the push's run before Ready and reruns a cancelled gate once on the same head; `test_deliver.ps1` 9/9.
-  PR: [#260](https://github.com/etherhum/aurore-engine/pull/260) (sole owned PR).
+  PR: [#260](https://github.com/etherhum/aurore-engine-archive/pull/260) (sole owned PR).
 
 - [x] T003 — Split CI between per-PR and daily full runs, and label the tests.
   Weight: heavy
@@ -98,7 +98,7 @@ Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/obje
   - Manual full run `48965313852` on the same head: success, all five presets, Tidy, format, state and gate; 11m35s.
   - Labels: `tests/CMakeLists.txt` labels each test with the modules its file includes, applied at ctest time from Catch2 filename tags. msvc-debug: 1244 tests, 16 labels; `-L rhi` 188, `-LE editor` 742; `-L simulation` 127/127 and the full suite 1244/1244 pass.
   - `scripts/dispatch_full_ci.ps1` (logon dispatch, skips when a full run is pending, on main's head or under 24 h old) with 5/5 fixtures in CI; `-DryRun` on main `2548f09` would dispatch. `register_full_ci_logon_task.ps1` installs it; not registered on this PC without the human's yes.
-  PR: [#261](https://github.com/etherhum/aurore-engine/pull/261) (sole owned PR).
+  PR: [#261](https://github.com/etherhum/aurore-engine-archive/pull/261) (sole owned PR).
 
 - [x] T004 — Add the objective workflow and shorten the instructions.
   Weight: heavy
@@ -119,7 +119,7 @@ Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/obje
   - Code map: `scripts/update_code_map.ps1` generates the measured block of `docs/architecture/code-map.md` (module links from CMake, sizes, top includers, largest files); a second run and `-Check` report up to date. It replaced stale hand numbers (tests 2.1 MB, not 801 KB).
   - Start-up read set, same method as the T000 baseline (bytes / 3.5): AGENTS.md 3.7k, PROJECT_STATUS 0.6k, next.md 1.2k, constitution 2.8k, MILESTONES index 2.6k, spec/plan/task about 8k: about 19k tokens, against 29.5k.
   - Checker: a completed task with a pending or duplicate `PR:` line fails (fixture added, `test_project_state.ps1` 52/52); it caught T003's leftover line on main, removed here. `update_state -Check` clean, `test_update_state` 7/7, 0 broken links in the changed docs.
-  PR: [#262](https://github.com/etherhum/aurore-engine/pull/262) (sole owned PR).
+  PR: [#262](https://github.com/etherhum/aurore-engine-archive/pull/262) (sole owned PR).
 
 - [x] T005 — Converge M39 by using `/objective` to prepare the M40 tooling bundle.
   Weight: heavy
@@ -140,4 +140,4 @@ Status: COMPLETE (2026-12-12: converged by 0040:T005, which ran the first `/obje
   - Found while registering: no index state meant "approved, not started". Added `PLANNED`; `update_state.ps1` opens the first ready PLANNED row and names it as the successor (`test_update_state` 9/9; checker fixtures 52/52; 0 broken links).
   - Live fix: PR#263's first delivery stopped at the merge (GitHub: required `quality-gate` expected). `deliver.ps1` had accepted the gate of the manual full run on the same commit; it now counts only `pull_request` runs' gates (a new fixture; `test_deliver.ps1` 10/10).
   - Milestone end: the full matrix runs on the converging head before the merge (read from GitHub). Human demo for M39: type `/objective <goal>` or `/next`; `ctest --preset msvc-debug -L <module>`; the "Aurore full CI" logon task.
-  PR: [#263](https://github.com/etherhum/aurore-engine/pull/263) (sole owned PR).
+  PR: [#263](https://github.com/etherhum/aurore-engine-archive/pull/263) (sole owned PR).

@@ -1,48 +1,100 @@
 # Aurore Engine
 
-Aurore is a from-scratch, C++23, Vulkan-first game engine developed as a
-long-term (multi-year) portfolio project, built with heavy AI assistance
-under a strict spec-driven, research-first engineering process.
+Aurore is a game engine written from scratch in C++23, with a Vulkan renderer and its own editor.
+It is a long-term personal project, developed with heavy AI assistance under a written engineering process.
 
-See `PROJECT_STATUS.md` for the active task/checkpoint and `MILESTONES.md`'s
-execution index for current delivery/acceptance state. This README does not
-duplicate live status.
+![A tree on a grassy hill, rendered by Aurore](docs/images/foliage.jpg)
 
-## Start here
+| | |
+|---|---|
+| ![Courtyard scene lit by an HDR environment](docs/images/courtyard.jpg) | ![The same courtyard in volumetric fog with two point lights](docs/images/fog.jpg) |
+| ![Procedural grass around the player character](docs/images/grass.jpg) | ![Terrain with layered dirt, grass and rock](docs/images/terrain.jpg) |
 
-- `.specify/memory/constitution.md` — the project's non-negotiable rules.
-- `AGENTS.md` — operating manual for any AI agent (or human) working here.
-- `ROADMAP.md` — long-term direction and phase dependency graph.
-- `MILESTONES.md` — concrete milestone definitions.
-- `FEATURES.md` — global feature catalog.
-- `PROJECT_STATUS.md` — current state, blockers, next allowed tasks.
-- `docs/decisions/` — Architecture Decision Records (ADRs).
-- `docs/setup/` — Windows development environment setup.
-- `docs/architecture/overview.md` — current subsystem-contract navigation.
-- `.agents/protocols/next.md` — the one-task protocol (`/next`); `.agents/` holds every agent workflow file, for any tool.
+These are reference images from the engine's own regression suite (`tests/golden/`), captured in the editor.
 
-## Resume development
+## What works today
 
-Start Claude Code from the repository root and invoke `/next` (or say
-"continue"). It reads repository state, recovers/selects one task (or one
-batch of light tasks), checks approval/acceptance, validates/publishes only
-owned work, and stops. Other tools can follow the same Markdown protocol
-through `AGENTS.md`; unqualified "go"/"continue" means that protocol, not an
-invitation to invent scope.
+**Rendering**
+- Physically based materials, HDR image-based lighting, clustered point lights and four-cascade sun shadows
+- Physical sky with aerial perspective, driven by the sun's position and real light units
+- Volumetric fog with light shafts, computed in a camera-aligned volume
+- Terrain with level of detail, painted material layers, and sculpting in the editor
+- Vegetation culled and drawn by the GPU, with procedural grass and wind
+- A render graph that places every barrier, shares transient memory and uses async compute
+- Shaders written in Slang, with hot reload in Debug builds
 
-Run `pwsh -NoProfile -File scripts/verify_project_state.ps1` for read-only
-state consistency. Add `-RequireReady` to reject a correctly recorded
-blocked checkpoint, or `-CheckTracked` to verify durable feature files are
-in Git. Quality/environment procedures are in `docs/setup/`.
+**Engine**
+- Backend-neutral rendering interface, with Vulkan as the current backend
+- Sparse-set ECS, versioned JSON scenes and persistent asset identifiers
+- Jolt physics, a character controller, a follow camera and an input action system
+- Job system and budgeted streaming of assets to the GPU
 
-## Repository is the memory
+**Editor**
+- Scene hierarchy, inspector, gizmos, picking, undo and redo, and an asset browser with glTF import
+- Play and Stop inside the editor
+- Scriptable from the command line and through an MCP server, with replayable scenarios and image comparisons
 
-This project assumes no continuity of conversation with any AI tool.
-Anyone (human or agent) should be able to clone this repository and
-understand what Aurore is, why it's architected the way it is, where the
-project stands, and what's next — entirely from the files above.
+Animation, audio, clouds and spotlights are not implemented yet. The [roadmap](ROADMAP.md) shows what comes next.
+
+## Platforms
+
+| Platform | State |
+|---|---|
+| Windows 11 x64, Vulkan | Main platform: engine, editor, tests |
+| macOS on Apple Silicon | In progress: the toolchain and dependencies build, the engine does not yet |
+
+## Build and run on Windows
+
+You need Visual Studio 2026 with the C++ workload, LLVM, CMake, Ninja, PowerShell 7, vcpkg, Git LFS and the Vulkan SDK.
+The [Windows guide](docs/setup/windows.md) covers each step, and [toolchain.md](docs/setup/toolchain.md) lists the exact versions.
+
+```powershell
+git lfs pull
+./scripts/dev.ps1 configure
+./scripts/dev.ps1 build
+./scripts/dev.ps1 test
+```
+
+Open the editor on a temporary copy of the sample project:
+
+```powershell
+./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json
+```
+
+Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json` and `terrain_scene.json`.
+On a Mac, follow the [macOS guide](docs/setup/macos.md) for the current state.
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `engine/` | Engine modules, one static library each ([code map](docs/architecture/code-map.md)) |
+| `editor/` | The editor application |
+| `shaders/` | Slang shaders and shared data layouts |
+| `projects/Sandbox/` | Sample project with its scenes and assets |
+| `samples/` | Small programs that exercise one subsystem |
+| `tests/` | More than 1,400 Catch2 test cases and the reference images |
+| `tools/`, `scripts/` | Command line tools, build and quality scripts |
+| `docs/` | [Architecture](docs/architecture/overview.md), [design decisions](docs/decisions/), setup guides |
+
+## How it is built
+
+Most of the code is written by AI agents. A human sets the goals and approves the architecture.
+The repository keeps the whole process in the open:
+
+- Every significant technical choice has a [decision record](docs/decisions/) with the options that were rejected.
+- Each feature has a specification, a plan and a task ledger with its evidence in `.specify/specs/`.
+- [AGENTS.md](AGENTS.md) and the [constitution](.specify/memory/constitution.md) hold the rules that the agents follow.
+- [PROJECT_STATUS.md](PROJECT_STATUS.md) and [MILESTONES.md](MILESTONES.md) track the current state, and [FEATURES.md](FEATURES.md) lists every feature.
+
+Agents resume work with the [one-task protocol](.agents/protocols/next.md).
+
+The public history has one commit per milestone. Ledgers and older documents cite pull requests, commits and CI runs
+of the private repository where the work took place, so those references do not resolve here
+([ADR-0049](docs/decisions/ADR-0049-public-release.md)).
 
 ## License
 
-Private repository. License to be decided before any public release
-(see `PROJECT_STATUS.md`).
+The code is under the [MIT License](LICENSE). The sample assets come from Poly Haven, ambientCG and Khronos under CC0,
+and their sources are listed in the [asset notes](projects/Sandbox/Assets/README.md).
+Dependencies keep their own licenses ([notices](docs/setup/third-party-notices.md)).

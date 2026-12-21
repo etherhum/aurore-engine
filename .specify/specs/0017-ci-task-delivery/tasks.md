@@ -88,9 +88,9 @@ Status: COMPLETE (2026-10-14) — T001-T007 delivered. T007 local contract revie
   state consistent=true/ready=false solely for idle. T005 physics closure#82
   MERGED at that head, required lightweight acceptance/owned cleanup observed;
   no open PR or overlapping work. Owned chore/single-pr-task-delivery.
-  Delivery evidence: https://github.com/etherhum/aurore-engine/releases/tag/evidence-0017-T006
+  Delivery evidence: https://github.com/etherhum/aurore-engine-archive/releases/tag/evidence-0017-T006
   At the committed prepublication snapshot this destination was pending, not existing evidence; the dated terminal recovery below records its verified publication.
-  PR: #83 https://github.com/etherhum/aurore-engine/pull/83
+  PR: #83 https://github.com/etherhum/aurore-engine-archive/pull/83
   Local acceptance/review (2026-10-13), Windows x64/PowerShell7.6.6 at
   baseline0c932ef: native verify_project_state.ps1 -CheckTracked -Json exits0,
   consistent=true/ready=true, selected0017:T006,199 tasks. Native state49 and
@@ -123,7 +123,7 @@ Status: COMPLETE (2026-10-14) — T001-T007 delivered. T007 local contract revie
   d5709cfeb62e08728ae5f66cc83213598b9985b7, base
   0c932ef71abc17c22f2cb48501b13ec23d2ae952, tested merge
   e595d391dddc1a3558f9aa06d31977866d92e9dd. Current full run38404578817
-  (https://github.com/etherhum/aurore-engine/actions/runs/38404578817)
+  (https://github.com/etherhum/aurore-engine-archive/actions/runs/38404578817)
   passes all11 native jobs; gate accepted=true with all five applicable
   dependencies success. Six native JUnit reports:166 each MSVC Debug/Clang
   Debug/ASan/UBSan,163 each MSVC/Clang Release; zero failures/errors/skips.
@@ -189,10 +189,10 @@ Status: COMPLETE (2026-10-14) — T001-T007 delivered. T007 local contract revie
   unchanged. Historical records/archives retained; only verified late T003 facts
   reconcile here. Raw commands/link/scope/state/review evidence is retained in
   validation-evidence-t007-2026-10-14.zip. No new runnable product/demo applies.
-  PR: #90 https://github.com/etherhum/aurore-engine/pull/90 ; sole owned
+  PR: #90 https://github.com/etherhum/aurore-engine-archive/pull/90 ; sole owned
   chore/focused-local-validation draft; final remote reviewed-head observation,
   Ready/current full CI/native merge/cleanup/publication remain pending.
-  Delivery evidence: https://github.com/etherhum/aurore-engine/releases/tag/evidence-0017-T007
+  Delivery evidence: https://github.com/etherhum/aurore-engine-archive/releases/tag/evidence-0017-T007
   Publication: pending actual current protected full CI, exact-reviewed-head
   native merge, owned cleanup and published prerelease/nonlatest evidence-0017-T007
   re-download/identity/hash verification. Keep this truthful[v] snapshot after

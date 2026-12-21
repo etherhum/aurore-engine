@@ -1,0 +1,263 @@
+# Tasks: 0047 - Cross-platform foundations
+
+Milestone: M46
+Feature-ID: F4701
+Status: IN_PROGRESS
+
+## Shared task contract
+
+- Read [Spec and decisions](spec.md), [plan](plan.md), [research](research.md),
+  [ADR-0047](../../../docs/decisions/ADR-0047-cross-platform-foundations.md) and
+  [ADR-0048](../../../docs/decisions/ADR-0048-host-aware-delivery.md) apply throughout.
+- Read the constitution, checkpoint, index, relevant roadmap phase and the named
+  sources before each task. Follow the [task template](../../templates/task-template.md).
+- W, M, G, P and C refer to [validation](plan.md#validation). Always run state checks
+  and applicable CI. A build does not prove a live scenario. A cross-host test needs
+  evidence on each applicable machine. Keep each evidence line under 800 characters.
+- Use the recorded execution host for replay and the current host for selection.
+  Convergence depends transitively on every task. T015a and T015b are independent.
+
+## Atomic tasks
+
+- [x] T001 — Make task selection host-aware.
+  Weight: heavy
+  Host: windows
+  Depends on: none
+  Requirements: spec.md R1
+  Scope: Introduce one host resolver (`any`, `windows`, `mac`) for the ledger, checkpoint, verifier and /next. Update the template, agent instructions and fixtures. Retain the old CI during bootstrap.
+  Read: ADR-0048 Task selection, AGENTS.md §§1, 2, 11, scripts/update_state.ps1, verify_project_state.ps1 and their tests.
+  Acceptance: The checkpoint and /next show the required Host. With T001 and T002 complete, Windows selects T008 and macOS selects T003. Both can select eligible any work. Replaying a recorded choice gives the same answer on an independent verifier. Historical ledgers keep strict order. An owned PR, a blocked or approval task and an incomplete dependency cannot be skipped.
+  Validation: P on Windows with both simulated hosts, including unsupported tags (GPU and UI variants), cycles, incompatible rows, independent work, unknown hosts, convergence and PR recovery. Repeat natively in T003.
+  Evidence: 2026-12-21, 3acaf6b, Windows x64 PowerShell 7. scripts/test_project_state.ps1 (69), test_update_state.ps1 (10), test_ci_change_scope.ps1 (59) and test_deliver.ps1 (10) passed. Git fixtures used normal Windows temp after sandbox path limits. verify_project_state.ps1 -CheckTracked -RequireReady, update_state.ps1 -Check and code map clean. On a copied M46 ledger, update_state.ps1 -Preview -AfterMerge -ExecutionHost windows/mac selected T008/T003 after T002 and T015b on both after T015a. Native Mac rerun in T003. See PR #324 and host fixtures.
+  PR: #324 https://github.com/etherhum/aurore-engine-archive/pull/324
+
+- [x] T002 — Inventory CPU tests and isolate the Windows backend.
+  Weight: heavy
+  Host: windows
+  Depends on: T001
+  Requirements: spec.md R2, R3
+  Scope: Separate generic RHI and CPU targets from platform-specific sources and GPU tests. Introduce the case inventory and preserve the Windows aggregate and real GPU coverage.
+  Read: build.md, CMakeLists.txt, engine/CMakeLists.txt, engine/rhi/CMakeLists.txt, tests/CMakeLists.txt, tests/layering.cmake.
+  Acceptance: List every existing discovered case with label and target. No case vanishes. A neutral consumer compiles without Vulkan headers. Reject a deliberate backend link in the CPU closure.
+  Validation: W full with old/new discovery diff, layering negative fixture, editor launch, G and all hidden GPU cases after target changes.
+  Evidence: 2026-12-21, 41ad49e Windows x64 MSVC Debug dev.ps1 configure/build/test passed 1427/1427 (build/t002-ctest.log). ctest --show-only=json-v1 vs 30cf81b had identical names and labels, hidden GPU names and tags unchanged. scripts/test_inventory.ps1 listed 1358 CPU, 5 asset, 35 shader, 28 Windows, 1 layering, 16 hidden. CSV replay passed and missing row rejected (build/t002-cases.csv). RHI headers compiled with SDK entry points shadowed. Layering rejected the deliberate Vulkan link (build/t002-layer.log). MSVC Release aurore_shader_tests passed 32/32 to check Debug-only watcher separation. Format passed 586 files.
+  Evidence: 41ad49e MSVC Debug RX 7900 XTX, aurore_tests "[gpu]" passed 9/9 with 309 assertions (build/t002-gpu.log), only intentional invalid bindings, push size and recording failures. aurore golden compare 9/9 zero changed pixels (build/t002-golden.json, build/golden-17978813043855832/*/editor.log). dev.ps1 editor -Scene Assets/Scenes/sky_scene.json -Detach on temp Sandbox, CLI wait-frames, capture, logs, file.quit all OK (PID 17808, %TEMP%/aurore-live-20261221-203036/view.png and editor.log). Live and golden logs through teardown validation=true, no Vulkan diagnostics, known ignored glTF extensions only. Mac execution pending T003 onward.
+  PR: #325 https://github.com/etherhum/aurore-engine-archive/pull/325
+
+- [x] T003 — Prove the Apple Silicon toolchain and dependency closure.
+  Weight: heavy
+  Host: mac
+  Depends on: T001
+  Requirements: spec.md R2, R3, R6
+  Scope: Qualify the manifest by OS, add a native bootstrap probe and record exact SDK, compiler, triplet, dependencies, Slang and Metal tools. Keep existing overlay and registry pins.
+  Read: build.md, vcpkg.json, vcpkg-configuration.json, CMakePresets.json, docs/setup/toolchain.md, ADR-0045.
+  Acceptance: Compile, link and execute the C++23 operations in build.md and real enkiTS and Jolt probes. Resolve SDL3, ImGui and all portable ports without Win32, GameInput, Vulkan or VMA. Record verified tool hashes and any required manual Xcode prerequisites.
+  Validation: M clean and cached probe on M2 Pro, P native selector tests, missing-tool and wrong-architecture negatives. W verify dependency resolution. Stop on unsupported dependencies.
+  Evidence: 2026-12-21, bf17a9c, M2 Pro 16 GB, macOS 27.0 beta 26A5421a, Xcode 27.3 (27C47), AppleClang 21.0.0. scripts/bootstrap_mac.sh probe --clean built all 14 packages from source and passed in 82 s (1.7 GB peak), cached in 8 s: C++23, enkiTS, Jolt, SDL3, ImGui, the other portable ports, three Metal libraries, no Win32, GameInput, Vulkan or VMA. scripts/test_bootstrap_mac.sh rejected 14/14. Digests in docs/setup/macos.md.
+  Evidence: bf17a9c, P native on macOS PowerShell 7.7.1: test_project_state 69, test_update_state 10, test_deliver 10, test_ci_change_scope 59, test_dispatch_full_ci 5 passed, and update_state.ps1 -Preview -AfterMerge selected T003 (mac). W: vcpkg --dry-run plans for a simulated x64-windows triplet are identical before and after the manifest change.
+  Evidence: 2026-12-21, 2b0b1df, repeated on public macOS 27.3.1 (26C91), same Xcode, compiler, Slang and vcpkg. Clean probe passed in 81 s (1.6 GB peak), cached in 9 s with 14 packages restored, deployment target 27.3, rejection cases 14/14. The beta run above is kept as history. The real Windows resolution and build are checked by the quality-gate of PR #326.
+  PR: #326 https://github.com/etherhum/aurore-engine-archive/pull/326
+
+- [ ] T004 — Build and test the portable engine core on Mac.
+  Weight: heavy
+  Host: mac
+  Depends on: T002, T003
+  Requirements: spec.md R2, R3
+  Scope: Add native Debug and Release presets, portable warning policy and minimal POSIX configure/build/test entry point. Build core, assets, ECS, world, procedural, scene I/O, physics and simulation with their tests.
+  Read: build.md, engine/core, engine/assets, engine/physics, engine/scene_io and tests/test_asset_database.cpp.
+  Acceptance: Native binaries run without GPU or Windows runtime. Assets link without RHI. Scene, terrain and vegetation fixtures round-trip, including UTF-8 paths, interrupted saves and case-sensitive volumes. No change to on-disk formats.
+  Validation: M Debug and Release, W affected tests, layering check and compare portable case names. Treat platform-dependent numerical failures individually.
+  Evidence:
+  PR:
+
+- [ ] T005 — Verify shared jobs and Jolt on Apple Silicon.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R3, R6
+  Scope: Wire the per-OS thread hook for native worker QoS and exercise the real pool, scratch, nested waits and Jolt integration with bounded concurrency.
+  Read: ADR-0045 Decisions 1–3, engine/core/src/job_system.cpp, engine/physics/jolt, tests/test_job_system.cpp, test_physics_backend.cpp and test_vegetation_collision.cpp.
+  Acceptance: One pool across repeated worlds. No leaked or stuck jobs. One and multiple workers give matching transforms on the same host. Record 50k forest and jobs benchmarks with native provenance.
+  Validation: M repeat stress and lifecycle tests, compare medians with configuration and host stated. W core/physics/simulation. Do not equate cross-CPU bit equality with per-host determinism.
+  Evidence:
+  PR:
+
+- [ ] T006 — Port shader process execution and file watching.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R2, R6
+  Scope: Isolate Win32 process and directory APIs. Add native argument-based launch, diagnostics, cancellation and Mac change notification using system APIs. Generate GPU layouts with native Slang.
+  Read: engine/shader_system/src/shader_compiler.cpp, hot_reload_watcher.cpp, engine/gpu_layouts, tools/gpu_layout_gen, cmake/AuroreShaders.cmake.
+  Acceptance: Compile and reflect real shaders in space-containing and UTF-8 paths. Failed compiles preserve the last valid result. Rename, rapid changes and shutdown leave no worker or child behind. Shared layout records agree across hosts.
+  Validation: M shader compiler, cache, reflection, watcher and layout tests. W equivalent suite and live hot reload with G for changed shared paths.
+  Evidence:
+  PR:
+
+- [ ] T007 — Produce Metal libraries for every shader permutation.
+  Weight: heavy
+  Host: mac
+  Depends on: T006
+  Requirements: spec.md R6
+  Scope: Add the Metal library blob format and native build rules. Extend manifest lookup and compiler tests without introducing a Metal device.
+  Read: ADR-0043 Decision 4, research.md, engine/rhi/include/aurore/rhi/shader.hpp, engine/shader_system, tests/test_metal_probe.cpp and test_shader_library.cpp.
+  Acceptance: Every registered permutation, stage and entry compiles to an Apple library. Missing, stale, wrong-format or malformed artifacts fail clearly. Windows SPIR-V and the zero-exception Metal source probe stay intact.
+  Validation: M clean and incremental shader builds, native library and entry verification, dependency edits, malformed manifest tests. W shader tests and G if shared loader changes.
+  Evidence:
+  PR:
+
+- [ ] T008 — Separate portable events and surface ownership from Win32.
+  Weight: heavy
+  Host: windows
+  Depends on: T002
+  Requirements: spec.md R4
+  Scope: Keep public platform contracts SDK-free. Define borrowed native surfaces, input events and geometry. Migrate Windows consumers, retain a private ImGui event adapter and preserve existing actions.
+  Read: platform.md, ADR-0027, engine/platform, engine/input, editor/editor_app.cpp, engine/rhi/vulkan and samples.
+  Acceptance: Physical keys and text stay separate, capture is released on focus loss and teardown, and size changes reach rendering in pixels. No public raw-message hook or duplicate native window lifetime. Samples and editor still create valid surfaces.
+  Validation: W input and editor tests, event order and Unicode, live platform sample and editor with mouse, keyboard, controller, resize, minimize and restore. G.
+  Evidence:
+  PR:
+
+- [ ] T009 — Run the Mac window and input sample.
+  Weight: heavy
+  Host: mac
+  Depends on: T004, T008
+  Requirements: spec.md R4
+  Scope: Implement the Mac-only SDL3 backend and private UI event hook. Build a platform sample independent of graphics backends.
+  Read: platform.md, engine/platform/include/aurore/platform/window.hpp, application.hpp, samples/platform_demo and tests/test_input.cpp.
+  Acceptance: Main-thread pump, hidden and visible windows, close, display scaling, text, key edges, capture, gamepad hotplug and focus transitions work on Mac. Preserve logical and pixel geometry without double scaling.
+  Validation: M adapter tests and M2 Pro GUI session. Check Retina, scale changes, controller and focus loss. Missing physical checks remain pending. W sample smoke for shared changes.
+  Evidence:
+  PR:
+
+- [ ] T010 — Preserve native modal dialogs on Mac.
+  Weight: heavy
+  Host: mac
+  Depends on: T009
+  Requirements: spec.md R4
+  Scope: Implement private Objective-C++ AppKit open/save dialogs, preserving parent ownership and existing return semantics.
+  Read: platform.md, engine/platform/include/aurore/platform/file_dialog.hpp, engine/platform/src/file_dialog_args.cpp.
+  Acceptance: Correct initial directory, filters, default suffix, UTF-8 result and cancel behavior. No deadlock, unexpected overwrite or input capture left behind.
+  Validation: M helper tests and real parented dialog smoke on temporary files including cancellation and overwrite refusal. W dialog regression if shared.
+  Evidence:
+  PR:
+
+- [ ] T011 — Support portable UI draws in the RHI.
+  Weight: heavy
+  Host: windows
+  Depends on: T002
+  Requirements: spec.md R5
+  Scope: Add generic opt-in alpha blending and dynamic scissors, plus a safe frame resource reuse mechanism. Update Vulkan, validation and shared test fakes. Keep opaque defaults.
+  Read: imgui.md, ADR-0043, engine/rhi/include/aurore/rhi, engine/rhi/vulkan/src and tests/test_gpu_frame_recovery.cpp.
+  Acceptance: GPU readback confirms alpha and clip boundaries, including empty and invalid rectangles. No stale state or overwriting in-flight ranges after skipped, failed or recovered frames.
+  Validation: W RHI and graph tests, GPU readback, G and validation logs through teardown. Compare opaque pipeline output.
+  Evidence:
+  PR:
+
+- [ ] T012 — Translate ImGui draw data and manage UI images.
+  Weight: heavy
+  Host: windows
+  Depends on: T011
+  Requirements: spec.md R5, R6
+  Scope: Implement the editor-owned renderer, Slang shaders, token registry, font updates and buffer lifetime in a separate ImGui-linked target. Measure the old editor before switching.
+  Read: imgui.md, editor/asset_preview.cpp, editor/viewport_panel.cpp, tests/test_gpu_layouts.cpp and TD-0009.
+  Acceptance: Handle multiple lists, more than 65k vertices, offsets, clipping, callbacks, atlas mutation, stale tokens, resource failure and teardown. No ImGui link from editor core or the engine.
+  Validation: W synthetic draw and lifetime tests, actual RHI readback and G. Record old-path UI cost and memory for a repeatable scene.
+  Evidence:
+  PR:
+
+- [ ] T013 — Switch the Windows editor to the common renderer.
+  Weight: heavy
+  Host: windows
+  Depends on: T008, T012
+  Requirements: spec.md R4, R5, R6
+  Scope: Migrate editor panels, previews and frame recording. Remove unused native exports and the ImGui Vulkan binding after migrating remaining consumers. Keep Windows platform input.
+  Read: imgui.md, editor/editor_app.cpp, viewport_panel.cpp, asset_preview.cpp, vcpkg.json and engine/rhi.
+  Acceptance: Views and thumbnails use valid image tokens and render in order. No native graphics handles or Vulkan draw calls in the UI. No hidden descriptor lifetime dependency. Equal CPU and GPU coverage after cutover.
+  Validation: W full and G. Record actual UI screenshots during docking, DPI, fonts, clipping, gizmos, picking, both views, preview churn, resize and Play/Stop. Compare timings and memory to T012 and investigate regressions.
+  Evidence:
+  PR:
+
+- [ ] T014 — Exercise Mac automation through a private local endpoint.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R7
+  Scope: Split portable CLI dispatch from Windows process plumbing. Implement the Unix transport and same-user client with an end-to-end fixture using real RPC and main-thread dispatch. Preserve Windows pipes.
+  Read: ADR-0040 Decisions 1–2, editor/automation_pipe.cpp, automation_rpc.cpp, tools/aurore_cli and tests/test_automation_pipe.cpp.
+  Acceptance: Mutual UID checks, private directory, simultaneous instances, bounded I/O, framing and cleanup work. Unsafe paths and peers are rejected. No network listener, raw shell expansion or false editor success.
+  Validation: M real CLI and fixture over a Unix socket, peer rejection, malformed and partial frames, timeout, cancellation, stale endpoint and concurrent shutdown. W CLI, MCP, pipe, scenarios and capture checks.
+  Evidence:
+  PR:
+
+- [ ] T015 — Reconcile native CPU coverage and developer tooling.
+  Weight: heavy
+  Host: mac
+  Depends on: T005, T007, T010, T013, T014
+  Requirements: spec.md R2, R3, R5, R6, R7
+  Scope: Complete POSIX developer commands and host-aware diagnostics, arm64 ASan and analysis presets. Build renderer planning, editor logic, fake RHI, UI translation, residency and CLI tests on Mac. Include the new UI shaders in the library check.
+  Read: build.md, scripts/dev.ps1, scripts/verify_environment.ps1, scripts/verify_quality.ps1, tests/CMakeLists.txt and T002 inventory.
+  Acceptance: Inventory every case on both hosts at the same revision. Fail on missing portable tests, accidental exclusions and empty discovery. Explain all platform-only cases and demonstrate their owning checks. Document complete fresh setup and memory bounds.
+  Validation: M Debug, Release, ASan and full analysis on M2 Pro. W full CPU, compare inventories with intentional omission fixture, P on Mac including delivery recovery and path handling.
+  Evidence:
+  PR:
+
+- [ ] T015a — Prepare the trusted Mac runner.
+  Weight: heavy
+  Host: mac
+  Depends on: T015
+  Requirements: spec.md R1, R2
+  Scope: Prepare an isolated repository runner, least-privilege setup, removal procedure, reproducible tool cache and owner-controlled enrollment on the approved infrastructure.
+  Read: ADR-0048 Runner and trust, docs/setup/self-hosted-runner.md, scripts/setup_ci_runner.ps1 and research.md.
+  Acceptance: No credentials in the checkout, cache or logs. Record architecture, runner labels, lifetime, tool versions, allowed workflow sources, storage and cost. Prove a safe return to the previous setup.
+  Validation: M clean and cached smoke, permissions and removal rehearsal in a test account. Owner performs credential and account actions. No branch protection changes.
+  Evidence:
+  PR:
+
+- [ ] T015b — Verify CI applicability and required results.
+  Weight: heavy
+  Host: any
+  Depends on: T015
+  Requirements: spec.md R1
+  Scope: Implement conservative applicability rules and a testable evaluator for the required job sets. Exercise in fixtures before enabling the new CI graph.
+  Read: ADR-0048 Applicability and delivery, scripts/ci_change_scope.ps1, scripts/test_ci_change_scope.ps1, scripts/test_deliver.ps1.
+  Acceptance: Docs, platform-private, mixed and unknown paths are correctly distinguished, including routine accompanying ledger edits. Invalid input, missing required jobs and changed heads cannot pass.
+  Validation: P fixtures on Windows and Mac, including deletion, rename across hosts, symlink, executable bit, malformed diff, policy edits, cancelled and skipped checks. Preserve the active gate until T016.
+  Evidence:
+  PR:
+
+- [ ] T016 — Activate cross-host CI and the protected aggregate gate.
+  Weight: heavy
+  Host: any
+  Depends on: T015a, T015b
+  Requirements: spec.md R1, R2, R3
+  Scope: Wire classification, native lanes and the protected aggregate into CI and delivery. Keep one protected gate. Exercise the transition with both runners online.
+  Read: ADR-0048, research.md, .github/workflows/ci.yml, scripts/ci_change_scope.ps1, dispatch_full_ci.ps1, deliver.ps1 and docs/setup/self-hosted-runner.md.
+  Acceptance: Owner-controlled enrollment. No secrets persisted. Scope and gate run independently of Windows. Required missing, skipped, cancelled and failed jobs block. Unknown paths, renames, mixed changes and policy edits require both. Full dispatch includes all host matrices.
+  Validation: P and C including negative routing fixtures, real paired dispatch, cold and cached timing, costs and least-privilege review. Verify check name and exact-head matching before retiring previous routing.
+  Evidence:
+  PR:
+
+- [ ] T017 — Prove a Mac-only code delivery with Windows unavailable.
+  Weight: heavy
+  Host: mac
+  Depends on: T016
+  Requirements: spec.md R1, R4
+  Scope: Add a Mac-private platform sample diagnostic for window coordinates, pixel dimensions and live display scale. Use this isolated change to exercise the complete delivery path. Prepare its Mac-only source target in T009 so this PR needs no shared build changes.
+  Read: ADR-0048, Mac platform sample from T009, scope fixtures and delivery scripts.
+  Acceptance: Useful diagnostics run on the Mac. The actual Mac-only code PR plus ledger changes schedules no Windows jobs and reaches the protected gate. The matching mixed-path fixture still requires Windows.
+  Validation: M sample smoke on the Mac, P and C. Record PR head, applicable jobs and evidence of delivery from the Mac while the PC is unavailable. Do not stop other users’ runners.
+  Evidence:
+  PR:
+
+- [ ] T018 — Converge M46 and give the two-host demo.
+  Weight: heavy
+  Host: any
+  Depends on: T017
+  Requirements: spec.md R1–R7
+  Scope: Review code against the full approved bundle. Close coverage gaps, document remaining risks, compare baselines, update architecture, features, issues and debt. Run the human demo in plan.md.
+  Read: All task evidence, ADR-0047 and ADR-0048, plan.md Human demo, docs/setup and docs/architecture/code-map.md.
+  Acceptance: Mac CPU reports, platform sample, CLI fixture and Metal libraries demonstrated. Windows editor UI and Vulkan evidence clean. T017 merged without the PC. Docs routing requires no Windows job. No claim of Mac GPU parity.
+  Validation: M, W full, G, P and C. Demonstrate docs routing independently of full dispatch. Require both full matrices on the exact final commit before delivery. Record the human demo and pending M47 boundaries.
+  Evidence:
+  PR:

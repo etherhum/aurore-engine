@@ -10,10 +10,15 @@
   - the FEATURES checkboxes of the IDs named by a ledger's `Feature-ID:` header:
     `[x]` exactly when every task of that ledger is `[x]`;
   - the PROJECT_STATUS checkpoint block and its "Next allowed action" line.
-    Milestone and Feature follow the single IN_PROGRESS index row. The task is
+    Milestone and Feature follow the single IN_PROGRESS index row. For legacy ledgers the task is
     the given -Task, or the current one while it is open or in `publication`,
     or else the first open task. Resume and the next action are generated
     unless -Resume is given or the checkpoint is blocked.
+
+  Tagged ledgers use ADR-0048. -Preview reports the local choice without writing.
+  Supply -ExecutionHost windows or mac to simulate a preview or record a new
+  selection. Checks replay the recorded host. -AfterMerge acknowledges a verified
+  publication merge. This offline script never contacts GitHub.
 
   -Check writes nothing and exits 1 when any generated content differs; the
   `Last updated:` date is ignored by the comparison and refreshed only when
@@ -27,6 +32,9 @@
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
     [string]$Task,
+    [string]$ExecutionHost,
+    [switch]$Preview,
+    [switch]$AfterMerge,
     [ValidateSet('', 'selection', 'implementation', 'validation', 'publication', 'awaiting_approval', 'awaiting_verification', 'blocked', 'idle')]
     [string]$Phase = '',
     [string]$Branch,
@@ -39,6 +47,10 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/task_selection.ps1"
+if ($AfterMerge -and !$Preview -and !($Phase -eq 'implementation' -and $Task -and $Branch -and $Base)) {
+    throw '-AfterMerge requires a preview or an explicit new implementation checkpoint'
+}
 
 function Read-Text([string]$Relative) { [System.IO.File]::ReadAllText((Join-Path $Root $Relative)) }
 function Get-Ledger([string]$Feature) {
@@ -50,7 +62,7 @@ function Get-Ledger([string]$Feature) {
     $ids = @()
     $header = [regex]::Match($text, '(?m)^Feature-ID:[ \t]*(?<ids>[^\r\n]+)$')
     if ($header.Success) { $ids = @($header.Groups['ids'].Value.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
-    [pscustomobject]@{ Tasks = $tasks; FeatureIds = $ids; AllDone = ($tasks.Count -gt 0 -and @($tasks | Where-Object Mark -ne 'x').Count -eq 0) }
+    [pscustomobject]@{ Tasks = $tasks; HostMap = Get-TaskHostMap $text $Feature; FeatureIds = $ids; AllDone = ($tasks.Count -gt 0 -and @($tasks | Where-Object Mark -ne 'x').Count -eq 0) }
 }
 function Strip-Date([string]$Text) { [regex]::Replace($Text, '(?m)^Last updated: [^\r\n]*', 'Last updated: <date>') }
 
@@ -126,6 +138,55 @@ if ($active.Count -ge 1) {
 $ledger = $ledgers[$fields['Feature']]
 $tasks = @(if ($ledger) { $ledger.Tasks })
 $current = @($tasks | Where-Object Id -eq $fields['Task'])
+$tagged = $ledger -and $ledger.HostMap.Count
+$required = ''
+if ($tagged) {
+    $recorded = Get-RecordedHost $status
+    if (!$PSBoundParameters.ContainsKey('ExecutionHost')) {
+        $ExecutionHost = if (!$Preview -and !$AfterMerge -and $recorded) { $recorded } elseif ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'mac' }
+    }
+    if ($ExecutionHost -cnotin 'windows','mac') { throw "Unknown execution host '$ExecutionHost'" }
+    $completed = @{}
+    foreach ($book in $ledgers.Values) {
+        foreach ($item in $book.Tasks) { if ($item.Mark -eq 'x') { $completed[$item.Id] = $true } }
+    }
+    $pin = $fields['Phase'] -in 'implementation','validation','blocked','awaiting_approval','awaiting_verification' -or
+        ($fields['Phase'] -eq 'publication' -and !$AfterMerge)
+    if ($pin -and $Task -and $Task -ne $fields['Task']) { throw "Recover $($fields['Task']) first" }
+    if ($Preview) {
+        if ($pin) {
+            $choice = [pscustomobject]@{
+                Id = $fields['Task']
+                Required = $ledger.HostMap[$fields['Task']].Required
+                Reason = "recover $($fields['Phase']) first"
+            }
+        }
+        else { $choice = Resolve-HostTask $tasks $ledger.HostMap $completed $ExecutionHost }
+        if (!$choice) { Write-Output 'No open task in this milestone.'; return }
+        if ($Json) { $choice | ConvertTo-Json }
+        else { Write-Output "$($choice.Id) [Host: $($choice.Required)] $($choice.Reason)" }
+        return
+    }
+    $replay = if ($effectivePhase -eq 'publication') { $fields['Task'] } else { '' }
+    $choice = Resolve-HostTask $tasks $ledger.HostMap $completed $ExecutionHost $replay
+    if (!$choice) { throw 'No open task in this milestone.' }
+    if ($pin -and $choice.Id -ne $fields['Task']) { throw "Recover $($fields['Task']) first" }
+    if ($Task -and $Task -cne $choice.Id) { throw "Expected $($choice.Id) on $ExecutionHost, got $Task" }
+    if ($choice.Reason -and $effectivePhase -notin 'blocked','awaiting_approval','awaiting_verification') {
+        throw "$($choice.Id) $($choice.Reason)"
+    }
+    $Task = $choice.Id
+    $required = $choice.Required
+    if (!$recorded) {
+        $status = [regex]::Replace($status, '(?m)^- Task: [^\r\n]*', "`$0`n- Execution host: $ExecutionHost")
+    }
+    $fields['Execution host'] = $ExecutionHost
+}
+elseif ($Preview) {
+    Write-Output 'Untagged ledger. Follow strict order and recover the checkpoint first.'
+    return
+}
+else { $status = [regex]::Replace($status, '(?m)^- Execution host: [^\r\n]*\r?\n', '') }
 $firstOpen = @($tasks | Where-Object Mark -ne 'x' | Select-Object -First 1)
 if ($Task) { $fields['Task'] = $Task }
 elseif ($current.Count -eq 1 -and ($current[0].Mark -ne 'x' -or ($(if ($Phase) { $Phase } else { $fields['Phase'] })) -eq 'publication')) { }
@@ -138,13 +199,15 @@ if ($PSBoundParameters.ContainsKey('BlockedBy')) { $fields['Blocked by'] = $Bloc
 $selected = @($tasks | Where-Object Id -eq $fields['Task'])
 $title = if ($selected.Count -eq 1) { $selected[0].Title.TrimEnd('.') } else { '' }
 $label = if ($title) { "$($fields['Task']) ($title)" } else { $fields['Task'] }
+if ($tagged) { $label += " [Host: $required]" }
 $after = @()
 if ($selected.Count -eq 1) {
     $position = [array]::IndexOf($tasks, $selected[0])
     $after = @($tasks | Select-Object -Skip ($position + 1) | Where-Object Mark -ne 'x' | Select-Object -First 1)
 }
 $successor = 'the next milestone registered by `/objective`, or report the boundary and stop'
-if ($after.Count -eq 1) { $successor = "$($after[0].Id) ($($after[0].Title.TrimEnd('.')))" }
+if ($tagged -and !$ledger.AllDone) { $successor = 'run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host' }
+elseif ($after.Count -eq 1) { $successor = "$($after[0].Id) ($($after[0].Title.TrimEnd('.')))" }
 else {
     $planned = @($rows | Where-Object State -eq 'PLANNED' | Select-Object -First 1)
     if ($planned.Count -eq 1) {
@@ -154,7 +217,11 @@ else {
     }
 }
 $next = switch ($fields['Phase']) {
-    'publication' { "deliver $($fields['Task'])'s open PR with ``scripts/deliver.ps1`` (branch ``$($fields['Branch'])``); once it is MERGED, $successor." }
+    'publication' {
+        $pr = "$($fields['Task'])'s open PR"
+        if ($tagged) { $pr += " [Host: $required]" }
+        "deliver $pr with ``scripts/deliver.ps1`` (branch ``$($fields['Branch'])``); once it is MERGED, $successor."
+    }
     'selection' { "start $label." }
     'idle' { 'nothing is selected; wait for the human''s next objective.' }
     default { "continue $label on branch ``$($fields['Branch'])``." }

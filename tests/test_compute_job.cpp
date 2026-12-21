@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
 #include "counting_device.hpp"
 
 using namespace aurore::rhi;
@@ -41,51 +40,6 @@ TEST_CASE("A subresource range must lie inside the image", "[rhi][compute_job]")
     // A huge base must not wrap around the end of the image.
     CHECK(!error({0xFFFFFFFFU, 2, 0, 1}, 6, 6).empty());
     CHECK(!error({0, 1, 0xFFFFFFFFU, 2}, 6, 6).empty());
-}
-
-TEST_CASE("The compute sampled state differs from the fragment one only by its stage",
-          "[rhi][compute_job]") {
-    const StateTranslation fragment = translate_state(ResourceState::ShaderReadOnly);
-    const StateTranslation compute = translate_state(ResourceState::ComputeShaderReadOnly);
-    CHECK(compute.layout == fragment.layout);
-    CHECK(compute.access == fragment.access);
-    CHECK(compute.stage == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    CHECK(fragment.stage == VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
-}
-
-TEST_CASE("A range barrier names exactly the requested subresources", "[rhi][compute_job]") {
-    // Level 2 just written by a dispatch becomes the next dispatch's sampled input.
-    const VkImageMemoryBarrier2 barrier = make_image_barrier(
-        VK_NULL_HANDLE, ResourceState::ComputeWrite, ResourceState::ComputeShaderReadOnly,
-        VK_IMAGE_ASPECT_COLOR_BIT, 2, 1, 1, 4);
-    CHECK(barrier.subresourceRange.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
-    CHECK(barrier.subresourceRange.baseMipLevel == 2);
-    CHECK(barrier.subresourceRange.levelCount == 1);
-    CHECK(barrier.subresourceRange.baseArrayLayer == 1);
-    CHECK(barrier.subresourceRange.layerCount == 4);
-    CHECK(barrier.oldLayout == VK_IMAGE_LAYOUT_GENERAL);
-    CHECK(barrier.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    // The write must be visible to the next dispatch's read.
-    CHECK(barrier.srcStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    CHECK(barrier.srcAccessMask == VK_ACCESS_2_SHADER_WRITE_BIT);
-    CHECK(barrier.dstStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    CHECK(barrier.dstAccessMask == VK_ACCESS_2_SHADER_READ_BIT);
-
-    // A fresh level written for the first time starts from an undefined layout.
-    const VkImageMemoryBarrier2 first_write =
-        make_image_barrier(VK_NULL_HANDLE, ResourceState::Undefined, ResourceState::ComputeWrite,
-                           VK_IMAGE_ASPECT_COLOR_BIT, 0, 6, 0, 6);
-    CHECK(first_write.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED);
-    CHECK(first_write.newLayout == VK_IMAGE_LAYOUT_GENERAL);
-    CHECK(first_write.subresourceRange.levelCount == 6);
-    CHECK(first_write.subresourceRange.layerCount == 6);
-
-    // Handing the finished image to the fragment shader (the resting state of a built image).
-    const VkImageMemoryBarrier2 release =
-        make_image_barrier(VK_NULL_HANDLE, ResourceState::ComputeWrite,
-                           ResourceState::ShaderReadOnly, VK_IMAGE_ASPECT_COLOR_BIT, 0, 6, 0, 6);
-    CHECK(release.dstStageMask == VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
-    CHECK(release.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 TEST_CASE("The stricter fake enforces the compute job contract", "[rhi][compute_job]") {

@@ -33,6 +33,10 @@ param(
 #   Consistency never implies readiness, and no approval is inferred from prose.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/task_selection.ps1"
+$hostMaps = @{}
+$executionHost = $null
+$requiredHost = $null
 $errors = [System.Collections.Generic.List[string]]::new()
 $blockers = [System.Collections.Generic.List[string]]::new()
 $workItems = @{}
@@ -178,6 +182,8 @@ try {
         }
         if ($feature -ne '0001-platform-layer') { [void](Read-ProtocolFile "$bundle/research.md") }
         $ledger = Read-ProtocolFile "$bundle/tasks.md"
+        try { $hostMaps[$feature] = Get-TaskHostMap $ledger $feature }
+        catch { $errors.Add($_.Exception.Message); $hostMaps[$feature] = @{} }
         $ledgerStatuses = @(Read-ProtocolStatus $ledger "$bundle/tasks.md")
         if (@($ledgerStatuses | Where-Object { $_ -cmatch '^DRAFT\b' }).Count -gt 0) { $record.DraftDocuments += "$bundle/tasks.md" }
         $featureId = $feature.Substring(0, 4)
@@ -232,7 +238,7 @@ try {
                 $dependencies += @(Read-Dependencies ($dependencyMatch.Groups['value'].Value.Trim()) $id 'Task' $featureId)
             }
             if ($dependsCount -gt 1) { $errors.Add("Duplicate Depends on fields in $id") }
-            $tasks[$id] = [pscustomobject]@{ Id = $id; Feature = $feature;
+            $tasks[$id] = [pscustomobject]@{ Id = $id; Feature = $feature; Mark = $match.Groups['mark'].Value
                 State = $stateByMark[$match.Groups['mark'].Value]; Dependencies = $dependencies; Body = $body }
             $orderedIds.Add($id)
         }
@@ -326,12 +332,29 @@ try {
             if ($checkpoint.ContainsKey('Feature') -and $selected.Feature -ne $checkpoint['Feature']) {
                 $errors.Add('Selected task belongs to a different feature.')
             }
-            $earlierOpen = @()
-            foreach ($id in $features[$selected.Feature].TaskIds) {
-                if ($id -eq $selectedTask) { break }
-                if ($tasks[$id].State -ne 'complete') { $earlierOpen += $id }
+            $map = $hostMaps[$selected.Feature]
+            $ids = $features[$selected.Feature].TaskIds
+            if ($map.Count) {
+                $executionHost = Get-RecordedHost $status
+                $requiredHost = $map[$selectedTask].Required
+                $completed = @{}
+                foreach ($item in $tasks.Values) { if ($item.Mark -eq 'x') { $completed[$item.Id] = $true } }
+                $choice = Resolve-HostTask $tasks[$ids] $map $completed $executionHost $selectedTask
+                foreach ($id in $ids) {
+                    if ($tasks[$id].Mark -eq '~' -and $id -ne $selectedTask -and $tasks[$id].Body -notmatch '(?m)^  Weight: light\s*$') {
+                        $errors.Add("Unresolved active task $id outside the checkpoint")
+                    }
+                }
+                if ($choice.Id -cne $selectedTask) { $errors.Add("Unexpected selection $selectedTask on $executionHost, expected $($choice.Id)") }
+                if ($requiredHost -notin 'any',$executionHost) { $errors.Add("$selectedTask requires $requiredHost") }
+                if ($choice.Reason) { $blockers.Add("$($choice.Id) $($choice.Reason)") }
             }
-            if ($earlierOpen.Count -gt 0) { $errors.Add("Selected task skips incomplete earlier tasks: $($earlierOpen -join ', ')") }
+            else {
+                foreach ($id in $ids) {
+                    if ($id -eq $selectedTask) { break }
+                    if ($tasks[$id].State -ne 'complete') { $errors.Add("Selected task skips incomplete earlier tasks: $id") }
+                }
+            }
             foreach ($dependency in $selected.Dependencies) {
                 if ($tasks.ContainsKey($dependency) -and $tasks[$dependency].State -ne 'complete') { $blockers.Add("Task dependency $dependency is incomplete") }
             }
@@ -369,6 +392,7 @@ catch {
 $consistent = $errors.Count -eq 0
 $ready = $consistent -and $blockers.Count -eq 0
 $result = [pscustomobject]@{ consistent = $consistent; ready = $ready; selectedTask = $selectedTask;
+    executionHost = $executionHost; requiredHost = $requiredHost;
     workItems = $workItems.Count; tasks = $tasks.Count; blockers = @($blockers.ToArray()); errors = @($errors.ToArray()) }
 if ($Json) { $result | ConvertTo-Json -Depth 5 }
 else {

@@ -86,10 +86,10 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       **Delivery (2026-10-12):** approval/contracts/ADR and local receipts
       committed/pushed at `5950629b10f66ce5bacaba26daf91cde96bcf395` on
       feature/0015-physics-foundation, PR #63 OPEN/unmerged:
-      https://github.com/etherhum/aurore-engine/pull/63.
+      https://github.com/etherhum/aurore-engine-archive/pull/63.
       `gh pr checks 63 --watch --interval 30` exits 0; all nine checks pass
       at that head in run
-      https://github.com/etherhum/aurore-engine/actions/runs/38238044364.
+      https://github.com/etherhum/aurore-engine-archive/actions/runs/38238044364.
       Required project-state, formatting, four compiler/preset configure/
       build/CTest jobs, Debug ASan/UBSan, and clang-tidy are observed green;
       advisory tidy policy remains unchanged. Original nine `evidence-*`
@@ -195,7 +195,7 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       after retention. No permanent wiring/default-value tests introduced.
       Checkpoint publication: a57e18e8d2a3219daa03c3631a15980a626bcd6f committed
       and pushed on feature/0015-jolt-integration; PR #67 observed OPEN/draft
-      at that exact head, https://github.com/etherhum/aurore-engine/pull/67.
+      at that exact head, https://github.com/etherhum/aurore-engine-archive/pull/67.
       Coherent blocked checkpoint only, not completed T002. No Ready transition,
       final protected CI acceptance, merge or branch cleanup claimed. Resume
       this same task after explicit sanitizer dependency-build disposition.
@@ -257,7 +257,7 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       e52e941254d73049053705db671118368de86bd6 observed while still draft,
       then Ready. First `gh pr checks --watch` saw the preceding skipped draft
       run38263234609; no acceptance claimed from it. Actual Ready run
-      https://github.com/etherhum/aurore-engine/actions/runs/38263287906,
+      https://github.com/etherhum/aurore-engine-archive/actions/runs/38263287906,
       tested merge 185c369e3931921b2ca47380162c8d2b8d02c9fb/base d63157b,
       passes all 11 checks; targeted `gh run watch ... --exit-status` exits 0.
       Scope full, aggregate accepted=true, all dependencies success. Actual
@@ -396,7 +396,7 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       Draft publication observed: approved source/contracts/local archive
       committed/pushed at a7baff63cfee1fcefd004a720576fdabfa04cfec on
       feature/0015-physics-api; PR #72 reports OPEN/draft at that exact head,
-      base e6ad4283, https://github.com/etherhum/aurore-engine/pull/72.
+      base e6ad4283, https://github.com/etherhum/aurore-engine-archive/pull/72.
       Final bookkeeping head must be observed while draft before Ready;
       protected full CI is still pending, not copied from local results.
       Invocation prohibits merge; no auto-merge/source merge/receipt delivery
@@ -926,7 +926,7 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       Draft source PR #80; keep T005[v] until actual protected source/receipt
       acceptance, exact-reviewed-head merges and owned cleanup. No T006 work.
       **Source delivery (2026-10-13):** reviewed1bb0c2dc16cd334a79c8a3f82d79fffe2678402a,
-      PR #80 https://github.com/etherhum/aurore-engine/pull/80. Push initially
+      PR #80 https://github.com/etherhum/aurore-engine-archive/pull/80. Push initially
       returned stale remote9b7dd09; no Ready occurred until observed exact
       current draft head and completed/skipped draft run38396647073. Ready
       run38396708737 passes all11 checks at tested merge79b7ca0d538cb1b2b24d45f825050633dfa50a9d,
@@ -945,7 +945,7 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       Keep T005[v] until receipt current lightweight CI, exact-head merge,
       required durable receipt and owned cleanup; no T006 selection here.
       **Receipt acceptance/delivery (2026-10-13):** PR #81
-      https://github.com/etherhum/aurore-engine/pull/81, reviewed36c870dcb1d0042aa0836ad321dc0f5037e27584,
+      https://github.com/etherhum/aurore-engine-archive/pull/81, reviewed36c870dcb1d0042aa0836ad321dc0f5037e27584,
       observed exact draft head; draft run38398781958 completed/skipped before
       Ready. Initial checks watcher returned only old skipped draft contexts,
       not acceptance. Actual Ready run38398870476 passes scope/state/gate at
@@ -1028,8 +1028,8 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       configure/build. Expect gray floor and27 colored boxes falling into nine
       three-high stacks; close window or press Escape. Real Vulkan GPU/SDK
       validation layers required; no controller or physics serialization.
-      Delivery evidence: https://github.com/etherhum/aurore-engine/releases/tag/evidence-0015-T006
-      PR: #84 https://github.com/etherhum/aurore-engine/pull/84
+      Delivery evidence: https://github.com/etherhum/aurore-engine-archive/releases/tag/evidence-0015-T006
+      PR: #84 https://github.com/etherhum/aurore-engine-archive/pull/84
       Actual owned0a0ce8007d195358a0c28ab5304c98371a3bb0fa head observed
       draft before any Ready action; the release was pending at that snapshot.
       First local quality attempt: all six configure/build/CTest pass166 each
@@ -1162,8 +1162,8 @@ Status: COMPLETE (2026-10-13) — T001-T006 and consolidated T007/former T008 ac
       closure's current documentary CI/native delivery remained, not engine/
       GPU acceptance; [v]/VALIDATION_PENDING was truthful then. The verified
       terminal recovery below records late task/M15 completion under ADR-0015.
-      Delivery evidence: https://github.com/etherhum/aurore-engine/releases/tag/evidence-0015-T007
-      PR: #85 https://github.com/etherhum/aurore-engine/pull/85
+      Delivery evidence: https://github.com/etherhum/aurore-engine-archive/releases/tag/evidence-0015-T007
+      PR: #85 https://github.com/etherhum/aurore-engine-archive/pull/85
       Owned2468f34960b8520521ebb864285a43353ec7c7cc head observed draft;
       final reviewed head still required native CI at that snapshot.
       Local closure validation: native state49/scope56 fixtures pass; tracked

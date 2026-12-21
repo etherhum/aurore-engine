@@ -14,7 +14,7 @@ target_include_directories(aurore_input
 target_link_libraries(aurore_input
     PUBLIC
         aurore_core
-        aurore_platform
+        aurore_platform_common
 )
 
 target_compile_features(aurore_input PUBLIC cxx_std_23)

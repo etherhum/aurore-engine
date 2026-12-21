@@ -459,7 +459,7 @@ at `33d289c9f9b37caa4f79fc5df22b54c220a24b8a`, merged at
 `987bb32504e45ef8911a77cafac70b9a0559f2b0`. Documentation CI run
 38421987761 observed applicable scope/state/gate success; engine/Tidy/Format
 were NOT_APPLICABLE/skipped, not newly exercised engine checks. Published
-prerelease/nonlatest [evidence-0015-T007](https://github.com/etherhum/aurore-engine/releases/tag/evidence-0015-T007)
+prerelease/nonlatest [evidence-0015-T007](https://github.com/etherhum/aurore-engine-archive/releases/tag/evidence-0015-T007)
 matches the merge; re-downloaded assets' native identities, jobs/gate,
 owned cleanup, SHA256 and recursive CRC were verified. Its task ledger owns
 the complete receipt/digests; the earlier validation-pending header was a
@@ -804,4 +804,10 @@ Bundle (APPROVED 2026-12-17, [ADR-0044](docs/decisions/ADR-0044-graph-frame-pipe
       and [load measurements](docs/performance/residency-load-baseline.md).
 
 Bundle (APPROVED 2026-12-17, [ADR-0045](docs/decisions/ADR-0045-jobs-physics-scale-asset-residency.md)): `.specify/specs/0046-jobs-and-scale/` (spec R1-R7, plan, research, tasks T001-T008).
+
+- [ ] F4701 — M46 cross-platform foundations with Windows as primary, Apple Silicon
+      CPU tests and tooling, native windows and input, ImGui via RHI, task selection
+      by host and protected delivery from either machine.
+
+Bundle (APPROVED 2026-12-21, [ADR-0047](docs/decisions/ADR-0047-cross-platform-foundations.md) and [ADR-0048](docs/decisions/ADR-0048-host-aware-delivery.md)) in [0047-cross-platform](.specify/specs/0047-cross-platform/spec.md) with R1–R7 and 20 tasks.
 

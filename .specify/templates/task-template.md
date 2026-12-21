@@ -8,6 +8,7 @@ including suffixes. Cross-feature task references are fully qualified.
 
 ```markdown
 - [ ] T003 — Observable bounded objective.
+  Host: any
   Weight: light | heavy (optional; light tasks may share one PR, see ADR-0015 batching amendment and ADR-0039 Decision 7; absent = judged by the /next criteria, doubt = heavy).
   Depends on: T002
   Requirements: spec.md R2; accepted ADR and approval reference if applicable.
@@ -23,6 +24,10 @@ Ledger header (ledgers 0040 and later, read by `scripts/update_state.ps1`):
 `Milestone: M39`, `Feature-ID: F4001` (comma-separated when several), then
 `Status: IN_PROGRESS | COMPLETE | DRAFT` with at most one short line of notes.
 
+Every new record takes exactly one Host of `any`, `windows` or `mac`. Put GPU
+and interactive checks under Validation. CI scope remains independent. Use
+`Approval: pending` for an unresolved human decision. List dependencies in
+execution order and make convergence depend transitively on all tasks.
 Use `Depends on: none` for a root task. Local dependencies may use `T002`;
 external dependencies use e.g. `0014:T011`. Order tasks by declared
 prerequisites. A blocked task adds its exact blocker and unblock condition.

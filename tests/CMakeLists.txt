@@ -18,7 +18,24 @@ if (AURORE_ENABLE_ASAN)
     endforeach()
 endif()
 
-add_executable(aurore_tests
+# Compile every public RHI header in a consumer with the SDK entry points
+# shadowed, even when vcpkg or the Windows SDK makes them visible globally.
+set(_neutral_dir "${CMAKE_CURRENT_BINARY_DIR}/neutral")
+foreach (_header IN ITEMS vulkan/vulkan.h vulkan/vulkan_core.h vk_mem_alloc.h)
+    file(CONFIGURE OUTPUT "${_neutral_dir}/${_header}" CONTENT "#error Native header in a neutral RHI consumer\n")
+endforeach ()
+file(GLOB _rhi_headers CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/engine/rhi/include"
+    "${PROJECT_SOURCE_DIR}/engine/rhi/include/aurore/rhi/*.hpp")
+set(_consumer "")
+foreach (_header IN LISTS _rhi_headers)
+    string(APPEND _consumer "#include <${_header}>\n")
+endforeach ()
+file(CONFIGURE OUTPUT "${_neutral_dir}/consumer.cpp" CONTENT "${_consumer}")
+add_library(aurore_rhi_consumer OBJECT "${_neutral_dir}/consumer.cpp")
+target_include_directories(aurore_rhi_consumer BEFORE PRIVATE "${_neutral_dir}")
+target_link_libraries(aurore_rhi_consumer PRIVATE aurore_rhi aurore_compiler_options)
+
+add_executable(aurore_cpu_tests
     smoke_test.cpp
     test_frame_allocator.cpp
     test_job_system.cpp
@@ -27,11 +44,6 @@ add_executable(aurore_tests
     test_tick_clock.cpp
     test_file_dialog_args.cpp
     test_rhi_types.cpp
-    test_vulkan_readback.cpp
-    test_gpu_timestamps.cpp
-    test_gpu_frame_recovery.cpp
-    test_gpu_render_graph.cpp
-    test_upload_service.cpp
     test_editor_gpu_timing.cpp
     test_sampled_image.cpp
     test_compute_job.cpp
@@ -41,16 +53,11 @@ add_executable(aurore_tests
     test_async_compute.cpp
     test_transient_memory.cpp
     test_graph_barriers.cpp
-    test_deletion_queue.cpp
     test_shader_reflection.cpp
     test_shader_permutation.cpp
-    test_shader_compiler.cpp
     test_shader_cache.cpp
     test_shader_library.cpp
-    test_metal_probe.cpp
     test_gpu_layouts.cpp
-    test_hot_reload_watcher.cpp
-    test_shader_ports.cpp
     test_material_params.cpp
     test_material_instance.cpp
     test_light_data.cpp
@@ -138,7 +145,6 @@ add_executable(aurore_tests
     test_mcp_tools.cpp
     test_session_commands.cpp
     test_view_png.cpp
-    test_automation_pipe.cpp
     test_entity_commands.cpp
     test_entity_data_commands.cpp
     test_log_ring.cpp
@@ -179,12 +185,11 @@ add_executable(aurore_tests
     test_asset_import_project.cpp
 )
 
-target_compile_definitions(aurore_tests
+target_compile_definitions(aurore_cpu_tests
     PRIVATE
         AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
         AURORE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
         AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
-        AURORE_METAL_PROBE_LIST="${CMAKE_SOURCE_DIR}/.specify/specs/0044-backend-neutral-rhi/metal-probe-failures.txt"
         AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
         AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"
         AURORE_IMAGE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/images"
@@ -196,29 +201,62 @@ set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
 if (AURORE_BUILD_SAMPLES)
     foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
         string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
-        add_dependencies(aurore_tests ${_aurore_sample}_shaders)
+        add_dependencies(aurore_cpu_tests ${_aurore_sample}_shaders)
     endforeach ()
 endif ()
-target_compile_definitions(aurore_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
+target_compile_definitions(aurore_cpu_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
 
 # stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of
 # test_vegetation_scene.cpp (0038:T004b); its implementation lives in that test file only.
 find_package(Stb REQUIRED)
-target_include_directories(aurore_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
+target_include_directories(aurore_cpu_tests BEFORE PRIVATE "${_neutral_dir}")
+target_include_directories(aurore_cpu_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
+add_dependencies(aurore_cpu_tests aurore_rhi_consumer)
 
-# gpu_bench.hpp drives the Vulkan backend's resources and upload service directly (0044:T005).
-find_package(VulkanMemoryAllocator CONFIG REQUIRED)
-
-target_link_libraries(aurore_tests
+target_link_libraries(aurore_cpu_tests
     PRIVATE
-        GPUOpen::VulkanMemoryAllocator
         aurore_editor_core
         aurore_cli_core
         aurore_gpu_layout_gen_core
-        aurore_engine
         aurore_compiler_options
         Catch2::Catch2WithMain
 )
+
+if (TARGET aurore_shader_tools)
+    add_executable(aurore_shader_tests
+        test_shader_compiler.cpp
+        test_metal_probe.cpp
+        test_hot_reload_watcher.cpp
+        test_shader_ports.cpp
+    )
+    target_compile_definitions(aurore_shader_tests PRIVATE
+        AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
+        AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
+        AURORE_METAL_PROBE_LIST="${CMAKE_SOURCE_DIR}/.specify/specs/0044-backend-neutral-rhi/metal-probe-failures.txt"
+    )
+    target_link_libraries(aurore_shader_tests PRIVATE aurore_shader_tools aurore_engine_cpu
+        aurore_compiler_options Catch2::Catch2WithMain)
+endif()
+
+# Keep the existing Windows entry point for hidden [gpu] runs and the
+# backend-specific CPU checks. Portable cases never inherit these links.
+if (WIN32)
+    find_package(VulkanMemoryAllocator CONFIG REQUIRED)
+    add_executable(aurore_tests
+        test_automation_pipe.cpp
+        test_deletion_queue.cpp
+        test_gpu_bind_group.cpp
+        test_gpu_frame_recovery.cpp
+        test_gpu_render_graph.cpp
+        test_gpu_timestamps.cpp
+        test_upload_service.cpp
+        test_vulkan_readback.cpp
+        test_vulkan_translation.cpp
+    )
+    target_compile_definitions(aurore_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
+    target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe
+        GPUOpen::VulkanMemoryAllocator aurore_compiler_options Catch2::Catch2WithMain)
+endif()
 
 # The asset database's tests link aurore_assets alone, so its importers and decoders provably run
 # without the RHI (ADR-0045 Decision 4); Catch2 and the fixtures are the only other inputs.
@@ -239,8 +277,6 @@ include(CTest)
 include(Catch)
 include(layering.cmake)
 
-aurore_stage_jobs_runtime(aurore_tests)
-catch_discover_tests(aurore_tests)
 aurore_stage_jobs_runtime(aurore_asset_tests)
 catch_discover_tests(aurore_asset_tests PROPERTIES LABELS assets)
 
@@ -250,55 +286,67 @@ catch_discover_tests(aurore_asset_tests PROPERTIES LABELS assets)
 # that slice. The labels are applied at ctest time by a generated include that
 # reads the executable's XML test listing, where Catch2's filename tags (-#) name
 # each test's source file; discovery and test names are unchanged.
-get_target_property(_aurore_test_sources aurore_tests SOURCES)
-set(_aurore_label_map "")
-foreach (_aurore_source IN LISTS _aurore_test_sources)
-    get_filename_component(_aurore_stem "${_aurore_source}" NAME_WE)
-    if (NOT _aurore_source MATCHES "\\.cpp$" OR NOT (_aurore_stem MATCHES "^test_" OR _aurore_stem STREQUAL "smoke_test"))
-        continue()
-    endif ()
-    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/${_aurore_source}" _aurore_includes REGEX "^#include")
-    set(_aurore_labels "")
-    foreach (_aurore_include IN LISTS _aurore_includes)
-        if (_aurore_include MATCHES "aurore/([a-z_]+)/")
-            list(APPEND _aurore_labels "${CMAKE_MATCH_1}")
-        elseif (_aurore_include MATCHES "\\.\\./editor/")
-            list(APPEND _aurore_labels editor)
+function(aurore_discover_module_tests target)
+    aurore_stage_jobs_runtime(${target})
+    catch_discover_tests(${target})
+    get_target_property(_aurore_test_sources ${target} SOURCES)
+    set(_aurore_label_map "")
+    foreach (_aurore_source IN LISTS _aurore_test_sources)
+        get_filename_component(_aurore_stem "${_aurore_source}" NAME_WE)
+        if (NOT _aurore_source MATCHES "\\.cpp$" OR NOT (_aurore_stem MATCHES "^test_" OR _aurore_stem STREQUAL "smoke_test"))
+            continue()
         endif ()
-    endforeach ()
-    list(REMOVE_DUPLICATES _aurore_labels)
-    list(SORT _aurore_labels)
-    if (NOT _aurore_labels)
-        set(_aurore_labels core)
-    endif ()
-    string(APPEND _aurore_label_map "set(_aurore_labels_${_aurore_stem} \"${_aurore_labels}\")\n")
-endforeach ()
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aurore_test_labels.cmake" CONTENT "${_aurore_label_map}
-execute_process(COMMAND \"$<TARGET_FILE:aurore_tests>\" \"-#\" --list-tests --reporter xml
-    OUTPUT_VARIABLE _aurore_xml RESULT_VARIABLE _aurore_result)
-if (_aurore_result EQUAL 0)
-    # @AURORE_SEMICOLON@ (absent from every test name) temporarily holds
-    # the semicolons of test names while the listing is split into cases.
-    string(REPLACE \";\" \"@AURORE_SEMICOLON@\" _aurore_xml \"\${_aurore_xml}\")
-    string(REPLACE \"<TestCase>\" \";\" _aurore_cases \"\${_aurore_xml}\")
-    foreach (_aurore_case IN LISTS _aurore_cases)
-        if (_aurore_case MATCHES \"<Name>([^<]*)</Name>\")
-            set(_aurore_name \"\${CMAKE_MATCH_1}\")
-            # Arguments expand before MATCHES runs, so the file tag is read first.
-            string(REGEX MATCH \"\\\\[#([A-Za-z0-9_]+)\\\\]\" _aurore_tag \"\${_aurore_case}\")
-            set(_aurore_stem \"\${CMAKE_MATCH_1}\")
-            if (_aurore_tag AND DEFINED _aurore_labels_\${_aurore_stem})
-                set(_aurore_case_labels \"\${_aurore_labels_\${_aurore_stem}}\")
-                string(REPLACE \"@AURORE_SEMICOLON@\" \";\" _aurore_name \"\${_aurore_name}\")
-                string(REPLACE \"&quot;\" \"\\\"\" _aurore_name \"\${_aurore_name}\")
-                string(REPLACE \"&apos;\" \"'\" _aurore_name \"\${_aurore_name}\")
-                string(REPLACE \"&lt;\" \"<\" _aurore_name \"\${_aurore_name}\")
-                string(REPLACE \"&gt;\" \">\" _aurore_name \"\${_aurore_name}\")
-                string(REPLACE \"&amp;\" \"&\" _aurore_name \"\${_aurore_name}\")
-                set_tests_properties(\"\${_aurore_name}\" PROPERTIES LABELS \"\${_aurore_case_labels}\")
+        file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/${_aurore_source}" _aurore_includes REGEX "^#include")
+        set(_aurore_labels "")
+        foreach (_aurore_include IN LISTS _aurore_includes)
+            if (_aurore_include MATCHES "aurore/([a-z_]+)/")
+                list(APPEND _aurore_labels "${CMAKE_MATCH_1}")
+            elseif (_aurore_include MATCHES "\\.\\./editor/")
+                list(APPEND _aurore_labels editor)
             endif ()
+        endforeach ()
+        list(REMOVE_DUPLICATES _aurore_labels)
+        list(SORT _aurore_labels)
+        if (NOT _aurore_labels)
+            set(_aurore_labels core)
         endif ()
+        string(APPEND _aurore_label_map "set(_aurore_labels_${_aurore_stem} \"${_aurore_labels}\")\n")
     endforeach ()
-endif ()
-")
-set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_BINARY_DIR}/aurore_test_labels.cmake")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}_labels.cmake" CONTENT "${_aurore_label_map}
+    execute_process(COMMAND \"$<TARGET_FILE:${target}>\" \"-#\" --list-tests --reporter xml
+        OUTPUT_VARIABLE _aurore_xml RESULT_VARIABLE _aurore_result)
+    if (_aurore_result EQUAL 0)
+        # @AURORE_SEMICOLON@ (absent from every test name) temporarily holds
+        # the semicolons of test names while the listing is split into cases.
+        string(REPLACE \";\" \"@AURORE_SEMICOLON@\" _aurore_xml \"\${_aurore_xml}\")
+        string(REPLACE \"<TestCase>\" \";\" _aurore_cases \"\${_aurore_xml}\")
+        foreach (_aurore_case IN LISTS _aurore_cases)
+            if (_aurore_case MATCHES \"<Name>([^<]*)</Name>\")
+                set(_aurore_name \"\${CMAKE_MATCH_1}\")
+                # Arguments expand before MATCHES runs, so the file tag is read first.
+                string(REGEX MATCH \"\\\\[#([A-Za-z0-9_]+)\\\\]\" _aurore_tag \"\${_aurore_case}\")
+                set(_aurore_stem \"\${CMAKE_MATCH_1}\")
+                if (_aurore_tag AND DEFINED _aurore_labels_\${_aurore_stem})
+                    set(_aurore_case_labels \"\${_aurore_labels_\${_aurore_stem}}\")
+                    string(REPLACE \"@AURORE_SEMICOLON@\" \";\" _aurore_name \"\${_aurore_name}\")
+                    string(REPLACE \"&quot;\" \"\\\"\" _aurore_name \"\${_aurore_name}\")
+                    string(REPLACE \"&apos;\" \"'\" _aurore_name \"\${_aurore_name}\")
+                    string(REPLACE \"&lt;\" \"<\" _aurore_name \"\${_aurore_name}\")
+                    string(REPLACE \"&gt;\" \">\" _aurore_name \"\${_aurore_name}\")
+                    string(REPLACE \"&amp;\" \"&\" _aurore_name \"\${_aurore_name}\")
+                    set_tests_properties(\"\${_aurore_name}\" PROPERTIES LABELS \"\${_aurore_case_labels}\")
+                endif ()
+            endif ()
+        endforeach ()
+    endif ()
+    ")
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_BINARY_DIR}/${target}_labels.cmake")
+endfunction()
+
+aurore_discover_module_tests(aurore_cpu_tests)
+if (TARGET aurore_shader_tests)
+    aurore_discover_module_tests(aurore_shader_tests)
+endif()
+if (TARGET aurore_tests)
+    aurore_discover_module_tests(aurore_tests)
+endif()

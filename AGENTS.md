@@ -41,8 +41,11 @@ OBJECTIVE -> RESEARCH -> ONE DECISION BATCH -> MILESTONES/FEATURES/TASKS
 - A task's own PR marks it `[x]` with its evidence and `PR:` line; only merged
   work reaches `main`. An open PR pins its task: resume and deliver it before
   anything else. Historical `[v]` and folded records stay as written.
-- Otherwise take the first incomplete task in the active ledger's order. A
-  blocked or approval task is not permission to skip ahead.
+- For tagged ledgers use `scripts/update_state.ps1 -Preview` after recovery.
+  Add `-AfterMerge` only after confirming the publication PR merged. Report
+  the ID and required Host. Pass only incompatible pending rows, never a
+  compatible task, unmet prerequisite of the candidate, active work, approval
+  or blocker. Untagged ledgers keep strict order (ADR-0048).
 - `scripts/verify_project_state.ps1` (offline, on the committed snapshot) runs
   before execution. Conflicts follow constitution ownership: correct
   evidence-backed clerical errors; ask about material ones. "Newest wins" and
@@ -58,7 +61,7 @@ Split a task that mixes independent behavior or approval boundaries; keep closel
 related code, callers, tests and docs together.
 
 Each task has a stable ID (cross-feature `0014:T011`; keep suffixes such as
-`T004b`), `Weight`, `Depends on`, `Requirements`, `Scope`, `Read`, `Acceptance`,
+`T004b`), `Weight`, `Host` (new ledgers), `Depends on`, `Requirements`, `Scope`, `Read`, `Acceptance`,
 `Validation`, `Evidence` and `PR`
 (`.specify/templates/task-template.md`). States: `[ ]` pending, `[~]` in progress,
 `[!]` blocked, `[x]` complete.

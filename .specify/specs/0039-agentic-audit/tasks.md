@@ -33,7 +33,7 @@ Status: COMPLETE (2026-12-11, PR#256-PR#257: T000-T001 delivered, T001 converged
   - **Audit:** five read-only slice audits plus measurements by Main; critical findings re-checked against the source.
   - **Report:** [docs/audit/2026-12-codebase-audit.md](../../../docs/audit/2026-12-codebase-audit.md), with 70 findings, the target architecture, the tooling design and the re-plan.
   - **Checks:** `verify_project_state.ps1 -RequireReady -Json` reports consistent and ready; 0 broken relative links.
-  PR: [#256](https://github.com/etherhum/aurore-engine/pull/256) (sole owned PR).
+  PR: [#256](https://github.com/etherhum/aurore-engine-archive/pull/256) (sole owned PR).
   Publication: delivered — PR#256 reviewed `f55d1ef0b35c796a4c67409ba080afca3a45b908` MERGED at `b7ddece11c0facd8c99ea3f01839e0ead62faad8` (second parent equals the reviewed head); workflow `CI` run `48883926189` success including `quality-gate`; remote and owned local branch deleted (`scripts/verify_delivery.ps1 -Pr 256`, 2026-12-11, folded by 0039:T001).
 
 - [x] T001 — Obtain the human's disposition of the audit and prepare the next stage.
@@ -56,5 +56,5 @@ Status: COMPLETE (2026-12-11, PR#256-PR#257: T000-T001 delivered, T001 converged
   - **Next bundle:** `.specify/specs/0040-workflow-v2/` (R1-R8, tasks T000-T005), registered as DRAFT and opened by 0040:T000.
   - **Convergence:** R1-R4 were delivered by T000 and R5 by this task; no source change; M38's DoD is documentary.
   - **Checks:** the checker reports consistent; links resolve.
-  PR: [#257](https://github.com/etherhum/aurore-engine/pull/257) (sole owned PR).
+  PR: [#257](https://github.com/etherhum/aurore-engine-archive/pull/257) (sole owned PR).
   Publication: delivered — PR#257 reviewed `f3f645e4a36ef8790d65c2fcba1feff174234fbd` MERGED at `754ea1b10a223af5ecc459418c9f0ee3c89a8bbb`; workflow `CI` run `48885206922` success including `quality-gate`; branches deleted (`scripts/verify_delivery.ps1 -Pr 257`, 2026-12-11, folded by 0040:T000).

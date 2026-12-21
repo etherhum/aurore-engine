@@ -7,7 +7,7 @@
 //
 // The hidden case "[.][course-generate]" writes the file from build_course() below; run it only to
 // change the course on purpose:
-//   build\msvc-debug\tests\aurore_tests.exe "[course-generate]"
+//   build\msvc-debug\tests\aurore_cpu_tests.exe "[course-generate]"
 // The other cases load the committed file, so they test what the editor opens.
 
 #include <aurore/core/asset_id.hpp>

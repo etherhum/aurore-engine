@@ -154,11 +154,6 @@ if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
     add_subdirectory(tools/aurore_cli)
 endif()
 
-if (AURORE_BUILD_TESTS)
-    enable_testing()
-    add_subdirectory(tests)
-endif()
-
 if (AURORE_BUILD_SAMPLES)
     add_subdirectory(samples)
 endif()
@@ -171,4 +166,10 @@ endif()
 # that the tests link (0041:T001); the executable itself needs AURORE_BUILD_EDITOR.
 if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
     add_subdirectory(editor)
+endif()
+
+# Inspect the complete link graph, including editor logic and test consumers.
+if (AURORE_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
 endif()

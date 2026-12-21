@@ -10,7 +10,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 ## Conventions
 
-- C++23, namespace `aurore::<module>`, one static library per module, strict
+- C++23, namespace `aurore::<module>`, static libraries and interface targets, strict
   warnings as errors on project targets (`aurore_compiler_options`).
 - The umbrella member list is explicit in `engine/CMakeLists.txt` (a new module
   needs `add_subdirectory` and umbrella wiring).
@@ -19,8 +19,8 @@ removes or relinks modules or moves much code); the rest is hand-written.
   modules its file includes: `ctest --preset msvc-debug -L <module>`.
   `tests/fake_rhi.hpp` and `tests/counting_device.hpp` are the RHI fakes for CPU tests.
 - Keep ImGui out of testable editor logic: the ImGui-free sources form
-  `aurore_editor_core` (`editor/CMakeLists.txt`), which the editor and `aurore_tests`
-  link; the draw code stays in the executable's own files (0041:T001).
+  `aurore_editor_core` (`editor/CMakeLists.txt`), which the editor and `aurore_cpu_tests`
+  link. The draw code stays in the executable's own files (0041:T001).
 - New behavior needs behavioral tests; GPU/UI behavior needs a live run on the
   real editor with logs (KI-0001: no GPU in CI).
 
@@ -36,15 +36,15 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1616 | 17k |
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
-| `input` | core, platform | 2 | 247 | 3k |
+| `input` | core, platform_common | 2 | 247 | 3k |
 | `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1478 | 18k |
-| `platform` | core; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1355 | 14k |
+| `platform` | platform_common; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1355 | 14k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core, Vulkan; private: stb_image, VulkanMemoryAllocator | 50 | 8175 | 101k |
+| `rhi` | core | 50 | 8175 | 101k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 16 | 1465 | 16k |
@@ -58,9 +58,9 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
 | `editor/` | 133 | 22134 | 278k |
-| `tools/` | 18 | 1941 | 21k |
+| `tools/` | 22 | 2318 | 25k |
 | `samples/` | 5 | 1690 | 24k |
-| `tests/` | 173 | 56270 | 718k |
+| `tests/` | 175 | 56299 | 718k |
 | `shaders/` | 60 | 4565 | 60k |
 
 ### Most-included project headers

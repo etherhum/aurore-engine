@@ -1,5 +1,5 @@
-// 0035:T001 (ADR-0033 section 2): 3D sampled images, checked on the pure validation, the barrier
-// translation and the stricter fake. Bind groups are in test_bind_group.cpp.
+// 3D sampled image validation and fake device tests. Vulkan barriers live in
+// test_vulkan_translation.cpp.
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/sync.hpp>
@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
 #include "counting_device.hpp"
 
 using namespace aurore::rhi;
@@ -45,6 +44,10 @@ std::string_view image_error(const SampledImageDesc& desc, std::size_t data_byte
 
 TEST_CASE("A 3D sampled image is one layer, one level and at most kMaxVolumeExtent per edge",
           "[rhi][volume]") {
+    // A 3D image's whole subresource range is mip 0, layer 0.
+    CHECK(text(image_subresource_range_error({0, 1, 0, 1}, 1, 1)).empty());
+    CHECK(!text(image_subresource_range_error({0, 1, 0, 2}, 1, 1)).empty());
+
     CHECK(image_error(volume_desc(32, 32)).empty());
     CHECK(image_error(volume_desc(kMaxVolumeExtent, kMaxVolumeExtent)).empty());
     // A depth of 1 is the plain 2D image and keeps its own (much larger) extent limit.
@@ -117,53 +120,4 @@ TEST_CASE("CPU uploads check the whole byte range before writing", "[rhi][buffer
     CHECK(device.bytes(buffer) == before);
     CHECK(device.uploads() == 1);
     device.destroy_buffer(buffer);
-}
-
-TEST_CASE("Compute writes are released to fragment and compute readers", "[rhi][volume]") {
-    // A frame's compute pass writes an image and a fragment pass samples it.
-    const VkImageMemoryBarrier2 to_fragment = make_image_barrier(
-        VK_NULL_HANDLE, ResourceState::ComputeWrite, ResourceState::ShaderReadOnly);
-    CHECK(to_fragment.srcStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    CHECK(to_fragment.srcAccessMask == VK_ACCESS_2_SHADER_WRITE_BIT);
-    CHECK(to_fragment.dstStageMask == VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
-    CHECK(to_fragment.dstAccessMask == VK_ACCESS_2_SHADER_READ_BIT);
-    CHECK(to_fragment.oldLayout == VK_IMAGE_LAYOUT_GENERAL);
-    CHECK(to_fragment.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-    // ... or a later compute dispatch samples it.
-    const VkImageMemoryBarrier2 to_compute = make_image_barrier(
-        VK_NULL_HANDLE, ResourceState::ComputeWrite, ResourceState::ComputeShaderReadOnly);
-    CHECK(to_compute.dstStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    CHECK(to_compute.dstAccessMask == VK_ACCESS_2_SHADER_READ_BIT);
-    CHECK(to_compute.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-    // The next frame rewrites it after the previous frame's fragment reads (write after read).
-    const VkImageMemoryBarrier2 rewrite = make_image_barrier(
-        VK_NULL_HANDLE, ResourceState::ShaderReadOnly, ResourceState::ComputeWrite);
-    CHECK(rewrite.srcStageMask == VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
-    CHECK(rewrite.dstStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    CHECK(rewrite.dstAccessMask == VK_ACCESS_2_SHADER_WRITE_BIT);
-    CHECK(rewrite.newLayout == VK_IMAGE_LAYOUT_GENERAL);
-    const VkImageMemoryBarrier2 first =
-        make_image_barrier(VK_NULL_HANDLE, ResourceState::Undefined, ResourceState::ComputeWrite);
-    CHECK(first.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED);
-    CHECK(first.dstStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-
-    // A 3D image's whole subresource range is mip 0, layer 0.
-    CHECK(text(image_subresource_range_error({0, 1, 0, 1}, 1, 1)).empty());
-    CHECK(!text(image_subresource_range_error({0, 1, 0, 2}, 1, 1)).empty());
-}
-
-TEST_CASE("A job orders its buffer rewrite after earlier frames' reads", "[rhi][environment]") {
-    // The sky's diffuse coefficients (0035:T002b): the fragment shaders and the fog injection of
-    // earlier frames finish reading the buffer before the job's compute shader writes it.
-    for (const auto& [before, stage] :
-         {std::pair{ResourceState::ShaderReadOnly, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT},
-          std::pair{ResourceState::ComputeShaderReadOnly,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT}}) {
-        const VkMemoryBarrier2 barrier = make_memory_barrier(before, ResourceState::ComputeWrite);
-        CHECK(barrier.srcStageMask == stage);
-        CHECK(barrier.dstStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-        CHECK(barrier.dstAccessMask == VK_ACCESS_2_SHADER_WRITE_BIT);
-    }
 }

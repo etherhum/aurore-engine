@@ -25,6 +25,9 @@ registered by this setup.
 
 ## Security note (read first)
 
+This guide applies only to the private archive. Never register these runners on the
+public repository ([ADR-0049](../decisions/ADR-0049-public-release.md)).
+
 Self-hosted runners execute arbitrary checked-out workflow, CMake and source
 code on **this physical machine** with the runner account's permissions.
 The recorded deployment assumption is a private, solo-maintainer repository:

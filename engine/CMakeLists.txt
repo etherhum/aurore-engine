@@ -26,7 +26,13 @@ add_subdirectory(procedural)
 add_subdirectory(scene_io)
 add_subdirectory(simulation)
 
-# Umbrella target so downstream code (tests, samples) can depend on "the
-# engine" without listing every module individually.
+# CPU consumers use the contracts without native windows or a device implementation.
+add_library(aurore_engine_cpu INTERFACE)
+target_link_libraries(aurore_engine_cpu INTERFACE aurore_core aurore_gpu_layouts aurore_physics aurore_platform_common aurore_input aurore_rhi aurore_render_graph aurore_shader_system aurore_materials aurore_lighting aurore_shadows aurore_scene_renderer aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation aurore_assets aurore_residency)
+
+# Preserve the aggregate used by Windows applications and the GPU fixtures.
 add_library(aurore_engine INTERFACE)
-target_link_libraries(aurore_engine INTERFACE aurore_core aurore_gpu_layouts aurore_physics aurore_platform aurore_input aurore_rhi aurore_render_graph aurore_shader_system aurore_materials aurore_lighting aurore_shadows aurore_scene_renderer aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation aurore_assets aurore_residency)
+target_link_libraries(aurore_engine INTERFACE aurore_engine_cpu)
+if (WIN32)
+    target_link_libraries(aurore_engine INTERFACE aurore_platform aurore_rhi_vulkan aurore_shader_tools)
+endif()

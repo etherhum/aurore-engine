@@ -3,6 +3,7 @@
 This is the reference for the Windows development and trusted self-hosted CI
 installation. Protocol amendment: 2026-10-06. The gates below are executable
 requirements, not a claim that newly added checks have already passed.
+The Apple Silicon toolchain and its probe are in [macos.md](macos.md).
 
 | Tool | Required minimum / installation | Purpose |
 |---|---|---|
@@ -231,7 +232,29 @@ source file includes directly (`<aurore/<module>/...>`), plus `editor` for
 --print-labels` lists them; `-L rhi` runs that slice, `-LE editor` everything
 outside the editor. A test with several labels runs under each of them. The
 labels are applied at ctest time from Catch2's filename tags (`-#`) by a
-generated `aurore_test_labels.cmake`, so a new test file needs no label wiring.
+generated `<target>_labels.cmake`, so a new test file needs no label wiring.
+
+**Case inventory (0047:T002).** Run the following from the repository root
+after building. Compare like configurations because Debug enables watcher tests.
+
+```powershell
+./scripts/test_inventory.ps1 | Export-Csv build/cases.csv
+./scripts/test_inventory.ps1 -Compare build/cases.csv | Group-Object Kind,Target
+```
+
+The [inventory](../../scripts/test_inventory.ps1) records each CTest name, module
+labels and target. Hidden cases carry their Catch tags. Listing a generator
+does not run it. CTest remains the aggregate for Windows. The executable split
+lets CPU tests link without Vulkan, VMA, GameInput or native windows.
+
+| Target | Coverage |
+|---|---|
+| `aurore_cpu_tests` | Portable engine, editor and CLI logic. Hidden scene generators and ECS benchmark. |
+| `aurore_asset_tests` | Asset database independent of the RHI. |
+| `aurore_shader_tests` | Host compiler, shader ports, Metal probe and Debug watcher. Native Mac integration follows in T006–T007. |
+| `aurore_tests` | Windows pipe and Vulkan implementation tests. Run `./build/msvc-debug/tests/aurore_tests.exe "[gpu]"` separately on Windows with validation. |
+| `cmake` | Layering, including a negative link fixture. |
+
 Expand local compiler/Release/sanitizer/analysis checks for affected configuration,
 memory/UB, dependency/build, diagnostic or performance risk, recording why.
 Do not routinely duplicate the CI presets/Tidy before final full protected CI.

@@ -11,7 +11,7 @@
 //
 // The hidden case "[.][starter-generate]" writes the file from build_starter() below, reading the
 // imported meshes' bounds from the project; run it only to change the scene on purpose:
-//   build\msvc-debug\tests\aurore_tests.exe "[starter-generate]"
+//   build\msvc-debug\tests\aurore_cpu_tests.exe "[starter-generate]"
 // The other cases load the committed file, so they test what File > Load opens in the editor.
 
 #include <aurore/core/asset_id.hpp>

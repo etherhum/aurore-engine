@@ -58,14 +58,14 @@ target_include_directories(aurore_editor_core SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 
 target_link_libraries(aurore_editor_core
     PUBLIC
-        aurore_engine
+        aurore_engine_cpu
     PRIVATE
         aurore_compiler_options
 )
 
 if (WIN32)
-    target_sources(aurore_editor_core PRIVATE automation_pipe.cpp)
-    target_link_libraries(aurore_editor_core PRIVATE advapi32)
+    add_library(aurore_editor_pipe STATIC automation_pipe.cpp)
+    target_link_libraries(aurore_editor_pipe PRIVATE aurore_editor_core aurore_compiler_options advapi32)
 endif()
 
 if (NOT AURORE_BUILD_EDITOR)
@@ -98,6 +98,7 @@ aurore_stage_jobs_runtime(aurore_editor)
 target_link_libraries(aurore_editor
     PRIVATE
         aurore_editor_core
+        aurore_editor_pipe
         aurore_engine
         aurore_compiler_options
         imgui::imgui

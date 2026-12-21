@@ -72,6 +72,50 @@ function Assert-Case([string]$Name, [scriptblock]$Body) {
 }
 
 try {
+    Assert-Case 'host selection, publication pin, replay and return to a skipped task' {
+        $d = New-Tree 'host' 'xx ' 'IN_PROGRESS' '9002:T002' 'publication'
+        $path = Join-Path $d '.specify/specs/9002-active/tasks.md'
+        $ledger = @'
+Feature-ID: F9002
+- [x] T001 — Selection.
+  Host: windows
+  Depends on: none
+- [x] T002 — Inventory.
+  Host: windows
+  Depends on: T001
+- [ ] T003 — Probe.
+  Host: mac
+  Depends on: T001
+- [ ] T008 — Events.
+  Host: windows
+  Depends on: T002
+- [ ] T018 — Converge.
+  Host: any
+  Depends on: T003, T008
+'@
+        Write-File $path $ledger
+        [void](Invoke-Generator $d @('-ExecutionHost','windows'))
+        $before = Read-File $d 'PROJECT_STATUS.md'
+        $pin = (Invoke-Generator $d @('-Preview','-ExecutionHost','mac')).Result
+        if ($pin.Id -ne '9002:T002' -or $pin.Reason -notmatch 'publication') { throw 'publication lost' }
+        foreach ($os in 'windows','mac') {
+            $preview = (Invoke-Generator $d @('-Preview','-AfterMerge','-ExecutionHost',$os)).Result
+            $want = if ($os -eq 'windows') { '9002:T008' } else { '9002:T003' }
+            if ($preview.Id -ne $want -or $preview.Required -ne $os -or $preview.Reason) { throw "bad $os preview" }
+        }
+        if ($before -cne (Read-File $d 'PROJECT_STATUS.md')) { throw 'preview changed status' }
+        Write-File $path ($ledger.Replace('[ ] T008','[~] T008'))
+        [void](Invoke-Generator $d @('-AfterMerge','-Phase','implementation','-Task','9002:T008','-Branch','feature/events','-Base','abc1234','-ExecutionHost','windows'))
+        if ((Invoke-Generator $d @('-Check')).Code -ne 0) { throw 'recorded host did not replay' }
+        $pin = (Invoke-Generator $d @('-Preview','-ExecutionHost','mac')).Result
+        if ($pin.Id -ne '9002:T008' -or $pin.Reason -notmatch 'implementation') { throw 'active work lost' }
+        Write-File $path ($ledger.Replace('[ ] T008','[x] T008'))
+        [void](Invoke-Generator $d @('-Phase','publication'))
+        $wait = (Invoke-Generator $d @('-Preview','-AfterMerge','-ExecutionHost','windows')).Result
+        if ($wait.Reason -notmatch 'T003.*mac') { throw 'premature convergence or missing host' }
+        $next = (Invoke-Generator $d @('-Preview','-AfterMerge','-ExecutionHost','mac')).Result
+        if ($next.Id -ne '9002:T003') { throw 'skipped row lost' }
+    }
     Assert-Case 'generated tree is stable and keeps its date' {
         $d = New-Tree 'stable' 'x~ ' 'IN_PROGRESS' '9002:T001' 'implementation'
         [void](Invoke-Generator $d @())

@@ -6,19 +6,24 @@
   "dependencies": [
     "enkits",
     "spdlog",
-    "vulkan",
-    "vulkan-memory-allocator",
+    { "name": "vulkan", "platform": "windows" },
+    { "name": "vulkan-memory-allocator", "platform": "windows" },
     "stb",
     "glm",
     "nlohmann-json",
     {
       "name": "imgui",
-      "features": ["vulkan-binding", "win32-binding", "docking-experimental"]
+      "features": [
+        "docking-experimental",
+        { "name": "vulkan-binding", "platform": "windows" },
+        { "name": "win32-binding", "platform": "windows" }
+      ]
     },
     "imguizmo",
     "tinygltf",
     "joltphysics",
     "mikktspace",
-    "gameinput"
+    { "name": "gameinput", "platform": "windows" },
+    { "name": "sdl3", "platform": "osx" }
   ]
 }

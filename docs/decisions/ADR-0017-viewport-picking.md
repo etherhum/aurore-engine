@@ -1,7 +1,7 @@
 # ADR-0017: Full-handle viewport IDs and synchronous pixel picking
 
 Status: ACCEPTED (2026-10-13) — human architecture decision. Individual implementation/acceptance/publication state is owned by the 0018 task ledger; bounded RHI capability T003 is distinct from the actual editor picking/input/layout tasks.
-Owning task: [0018:T001](../../.specify/specs/0018-editor-viewport-selection/tasks.md#atomic-tasks), sole draft [PR #87](https://github.com/etherhum/aurore-engine/pull/87).
+Owning task: [0018:T001](../../.specify/specs/0018-editor-viewport-selection/tasks.md#atomic-tasks), sole draft [PR #87](https://github.com/etherhum/aurore-engine-archive/pull/87).
 Approval evidence: [0018:T001 approval receipt](../../.specify/specs/0018-editor-viewport-selection/tasks.md#t001-architecture-approval-receipt-2026-10-13): exact selected options **Approve GPU synchronous packet** and **Approve submitted-frame contract** after reviewing this packet in draft PR#87 at `707f264`. Product approval alone did not supply it.
 Source baseline: `3837a2a31165cf9cbb8fae352916c04ef28433ac`; [research](../../.specify/specs/0018-editor-viewport-selection/research.md) owns source facts, official references and unmeasured alternatives.
 Amends: ADR-0003/0006/0010 only at the bounded capabilities/ownership/frame/input/selection clauses below; existing ECS/scene/asset formats and ownership remain unchanged. No engine implementation or runtime acceptance is claimed by this decision task.

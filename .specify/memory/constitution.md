@@ -1,8 +1,8 @@
 # Aurore Engine — Constitution
 
 Status: ACTIVE
-Version: 2.0.0
-Last updated: 2026-12-12
+Version: 2.2.0
+Last updated: 2026-12-21
 
 This document defines the non-negotiable rules of the Aurore project. It is
 the highest-authority document in the repository. If any other document
@@ -36,14 +36,15 @@ faster.
 ## 3. Foundational technical decisions (KNOWN, not open for silent change)
 
 - Language: C++23 (see ADR-0001).
-- Primary platform: Windows 11. Portability preserved by design; no other
-  platform is targeted yet (see ADR-0001).
+- Primary platform: Windows 11. M46 adds Apple Silicon macOS as a secondary
+  development and portable CPU test target (ADR-0001 and ADR-0047).
 - Graphics API: Vulkan, behind an RHI abstraction. No gameplay/engine code
   may call Vulkan directly (see ADR-0003).
 - Build system: CMake + CMake Presets + Ninja. Package manager: vcpkg
   manifest mode as the default source of third-party dependencies (see
   ADR-0002).
-- Source control: Git + GitHub. Repository is currently **private**.
+- Source control: Git + GitHub. The public repository is MIT licensed; the
+  history before publication stays in a private archive (see ADR-0049).
 - Physics: abstraction over a pluggable backend; initial backend is Jolt
   Physics (see ADR-0004).
 - AI workflow: tool-agnostic spec-driven development; the protocols, roles and
@@ -100,8 +101,12 @@ A feature is DONE only when, as applicable to that feature:
 - Tests added and passing (unit/integration/system as relevant).
 - Static analysis (clang-tidy) passing with no unexplained suppressions.
 - Formatting (clang-format) passing.
-- ASan passing on every PR; the full matrix (Release builds, UBSan, full
-  clang-tidy) passing in the daily full run and before a milestone converges.
+- ASan and changed-file analysis passing on each applicable platform for code PRs.
+  Keep the existing Windows checks until 0047:T016. From that cutover, shared
+  and unknown changes require both platforms (ADR-0048). Documentation-only PRs
+  retain the state checks and protected gate. Require the full Windows matrix
+  (including Release, UBSan and full clang-tidy) plus Mac Debug, Release, ASan
+  and full analysis from cutover in daily runs and before milestone convergence.
 - Vulkan validation layers clean (rendering features) with no ignored
   warnings.
 - Benchmarks measured and baseline updated where performance-relevant.
@@ -201,3 +206,10 @@ corresponding ADR.
   Installed in stages: sections 4, 5 (`tasks.md` row) and 6 (completion paragraph)
   by 0040:T001; the remaining section 5 rows by 0040:T002; the section 6 sanitizer
   bullet by 0040:T003; section 9 and the `/objective` row by 0040:T004 (complete).
+- 2.1.0 (2026-12-21) Human approval “ok je valide” in 0047 D1 and D6.
+  Section 3 adds arm64 macOS alongside primary Windows (ADR-0047). Section 6
+  defines platform-specific checks at the tested CI cutover (ADR-0048).
+  Real hardware checks and protected merge remain mandatory where applicable.
+- 2.2.0 (2026-12-21) Human decision to publish the project under the MIT license
+  (“Un commit par jalon”, “MIT”, “etherhum”, “Garder, mais ranger”). Section 3 replaces
+  the private-repository line (ADR-0049). No gate or approval class changes.
