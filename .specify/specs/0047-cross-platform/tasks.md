@@ -16,6 +16,8 @@ Status: IN_PROGRESS
   evidence on each applicable machine. Keep each evidence line under 800 characters.
 - Use the recorded execution host for replay and the current host for selection.
   Convergence depends transitively on every task. T015a and T015b are independent.
+- Mac CI uses GitHub-hosted machines only ([amendment](spec.md#plan-amendments), 2026-12-22). From T004a
+  to T016, every code PR runs the Windows and the Mac checks.
 
 ## Atomic tasks
 
@@ -67,6 +69,18 @@ Status: IN_PROGRESS
   Read: build.md, engine/core, engine/assets, engine/physics, engine/scene_io and tests/test_asset_database.cpp.
   Acceptance: Native binaries run without GPU or Windows runtime. Assets link without RHI. Scene, terrain and vegetation fixtures round-trip, including UTF-8 paths, interrupted saves and case-sensitive volumes. No change to on-disk formats.
   Validation: M Debug and Release, W affected tests, layering check and compare portable case names. Treat platform-dependent numerical failures individually.
+  Evidence:
+  PR:
+
+- [ ] T004a — Run the portable core in CI on a hosted Mac.
+  Weight: heavy
+  Host: any
+  Depends on: T004
+  Requirements: spec.md R1, R2, R3
+  Scope: Add one arm64 job to CI on the GitHub-hosted `xcode-27` image that configures, builds and tests the T004 Debug preset. Install the pinned tools with scripts/bootstrap_mac.sh, cache dependencies and compiler output, and make quality-gate require the job on every code PR.
+  Read: ADR-0048 Amendment, ADR-0050, .github/workflows/ci.yml, .github/actions/setup-windows, scripts/bootstrap_mac.sh, scripts/dev.sh and docs/setup/macos.md.
+  Acceptance: The job selects a recorded Xcode and fails on a missing tool, an empty test discovery or a failed test. The gate rejects a missing, skipped, cancelled or failed Mac job when it applies. Documentation PRs do not start it. The Windows checks do not change.
+  Validation: C on its own PR with a cold and a cached run, times and peak memory recorded, and a gate fixture for each rejected result. Record the image contents that T007 needs, including the Metal toolchain.
   Evidence:
   PR:
 
@@ -202,15 +216,15 @@ Status: IN_PROGRESS
   Evidence:
   PR:
 
-- [ ] T015a — Prepare the trusted Mac runner.
+- [ ] T015a — Complete the hosted Mac checks.
   Weight: heavy
-  Host: mac
-  Depends on: T015
-  Requirements: spec.md R1, R2
-  Scope: Prepare an isolated repository runner, least-privilege setup, removal procedure, reproducible tool cache and owner-controlled enrollment on the approved infrastructure.
-  Read: ADR-0048 Runner and trust, docs/setup/self-hosted-runner.md, scripts/setup_ci_runner.ps1 and research.md.
-  Acceptance: No credentials in the checkout, cache or logs. Record architecture, runner labels, lifetime, tool versions, allowed workflow sources, storage and cost. Prove a safe return to the previous setup.
-  Validation: M clean and cached smoke, permissions and removal rehearsal in a test account. Owner performs credential and account actions. No branch protection changes.
+  Host: any
+  Depends on: T004a, T015
+  Requirements: spec.md R1, R2, R3
+  Scope: Extend the T004a job to the T015 inventory. Add arm64 ASan, formatting and changed-file analysis to code PRs, and Debug, Release, ASan and full analysis to the daily and manual runs. Reuse the analysis cache and parts of ADR-0050.
+  Read: ADR-0048 Amendment, ADR-0050, .github/workflows/ci.yml, scripts/verify_quality.ps1, scripts/test_verify_quality.ps1 and docs/setup/macos.md.
+  Acceptance: CI runs every portable case that the T015 inventory lists for Mac. A memory error, an analysis finding, a format error and a missing case each fail. LLVM tools follow the Windows version policy. Memory and storage stay within the standard machine, or the task stops for a decision.
+  Validation: C with one negative case per check, a cold and a cached run and one full dispatch. Compare the case names with the local M2 Pro inventory at the same revision.
   Evidence:
   PR:
 
@@ -231,14 +245,14 @@ Status: IN_PROGRESS
   Host: any
   Depends on: T015a, T015b
   Requirements: spec.md R1, R2, R3
-  Scope: Wire classification, native lanes and the protected aggregate into CI and delivery. Keep one protected gate. Exercise the transition with both runners online.
-  Read: ADR-0048, research.md, .github/workflows/ci.yml, scripts/ci_change_scope.ps1, dispatch_full_ci.ps1, deliver.ps1 and docs/setup/self-hosted-runner.md.
-  Acceptance: Owner-controlled enrollment. No secrets persisted. Scope and gate run independently of Windows. Required missing, skipped, cancelled and failed jobs block. Unknown paths, renames, mixed changes and policy edits require both. Full dispatch includes all host matrices.
-  Validation: P and C including negative routing fixtures, real paired dispatch, cold and cached timing, costs and least-privilege review. Verify check name and exact-head matching before retiring previous routing.
+  Scope: Use the T015b classification to start only the lanes that a change needs, and make the protected aggregate and delivery check them. Keep one protected gate.
+  Read: ADR-0048, ADR-0050, .github/workflows/ci.yml, scripts/ci_change_scope.ps1 and deliver.ps1.
+  Acceptance: Hosted machines only, no secrets. Scope and gate run independently of Windows. Required missing, skipped, cancelled and failed jobs block. Unknown paths, renames, mixed changes and policy edits require both. Full dispatch includes all host matrices.
+  Validation: P and C including negative routing fixtures, one full dispatch, cold and cached timing and least-privilege review. Verify check name and exact-head matching before retiring the run-everything rule.
   Evidence:
   PR:
 
-- [ ] T017 — Prove a Mac-only code delivery with Windows unavailable.
+- [ ] T017 — Prove a Mac-only code delivery without Windows jobs.
   Weight: heavy
   Host: mac
   Depends on: T016
@@ -246,7 +260,7 @@ Status: IN_PROGRESS
   Scope: Add a Mac-private platform sample diagnostic for window coordinates, pixel dimensions and live display scale. Use this isolated change to exercise the complete delivery path. Prepare its Mac-only source target in T009 so this PR needs no shared build changes.
   Read: ADR-0048, Mac platform sample from T009, scope fixtures and delivery scripts.
   Acceptance: Useful diagnostics run on the Mac. The actual Mac-only code PR plus ledger changes schedules no Windows jobs and reaches the protected gate. The matching mixed-path fixture still requires Windows.
-  Validation: M sample smoke on the Mac, P and C. Record PR head, applicable jobs and evidence of delivery from the Mac while the PC is unavailable. Do not stop other users’ runners.
+  Validation: M sample smoke on the Mac, P and C. Record PR head, applicable jobs and evidence of delivery from the Mac with the PC off.
   Evidence:
   PR:
 

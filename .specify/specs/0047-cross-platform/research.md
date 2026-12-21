@@ -30,6 +30,13 @@ The renderer-dependent CLI commands need a clear unavailable result on Mac until
 
 ## CI, cost and trust (PROC-9)
 
+**Superseded on 2026-12-22.** This section studied a private repository. The repository is now public, where
+[standard hosted machines are free](https://docs.github.com/en/billing/concepts/product-billing/github-actions), and its CI already runs
+on them ([ADR-0050](../../../docs/decisions/ADR-0050-hosted-ci-runners.md)). The
+[`xcode-27` image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md), read that day, has macOS 27.0.1,
+Xcode 27.3 (27C47, the build T003 verified), CMake, Ninja and PowerShell 7. Its default Xcode is 27.1, so the job must select one.
+It does not list the Metal toolchain. The standard arm64 machine is much smaller than the M2 Pro, so T004a measures memory and time.
+
 Every one of six job definitions in [CI](../../../.github/workflows/ci.yml), including classification,
 state and the protected gate itself, targets self-hosted Windows x64. Adding a Mac job alone cannot deliver a Mac PR with the PC off.
 [Runner history](../../../docs/setup/self-hosted-runner.md) records the billing constraint and solo-maintainer trust model.

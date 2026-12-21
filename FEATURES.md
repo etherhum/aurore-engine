@@ -809,5 +809,5 @@ Bundle (APPROVED 2026-12-17, [ADR-0045](docs/decisions/ADR-0045-jobs-physics-sca
       CPU tests and tooling, native windows and input, ImGui via RHI, task selection
       by host and protected delivery from either machine.
 
-Bundle (APPROVED 2026-12-21, [ADR-0047](docs/decisions/ADR-0047-cross-platform-foundations.md) and [ADR-0048](docs/decisions/ADR-0048-host-aware-delivery.md)) in [0047-cross-platform](.specify/specs/0047-cross-platform/spec.md) with R1–R7 and 20 tasks.
+Bundle (APPROVED 2026-12-21, [ADR-0047](docs/decisions/ADR-0047-cross-platform-foundations.md) and [ADR-0048](docs/decisions/ADR-0048-host-aware-delivery.md)) in [0047-cross-platform](.specify/specs/0047-cross-platform/spec.md) with R1–R7 and 21 tasks.
 

@@ -97,6 +97,20 @@ selected host explicitly so an independent CI machine can reproduce the choice.
 Reject missing, cyclic or unknown dependencies, invalid tags and unexplained skips.
 If no work is eligible, report the required host. Keep convergence last.
 
+## Amendment (2026-12-22): hosted Mac machines
+
+The human approved this change after the public release: offered a GitHub-hosted Mac, free for a public repository and added
+as soon as 0047:T004 builds the core, they answered “Mets à jour le plan”.
+
+- It replaces *Runner and trust*: no self-hosted runner is installed on the Mac or kept for the public repository
+  ([ADR-0049](ADR-0049-public-release.md), [ADR-0050](ADR-0050-hosted-ci-runners.md)). CI uses standard hosted machines only.
+  Pinned actions, read-only permissions and caches separated by platform and toolchain stay required.
+- In *Applicability and delivery*, the rules for waiting on an offline machine no longer apply. The path rules, the required
+  jobs and the fail-closed gate stay.
+- From T004a to T016, every code pull request runs the Windows and the Mac checks. T016 then allows a platform-private
+  change to skip the other platform.
+- Real windows, input, GPU work and memory measurements stay on the real machines.
+
 ## Consequences
 
 The default saves paid compute but requires both machines for shared work and full runs.

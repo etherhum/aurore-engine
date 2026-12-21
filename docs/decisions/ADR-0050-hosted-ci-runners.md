@@ -47,7 +47,7 @@ Option B.
 - GPU checks and golden comparisons still run locally (KI-0001).
 - The image updates Visual Studio by itself, so a new compiler can break a build without a commit.
 - The logon task and `scripts/dispatch_full_ci.ps1` are no longer necessary, because GitHub starts the daily run.
-- A Mac job can be added on a hosted Mac runner. The trusted Mac runner planned in 0047 (T015a) needs a new plan.
+- The Mac checks of 0047 also use hosted machines, from T004a ([ADR-0048](ADR-0048-host-aware-delivery.md) amendment).
 
 ## Rejected alternatives
 

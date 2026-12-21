@@ -17,24 +17,33 @@ Status: APPROVED (2026-12-21)
 | D2 | Window, input and dialogs | A. SDL3 on Mac with AppKit dialogs. B. Cocoa and GameController with more native code. C. SDL3 on both, replacing Windows integration. | A. Restrict the dependency to Mac and preserve Win32 and GameInput. | A — “ok je valide” (2026-12-21) |
 | D3 | ImGui drawing | A. One editor renderer on the RHI with generic blend, clip and frame safety. B. Upstream renderer per backend, less initial work but two native bridges and a roadmap amendment. | A. Validate on Vulkan before Metal. | A — “ok je valide” (2026-12-21) |
 | D4 | Native tooling | A. Deliver same-user Unix socket, CLI fixture and compiled Metal libraries now. B. Defer those integrations to M47 and amend ADR-0040 and ADR-0043. | A. Prove the existing commitments without a GPU backend. | A — “ok je valide” (2026-12-21) |
-| D5 | Mac runner and trust | A. M2 Pro under a separate non-admin account, on demand, trusted private work only. B. GitHub-hosted arm64, isolated and metered, subject to a spending ceiling and capacity probe. | A. No paid compute or persistent service by default. | A — “ok je valide” (2026-12-21) |
+| D5 | Mac runner and trust | A. M2 Pro under a separate non-admin account, on demand, trusted private work only. B. GitHub-hosted arm64, isolated and metered, subject to a spending ceiling and capacity probe. | A. No paid compute or persistent service by default. | A — “ok je valide” (2026-12-21). Replaced by B without cost, [2026-12-22](#plan-amendments) |
 | D6 | Checks with PC off | A. Native checks for platform-private PRs, both hosts for shared work. B. Also allow a paid hosted Windows lane for shared CPU checks after toolchain proof. | A. Amend ADR-0039 and constitution §6 applicability. Keep full matrices, protected gate and real hardware checks. | A — “ok je valide” (2026-12-21) |
 | D7 | Host and task order | A. Skip only independent host-incompatible pending tasks. B. Stop and change machines at every mismatch, revising ADR-0039 Decision 10. | A. Keep recovery, blocked tasks and dependency order binding. | A — “ok je valide” (2026-12-21) |
 
 D7 incorporates the human's clarification “pourquoi pas juste mettre any, windows et mac?” (2026-12-21). Only `any`, `windows` and `mac` are valid. GPU, UI and hardware requirements belong to validation. Windows remains primary.
+
+### Plan amendments
+
+- **2026-12-22, D5 — hosted Mac.** The repository became public, so standard GitHub-hosted machines are free and a
+  self-hosted runner is forbidden ([ADR-0049](../../../docs/decisions/ADR-0049-public-release.md),
+  [ADR-0050](../../../docs/decisions/ADR-0050-hosted-ci-runners.md)). The human was offered a hosted Mac, added as soon as T004
+  builds the engine core, and answered “Mets à jour le plan”. T004a is new, T015a no longer installs a runner, and T016 and
+  T017 no longer depend on a powered-on machine. D6 option A stays: a hosted Windows machine now runs the shared checks,
+  also without cost. The M2 Pro stays the machine for real windows, input, GPU and memory measurements.
 
 ### Bundle
 
 - **ADRs:** [0047](../../../docs/decisions/ADR-0047-cross-platform-foundations.md) and [0048](../../../docs/decisions/ADR-0048-host-aware-delivery.md), both accepted.
 - **Milestone:** M46 after M45, one feature 0047-cross-platform (F4701). [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
 - **First task for /next after registration:** 0047:T001 on Windows.
-- **Still needs the human:** Mac access, runner enrollment by the owner, physical input and display checks where automation cannot establish behavior, GPU and UI acceptance as required.
+- **Still needs the human:** Mac access, physical input and display checks where automation cannot establish behavior, GPU and UI acceptance as required.
 
 ### Execution rule
 
 /next executes the approved bundle one task or eligible light batch at a time.
 Stop for a material deviation, destructive or irreversible action, new dependency or public format beyond approval,
-a GPU/UI check needing a human or two failed diagnosis-and-fix cycles. No blanket permission to spend or enroll a runner.
+a GPU/UI check needing a human or two failed diagnosis-and-fix cycles. No permission to spend, to use a larger paid machine or to enroll a runner.
 
 ## Requirements
 
