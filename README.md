@@ -49,6 +49,7 @@ You need Visual Studio 2026 with the C++ workload, LLVM, CMake, Ninja, PowerShel
 The [Windows guide](docs/setup/windows.md) covers each step, and [toolchain.md](docs/setup/toolchain.md) lists the exact versions.
 
 ```powershell
+git lfs install
 git lfs pull
 ./scripts/dev.ps1 configure
 ./scripts/dev.ps1 build
