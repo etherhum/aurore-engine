@@ -257,28 +257,21 @@ void collect_parameters(const Json& array, ReflectionData& out) {
     }
 }
 
-// Windows clang-cl ASan can misrecover message-temporary storage in a catch
-// cleanup funclet (0016:T004b native debugger evidence). Keep error formatting
-// in an ordinary, fully instrumented frame; parsing/type/message stay unchanged.
-// Revisit on LLVM/runtime upgrades using the original malformed-JSON test.
-#if defined(_WIN32) && defined(__clang__)
-#if __has_feature(address_sanitizer)
-[[clang::noinline]]
-#endif
-#endif
-[[noreturn]] void throw_reflection_parse_error(const Json::parse_error& error) {
-    throw std::runtime_error(
-        std::string("aurore::shader_system: failed to parse reflection JSON: ") + error.what());
-}
-
 } // namespace
 
 ReflectionData parse_reflection_json(std::string_view json_text) {
+    // The exception leaves after the handler: thrown inside it, it aborts the process under
+    // Windows clang-cl ASan (TD-0005).
     Json root;
+    std::string parse_failure;
     try {
         root = Json::parse(json_text);
     } catch (const Json::parse_error& e) {
-        throw_reflection_parse_error(e);
+        parse_failure = e.what();
+    }
+    if (!parse_failure.empty()) {
+        throw std::runtime_error("aurore::shader_system: failed to parse reflection JSON: " +
+                                 parse_failure);
     }
 
     ReflectionData result;
