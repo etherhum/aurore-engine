@@ -73,9 +73,13 @@ addressed already) becomes a measured bottleneck.
 The human chose to move from Jolt 5.6.0 to 5.7.0 rather than patch 5.6.0, because MSVC 14.52 breaks
 the simulation of 5.6.0 ([KI-0025](../known-issues.md)).
 
-- **Source:** the pinned vcpkg baseline has no 5.7.0. `vcpkg-overlays/joltphysics` is an unmodified copy
-  of the port at vcpkg commit `2f42d24513a18cc81fdbd99ccd74a3cc5dae93bb`, so no other dependency
-  moves. Remove the overlay when `builtin-baseline` passes that commit.
+- **Source:** the pinned vcpkg baseline has no 5.7.0. `vcpkg-overlays/joltphysics` copies the port at vcpkg
+  commit `2f42d24513a18cc81fdbd99ccd74a3cc5dae93bb`, so no other dependency moves. One line differs: that port
+  builds a DLL for x64-windows, and the overlay keeps the static library of ADR-0013. Remove the overlay when
+  `builtin-baseline` provides 5.7.0 and a static build.
+- **Debug switch:** Jolt's package now turns on `JPH_DEBUG` for its Debug library. `clang-ubsan` is a Debug build
+  that links the Release library, and CMake's `$<CONFIG:Debug>` matches it too (policy CMP0199).
+  `engine/physics/CMakeLists.txt` removes the switch in that case.
 - **Adapter:** Jolt creates jobs in batches through the new `JobSystem::CreateJobs`. `JoltJobs` implements
   it on the engine pool. The Jolt-free `PhysicsBackend` interface does not change.
 - **Behavior:** the simulation is always deterministic now; the engine never turned that off. Upstream fixes

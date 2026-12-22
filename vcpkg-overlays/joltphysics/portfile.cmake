@@ -1,3 +1,9 @@
+# Overlay port (Aurore, ADR-0004 amendment of 2026-12-22): vcpkg's port at commit
+# 2f42d24513a18cc81fdbd99ccd74a3cc5dae93bb, because the pinned baseline has no 5.7.0. The only
+# change is the next line: that port builds a DLL for x64-windows, and Aurore links Jolt statically
+# (ADR-0013). Remove the overlay when builtin-baseline provides 5.7.0 and a static build.
+vcpkg_check_linkage(ONLY_STATIC_LIBRARY)
+
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO jrouwe/JoltPhysics
