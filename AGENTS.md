@@ -86,7 +86,7 @@ Shared rendering changes, uncertain visual scope and every milestone convergence
 require the full local suite (ADR-0040 Decision 7, amended 2026-12-17).
 
 CI ([ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) Decision 5): each code PR
-runs msvc-debug, clang-asan, macos-debug (the engine core on a hosted Mac),
+runs msvc-debug, clang-asan, macos-debug (the engine modules on a hosted Mac),
 changed-file clang-tidy, formatting and the state checks; documentation-only PRs
 (an explicit allowlist; unknown paths count as code) run the state checks. A
 non-applicable check is not a passing test. The full matrix (five Windows presets,
@@ -234,7 +234,7 @@ pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json
 
 `scripts/dev.ps1` enters the x64 Visual Studio developer environment and sets
 `VCPKG_ROOT` itself, from any PowerShell. On a Mac, `scripts/dev.sh configure`, `build` and `test`
-do the same for the engine core ([macos.md](docs/setup/macos.md)). Sanitizer presets are `clang-asan` and
+do the same for the engine modules ([macos.md](docs/setup/macos.md)). Sanitizer presets are `clang-asan` and
 `clang-ubsan`; Tidy uses `clang-analysis`. Use a temp copy of `projects/Sandbox`
 for live runs: imports write into the project.
 

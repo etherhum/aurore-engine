@@ -47,7 +47,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `rhi` | core | 50 | 8175 | 101k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
-| `shader_system` | core, rhi; private: nlohmann_json | 16 | 1458 | 16k |
+| `shader_system` | core, rhi; private: nlohmann_json | 22 | 1905 | 21k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
 | `stb_image` | - | 1 | 7 | <1k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 133 | 22134 | 278k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 5 | 1690 | 24k |
-| `tests/` | 175 | 56449 | 720k |
+| `tests/` | 176 | 56773 | 724k |
 | `shaders/` | 60 | 4565 | 60k |
 
 ### Most-included project headers
@@ -73,10 +73,10 @@ Changing one needs a grep of its includers.
 | `aurore/scene_io/scene.hpp` | 69 |
 | `aurore/core/asset_id.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 53 |
+| `aurore/core/utf8.hpp` | 52 |
 | `aurore/core/logging.hpp` | 50 |
 | `aurore/core/math.hpp` | 50 |
 | `editor/edit_history.hpp` | 47 |
-| `aurore/core/utf8.hpp` | 45 |
 | `editor/selection_state.hpp` | 43 |
 | `aurore/ecs/view.hpp` | 41 |
 | `editor/scene_assets.hpp` | 37 |

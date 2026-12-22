@@ -32,7 +32,11 @@
 # runs (it is - same input JSON always yields the same order), which is
 # sufficient for build caching.
 
-# Locate slangc, bundled with the Vulkan SDK (see docs/setup/toolchain.md).
+# Locate slangc: bundled with the Vulkan SDK (see docs/setup/toolchain.md), or the pinned one
+# that scripts/bootstrap_mac.sh installs and names in AURORE_SLANGC (docs/setup/macos.md).
+if (DEFINED ENV{AURORE_SLANGC})
+    set(AURORE_SLANGC_EXECUTABLE "$ENV{AURORE_SLANGC}" CACHE FILEPATH "The Slang compiler" FORCE)
+endif()
 find_program(AURORE_SLANGC_EXECUTABLE
     NAMES slangc
     HINTS "$ENV{VULKAN_SDK}/Bin"
@@ -40,9 +44,10 @@ find_program(AURORE_SLANGC_EXECUTABLE
 
 if (NOT AURORE_SLANGC_EXECUTABLE)
     message(FATAL_ERROR
-        "aurore_compile_shaders: slangc not found. It ships with the "
+        "aurore_compile_shaders: slangc not found. On Windows it ships with the "
         "Vulkan SDK (see docs/setup/toolchain.md) - ensure VULKAN_SDK "
-        "is set and points at an SDK version that bundles slangc."
+        "is set and points at an SDK version that bundles slangc. On macOS "
+        "run scripts/bootstrap_mac.sh install and configure with scripts/dev.sh."
     )
 endif()
 

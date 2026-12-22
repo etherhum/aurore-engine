@@ -251,7 +251,7 @@ lets CPU tests link without Vulkan, VMA, GameInput or native windows.
 |---|---|
 | `aurore_cpu_tests` | Portable engine, editor and CLI logic. Hidden scene generators and ECS benchmark. |
 | `aurore_asset_tests` | Asset database independent of the RHI. |
-| `aurore_shader_tests` | Host compiler, shader ports, Metal probe and Debug watcher. Native Mac integration follows in T006–T007. |
+| `aurore_shader_tests` | Host process layer, compiler, shader ports, Metal probe and Debug watcher, on Windows and macOS. |
 | `aurore_tests` | Windows pipe and Vulkan implementation tests. Run `./build/msvc-debug/tests/aurore_tests.exe "[gpu]"` separately on Windows with validation. |
 | `cmake` | Layering, including a negative link fixture. |
 

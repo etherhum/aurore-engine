@@ -41,7 +41,7 @@ Animation, audio, clouds and spotlights are not implemented yet. The [roadmap](R
 | Platform | State |
 |---|---|
 | Windows 11 x64, Vulkan | Main platform: engine, editor, tests |
-| macOS on Apple Silicon | In progress: the toolchain and dependencies build, the engine does not yet |
+| macOS on Apple Silicon | In progress: the engine modules and shader tools build, without rendering or the editor yet |
 
 ## Build and run on Windows
 
@@ -63,7 +63,7 @@ Open the editor on a temporary copy of the sample project:
 ```
 
 Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json` and `terrain_scene.json`.
-On an Apple Silicon Mac, the engine core builds and passes its tests, without rendering or the editor yet: follow the [macOS guide](docs/setup/macos.md).
+On an Apple Silicon Mac, the engine modules and shader tools build and pass their tests, without rendering or the editor yet: follow the [macOS guide](docs/setup/macos.md).
 
 ## Repository layout
 

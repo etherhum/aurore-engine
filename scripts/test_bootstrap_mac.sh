@@ -60,10 +60,7 @@ expect_failure "dev.sh without vcpkg" "no bootstrapped checkout" env VCPKG_ROOT=
 expect_failure "dev.sh with another command's option" "build does not take --label" "$dev" build --label core
 expect_failure "dev.sh option without a value" "--preset needs a value" "$dev" test --preset
 expect_failure "dev.sh with a Windows preset" "msvc-debug is not a macOS preset" "$dev" configure --preset msvc-debug
-if ! env AURORE_SLANGC="$work/none" "$script" env >/dev/null; then
-    echo "FAIL the engine core build must not need slangc" >&2
-    failed=$((failed + 1))
-fi
+expect_failure "dev.sh without slangc" "slangc not found" env AURORE_SLANGC="$work/none" "$dev" configure
 
 fake "$work/old/slangc" arm64 2025.1.0
 expect_failure "slangc of another release" "2025.1.0 is not the pinned" \

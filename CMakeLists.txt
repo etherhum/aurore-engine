@@ -64,11 +64,11 @@ option(AURORE_BUILD_SAMPLES "Build Aurore sample applications" ON)
 option(AURORE_BUILD_BENCHMARKS "Build Aurore benchmark executables" ON)
 option(AURORE_BUILD_EDITOR "Build the Aurore editor" ON)
 
-# macOS builds the engine core only: no shader, renderer, editor logic or CLI yet. 0047:T006
-# ports the shader tools and 0047:T015 the rest of the CPU code; this switch then goes away.
-set(AURORE_CORE_ONLY OFF)
+# macOS builds the engine modules and the shader tools, but not the editor logic and the CLI yet,
+# nor the test executable that links them. 0047:T015 ports those; this switch then goes away.
+set(AURORE_ENGINE_ONLY OFF)
 if (APPLE)
-    set(AURORE_CORE_ONLY ON)
+    set(AURORE_ENGINE_ONLY ON)
     if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
         message(FATAL_ERROR "macOS needs a native arm64 AppleClang build (ADR-0047), not "
             "${CMAKE_CXX_COMPILER_ID} for ${CMAKE_SYSTEM_PROCESSOR}. See docs/setup/macos.md.")
@@ -144,12 +144,10 @@ if (AURORE_ENABLE_ASAN OR AURORE_ENABLE_UBSAN)
     endif()
 endif()
 
-if (NOT AURORE_CORE_ONLY)
-    include(cmake/AuroreShaders.cmake)
+include(cmake/AuroreShaders.cmake)
 
-    # The build tool behind engine/gpu_layouts.
-    add_subdirectory(tools/gpu_layout_gen)
-endif()
+# The build tool behind engine/gpu_layouts.
+add_subdirectory(tools/gpu_layout_gen)
 
 # Concrete engine modules and the consumer umbrella target.
 find_package(enkiTS CONFIG REQUIRED)
@@ -167,7 +165,7 @@ endfunction()
 
 add_subdirectory(engine)
 
-if (NOT AURORE_CORE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
+if (NOT AURORE_ENGINE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
     add_subdirectory(tools/aurore_cli)
 endif()
 
@@ -181,7 +179,7 @@ endif()
 
 # The editor directory also defines aurore_editor_core, the editor's ImGui-free logic
 # that the tests link (0041:T001); the executable itself needs AURORE_BUILD_EDITOR.
-if (NOT AURORE_CORE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
+if (NOT AURORE_ENGINE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
     add_subdirectory(editor)
 endif()
 

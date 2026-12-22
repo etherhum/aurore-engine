@@ -4,6 +4,7 @@
 #include <aurore/shader_system/permutation.hpp>
 
 #include <filesystem>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -47,9 +48,9 @@ struct CompileRequest {
 // do with a failure - e.g. hot reload (T008) catches this and keeps the
 // previously working pipeline rather than propagating it.
 //
-// Windows-only for now (uses the Win32 process API directly), matching
-// engine/platform's current Windows-only scope (ADR-0001: portability
-// preserved by design, no other platform targeted yet).
-[[nodiscard]] CompiledShader compile(const CompileRequest& request);
+// `stop` ends slangc early; the call then throws std::runtime_error too.
+// Windows and macOS (0047:T006).
+[[nodiscard]] CompiledShader compile(const CompileRequest& request,
+                                     const std::stop_token& stop = {});
 
 } // namespace aurore::shader_system

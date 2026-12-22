@@ -2,22 +2,22 @@
 #include <aurore/shader_system/shader_compiler.hpp>
 
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
-// Windows-only implementation (see shader_compiler.hpp) - uses the Win32
-// process API directly to synchronously spawn slangc and capture its
-// combined stdout/stderr via a redirected log file (simpler and just as
-// robust as pipes for a short-lived, non-interactive child process, and
-// avoids pipe-buffer-full deadlocks entirely).
-#include <windows.h>
+#include "host_process.hpp"
 
 namespace aurore::shader_system {
 
 namespace {
 
-std::filesystem::path locate_slangc() {
+// The slangc to run, in UTF-8.
+std::string locate_slangc() {
+#ifdef _WIN32
     char* vulkan_sdk = nullptr;
     std::size_t vulkan_sdk_len = 0;
     if (_dupenv_s(&vulkan_sdk, &vulkan_sdk_len, "VULKAN_SDK") == 0 && vulkan_sdk != nullptr) {
@@ -25,11 +25,15 @@ std::filesystem::path locate_slangc() {
             std::filesystem::path(vulkan_sdk) / "Bin" / "slangc.exe";
         free(vulkan_sdk);
         if (std::filesystem::exists(candidate)) {
-            return candidate;
+            return core::to_utf8(candidate);
         }
     }
-    // Fall back to letting CreateProcessW resolve it via PATH.
-    return "slangc.exe";
+    return "slangc.exe"; // looked up in PATH
+#else
+    // The one that built the shaders, unless AURORE_SLANGC names another (docs/setup/macos.md).
+    const char* chosen = std::getenv("AURORE_SLANGC");
+    return chosen != nullptr ? chosen : AURORE_SLANGC_EXECUTABLE;
+#endif
 }
 
 std::string read_file_text(const std::filesystem::path& path) {
@@ -43,12 +47,12 @@ std::string read_file_text(const std::filesystem::path& path) {
 }
 
 // slangc's arguments for one output format.
-std::wstring_view target_arguments(rhi::ShaderFormat format) {
+std::vector<std::string> target_arguments(rhi::ShaderFormat format) {
     switch (format) {
     case rhi::ShaderFormat::Spirv:
-        return L"-target spirv -profile spirv_1_6";
+        return {"-target", "spirv", "-profile", "spirv_1_6"};
     case rhi::ShaderFormat::MetalSource:
-        return L"-target metal";
+        return {"-target", "metal"};
     case rhi::ShaderFormat::Unknown:
         break;
     }
@@ -76,55 +80,6 @@ std::vector<std::uint8_t> read_code(const std::filesystem::path& path) {
     return bytes;
 }
 
-// Runs `command_line` synchronously with stdout+stderr redirected to
-// `log_path`. Returns the child process's exit code.
-DWORD run_process(std::wstring command_line, const std::filesystem::path& log_path) {
-    SECURITY_ATTRIBUTES inheritable{};
-    inheritable.nLength = sizeof(inheritable);
-    inheritable.bInheritHandle = TRUE;
-
-    const HANDLE log_handle =
-        CreateFileW(log_path.wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inheritable,
-                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (log_handle == INVALID_HANDLE_VALUE) {
-        throw std::runtime_error("aurore::shader_system: failed to create slangc log file at " +
-                                 core::to_utf8(log_path));
-    }
-
-    STARTUPINFOW startup_info{};
-    startup_info.cb = sizeof(startup_info);
-    startup_info.dwFlags = STARTF_USESTDHANDLES;
-    startup_info.hStdOutput = log_handle;
-    startup_info.hStdError = log_handle;
-    startup_info.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-
-    PROCESS_INFORMATION process_info{};
-
-    // CreateProcessW requires a mutable command-line buffer.
-    command_line.push_back(L'\0');
-
-    const BOOL created =
-        CreateProcessW(nullptr, command_line.data(), nullptr, nullptr, /*bInheritHandles=*/TRUE, 0,
-                       nullptr, nullptr, &startup_info, &process_info);
-
-    CloseHandle(log_handle);
-
-    if (!created) {
-        throw std::runtime_error(
-            "aurore::shader_system: failed to launch slangc (CreateProcessW failed)");
-    }
-
-    WaitForSingleObject(process_info.hProcess, INFINITE);
-
-    DWORD exit_code = 1;
-    GetExitCodeProcess(process_info.hProcess, &exit_code);
-
-    CloseHandle(process_info.hProcess);
-    CloseHandle(process_info.hThread);
-
-    return exit_code;
-}
-
 } // namespace
 
 std::string_view code_file_extension(rhi::ShaderFormat format) {
@@ -139,8 +94,8 @@ std::string_view code_file_extension(rhi::ShaderFormat format) {
     throw std::invalid_argument("aurore::shader_system: no shader format given");
 }
 
-CompiledShader compile(const CompileRequest& request) {
-    const std::wstring_view target = target_arguments(request.format);
+CompiledShader compile(const CompileRequest& request, const std::stop_token& stop) {
+    const std::vector<std::string> target = target_arguments(request.format);
     const std::filesystem::path intermediate_dir = request.intermediate_dir.empty()
                                                        ? std::filesystem::temp_directory_path()
                                                        : request.intermediate_dir;
@@ -160,34 +115,44 @@ CompiledShader compile(const CompileRequest& request) {
     const std::filesystem::path log_path =
         intermediate_dir / core::path_from_utf8(base_name + ".log");
 
-    std::wstring command_line =
-        L"\"" + locate_slangc().wstring() + L"\" \"" + request.source_path.wstring() + L"\"" +
-        // -matrix-layout-row-major: Slang's flag naming is the
-        // *opposite* of SPIR-V/GLSL terminology (see research.md/
-        // ADR-0007) - this produces the ColMajor SPIR-V decoration
-        // matching glm::mat4's default (column-major) memory layout,
-        // which all of Aurore's C++ side assumes for push
-        // constants/uniforms. See also textured_mesh.vert.slang's
-        // comment on Slang's mul() operand order.
-        L" " + std::wstring(target) + L" -matrix-layout-row-major -entry " +
-        core::utf8_to_wide(request.entry_point) + L" -I \"" +
-        request.source_path.parent_path().wstring() + L"\"" + L" -depfile \"" + dep_path.wstring() +
-        L"\"" + L" -reflection-json \"" + json_path.wstring() + L"\"" + L" -o \"" +
-        code_path.wstring() + L"\"";
-
+    std::vector<std::string> arguments{locate_slangc(), core::to_utf8(request.source_path)};
+    arguments.insert(arguments.end(), target.begin(), target.end());
+    arguments.insert(arguments.end(),
+                     {
+                         // Slang's flag naming is the *opposite* of SPIR-V/GLSL terminology (see
+                         // research.md/ADR-0007) - this produces the ColMajor SPIR-V decoration
+                         // matching glm::mat4's default (column-major) memory layout, which all of
+                         // Aurore's C++ side assumes for push constants/uniforms. See also
+                         // textured_mesh.vert.slang's comment on Slang's mul() operand order.
+                         "-matrix-layout-row-major",
+                         "-entry",
+                         request.entry_point,
+                         "-I",
+                         core::to_utf8(request.source_path.parent_path()),
+                         "-depfile",
+                         core::to_utf8(dep_path),
+                         "-reflection-json",
+                         core::to_utf8(json_path),
+                         "-o",
+                         core::to_utf8(code_path),
+                     });
     for (const auto& [key, value] : request.defines) {
-        command_line += L" -D" + core::utf8_to_wide(key) + L"=" + core::utf8_to_wide(value);
+        arguments.push_back(std::string("-D").append(key).append("=").append(value));
     }
 
-    const DWORD exit_code = run_process(command_line, log_path);
+    const std::optional<int> exit_code = run_process(arguments, log_path, stop);
     const std::string log_text = read_file_text(log_path);
     std::error_code ignored;
     std::filesystem::remove(log_path, ignored);
 
-    if (exit_code != 0) {
+    if (!exit_code) {
+        throw std::runtime_error("aurore::shader_system: stopped compiling " +
+                                 core::to_utf8(request.source_path));
+    }
+    if (*exit_code != 0) {
         throw std::runtime_error("aurore::shader_system: slangc failed compiling " +
                                  core::to_utf8(request.source_path) + " (exit code " +
-                                 std::to_string(exit_code) + "):\n" + log_text);
+                                 std::to_string(*exit_code) + "):\n" + log_text);
     }
 
     CompiledShader result;
