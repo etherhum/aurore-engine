@@ -42,6 +42,15 @@ enum class CompareOp {
     GreaterOrEqual,
 };
 
+// How a pipeline's colour output combines with its colour attachment (ADR-0047 Decision 3).
+// Opaque, the default, replaces the attachment. StraightAlpha takes non-premultiplied colour
+// over the attachment: rgb = src.rgb * src.a + dst.rgb * (1 - src.a) and
+// a = src.a + dst.a * (1 - src.a). An sRGB attachment blends in linear space.
+enum class BlendMode : std::uint8_t {
+    Opaque,
+    StraightAlpha,
+};
+
 struct VertexAttribute {
     std::uint32_t location = 0;
     std::uint32_t binding = 0;
@@ -79,6 +88,8 @@ struct GraphicsPipelineDesc {
     // One optional unsigned output (ADR-0017); absent when Undefined.
     // Only R32G32_UINT is supported; depth-only pipelines cannot use it.
     Format auxiliary_color_attachment_format = Format::Undefined;
+    // Applies to the primary colour attachment only; see blend_mode_error.
+    BlendMode blend = BlendMode::Opaque;
 
     // Depth testing; off by default (no depth attachment).
     bool depth_test_enable = false;
@@ -114,6 +125,27 @@ struct ComputePipelineDesc {
     }
     if (size > max_size) {
         return "the push-constant size exceeds the device limit";
+    }
+    return nullptr;
+}
+
+// Why `desc` cannot use its blend mode, or nullptr when it can. Blending needs a colour
+// attachment that takes it: a depth-only pipeline has none, and the unsigned auxiliary attachment
+// cannot blend while every attachment shares one blend state. Pipeline creation throws
+// std::invalid_argument for a description this refuses.
+[[nodiscard]] constexpr const char* blend_mode_error(const GraphicsPipelineDesc& desc) noexcept {
+    if (desc.blend == BlendMode::Opaque) {
+        return nullptr;
+    }
+    if (desc.depth_only) {
+        return "a depth-only pipeline cannot blend";
+    }
+    if (desc.auxiliary_color_attachment_format != Format::Undefined) {
+        return "a pipeline with an auxiliary attachment cannot blend";
+    }
+    if (desc.color_attachment_format == Format::R32G32_UINT ||
+        desc.color_attachment_format == Format::D32_SFLOAT) {
+        return "the colour attachment format cannot blend";
     }
     return nullptr;
 }

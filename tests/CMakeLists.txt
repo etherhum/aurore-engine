@@ -294,6 +294,7 @@ if (WIN32)
         test_gpu_frame_recovery.cpp
         test_gpu_render_graph.cpp
         test_gpu_timestamps.cpp
+        test_gpu_ui_draws.cpp
         test_upload_service.cpp
         test_vulkan_readback.cpp
         test_vulkan_translation.cpp

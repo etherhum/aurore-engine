@@ -92,6 +92,14 @@ void VulkanCommandList::wait(QueuePoint point) {
     }
 }
 
+std::uint32_t VulkanCommandList::frame_slot() const {
+    if (frame_commands_ == nullptr || sets_.arena == VulkanBindGroups::kJobArena) {
+        throw std::logic_error("a compute job has no frame slot");
+    }
+    // The frame's bind-group arena is its frame context slot (VulkanDevice::record_frame).
+    return static_cast<std::uint32_t>(sets_.arena);
+}
+
 bool VulkanCommandList::compute_only() const noexcept {
     return queue_ == QueueType::AsyncCompute || sets_.arena == VulkanBindGroups::kJobArena;
 }
@@ -145,6 +153,7 @@ void VulkanCommandList::begin_attachments(std::span<const VkRenderingAttachmentI
                               .maxDepth = 1.0F};
     vkCmdSetViewport(commands(), 0, 1, &viewport);
     vkCmdSetScissor(commands(), 0, 1, &area);
+    render_area_ = extent;
 }
 
 void VulkanCommandList::begin_rendering(const float clear_color[4], ImageHandle depth_image,
@@ -165,6 +174,24 @@ void VulkanCommandList::begin_rendering(const float clear_color[4], ImageHandle 
 void VulkanCommandList::end_rendering() {
     require_graphics("end_rendering");
     vkCmdEndRendering(commands());
+    render_area_.reset();
+}
+
+void VulkanCommandList::set_scissor(const ScissorRect& rect) {
+    require_graphics("set_scissor");
+    if (!render_area_) {
+        throw std::logic_error("set_scissor: no rendering is open");
+    }
+    const std::optional<ScissorRect> clipped =
+        clip_scissor(rect, render_area_->width, render_area_->height);
+    if (!clipped) {
+        throw std::invalid_argument("set_scissor: the rectangle extends beyond 32 bits");
+    }
+    // Inside the render area, whose extent fits a signed offset (maxFramebufferWidth).
+    const VkRect2D scissor{
+        .offset = {static_cast<std::int32_t>(clipped->x), static_cast<std::int32_t>(clipped->y)},
+        .extent = {clipped->width, clipped->height}};
+    vkCmdSetScissor(commands(), 0, 1, &scissor);
 }
 
 void VulkanCommandList::begin_offscreen_rendering(const OffscreenRenderingDesc& desc) {

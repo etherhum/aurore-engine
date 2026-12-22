@@ -5,9 +5,11 @@
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/sync.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -43,6 +45,36 @@ struct OffscreenRenderingDesc {
     std::uint32_t depth_layer = 0;
 };
 
+// A clip rectangle in pixels of the current rendering, from its top-left corner (ADR-0047
+// Decision 3). kWholeRenderArea covers any rendering.
+struct ScissorRect {
+    std::uint32_t x = 0;
+    std::uint32_t y = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+
+    friend constexpr bool operator==(const ScissorRect&, const ScissorRect&) noexcept = default;
+};
+inline constexpr ScissorRect kWholeRenderArea{
+    .x = 0, .y = 0, .width = ~std::uint32_t{0}, .height = ~std::uint32_t{0}};
+
+// The rectangle CommandList::set_scissor applies in a render area of `area_width` x
+// `area_height` pixels: the intersection of both, empty (zero width or height) when they do not
+// overlap. nullopt for an invalid rectangle, whose right or bottom edge is beyond 32 bits.
+[[nodiscard]] constexpr std::optional<ScissorRect>
+clip_scissor(const ScissorRect& rect, std::uint32_t area_width,
+             std::uint32_t area_height) noexcept {
+    constexpr std::uint32_t kMax = ~std::uint32_t{0};
+    if (rect.width > kMax - rect.x || rect.height > kMax - rect.y) {
+        return std::nullopt;
+    }
+    const std::uint32_t left = std::min(rect.x, area_width);
+    const std::uint32_t top = std::min(rect.y, area_height);
+    const std::uint32_t right = std::min(rect.x + rect.width, area_width);
+    const std::uint32_t bottom = std::min(rect.y + rect.height, area_height);
+    return ScissorRect{.x = left, .y = top, .width = right - left, .height = bottom - top};
+}
+
 // Records GPU commands for one frame (Device::render_frame) or one compute job
 // (Device::run_compute_job); never constructed by callers. Backend-free (ADR-0003).
 class CommandList {
@@ -76,6 +108,16 @@ public:
     // already waited for, records nothing.
     virtual void wait(QueuePoint /*point*/) {}
 
+    // The frame ring slot this frame records into, below Device::frames_in_flight() (ADR-0047
+    // Decision 3). When the recording callback of Device::render_frame starts, the previous frame
+    // of this slot has completed on the GPU, so data that belongs to the slot (a CpuToGpu range
+    // per slot, written during recording) has no GPU reader left; it stays in use until the
+    // slot's next recording starts. Each frame that runs its callback takes the next slot in
+    // turn, even if the callback throws; a skipped frame (render_frame returning false without
+    // calling it) takes none. The async_compute() list returns the same slot. A compute job has
+    // no slot: its list throws std::logic_error.
+    [[nodiscard]] virtual std::uint32_t frame_slot() const = 0;
+
     // Transitions the current swapchain image between states (ADR-0006). The device's frame
     // orchestration calls it around begin_rendering()/end_rendering().
     virtual void transition_swapchain_image(SwapchainImageBarrier barrier) = 0;
@@ -101,6 +143,13 @@ public:
     // owns first-use and same-state reuse barriers. Auxiliary clears are
     // unsigned words, never floats. Pair with end_rendering().
     virtual void begin_offscreen_rendering(const OffscreenRenderingDesc& desc) = 0;
+
+    // Limits the draws that follow in the current rendering to `rect`, clipped to the render
+    // area by clip_scissor; an empty result draws nothing. Every begin_* call resets the scissor
+    // to the whole render area, so nothing carries over from one rendering to the next. Throws
+    // std::invalid_argument for a rectangle clip_scissor rejects and std::logic_error outside a
+    // rendering or in a compute list; nothing is recorded then.
+    virtual void set_scissor(const ScissorRect& rect) = 0;
 
     virtual void bind_pipeline(PipelineHandle pipeline) = 0;
     virtual void bind_vertex_buffer(BufferHandle buffer) = 0;

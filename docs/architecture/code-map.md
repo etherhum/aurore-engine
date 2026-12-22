@@ -44,7 +44,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core, platform_common | 50 | 8211 | 102k |
+| `rhi` | core, platform_common | 50 | 8338 | 104k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1955 | 22k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 135 | 22200 | 279k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 6 | 1899 | 27k |
-| `tests/` | 183 | 57913 | 737k |
+| `tests/` | 184 | 58367 | 743k |
 | `shaders/` | 60 | 4572 | 60k |
 
 ### Most-included project headers
@@ -148,6 +148,12 @@ Read these in ranges.
   Push constants after every `bind_pipeline`.
 - The RHI has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the
   scene renderer binds three streams, 0021:T001).
+- UI drawing primitives (ADR-0047 Decision 3, 0047:T011): `GraphicsPipelineDesc::blend` opts
+  into straight alpha (`blend_mode_error` refuses depth-only, auxiliary and integer targets);
+  `CommandList::set_scissor` clips the draws that follow to the render area, and every
+  `begin_*` resets it. Data rewritten each frame goes in one CpuToGpu range per
+  `CommandList::frame_slot()`, written while recording: that slot's previous frame has then
+  completed, whatever frames were skipped or failed (`tests/test_gpu_ui_draws.cpp`).
 - Scene v6 stores a persistent `guid` alongside the file-local `id`. Versions 1-5
   migrate on load (ADR-0040). The scene keeps terrain data
   in `.r16`/`.splat` and vegetation instances in `.veg` sidecar files, and the fog

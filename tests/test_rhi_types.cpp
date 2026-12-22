@@ -1,3 +1,4 @@
+#include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/pipeline.hpp>
@@ -43,6 +44,69 @@ TEST_CASE("a pipeline's push-constant size is a multiple of 4 within the device 
     CHECK(push_constant_size_error(132, 256) == nullptr);
     CHECK(push_constant_size_error(132, 128) != nullptr);
     CHECK(push_constant_size_error(70, 128) != nullptr);
+}
+
+TEST_CASE("only a pipeline with one blendable colour attachment may blend", "[rhi]") {
+    const auto desc = [](BlendMode blend) {
+        GraphicsPipelineDesc pipeline{};
+        pipeline.blend = blend;
+        pipeline.color_attachment_format = Format::R8G8B8A8_SRGB;
+        return pipeline;
+    };
+    // Opaque stays the default and is always accepted, as before the blend mode existed.
+    CHECK(GraphicsPipelineDesc{}.blend == BlendMode::Opaque);
+    GraphicsPipelineDesc opaque = desc(BlendMode::Opaque);
+    opaque.auxiliary_color_attachment_format = Format::R32G32_UINT;
+    CHECK(blend_mode_error(opaque) == nullptr);
+    opaque.depth_only = true;
+    CHECK(blend_mode_error(opaque) == nullptr);
+
+    CHECK(blend_mode_error(desc(BlendMode::StraightAlpha)) == nullptr);
+    GraphicsPipelineDesc swapchain = desc(BlendMode::StraightAlpha);
+    swapchain.color_attachment_format = Format::Undefined; // the swapchain's format
+    CHECK(blend_mode_error(swapchain) == nullptr);
+    GraphicsPipelineDesc hdr = desc(BlendMode::StraightAlpha);
+    hdr.color_attachment_format = Format::R16G16B16A16_SFLOAT;
+    CHECK(blend_mode_error(hdr) == nullptr);
+
+    GraphicsPipelineDesc depth_only = desc(BlendMode::StraightAlpha);
+    depth_only.depth_only = true;
+    CHECK(blend_mode_error(depth_only) != nullptr);
+    GraphicsPipelineDesc auxiliary = desc(BlendMode::StraightAlpha);
+    auxiliary.auxiliary_color_attachment_format = Format::R32G32_UINT;
+    CHECK(blend_mode_error(auxiliary) != nullptr);
+    GraphicsPipelineDesc integer = desc(BlendMode::StraightAlpha);
+    integer.color_attachment_format = Format::R32G32_UINT;
+    CHECK(blend_mode_error(integer) != nullptr);
+}
+
+TEST_CASE("a scissor is clipped to the render area and rejected beyond 32 bits", "[rhi]") {
+    using Rect = ScissorRect;
+    CHECK(clip_scissor({.x = 4, .y = 2, .width = 8, .height = 6}, 16, 16) ==
+          Rect{.x = 4, .y = 2, .width = 8, .height = 6});
+    CHECK(clip_scissor(kWholeRenderArea, 16, 9) == Rect{.x = 0, .y = 0, .width = 16, .height = 9});
+    // Partly outside: the overlap. Edges exactly on the area's border stay whole.
+    CHECK(clip_scissor({.x = 12, .y = 0, .width = 100, .height = 4}, 16, 16) ==
+          Rect{.x = 12, .y = 0, .width = 4, .height = 4});
+    CHECK(clip_scissor({.x = 0, .y = 0, .width = 16, .height = 16}, 16, 16) ==
+          Rect{.x = 0, .y = 0, .width = 16, .height = 16});
+    // Empty: zero-sized, or wholly outside.
+    CHECK(clip_scissor({.x = 3, .y = 3, .width = 0, .height = 5}, 16, 16) ==
+          Rect{.x = 3, .y = 3, .width = 0, .height = 5});
+    const auto outside = clip_scissor({.x = 20, .y = 1, .width = 5, .height = 5}, 16, 16);
+    REQUIRE(outside.has_value());
+    CHECK(outside->width == 0);
+    CHECK(outside->x == 16);
+    const auto below = clip_scissor({.x = 1, .y = 40, .width = 5, .height = 5}, 16, 16);
+    REQUIRE(below.has_value());
+    CHECK(below->height == 0);
+    // An empty render area clips everything.
+    CHECK(clip_scissor(kWholeRenderArea, 0, 0) == Rect{});
+    // Invalid: the right or bottom edge overflows.
+    constexpr std::uint32_t kMax = ~std::uint32_t{0};
+    CHECK_FALSE(clip_scissor({.x = kMax, .y = 0, .width = 2, .height = 2}, 16, 16).has_value());
+    CHECK_FALSE(clip_scissor({.x = 0, .y = 2, .width = 2, .height = kMax}, 16, 16).has_value());
+    CHECK(clip_scissor({.x = kMax, .y = 0, .width = 0, .height = 2}, 16, 16).has_value());
 }
 
 TEST_CASE("a pipeline refuses shader code of another format or stage", "[rhi]") {
