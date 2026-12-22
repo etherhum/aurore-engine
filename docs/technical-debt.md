@@ -290,3 +290,12 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   - Not measured: Release or clang timings, a 4096-wide environment, the thumbnail cost with an environment (waived), displays other than 100% scale.
 - **Resolution / exit:** fix each with a behavioural test when the owning code is next changed (M23 touches `LightData`, the light shaders and the editor's light surface); none blocks a feature.
 - **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task).
+
+### TD-0012 — enkiTS 1.12 counts finished graph dependencies without acquiring
+
+- **Classification / status:** accepted debt in a dependency; OPEN; low. Found by 0047:T005 on 2026-12-22 with ThreadSanitizer, which the Windows toolchain does not have.
+- **Owner:** [0047:T005](../.specify/specs/0047-cross-platform/tasks.md); the next task that updates enkiTS.
+- **Impact:** `TaskScheduler::TaskComplete` increments `m_DependenciesCompletedCount` with release order only (also on upstream's main branch that day). A graph node with several predecessors was therefore ordered only after the last one to finish, and an arm64 processor could show it stale data from the others. No wrong value was seen in 6.8 million joins on an M2 Pro, and no engine code runs such a graph yet.
+- **Workaround:** `Pool::run` makes such a node acquire the completion of each predecessor first; a [test](../tests/test_job_system.cpp) covers it. ThreadSanitizer still reports `Dependency::ClearDependency` against the plain read of `m_DependenciesCount` in `TaskComplete`. That read precedes the release increment that leads to the write, so arm64 cannot reorder them.
+- **Resolution / exit:** an enkiTS release that increments with `memory_order_acq_rel`; then remove the workaround and check again with ThreadSanitizer.
+- **Reason deferred / trigger:** patching the port changes a dependency on every platform, which needs approval.

@@ -1,0 +1,66 @@
+{
+  "benchmark": "job_system_array_sum and physics_forest on macOS",
+  "date": "2026-12-22",
+  "cpu": "Apple M2 Pro (8 performance and 4 efficiency cores), 16 GB",
+  "platform": "macOS 27.3.1 arm64, on mains power, no thermal or performance warning",
+  "compiler": "AppleClang 21.0.0 (clang-2100.5.3.3), Xcode 27.3 (27C47)",
+  "before": "203314ee845ace70fb79438b73467db62178b612, workers at the default quality of service class",
+  "after": "174d30d5009b696292bd433c4d6c42619208477e, workers at QOS_CLASS_USER_INITIATED",
+  "command": "./build/<preset>/benchmarks/aurore_bench_job_system and aurore_bench_physics_forest",
+  "method": "The workloads of job-system-baseline.json and physics-forest-baseline.json. Fresh processes, before and after alternating: seven each in macos-release, three of the forest in macos-debug. The loaded series ran beside twelve busy `yes` processes. Values are medians over the processes, tick_p99_ms the median of each process's 99th percentile, samples in process order.",
+  "job_system": {
+    "preset": "macos-release",
+    "worker_count": 12,
+    "chunk_count": 8,
+    "idle": {
+      "before": {
+        "single_threaded_ms": [44.727, 44.607, 44.337, 44.726, 44.673, 44.623, 44.876],
+        "parallel_ms": [2.107, 2.11, 2.127, 2.072, 2.102, 2.098, 2.091],
+        "median_single_threaded_ms": 44.673,
+        "median_parallel_ms": 2.102
+      },
+      "after": {
+        "single_threaded_ms": [44.754, 44.696, 46.369, 46.488, 44.843, 45.255, 45.151],
+        "parallel_ms": [2.076, 2.054, 2.117, 2.1, 2.366, 2.147, 2.054],
+        "median_single_threaded_ms": 45.151,
+        "median_parallel_ms": 2.1
+      }
+    },
+    "loaded": {
+      "before": {
+        "single_threaded_ms": [48.747, 47.118, 47.018, 54.283, 47.219, 47.124, 47.14],
+        "parallel_ms": [2.577, 5.791, 2.545, 3.457, 3.304, 4.15, 6.302],
+        "median_single_threaded_ms": 47.14,
+        "median_parallel_ms": 3.457
+      },
+      "after": {
+        "single_threaded_ms": [74.402, 51.512, 48.74, 47.12, 47.243, 55.021, 47.015],
+        "parallel_ms": [2.652, 4.702, 2.63, 2.688, 3.436, 3.391, 4.116],
+        "median_single_threaded_ms": 48.74,
+        "median_parallel_ms": 3.391
+      }
+    }
+  },
+  "physics_forest": {
+    "macos-release": {
+      "before": [
+        {"trees": 1000, "bodies": 17, "play_start_ms": 0.864, "tick_median_ms": 0.0042, "tick_p99_ms": 0.0112},
+        {"trees": 10000, "bodies": 49, "play_start_ms": 4.218, "tick_median_ms": 0.0034, "tick_p99_ms": 0.0091},
+        {"trees": 50000, "bodies": 209, "play_start_ms": 15.753, "tick_median_ms": 0.003, "tick_p99_ms": 0.0076}
+      ],
+      "after": [
+        {"trees": 1000, "bodies": 17, "play_start_ms": 0.797, "tick_median_ms": 0.0042, "tick_p99_ms": 0.0106},
+        {"trees": 10000, "bodies": 49, "play_start_ms": 4.074, "tick_median_ms": 0.0036, "tick_p99_ms": 0.0092},
+        {"trees": 50000, "bodies": 209, "play_start_ms": 15.879, "tick_median_ms": 0.003, "tick_p99_ms": 0.0075}
+      ]
+    },
+    "macos-debug": {
+      "after": [
+        {"trees": 1000, "bodies": 17, "play_start_ms": 8.208, "tick_median_ms": 0.0515, "tick_p99_ms": 0.1785},
+        {"trees": 10000, "bodies": 49, "play_start_ms": 41.917, "tick_median_ms": 0.0465, "tick_p99_ms": 0.1365},
+        {"trees": 50000, "bodies": 209, "play_start_ms": 213.954, "tick_median_ms": 0.055, "tick_p99_ms": 0.1646}
+      ]
+    }
+  },
+  "interpretation": "The class changes no idle median beyond the spread of the samples. The loaded samples are too scattered to rank the two. Compare only runs of the same host: compilers, cores and build flags differ from the Windows files."
+}

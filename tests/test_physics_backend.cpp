@@ -122,12 +122,15 @@ TEST_CASE("Repeated worlds on the engine pool match a pool of one worker", "[phy
         auto backend = PhysicsBackend::create(pool);
         backend->create_body(floor_desc());
         std::vector<BodyHandle> bodies;
+        bodies.reserve(48);
         for (int i = 0; i < 48; ++i) {
+            const int layer = i / 4;
             bodies.push_back(backend->create_body(box_desc(
-                {static_cast<float>(i % 4) - 1.5F, 1.0F + (static_cast<float>(i / 4) * 1.1F),
+                {static_cast<float>(i % 4) - 1.5F, 1.0F + (static_cast<float>(layer) * 1.1F),
                  static_cast<float>(i % 3) - 1.0F})));
         }
         std::vector<std::uint32_t> bits;
+        bits.reserve(bodies.size() * 7);
         for (int i = 0; i < 90; ++i) {
             backend->step_one_tick();
         }

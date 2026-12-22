@@ -170,6 +170,7 @@ bool Pool::run(std::span<const Node> graph) {
             // finish is ordered before this job. Arm processors could show it stale data from the
             // others. Each is already complete: acquiring that fact makes what it wrote visible.
             std::vector<const enki::ICompletable*> before;
+            before.reserve(node.after.size());
             for (auto index : node.after) {
                 before.push_back(tasks[index]->completion());
             }

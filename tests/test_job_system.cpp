@@ -90,6 +90,8 @@ TEST_CASE("A job that joins others on any thread sees everything they wrote", "[
     std::array<Cell, 8> cells{};
     std::vector<Node> graph;
     std::vector<std::size_t> all;
+    graph.reserve(cells.size() + 1);
+    all.reserve(cells.size());
     int round = 0;
     int stale = 0;
     int joins = 0;
