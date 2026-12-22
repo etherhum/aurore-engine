@@ -44,7 +44,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core, platform_common | 50 | 8211 | 102k |
+| `rhi` | core, platform_common | 50 | 8338 | 104k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1955 | 22k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 135 | 22200 | 279k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 6 | 1899 | 27k |
-| `tests/` | 183 | 57913 | 737k |
+| `tests/` | 184 | 58367 | 743k |
 | `shaders/` | 60 | 4572 | 60k |
 
 ### Most-included project headers

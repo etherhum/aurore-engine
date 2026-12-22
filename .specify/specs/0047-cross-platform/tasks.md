@@ -183,7 +183,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-22, 7a1c3051, the user's second session with mac_platform_demo. Its log: "essai" returned as essai.scene.json (new), and level.scene.json accepted as existing. The user's report, not in a log: Cancel on the engine's replace question goes back to the panel, macOS asks before replacing a name typed in full, and notes.txt is greyed out until the filter is "All files".
   PR: #11 https://github.com/etherhum/aurore-engine/pull/11
 
-- [~] T011 — Support portable UI draws in the RHI.
+- [x] T011 — Support portable UI draws in the RHI.
   Weight: heavy
   Host: windows
   Depends on: T002
@@ -192,8 +192,10 @@ Status: IN_PROGRESS
   Read: imgui.md, ADR-0043, engine/rhi/include/aurore/rhi, engine/rhi/vulkan/src and tests/test_gpu_frame_recovery.cpp.
   Acceptance: GPU readback confirms alpha and clip boundaries, including empty and invalid rectangles. No stale state or overwriting in-flight ranges after skipped, failed or recovered frames.
   Validation: W RHI and graph tests, GPU readback, G and validation logs through teardown. Compare opaque pipeline output.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, 6443a28, Windows 11, AMD RX 7900 XTX (driver 2.0.416), msvc-debug. Approval: ADR-0047 Decision 3 (2026-12-21) covers blending, scissors and the reuse contract; frames_in_flight() could not name a completed slot, so CommandList::frame_slot() was added. Opaque stays the default; blend_mode_error refuses depth-only, auxiliary and integer targets; set_scissor clips to the render area and every begin_* resets it. ./scripts/dev.ps1 test: 1451/1451, with new [rhi] cases for blend_mode_error and clip_scissor. Format passed; dev.ps1 tidy on 351 files passed with no finding in the changed files.
+  Evidence: Same revision and GPU, aurore_tests "[gpu]": 10 cases, 398 assertions, all passed, validation=true, no validation error or warning. New tests/test_gpu_ui_draws.cpp reads back alpha over blue in linear space, clip edges of two independent draws, empty, outside, right-edge and invalid rectangles, the reset at the next rendering, opaque output with alpha, and slot reuse over 8 frames rendered without readback, two in flight, with an injected failed frame. Mutation check: frame_slot() fixed at 0 and the scissor dropped made it fail, including overwritten in-flight pixels in frames 1, 3-6.
+  Evidence: Same revision, aurore golden compare (full suite, shared pipeline and rendering paths): clusters, courtyard, fog, foliage, grass, grass_low, noon, sunset, terrain all passed with 0 changed pixels and max error 0 (opaque output unchanged). Each editor.log has validation=true, no VUID or validation message through instance destruction; the only warnings are the known glTF extension notices of the vegetation assets. Run: build/golden-17979497370413290.
+  PR: #12 https://github.com/etherhum/aurore-engine/pull/12
 
 - [ ] T012 — Translate ImGui draw data and manage UI images.
   Weight: heavy
