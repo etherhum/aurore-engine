@@ -1,9 +1,10 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-    Diagnoses the mandatory Windows development toolchain without building.
+    Diagnoses the mandatory development toolchain of this host without building.
 .DESCRIPTION
-    Run from an x64 Visual Studio developer shell. Tool absence, old versions,
+    On macOS it runs `scripts/bootstrap_mac.sh check`, which owns the Mac toolchain.
+    On Windows, run from an x64 Visual Studio developer shell. Tool absence, old versions,
     mixed LLVM installations, failed native commands, and incomplete SDKs are
     FAIL. Vulkan enumeration is not rendering/validation-layer acceptance;
     GPU inventory and RenderDoc remain optional observations.
@@ -15,6 +16,11 @@
 param([switch]$AllowNoVulkanDevice)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+if ($IsMacOS) {
+    & (Join-Path $PSScriptRoot 'bootstrap_mac.sh') check
+    exit $LASTEXITCODE
+}
+if (-not $IsWindows) { throw 'Aurore builds on Windows and macOS only.' }
 $results = @()
 $toolVersions = @{}
 

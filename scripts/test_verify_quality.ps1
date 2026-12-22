@@ -41,9 +41,10 @@ try {
     Write-Fixture 'engine/shared.hpp' 'int shared;'
     $names = @('a', 'b', 'c', 'd')
     foreach ($name in $names) { Write-Fixture "engine/$name.cpp" "int $name;" }
-    function Write-Database([string]$Flag) {
+    $compiler, $otherCompiler = if ($IsWindows) { 'clang-cl', 'cl' } else { 'clang++', 'g++' }
+    function Write-Database([string]$Flag, [string]$Compiler = $compiler) {
         $entries = @($names | ForEach-Object {
-            @{ directory = (Join-Path $root 'build'); file = (Join-Path $root "engine/$_.cpp"); output = "$_.obj"; command = "clang-cl $Flag -c $_.cpp" } })
+            @{ directory = (Join-Path $root 'build'); file = (Join-Path $root "engine/$_.cpp"); output = "$_.obj"; command = "$Compiler $Flag -c $_.cpp" } })
         Write-Fixture 'build/compile_commands.json' (ConvertTo-Json $entries)
     }
     Write-Database '/O2'
@@ -65,7 +66,7 @@ try {
     }
     Write-Fixture 'version.txt' "LLVM version 1.0.0`n  Host CPU: one`n"
     $env:PATH = (Join-Path $root 'bin') + [IO.Path]::PathSeparator + $env:PATH
-    $env:VSCMD_ARG_TGT_ARCH = 'x64'; $env:INCLUDE = 'x'; $env:LIB = 'x'
+    if ($IsWindows) { $env:VSCMD_ARG_TGT_ARCH = 'x64'; $env:INCLUDE = 'x'; $env:LIB = 'x' }
     $cache = @('-ResultCacheDirectory', (Join-Path $root 'results'))
 
     Assert-Run 'without-cache-everything-runs' (Invoke-Tidy @()) 'a.cpp,b.cpp,c.cpp,d.cpp'
@@ -85,6 +86,9 @@ try {
     Assert-Run 'configuration-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
     Write-Database '/Od'
     Assert-Run 'command-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Write-Database '/Od' $otherCompiler
+    Assert-Run 'another-compiler-is-refused' (Invoke-Tidy $cache) '' 1
+    Write-Database '/Od'
     Write-Fixture 'version.txt' "LLVM version 2.0.0`n"
     Assert-Run 'tool-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
     Write-Fixture 'changed.txt' "engine/shared.hpp`n"

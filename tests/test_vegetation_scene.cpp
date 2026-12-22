@@ -41,6 +41,7 @@
 #include <iterator>
 #include <memory>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -157,8 +158,13 @@ std::string merged_png(const MergedTexture& merged) {
     std::string png;
     const int width = static_cast<int>(color.width);
     const int height = static_cast<int>(color.height);
-    REQUIRE(stbi_write_png_to_func(append_png_bytes, &png, width, height, 4, rgba.data(),
-                                   width * 4) != 0);
+    const int stride = width * 4;
+    // As write_view_png. Not a REQUIRE: static analysis does not see one as the end of the case.
+    if (stride < 4 || rgba.size() != static_cast<std::size_t>(stride) * color.height) {
+        throw std::runtime_error("a foliage texture has another size than its pixels");
+    }
+    REQUIRE(stbi_write_png_to_func(append_png_bytes, &png, width, height, 4, rgba.data(), stride) !=
+            0);
     return png;
 }
 

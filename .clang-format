@@ -1,5 +1,5 @@
+# No Language: the style also covers the Objective-C++ of the Mac backend.
 BasedOnStyle: LLVM
-Language: Cpp
 Standard: Latest
 IndentWidth: 4
 ColumnLimit: 100

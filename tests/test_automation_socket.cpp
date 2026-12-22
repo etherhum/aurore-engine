@@ -563,6 +563,7 @@ TEST_CASE("Clients that connect during a shutdown fail or are served, and never 
         auto frames = std::make_unique<Frames>(in(folder.path));
         std::atomic_int ended = 0;
         std::vector<std::jthread> clients;
+        clients.reserve(4);
         for (int i = 0; i < 4; ++i) {
             clients.emplace_back([&] {
                 try {

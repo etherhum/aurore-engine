@@ -1,6 +1,6 @@
 #!/bin/bash
 # Rejection cases of scripts/bootstrap_mac.sh, tools/mac_probe and scripts/dev.sh (0047:T003 and
-# T004): missing tools, wrong versions, wrong architectures, a damaged download, wrong options.
+# T004, T015): missing tools, wrong versions, wrong architectures, damaged downloads, wrong options.
 # Needs a passing `bootstrap_mac.sh check`. No network and no dependency build. Everything it
 # writes is in one temporary directory.
 set -euo pipefail
@@ -71,6 +71,7 @@ expect_failure "dev.sh without vcpkg" "no bootstrapped checkout" env VCPKG_ROOT=
 expect_failure "dev.sh with another command's option" "build does not take --label" "$dev" build --label core
 expect_failure "dev.sh option without a value" "--preset needs a value" "$dev" test --preset
 expect_failure "dev.sh with a Windows preset" "msvc-debug is not a macOS preset" "$dev" configure --preset msvc-debug
+expect_failure "dev.sh format with a preset" "format does not take --preset" "$dev" format --preset macos-debug
 expect_failure "dev.sh without slangc" "slangc not found" env AURORE_SLANGC="$work/none" "$dev" configure
 
 fake "$work/old/slangc" arm64 2025.1.0
@@ -82,6 +83,17 @@ expect_failure "x86_64 slangc" "is not a native arm64 binary (x86_64)" \
 fake "$work/old/ninja" arm64 1.10.2
 expect_failure "Ninja below the minimum" "1.10.2 is below the required 1.11" \
     env PATH="$work/old:$PATH" "$script" check
+
+expect_failure "dev.sh tidy without LLVM" "Run: scripts/bootstrap_mac.sh install-llvm" \
+    env AURORE_LLVM_BIN="$work/none" "$dev" tidy
+fake "$work/llvm-old/clang-format" arm64 20.1.5
+fake "$work/llvm-old/clang-tidy" arm64 20.1.5
+expect_failure "LLVM below the minimum" "20.1.5 is below the required 20.1.8" \
+    env AURORE_LLVM_BIN="$work/llvm-old" "$script" check
+fake "$work/llvm-mixed/clang-format" arm64 22.1.8
+fake "$work/llvm-mixed/clang-tidy" arm64 21.1.0
+expect_failure "two LLVM versions" "clang-format 22.1.8 and clang-tidy 21.1.0 differ" \
+    env AURORE_LLVM_BIN="$work/llvm-mixed" "$script" check
 
 mkdir -p "$work/vcpkg"
 git -C "$work/vcpkg" init --quiet
@@ -104,7 +116,10 @@ fake "$tools/vcpkg/vcpkg" arm64 1.0.0
 echo damaged >"$tools/downloads/slang-2026.13.1-macos-aarch64.tar.gz"
 expect_failure "damaged Slang archive" "does not have the pinned SHA-256" \
     env PATH="$work:$PATH" AURORE_TOOLS_ROOT="$tools" "$script" install
-if [ -e "$tools/slang-2026.13.1" ]; then
+echo damaged >"$tools/downloads/LLVM-22.1.8-macOS-ARM64.tar.xz"
+expect_failure "damaged LLVM archive" "does not have the pinned SHA-256" \
+    env AURORE_TOOLS_ROOT="$tools" "$script" install-llvm
+if [ -e "$tools/slang-2026.13.1" ] || [ -e "$tools/llvm-22.1.8" ]; then
     echo "FAIL a damaged archive was extracted" >&2
     failed=$((failed + 1))
 fi
