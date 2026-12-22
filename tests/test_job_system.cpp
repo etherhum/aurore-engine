@@ -83,11 +83,8 @@ TEST_CASE("Job graph joins both branches and rejects forward edges before launch
 
 TEST_CASE("A job that joins others on any thread sees everything they wrote", "[jobs]") {
     // Plain memory on purpose: ThreadSanitizer checks the ordering on systems that have it.
-    struct alignas(256) Cell {
-        int value = 0;
-    };
     Pool pool({.workers = 3});
-    std::array<Cell, 8> cells{};
+    std::array<int, 8> cells{};
     std::vector<Node> graph;
     std::vector<std::size_t> all;
     graph.reserve(cells.size() + 1);
@@ -96,13 +93,13 @@ TEST_CASE("A job that joins others on any thread sees everything they wrote", "[
     int stale = 0;
     int joins = 0;
     for (std::size_t i = 0; i < cells.size(); ++i) {
-        graph.push_back(Node{[&, i] { cells[i].value = round; }, {}});
+        graph.push_back(Node{[&, i] { cells[i] = round; }, {}});
         all.push_back(i);
     }
     graph.push_back(Node{[&] {
                              ++joins;
-                             for (const auto& cell : cells) {
-                                 stale += cell.value == round ? 0 : 1;
+                             for (const int cell : cells) {
+                                 stale += cell == round ? 0 : 1;
                              }
                          },
                          all});
