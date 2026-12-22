@@ -57,9 +57,10 @@ VkExtent2D choose_swapchain_extent(const VkSurfaceCapabilitiesKHR& capabilities,
 } // namespace
 
 VulkanSwapchain::VulkanSwapchain(VkInstance instance, VkPhysicalDevice physical_device,
-                                 VkDevice device, void* native_window_handle, int width, int height)
+                                 VkDevice device, const platform::NativeWindow& window, int width,
+                                 int height)
     : instance_(instance), physical_device_(physical_device), device_(device) {
-    create_surface(native_window_handle);
+    create_surface(window);
     create_swapchain_and_views(width, height);
 }
 
@@ -104,13 +105,24 @@ VulkanSwapchain& VulkanSwapchain::operator=(VulkanSwapchain&& other) noexcept {
     return *this;
 }
 
-void VulkanSwapchain::create_surface(void* native_window_handle) {
+VkSurfaceKHR create_window_surface(VkInstance instance, const platform::NativeWindow& window) {
+    if (window.kind != platform::NativeWindowKind::Win32 || !window.valid()) {
+        throw std::invalid_argument("Vulkan backend: the native window is not a Win32 window");
+    }
     VkWin32SurfaceCreateInfoKHR surface_create_info{};
     surface_create_info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-    surface_create_info.hwnd = static_cast<HWND>(native_window_handle);
-    surface_create_info.hinstance = GetModuleHandleW(nullptr);
+    surface_create_info.hwnd = static_cast<HWND>(window.window);
+    surface_create_info.hinstance = window.instance != nullptr
+                                        ? static_cast<HINSTANCE>(window.instance)
+                                        : GetModuleHandleW(nullptr);
 
-    VK_CHECK(vkCreateWin32SurfaceKHR(instance_, &surface_create_info, nullptr, &surface_));
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateWin32SurfaceKHR(instance, &surface_create_info, nullptr, &surface));
+    return surface;
+}
+
+void VulkanSwapchain::create_surface(const platform::NativeWindow& window) {
+    surface_ = create_window_surface(instance_, window);
     AURORE_LOG_INFO("RHI", "Win32 Vulkan surface created.");
 }
 

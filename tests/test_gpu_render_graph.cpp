@@ -32,9 +32,9 @@ TEST_CASE("a graph's barriers, targets and transients are valid on the GPU",
         platform::Window::create({.width = 320, .height = 180, .hidden = true}, input);
     {
         const std::unique_ptr<rhi::Device> device =
-            rhi::Device::create({.native_window_handle = window->native_handle(),
-                                 .width = window->width(),
-                                 .height = window->height(),
+            rhi::Device::create({.window = window->native_window(),
+                                 .width = window->pixel_size().width,
+                                 .height = window->pixel_size().height,
                                  .enable_validation = true});
         constexpr std::uint32_t kSize = 16;
         const rhi::ImageHandle output = device->create_image(

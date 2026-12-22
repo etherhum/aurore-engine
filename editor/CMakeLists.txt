@@ -78,6 +78,7 @@ find_package(imguizmo CONFIG REQUIRED)
 add_executable(aurore_editor
     main.cpp
     editor_app.cpp
+    imgui_platform_win32.cpp
     viewport_panel.cpp
     hierarchy_panel.cpp
     scene_io_panel.cpp

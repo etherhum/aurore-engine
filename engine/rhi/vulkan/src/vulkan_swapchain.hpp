@@ -1,5 +1,7 @@
 #pragma once
 
+#include <aurore/platform/native_window.hpp>
+
 #include <cstdint>
 #include <vector>
 
@@ -7,10 +9,15 @@
 
 namespace aurore::rhi {
 
+// Creates a presentation surface for a borrowed native window. Only Win32 windows are
+// supported; any other kind throws std::invalid_argument. The caller destroys the surface.
+[[nodiscard]] VkSurfaceKHR create_window_surface(VkInstance instance,
+                                                 const platform::NativeWindow& window);
+
 class VulkanSwapchain {
 public:
     VulkanSwapchain(VkInstance instance, VkPhysicalDevice physical_device, VkDevice device,
-                    void* native_window_handle, int width, int height);
+                    const platform::NativeWindow& window, int width, int height);
     ~VulkanSwapchain();
 
     VulkanSwapchain(const VulkanSwapchain&) = delete;
@@ -52,7 +59,7 @@ public:
     }
 
 private:
-    void create_surface(void* native_window_handle);
+    void create_surface(const platform::NativeWindow& window);
     void create_swapchain_and_views(int width, int height);
     void cleanup_swapchain_and_views();
 

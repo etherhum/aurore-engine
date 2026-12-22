@@ -6,6 +6,7 @@
 #include <stb_image.h>
 
 #include "vulkan_readback.hpp"
+#include "vulkan_swapchain.hpp"
 
 namespace aurore::rhi {
 
@@ -33,14 +34,10 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     : instance_(desc.enable_validation), current_width_(desc.width), current_height_(desc.height) {
     // 1. If a native window handle is provided, create a temporary surface to check queue
     // presentation support
+    const bool presents = desc.window.kind != platform::NativeWindowKind::None;
     VkSurfaceKHR temp_surface = VK_NULL_HANDLE;
-    if (desc.native_window_handle != nullptr) {
-        VkWin32SurfaceCreateInfoKHR surface_create_info{};
-        surface_create_info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-        surface_create_info.hwnd = static_cast<HWND>(desc.native_window_handle);
-        surface_create_info.hinstance = GetModuleHandleW(nullptr);
-        VK_CHECK(vkCreateWin32SurfaceKHR(instance_.handle(), &surface_create_info, nullptr,
-                                         &temp_surface));
+    if (presents) {
+        temp_surface = create_window_surface(instance_.handle(), desc.window);
     }
 
     // 2. Select physical device & create logical device + queue
@@ -51,10 +48,10 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     }
 
     // 3. Create Swapchain
-    if (desc.native_window_handle != nullptr) {
+    if (presents) {
         swapchain_ = std::make_unique<VulkanSwapchain>(
-            instance_.handle(), device_info_.physical_device, device_info_.device,
-            desc.native_window_handle, desc.width, desc.height);
+            instance_.handle(), device_info_.physical_device, device_info_.device, desc.window,
+            desc.width, desc.height);
     }
 
     // 4. Create Frame Context (per-frame synchronization)

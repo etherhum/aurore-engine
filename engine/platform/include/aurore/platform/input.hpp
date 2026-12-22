@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
 
 namespace aurore::platform {
 
@@ -141,6 +142,15 @@ public:
         return gamepad_released_[static_cast<std::size_t>(button)];
     }
 
+    // The text typed during the current frame, in order (spec 0047 R4, ADR-0047 Decision 2):
+    // Unicode scalar values without control characters. Separate from the keys: a key
+    // never produces text here and text never presses a key. At most max_text_per_frame
+    // values are kept per frame; later ones are dropped. Cleared by InputSystem::begin_frame().
+    static constexpr std::size_t max_text_per_frame = 32;
+    [[nodiscard]] std::u32string_view text() const noexcept {
+        return {text_, text_count_};
+    }
+
 private:
     friend class InputSystem;
 
@@ -168,6 +178,8 @@ private:
     bool gamepad_down_[GamepadReading::button_count] = {};
     bool gamepad_pressed_[GamepadReading::button_count] = {};
     bool gamepad_released_[GamepadReading::button_count] = {};
+    char32_t text_[max_text_per_frame] = {};
+    std::size_t text_count_ = 0;
 };
 
 // Accumulates raw platform events during a frame and exposes a stable
@@ -193,6 +205,7 @@ public:
         for (bool& released : state_.gamepad_released_) {
             released = false;
         }
+        state_.text_count_ = 0;
     }
 
     void on_key_event(Key key, bool is_down) noexcept {
@@ -209,6 +222,18 @@ public:
         } else if (!is_down && was_down) {
             state_.released_[idx] = true;
         }
+    }
+
+    // One typed character (see InputState::text()). Control characters, surrogates and values
+    // beyond U+10FFFF are ignored, as is anything past the frame's capacity.
+    void on_text(char32_t code_point) noexcept {
+        const bool control = code_point < 0x20U || (code_point >= 0x7FU && code_point < 0xA0U);
+        const bool surrogate = code_point >= 0xD800U && code_point <= 0xDFFFU;
+        if (control || surrogate || code_point > 0x10FFFFU ||
+            state_.text_count_ == InputState::max_text_per_frame) {
+            return;
+        }
+        state_.text_[state_.text_count_++] = code_point;
     }
 
     void on_mouse_move(float x, float y) noexcept {

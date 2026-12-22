@@ -81,9 +81,9 @@ int main(int argc, char** argv) {
     Application app(win_desc);
 
     rhi::DeviceDesc device_desc{};
-    device_desc.native_window_handle = app.window().native_handle();
-    device_desc.width = app.window().width();
-    device_desc.height = app.window().height();
+    device_desc.window = app.window().native_window();
+    device_desc.width = app.window().pixel_size().width;
+    device_desc.height = app.window().pixel_size().height;
     device_desc.enable_validation = true;
     auto device = rhi::Device::create(device_desc);
 
@@ -143,8 +143,8 @@ int main(int argc, char** argv) {
     bool first_frame = true;
     float time = 0.0F;
     std::uint64_t frames = 0;
-    int last_width = app.window().width();
-    int last_height = app.window().height();
+    int last_width = app.window().pixel_size().width;
+    int last_height = app.window().pixel_size().height;
 
     app.run([&](float delta_seconds) {
         if (app.input().state().was_pressed(Key::Escape)) {
@@ -152,8 +152,8 @@ int main(int argc, char** argv) {
             app.window().request_close();
             return;
         }
-        const int cur_width = app.window().width();
-        const int cur_height = app.window().height();
+        const int cur_width = app.window().pixel_size().width;
+        const int cur_height = app.window().pixel_size().height;
         if (cur_width != last_width || cur_height != last_height) {
             last_width = cur_width;
             last_height = cur_height;

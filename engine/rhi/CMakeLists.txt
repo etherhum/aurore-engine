@@ -1,6 +1,7 @@
 add_library(aurore_rhi INTERFACE)
 target_include_directories(aurore_rhi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(aurore_rhi INTERFACE aurore_core)
+# The RHI borrows the platform's SDK-free native window descriptor (ADR-0047 Decision 2).
+target_link_libraries(aurore_rhi INTERFACE aurore_core aurore_platform_common)
 target_compile_features(aurore_rhi INTERFACE cxx_std_23)
 
 if (NOT WIN32)

@@ -40,11 +40,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
-| `platform` | platform_common; private: user32, gdi32, ole32, shell32, GameInput | 10 | 1355 | 14k |
+| `platform` | platform_common; private: user32, gdi32, ole32, shell32, GameInput | 14 | 1676 | 17k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core | 50 | 8189 | 101k |
+| `rhi` | core, platform_common | 50 | 8211 | 102k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1955 | 22k |
@@ -57,10 +57,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 133 | 22134 | 278k |
+| `editor/` | 135 | 22200 | 279k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 5 | 1690 | 24k |
-| `tests/` | 178 | 57050 | 727k |
+| `tests/` | 179 | 57249 | 730k |
 | `shaders/` | 60 | 4572 | 60k |
 
 ### Most-included project headers
@@ -88,7 +88,7 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2043 |
+| `editor/editor_app.cpp` | 2021 |
 | `editor/inspector_panel.cpp` | 1538 |
 | `editor/edit_history.cpp` | 1280 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
@@ -97,7 +97,7 @@ Read these in ranges.
 | `engine/render_graph/src/render_graph.cpp` | 877 |
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
 | `samples/atmosphere_check/main.cpp` | 776 |
-| `engine/rhi/vulkan/src/vulkan_device.cpp` | 761 |
+| `engine/rhi/vulkan/src/vulkan_device.cpp` | 758 |
 | `engine/scene_io/src/scene.cpp` | 718 |
 | `engine/scene_io/src/component_serialization.cpp` | 625 |
 

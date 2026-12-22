@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/platform/native_window.hpp>
 #include <aurore/rhi/command_list.hpp>
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/error.hpp>
@@ -65,8 +66,13 @@ inline void validate_buffer_upload(std::size_t capacity, std::size_t offset, con
     }
 }
 
+// `window` is borrowed (ADR-0047 Decision 2): the device makes its presentation surface from
+// it and destroys that surface before it returns from its destructor, so the platform Window
+// must outlive the device. No window (kind None) means a device without a swapchain. A window
+// kind the backend cannot present to is rejected with std::invalid_argument. The size is the
+// window's drawable size in pixels (platform::Window::pixel_size()).
 struct DeviceDesc {
-    void* native_window_handle = nullptr;
+    platform::NativeWindow window;
     int width = 1280;
     int height = 720;
     bool enable_validation = true;
@@ -101,7 +107,7 @@ public:
     // Waits for all pending GPU work to finish.
     virtual void wait_idle() = 0;
 
-    // Resizes swapchain on window resize events.
+    // Resizes the swapchain to the window's new drawable size in pixels.
     virtual void resize_swapchain(int width, int height) = 0;
 
     // Buffer lifecycle.

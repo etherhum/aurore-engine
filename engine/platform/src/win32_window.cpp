@@ -6,10 +6,14 @@
 
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
+#include <aurore/platform/events.hpp>
+#include <aurore/platform/win32_ui_hook.hpp>
 #include <aurore/platform/window.hpp>
 
 #include <mutex>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <windowsx.h>
 
 #include "win32_gamepad.hpp"
@@ -61,12 +65,19 @@ Key key_from_vk(WPARAM vk) {
     }
 }
 
+// The process is not DPI aware, so Windows reports client sizes in the same units it draws:
+// the logical and the pixel sizes are equal.
+WindowGeometry geometry_from_client(int width, int height) {
+    const Extent extent{.width = width, .height = height};
+    return WindowGeometry{.logical = extent, .pixels = extent};
+}
+
 } // namespace
 
 class Win32Window final : public Window {
 public:
     Win32Window(const WindowDesc& desc, InputSystem& input)
-        : input_(input), width_(desc.width), height_(desc.height) {
+        : input_(input), events_(input, geometry_from_client(desc.width, desc.height)) {
         register_class_once();
 
         const std::wstring wide_title = core::utf8_to_wide(desc.title);
@@ -90,14 +101,16 @@ public:
             // A hidden window may never receive the initial WM_SIZE.
             RECT client{};
             if (GetClientRect(hwnd_, &client)) {
-                width_ = client.right;
-                height_ = client.bottom;
+                static_cast<void>(events_.dispatch(
+                    ResizeEvent{.geometry = geometry_from_client(client.right, client.bottom)}));
             }
         }
     }
 
     ~Win32Window() override {
         release_cursor();
+        // Nothing the hook calls into may run during DestroyWindow's own messages.
+        ui_hook_ = nullptr;
         if (hwnd_ != nullptr) {
             unregister_raw_mouse();
             DestroyWindow(hwnd_);
@@ -118,25 +131,27 @@ public:
     }
 
     [[nodiscard]] bool should_close() const override {
-        return should_close_;
+        return events_.close_requested();
     }
     void request_close() override {
-        should_close_ = true;
+        events_.request_close();
     }
 
-    [[nodiscard]] int width() const override {
-        return width_;
-    }
-    [[nodiscard]] int height() const override {
-        return height_;
+    [[nodiscard]] WindowGeometry geometry() const override {
+        return events_.geometry();
     }
 
-    [[nodiscard]] void* native_handle() const override {
-        return static_cast<void*>(hwnd_);
+    [[nodiscard]] NativeWindow native_window() const override {
+        if (hwnd_ == nullptr) {
+            return {};
+        }
+        return NativeWindow{.kind = NativeWindowKind::Win32,
+                            .window = static_cast<void*>(hwnd_),
+                            .instance = static_cast<void*>(GetModuleHandleW(nullptr))};
     }
 
-    void set_message_hook(RawMessageHook hook) override {
-        message_hook_ = std::move(hook);
+    void set_ui_hook(win32::UiMessageHook hook) {
+        ui_hook_ = std::move(hook);
     }
 
     [[nodiscard]] bool has_focus() const override {
@@ -231,6 +246,13 @@ private:
         }
     }
 
+    // Applies one portable event; releases a capture the event made stale.
+    void route(const WindowEvent& event) {
+        if (events_.dispatch(event)) {
+            release_cursor();
+        }
+    }
+
     void handle_raw_input(LPARAM lparam) {
         RAWINPUT raw{};
         UINT size = sizeof(raw);
@@ -244,8 +266,8 @@ private:
         if ((raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0) {
             return;
         }
-        input_.on_mouse_relative(static_cast<float>(raw.data.mouse.lLastX),
-                                 static_cast<float>(raw.data.mouse.lLastY));
+        route(RelativeMotionEvent{.dx = static_cast<float>(raw.data.mouse.lLastX),
+                                  .dy = static_cast<float>(raw.data.mouse.lLastY)});
     }
 
     static void register_class_once() {
@@ -284,68 +306,66 @@ private:
     }
 
     LRESULT handle_message(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-        if (message_hook_ &&
-            message_hook_(static_cast<void*>(hwnd), static_cast<std::uint32_t>(msg),
-                          static_cast<std::uintptr_t>(wparam),
-                          static_cast<std::intptr_t>(lparam))) {
+        if (ui_hook_ && ui_hook_(win32::Message{.hwnd = static_cast<void*>(hwnd),
+                                                .msg = static_cast<std::uint32_t>(msg),
+                                                .wparam = static_cast<std::uintptr_t>(wparam),
+                                                .lparam = static_cast<std::intptr_t>(lparam)})) {
             return 0;
         }
 
         switch (msg) {
         case WM_CLOSE:
-            release_cursor();
-            should_close_ = true;
+            route(CloseEvent{});
             return 0;
 
         case WM_SIZE:
-            // A new size or a minimize leaves the clip rectangle stale: release (ADR-0027
-            // section 3); the owner notices through cursor_captured().
-            release_cursor();
-            width_ = LOWORD(lparam);
-            height_ = HIWORD(lparam);
+            // A new size or a minimize (0 x 0) also releases the capture (ADR-0027 section 3);
+            // the owner notices through cursor_captured().
+            route(ResizeEvent{.geometry = geometry_from_client(LOWORD(lparam), HIWORD(lparam))});
             return 0;
 
         case WM_MOVE:
-            release_cursor();
+            route(MoveEvent{});
             return DefWindowProcW(hwnd, msg, wparam, lparam);
 
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
-            input_.on_key_event(key_from_vk(wparam), true);
+            route(KeyEvent{.key = key_from_vk(wparam), .down = true});
             return 0;
 
         case WM_KEYUP:
         case WM_SYSKEYUP:
-            input_.on_key_event(key_from_vk(wparam), false);
+            route(KeyEvent{.key = key_from_vk(wparam), .down = false});
+            return 0;
+
+        case WM_CHAR:
+            // Text, apart from the keys (TranslateMessage makes it from the key messages).
+            if (const auto code_point = text_.push(static_cast<char16_t>(wparam))) {
+                route(TextEvent{.code_point = *code_point});
+            }
             return 0;
 
         case WM_MOUSEMOVE:
-            input_.on_mouse_move(static_cast<float>(static_cast<short>(LOWORD(lparam))),
-                                 static_cast<float>(static_cast<short>(HIWORD(lparam))));
+            route(PointerMoveEvent{.x = static_cast<float>(GET_X_LPARAM(lparam)),
+                                   .y = static_cast<float>(GET_Y_LPARAM(lparam))});
             return 0;
 
         case WM_LBUTTONDOWN:
-            input_.on_mouse_button(MouseButton::Left, true);
-            return 0;
         case WM_LBUTTONUP:
-            input_.on_mouse_button(MouseButton::Left, false);
+            route(PointerButtonEvent{.button = MouseButton::Left, .down = msg == WM_LBUTTONDOWN});
             return 0;
         case WM_RBUTTONDOWN:
-            input_.on_mouse_button(MouseButton::Right, true);
-            return 0;
         case WM_RBUTTONUP:
-            input_.on_mouse_button(MouseButton::Right, false);
+            route(PointerButtonEvent{.button = MouseButton::Right, .down = msg == WM_RBUTTONDOWN});
             return 0;
         case WM_MBUTTONDOWN:
-            input_.on_mouse_button(MouseButton::Middle, true);
-            return 0;
         case WM_MBUTTONUP:
-            input_.on_mouse_button(MouseButton::Middle, false);
+            route(PointerButtonEvent{.button = MouseButton::Middle, .down = msg == WM_MBUTTONDOWN});
             return 0;
 
         case WM_MOUSEWHEEL:
-            input_.on_mouse_scroll(static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) /
-                                   static_cast<float>(WHEEL_DELTA));
+            route(ScrollEvent{.delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) /
+                                       static_cast<float>(WHEEL_DELTA)});
             return 0;
 
         case WM_INPUT:
@@ -354,11 +374,14 @@ private:
             // clean up the raw input data.
             return DefWindowProcW(hwnd, msg, wparam, lparam);
 
+        case WM_SETFOCUS:
+            route(FocusEvent{.gained = true});
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+
         case WM_KILLFOCUS:
             // Alt+Tab, a click in another window, minimizing: nothing stays
-            // held (ADR-0027 section 1).
-            input_.on_focus_lost();
-            release_cursor();
+            // held and the capture ends (ADR-0027 sections 1 and 3).
+            route(FocusEvent{.gained = false});
             return DefWindowProcW(hwnd, msg, wparam, lparam);
 
         default:
@@ -368,10 +391,9 @@ private:
 
     HWND hwnd_ = nullptr;
     InputSystem& input_;
-    int width_;
-    int height_;
-    bool should_close_ = false;
-    RawMessageHook message_hook_;
+    WindowEventRouter events_;
+    Utf16TextDecoder text_;
+    win32::UiMessageHook ui_hook_;
     GameInputGamepad gamepad_;
     bool cursor_captured_ = false;
     bool cursor_hidden_ = false;
@@ -380,5 +402,17 @@ private:
 std::unique_ptr<Window> Window::create(const WindowDesc& desc, InputSystem& input) {
     return std::make_unique<Win32Window>(desc, input);
 }
+
+namespace win32 {
+
+void set_ui_message_hook(Window& window, UiMessageHook hook) {
+    auto* native = dynamic_cast<Win32Window*>(&window);
+    if (native == nullptr) {
+        throw std::invalid_argument("set_ui_message_hook: not a Win32 window");
+    }
+    native->set_ui_hook(std::move(hook));
+}
+
+} // namespace win32
 
 } // namespace aurore::platform

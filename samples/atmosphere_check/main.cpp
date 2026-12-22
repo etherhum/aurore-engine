@@ -123,9 +123,9 @@ int main() {
     Application app(win_desc);
 
     rhi::DeviceDesc device_desc{};
-    device_desc.native_window_handle = app.window().native_handle();
-    device_desc.width = app.window().width();
-    device_desc.height = app.window().height();
+    device_desc.window = app.window().native_window();
+    device_desc.width = app.window().pixel_size().width;
+    device_desc.height = app.window().pixel_size().height;
     device_desc.enable_validation = true;
     auto device = rhi::Device::create(device_desc);
 

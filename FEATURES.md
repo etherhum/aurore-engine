@@ -310,7 +310,9 @@ current — see ROADMAP.md and MILESTONES.md.)*
 - [x] F1203 — `aurore::platform::Window::set_message_hook()` - forwards
       raw Win32 messages to Dear ImGui's Win32 backend (mirrors the
       `Key::G`/`H`/`J`/`K` precedent of small, non-gated platform
-      additions)
+      additions). Replaced by 0047:T008: the private
+      `platform::win32::set_ui_message_hook()` and the editor's
+      `ImGuiPlatform` bridge; `Window` no longer exposes raw messages
 - [x] F1204 — `CommandList::begin_offscreen_rendering()` (human-approved
       2026-09-11, discovered during implementation:
       `begin_rendering()`'s color attachment was hardcoded to the
