@@ -105,13 +105,13 @@ the system's pointer acceleration ([KI-0027](../known-issues.md)).
 
 The [`aurore` tool](toolchain.md#editor-cli) talks to a process of the same user through a Unix socket (ADR-0047 Decision 5).
 Until an editor runs on macOS, a test fixture stands in for it. It has the real endpoint, JSON-RPC, command registry and frame loop,
-but no scene: an editor command such as `scene new` answers `Method not found` with exit code 1. Start it in one terminal:
+but no scene: an editor command such as `scene new` answers `Method not found` with exit code 1. Start it in one terminal and leave it running:
 
 ```bash
 build/macos-debug/tests/aurore_automation_fixture
 ```
 
-Then call it from another one. Without `--pid`, exactly one endpoint must be live.
+Then call it from another one. Without `--pid`, exactly one endpoint must be live. With none, the answer is `No running editor found`.
 
 ```bash
 build/macos-debug/tools/aurore_cli/aurore run fixture.echo '{"text":"hello"}'
