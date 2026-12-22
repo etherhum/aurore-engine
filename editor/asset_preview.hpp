@@ -3,8 +3,8 @@
 // Asset previews of the editor (0023:T003, ADR-0022 sections 2-4): rendered thumbnails and one
 // larger preview pane for the Assets window. It owns a second, preview-only SceneRenderer (no
 // entity-id target, no light culling, never shadowed, a fixed light rig selected by an instance
-// flag), the pooled colour images the thumbnails are rendered into and the ImGui descriptor set
-// of every image. The pure parts live elsewhere and are tested on the
+// flag), the pooled colour images the thumbnails are rendered into and the UI image token of every
+// image (ADR-0047 Decision 3). The pure parts live elsewhere and are tested on the
 // CPU: the cache bookkeeping (thumbnail_cache.*), the model planning (model_preview.*), the
 // sphere and quad geometry (preview_geometry.*) and the framing (fit_sphere).
 //
@@ -30,11 +30,11 @@
 #include <optional>
 #include <variant>
 #include <vector>
-#include <vulkan/vulkan.h>
 
 #include "preview_state.hpp"
 #include "scene_draws.hpp"
 #include "thumbnail_cache.hpp"
+#include "ui/image_registry.hpp"
 
 namespace aurore::editor {
 
@@ -49,20 +49,13 @@ class AssetPreview {
 public:
     static constexpr std::uint32_t kThumbnailSize = 128;
     static constexpr std::uint32_t kPaneSize = 256;
-    // ImGui descriptor sets this owner may hold at once (every cached thumbnail and the pane):
-    // the host adds them to its own sets when it sizes ImGui's pool.
-    static constexpr std::uint32_t kImGuiDescriptorSets =
-        static_cast<std::uint32_t>(ThumbnailCache::kDefaultCapacity) + 1;
-    // A removed descriptor set is released only after this many submitted frames, the frames in
-    // flight that may still sample it.
-    static constexpr std::uint64_t kRemovalDelayFrames = PreviewState::kRemovalDelayFrames;
-
     // `plain_material` shades meshes and textures (the editor's default material slot and white
-    // texture). Throws when the preview renderer cannot be created (the shaders are missing).
+    // texture). `images` names the images for the UI and must outlive this object. Throws when the
+    // preview renderer cannot be created (the shaders are missing).
     AssetPreview(rhi::Device& device, residency::ResidencyManager& residency,
-                 const DrawMaterial& plain_material);
-    // Waits for the device, then releases every image and descriptor set. Destroy before ImGui's
-    // Vulkan backend is shut down and before the residency manager and the device.
+                 const DrawMaterial& plain_material, ui::ImageRegistry& images);
+    // Removes every image token and releases the images (the device defers their destruction past
+    // the frames that sample them). Destroy before the residency manager and the device.
     ~AssetPreview();
 
     AssetPreview(const AssetPreview&) = delete;
@@ -89,8 +82,8 @@ public:
     // `submitted` is Device::render_frame's result.
     void finish_frame(bool submitted);
 
-    // Drops every preview and releases the images (a project change): the descriptor sets go
-    // through the deferred removal, the images through the device's deferred destruction.
+    // Drops every preview and releases the images (a project change): their tokens end at once,
+    // the images go through the device's deferred destruction.
     void clear();
 
     // For the tests and the live checks: cached entries and the images that exist.
@@ -99,10 +92,10 @@ public:
     }
 
 private:
-    // A pooled colour image sampled by ImGui.
+    // A pooled colour image sampled by the UI.
     struct Target {
         rhi::ImageHandle image{};
-        VkDescriptorSet set = VK_NULL_HANDLE;
+        ui::ImageToken token = ui::kNoImage;
         // False until the first render left ResourceState::Undefined.
         bool rendered = false;
     };
@@ -117,7 +110,6 @@ private:
 
     [[nodiscard]] bool ensure_target(Target& target, std::uint32_t extent);
     void retire(Target& target);
-    void release_retired(bool everything);
     // Asks for the asset of `key`; once it is loaded, fills draws_ and camera_.
     [[nodiscard]] Build build(const PreviewKey& key);
     void mark_failed(const Job& job);
@@ -126,11 +118,12 @@ private:
 
     rhi::Device& device_;
     residency::ResidencyManager& residency_;
+    ui::ImageRegistry& images_;
     DrawMaterial plain_material_;
     std::unique_ptr<scene_renderer::SceneRenderer> renderer_;
 
-    // The policy: the cache and the pane state, which preview renders next, the invalidation and
-    // the delayed release of retired descriptor sets (device-free, CPU-tested).
+    // The policy: the cache and the pane state, which preview renders next and the invalidation
+    // (device-free, CPU-tested).
     PreviewState state_;
     std::vector<Target> thumbnails_;
     Target pane_target_;

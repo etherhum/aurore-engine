@@ -64,15 +64,18 @@ constexpr float kClipSpan = 2.0F;
                                   std::size_t base, std::vector<std::uint32_t>& indices) {
     const std::size_t first = indices.size();
     const auto vertices = static_cast<std::size_t>(list.VtxBuffer.Size);
+    // One resize and plain pointers: a frame holds thousands of indices, and the checked
+    // accessors of a Debug build would cost more than the rest of the UI frame.
+    indices.resize(first + command.ElemCount);
+    const ImDrawIdx* const source = list.IdxBuffer.Data + command.IdxOffset;
+    std::uint32_t* const target = indices.data() + first;
     for (std::uint32_t i = 0; i < command.ElemCount; ++i) {
-        const std::size_t local =
-            std::size_t{list.IdxBuffer[static_cast<int>(command.IdxOffset + i)]} +
-            command.VtxOffset;
+        const std::size_t local = std::size_t{source[i]} + command.VtxOffset;
         if (local >= vertices) {
             indices.resize(first);
             return false;
         }
-        indices.push_back(static_cast<std::uint32_t>(base + local));
+        target[i] = static_cast<std::uint32_t>(base + local);
     }
     return true;
 }

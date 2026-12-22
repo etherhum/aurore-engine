@@ -48,9 +48,11 @@ Engine
   primitives, swapchain.
 - No Vulkan (or future DX12) types/headers may leak into backend-agnostic
   RHI, engine, or gameplay contracts. The editor's narrowly isolated
-  Vulkan-native bridge for Dear ImGui is the accepted tooling exception;
-  see [ADR-0010](ADR-0010-editor-architecture.md) and
-  [`vulkan_native_handles.hpp`](../../engine/rhi/include/aurore/rhi/vulkan_native_handles.hpp).
+  Vulkan-native bridge for Dear ImGui was the accepted tooling exception
+  (see [ADR-0010](ADR-0010-editor-architecture.md)). Update 2026-12-22
+  (0047:T013, [ADR-0047](ADR-0047-cross-platform-foundations.md) Decision 3):
+  the editor draws ImGui over the RHI and `vulkan_native_handles.hpp` is
+  removed, so no exception remains.
 - A Render Graph / Frame Graph sits above the RHI and owns declared
   graph-resource pass scheduling and barrier derivation. The original
   synchronization question was resolved by

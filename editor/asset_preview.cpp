@@ -2,14 +2,12 @@
 
 #include <aurore/core/logging.hpp>
 #include <aurore/render_graph/graph.hpp>
-#include <aurore/rhi/vulkan_native_handles.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <exception>
 #include <glm/geometric.hpp>
-#include <imgui_impl_vulkan.h>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -34,10 +32,6 @@ constexpr float kQuadRadius = 0.70710678F;
 constexpr core::Vec3 kPreviewDirection{0.55F, 0.35F, 1.0F};
 constexpr core::Vec3 kFacingDirection{0.0F, 0.0F, 1.0F};
 
-[[nodiscard]] ImTextureID imgui_texture(VkDescriptorSet set) {
-    return static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(set));
-}
-
 // The camera frames the whole preview, so a draw carries no bounds to cull with.
 scene_renderer::Draw make_draw(const assets::MeshAsset& mesh, std::uint32_t first_index,
                                std::uint32_t index_count, const core::Mat4& model,
@@ -60,8 +54,8 @@ scene_renderer::Draw make_draw(const assets::MeshAsset& mesh, std::uint32_t firs
 } // namespace
 
 AssetPreview::AssetPreview(rhi::Device& device, residency::ResidencyManager& residency,
-                           const DrawMaterial& plain_material)
-    : device_(device), residency_(residency), plain_material_(plain_material),
+                           const DrawMaterial& plain_material, ui::ImageRegistry& images)
+    : device_(device), residency_(residency), images_(images), plain_material_(plain_material),
       thumbnails_(ThumbnailCache::kDefaultCapacity) {
     scene_renderer::SceneRendererDesc desc;
     desc.color_format = rhi::Format::R8G8B8A8_SRGB;
@@ -75,14 +69,11 @@ AssetPreview::AssetPreview(rhi::Device& device, residency::ResidencyManager& res
 }
 
 AssetPreview::~AssetPreview() {
-    // The sets may still be sampled by frames in flight, so everything waits once here.
-    device_.wait_idle();
     clear();
-    release_retired(true);
 }
 
 bool AssetPreview::ensure_target(Target& target, std::uint32_t extent) {
-    if (target.image.valid() && target.set != VK_NULL_HANDLE) {
+    if (target.image.valid() && target.token != ui::kNoImage) {
         return true;
     }
     rhi::ImageHandle image{};
@@ -94,13 +85,7 @@ bool AssetPreview::ensure_target(Target& target, std::uint32_t extent) {
         desc.usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled;
         desc.memory = rhi::MemoryUsage::GpuOnly;
         image = device_.create_image(desc);
-        const VkImageView view = rhi::vulkan::image_view_handle(device_, image);
-        const VkDescriptorSet set =
-            ImGui_ImplVulkan_AddTexture(view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        if (set == VK_NULL_HANDLE) {
-            throw std::runtime_error("ImGui could not allocate a descriptor set");
-        }
-        target = Target{.image = image, .set = set, .rendered = false};
+        target = Target{.image = image, .token = images_.add({.image = image}), .rendered = false};
         return true;
     } catch (const std::exception& e) {
         if (image.valid()) {
@@ -112,19 +97,15 @@ bool AssetPreview::ensure_target(Target& target, std::uint32_t extent) {
 }
 
 void AssetPreview::retire(Target& target) {
-    if (target.set != VK_NULL_HANDLE) {
-        state_.retire(reinterpret_cast<std::uintptr_t>(target.set));
+    // The token ends before the image, so a draw still naming it is skipped; a draw already
+    // recorded keeps the image alive, since the device defers its destruction.
+    if (target.token != ui::kNoImage) {
+        images_.remove(target.token);
     }
     if (target.image.valid()) {
-        device_.destroy_image(target.image); // deferred by the device
+        device_.destroy_image(target.image);
     }
     target = Target{};
-}
-
-void AssetPreview::release_retired(bool everything) {
-    for (const std::uintptr_t handle : state_.take_releasable(everything)) {
-        ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(handle));
-    }
 }
 
 void AssetPreview::clear() {
@@ -145,8 +126,8 @@ void AssetPreview::begin_frame(const assets::AssetCatalog& catalog) {
 }
 
 PreviewImage AssetPreview::image_of(const Target& target, ThumbnailState state) const {
-    if (state == ThumbnailState::Ready && target.set != VK_NULL_HANDLE) {
-        return {.texture = imgui_texture(target.set), .state = ThumbnailState::Ready};
+    if (state == ThumbnailState::Ready && target.token != ui::kNoImage) {
+        return {.texture = static_cast<ImTextureID>(target.token), .state = ThumbnailState::Ready};
     }
     return {.texture = 0,
             .state = state == ThumbnailState::Ready ? ThumbnailState::Pending : state};
@@ -380,7 +361,6 @@ void AssetPreview::finish_frame(bool submitted) {
     }
     job_.reset();
     state_.finish_frame(submitted);
-    release_retired(false);
 }
 
 } // namespace aurore::editor

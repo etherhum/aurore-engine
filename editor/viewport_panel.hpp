@@ -11,7 +11,6 @@
 #include <imgui.h>
 #include <optional>
 #include <span>
-#include <vulkan/vulkan.h>
 
 #include "asset_payload.hpp"
 #include "frame_options.hpp"
@@ -19,6 +18,7 @@
 #include "placement.hpp"
 #include "scene_draws.hpp"
 #include "session_commands.hpp"
+#include "ui/image_registry.hpp"
 #include "viewport_pick.hpp"
 
 namespace aurore::editor {
@@ -77,8 +77,9 @@ inline constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_SRGB;
 class ViewportPanel {
 public:
     // `mode` selects the view: its window title ("Viewport" / "Renderer") and, in
-    // Lit mode, the passes before the scene (shadows, light culling, sky, fog, plants).
-    ViewportPanel(rhi::Device& device, ViewMode mode,
+    // Lit mode, the passes before the scene (shadows, light culling, sky, fog, plants). `images`
+    // names the color image for the UI and must outlive the panel.
+    ViewportPanel(rhi::Device& device, ui::ImageRegistry& images, ViewMode mode,
                   std::optional<RenderSize> render_size = std::nullopt);
     ~ViewportPanel();
 
@@ -202,12 +203,14 @@ private:
     void destroy_images();
 
     rhi::Device& device_;
+    ui::ImageRegistry& images_;
     ViewMode mode_;
     std::optional<RenderSize> render_size_;
 
     rhi::ImageHandle color_image_{};
     rhi::ImageHandle id_image_{};
-    VkDescriptorSet texture_id_ = VK_NULL_HANDLE;
+    // The color image's UI token (ADR-0047 Decision 3).
+    ui::ImageToken texture_id_ = ui::kNoImage;
     bool images_written_ = false; // a frame has been recorded into the images
     int width_ = 0;
     int height_ = 0;

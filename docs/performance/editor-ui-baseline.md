@@ -51,3 +51,24 @@ Copy-Item -Recurse projects/Sandbox $work
 ./build/msvc-debug/tools/aurore_cli/aurore.exe scenario run "$work/base.json" --out "$work/run" --project $work
 Select-String -Path "$work/run/editor.log" -Pattern '\[T012\]'
 ```
+
+## After the cutover (0047:T013)
+
+Recorded 2026-12-22 on `f4eefae` plus a throwaway patch, never committed, kept locally as
+`build/t013-evidence/rhi-ui-measure.patch` with its logs. The patch measures the same frames, with
+the CPU time of `UiRenderer::prepare` (texture requests and translation) plus `UiRenderer::record`
+(buffer writes and draw recording) in place of `ImGui_ImplVulkan_RenderDrawData`, and splits it.
+Same scenario, machine and build as above.
+
+| Window | UI CPU ms | Translate | Buffer writes | Draw recording | UI pass GPU ms | Vertices | Indices | Draws |
+|---|---|---|---|---|---|---|---|---|
+| frames 241-1200, each window | 0.203-0.219 | 0.031-0.033 | 0.006-0.007 | 0.164-0.178 | 0.0586-0.0590 | 4110 | 6615 | 22 |
+
+- Draw recording holds 9 `bind_group` calls a frame, about 0.084 ms together; the rest is the
+  scissor and draw calls. [TD-0013](../technical-debt.md) holds the follow-up.
+- Before `f4eefae` the translation took 0.18 ms: each index went through the checked accessors of
+  the Debug build. Filling a pre-sized range brought the total from 0.35 ms down.
+- Device memory in use: 437,964,800 B, 2,490,368 B less than the old backend (no ImGui
+  descriptor pool or pipeline of its own). UI buffers 393,216 B as calculated above; the atlas is
+  the same 512 x 128 texture.
+

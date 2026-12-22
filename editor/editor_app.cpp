@@ -15,7 +15,6 @@
 #include <aurore/platform/application.hpp>
 #include <aurore/platform/file_dialog.hpp>
 #include <aurore/rhi/device.hpp>
-#include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 #include <aurore/world/components.hpp>
@@ -42,7 +41,6 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
-#include <imgui_impl_vulkan.h>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -305,7 +303,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
       grass_material_(residency_.material_table(), grass_material_params()),
       grass_draw_material_{.material_index = grass_material_.material_index(),
                            .bindless_texture_index = white_texture_.bindless_index},
-      native_(rhi::vulkan::native_handles(*device_)), imgui_initialized_(initialize_imgui()),
+      imgui_initialized_(initialize_imgui()),
       vertex_buffer_(create_cube_buffer(rhi::BufferUsage::VertexBuffer,
                                         builtin_cube_geometry().positions.data(),
                                         sizeof(builtin_cube_geometry().positions))),
@@ -341,16 +339,15 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         build_demo_scene();
     }
 
-    // Unique_ptrs (not plain locals) so both views can be explicitly destroyed before
-    // ImGui_ImplVulkan_Shutdown() below - ~ViewportPanel() calls
-    // ImGui_ImplVulkan_RemoveTexture(), which must not run after the backend has been shut
-    // down. Indexed by editor::ViewMode.
+    // Unique_ptrs (not plain locals) so both views can be explicitly destroyed before the UI
+    // renderer in shutdown() - ~ViewportPanel() removes its image token from the renderer's
+    // registry. Indexed by editor::ViewMode.
     view_panels_[static_cast<std::size_t>(editor::ViewMode::Unlit)] =
-        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Unlit,
-                                                options.frames.render_size);
+        std::make_unique<editor::ViewportPanel>(
+            *device_, ui_renderer_->images(), editor::ViewMode::Unlit, options.frames.render_size);
     view_panels_[static_cast<std::size_t>(editor::ViewMode::Lit)] =
-        std::make_unique<editor::ViewportPanel>(*device_, editor::ViewMode::Lit,
-                                                options.frames.render_size);
+        std::make_unique<editor::ViewportPanel>(*device_, ui_renderer_->images(),
+                                                editor::ViewMode::Lit, options.frames.render_size);
 
     // The first projection precedes target creation. Use the requested aspect
     // immediately for the gizmo, follow camera and frame-selection operation.
@@ -392,8 +389,8 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // The thumbnails and the preview pane of the Assets window (0023:T003): a second,
     // preview-only scene renderer plus pooled images, shading with the editor's default material.
     try {
-        asset_preview_ =
-            std::make_unique<editor::AssetPreview>(*device_, residency_, draw_material_);
+        asset_preview_ = std::make_unique<editor::AssetPreview>(
+            *device_, residency_, draw_material_, ui_renderer_->images());
     } catch (const std::exception& ex) {
         AURORE_LOG_ERROR("Editor", "Cannot create the asset previews: {}", ex.what());
         throw EditorStartupError("asset previews");
@@ -489,26 +486,14 @@ bool EditorApp::initialize_imgui() {
     imgui_platform_ = std::make_unique<editor::ImGuiPlatform>(app_.window(), imgui_input_blocked_);
     io.BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
 
-    color_format_ = native_.swapchain_color_format;
-
-    ImGui_ImplVulkan_InitInfo init_info{};
-    init_info.ApiVersion = VK_API_VERSION_1_3;
-    init_info.Instance = native_.instance;
-    init_info.PhysicalDevice = native_.physical_device;
-    init_info.Device = native_.device;
-    init_info.QueueFamily = native_.queue_family_index;
-    init_info.Queue = native_.graphics_queue;
-    // The editor's own sets (the view panels) plus one per cached thumbnail and the pane.
-    constexpr std::uint32_t kEditorImGuiSets = 16;
-    init_info.DescriptorPoolSize = kEditorImGuiSets + editor::AssetPreview::kImGuiDescriptorSets;
-    init_info.MinImageCount = 2;
-    init_info.ImageCount = native_.swapchain_image_count;
-    init_info.UseDynamicRendering = true;
-    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.sType =
-        VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR;
-    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
-    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &color_format_;
-    ImGui_ImplVulkan_Init(&init_info);
+    // The renderer over the RHI (ADR-0047 Decision 3): ImGui's textures, the views' and the
+    // previews' image tokens, and the draws recorded into the swapchain's rendering.
+    try {
+        ui_renderer_ = std::make_unique<editor::ui::UiRenderer>(*device_);
+    } catch (const std::exception& ex) {
+        AURORE_LOG_ERROR("Editor", "Cannot create the UI renderer: {}", ex.what());
+        throw EditorStartupError("UI renderer");
+    }
     return true;
 }
 
@@ -1531,7 +1516,6 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const core::Mat4 camera_projection = core::perspective(
         view_camera.fov_radians, view_camera.aspect, view_camera.near_plane, view_camera.far_plane);
 
-    ImGui_ImplVulkan_NewFrame();
     imgui_platform_->new_frame();
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
@@ -1950,6 +1934,9 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     }
 
     asset_preview_->prepare_frame();
+    // ImGui's texture requests and the translated draws, before the frame records (a texture
+    // creation must not run inside render_frame).
+    ui_renderer_->prepare(*ImGui::GetDrawData());
     const bool submitted = device_->render_frame([&](rhi::CommandList& cmd) {
         transients_->begin_frame();
         // The preview image (at most one) before the views' passes; its renderer has its own frame
@@ -1963,8 +1950,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
         const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
         cmd.begin_rendering(clear_color);
-        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(),
-                                        rhi::vulkan::command_buffer_handle(cmd));
+        ui_renderer_->record(cmd);
         cmd.end_rendering();
     });
     asset_preview_->finish_frame(submitted);
@@ -1996,9 +1982,9 @@ void EditorApp::shutdown() {
     }
     device_->wait_idle();
     for (auto& panel : view_panels_) {
-        panel.reset(); // must run before ImGui_ImplVulkan_Shutdown() below.
+        panel.reset(); // removes its image token: before the UI renderer below.
     }
-    // Its descriptor sets and images go before the backend and the device (and the manager whose
+    // Its image tokens and images go before the UI renderer and the device (and the manager whose
     // transient scope it may hold).
     asset_preview_.reset();
     device_->destroy_buffer(index_buffer_);
@@ -2011,7 +1997,8 @@ void EditorApp::shutdown() {
     renderer_.reset();
     transients_.reset();
 
-    ImGui_ImplVulkan_Shutdown();
+    // ImGui's textures, the UI buffers and pipeline (deferred by the device), before the context.
+    ui_renderer_.reset();
     imgui_platform_.reset();
     ImGui::DestroyContext();
 

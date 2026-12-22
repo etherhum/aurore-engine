@@ -3,8 +3,8 @@
 // The Windows backend's private UI hook (ADR-0047 Decision 2). Tool code that drives a
 // third-party UI backend (the editor's Dear ImGui Win32 adapter) receives the raw window
 // messages here; nothing in the portable platform contract exposes them. Only targets that
-// link the Windows backend (aurore_platform) can include this header. It mirrors
-// rhi/vulkan_native_handles.hpp: a narrow escape hatch for tool code.
+// link the Windows backend (aurore_platform) can include this header: a narrow escape hatch for
+// tool code.
 
 #include <aurore/platform/window.hpp>
 

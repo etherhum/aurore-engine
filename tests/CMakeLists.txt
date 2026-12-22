@@ -297,6 +297,7 @@ target_link_libraries(aurore_shader_tests PRIVATE aurore_shader_tools aurore_eng
 # Keep the existing Windows entry point for hidden [gpu] runs and the
 # backend-specific CPU checks. Portable cases never inherit these links.
 if (WIN32)
+    find_package(Vulkan REQUIRED)
     find_package(VulkanMemoryAllocator CONFIG REQUIRED)
     add_executable(aurore_tests
         test_automation_pipe.cpp
@@ -311,7 +312,8 @@ if (WIN32)
         test_vulkan_translation.cpp
     )
     target_compile_definitions(aurore_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
-    target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe
+    # The backend-specific checks include the Vulkan backend's private headers.
+    target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe Vulkan::Vulkan
         GPUOpen::VulkanMemoryAllocator aurore_compiler_options Catch2::Catch2WithMain)
 endif()
 

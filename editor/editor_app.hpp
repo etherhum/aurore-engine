@@ -10,7 +10,6 @@
 #include <aurore/platform/application.hpp>
 #include <aurore/render_graph/transient_pool.hpp>
 #include <aurore/rhi/device.hpp>
-#include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/scene_io/scene.hpp>
 #include <aurore/scene_renderer/scene_renderer.hpp>
 #include <aurore/world/components.hpp>
@@ -50,6 +49,7 @@
 #include "terrain_authoring.hpp"
 #include "terrain_feed.hpp"
 #include "terrain_sculpt.hpp"
+#include "ui/ui_renderer.hpp"
 #include "vegetation_authoring.hpp"
 #include "vegetation_feed.hpp"
 #include "viewport_panel.hpp"
@@ -174,12 +174,12 @@ private:
     DrawMaterial error_draw_material_;
     materials::MaterialInstance grass_material_;
     DrawMaterial grass_draw_material_;
-    rhi::vulkan::NativeHandles native_;
-    // ImGui: the platform bridge's input block and the bridge itself, the swapchain format its
-    // Vulkan backend renders to, and whether the fresh dock layout is still to be applied.
+    // ImGui: the platform bridge's input block and the bridge itself, the renderer over the RHI
+    // (both set by initialize_imgui, so declared before imgui_initialized_), and whether the fresh
+    // dock layout is still to be applied.
     bool imgui_input_blocked_ = false;
     std::unique_ptr<ImGuiPlatform> imgui_platform_;
-    VkFormat color_format_{};
+    std::unique_ptr<ui::UiRenderer> ui_renderer_;
     bool apply_initial_layout_ = false;
     bool imgui_initialized_;
     // The built-in cube and the session-only marker and preview meshes.

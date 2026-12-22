@@ -69,20 +69,4 @@ void PreviewState::clear() {
     cache_.clear();
 }
 
-void PreviewState::retire(std::uintptr_t handle) {
-    retired_.push_back({.handle = handle, .submitted_at = submitted_frames_});
-}
-
-std::vector<std::uintptr_t> PreviewState::take_releasable(bool everything) {
-    std::vector<std::uintptr_t> released;
-    std::erase_if(retired_, [&](const Retired& retired) {
-        if (!everything && submitted_frames_ < retired.submitted_at + kRemovalDelayFrames) {
-            return false;
-        }
-        released.push_back(retired.handle);
-        return true;
-    });
-    return released;
-}
-
 } // namespace aurore::editor

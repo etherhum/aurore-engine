@@ -104,6 +104,7 @@ target_link_libraries(aurore_editor
     PRIVATE
         aurore_editor_core
         aurore_editor_pipe
+        aurore_editor_ui
         aurore_engine
         aurore_compiler_options
         imgui::imgui

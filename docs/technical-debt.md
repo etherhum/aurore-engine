@@ -267,6 +267,7 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   - The "displayed image equals the submitted frame" gate of `ViewportPanel::drop_point_at` has no CPU test (the geometry it calls is tested).
   - Untested boundaries: a rescan keeping resident textures and materials (only a mesh is checked), `entries()` not being rebuilt at an unchanged revision, a count of "reported once" log lines, `place_cataloged_mesh` with a model without nodes (it throws after `resolve`, leaving the asset resident), a CPU round trip of a placed entity, the shader's `& 2u` against `kInstanceFlagPreviewRig`, and the preview renderer's instance-buffer growth (`instance_capacity` 64 while a model can have more draws; growth runs inside the `render_frame` callback, the KI-0018 hazard).
 - **Update (2026-12-22, 0047:T012):** the editor's RHI UI renderer (`editor/ui`) names images by generation-checked tokens and binds each per frame, without a descriptor pool. The first item goes away when 0047:T013 moves `AssetPreview` to those tokens and removes the ImGui Vulkan backend.
+- **Update (2026-12-22, 0047:T013):** the first item is resolved. `AssetPreview` and the views register UI tokens, a retired preview's token ends at once and its image goes through the device's deferred destruction; there is no pool to overflow and no delayed release queue.
 - **Resolution / exit:** fix each with a behavioral test when the owning code is next changed; none blocks a feature.
 - **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task); each item needs a design choice or a device-level test seam that is not justified alone.
 
@@ -300,3 +301,12 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
 - **Workaround:** `Pool::run` makes such a node acquire the completion of each predecessor first; a [test](../tests/test_job_system.cpp) covers it. ThreadSanitizer still reports `Dependency::ClearDependency` against the plain read of `m_DependenciesCount` in `TaskComplete`. That read precedes the release increment that leads to the write, so arm64 cannot reorder them.
 - **Resolution / exit:** an enkiTS release that increments with `memory_order_acq_rel`; then remove the workaround and check again with ThreadSanitizer.
 - **Reason deferred / trigger:** patching the port changes a dependency on every platform, which needs approval.
+
+### TD-0013 — The RHI UI renderer records more slowly than ImGui's Vulkan backend
+
+- **Classification / status:** accepted debt; OPEN; low. Measured by 0047:T013 on 2026-12-22 (msvc-debug, validation on), [editor UI baseline](performance/editor-ui-baseline.md).
+- **Owner:** [0047:T013](../.specify/specs/0047-cross-platform/tasks.md); the next task that changes `CommandList::bind_group` or the editor's UI renderer (at the latest M50's UI work).
+- **Impact:** the editor's UI costs 0.20 ms of CPU a frame against 0.108 ms on the old backend; the GPU pass is unchanged (0.059 against 0.058 ms). Translation takes 0.03 ms and buffer writes 0.007 ms. The rest is recording: 9 `bind_group` calls a frame (the font atlas and the panels' images alternate) at about 9 µs each, since each validates the group and writes a fresh descriptor set from the frame's arena where the old backend bound persistent sets, plus about 3.6 µs per draw of checked command recording. Release figures were not measured.
+- **Workaround:** none needed at this size: 0.1 ms of a Debug frame.
+- **Resolution / exit:** reuse a written group for the same view within a frame (in the RHI's bind-group writer or a per-image cache in the renderer), then measure again in Debug and Release.
+- **Reason deferred / trigger:** a cache of bind groups changes the RHI's descriptor lifetime contract (ADR-0043), which needs a decision; revisit if the UI draws many more images or the cost shows in a Release profile.

@@ -84,23 +84,6 @@ public:
         return device_info_;
     }
 
-    // Narrow accessors backing aurore::rhi::vulkan::native_handles()
-    // (spec 0012-editor-shell) - not part of the abstract Device
-    // interface, only meaningful to callers that already know they are
-    // talking to the Vulkan backend specifically.
-    [[nodiscard]] VkInstance instance_handle() const noexcept {
-        return instance_.handle();
-    }
-    [[nodiscard]] VkFormat swapchain_color_format() const noexcept {
-        return swapchain_->format();
-    }
-    [[nodiscard]] std::uint32_t swapchain_image_count() const noexcept {
-        return swapchain_->image_count();
-    }
-    [[nodiscard]] VkImageView image_view_handle(ImageHandle image) const {
-        return resources_->get_image_view(image);
-    }
-
 private:
     // Shared texture path of create_texture, begin_texture (no pixels) and
     // create_texture_from_file: checks for a bindless slot first (so exhaustion creates no image),

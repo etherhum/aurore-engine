@@ -7,7 +7,6 @@
 #include <functional>
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "thumbnail_cache.hpp"
 
@@ -15,9 +14,8 @@ namespace aurore::editor {
 
 // The device- and ImGui-free policy of the asset previews (0023:T006, extracted from AssetPreview
 // so it runs under CPU tests): the thumbnail cache with the preview pane, which preview renders
-// next, what a catalog change or a material edit invalidates, when a render may start and when a
-// retired ImGui descriptor set may be released. AssetPreview owns one and does only the GPU and
-// ImGui work around it.
+// next, what a catalog change or a material edit invalidates and when a render may start.
+// AssetPreview owns one and does only the GPU and ImGui work around it.
 
 // The larger preview of the selected asset.
 struct PreviewPane {
@@ -35,10 +33,6 @@ struct NextPreview {
 
 class PreviewState {
 public:
-    // A retired descriptor set is released only after this many submitted frames, the frames in
-    // flight that may still sample it.
-    static constexpr std::uint64_t kRemovalDelayFrames = 2;
-
     explicit PreviewState(std::size_t capacity = ThumbnailCache::kDefaultCapacity)
         : cache_(capacity) {}
 
@@ -85,31 +79,16 @@ public:
         return submitted_frames_;
     }
 
-    // Drops every preview and the pane; retired descriptor sets stay queued.
+    // Drops every preview and the pane.
     void clear();
 
-    // Queues a descriptor set (as an opaque handle) for release.
-    void retire(std::uintptr_t handle);
-    // The retired handles that may be released now (all of them with `everything`), removed from
-    // the queue.
-    [[nodiscard]] std::vector<std::uintptr_t> take_releasable(bool everything);
-    [[nodiscard]] std::size_t retired_count() const noexcept {
-        return retired_.size();
-    }
-
 private:
-    struct Retired {
-        std::uintptr_t handle = 0;
-        std::uint64_t submitted_at = 0;
-    };
-
     ThumbnailCache cache_;
     PreviewPane pane_;
     std::uint64_t catalog_revision_ = 0;
     // Whether the last render_frame submitted.
     bool last_frame_submitted_ = true;
     std::uint64_t submitted_frames_ = 0;
-    std::vector<Retired> retired_;
 };
 
 } // namespace aurore::editor

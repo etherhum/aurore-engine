@@ -2,14 +2,12 @@
 
 #include <aurore/ecs/view.hpp>
 #include <aurore/render_graph/graph.hpp>
-#include <aurore/rhi/vulkan_native_handles.hpp>
 #include <aurore/world/physics_eligibility.hpp>
 #include <aurore/world/world_transform.hpp>
 
 #include <algorithm>
 #include <cstring>
 #include <format>
-#include <imgui_impl_vulkan.h>
 #include <optional>
 #include <string>
 #include <utility>
@@ -23,9 +21,9 @@
 
 namespace aurore::editor {
 
-ViewportPanel::ViewportPanel(rhi::Device& device, ViewMode mode,
+ViewportPanel::ViewportPanel(rhi::Device& device, ui::ImageRegistry& images, ViewMode mode,
                              std::optional<RenderSize> render_size)
-    : device_(device), mode_(mode), render_size_(render_size) {}
+    : device_(device), images_(images), mode_(mode), render_size_(render_size) {}
 
 ViewportPanel::~ViewportPanel() {
     destroy_images();
@@ -33,21 +31,15 @@ ViewportPanel::~ViewportPanel() {
 
 void ViewportPanel::destroy_images() {
     invalidate_picking();
-    if (texture_id_ == VK_NULL_HANDLE && !color_image_.valid() && !id_image_.valid()) {
+    if (texture_id_ == ui::kNoImage && !color_image_.valid() && !id_image_.valid()) {
         return;
     }
-    // An in-flight command buffer may still reference this panel's old
-    // color image's descriptor set (ImGui_ImplVulkan_RemoveTexture) or
-    // sample/write the images themselves. Recreating on every panel
-    // resize (including the first few frames while ImGui's dockspace
-    // layout is still settling, spec 0012 T003) makes this a real,
-    // not just theoretical, race - wait for the GPU to finish with
-    // everything before freeing.
-    device_.wait_idle();
-
-    if (texture_id_ != VK_NULL_HANDLE) {
-        ImGui_ImplVulkan_RemoveTexture(texture_id_);
-        texture_id_ = VK_NULL_HANDLE;
+    // A frame in flight may still sample or write the old images: the token ends first, so a draw
+    // still naming it is skipped, and the device defers the images' destruction past those frames,
+    // so a resize (frequent while the dock layout settles, spec 0012 T003) waits for nothing.
+    if (texture_id_ != ui::kNoImage) {
+        images_.remove(texture_id_);
+        texture_id_ = ui::kNoImage;
     }
     if (color_image_.valid()) {
         device_.destroy_image(color_image_);
@@ -82,8 +74,7 @@ void ViewportPanel::recreate_images(int width, int height) {
     id_desc.memory = rhi::MemoryUsage::GpuOnly;
     id_image_ = device_.create_image(id_desc);
 
-    const VkImageView color_view = rhi::vulkan::image_view_handle(device_, color_image_);
-    texture_id_ = ImGui_ImplVulkan_AddTexture(color_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    texture_id_ = images_.add({.image = color_image_});
 
     width_ = width;
     height_ = height;
@@ -281,13 +272,13 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
         recreate_images(layout->render.width, layout->render.height);
     }
 
-    if (texture_id_ != VK_NULL_HANDLE) {
+    if (texture_id_ != ui::kNoImage) {
         if (render_size_) {
             const ImVec2 origin = ImGui::GetCursorScreenPos();
             ImGui::SetCursorScreenPos(
                 ImVec2(origin.x + layout->offset.x, origin.y + layout->offset.y));
         }
-        ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture_id_)),
+        ImGui::Image(static_cast<ImTextureID>(texture_id_),
                      ImVec2(layout->display.x, layout->display.y));
 
         ViewportImageRegion image{
