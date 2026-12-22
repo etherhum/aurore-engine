@@ -34,6 +34,12 @@ if ! xcrun --sdk macosx metal --version >/dev/null 2>&1; then
         [ "$attempt" -lt 3 ] || die "the Metal toolchain cannot be downloaded."
         sleep 10
     done
+    # The compiler can still be reported as missing just after a finished download
+    # (run 51169413883). A minute later it is a real failure: the check below stops the job.
+    for _ in $(seq 1 30); do
+        xcrun --sdk macosx metal --version >/dev/null 2>&1 && break
+        sleep 2
+    done
     echo "Metal toolchain: $((SECONDS - started)) s"
 fi
 xcrun --sdk macosx metal --version | head -1
