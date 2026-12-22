@@ -25,7 +25,8 @@ $rows = foreach ($test in $tests) {
     if (!$labels.Count) { throw "Unlabelled or unbuilt test: $($test.name)" }
     $exe = $test.command[0]
     $target = [IO.Path]::GetFileNameWithoutExtension($exe)
-    if ($target -ne 'cmake') { $executables[$target] = $exe }
+    # Not Catch2 suites: a script and the Mac window sample, listed as CTest cases only.
+    if ($target -notin 'cmake', 'mac_platform_demo') { $executables[$target] = $exe }
     [pscustomobject]@{
         Kind = 'ctest'
         Name = $test.name
