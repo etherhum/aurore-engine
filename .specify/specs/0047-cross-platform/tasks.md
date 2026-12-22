@@ -227,7 +227,7 @@ Status: IN_PROGRESS
   Evidence: Cost against T012's baseline, same 1200-frame hidden scenario (docs/performance/editor-ui-baseline.md, patch and logs in build/t013-evidence): UI pass GPU 0.0586-0.0590 ms against 0.058; device memory 437,964,800 B, 2,490,368 B less; same 4110 vertices and 22 draws. CPU 0.20-0.22 ms against 0.108 ms: translation was 0.18 ms through Debug-checked accessors, fixed in f4eefae (now 0.03 ms); the rest is 9 bind_group calls a frame at about 9 us (a fresh descriptor set each) plus checked draw recording. Recorded as TD-0013, since a bind-group cache changes the RHI descriptor contract (ADR-0043).
   PR: #14 https://github.com/etherhum/aurore-engine/pull/14
 
-- [ ] T014 — Exercise Mac automation through a private local endpoint.
+- [~] T014 — Exercise Mac automation through a private local endpoint.
   Weight: heavy
   Host: mac
   Depends on: T004

@@ -65,3 +65,10 @@ The switch is now `AURORE_ENGINE_ONLY`: macOS builds every engine module, the SP
   the same result. Reading a file on every notification made Windows refuse an editor's save by rename (CI run 51033891827).
 - Destroying the watcher ends a running slangc. It used to wait for it.
 - No application has used `HotReloadWatcher` since M42 removed the samples that did, so only its tests exercise it.
+
+## Boundary after T014 (2026-12-22)
+
+macOS also builds the CLI, `aurore_automation` (commands and JSON-RPC, no engine) and `aurore_editor_pipe`. `AURORE_ENGINE_ONLY` still
+leaves out the rest of `editor/` and the second list of `aurore_cpu_tests`, including the CLI parsing, MCP and JSON-RPC cases, for T015.
+`automation_rpc.cpp` no longer needs `<spanstream>`. `aurore_automation_tests` runs the real tool against a fixture process on both
+hosts; its socket cases are Mac only, as `test_automation_pipe.cpp` is Windows only.

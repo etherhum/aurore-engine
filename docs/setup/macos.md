@@ -2,7 +2,7 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules, the shader tools and a window sample. The editor and CLI do not build on macOS yet (0047:T015), and nothing draws.
+build of the engine modules, the shader tools, the CLI and a window sample. The editor does not build on macOS yet, and nothing draws.
 
 ## Requirements
 
@@ -68,7 +68,7 @@ the Metal toolchain and the pinned vcpkg and Slang itself. It shares built depen
 
 The build contains every engine module except the Vulkan backend, the SPIR-V shaders and their
 Metal libraries (`.metallib`, the `metallib` format of each `manifest.json`), the C++ layouts
-generated from them, and the shader tools with Debug hot reload. The tests of the renderer planning, editor logic and CLI
+generated from them, and the shader tools with Debug hot reload. The tests of the renderer planning, editor logic and CLI parsing
 follow in 0047:T015. To list the cases, as on Windows:
 
 ```bash
@@ -100,6 +100,34 @@ build/macos-debug/tests/aurore_platform_tests "[gui]"
 
 Keys are physical: `Key::W` is the key a US keyboard labels W, whatever the layout types. Relative motion includes
 the system's pointer acceleration ([KI-0027](../known-issues.md)).
+
+## Local automation
+
+The [`aurore` tool](toolchain.md#editor-cli) talks to a process of the same user through a Unix socket (ADR-0047 Decision 5).
+Until an editor runs on macOS, a test fixture stands in for it. It has the real endpoint, JSON-RPC, command registry and frame loop,
+but no scene: an editor command such as `scene new` answers `Method not found` with exit code 1. Start it in one terminal:
+
+```bash
+build/macos-debug/tests/aurore_automation_fixture
+```
+
+Then call it from another one. Without `--pid`, exactly one endpoint must be live.
+
+```bash
+build/macos-debug/tools/aurore_cli/aurore run fixture.echo '{"text":"hello"}'
+```
+
+```bash
+build/macos-debug/tools/aurore_cli/aurore run fixture.quit
+```
+
+`aurore mcp` works the same way. `scenario`, `golden` and the image of the MCP `capture_view` tool need the Windows editor and say so.
+
+- **Endpoint:** `aurore/editor-<pid>.sock` in the user's Darwin cache folder (`getconf DARWIN_USER_CACHE_DIR`), whatever `TMPDIR` says.
+  The folder must be a real one of this user with mode 0700, or both ends refuse it. There is no network listener.
+- **Peers:** each end checks the user of the other before any message, and the client also checks the process number.
+- **After a crash** the socket file stays and refuses connections. The tool skips it and never removes it. Only a process that
+  gets the same number replaces it.
 
 ## Check and probe
 
