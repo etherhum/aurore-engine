@@ -104,7 +104,7 @@ Status: IN_PROGRESS
   Evidence: docs/performance/macos-cpu-baseline.json, 203314ee against 174d30d5, seven alternating fresh Release processes on mains power. Jobs median 2.102 and 2.100 ms. 50,000 trees: start 15.753 and 15.879 ms, tick 0.0030 ms for both. Debug forest (3 runs) start 213.954 ms. The class changes nothing measurable, also beside 12 busy processes. Windows core, physics and simulation cases run in this PR's required msvc-debug and clang-asan jobs.
   PR: #6 https://github.com/etherhum/aurore-engine/pull/6
 
-- [ ] T006 — Port shader process execution and file watching.
+- [~] T006 — Port shader process execution and file watching.
   Weight: heavy
   Host: mac
   Depends on: T004

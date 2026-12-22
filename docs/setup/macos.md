@@ -2,7 +2,7 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-engine core build. The shaders, renderer, editor and CLI do not build on macOS yet (0047:T006 and later).
+build of the engine modules and shader tools. The editor and CLI do not build on macOS yet (0047:T015), and nothing draws.
 
 ## Requirements
 
@@ -63,10 +63,12 @@ scripts/dev.sh test
 
 They use the `macos-debug` preset. Add `--preset macos-release` for Release, `--label <module>` or
 `--filter <regex>` to run some tests, and `--fresh` to configure again from nothing. `dev.sh` finds Xcode and
-the pinned vcpkg itself and does not need Slang or the Metal toolchain. It shares built dependencies with the probe.
+the pinned vcpkg and Slang itself and does not need the Metal toolchain. It shares built dependencies with the probe.
+`AURORE_SLANGC` names another `slangc`, which must be the pinned release.
 
-The build contains the engine core: core, assets, ECS, world, procedural, scene I/O, physics, input and
-simulation. To list its cases, as on Windows:
+The build contains every engine module except the native window and the Vulkan backend, the SPIR-V shaders, the C++ layouts
+generated from them, and the shader tools with Debug hot reload. The tests of the renderer planning, editor logic and CLI
+follow in 0047:T015. To list the cases, as on Windows:
 
 ```bash
 pwsh -NoProfile -File scripts/test_inventory.ps1 -Build build/macos-debug
