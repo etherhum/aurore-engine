@@ -12,9 +12,13 @@ if (AURORE_ENABLE_ASAN)
     # MSVC STL container annotations must agree across linked static objects.
     # Instrument the fetched test harness too; do not disable annotations or
     # impose project warning policy on this third-party library.
+    if (APPLE)
+        set(_frame_pointer -fno-omit-frame-pointer)
+    else()
+        set(_frame_pointer /clang:-fno-omit-frame-pointer)
+    endif()
     foreach (_catch_target Catch2 Catch2WithMain)
-        target_compile_options(${_catch_target} PRIVATE
-            -fsanitize=address /clang:-fno-omit-frame-pointer)
+        target_compile_options(${_catch_target} PRIVATE -fsanitize=address ${_frame_pointer})
     endforeach()
 endif()
 
@@ -52,9 +56,8 @@ add_library(aurore_platform_consumer OBJECT "${_platform_neutral_dir}/consumer.c
 target_include_directories(aurore_platform_consumer BEFORE PRIVATE "${_platform_neutral_dir}")
 target_link_libraries(aurore_platform_consumer PRIVATE aurore_platform_common aurore_compiler_options)
 
-# The cases every platform runs: a file belongs here when it includes no renderer, editor or CLI
-# header. macOS runs the others from 0047:T015 on.
-set(_cpu_test_sources
+# The portable CPU cases, which every platform runs.
+add_executable(aurore_cpu_tests
     smoke_test.cpp
     test_frame_allocator.cpp
     test_job_system.cpp
@@ -107,109 +110,104 @@ set(_cpu_test_sources
     test_shader_cache.cpp
     test_shader_library.cpp
     test_gpu_layouts.cpp
+    test_rhi_types.cpp
+    test_editor_gpu_timing.cpp
+    test_sampled_image.cpp
+    test_compute_job.cpp
+    test_bind_group.cpp
+    test_rhi_volumes.cpp
+    test_render_graph.cpp
+    test_async_compute.cpp
+    test_transient_memory.cpp
+    test_graph_barriers.cpp
+    test_material_params.cpp
+    test_material_instance.cpp
+    test_light_data.cpp
+    test_atmosphere.cpp
+    test_fog.cpp
+    test_environment_lighting.cpp
+    test_environment_filtering.cpp
+    test_environment_builder.cpp
+    test_shadow_cascade_data.cpp
+    test_cascade_math.cpp
+    test_cascade_view_projection.cpp
+    test_scene_renderer.cpp
+    test_scene_renderer_frame.cpp
+    test_scene_renderer_atmosphere.cpp
+    test_scene_renderer_post.cpp
+    test_scene_renderer_fog.cpp
+    test_scene_features.cpp
+    test_terrain_drawing.cpp
+    test_vegetation_drawing.cpp
+    test_grass.cpp
+    test_quality.cpp
+    test_scene_assets_resolve.cpp
+    test_asset_kinds.cpp
+    test_environment_asset.cpp
+    test_resident_assets.cpp
+    test_residency.cpp
+    test_sandbox_content.cpp
+    test_character_course.cpp
+    test_starter_scene.cpp
+    test_terrain_scene.cpp
+    test_vegetation_scene.cpp
+    test_display_poses.cpp
+    test_editor_selection.cpp
+    test_editor_viewport_pick.cpp
+    test_editor_dock_settings.cpp
+    test_editor_entity_name.cpp
+    test_editor_edit_history.cpp
+    test_editor_entity_ops.cpp
+    test_editor_play_session.cpp
+    test_editor_play_editing.cpp
+    test_editor_play_input.cpp
+    test_editor_frame_selection.cpp
+    test_command_registry.cpp
+    test_automation_rpc.cpp
+    test_automation_commands.cpp
+    test_aurore_cli.cpp
+    test_mcp_capture.cpp
+    test_mcp_stdio.cpp
+    test_mcp_tools.cpp
+    test_session_commands.cpp
+    test_view_png.cpp
+    test_entity_commands.cpp
+    test_entity_data_commands.cpp
+    test_editor_menu_bar.cpp
+    test_editor_asset_resolution.cpp
+    test_editor_args.cpp
+    test_editor_asset_import.cpp
+    test_editor_environment_import.cpp
+    test_scene_clock.cpp
+    test_editor_scene_draws.cpp
+    test_editor_display_world.cpp
+    test_editor_builtin_cube.cpp
+    test_editor_light_feed.cpp
+    test_editor_terrain_feed.cpp
+    test_editor_vegetation_feed.cpp
+    test_editor_light_marker.cpp
+    test_editor_material_authoring.cpp
+    test_editor_collider_outline.cpp
+    test_editor_physics_authoring.cpp
+    test_editor_character_authoring.cpp
+    test_editor_camera_authoring.cpp
+    test_editor_asset_browser.cpp
+    test_editor_thumbnail_cache.cpp
+    test_editor_preview_state.cpp
+    test_editor_preview_geometry.cpp
+    test_editor_model_preview.cpp
+    test_editor_placement.cpp
+    test_editor_ui_images.cpp
+    test_editor_environment.cpp
+    test_editor_sky.cpp
+    test_editor_fog.cpp
+    test_editor_terrain_authoring.cpp
+    test_editor_terrain_paint.cpp
+    test_editor_terrain_sculpt.cpp
+    test_editor_vegetation_authoring.cpp
+    test_mesh_upload.cpp
+    test_asset_import_project.cpp
 )
-if (NOT AURORE_ENGINE_ONLY)
-    list(APPEND _cpu_test_sources
-        test_rhi_types.cpp
-        test_editor_gpu_timing.cpp
-        test_sampled_image.cpp
-        test_compute_job.cpp
-        test_bind_group.cpp
-        test_rhi_volumes.cpp
-        test_render_graph.cpp
-        test_async_compute.cpp
-        test_transient_memory.cpp
-        test_graph_barriers.cpp
-        test_material_params.cpp
-        test_material_instance.cpp
-        test_light_data.cpp
-        test_atmosphere.cpp
-        test_fog.cpp
-        test_environment_lighting.cpp
-        test_environment_filtering.cpp
-        test_environment_builder.cpp
-        test_shadow_cascade_data.cpp
-        test_cascade_math.cpp
-        test_cascade_view_projection.cpp
-        test_scene_renderer.cpp
-        test_scene_renderer_frame.cpp
-        test_scene_renderer_atmosphere.cpp
-        test_scene_renderer_post.cpp
-        test_scene_renderer_fog.cpp
-        test_scene_features.cpp
-        test_terrain_drawing.cpp
-        test_vegetation_drawing.cpp
-        test_grass.cpp
-        test_quality.cpp
-        test_scene_assets_resolve.cpp
-        test_asset_kinds.cpp
-        test_environment_asset.cpp
-        test_resident_assets.cpp
-        test_residency.cpp
-        test_sandbox_content.cpp
-        test_character_course.cpp
-        test_starter_scene.cpp
-        test_terrain_scene.cpp
-        test_vegetation_scene.cpp
-        test_display_poses.cpp
-        test_editor_selection.cpp
-        test_editor_viewport_pick.cpp
-        test_editor_dock_settings.cpp
-        test_editor_entity_name.cpp
-        test_editor_edit_history.cpp
-        test_editor_entity_ops.cpp
-        test_editor_play_session.cpp
-        test_editor_play_editing.cpp
-        test_editor_play_input.cpp
-        test_editor_frame_selection.cpp
-        test_command_registry.cpp
-        test_automation_rpc.cpp
-        test_automation_commands.cpp
-        test_aurore_cli.cpp
-        test_mcp_capture.cpp
-        test_mcp_stdio.cpp
-        test_mcp_tools.cpp
-        test_session_commands.cpp
-        test_view_png.cpp
-        test_entity_commands.cpp
-        test_entity_data_commands.cpp
-        test_editor_menu_bar.cpp
-        test_editor_asset_resolution.cpp
-        test_editor_args.cpp
-        test_editor_asset_import.cpp
-        test_editor_environment_import.cpp
-        test_scene_clock.cpp
-        test_editor_scene_draws.cpp
-        test_editor_display_world.cpp
-        test_editor_builtin_cube.cpp
-        test_editor_light_feed.cpp
-        test_editor_terrain_feed.cpp
-        test_editor_vegetation_feed.cpp
-        test_editor_light_marker.cpp
-        test_editor_material_authoring.cpp
-        test_editor_collider_outline.cpp
-        test_editor_physics_authoring.cpp
-        test_editor_character_authoring.cpp
-        test_editor_camera_authoring.cpp
-        test_editor_asset_browser.cpp
-        test_editor_thumbnail_cache.cpp
-        test_editor_preview_state.cpp
-        test_editor_preview_geometry.cpp
-        test_editor_model_preview.cpp
-        test_editor_placement.cpp
-        test_editor_ui_images.cpp
-        test_editor_environment.cpp
-        test_editor_sky.cpp
-        test_editor_fog.cpp
-        test_editor_terrain_authoring.cpp
-        test_editor_terrain_paint.cpp
-        test_editor_terrain_sculpt.cpp
-        test_editor_vegetation_authoring.cpp
-        test_mesh_upload.cpp
-        test_asset_import_project.cpp
-    )
-endif()
-add_executable(aurore_cpu_tests ${_cpu_test_sources})
 
 target_compile_definitions(aurore_cpu_tests
     PRIVATE
@@ -223,6 +221,8 @@ target_compile_definitions(aurore_cpu_tests
 )
 target_link_libraries(aurore_cpu_tests
     PRIVATE
+        aurore_editor_core
+        aurore_cli_core
         aurore_engine_cpu
         aurore_gpu_layout_gen_core
         aurore_compiler_options
@@ -246,13 +246,8 @@ else ()
         "${CMAKE_SOURCE_DIR}/shaders/volume_demo_volume.comp.slang"
         "${CMAKE_SOURCE_DIR}/shaders/volume_demo_sky.comp.slang")
 endif ()
-if (TARGET aurore_editor_ui)
-    string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/editor/ui/shaders\"")
-    add_dependencies(aurore_cpu_tests aurore_editor_ui_shaders)
-else ()
-    # Without the editor, the shader that uses layouts/ui.slang.
-    list(APPEND _aurore_layout_shaders "${CMAKE_SOURCE_DIR}/shaders/ui.vert.slang")
-endif ()
+string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/editor/ui/shaders\"")
+add_dependencies(aurore_cpu_tests aurore_editor_ui_shaders)
 if (_aurore_layout_shaders)
     aurore_compile_shaders(aurore_cpu_tests SOURCES ${_aurore_layout_shaders})
     string(APPEND _aurore_shader_dirs ", \"${CMAKE_CURRENT_BINARY_DIR}/shaders\"")
@@ -261,13 +256,10 @@ target_compile_definitions(aurore_cpu_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${
 target_include_directories(aurore_cpu_tests BEFORE PRIVATE "${_neutral_dir}")
 add_dependencies(aurore_cpu_tests aurore_rhi_consumer aurore_platform_consumer)
 
-if (NOT AURORE_ENGINE_ONLY)
-    # stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of
-    # test_vegetation_scene.cpp (0038:T004b); its implementation lives in that test file only.
-    find_package(Stb REQUIRED)
-    target_include_directories(aurore_cpu_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
-    target_link_libraries(aurore_cpu_tests PRIVATE aurore_editor_core aurore_cli_core)
-endif()
+# stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of
+# test_vegetation_scene.cpp (0038:T004b); its implementation lives in that test file only.
+find_package(Stb REQUIRED)
+target_include_directories(aurore_cpu_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 
 add_executable(aurore_shader_tests
     test_host_process.cpp
@@ -336,14 +328,12 @@ target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_edit
 
 # The editor's ImGui renderer (0047:T012), the only tests that link ImGui: draw translation and
 # lifetimes on the fake device, and the hidden [gpu] readback on Windows.
-if (TARGET aurore_editor_ui)
-    add_executable(aurore_ui_tests test_editor_ui_renderer.cpp)
-    target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_ui aurore_compiler_options
-        Catch2::Catch2WithMain)
-    if (WIN32)
-        target_sources(aurore_ui_tests PRIVATE test_gpu_editor_ui.cpp)
-        target_link_libraries(aurore_ui_tests PRIVATE aurore_engine)
-    endif()
+add_executable(aurore_ui_tests test_editor_ui_renderer.cpp)
+target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_ui aurore_compiler_options
+    Catch2::Catch2WithMain)
+if (WIN32)
+    target_sources(aurore_ui_tests PRIVATE test_gpu_editor_ui.cpp)
+    target_link_libraries(aurore_ui_tests PRIVATE aurore_engine)
 endif()
 
 # The Mac window backend, on SDL's dummy video driver: no display is needed. The hidden [gui]
@@ -450,9 +440,7 @@ aurore_discover_module_tests(aurore_automation_tests)
 if (TARGET aurore_tests)
     aurore_discover_module_tests(aurore_tests)
 endif()
-if (TARGET aurore_ui_tests)
-    aurore_discover_module_tests(aurore_ui_tests)
-endif()
+aurore_discover_module_tests(aurore_ui_tests)
 if (TARGET aurore_platform_tests)
     aurore_discover_module_tests(aurore_platform_tests)
 endif()

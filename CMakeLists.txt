@@ -13,7 +13,7 @@ endif()
 
 # vcpkg installs dependencies inside project(); select Jolt's ASan compiler
 # first so its ABI-tracked per-port build matches the instrumented consumer.
-if (AURORE_ENABLE_ASAN)
+if (AURORE_ENABLE_ASAN AND CMAKE_HOST_WIN32)
     find_program(_aurore_jolt_asan_compiler NAMES "${CMAKE_CXX_COMPILER}" NO_CACHE REQUIRED)
     set(ENV{AURORE_JOLT_ASAN_COMPILER} "${_aurore_jolt_asan_compiler}")
     get_filename_component(_aurore_vcpkg_buildsystems "${CMAKE_TOOLCHAIN_FILE}" DIRECTORY)
@@ -61,7 +61,10 @@ elseif (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         # instead, and skip MSVC-only /std/MP switches clang-cl rejects.
         target_compile_options(aurore_compiler_options INTERFACE /W4 /WX /utf-8)
     else()
-        target_compile_options(aurore_compiler_options INTERFACE -Wall -Wextra -Wpedantic -Werror)
+        # arm64 would fuse a * b + c into one rounding, which the x64 builds do not: the same seed
+        # must give the same scene on both hosts.
+        target_compile_options(aurore_compiler_options INTERFACE -Wall -Wextra -Wpedantic -Werror
+            -ffp-contract=off)
     endif()
 else()
     target_compile_options(aurore_compiler_options INTERFACE -Wall -Wextra -Wpedantic -Werror)
@@ -72,11 +75,7 @@ option(AURORE_BUILD_SAMPLES "Build Aurore sample applications" ON)
 option(AURORE_BUILD_BENCHMARKS "Build Aurore benchmark executables" ON)
 option(AURORE_BUILD_EDITOR "Build the Aurore editor" ON)
 
-# macOS builds the engine modules, the shader tools, the CLI and the automation endpoint, but not the
-# editor logic yet, nor the tests that link it. 0047:T015 ports those; this switch then goes away.
-set(AURORE_ENGINE_ONLY OFF)
 if (APPLE)
-    set(AURORE_ENGINE_ONLY ON)
     if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
         message(FATAL_ERROR "macOS needs a native arm64 AppleClang build (ADR-0047), not "
             "${CMAKE_CXX_COMPILER_ID} for ${CMAKE_SYSTEM_PROCESSOR}. See docs/setup/macos.md.")
@@ -87,12 +86,18 @@ if (APPLE)
     endif()
 endif()
 
-# Sanitizers are opt-in Debug gates for the supported Windows x64 clang-cl
+# Sanitizers are opt-in Debug gates: ASan or UBSan with Windows x64 clang-cl, ASan on macOS.
 # Keep instrumentation on project targets and ASan-compatible static Jolt.
 option(AURORE_ENABLE_ASAN "Enable AddressSanitizer on project targets" OFF)
 option(AURORE_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer on project targets" OFF)
 
-if (AURORE_ENABLE_ASAN OR AURORE_ENABLE_UBSAN)
+if (APPLE AND (AURORE_ENABLE_ASAN OR AURORE_ENABLE_UBSAN))
+    if (AURORE_ENABLE_UBSAN OR NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        message(FATAL_ERROR "macOS has one sanitizer build, ASan in Debug: use the macos-asan preset.")
+    endif()
+    target_compile_options(aurore_compiler_options INTERFACE -fsanitize=address -fno-omit-frame-pointer)
+    target_link_options(aurore_compiler_options INTERFACE -fsanitize=address)
+elseif (AURORE_ENABLE_ASAN OR AURORE_ENABLE_UBSAN)
     if (NOT WIN32 OR NOT MSVC OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
         OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         message(FATAL_ERROR "Aurore sanitizer presets require Windows x64 clang-cl in Debug.")

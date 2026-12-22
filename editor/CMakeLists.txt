@@ -17,10 +17,6 @@ else()
     target_link_libraries(aurore_editor_pipe PRIVATE advapi32)
 endif()
 
-if (AURORE_ENGINE_ONLY)
-    return()
-endif()
-
 # The editor's ImGui-free logic (ADR-0040 Decision 6, 0041:T001): built once and linked by
 # the editor and the tests, which no longer compile these sources themselves. It has no
 # ImGui dependency, so the tests build it even when the editor executable is off.
@@ -86,15 +82,16 @@ target_link_libraries(aurore_editor_core
         aurore_compiler_options
 )
 
+# The ImGui renderer over the RHI (0047:T012): the only ImGui-linked library besides the editor.
+# Its tests need no editor executable either.
+find_package(imgui CONFIG REQUIRED)
+add_subdirectory(ui)
+
 if (NOT AURORE_BUILD_EDITOR)
     return()
 endif()
 
-find_package(imgui CONFIG REQUIRED)
 find_package(imguizmo CONFIG REQUIRED)
-
-# The ImGui renderer over the RHI (0047:T012): the only ImGui-linked library besides the editor.
-add_subdirectory(ui)
 
 add_executable(aurore_editor
     main.cpp
