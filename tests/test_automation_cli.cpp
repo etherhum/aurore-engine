@@ -222,7 +222,7 @@ TEST_CASE("The MCP bridge lists and calls the commands of another process", "[cl
     const auto& captured = replies[4].at("result");
 #ifdef _WIN32
     CHECK_FALSE(captured.at("isError"));
-    CHECK(captured.at("content").at(1).at("data") == mcp_test::kPngBase64);
+    CHECK(captured.at("content").at(1).at("data").get<std::string>() == mcp_test::kPngBase64);
 #else
     // No editor renders on macOS yet.
     CHECK(captured.at("isError"));
