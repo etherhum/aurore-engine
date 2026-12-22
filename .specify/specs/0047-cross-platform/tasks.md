@@ -211,7 +211,7 @@ Status: IN_PROGRESS
   Evidence: Old-path baseline, docs/performance/editor-ui-baseline.md (throwaway patch on f32292c, kept in build/t012-evidence): a 1200-frame hidden scenario on Sandbox's default scene, 1584x861. ImGui_ImplVulkan_RenderDrawData takes 0.108 ms CPU and the UI pass 0.058 ms GPU, for 4110 vertices, 6615 indices, 8 lists and 22 commands, with a 512x128 atlas and 440,455,168 B of device memory in use. No golden run: the editor does not link the new renderer until T013, so nothing visible changes.
   PR: #13 https://github.com/etherhum/aurore-engine/pull/13
 
-- [ ] T013 — Switch the Windows editor to the common renderer.
+- [~] T013 — Switch the Windows editor to the common renderer.
   Weight: heavy
   Host: windows
   Depends on: T008, T012

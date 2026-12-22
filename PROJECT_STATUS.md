@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T012
+- Task: 0047:T013
 - Execution host: windows
-- Phase: publication
-- Branch: feature/0047-ui-renderer
-- Integration base: f32292cd6c1a8b561c3a36947fe8a2ac549c5c8f
+- Phase: implementation
+- Branch: feature/0047-editor-ui-cutover
+- Integration base: 7bae2ef638b22729443dff7fc51de0cdfbbc2c82
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T012's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-ui-renderer`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0047:T013 (Switch the Windows editor to the common renderer) [Host: windows] on branch `feature/0047-editor-ui-cutover`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T012's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-ui-renderer`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0047:T013 (Switch the Windows editor to the common renderer) [Host: windows] on branch `feature/0047-editor-ui-cutover`.
