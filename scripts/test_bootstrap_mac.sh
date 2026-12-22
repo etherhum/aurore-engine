@@ -54,6 +54,17 @@ expect_failure "missing vcpkg" "no bootstrapped checkout" env VCPKG_ROOT="$work/
 expect_failure "Command Line Tools without Xcode" "no usable Xcode" \
     env DEVELOPER_DIR=/Library/Developer/CommandLineTools "$script" check
 
+# An Xcode without its Metal component: xcrun works, except for metal.
+mkdir -p "$work/no-metal"
+cat >"$work/no-metal/xcrun" <<'EOF'
+#!/bin/bash
+case " $* " in *" metal "*) exit 72 ;; esac
+exec /usr/bin/xcrun "$@"
+EOF
+chmod +x "$work/no-metal/xcrun"
+expect_failure "missing Metal toolchain" "xcodebuild -downloadComponent MetalToolchain" \
+    env PATH="$work/no-metal:$PATH" "$script" env
+
 dev="$repo/scripts/dev.sh"
 expect_failure "dev.sh without Ninja" "Ninja not found" env PATH="$without_ninja" "$dev" build
 expect_failure "dev.sh without vcpkg" "no bootstrapped checkout" env VCPKG_ROOT="$work/none" "$dev" configure

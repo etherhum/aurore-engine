@@ -63,10 +63,11 @@ scripts/dev.sh test
 
 They use the `macos-debug` preset. Add `--preset macos-release` for Release, `--label <module>` or
 `--filter <regex>` to run some tests, and `--fresh` to configure again from nothing. `dev.sh` finds Xcode and
-the pinned vcpkg and Slang itself and does not need the Metal toolchain. It shares built dependencies with the probe.
+the Metal toolchain and the pinned vcpkg and Slang itself. It shares built dependencies with the probe.
 `AURORE_SLANGC` names another `slangc`, which must be the pinned release.
 
-The build contains every engine module except the native window and the Vulkan backend, the SPIR-V shaders, the C++ layouts
+The build contains every engine module except the native window and the Vulkan backend, the SPIR-V shaders and their
+Metal libraries (`.metallib`, the `metallib` format of each `manifest.json`), the C++ layouts
 generated from them, and the shader tools with Debug hot reload. The tests of the renderer planning, editor logic and CLI
 follow in 0047:T015. To list the cases, as on Windows:
 
@@ -96,7 +97,7 @@ Every code pull request and the daily run build the `macos-debug` preset and run
 `xcode-27` machine, which is free for a public repository; the `-xlarge` ones are not.
 
 [`setup-macos`](../../.github/actions/setup-macos/install.sh) selects the Xcode recorded there by version and build,
-runs `bootstrap_mac.sh install` and adds sccache, pinned by SHA-256. The job stops when the image drops that Xcode:
+runs `bootstrap_mac.sh install`, downloads the Metal toolchain of that Xcode and adds sccache, pinned by SHA-256. The job stops when the image drops that Xcode:
 verify another one with `bootstrap_mac.sh probe`, then change the version and the build together.
 
 | Hosted machine, 2026-12-22 | Value |
@@ -104,7 +105,7 @@ verify another one with `bootstrap_mac.sh probe`, then change the version and th
 | Image | `xcode-27`, 20261216.0451.1, macOS 27.0.1 |
 | Machine | Apple M1 (virtual), 3 cores, 7 GB of memory, 42 GB of free disk |
 | Xcode | 27.3 (27C47); the image selects 27.1 by default |
-| Metal toolchain | Missing: 0047:T007 must download the component (about 840 MB) |
+| Metal toolchain | Missing: `setup-macos` downloads the component (about 840 MB) in each job |
 | Missing tools | sccache, the pinned vcpkg and Slang |
 | Job time | 9 minutes for the first build of 0047:T006. Before it: 6 to 7 minutes with empty caches, 1.5 minutes with full ones |
 | Peak memory of a full build | 1.3 GB |
