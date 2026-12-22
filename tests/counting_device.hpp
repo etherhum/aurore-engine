@@ -220,6 +220,9 @@ public:
     rhi::PipelineHandle create_graphics_pipeline(const rhi::GraphicsPipelineDesc& desc) override {
         ++graphics_pipelines_created_;
         const rhi::PipelineHandle handle{.id = next_id_++};
+        if (const char* error = rhi::blend_mode_error(desc); error != nullptr) {
+            throw std::invalid_argument(std::string("CountingDevice: ") + error);
+        }
         declare_push_constants(handle, desc.push_constant_size);
         graphics_pipeline_depths_.push_back({.pipeline = handle,
                                              .depth_test = desc.depth_test_enable,
@@ -579,6 +582,10 @@ public:
         async_commands_.reset();
         queue_log_.clear();
         frame_commands_.async = limits.async_compute ? &async_commands_ : nullptr;
+        // Like the backend, a frame that calls its callback takes the next slot even if it throws.
+        frame_commands_.slot =
+            static_cast<std::uint32_t>(frame_slots_taken_++ % frames_in_flight());
+        async_commands_.slot = frame_commands_.slot;
         if (record) {
             record(frame_commands_);
         }
@@ -609,6 +616,12 @@ public:
         }
 
         // Frame and graphics commands throw like the backend's job command list.
+        [[nodiscard]] std::uint32_t frame_slot() const override {
+            reject("frame_slot");
+        }
+        void set_scissor(const rhi::ScissorRect&) override {
+            reject("set_scissor");
+        }
         void transition_swapchain_image(rhi::SwapchainImageBarrier) override {
             reject("transition_swapchain_image");
         }
@@ -673,7 +686,7 @@ public:
         }
 
     private:
-        static void reject(const char* command) {
+        [[noreturn]] static void reject(const char* command) {
             throw std::logic_error(std::string("a compute job cannot record ") + command);
         }
 
@@ -709,6 +722,15 @@ public:
         FrameCommandList* async = nullptr;
         [[nodiscard]] rhi::CommandList* async_compute() override {
             return async;
+        }
+        // The frame's slot, which render_frame sets, and the set_scissor calls in order.
+        std::uint32_t slot = 0;
+        [[nodiscard]] std::uint32_t frame_slot() const override {
+            return slot;
+        }
+        std::vector<rhi::ScissorRect> scissors;
+        void set_scissor(const rhi::ScissorRect& rect) override {
+            scissors.push_back(rect);
         }
         [[nodiscard]] rhi::QueuePoint signal() override {
             if (std::exchange(recorded_, false)) {
@@ -820,6 +842,7 @@ public:
             barrier_batches.clear();
             swapchain_renderings.clear();
             fills.clear();
+            scissors.clear();
             recorded_ = false;
             signalled_ = 0;
             waited_ = 0;
@@ -1054,6 +1077,7 @@ private:
     JobCommandList job_commands_{*this};
     bool frames_enabled_ = false;
     std::size_t frames_rendered_ = 0;
+    std::size_t frame_slots_taken_ = 0;
     mutable std::vector<std::string> queue_log_; // some tests declare the device const
     FrameCommandList frame_commands_{*this, rhi::QueueType::Graphics, queue_log_};
     FrameCommandList async_commands_{*this, rhi::QueueType::AsyncCompute, queue_log_};

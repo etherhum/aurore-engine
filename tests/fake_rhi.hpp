@@ -167,6 +167,11 @@ struct GroupBind {
 // Every CommandList call is a no-op (labels keep the interface's own no-op defaults).
 class FakeCommandListBase : public rhi::CommandList {
 public:
+    // Every frame of a fake takes slot 0 unless the list says otherwise.
+    [[nodiscard]] std::uint32_t frame_slot() const override {
+        return 0;
+    }
+    void set_scissor(const rhi::ScissorRect&) override {}
     void transition_swapchain_image(rhi::SwapchainImageBarrier) override {}
     void begin_rendering(const float*, rhi::ImageHandle, float, rhi::AttachmentOps,
                          rhi::AttachmentOps) override {}

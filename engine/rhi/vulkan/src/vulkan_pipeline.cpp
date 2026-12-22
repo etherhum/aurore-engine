@@ -173,6 +173,9 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     if (has_auxiliary && desc.auxiliary_color_attachment_format != Format::R32G32_UINT) {
         throw std::invalid_argument("Auxiliary color attachments require R32G32_UINT");
     }
+    if (const char* error = blend_mode_error(desc); error != nullptr) {
+        throw std::invalid_argument(std::string("create_graphics_pipeline: ") + error);
+    }
     const uint32_t color_attachment_count = desc.depth_only ? 0U : (has_auxiliary ? 2U : 1U);
     // Spec 0009 T006: a depth-only pipeline may have no fragment shader at all (a pure depth pass
     // has nothing to write color output). Both stages are checked before a module is created.
@@ -283,6 +286,17 @@ PipelineHandle VulkanPipelineManager::create_graphics_pipeline(const GraphicsPip
     color_blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     color_blend_attachment.blendEnable = VK_FALSE;
+    if (desc.blend == BlendMode::StraightAlpha) {
+        // blend_mode_error refused it with an auxiliary attachment, so the two states below
+        // stay identical where both are used.
+        color_blend_attachment.blendEnable = VK_TRUE;
+        color_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        color_blend_attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        color_blend_attachment.colorBlendOp = VK_BLEND_OP_ADD;
+        color_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        color_blend_attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        color_blend_attachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    }
     // Identical states avoid requiring the independentBlend device feature.
     const std::array<VkPipelineColorBlendAttachmentState, 2> color_blend_attachments = {
         color_blend_attachment, color_blend_attachment};

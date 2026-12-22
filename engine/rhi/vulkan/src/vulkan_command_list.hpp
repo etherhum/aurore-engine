@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "vulkan_common.hpp"
 #include "vulkan_pipeline.hpp"
@@ -48,6 +49,7 @@ public:
     }
     [[nodiscard]] QueuePoint signal() override;
     void wait(QueuePoint point) override;
+    [[nodiscard]] std::uint32_t frame_slot() const override;
 
     void begin_label(std::string_view name) override;
     void end_label() noexcept override;
@@ -59,6 +61,7 @@ public:
                                 std::uint32_t resolution, float clear_depth = 1.0F) override;
     void begin_offscreen_rendering(const OffscreenRenderingDesc& desc) override;
     void end_rendering() override;
+    void set_scissor(const ScissorRect& rect) override;
 
     void bind_pipeline(PipelineHandle pipeline) override;
     void bind_vertex_buffer(BufferHandle buffer) override;
@@ -117,6 +120,8 @@ private:
     VkImage swapchain_image_ = VK_NULL_HANDLE;
     VkImageView swapchain_image_view_ = VK_NULL_HANDLE;
     VkExtent2D extent_{};
+    // The open rendering's area; set_scissor clips to it. Absent outside a rendering.
+    std::optional<VkExtent2D> render_area_;
     VulkanResourceManager& resources_;
     VulkanPipelineManager& pipelines_;
     Sets sets_;

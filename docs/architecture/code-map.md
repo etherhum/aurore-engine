@@ -148,6 +148,12 @@ Read these in ranges.
   Push constants after every `bind_pipeline`.
 - The RHI has `bind_vertex_buffer` plus the additive `bind_vertex_buffers` (the
   scene renderer binds three streams, 0021:T001).
+- UI drawing primitives (ADR-0047 Decision 3, 0047:T011): `GraphicsPipelineDesc::blend` opts
+  into straight alpha (`blend_mode_error` refuses depth-only, auxiliary and integer targets);
+  `CommandList::set_scissor` clips the draws that follow to the render area, and every
+  `begin_*` resets it. Data rewritten each frame goes in one CpuToGpu range per
+  `CommandList::frame_slot()`, written while recording: that slot's previous frame has then
+  completed, whatever frames were skipped or failed (`tests/test_gpu_ui_draws.cpp`).
 - Scene v6 stores a persistent `guid` alongside the file-local `id`. Versions 1-5
   migrate on load (ADR-0040). The scene keeps terrain data
   in `.r16`/`.splat` and vegetation instances in `.veg` sidecar files, and the fog
