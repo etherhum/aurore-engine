@@ -88,9 +88,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   `SceneRenderer::add_passes` and imports its images, so neither places a
   transition ([ADR-0044](decisions/ADR-0044-graph-frame-pipeline.md)
   Decision 2). Since 0045:T009 no code of the renderer, the editor or the
-  samples places a barrier by hand (`tests/test_graph_barriers.cpp`). The idle
-  wait on resize and teardown stays: ImGui's descriptor set cannot outlive
-  the image it names.
+  samples places a barrier by hand (`tests/test_graph_barriers.cpp`). Since
+  0047:T013 the views and previews name their images by UI tokens, so a
+  resize or a preview's retirement no longer waits for the device: the token
+  ends at once and the device defers the image's destruction.
 - **Named readback exception:** [ADR-0017](decisions/ADR-0017-viewport-picking.md)
   explicitly approves the bounded synchronous RG32 pixel transaction added
   in 0018:T003. Backend alone restores attachment/transfer state, establishes

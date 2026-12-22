@@ -68,7 +68,8 @@ engine interfaces.
 
 As-built sources: [editor target](../../editor/CMakeLists.txt),
 [viewport](../../editor/viewport_panel.cpp),
-[native bridge](../../engine/rhi/include/aurore/rhi/vulkan_native_handles.hpp),
+the native bridge `vulkan_native_handles.hpp` (removed by 0047:T013, when
+the editor moved to its RHI UI renderer, ADR-0047 Decision 3),
 [inspector registry](../../editor/inspector_panel.cpp),
 [gizmo](../../editor/gizmo.cpp), and
 [hierarchy panel](../../editor/hierarchy_panel.cpp).

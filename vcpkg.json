@@ -15,7 +15,6 @@
       "name": "imgui",
       "features": [
         "docking-experimental",
-        { "name": "vulkan-binding", "platform": "windows" },
         { "name": "win32-binding", "platform": "windows" }
       ]
     },

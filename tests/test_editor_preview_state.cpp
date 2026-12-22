@@ -44,57 +44,15 @@ std::optional<NextPreview> run_frame(PreviewState& state, std::uint64_t revision
 
 } // namespace
 
-TEST_CASE("a retired descriptor set is released after exactly two submitted frames",
-          "[editor][preview][lifetime]") {
+TEST_CASE("only frames the device submitted are counted", "[editor][preview][budget]") {
     PreviewState state;
-    state.retire(11);
-    CHECK(state.take_releasable(false).empty()); // not before a frame was submitted after it
-
-    state.finish_frame(true);
-    CHECK(state.take_releasable(false).empty()); // one frame may still sample it
-    state.finish_frame(true);
-    const std::vector<std::uintptr_t> released = state.take_releasable(false);
-    REQUIRE(released.size() == 1);
-    CHECK(released.front() == 11);
-    CHECK(state.retired_count() == 0);
-    CHECK(state.take_releasable(false).empty()); // released once, not again
-}
-
-TEST_CASE("frames the device did not submit never count toward the release",
-          "[editor][preview][lifetime]") {
-    PreviewState state;
-    state.retire(5);
-    state.finish_frame(false);
     state.finish_frame(false);
     state.finish_frame(false);
     CHECK(state.submitted_frames() == 0);
-    CHECK(state.take_releasable(false).empty());
-
     state.finish_frame(true);
-    CHECK(state.take_releasable(false).empty());
-    state.finish_frame(false); // still not a submitted frame
-    CHECK(state.take_releasable(false).empty());
+    state.finish_frame(false);
     state.finish_frame(true);
-    CHECK(state.take_releasable(false).size() == 1);
-}
-
-TEST_CASE("each retired set counts its own two frames, and teardown releases all of them",
-          "[editor][preview][lifetime]") {
-    PreviewState state;
-    state.retire(1);
-    state.finish_frame(true);
-    state.retire(2); // retired one submitted frame later
-    state.finish_frame(true);
-
-    const std::vector<std::uintptr_t> first = state.take_releasable(false);
-    REQUIRE(first.size() == 1);
-    CHECK(first.front() == 1);
-    CHECK(state.retired_count() == 1);
-
-    state.retire(3);
-    const std::vector<std::uintptr_t> everything = state.take_releasable(true);
-    CHECK(everything.size() == 2); // the destructor releases what is left, after waiting
-    CHECK(state.retired_count() == 0);
+    CHECK(state.submitted_frames() == 2);
 }
 
 TEST_CASE("nothing starts after a frame that was not submitted", "[editor][preview][budget]") {
@@ -236,19 +194,13 @@ TEST_CASE("an edited material goes back to pending, pane included, and nothing e
     CHECK(state.next_preview()->is_pane);
 }
 
-TEST_CASE("clearing drops every preview and the pane but keeps the retired sets to release",
-          "[editor][preview][lifetime]") {
+TEST_CASE("clearing drops every preview and the pane", "[editor][preview][lifetime]") {
     PreviewState state;
     state.begin_frame(1, keep_all, {});
     state.cache().touch(key_of(AssetId::generate()));
     state.select_pane(key_of(AssetId::generate()));
-    state.retire(9);
 
     state.clear();
     CHECK(state.cache().size() == 0);
     CHECK_FALSE(state.pane().key.has_value());
-    CHECK(state.retired_count() == 1);
-    state.finish_frame(true);
-    state.finish_frame(true);
-    CHECK(state.take_releasable(false).size() == 1);
 }

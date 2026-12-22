@@ -88,13 +88,6 @@ public:
                     std::span<const BindGroupResource> resources) override;
     void memory_barrier(ResourceState before, ResourceState after) override;
 
-    // Narrow accessor backing aurore::rhi::vulkan::command_buffer_handle()
-    // (spec 0012-editor-shell) - not part of the abstract CommandList
-    // interface.
-    [[nodiscard]] VkCommandBuffer native_handle() {
-        return commands();
-    }
-
 private:
     // A command list of Device::run_compute_job or of the async compute queue has no swapchain or
     // render pass: frame and graphics commands throw std::logic_error there instead of recording

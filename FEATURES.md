@@ -299,14 +299,18 @@ current — see ROADMAP.md and MILESTONES.md.)*
       toggle inside the engine runtime) - boots a window + Vulkan
       device + Dear ImGui (human-approved first UI toolkit,
       `imgui[vulkan-binding,win32-binding,docking-experimental]` via
-      vcpkg) with docking enabled
+      vcpkg) with docking enabled. Since 0047:T013 the editor draws
+      ImGui through its own RHI renderer (`editor/ui`) and vcpkg drops
+      `vulkan-binding`
 - [x] F1202 — `aurore::rhi::vulkan::native_handles()`/
       `command_buffer_handle()`/`image_view_handle()`
       (`engine/rhi/include/aurore/rhi/vulkan_native_handles.hpp`) - a
       narrow, clearly-scoped escape hatch bridging the abstract
       `Device`/`CommandList` to Dear ImGui's Vulkan backend, which
       needs real Vulkan handles; the abstract RHI interfaces themselves
-      are unchanged
+      are unchanged. Removed by 0047:T013 with the ImGui Vulkan backend:
+      the editor names images by UI tokens (`editor/ui/image_registry.hpp`)
+      and no code reads a native graphics handle
 - [x] F1203 — `aurore::platform::Window::set_message_hook()` - forwards
       raw Win32 messages to Dear ImGui's Win32 backend (mirrors the
       `Key::G`/`H`/`J`/`K` precedent of small, non-gated platform
@@ -325,7 +329,8 @@ current — see ROADMAP.md and MILESTONES.md.)*
       entities into an owned, resizable color+depth image pair via
       `begin_offscreen_rendering`, displayed through
       `ImGui_ImplVulkan_AddTexture`/`ImGui::Image()` inside a docked
-      "Viewport" panel - recreated correctly on panel resize
+      "Viewport" panel - recreated correctly on panel resize. Since
+      0047:T013 the image is registered as a UI token instead
 - [x] F1206 — Hierarchy panel (`editor/hierarchy_panel.hpp`/`.cpp`): a
       free function walking the `Scene`'s root entities and
       recursively rendering `Parent`/`Children` as `ImGui::TreeNode`s
