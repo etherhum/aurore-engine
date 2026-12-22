@@ -387,20 +387,22 @@ jobs:
             sw_vers
             echo "$(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cores, $(($(sysctl -n hw.memsize) / 1048576)) MB"
             df -h "$RUNNER_TEMP" | tail -1
+            cmake --version | head -1
+            echo "Ninja $(ninja --version), PowerShell $(pwsh --version)"
             echo "Metal toolchain: $(xcrun --sdk macosx metal --version 2>&1 | head -1 || true)"
           } | tee build/evidence/machine.log
       - name: Configure
         run: scripts/dev.sh configure 2>&1 | tee build/evidence/macos-debug-configure.log
       - name: Build
         run: |
-          # Every two seconds, the memory in use by all processes, in MB.
-          while :; do ps -axo rss= | awk '{ total += $1 } END { print int(total / 1024) }'; sleep 2; done >build/evidence/memory.txt &
+          # Every second, the total memory of the build's processes, in MB (as bootstrap_mac.sh probe).
+          while :; do ps -axo rss=,comm= | awk '/clang|\/ld|ninja|cmake|sccache/ { total += $1 } END { print int(total / 1024) }'; sleep 1; done >build/evidence/memory.txt &
           sampler=$!
           trap 'kill $sampler' EXIT
           sccache --zero-stats >/dev/null
           scripts/dev.sh build 2>&1 | tee build/evidence/macos-debug-build.log
           sccache --show-stats | tee -a build/evidence/macos-debug-build.log
-          echo "Memory of all processes: $(head -1 build/evidence/memory.txt) MB at the start, $(sort -n build/evidence/memory.txt | tail -1) MB at the peak"
+          echo "Peak memory of the build: $(sort -n build/evidence/memory.txt | tail -1) MB; swap: $(sysctl -n vm.swapusage)" | tee -a build/evidence/machine.log
       - name: Test
         run: |
           # An empty or incomplete discovery fails here, before the tests run.
