@@ -89,7 +89,7 @@ Status: IN_PROGRESS
   Evidence: PR run 51016993312 on 02047b14: quality-gate, msvc-debug, clang-asan, clang-tidy 1-4, clang-format and state checks passed. The Windows jobs are unchanged in ci.yml. Daily full run 51013101167 on main (a6bf8752) passed. For T007: the image has no Metal toolchain (xcodebuild -downloadComponent MetalToolchain); its contents are in docs/setup/macos.md.
   PR: #5 https://github.com/etherhum/aurore-engine/pull/5
 
-- [ ] T005 — Verify shared jobs and Jolt on Apple Silicon.
+- [~] T005 — Verify shared jobs and Jolt on Apple Silicon.
   Weight: heavy
   Host: mac
   Depends on: T004

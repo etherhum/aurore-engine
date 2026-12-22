@@ -14,7 +14,8 @@ struct Settings {
     // Zero selects hardware concurrency minus the main thread (at least one worker).
     std::uint32_t workers = 0;
     std::size_t scratch_bytes_per_thread = 64 * 1024;
-    // Platform setup (e.g. QoS), called once per worker with its one-based index.
+    // Called once per worker with its one-based index. Null selects the platform's own setup, the
+    // quality of service class on macOS; a function replaces it.
     void (*on_worker_start)(std::uint32_t) noexcept = nullptr;
 };
 

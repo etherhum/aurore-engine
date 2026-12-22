@@ -10,12 +10,25 @@
 #include <utility>
 #include <variant>
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+
 namespace aurore::core::jobs {
 
 namespace {
 // What a thread may run while it waits: everything but background work, which could hold it for
 // many milliseconds.
 constexpr enki::TaskPriority kHelpDownTo = enki::TASK_PRIORITY_MED;
+
+// macOS places a thread by its quality of service. The class for work the user waits on asks for
+// throughput, and stays below the main thread's. Other systems need no setup.
+void set_up_worker([[maybe_unused]] std::uint32_t worker) noexcept {
+#ifdef __APPLE__
+    // Only fails for a thread that opted out of these classes, which a new worker has not.
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
+}
 } // namespace
 
 struct Pool::Task {
@@ -59,7 +72,8 @@ struct Pool::Impl {
         config.numTaskThreadsToCreate = settings.workers == 0
                                             ? std::max(2U, std::thread::hardware_concurrency()) - 1
                                             : settings.workers;
-        config.profilerCallbacks.threadStart = settings.on_worker_start;
+        config.profilerCallbacks.threadStart =
+            settings.on_worker_start != nullptr ? settings.on_worker_start : set_up_worker;
         for (std::uint32_t i = 0; i <= config.numTaskThreadsToCreate; ++i) {
             scratch.emplace_back(settings.scratch_bytes_per_thread);
         }
@@ -150,7 +164,24 @@ bool Pool::run(std::span<const Node> graph) {
         if (std::ranges::any_of(node.after, [&](auto index) { return index >= tasks.size(); })) {
             return false;
         }
-        tasks.push_back(std::make_unique<Task>(node.work, node.affinity));
+        Job work = node.work;
+        if (node.after.size() > 1) {
+            // enkiTS 1.12 counts finished dependencies without acquiring, so only the last one to
+            // finish is ordered before this job. Arm processors could show it stale data from the
+            // others. Each is already complete: acquiring that fact makes what it wrote visible.
+            std::vector<const enki::ICompletable*> before;
+            for (auto index : node.after) {
+                before.push_back(tasks[index]->completion());
+            }
+            work = [joined = std::move(before), job = std::move(work)] {
+                for (const auto* task : joined) {
+                    while (!task->GetIsComplete()) {
+                    }
+                }
+                job();
+            };
+        }
+        tasks.push_back(std::make_unique<Task>(std::move(work), node.affinity));
         auto* target =
             std::visit([](auto& body) -> enki::ICompletable* { return &body; }, tasks.back()->body);
         if (node.after.empty()) {

@@ -117,6 +117,36 @@ TEST_CASE("Repeated Jolt worlds run inside a pool job without restarting workers
     REQUIRE(starts.load() == 1);
 }
 
+TEST_CASE("Repeated worlds on the engine pool match a pool of one worker", "[physics][jobs]") {
+    const auto simulate = [](aurore::core::jobs::Pool& pool) {
+        auto backend = PhysicsBackend::create(pool);
+        backend->create_body(floor_desc());
+        std::vector<BodyHandle> bodies;
+        for (int i = 0; i < 48; ++i) {
+            bodies.push_back(backend->create_body(box_desc(
+                {static_cast<float>(i % 4) - 1.5F, 1.0F + (static_cast<float>(i / 4) * 1.1F),
+                 static_cast<float>(i % 3) - 1.0F})));
+        }
+        std::vector<std::uint32_t> bits;
+        for (int i = 0; i < 90; ++i) {
+            backend->step_one_tick();
+        }
+        for (auto body : bodies) {
+            const auto [p, q] = backend->get_transform(body);
+            for (float value : {p.x, p.y, p.z, q.w, q.x, q.y, q.z}) {
+                bits.push_back(std::bit_cast<std::uint32_t>(value));
+            }
+        }
+        return bits;
+    };
+    aurore::core::jobs::Pool one({.workers = 1});
+    const auto expected = simulate(one);
+    auto& engine = aurore::core::jobs::engine_pool();
+    for (int i = 0; i < 10; ++i) {
+        REQUIRE(std::ranges::equal(simulate(engine), expected));
+    }
+}
+
 TEST_CASE("PhysicsBackend box and sphere fall and settle on a real floor", "[physics]") {
     auto backend = PhysicsBackend::create();
     aurore::test::BackendFrames backend_frames{*backend};
