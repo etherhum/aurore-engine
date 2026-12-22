@@ -1,0 +1,165 @@
+[
+    {
+        "host": "windows",
+        "source": "test_automation_pipe.cpp",
+        "reason": "The named pipe is the Windows endpoint. test_automation_socket.cpp covers the Mac one.",
+        "check": "aurore_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_core_utf8.cpp",
+        "cases": [
+            "Invalid text becomes U+FFFD for wide APIs and is refused as a path"
+        ],
+        "reason": "Only Windows paths are wide, so only they refuse invalid UTF-8. The valid conversions run on both hosts.",
+        "check": "aurore_cpu_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_mcp_capture.cpp",
+        "reason": "The capture file and its access rules are Windows code until the editor runs on macOS.",
+        "check": "aurore_cpu_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_mcp_tools.cpp",
+        "cases": [
+            "MCP capture uses a bridge-owned file and returns PNG image content"
+        ],
+        "reason": "As test_mcp_capture.cpp. The other tools run on both hosts.",
+        "check": "aurore_cpu_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_view_png.cpp",
+        "cases": [
+            "Viewport PNG rejects Windows devices and alternate streams"
+        ],
+        "reason": "Device names and alternate streams exist only in Windows paths.",
+        "check": "aurore_cpu_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_deletion_queue.cpp",
+        "reason": "Private to the Vulkan backend.",
+        "check": "aurore_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_timestamps.cpp",
+        "reason": "Private to the Vulkan backend.",
+        "check": "aurore_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_upload_service.cpp",
+        "reason": "Private to the Vulkan backend. Its hidden [gpu] cases need a Vulkan device.",
+        "check": "aurore_tests in msvc-debug and clang-asan, and the local [gpu] run"
+    },
+    {
+        "host": "windows",
+        "source": "test_vulkan_readback.cpp",
+        "reason": "Private to the Vulkan backend.",
+        "check": "aurore_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_vulkan_translation.cpp",
+        "reason": "Private to the Vulkan backend.",
+        "check": "aurore_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_bind_group.cpp",
+        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_editor_ui.cpp",
+        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_frame_recovery.cpp",
+        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_render_graph.cpp",
+        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_ui_draws.cpp",
+        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "mac",
+        "source": "test_automation_socket.cpp",
+        "reason": "The Unix socket is the Mac endpoint. test_automation_pipe.cpp covers the Windows one.",
+        "check": "aurore_automation_tests in macos-debug"
+    },
+    {
+        "host": "mac",
+        "source": "test_automation_cli.cpp",
+        "cases": [
+            "A killed process leaves an endpoint that is reported as unavailable",
+            "Scenarios and golden images say that macOS has no editor"
+        ],
+        "reason": "No editor runs on macOS yet, and only a socket file outlives its process.",
+        "check": "aurore_automation_tests in macos-debug"
+    },
+    {
+        "host": "mac",
+        "source": "test_hot_reload_watcher.cpp",
+        "cases": [
+            "destroying HotReloadWatcher ends a running compiler"
+        ],
+        "reason": "The fake compiler of the case is a shell script. Windows destroys the watcher in every other case.",
+        "check": "aurore_shader_tests in macos-debug"
+    },
+    {
+        "host": "mac",
+        "source": "test_job_system.cpp",
+        "cases": [
+            "Workers ask macOS for the class of work the user waits on"
+        ],
+        "reason": "Quality of service classes exist only on macOS.",
+        "check": "aurore_cpu_tests in macos-debug"
+    },
+    {
+        "host": "mac",
+        "source": "test_mac_file_dialog.cpp",
+        "reason": "AppKit dialogs. test_file_dialog_args.cpp covers the shared rules, and the Windows dialog is checked in the editor.",
+        "check": "aurore_platform_tests in macos-debug, and the hidden [gui] run on a Mac"
+    },
+    {
+        "host": "mac",
+        "source": "test_metal_library.cpp",
+        "reason": "Only macOS has Apple's shader compiler.",
+        "check": "aurore_shader_tests in macos-debug"
+    },
+    {
+        "host": "mac",
+        "source": "test_sdl_events.cpp",
+        "reason": "SDL is the Mac window backend. test_window_events.cpp covers the shared events.",
+        "check": "aurore_platform_tests in macos-debug"
+    },
+    {
+        "host": "mac",
+        "source": "test_sdl_window.cpp",
+        "reason": "SDL is the Mac window backend.",
+        "check": "aurore_platform_tests in macos-debug, and the hidden [gui] run on a Mac"
+    },
+    {
+        "host": "mac",
+        "source": "mac_platform_demo",
+        "reason": "The Mac window sample, run hidden. The Windows samples need a GPU.",
+        "check": "CTest mac_platform_demo in macos-debug"
+    }
+]

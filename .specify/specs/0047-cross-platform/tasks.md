@@ -243,7 +243,7 @@ Status: IN_PROGRESS
   Evidence: Windows live check, 2026-12-22, on the user's PC, from the user's report ("Both passed"), without a log: aurore.exe golden compare --scene grass, which replays a scenario and captures through the new launch code, and the Editor CLI demo of docs/setup/toolchain.md over the live pipe.
   PR: #15 https://github.com/etherhum/aurore-engine/pull/15
 
-- [ ] T015 — Reconcile native CPU coverage and developer tooling.
+- [x] T015 — Reconcile native CPU coverage and developer tooling.
   Weight: heavy
   Host: mac
   Depends on: T005, T007, T010, T013, T014
@@ -252,8 +252,12 @@ Status: IN_PROGRESS
   Read: build.md, scripts/dev.ps1, scripts/verify_environment.ps1, scripts/verify_quality.ps1, tests/CMakeLists.txt and T002 inventory.
   Acceptance: Inventory every case on both hosts at the same revision. Fail on missing portable tests, accidental exclusions and empty discovery. Explain all platform-only cases and demonstrate their owning checks. Document complete fresh setup and memory bounds.
   Validation: M Debug, Release, ASan and full analysis on M2 Pro. W full CPU, compare inventories with intentional omission fixture, P on Mac including delivery recovery and path handling.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, 9785ba01, M2 Pro 16 GB, macOS 27.3.1, AppleClang 21.0.0. scripts/dev.sh test: Debug 1469/1469 (539 before), Release 1461/1461, macos-asan 1469/1469 with an instrumented Jolt; the preset's flags stop a planted heap overflow. dev.sh tidy --all with clang-tidy 22.1.8: 325/325 units; dev.sh format: 646 files. Peak memory: Release build 3.8 GB, ASan build 4.1 GB, analysis 4.9 GB with 12 jobs (docs/setup/macos.md).
+  Evidence: Inventories of CI run 51195167167 on 3b0d8fd4, compare_inventories.ps1: 1436 shared cases, 44 only on Windows and 42 only on macOS, each with a reason and an owning check in tests/platform_cases.json. The hosted Mac lists the same cases as the M2 Pro. The same Mac list without one shared case is refused, and 14 fixtures cover the other rejections (omission on either host, empty list, stale entry, unbuilt test file, two cases with one name).
+  Evidence: The new cases found two differences between the hosts, both fixed: fused multiply-add on arm64 changed the generated vegetation scene (-ffp-contract=off, about 1% on terrain generation), and asset previews were queued in unordered_map order. Details in build.md.
+  Evidence: Fresh clone on a case-sensitive APFS volume, path with a space and an accent: configure, build and 1469/1469. It showed that the guide lacked git lfs install. On the Mac, the state, scope, gate, delivery (recovery included), dispatch and quality fixtures pass, and test_bootstrap_mac.sh 26/26.
+  Evidence: Windows and CI. Run 51195167167: msvc-debug and clang-asan 1462/1462, macos-debug 1469/1469, clang-tidy, clang-format and quality-gate passed. Full run 51190995374 on 9785ba01: all five Windows presets and the analysis passed; macos-debug failed one case, because its job did not fetch the Git LFS golden images. The job now does.
+  PR: #16
 
 - [ ] T015a — Complete the hosted Mac checks.
   Weight: heavy

@@ -2,17 +2,18 @@
 <#
 .SYNOPSIS
     Checks project formatting (and path-string conversions, check_path_strings.ps1) or runs
-    clang-tidy against a Ninja clang-cl database.
+    clang-tidy against a Ninja compilation database (clang-cl on Windows, AppleClang on macOS).
 .DESCRIPTION
-    Run Tidy from an x64 Visual Studio developer shell after configuring and
-    building clang-analysis. This script never fixes files or suppresses findings.
+    Run Tidy after configuring and building the analysis preset of the host: clang-analysis, from an
+    x64 Visual Studio developer shell, or macos-analysis (scripts/dev.sh tidy does it all).
+    This script never fixes files or suppresses findings.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
     [ValidateSet('Format', 'Tidy')]
     [string]$Check,
-    [string]$BuildDirectory = 'build/clang-analysis',
+    [string]$BuildDirectory = $(if ($IsMacOS) { 'build/macos-analysis' } else { 'build/clang-analysis' }),
     # Concurrent clang-tidy processes. Each translation unit is independent;
     # output is buffered per file and printed in sorted file order.
     [ValidateRange(1, 256)]
@@ -46,7 +47,7 @@ if ($Check -eq 'Format') {
     $tool = (Get-Command clang-format -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $paths = @($sourceRoots | ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path $_ -PathType Container })
     $files = @(Get-ChildItem -LiteralPath $paths -Recurse -File |
-        Where-Object { $_.Extension -in @('.cpp', '.hpp', '.h', '.cc', '.cxx', '.hh', '.hxx') } |
+        Where-Object { $_.Extension -in @('.cpp', '.hpp', '.h', '.cc', '.cxx', '.hh', '.hxx', '.mm') } |
         Sort-Object FullName)
     if ($files.Count -eq 0) { throw 'No project C++ files found for clang-format.' }
     foreach ($file in $files) {
@@ -59,7 +60,7 @@ if ($Check -eq 'Format') {
         }
     }
 } else {
-    if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64' -or -not $env:INCLUDE -or -not $env:LIB) {
+    if ($IsWindows -and ($env:VSCMD_ARG_TGT_ARCH -ne 'x64' -or -not $env:INCLUDE -or -not $env:LIB)) {
         throw 'clang-tidy requires the x64 Visual Studio developer environment (INCLUDE and LIB).'
     }
     $tool = (Get-Command clang-tidy -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
@@ -68,6 +69,14 @@ if ($Check -eq 'Format') {
     $database = Join-Path $BuildDirectory 'compile_commands.json'
     $entries = @(Get-Content -LiteralPath $database -Raw | ConvertFrom-Json)
     $ownedPaths = @($sourceRoots | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $repoRoot $_)) + [IO.Path]::DirectorySeparatorChar })
+    # The compiler of the host's analysis preset.
+    $compiler, $compilerPattern = if ($IsWindows) { 'clang-cl', 'clang-cl(?:\.exe)?(?:"|\s)' } else { 'clang++', 'clang\+\+(?:"|\s)' }
+    # Windows tools print one path with different cases. Elsewhere the case can matter to open the file.
+    function Get-PathKey([string]$Path) {
+        $full = [IO.Path]::GetFullPath($Path)
+        if ($IsWindows) { return $full.ToLowerInvariant() }
+        return $full
+    }
     $sourceByObject = @{}
     $commandBySource = @{}
     $files = @($entries | ForEach-Object {
@@ -80,12 +89,12 @@ if ($Check -eq 'Format') {
         }
         if ($owned) {
             $command = if ($_.command) { $_.command } else { $_.arguments -join ' ' }
-            if ($command -notmatch 'clang-cl(?:\.exe)?(?:"|\s)') {
-                throw "Expected a clang-cl compilation database: $file"
+            if ($command -notmatch $compilerPattern) {
+                throw "Expected a $compiler compilation database: $file"
             }
             if ($_.output) {
                 $object = if ([IO.Path]::IsPathRooted($_.output)) { $_.output } else { Join-Path $_.directory $_.output }
-                $sourceByObject[[IO.Path]::GetFullPath($object).ToLowerInvariant()] = $file
+                $sourceByObject[(Get-PathKey $object)] = $file
             }
             $commandBySource[$file] = "$($commandBySource[$file])`n$command"
             $file
@@ -96,7 +105,7 @@ if ($Check -eq 'Format') {
     # Ninja's recorded dependencies: every file each unit really read.
     function Get-BuildPathKey([string]$Path) {
         $full = if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $BuildDirectory $Path }
-        return [IO.Path]::GetFullPath($full).ToLowerInvariant()
+        return Get-PathKey $full
     }
     $dependenciesBySource = $null
     function Read-BuildDependency {
@@ -133,9 +142,9 @@ if ($Check -eq 'Format') {
             Write-Host "clang-tidy: full analysis, configuration changed: $($triggers -join ', ')"
         } else {
             $changedFull = @{}
-            foreach ($path in $changed) { $changedFull[[IO.Path]::GetFullPath((Join-Path $repoRoot $path)).ToLowerInvariant()] = $true }
+            foreach ($path in $changed) { $changedFull[(Get-PathKey (Join-Path $repoRoot $path))] = $true }
             $selected = @{}
-            foreach ($file in $files) { if ($changedFull.ContainsKey($file.ToLowerInvariant())) { $selected[$file] = 'changed' } }
+            foreach ($file in $files) { if ($changedFull.ContainsKey((Get-PathKey $file))) { $selected[$file] = 'changed' } }
             $headers = @($changed | Where-Object { $_ -match '\.(?:h|hh|hpp|hxx|inl|ipp)$' })
             if ($headers.Count -gt 0) {
                 $dependenciesBySource = Read-BuildDependency

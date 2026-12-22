@@ -833,7 +833,7 @@ TEST_CASE("reparent refuses a cycle, a stale handle and the entity itself", "[ed
     CHECK(world.registry().get<Parent>(parent).parent == grand);
 }
 
-TEST_CASE("An interaction opened with a given before-value records from that value",
+TEST_CASE("A Transform interaction opened with a given before-value records from that value",
           "[editor][history]") {
     World world;
     const Entity a = world.make("A");
@@ -1035,7 +1035,7 @@ TEST_CASE("One Light interaction is one entry and an unchanged one is none",
     CHECK(light_of(world, lamp).intensity == 4.0F);
 }
 
-TEST_CASE("An interaction opened with a given before-value records from that value",
+TEST_CASE("A Light interaction opened with a given before-value records from that value",
           "[editor][history][lights]") {
     World world;
     const Entity lamp = make_light(world);

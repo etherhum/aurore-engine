@@ -97,7 +97,8 @@ private:
         std::uint64_t visible_frame = 0;
     };
 
-    void repend(Entry& entry);
+    // Queues the matching entries again, behind the pending ones and in their previous order.
+    void repend(const std::function<bool(const PreviewKey&, const Entry&)>& which);
 
     std::size_t capacity_;
     std::unordered_map<PreviewKey, Entry, PreviewKeyHash> entries_;

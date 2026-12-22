@@ -2,16 +2,19 @@
 # The Apple Silicon toolchain of Aurore: install the pinned tools, check them, prove them (0047:T003).
 #
 #   scripts/bootstrap_mac.sh install         fetch the pinned vcpkg checkout and Slang release
+#   scripts/bootstrap_mac.sh install-llvm    fetch the pinned clang-format and clang-tidy (1.5 GB download),
+#                                            which only scripts/dev.sh format and tidy need
 #   scripts/bootstrap_mac.sh check           report every tool with its version, architecture and digest
 #   scripts/bootstrap_mac.sh probe           check, then build and run tools/mac_probe and compile
 #                                            shaders to Metal libraries, reusing built dependencies
 #   scripts/bootstrap_mac.sh probe --clean   the same, building every dependency from source
 #   scripts/bootstrap_mac.sh env             check what an engine build needs and print its environment
 #                                            as export commands (scripts/dev.sh evaluates them)
+#   scripts/bootstrap_mac.sh llvm            check clang-format and clang-tidy and print their directory
 #
 # Never needs sudo and installs nothing outside AURORE_TOOLS_ROOT (default ~/Library/Caches/Aurore).
 # Xcode, its Metal toolchain, CMake and Ninja are manual prerequisites: docs/setup/macos.md.
-# Overrides: DEVELOPER_DIR, VCPKG_ROOT, AURORE_SLANGC, AURORE_TOOLS_ROOT.
+# Overrides: DEVELOPER_DIR, VCPKG_ROOT, AURORE_SLANGC, AURORE_LLVM_BIN, AURORE_TOOLS_ROOT.
 # Works with the bash 3.2 of macOS.
 set -euo pipefail
 
@@ -21,11 +24,20 @@ slang_sha256=cf58b42ba87f66f58e0de297da57f4a5c92d00b7e7f38a708d2a4244abd8d003
 slang_archive="slang-$slang_version-macos-aarch64.tar.gz"
 slang_url="https://github.com/shader-slang/slang/releases/download/v$slang_version/$slang_archive"
 
+# The release of .github/actions/setup-windows. The Windows minimum applies to another one
+# (scripts/verify_environment.ps1).
+llvm_version=22.1.8
+llvm_minimum=20.1.8
+llvm_sha256=f260f4f7c0d430828a81ae8a3826a1d63fc0963ec2459489308cc23b1f7eab4f
+llvm_archive="LLVM-$llvm_version-macOS-ARM64.tar.xz"
+llvm_url="https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvm_version/$llvm_archive"
+
 repo=$(cd "$(dirname "$0")/.." && pwd)
 vcpkg_commit=$(sed -n 's/.*"builtin-baseline": *"\([0-9a-f]\{40\}\)".*/\1/p' "$repo/vcpkg.json")
 tools_root=${AURORE_TOOLS_ROOT:-$HOME/Library/Caches/Aurore}
 vcpkg_root=${VCPKG_ROOT:-$tools_root/vcpkg}
 slangc=${AURORE_SLANGC:-$tools_root/slang-$slang_version/bin/slangc}
+llvm_bin=${AURORE_LLVM_BIN:-$tools_root/llvm-$llvm_version/bin}
 failures=0
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -134,6 +146,19 @@ check_build_tools() {
     [ -z "${SDKROOT:-}" ] || check_metal
 }
 
+# Both tools of one LLVM, as on Windows: another version formats and reports differently.
+check_llvm() {
+    local tool version versions=
+    for tool in clang-format clang-tidy; do
+        check_tool "$tool" "$llvm_bin/$tool" "$llvm_minimum" --version
+        version=$("$llvm_bin/$tool" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+        versions="$versions $version"
+    done
+    # shellcheck disable=SC2086
+    set -- $versions
+    [ "${1:-}" = "${2:-}" ] || fail LLVM "clang-format ${1:-?} and clang-tidy ${2:-?} differ in $llvm_bin."
+}
+
 finish_check() { [ "$failures" -eq 0 ] || die "$failures prerequisite(s) failed. See docs/setup/macos.md."; }
 
 # Only the exports go to stdout.
@@ -157,7 +182,20 @@ check() {
     esac
     check_build_tools
     [ ! -f "$slangc" ] || pass "slangc digest" "sha256 $(digest "$slangc")"
+    if [ -n "${AURORE_LLVM_BIN:-}" ] || [ -d "$llvm_bin" ]; then
+        check_llvm
+    else
+        printf '[WARN] %-16s %s\n' LLVM "no $llvm_bin: dev.sh format and tidy need it. Run: scripts/bootstrap_mac.sh install-llvm"
+    fi
     finish_check
+}
+
+# Only the directory goes to stdout.
+print_llvm() {
+    [ -d "$llvm_bin" ] || die "clang-format and clang-tidy not found at $llvm_bin. Run: scripts/bootstrap_mac.sh install-llvm"
+    check_llvm >/dev/null
+    finish_check
+    echo "$llvm_bin"
 }
 
 install() {
@@ -185,6 +223,27 @@ install() {
         tar -xzf "$archive" -C "$slang_dir"
     fi
     echo "Installed vcpkg $vcpkg_commit and Slang $slang_version in $tools_root."
+}
+
+# The archive holds a whole toolchain: only the two programs and the compiler's own headers stay.
+install_llvm() {
+    local directory="$tools_root/llvm-$llvm_version" archive="$tools_root/downloads/$llvm_archive"
+    if [ ! -x "$directory/bin/clang-tidy" ]; then
+        mkdir -p "$tools_root/downloads"
+        if [ ! -f "$archive" ]; then
+            curl --fail --silent --show-error --location --output "$archive.part" "$llvm_url"
+            mv "$archive.part" "$archive"
+        fi
+        [ "$(digest "$archive")" = "$llvm_sha256" ] ||
+            die "$archive does not have the pinned SHA-256 $llvm_sha256. Delete it and run install-llvm again."
+        rm -rf "$directory.part"
+        mkdir -p "$directory.part"
+        tar -xJf "$archive" -C "$directory.part" --strip-components 1 \
+            '*/bin/clang-format' '*/bin/clang-tidy' "*/lib/clang/${llvm_version%%.*}/include"
+        mv "$directory.part" "$directory"
+        rm "$archive"
+    fi
+    echo "Installed clang-format and clang-tidy $llvm_version in $directory."
 }
 
 # Every second, the total memory of the build's processes, to stdout.
@@ -259,9 +318,11 @@ probe() {
 
 case "${1:-}${2:+ $2}" in
     install) require_native_host; install ;;
+    install-llvm) require_native_host; install_llvm ;;
+    llvm) require_native_host; print_llvm ;;
     check) require_native_host; select_xcode; check ;;
     env) require_native_host; select_xcode; print_environment ;;
     probe) require_native_host; select_xcode; probe 0 ;;
     "probe --clean") require_native_host; select_xcode; probe 1 ;;
-    *) sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,20s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac
