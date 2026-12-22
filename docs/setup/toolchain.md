@@ -545,6 +545,7 @@ The executable checks the parallel sum and prints timings. For a baseline, run
 seven fresh processes per revision on the same idle machine. Record the samples
 and medians in `docs/performance/job-system-baseline.json` with date, CPU,
 compiler, preset, source revisions, command and workload. Preserve both sides
-of the comparison. CI does not update the baseline or gate on one timing.
+of the comparison. The Mac results are in
+`docs/performance/macos-cpu-baseline.json`. CI does not update the baseline or gate on one timing.
 RenderDoc captures and interactive
 GPU/performance evidence require the approved feature-specific procedure.

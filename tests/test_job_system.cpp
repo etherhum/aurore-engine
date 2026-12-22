@@ -7,6 +7,10 @@
 #include <thread>
 #include <vector>
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+
 using namespace aurore::core::jobs;
 
 TEST_CASE("Job pool drains discarded handles and pinned descendants on shutdown", "[jobs]") {
@@ -75,6 +79,35 @@ TEST_CASE("Job graph joins both branches and rejects forward edges before launch
     graph[2].after = {3};
     REQUIRE_FALSE(pool.run(graph));
     REQUIRE(seed == 100);
+}
+
+TEST_CASE("A job that joins others on any thread sees everything they wrote", "[jobs]") {
+    // Plain memory on purpose: ThreadSanitizer checks the ordering on systems that have it.
+    Pool pool({.workers = 3});
+    std::array<int, 8> cells{};
+    std::vector<Node> graph;
+    std::vector<std::size_t> all;
+    graph.reserve(cells.size() + 1);
+    all.reserve(cells.size());
+    int round = 0;
+    int stale = 0;
+    int joins = 0;
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        graph.push_back(Node{[&, i] { cells[i] = round; }, {}});
+        all.push_back(i);
+    }
+    graph.push_back(Node{[&] {
+                             ++joins;
+                             for (const int cell : cells) {
+                                 stale += cell == round ? 0 : 1;
+                             }
+                         },
+                         all});
+    for (round = 1; round <= 2000; ++round) {
+        REQUIRE(pool.run(graph));
+    }
+    CHECK(joins == 2000);
+    CHECK(stale == 0);
 }
 
 TEST_CASE("Frame phases run in order and recycle per-thread scratch", "[jobs]") {
@@ -172,3 +205,57 @@ TEST_CASE("Background jobs never run on a thread waiting for other work or hold 
     }
     CHECK(background == 8);
 }
+
+TEST_CASE("Every thread of a full pool keeps its own scratch through nested ranges", "[jobs]") {
+    // The size of the engine pool, so all its workers allocate at once.
+    constexpr std::uint32_t kOuter = 64;
+    constexpr std::uint32_t kInner = 32;
+    // One thread may happen to do all the work.
+    Pool pool({.scratch_bytes_per_thread = kOuter * kInner * sizeof(std::uint32_t)});
+    std::atomic<int> wrong{};
+    const auto fill = [&](std::uint32_t outer) {
+        pool.parallel_for(kInner, [&, outer](std::uint32_t inner) {
+            auto* value = static_cast<std::uint32_t*>(
+                pool.scratch().allocate(sizeof(std::uint32_t), alignof(std::uint32_t)));
+            if (value == nullptr) {
+                ++wrong;
+                return;
+            }
+            const std::uint32_t expected = (outer * kInner) + inner;
+            *value = expected;
+            std::this_thread::yield();
+            if (*value != expected) {
+                ++wrong;
+            }
+        });
+    };
+    const Frame frame{[] {}, [&] { pool.parallel_for(kOuter, fill); }, [] {}, [] {}, [] {}};
+    for (int i = 0; i < 100; ++i) {
+        pool.run_frame(frame);
+        REQUIRE(pool.scratch().used() == 0);
+    }
+    REQUIRE(wrong.load() == 0);
+}
+
+#ifdef __APPLE__
+TEST_CASE("Workers ask macOS for the class of work the user waits on", "[jobs]") {
+    const auto caller = qos_class_self();
+    const auto worker_class = [](Pool& pool) {
+        std::latch done(1);
+        qos_class_t observed = QOS_CLASS_UNSPECIFIED;
+        pool.submit([&] {
+            observed = qos_class_self();
+            done.count_down();
+        });
+        done.wait(); // without helping, so a worker runs the job
+        pool.wait_all();
+        return observed;
+    };
+    Pool pool({.workers = 2});
+    CHECK(worker_class(pool) == QOS_CLASS_USER_INITIATED);
+    CHECK(worker_class(engine_pool()) == QOS_CLASS_USER_INITIATED);
+    Pool custom({.workers = 1, .on_worker_start = [](std::uint32_t) noexcept {}});
+    CHECK(worker_class(custom) != QOS_CLASS_USER_INITIATED);
+    CHECK(qos_class_self() == caller); // the creating thread is left alone
+}
+#endif

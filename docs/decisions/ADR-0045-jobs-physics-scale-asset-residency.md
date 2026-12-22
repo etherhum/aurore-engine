@@ -61,3 +61,9 @@ Which scheduler, physics representation and asset architecture should the engine
 - `QualityProfile::residency` carries the budgets: 512 MiB, 1.5, 3 and 6 GiB of textures and meshes; 2,048, 4,096, 8,192 and 16,384 texture slots; 4, 8, 8 and 8 MiB per frame. Assets in use may exceed memory and slots, with one warning. `kMaxMaterials` is 1,024.
 - Outside the budget: the scene environment, terrain and vegetation buffers, and render targets.
 - ADR-0022 section 3 is replaced: a preview holds a residency handle instead of a transient scope, and keeps the reserve of 32 textures and 8 materials.
+
+## As built by 0047:T005 (2026-12-22): Decision 1 on macOS
+
+- A null `Settings::on_worker_start` selects the platform's own setup: workers run at `QOS_CLASS_USER_INITIATED` on macOS, and Windows needs none. A function replaces that setup. Apple describes this class as aiming for throughput, below the class kept for the main thread. It changes [no benchmark](../performance/macos-cpu-baseline.json) measurably.
+- Background jobs share the workers and so their class: enkiTS priorities order them, not macOS.
+- The enkiTS check on arm64 found one ordering gap in graph joins, closed in `Pool::run` ([TD-0012](../technical-debt.md)).

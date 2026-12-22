@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T004a
+- Task: 0047:T005
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0047-mac-core-ci
-- Integration base: a6bf8752b981bca7e087221be5b9600c08355059
+- Branch: feature/0047-mac-jobs
+- Integration base: 203314ee845ace70fb79438b73467db62178b612
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T004a's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-mac-core-ci`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0047:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-jobs`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T004a's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-mac-core-ci`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0047:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-jobs`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

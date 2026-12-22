@@ -33,7 +33,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | Module | Direct links | Files | Lines | Tokens |
 |---|---|---|---|---|
 | `assets` | core, nlohmann_json; private: stb_image, mikktspace | 21 | 3913 | 48k |
-| `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1673 | 17k |
+| `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1706 | 18k |
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 247 | 3k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 133 | 22134 | 278k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 5 | 1690 | 24k |
-| `tests/` | 175 | 56329 | 718k |
+| `tests/` | 175 | 56449 | 720k |
 | `shaders/` | 60 | 4565 | 60k |
 
 ### Most-included project headers
