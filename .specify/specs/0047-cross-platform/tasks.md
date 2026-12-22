@@ -165,6 +165,7 @@ Status: IN_PROGRESS
   Evidence: 48b43541 fixes a build rule of T007 that the Release rebuild exposed. After an edit that kept the generated Metal source identical, the build passed with libraries missing: 54 became 38 with the old rule and stay 54 with the new one.
   Evidence: 2026-12-22, the user's physical session on the same machine, Debug mac_platform_demo at e1dde584, French layout, 3751 frames. Log: 960 x 600 logical is 1920 x 1200 pixels, focus gained at start, W A S D positions typing z q s d, é typed and repeated while held, a click starts the capture, motion reads -12, +155 and Escape releases it, focus loss releases a second capture and the focus returns, then a clean exit.
   Evidence: 2026-12-22, reported by the user after that session ("All six worked"): the six requested checks, which include a physical controller (connect, both sticks, bottom button, unplug and reconnect) and a display scale change. The only log available, the one above, shows neither of these two: they rest on the user's report and, for the controller logic, on the virtual gamepad cases.
+  Evidence: CI run 51065808260 on 911683e4: msvc-debug, clang-asan and clang-format passed; macos-debug stopped before its tests, because test_inventory.ps1 took the sample for a Catch2 suite. The script now lists it as a CTest case only: 517 cases on the M2 Pro, 515 of them in CTest and passing. The hosted Mac evidence is the quality-gate of the merged head.
   PR: #10 https://github.com/etherhum/aurore-engine/pull/10
 
 - [ ] T010 — Preserve native modal dialogs on Mac.
