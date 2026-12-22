@@ -1,7 +1,8 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-  List discovered CTest cases and hidden Catch2 cases without executing them.
+  List discovered CTest cases and hidden Catch2 cases without executing them, with the source
+  file of each. compare_inventories.ps1 checks the lists of the two hosts against each other.
 .EXAMPLE
   ./scripts/test_inventory.ps1 | Export-Csv build/cases.csv
 .EXAMPLE
@@ -14,6 +15,8 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Both hosts must read the same names.
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $listing = & ctest --test-dir $Build --show-only=json-v1
 if ($LASTEXITCODE) { throw "CTest discovery failed in $Build" }
@@ -32,26 +35,42 @@ $rows = foreach ($test in $tests) {
         Name = $test.name
         Labels = ($labels | Sort-Object) -join ';'
         Target = $target
+        Source = ''
     }
 }
-foreach ($required in 'aurore_cpu_tests','aurore_asset_tests') {
+$suites = @('aurore_cpu_tests', 'aurore_asset_tests', 'aurore_shader_tests', 'aurore_ui_tests', 'aurore_automation_tests')
+$suites += if ($IsWindows) { 'aurore_tests' } else { 'aurore_platform_tests' }
+foreach ($required in $suites) {
     if (!$executables.ContainsKey($required)) { throw "Missing suite: $required" }
 }
-if ($IsWindows -and (!$executables.ContainsKey('aurore_tests') -or !$executables.ContainsKey('aurore_shader_tests'))) {
-    throw 'Missing Windows backend or shader tests'
+
+function Get-CatchCase([string]$Target, [string[]]$Filter) {
+    $xml = & $executables[$Target] @Filter --list-tests --reporter xml
+    if ($LASTEXITCODE) { throw "Discovery failed for $Target" }
+    ([xml]($xml -join "`n")).SelectNodes('/MatchingTests/TestCase')
+}
+$sources = [hashtable]::new([StringComparer]::Ordinal)
+foreach ($target in $executables.Keys) {
+    foreach ($case in Get-CatchCase $target @()) {
+        $sources["$target|$($case.Name)"] = Split-Path ($case.SourceInfo.File -replace '\\', '/') -Leaf
+    }
+}
+foreach ($row in $rows) {
+    # The command stands for the source of a case that is not a Catch2 one.
+    $row.Source = if ($executables.ContainsKey($row.Target)) { $sources["$($row.Target)|$($row.Name)"] } else { $row.Target }
+    if (!$row.Source) { throw "No source file for the $($row.Target) case: $($row.Name)" }
 }
 
 # Include even the opt-in generators and benchmark. Listing them must never
 # write a scene or submit GPU work. Catch tags serve as labels outside CTest.
 $hidden = foreach ($target in $executables.Keys) {
-    $xml = & $executables[$target] '[.]' --list-tests --reporter xml
-    if ($LASTEXITCODE) { throw "Hidden discovery failed for $target" }
-    foreach ($case in ([xml]($xml -join "`n")).SelectNodes('/MatchingTests/TestCase')) {
+    foreach ($case in Get-CatchCase $target @('[.]')) {
         [pscustomobject]@{
             Kind = 'hidden'
             Name = $case.Name
             Labels = $case.Tags
             Target = $target
+            Source = Split-Path ($case.SourceInfo.File -replace '\\', '/') -Leaf
         }
     }
 }

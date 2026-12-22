@@ -105,7 +105,8 @@ jobs:
               @{ Name = 'Generated state'; Args = @('scripts/update_state.ps1', '-Check') },
               @{ Name = 'Generated-state fixtures'; Args = @('scripts/test_update_state.ps1') },
               @{ Name = 'Full-CI dispatch fixtures'; Args = @('scripts/test_dispatch_full_ci.ps1') },
-              @{ Name = 'Analysis cache fixtures'; Args = @('scripts/test_verify_quality.ps1') }
+              @{ Name = 'Analysis cache fixtures'; Args = @('scripts/test_verify_quality.ps1') },
+              @{ Name = 'Inventory-comparison fixtures'; Args = @('scripts/test_compare_inventories.ps1') }
             )
             $results = $checks | ForEach-Object -ThrottleLimit 8 -Parallel {
               $output = @(pwsh -NoProfile -File @($_.Args) 2>&1 | ForEach-Object { "$_" })
@@ -330,6 +331,10 @@ jobs:
           $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'tests')).FullName
           Start-Transcript -Path build/evidence/${{ matrix.preset }}-test.log
           try {
+            if ('${{ matrix.preset }}' -eq 'msvc-debug') {
+              # The cases of this host, to compare with macos-debug-cases.csv (scripts/compare_inventories.ps1).
+              & scripts/test_inventory.ps1 -Build build/msvc-debug | Export-Csv build/evidence/msvc-debug-cases.csv
+            }
             $report = Join-Path $env:GITHUB_WORKSPACE 'build/evidence/${{ matrix.preset }}.junit.xml'
             $runtimePrefix = if ($env:AURORE_ASAN_RUNTIME) { "$env:AURORE_ASAN_RUNTIME;" } else { '' }
             cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && ctest --preset ${{ matrix.preset }} -j %NUMBER_OF_PROCESSORS% --output-on-failure --output-junit `"$report`"" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-test-native.log
