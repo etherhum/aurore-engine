@@ -252,6 +252,14 @@ target_compile_definitions(aurore_shader_tests PRIVATE
     AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
     AURORE_METAL_PROBE_LIST="${CMAKE_SOURCE_DIR}/.specify/specs/0044-backend-neutral-rhi/metal-probe-failures.txt"
 )
+if (APPLE)
+    # The Metal libraries of the build (test_metal_library.cpp).
+    target_sources(aurore_shader_tests PRIVATE test_metal_library.cpp)
+    target_compile_definitions(aurore_shader_tests PRIVATE
+        "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}"
+        AURORE_DEVELOPER_DIR="${AURORE_DEVELOPER_DIR}")
+    add_dependencies(aurore_shader_tests aurore_cpu_tests)
+endif()
 # Private headers: the process and directory layers of the host.
 target_include_directories(aurore_shader_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/shader_system/src")
 target_link_libraries(aurore_shader_tests PRIVATE aurore_shader_tools aurore_engine_cpu

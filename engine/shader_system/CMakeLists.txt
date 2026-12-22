@@ -33,7 +33,9 @@ else()
     target_sources(aurore_shader_tools PRIVATE src/host_process_posix.cpp src/directory_watcher_mac.cpp)
     target_link_libraries(aurore_shader_tools PRIVATE "-framework CoreServices")
     target_compile_definitions(aurore_shader_tools
-        PRIVATE AURORE_SLANGC_EXECUTABLE="${AURORE_SLANGC_EXECUTABLE}")
+        PRIVATE
+            AURORE_SLANGC_EXECUTABLE="${AURORE_SLANGC_EXECUTABLE}"
+            AURORE_DEVELOPER_DIR="${AURORE_DEVELOPER_DIR}")
 endif()
 
 # Hot reload (T008, R5) is a Debug-only feature (per ADR-0007/plan.md).

@@ -35,7 +35,7 @@ public:
     // What a pipeline stage is created from (the code and the bindings its reflection declares),
     // valid as long as the library. Throws std::runtime_error, naming the shader, when the manifest
     // has no such permutation, when it was not built for the library's format, or when a file
-    // cannot be read.
+    // cannot be read or is not code of that format.
     [[nodiscard]] rhi::ShaderModuleDesc load(std::string_view name,
                                              const ShaderDefines& defines = {});
 

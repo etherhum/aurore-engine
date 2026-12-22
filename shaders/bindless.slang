@@ -8,10 +8,17 @@
 // so Vulkan needs NonUniformResourceIndex, which a Metal fragment stage rejects (E36107), and the
 // choice must surround the whole access: slangc silently drops the qualifier from an index that
 // comes back from a function.
+//
+// Metal has no unbounded array in an argument buffer, so there the table has a fixed size:
+// rhi::kMetalBindlessTextures, 8 bytes each. The build defines AURORE_METAL for the Metal targets.
 
 struct BindlessTable {
     SamplerState repeat_sampler;
+#ifdef AURORE_METAL
+    Texture2D<float4> textures[16384];
+#else
     Texture2D<float4> textures[];
+#endif
 };
 
 ParameterBlock<BindlessTable> bindless;

@@ -32,7 +32,7 @@ struct CompileRequest {
 };
 
 // File extension of compiled code in `format`, with its dot. Throws
-// std::invalid_argument for a format slangc is not asked to produce.
+// std::invalid_argument for an Unknown format.
 [[nodiscard]] std::string_view code_file_extension(rhi::ShaderFormat format);
 
 // Compiles one Slang entry point + reflection data via a
@@ -41,8 +41,12 @@ struct CompileRequest {
 // the shipped engine at arbitrary runtime, only by build tooling and
 // the Debug-only hot-reload watcher, T008).
 //
-// Throws std::invalid_argument for a request without a format, and
-// std::runtime_error (with slangc's captured stdout/stderr in
+// For ShaderFormat::MetalLibrary, on macOS only, Apple's compiler then
+// turns slangc's Metal source into a library.
+//
+// Throws std::invalid_argument for a request without a format or with one
+// this system cannot build, and
+// std::runtime_error (with the compiler's captured stdout/stderr in
 // the message) if compilation fails, or if slangc reports success but
 // an expected output file is missing/malformed. Callers decide what to
 // do with a failure - e.g. hot reload (T008) catches this and keeps the

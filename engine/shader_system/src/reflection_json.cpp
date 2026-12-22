@@ -206,11 +206,14 @@ rhi::BindGroupLayoutEntry parse_block_field(const std::string& block, const Json
 }
 
 // Whether `fields` are those of the bindless table (shaders/bindless.slang): an unbounded array of
-// textures makes a block the table, and the RHI owns its layout, so it must match exactly.
+// textures makes a block the table, and the RHI owns its layout, so it must match exactly. In Metal
+// the array has the size that stands for "unbounded" there.
 bool is_bindless_table(const std::string& block, const Json& fields) {
     const auto unbounded = [](const Json& field) {
         const Json& type = field.at("type");
-        return type.value("kind", "") == "array" && type.value("elementCount", 1U) == 0U;
+        return type.value("kind", "") == "array" &&
+               (type.value("elementCount", 1U) == 0U ||
+                type.value("elementCount", 1U) == rhi::kMetalBindlessTextures);
     };
     if (std::ranges::none_of(fields, unbounded)) {
         return false;

@@ -18,7 +18,7 @@ using rhi::ShaderStage;
 // types appear here (R6).
 struct CompiledShader {
     ShaderStage stage = ShaderStage::Vertex;
-    std::string entry_point;
+    std::string entry_point; // the function in `bytes` (rhi::ShaderBlob::entry)
     rhi::ShaderFormat format = rhi::ShaderFormat::Unknown;
     std::vector<std::uint8_t> bytes;
 
