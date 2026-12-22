@@ -72,8 +72,8 @@ option(AURORE_BUILD_SAMPLES "Build Aurore sample applications" ON)
 option(AURORE_BUILD_BENCHMARKS "Build Aurore benchmark executables" ON)
 option(AURORE_BUILD_EDITOR "Build the Aurore editor" ON)
 
-# macOS builds the engine modules and the shader tools, but not the editor logic and the CLI yet,
-# nor the test executable that links them. 0047:T015 ports those; this switch then goes away.
+# macOS builds the engine modules, the shader tools, the CLI and the automation endpoint, but not the
+# editor logic yet, nor the tests that link it. 0047:T015 ports those; this switch then goes away.
 set(AURORE_ENGINE_ONLY OFF)
 if (APPLE)
     set(AURORE_ENGINE_ONLY ON)
@@ -173,7 +173,7 @@ endfunction()
 
 add_subdirectory(engine)
 
-if (NOT AURORE_ENGINE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
+if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
     add_subdirectory(tools/aurore_cli)
 endif()
 
@@ -185,9 +185,9 @@ if (AURORE_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks)
 endif()
 
-# The editor directory also defines aurore_editor_core, the editor's ImGui-free logic
-# that the tests link (0041:T001); the executable itself needs AURORE_BUILD_EDITOR.
-if (NOT AURORE_ENGINE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
+# The editor directory also defines the automation endpoint and aurore_editor_core, the editor's
+# ImGui-free logic that the tests link (0041:T001); the executable itself needs AURORE_BUILD_EDITOR.
+if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
     add_subdirectory(editor)
 endif()
 

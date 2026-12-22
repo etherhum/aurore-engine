@@ -12,6 +12,7 @@
 
 #include "cli.hpp"
 #include "golden_diff.hpp"
+#include "host.hpp"
 
 // The standalone CLI does not link the engine or the editor.
 #define STB_IMAGE_STATIC
@@ -88,30 +89,29 @@ void capture(const fs::path& project, const fs::path& out, const Json& fixture,
     std::ofstream file(script);
     file << frames.dump(2);
     file.close();
-    std::wstring switches;
-    const auto add_switch = [&](const wchar_t* name, const std::optional<std::string>& value) {
+    std::vector<std::string> options{"--scenario", utf8(script), "--project", utf8(project),
+                                     "--scene",    utf8(source), "--out",     utf8(out)};
+    const auto add_switch = [&](const char* name, const std::optional<std::string>& value) {
         if (value) {
-            switches += std::wstring(L" ") + name + L" " + fs::path(*value).native();
+            options.insert(options.end(), {name, *value});
         }
     };
-    add_switch(L"--transient-memory", request.transient_memory);
-    add_switch(L"--async-compute", request.async_compute);
-    if (!file ||
-        launch_editor(L"--scenario " + quoted_path(script.native()) + L" --project " +
-                      quoted_path(project.native()) + L" --scene " + quoted_path(source.native()) +
-                      L" --out " + quoted_path(out.native()) + switches) != 0) {
+    add_switch("--transient-memory", request.transient_memory);
+    add_switch("--async-compute", request.async_compute);
+    if (!file || launch_editor(options) != 0) {
         throw std::runtime_error("replay failed, see " + utf8(out / "editor.log"));
     }
 }
 
 } // namespace
 
-int golden(std::span<const std::string> args) {
+int golden(std::span<const std::string> args, std::ostream& output) {
     Json report = Json::object();
     try {
         const GoldenRequest request = parse_golden(args);
         const bool update = request.update;
         const std::optional<std::string>& scene = request.scene;
+        static_cast<void>(editor_program()); // before any copy of the project
         const auto suite = Json::parse(std::ifstream(kSuite / "suite.json"));
         if (!suite.is_object() || suite.size() < 8 || suite.size() > 12) {
             throw std::invalid_argument(
@@ -173,12 +173,12 @@ int golden(std::span<const std::string> args) {
             }
         }
         report["passed"] = passed;
-        std::cout << report.dump() << '\n';
+        output << report.dump() << '\n';
         return passed ? 0 : 1;
     } catch (const std::exception& ex) {
         report["error"] = ex.what();
         report["passed"] = false;
-        std::cout << report.dump() << '\n';
+        output << report.dump() << '\n';
         return 2;
     }
 }
