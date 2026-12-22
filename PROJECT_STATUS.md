@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0047-cross-platform
 - Task: 0047:T006
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0047-mac-shader-tools
 - Integration base: 64d4dc746a60d200ae61b0122bf0be6cb6226eb8
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0047:T006 (Port shader process execution and file watching) [Host: mac] on branch `feature/0047-mac-shader-tools`.
+- Resume: Run `/next`: deliver 0047:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-shader-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0047:T006 (Port shader process execution and file watching) [Host: mac] on branch `feature/0047-mac-shader-tools`.
+**Only allowed action:** `/next` — deliver 0047:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-shader-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

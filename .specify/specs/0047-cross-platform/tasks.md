@@ -104,7 +104,7 @@ Status: IN_PROGRESS
   Evidence: docs/performance/macos-cpu-baseline.json, 203314ee against 174d30d5, seven alternating fresh Release processes on mains power. Jobs median 2.102 and 2.100 ms. 50,000 trees: start 15.753 and 15.879 ms, tick 0.0030 ms for both. Debug forest (3 runs) start 213.954 ms. The class changes nothing measurable, also beside 12 busy processes. Windows core, physics and simulation cases run in this PR's required msvc-debug and clang-asan jobs.
   PR: #6 https://github.com/etherhum/aurore-engine/pull/6
 
-- [~] T006 — Port shader process execution and file watching.
+- [x] T006 — Port shader process execution and file watching.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -113,8 +113,11 @@ Status: IN_PROGRESS
   Read: engine/shader_system/src/shader_compiler.cpp, hot_reload_watcher.cpp, engine/gpu_layouts, tools/gpu_layout_gen, cmake/AuroreShaders.cmake.
   Acceptance: Compile and reflect real shaders in space-containing and UTF-8 paths. Failed compiles preserve the last valid result. Rename, rapid changes and shutdown leave no worker or child behind. Shared layout records agree across hosts.
   Validation: M shader compiler, cache, reflection, watcher and layout tests. W equivalent suite and live hot reload with G for changed shared paths.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, ad6b26fc, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3, Slang 2026.13.1. scripts/dev.sh test: Debug 489/489. Release 481/481 before the last watcher edit, which Release does not compile. test_bootstrap_mac.sh 20/20. A real shader with its imports compiles to the same SPIR-V from a path with spaces, accents and a Chinese letter. Hot reload cases cover a broken save, rename, rapid saves and shutdown with a running compiler.
+  Evidence: Same machine: 100 repeats of the hot reload cases, 60 of them with the process cases, four at a time, no failure (40 on the final code). ThreadSanitizer 4 runs of 18 cases without a report, before the last watcher edit. leaks: 0; two process cases fail under that tool only, because it prints into the logs of child processes. Killing only the direct child, or not passing the stop to compile(), each makes a test fail.
+  Evidence: CI run 51030714183 on ad6b26fc: msvc-debug and clang-asan 1441/1441 (10 new cases), macos-debug 489/489, clang-tidy, clang-format and quality-gate passed. The 10 generated GPU layout headers of msvc-debug, clang-asan, macos-debug and the local Mac are identical apart from line endings (artifacts evidence-*, gpu_layouts, kept 14 days).
+  Evidence: Windows GPU, 2026-12-22, run and reported by the user on the PR branch: aurore_tests.exe "[gpu]", all tests passed, 309 assertions in 9 test cases. These tests compile shaders through the changed code. No separate statement on validation messages. No application uses HotReloadWatcher since M42, so there was no live editor scenario: its cases ran with the real slangc on Windows in CI.
+  PR: #7 https://github.com/etherhum/aurore-engine/pull/7
 
 - [ ] T007 — Produce Metal libraries for every shader permutation.
   Weight: heavy
