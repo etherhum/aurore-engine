@@ -374,6 +374,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
         with:
           persist-credentials: false
+      # As in the Windows job.
+      - name: Cache golden images
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('tests/golden/*.png') }}
+      - name: Materialize golden images
+        run: |
+          git lfs install --local
+          git lfs pull --include "tests/golden/*.png"
       - name: Set up the macOS toolchain
         uses: ./.github/actions/setup-macos
       - name: Restore dependency and compiler caches
