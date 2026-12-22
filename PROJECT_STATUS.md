@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0047-cross-platform
 - Task: 0047:T008
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0047-portable-window-events
 - Integration base: 792f6acbcf0f2f25197495395dd656bb770bcd2d
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0047:T008 (Separate portable events and surface ownership from Win32) [Host: windows] on branch `feature/0047-portable-window-events`.
+- Resume: Run `/next`: deliver 0047:T008's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-portable-window-events`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0047:T008 (Separate portable events and surface ownership from Win32) [Host: windows] on branch `feature/0047-portable-window-events`.
+**Only allowed action:** `/next` — deliver 0047:T008's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-portable-window-events`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
