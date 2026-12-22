@@ -168,7 +168,7 @@ Status: IN_PROGRESS
   Evidence: CI run 51065808260 on 911683e4: msvc-debug, clang-asan and clang-format passed; macos-debug stopped before its tests, because test_inventory.ps1 took the sample for a Catch2 suite. The script now lists it as a CTest case only: 517 cases on the M2 Pro, 515 of them in CTest and passing. The hosted Mac evidence is the quality-gate of the merged head.
   PR: #10 https://github.com/etherhum/aurore-engine/pull/10
 
-- [ ] T010 — Preserve native modal dialogs on Mac.
+- [~] T010 — Preserve native modal dialogs on Mac.
   Weight: heavy
   Host: mac
   Depends on: T009
