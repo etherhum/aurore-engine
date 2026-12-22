@@ -259,7 +259,7 @@ Status: IN_PROGRESS
   Evidence: Windows and CI. Run 51195167167: msvc-debug and clang-asan 1462/1462, macos-debug 1469/1469, clang-tidy, clang-format and quality-gate passed. Full run 51190995374 on 9785ba01: all five Windows presets and the analysis passed; macos-debug failed one case, because its job did not fetch the Git LFS golden images. The job now does.
   PR: #16
 
-- [ ] T015a — Complete the hosted Mac checks.
+- [~] T015a — Complete the hosted Mac checks.
   Weight: heavy
   Host: any
   Depends on: T004a, T015
