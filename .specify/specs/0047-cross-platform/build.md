@@ -61,6 +61,7 @@ The switch is now `AURORE_ENGINE_ONLY`: macOS builds every engine module, the SP
 - `engine/shader_system/src/host_process.hpp` starts a tool from an argument list. Windows quotes the list for `CreateProcessW`;
   macOS uses `posix_spawn`, with a process group so that a stop also ends what the tool started.
 - `directory_watcher.hpp` only tells that something changed, from `ReadDirectoryChangesW` or FSEvents. The hot reload watcher
-  then compares the saved time and content of its files. Merged, lost or renamed notifications give the same result.
+  then compares the saved time of its files, and reads one only 50 ms after its save. Merged or renamed notifications give
+  the same result. Reading a file on every notification made Windows refuse an editor's save by rename (CI run 51033891827).
 - Destroying the watcher ends a running slangc. It used to wait for it.
 - No application has used `HotReloadWatcher` since M42 removed the samples that did, so only its tests exercise it.

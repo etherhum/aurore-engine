@@ -217,8 +217,9 @@ TEST_CASE("HotReloadWatcher sees a save that renames a new file over the source"
         [&](const std::filesystem::path&, CompiledShader compiled) { reloaded = compiled.bytes; });
     static_cast<void>(watcher.watch(compute_shader(files.source)));
 
-    // The second save finds a file that another file replaced.
-    for (const int size : {3, 4}) {
+    // Repeated, because Windows refuses to replace a file that the watcher has open: the
+    // temporary file already notifies it.
+    for (int size = 3; size <= 10; ++size) {
         reloaded.clear();
         const std::filesystem::path edited = files.dir / "edited.tmp";
         write_file(edited, source_with_group(size));

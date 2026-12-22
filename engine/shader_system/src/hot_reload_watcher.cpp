@@ -7,6 +7,8 @@
 #include <aurore/shader_system/permutation.hpp>
 #include <aurore/shader_system/shader_compiler.hpp>
 
+#include <chrono>
+#include <condition_variable>
 #include <fstream>
 #include <functional>
 #include <mutex>
@@ -61,12 +63,21 @@ CacheKey cache_key(const WatchedShader& shader, rhi::ShaderFormat format) {
             .compiler_flags = std::string(rhi::shader_format_name(format))};
 }
 
-// A registered shader and the state of its file at the last compilation, successful or not.
+// A registered shader and when the content of its last compilation, successful or not, was saved.
 struct WatchedFile {
     WatchedShader shader;
     std::filesystem::file_time_type saved;
-    std::string content_hash;
 };
+
+// A file is read only this long after it was saved. Two saves within one clock tick (16 ms on
+// Windows) carry the same time, so from then on the same time means the same content. An editor
+// has also finished writing.
+constexpr std::chrono::milliseconds kSettleTime{50};
+
+bool just_saved(std::filesystem::file_time_type saved) {
+    const auto age = std::filesystem::file_time_type::clock::now() - saved;
+    return age >= age.zero() && age < kSettleTime; // a time in the future does not count
+}
 
 } // namespace
 
@@ -115,10 +126,17 @@ struct HotReloadWatcher::Impl {
     // no subprocess spawn, safe to call once per frame.
     void watch_loop(const std::stop_token& stop) {
         while (changes.wait(stop)) {
-            for (const WatchedShader& shader : take_saved_shaders()) {
-                // Outside of state_mutex - never blocking whatever thread
-                // calls poll().
-                try_recompile(shader, stop);
+            for (bool settled = false; !settled && !stop.stop_requested();) {
+                std::vector<WatchedFile> saved_files;
+                settled = take_saved_files(saved_files);
+                for (const WatchedFile& file : saved_files) {
+                    // Outside of state_mutex - never blocking whatever thread
+                    // calls poll().
+                    try_recompile(file, stop);
+                }
+                if (!settled) {
+                    pause(stop);
+                }
             }
         }
         if (!stop.stop_requested()) {
@@ -127,32 +145,45 @@ struct HotReloadWatcher::Impl {
         }
     }
 
-    // The shaders whose file was saved since their last compilation. A broken file is
-    // compiled, and its error logged, once per save.
-    std::vector<WatchedShader> take_saved_shaders() {
-        std::vector<WatchedShader> saved_shaders;
+    // Adds the files saved since their last compilation to `saved_files`. Returns false when
+    // another one was saved too recently to read. A broken file is compiled, and its error
+    // logged, once per save.
+    //
+    // This looks only at the time of a file, never into it: a change next to it is often the
+    // temporary file of an editor that is about to replace it, and Windows refuses to replace an
+    // open file.
+    bool take_saved_files(std::vector<WatchedFile>& saved_files) {
+        bool settled = true;
         const std::lock_guard<std::mutex> lock(state_mutex);
         for (WatchedFile& file : watched) {
-            std::error_code missing;
+            std::error_code missing; // between the two steps of a save by rename, or deleted
             const auto saved = std::filesystem::last_write_time(file.shader.source_path, missing);
-            if (missing) {
-                continue; // between the two steps of a save by rename, or deleted
+            if (missing || saved == file.saved) {
+                continue;
             }
-            std::string content_hash = hash_content(read_file_text(file.shader.source_path));
-            if (saved != file.saved || content_hash != file.content_hash) {
-                file.saved = saved;
-                file.content_hash = std::move(content_hash);
-                saved_shaders.push_back(file.shader);
+            if (just_saved(saved)) {
+                settled = false;
+                continue;
             }
+            file.saved = saved;
+            saved_files.push_back(file);
         }
-        return saved_shaders;
+        return settled;
+    }
+
+    static void pause(const std::stop_token& stop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        wake.wait_for(lock, stop, kSettleTime, [] { return false; });
     }
 
     // On success, queues the result for poll() to pick up and invoke
     // the callback with. On failure, logs and does nothing further -
     // the previously cached/applied CompiledShader (if any) remains
     // whatever the caller already has.
-    void try_recompile(const WatchedShader& shader, const std::stop_token& stop) {
+    void try_recompile(const WatchedFile& file, const std::stop_token& stop) {
+        const WatchedShader& shader = file.shader;
         const CacheKey key = cache_key(shader, format);
 
         {
@@ -166,7 +197,8 @@ struct HotReloadWatcher::Impl {
 
         try {
             CompiledShader compiled = compile(compile_request(shader, format), stop);
-            if (cache_key(shader, format).content_hash != key.content_hash) {
+            std::error_code missing;
+            if (std::filesystem::last_write_time(shader.source_path, missing) != file.saved) {
                 return; // saved again meanwhile: which content was compiled is unknown, and
                         // the notification of that save compiles it again
             }
@@ -220,19 +252,21 @@ CompiledShader HotReloadWatcher::watch(WatchedShader shader) {
     // unlike a mid-loop poll()-triggered recompile, there is no frame-
     // presentation-stall/TDR risk here).
     for (;;) {
-        std::error_code missing; // compile() reports a missing file
-        const auto saved = std::filesystem::last_write_time(shader.source_path, missing);
         const CacheKey key = cache_key(shader, impl_->format);
         CompiledShader compiled = compile(compile_request(shader, impl_->format));
 
         const std::lock_guard<std::mutex> lock(impl_->state_mutex);
+        std::error_code missing;
+        auto saved = std::filesystem::last_write_time(shader.source_path, missing);
+        if (missing || just_saved(saved)) {
+            saved = {}; // unknown: the next notification compares the content
+        }
         // Saved during the compilation: nobody was watching it yet.
         if (cache_key(shader, impl_->format).content_hash != key.content_hash) {
             continue;
         }
         impl_->cache.insert(key, compiled);
-        impl_->watched.push_back(
-            {.shader = std::move(shader), .saved = saved, .content_hash = key.content_hash});
+        impl_->watched.push_back({.shader = std::move(shader), .saved = saved});
         return compiled;
     }
 }
