@@ -151,7 +151,7 @@ Status: IN_PROGRESS
   Evidence: Not exercised live, accepted by the user on 2026-12-22 ("Deliver now"). Alt+Tab during capture: the log has no focus-loss release; the rule is covered by test_window_events. Controller: no connection logged; the gamepad poll is unchanged by this task.
   PR: #9 https://github.com/etherhum/aurore-engine/pull/9
 
-- [~] T009 — Run the Mac window and input sample.
+- [x] T009 — Run the Mac window and input sample.
   Weight: heavy
   Host: mac
   Depends on: T004, T008
@@ -164,7 +164,7 @@ Status: IN_PROGRESS
   Evidence: Same machine, real AppKit window on the Retina screen, aurore_platform_tests "[gui]", Debug 3 of 3 and Release 1 of 1: 640 x 480 logical is 1280 x 960 pixels, the capture starts, and a resize, a move and a minimize each release it. mac_platform_demo --hidden --frames 5 is a CTest case. Events posted to the program's own AppKit queue: the W position typing "z", a tap in one pump, Ctrl+P, a click at 100, 80 read at 200, 160 pixels, and Cmd+Q.
   Evidence: 48b43541 fixes a build rule of T007 that the Release rebuild exposed. After an edit that kept the generated Metal source identical, the build passed with libraries missing: 54 became 38 with the old rule and stay 54 with the new one.
   Evidence: 2026-12-22, the user's physical session on the same machine, Debug mac_platform_demo at e1dde584, French layout, 3751 frames. Log: 960 x 600 logical is 1920 x 1200 pixels, focus gained at start, W A S D positions typing z q s d, é typed and repeated while held, a click starts the capture, motion reads -12, +155 and Escape releases it, focus loss releases a second capture and the focus returns, then a clean exit.
-  Evidence: PENDING, not in that session: a physical controller (connect, sticks, bottom button, unplug) and a display scale change.
+  Evidence: 2026-12-22, reported by the user after that session ("All six worked"): the six requested checks, which include a physical controller (connect, both sticks, bottom button, unplug and reconnect) and a display scale change. The only log available, the one above, shows neither of these two: they rest on the user's report and, for the controller logic, on the virtual gamepad cases.
   PR: #10 https://github.com/etherhum/aurore-engine/pull/10
 
 - [ ] T010 — Preserve native modal dialogs on Mac.

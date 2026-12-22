@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0047-cross-platform
 - Task: 0047:T009
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0047-mac-window
 - Integration base: 7e12c08c0461e9bc00378bfe3d8b995af03f9ec5
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0047:T009 (Run the Mac window and input sample) [Host: mac] on branch `feature/0047-mac-window`.
+- Resume: Run `/next`: deliver 0047:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-window`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0047:T009 (Run the Mac window and input sample) [Host: mac] on branch `feature/0047-mac-window`.
+**Only allowed action:** `/next` — deliver 0047:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-window`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
