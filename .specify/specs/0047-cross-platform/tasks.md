@@ -151,7 +151,7 @@ Status: IN_PROGRESS
   Evidence: Not exercised live, accepted by the user on 2026-12-22 ("Deliver now"). Alt+Tab during capture: the log has no focus-loss release; the rule is covered by test_window_events. Controller: no connection logged; the gamepad poll is unchanged by this task.
   PR: #9 https://github.com/etherhum/aurore-engine/pull/9
 
-- [ ] T009 — Run the Mac window and input sample.
+- [~] T009 — Run the Mac window and input sample.
   Weight: heavy
   Host: mac
   Depends on: T004, T008

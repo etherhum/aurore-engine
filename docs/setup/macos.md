@@ -2,7 +2,7 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules and shader tools. The editor and CLI do not build on macOS yet (0047:T015), and nothing draws.
+build of the engine modules, the shader tools and a window sample. The editor and CLI do not build on macOS yet (0047:T015), and nothing draws.
 
 ## Requirements
 
@@ -66,7 +66,7 @@ They use the `macos-debug` preset. Add `--preset macos-release` for Release, `--
 the Metal toolchain and the pinned vcpkg and Slang itself. It shares built dependencies with the probe.
 `AURORE_SLANGC` names another `slangc`, which must be the pinned release.
 
-The build contains every engine module except the native window and the Vulkan backend, the SPIR-V shaders and their
+The build contains every engine module except the Vulkan backend, the SPIR-V shaders and their
 Metal libraries (`.metallib`, the `metallib` format of each `manifest.json`), the C++ layouts
 generated from them, and the shader tools with Debug hot reload. The tests of the renderer planning, editor logic and CLI
 follow in 0047:T015. To list the cases, as on Windows:
@@ -74,6 +74,30 @@ follow in 0047:T015. To list the cases, as on Windows:
 ```bash
 pwsh -NoProfile -File scripts/test_inventory.ps1 -Build build/macos-debug
 ```
+
+## Window and input
+
+`aurore_platform` is the SDL3 backend in [engine/platform/mac](../../engine/platform/mac/src/sdl_window.cpp)
+(ADR-0047 Decision 2): one window at a time, on the main thread. Its tests use SDL's dummy video driver and a
+virtual gamepad. The sample shows a real window and logs its events:
+
+```bash
+build/macos-debug/samples/mac_platform_demo/mac_platform_demo
+```
+
+Click to capture the mouse, press Escape to release it and Escape again to quit. Two checks need no user. CTest
+runs the first one. The second opens a real window for a few seconds and takes the focus, so CTest leaves it out:
+
+```bash
+build/macos-debug/samples/mac_platform_demo/mac_platform_demo --hidden --frames 5
+```
+
+```bash
+build/macos-debug/tests/aurore_platform_tests "[gui]"
+```
+
+Keys are physical: `Key::W` is the key a US keyboard labels W, whatever the layout types. Relative motion includes
+the system's pointer acceleration ([KI-0027](../known-issues.md)).
 
 ## Check and probe
 
