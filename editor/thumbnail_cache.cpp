@@ -1,5 +1,8 @@
 #include "thumbnail_cache.hpp"
 
+#include <algorithm>
+#include <vector>
+
 namespace aurore::editor {
 
 std::size_t PreviewKeyHash::operator()(const PreviewKey& key) const noexcept {
@@ -23,10 +26,18 @@ void ThumbnailCache::begin_frame() {
     ++frame_;
 }
 
-void ThumbnailCache::repend(Entry& entry) {
-    if (entry.state != ThumbnailState::Pending) {
-        entry.state = ThumbnailState::Pending;
-        entry.queue_order = ++clock_;
+void ThumbnailCache::repend(const std::function<bool(const PreviewKey&, const Entry&)>& which) {
+    std::vector<Entry*> entries;
+    for (auto& [key, entry] : entries_) {
+        if (entry.state != ThumbnailState::Pending && which(key, entry)) {
+            entries.push_back(&entry);
+        }
+    }
+    // Not in the order of the map, which each standard library chooses.
+    std::ranges::sort(entries, {}, &Entry::queue_order);
+    for (Entry* entry : entries) {
+        entry->state = ThumbnailState::Pending;
+        entry->queue_order = ++clock_;
     }
 }
 
@@ -103,25 +114,17 @@ void ThumbnailCache::fail(const PreviewKey& key) {
 }
 
 void ThumbnailCache::invalidate(core::AssetId id) {
-    for (auto& [key, entry] : entries_) {
-        if (key.id == id) {
-            repend(entry);
-        }
-    }
+    repend([id](const PreviewKey& key, const Entry&) { return key.id == id; });
 }
 
 void ThumbnailCache::invalidate_all() {
-    for (auto& item : entries_) {
-        repend(item.second);
-    }
+    repend([](const PreviewKey&, const Entry&) { return true; });
 }
 
 void ThumbnailCache::retry_failed() {
-    for (auto& item : entries_) {
-        if (item.second.state == ThumbnailState::Failed) {
-            repend(item.second);
-        }
-    }
+    repend([](const PreviewKey&, const Entry& entry) {
+        return entry.state == ThumbnailState::Failed;
+    });
 }
 
 void ThumbnailCache::retain(const std::function<bool(core::AssetId)>& keep) {
