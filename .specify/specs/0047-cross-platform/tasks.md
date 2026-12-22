@@ -168,7 +168,7 @@ Status: IN_PROGRESS
   Evidence: CI run 51065808260 on 911683e4: msvc-debug, clang-asan and clang-format passed; macos-debug stopped before its tests, because test_inventory.ps1 took the sample for a Catch2 suite. The script now lists it as a CTest case only: 517 cases on the M2 Pro, 515 of them in CTest and passing. The hosted Mac evidence is the quality-gate of the merged head.
   PR: #10 https://github.com/etherhum/aurore-engine/pull/10
 
-- [ ] T010 — Preserve native modal dialogs on Mac.
+- [x] T010 — Preserve native modal dialogs on Mac.
   Weight: heavy
   Host: mac
   Depends on: T009
@@ -177,8 +177,11 @@ Status: IN_PROGRESS
   Read: platform.md, engine/platform/include/aurore/platform/file_dialog.hpp, engine/platform/src/file_dialog_args.cpp.
   Acceptance: Correct initial directory, filters, default suffix, UTF-8 result and cancel behavior. No deadlock, unexpected overwrite or input capture left behind.
   Validation: M helper tests and real parented dialog smoke on temporary files including cancellation and overwrite refusal. W dialog regression if shared.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, 7a1c3051, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3. scripts/dev.sh test: Debug 518/518, Release 510/510, 3 new cases: wildcard rules, default extension (compound, accented, already present), and a clean refusal without a native window. leaks on them: 0.
+  Evidence: Same machine and revision, real AppKit dialogs, aurore_platform_tests "[gui]", Debug and Release: a sheet on the parent, title, initial folder with a space and accents, a missing folder ignored, two filters in the menu, a default name that cannot change the folder, cancel, a hidden parent, the replace question refused and accepted, one dialog right after another, and the working directory unchanged. A capture started before the dialog ends, and the window gets the keyboard back.
+  Evidence: 2026-12-22, 72d09881, the user's session with mac_platform_demo, from its log: notes.txt and an accented name opened, cancel, level.scene.json accepted as existing. FAILED: "essai" and "level" were saved without their extension, because AppKit ignored the name completed by the panel's delegate. Fixed in 7a1c3051, which completes the name after the panel closes and asks its own replace question.
+  Evidence: 2026-12-22, 7a1c3051, the user's second session with mac_platform_demo. Its log: "essai" returned as essai.scene.json (new), and level.scene.json accepted as existing. The user's report, not in a log: Cancel on the engine's replace question goes back to the panel, macOS asks before replacing a name typed in full, and notes.txt is greyed out until the filter is "All files".
+  PR: #11 https://github.com/etherhum/aurore-engine/pull/11
 
 - [ ] T011 — Support portable UI draws in the RHI.
   Weight: heavy

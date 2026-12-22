@@ -40,7 +40,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
-| `platform` | platform_common; private: SDL3, user32, gdi32, ole32, shell32, GameInput | 20 | 2288 | 23k |
+| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 22 | 2347 | 24k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
@@ -59,8 +59,8 @@ removes or relinks modules or moves much code); the rest is hand-written.
 |---|---|---|---|
 | `editor/` | 135 | 22200 | 279k |
 | `tools/` | 22 | 2318 | 25k |
-| `samples/` | 6 | 1867 | 26k |
-| `tests/` | 181 | 57738 | 734k |
+| `samples/` | 6 | 1899 | 27k |
+| `tests/` | 183 | 57913 | 737k |
 | `shaders/` | 60 | 4572 | 60k |
 
 ### Most-included project headers
@@ -72,7 +72,7 @@ Changing one needs a grep of its includers.
 | `aurore/world/components.hpp` | 87 |
 | `aurore/scene_io/scene.hpp` | 69 |
 | `aurore/core/asset_id.hpp` | 56 |
-| `aurore/core/utf8.hpp` | 54 |
+| `aurore/core/utf8.hpp` | 56 |
 | `aurore/core/logging.hpp` | 53 |
 | `aurore/ecs/registry.hpp` | 53 |
 | `aurore/core/math.hpp` | 50 |

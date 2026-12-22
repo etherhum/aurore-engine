@@ -85,8 +85,10 @@ virtual gamepad. The sample shows a real window and logs its events:
 build/macos-debug/samples/mac_platform_demo/mac_platform_demo
 ```
 
-Click to capture the mouse, press Escape to release it and Escape again to quit. Two checks need no user. CTest
-runs the first one. The second opens a real window for a few seconds and takes the focus, so CTest leaves it out:
+Click to capture the mouse, press Escape to release it and Escape again to quit. G and H show the open and save
+dialogs on a temporary folder; the sample logs the choice and writes nothing. Two checks need no user. CTest
+runs the first one. The second opens real windows and file dialogs for a few seconds and takes the focus, so CTest leaves it out.
+AppKit lets no program accept a file dialog: choosing a file and the overwrite question are checked by hand.
 
 ```bash
 build/macos-debug/samples/mac_platform_demo/mac_platform_demo --hidden --frames 5

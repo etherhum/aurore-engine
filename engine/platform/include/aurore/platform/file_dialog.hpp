@@ -33,7 +33,8 @@ struct FileFilter {
 //
 // The open dialog only accepts an existing file. The save dialog asks before
 // overwriting and, when the user types a name without an extension, appends
-// the first concrete extension of the first usable filter.
+// the first concrete extension of the first usable filter. On a Mac the save
+// dialog has no drop-down: it shows existing files greyed out whatever the filter.
 //
 // Open/save dialogs cannot be exercised by CPU tests; their behavior is
 // verified on the real OS surface (0020:T002a evidence). The helpers below

@@ -3,7 +3,8 @@ add_library(aurore_platform_common STATIC src/file_dialog_args.cpp src/window_ev
 target_include_directories(aurore_platform_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(aurore_platform_common PUBLIC aurore_core PRIVATE aurore_compiler_options)
 
-# The Mac backend (ADR-0047 Decision 2): SDL3 for the window, input and gamepads, linked privately.
+# The Mac backend (ADR-0047 Decision 2): SDL3 for the window, input and gamepads, AppKit for the
+# file dialogs, both linked privately.
 # mac/include holds its private tool hook (sdl_ui_hook.hpp), as win32/include does on Windows.
 if (APPLE)
     find_package(SDL3 CONFIG REQUIRED)
@@ -11,11 +12,14 @@ if (APPLE)
         mac/src/sdl_window.cpp
         mac/src/sdl_events.cpp
         mac/src/sdl_gamepad.cpp
+        mac/src/file_dialog.mm
+        mac/src/file_dialog_rules.cpp
     )
+    set_source_files_properties(mac/src/file_dialog.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     target_include_directories(aurore_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/mac/include)
     target_link_libraries(aurore_platform
         PUBLIC aurore_platform_common
-        PRIVATE SDL3::SDL3 aurore_compiler_options)
+        PRIVATE SDL3::SDL3 "-framework AppKit" aurore_compiler_options)
 endif()
 
 if (NOT WIN32)

@@ -37,6 +37,14 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     set(CMAKE_CXX23_STANDARD_COMPILE_OPTION "/std:c++23preview")
     set(CMAKE_CXX23_EXTENSION_COMPILE_OPTION "/std:c++23preview")
 endif()
+# AppKit code of the Mac platform backend (engine/platform/mac).
+if (APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 23)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set(CMAKE_OBJCXX_EXTENSIONS OFF)
+endif()
+
 # Aurore's own compiler warning policy. Applied only to our own targets
 # (see engine/CMakeLists.txt, tests/CMakeLists.txt) - NOT globally, so that
 # third-party dependencies pulled in via FetchContent/vcpkg are not built
