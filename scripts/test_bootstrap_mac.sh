@@ -1,7 +1,8 @@
 #!/bin/bash
-# Rejection cases of scripts/bootstrap_mac.sh and tools/mac_probe (0047:T003): missing tools, wrong
-# versions, wrong architectures, a damaged download. Needs a passing `bootstrap_mac.sh check`.
-# No network and no dependency build. Everything it writes is in one temporary directory.
+# Rejection cases of scripts/bootstrap_mac.sh, tools/mac_probe and scripts/dev.sh (0047:T003 and
+# T004): missing tools, wrong versions, wrong architectures, a damaged download, wrong options.
+# Needs a passing `bootstrap_mac.sh check`. No network and no dependency build. Everything it
+# writes is in one temporary directory.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -52,6 +53,17 @@ expect_failure "missing slangc" "slangc not found at $work/none" env AURORE_SLAN
 expect_failure "missing vcpkg" "no bootstrapped checkout" env VCPKG_ROOT="$work/none" "$script" check
 expect_failure "Command Line Tools without Xcode" "no usable Xcode" \
     env DEVELOPER_DIR=/Library/Developer/CommandLineTools "$script" check
+
+dev="$repo/scripts/dev.sh"
+expect_failure "dev.sh without Ninja" "Ninja not found" env PATH="$without_ninja" "$dev" build
+expect_failure "dev.sh without vcpkg" "no bootstrapped checkout" env VCPKG_ROOT="$work/none" "$dev" configure
+expect_failure "dev.sh with another command's option" "build does not take --label" "$dev" build --label core
+expect_failure "dev.sh option without a value" "--preset needs a value" "$dev" test --preset
+expect_failure "dev.sh with a Windows preset" "msvc-debug is not a macOS preset" "$dev" configure --preset msvc-debug
+if ! env AURORE_SLANGC="$work/none" "$script" env >/dev/null; then
+    echo "FAIL the engine core build must not need slangc" >&2
+    failed=$((failed + 1))
+fi
 
 fake "$work/old/slangc" arm64 2025.1.0
 expect_failure "slangc of another release" "2025.1.0 is not the pinned" \

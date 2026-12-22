@@ -64,6 +64,21 @@ option(AURORE_BUILD_SAMPLES "Build Aurore sample applications" ON)
 option(AURORE_BUILD_BENCHMARKS "Build Aurore benchmark executables" ON)
 option(AURORE_BUILD_EDITOR "Build the Aurore editor" ON)
 
+# macOS builds the engine core only: no shader, renderer, editor logic or CLI yet. 0047:T006
+# ports the shader tools and 0047:T015 the rest of the CPU code; this switch then goes away.
+set(AURORE_CORE_ONLY OFF)
+if (APPLE)
+    set(AURORE_CORE_ONLY ON)
+    if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+        message(FATAL_ERROR "macOS needs a native arm64 AppleClang build (ADR-0047), not "
+            "${CMAKE_CXX_COMPILER_ID} for ${CMAKE_SYSTEM_PROCESSOR}. See docs/setup/macos.md.")
+    endif()
+    if (AURORE_BUILD_EDITOR OR AURORE_BUILD_SAMPLES)
+        message(FATAL_ERROR "The editor and the samples do not build on macOS yet. Use the "
+            "macos-debug or macos-release preset.")
+    endif()
+endif()
+
 # Sanitizers are opt-in Debug gates for the supported Windows x64 clang-cl
 # Keep instrumentation on project targets and ASan-compatible static Jolt.
 option(AURORE_ENABLE_ASAN "Enable AddressSanitizer on project targets" OFF)
@@ -129,10 +144,12 @@ if (AURORE_ENABLE_ASAN OR AURORE_ENABLE_UBSAN)
     endif()
 endif()
 
-include(cmake/AuroreShaders.cmake)
+if (NOT AURORE_CORE_ONLY)
+    include(cmake/AuroreShaders.cmake)
 
-# The build tool behind engine/gpu_layouts.
-add_subdirectory(tools/gpu_layout_gen)
+    # The build tool behind engine/gpu_layouts.
+    add_subdirectory(tools/gpu_layout_gen)
+endif()
 
 # Concrete engine modules and the consumer umbrella target.
 find_package(enkiTS CONFIG REQUIRED)
@@ -150,7 +167,7 @@ endfunction()
 
 add_subdirectory(engine)
 
-if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
+if (NOT AURORE_CORE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
     add_subdirectory(tools/aurore_cli)
 endif()
 
@@ -164,7 +181,7 @@ endif()
 
 # The editor directory also defines aurore_editor_core, the editor's ImGui-free logic
 # that the tests link (0041:T001); the executable itself needs AURORE_BUILD_EDITOR.
-if (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS)
+if (NOT AURORE_CORE_ONLY AND (AURORE_BUILD_EDITOR OR AURORE_BUILD_TESTS))
     add_subdirectory(editor)
 endif()
 
