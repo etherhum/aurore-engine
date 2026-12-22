@@ -39,9 +39,9 @@ int main() {
     Application app(win_desc);
 
     rhi::DeviceDesc device_desc{};
-    device_desc.native_window_handle = app.window().native_handle();
-    device_desc.width = app.window().width();
-    device_desc.height = app.window().height();
+    device_desc.window = app.window().native_window();
+    device_desc.width = app.window().pixel_size().width;
+    device_desc.height = app.window().pixel_size().height;
     device_desc.enable_validation = true;
 
     auto device = rhi::Device::create(device_desc);
@@ -93,8 +93,8 @@ int main() {
     const rhi::BufferHandle vertex_buffer = device->create_buffer(vbo_desc);
     device->upload_buffer_data(vertex_buffer, 0, kTriangleVertices, sizeof(kTriangleVertices));
 
-    int last_width = app.window().width();
-    int last_height = app.window().height();
+    int last_width = app.window().pixel_size().width;
+    int last_height = app.window().pixel_size().height;
 
     app.run([&](float delta_seconds) {
         (void)delta_seconds;
@@ -106,8 +106,8 @@ int main() {
             return;
         }
 
-        const int cur_width = app.window().width();
-        const int cur_height = app.window().height();
+        const int cur_width = app.window().pixel_size().width;
+        const int cur_height = app.window().pixel_size().height;
         if (cur_width != last_width || cur_height != last_height) {
             last_width = cur_width;
             last_height = cur_height;

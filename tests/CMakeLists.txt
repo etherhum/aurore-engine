@@ -35,6 +35,23 @@ add_library(aurore_rhi_consumer OBJECT "${_neutral_dir}/consumer.cpp")
 target_include_directories(aurore_rhi_consumer BEFORE PRIVATE "${_neutral_dir}")
 target_link_libraries(aurore_rhi_consumer PRIVATE aurore_rhi aurore_compiler_options)
 
+# The same for the portable platform contracts (ADR-0047 Decision 2): no Windows, SDL or AppKit
+# header may reach a consumer of engine/platform/include.
+set(_platform_neutral_dir "${CMAKE_CURRENT_BINARY_DIR}/platform_neutral")
+foreach (_header IN ITEMS windows.h windowsx.h SDL3/SDL.h AppKit/AppKit.h Cocoa/Cocoa.h GameInput.h)
+    file(CONFIGURE OUTPUT "${_platform_neutral_dir}/${_header}" CONTENT "#error Native header in a portable platform consumer\n")
+endforeach ()
+file(GLOB _platform_headers CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/engine/platform/include"
+    "${PROJECT_SOURCE_DIR}/engine/platform/include/aurore/platform/*.hpp")
+set(_platform_consumer "")
+foreach (_header IN LISTS _platform_headers)
+    string(APPEND _platform_consumer "#include <${_header}>\n")
+endforeach ()
+file(CONFIGURE OUTPUT "${_platform_neutral_dir}/consumer.cpp" CONTENT "${_platform_consumer}")
+add_library(aurore_platform_consumer OBJECT "${_platform_neutral_dir}/consumer.cpp")
+target_include_directories(aurore_platform_consumer BEFORE PRIVATE "${_platform_neutral_dir}")
+target_link_libraries(aurore_platform_consumer PRIVATE aurore_platform_common aurore_compiler_options)
+
 # The cases every platform runs: a file belongs here when it includes no renderer, editor or CLI
 # header. macOS runs the others from 0047:T015 on.
 set(_cpu_test_sources
@@ -43,6 +60,7 @@ set(_cpu_test_sources
     test_job_system.cpp
     test_input.cpp
     test_input_actions.cpp
+    test_window_events.cpp
     test_tick_clock.cpp
     test_file_dialog_args.cpp
     test_vegetation_data.cpp
@@ -230,7 +248,7 @@ else ()
 endif ()
 target_compile_definitions(aurore_cpu_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
 target_include_directories(aurore_cpu_tests BEFORE PRIVATE "${_neutral_dir}")
-add_dependencies(aurore_cpu_tests aurore_rhi_consumer)
+add_dependencies(aurore_cpu_tests aurore_rhi_consumer aurore_platform_consumer)
 
 if (NOT AURORE_ENGINE_ONLY)
     # stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of

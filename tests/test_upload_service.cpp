@@ -310,9 +310,9 @@ TEST_CASE("resources destroyed with a pending upload outlive it", "[.][gpu][rhi]
         platform::Window::create({.width = 320, .height = 180, .hidden = true}, input);
     {
         const std::unique_ptr<rhi::Device> device =
-            rhi::Device::create({.native_window_handle = window->native_handle(),
-                                 .width = window->width(),
-                                 .height = window->height(),
+            rhi::Device::create({.window = window->native_window(),
+                                 .width = window->pixel_size().width,
+                                 .height = window->pixel_size().height,
                                  .enable_validation = true});
         // 4 MiB each: a round of ten exceeds the device's ring.
         const rhi::TextureDesc desc{.width = 1024, .height = 1024, .generate_mips = true};

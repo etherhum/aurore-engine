@@ -201,7 +201,9 @@ std::optional<std::filesystem::path> run(const Window& parent, std::string_view 
                                          const std::filesystem::path& initial_dir, bool save,
                                          std::string_view default_name) {
     DialogArgs args;
-    args.parent = static_cast<HWND>(parent.native_handle());
+    const NativeWindow native = parent.native_window();
+    args.parent =
+        native.kind == NativeWindowKind::Win32 ? static_cast<HWND>(native.window) : nullptr;
     args.title = core::utf8_to_wide(title);
     args.filters = usable_filters(filters);
     args.initial_dir = initial_dir;

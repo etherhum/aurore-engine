@@ -1,4 +1,5 @@
-add_library(aurore_platform_common STATIC src/file_dialog_args.cpp)
+# The portable part: SDK-free contracts, the shared event rules and dialog arguments.
+add_library(aurore_platform_common STATIC src/file_dialog_args.cpp src/window_events.cpp)
 target_include_directories(aurore_platform_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(aurore_platform_common PUBLIC aurore_core PRIVATE aurore_compiler_options)
 
@@ -17,9 +18,12 @@ add_library(aurore_platform STATIC
     src/win32_file_dialog.cpp
 )
 
+# win32/include holds the Windows backend's private tool hook (win32_ui_hook.hpp); only
+# targets that link this Windows backend see it, never the portable CPU targets.
 target_include_directories(aurore_platform
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/win32/include
 )
 
 target_link_libraries(aurore_platform

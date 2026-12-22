@@ -207,9 +207,9 @@ int main() {
     Application app(win_desc);
 
     rhi::DeviceDesc device_desc{};
-    device_desc.native_window_handle = app.window().native_handle();
-    device_desc.width = app.window().width();
-    device_desc.height = app.window().height();
+    device_desc.window = app.window().native_window();
+    device_desc.width = app.window().pixel_size().width;
+    device_desc.height = app.window().pixel_size().height;
     device_desc.enable_validation = true;
 
     auto device = rhi::Device::create(device_desc);
@@ -391,11 +391,11 @@ int main() {
     camera.target = core::Vec3{0.0F, 0.0F, 0.0F};
     camera.near_plane = 0.1F;
     camera.far_plane = 40.0F;
-    camera.aspect =
-        static_cast<float>(app.window().width()) / static_cast<float>(app.window().height());
+    camera.aspect = static_cast<float>(app.window().pixel_size().width) /
+                    static_cast<float>(app.window().pixel_size().height);
 
-    int last_width = app.window().width();
-    int last_height = app.window().height();
+    int last_width = app.window().pixel_size().width;
+    int last_height = app.window().pixel_size().height;
     float elapsed_seconds = 0.0F;
     bool heatmap_enabled = false;
     // spec 0009 T013: default matches this shader's pre-toggle behavior
@@ -423,8 +423,8 @@ int main() {
 
         elapsed_seconds += delta_seconds;
 
-        const int cur_width = app.window().width();
-        const int cur_height = app.window().height();
+        const int cur_width = app.window().pixel_size().width;
+        const int cur_height = app.window().pixel_size().height;
         if (cur_width != last_width || cur_height != last_height) {
             last_width = cur_width;
             last_height = cur_height;

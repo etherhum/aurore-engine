@@ -44,9 +44,9 @@ TEST_CASE("a frame whose recording throws is dropped and the next frames complet
         platform::Window::create({.width = 320, .height = 180, .hidden = true}, input);
     {
         const std::unique_ptr<rhi::Device> device =
-            rhi::Device::create({.native_window_handle = window->native_handle(),
-                                 .width = window->width(),
-                                 .height = window->height(),
+            rhi::Device::create({.window = window->native_window(),
+                                 .width = window->pixel_size().width,
+                                 .height = window->pixel_size().height,
                                  .enable_validation = true});
         const rhi::ImageHandle image = device->create_image(
             {.width = 4,

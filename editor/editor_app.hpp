@@ -33,6 +33,7 @@
 #include "edit_history.hpp"
 #include "environment_state.hpp"
 #include "frame_options.hpp"
+#include "imgui_platform.hpp"
 #include "input_panel.hpp"
 #include "inspector_panel.hpp"
 #include "light_feed.hpp"
@@ -174,9 +175,10 @@ private:
     materials::MaterialInstance grass_material_;
     DrawMaterial grass_draw_material_;
     rhi::vulkan::NativeHandles native_;
-    // ImGui: the platform message hook's input block, the swapchain format its Vulkan backend
-    // renders to, and whether the fresh dock layout is still to be applied.
+    // ImGui: the platform bridge's input block and the bridge itself, the swapchain format its
+    // Vulkan backend renders to, and whether the fresh dock layout is still to be applied.
     bool imgui_input_blocked_ = false;
+    std::unique_ptr<ImGuiPlatform> imgui_platform_;
     VkFormat color_format_{};
     bool apply_initial_layout_ = false;
     bool imgui_initialized_;

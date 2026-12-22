@@ -32,7 +32,6 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 // clang-format on
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -44,10 +43,8 @@
 #include <filesystem>
 #include <format>
 #include <imgui_impl_vulkan.h>
-#include <imgui_impl_win32.h>
 #include <memory>
 #include <optional>
-#include <shellapi.h>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -76,6 +73,7 @@
 #include "environment_state.hpp"
 #include "frame_selection.hpp"
 #include "hierarchy_panel.hpp"
+#include "imgui_platform.hpp"
 #include "input_panel.hpp"
 #include "inspector_panel.hpp"
 #include "light_feed.hpp"
@@ -100,13 +98,6 @@
 #include "vegetation_feed.hpp"
 #include "viewport_panel.hpp"
 #include "viewport_pick.hpp"
-
-// Per imgui_impl_win32.h's own instructions: this is intentionally not
-// declared in the header (to avoid it dragging <windows.h> into every
-// consumer) - copied here since this file already includes <windows.h>
-// for its own Win32-bridging purposes.
-extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam,
-                                                             LPARAM lParam);
 
 using aurore::platform::Application;
 using aurore::platform::Key;
@@ -206,9 +197,9 @@ platform::WindowDesc editor_window_desc(bool hidden) {
 
 std::unique_ptr<rhi::Device> create_editor_device(platform::Application& app) {
     rhi::DeviceDesc device_desc{};
-    device_desc.native_window_handle = app.window().native_handle();
-    device_desc.width = app.window().width();
-    device_desc.height = app.window().height();
+    device_desc.window = app.window().native_window();
+    device_desc.width = app.window().pixel_size().width;
+    device_desc.height = app.window().pixel_size().height;
     device_desc.enable_validation = true;
     return rhi::Device::create(device_desc);
 }
@@ -457,8 +448,8 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         }
     }
 
-    last_width_ = app_.window().width();
-    last_height_ = app_.window().height();
+    last_width_ = app_.window().pixel_size().width;
+    last_height_ = app_.window().pixel_size().height;
     last_mouse_x_ = app_.input().state().mouse_x();
     last_mouse_y_ = app_.input().state().mouse_y();
 }
@@ -494,20 +485,8 @@ bool EditorApp::initialize_imgui() {
 
     // While the mouse is captured in Play, ImGui gets no mouse or keyboard message (ADR-0027
     // section 6); the platform still records them for the actions, Escape and Ctrl+P.
-    app_.window().set_message_hook(
-        [this](void* hwnd, std::uint32_t msg, std::uintptr_t wparam, std::intptr_t lparam) -> bool {
-            const bool input_message = (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
-                                       (msg >= WM_KEYFIRST && msg <= WM_KEYLAST);
-            if (imgui_input_blocked_ && input_message) {
-                return false;
-            }
-            const LRESULT result = ImGui_ImplWin32_WndProcHandler(
-                static_cast<HWND>(hwnd), static_cast<UINT>(msg), static_cast<WPARAM>(wparam),
-                static_cast<LPARAM>(lparam));
-            return result != 0;
-        });
-
-    ImGui_ImplWin32_Init(app_.window().native_handle());
+    // The private bridge (ADR-0047 Decision 2) is the only path of native UI events to ImGui.
+    imgui_platform_ = std::make_unique<editor::ImGuiPlatform>(app_.window(), imgui_input_blocked_);
     io.BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
 
     color_format_ = native_.swapchain_color_format;
@@ -1384,8 +1363,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const editor::CaptureFrame capture_frame{.playing = play_session_.playing(),
                                              .paused = play_session_.paused(),
                                              .focused = app_.window().has_focus(),
-                                             .minimized = app_.window().width() <= 0 ||
-                                                          app_.window().height() <= 0,
+                                             .minimized = app_.window().pixel_size().empty(),
                                              .escape_pressed = escape_pressed,
                                              .window_captured = app_.window().cursor_captured()};
     const editor::CaptureUpdate capture_update = play_capture_.begin_frame(capture_frame);
@@ -1410,8 +1388,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         }
     }
 
-    const int cur_width = app_.window().width();
-    const int cur_height = app_.window().height();
+    const int cur_width = app_.window().pixel_size().width;
+    const int cur_height = app_.window().pixel_size().height;
     if (cur_width <= 0 || cur_height <= 0) {
         // Minimized: a zero-extent swapchain is invalid (KI-0015), so neither resize nor
         // render. last_width/last_height keep the last real size, so restoring resizes
@@ -1554,7 +1532,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         view_camera.fov_radians, view_camera.aspect, view_camera.near_plane, view_camera.far_plane);
 
     ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplWin32_NewFrame();
+    imgui_platform_->new_frame();
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
     // Before the dockspace, so the fresh dock layout's work area already excludes the bar.
@@ -2034,7 +2012,7 @@ void EditorApp::shutdown() {
     transients_.reset();
 
     ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplWin32_Shutdown();
+    imgui_platform_.reset();
     ImGui::DestroyContext();
 
     AURORE_LOG_INFO("Editor", "Editor exiting cleanly.");
