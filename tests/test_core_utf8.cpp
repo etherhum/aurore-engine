@@ -39,9 +39,12 @@ TEST_CASE("Wide and UTF-8 strings convert both ways", "[core][utf8]") {
     CHECK(wide_to_utf8(kWide) == kUtf8);
     CHECK(utf8_to_wide("").empty());
     CHECK(wide_to_utf8(L"").empty());
-    // A supplementary-plane character (U+1F600) is a surrogate pair in UTF-16.
-    CHECK(utf8_to_wide("\xF0\x9F\x98\x80") == std::wstring(L"\xD83D\xDE00"));
-    CHECK(wide_to_utf8(std::wstring(L"\xD83D\xDE00")) == "\xF0\x9F\x98\x80");
+    // A supplementary-plane character (U+1F600) is a surrogate pair in UTF-16 (Windows) and one
+    // wchar_t in UTF-32 (macOS).
+    const std::wstring supplementary = L"\U0001F600";
+    CHECK(supplementary.size() == (sizeof(wchar_t) == 2 ? 2U : 1U));
+    CHECK(utf8_to_wide("\xF0\x9F\x98\x80") == supplementary);
+    CHECK(wide_to_utf8(supplementary) == "\xF0\x9F\x98\x80");
 }
 
 #ifdef _WIN32
