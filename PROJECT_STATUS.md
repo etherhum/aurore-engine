@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T011
+- Task: 0047:T012
 - Execution host: windows
-- Phase: publication
-- Branch: feature/0047-ui-rhi-draws
-- Integration base: 83320de6d74a7df2ef22ae89b30b057b855b446b
+- Phase: implementation
+- Branch: feature/0047-ui-renderer
+- Integration base: f32292cd6c1a8b561c3a36947fe8a2ac549c5c8f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-ui-rhi-draws`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0047:T012 (Translate ImGui draw data and manage UI images) [Host: windows] on branch `feature/0047-ui-renderer`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-ui-rhi-draws`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0047:T012 (Translate ImGui draw data and manage UI images) [Host: windows] on branch `feature/0047-ui-renderer`.

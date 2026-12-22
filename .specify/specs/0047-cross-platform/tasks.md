@@ -197,7 +197,7 @@ Status: IN_PROGRESS
   Evidence: Same revision, aurore golden compare (full suite, shared pipeline and rendering paths): clusters, courtyard, fog, foliage, grass, grass_low, noon, sunset, terrain all passed with 0 changed pixels and max error 0 (opaque output unchanged). Each editor.log has validation=true, no VUID or validation message through instance destruction; the only warnings are the known glTF extension notices of the vegetation assets. Run: build/golden-17979497370413290.
   PR: #12 https://github.com/etherhum/aurore-engine/pull/12
 
-- [ ] T012 — Translate ImGui draw data and manage UI images.
+- [~] T012 — Translate ImGui draw data and manage UI images.
   Weight: heavy
   Host: windows
   Depends on: T011
