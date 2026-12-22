@@ -60,7 +60,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-21, 2b0b1df, repeated on public macOS 27.3.1 (26C91), same Xcode, compiler, Slang and vcpkg. Clean probe passed in 81 s (1.6 GB peak), cached in 9 s with 14 packages restored, deployment target 27.3, rejection cases 14/14. The beta run above is kept as history. The real Windows resolution and build are checked by the quality-gate of PR #326.
   PR: #326 https://github.com/etherhum/aurore-engine-archive/pull/326
 
-- [~] T004 — Build and test the portable engine core on Mac.
+- [x] T004 — Build and test the portable engine core on Mac.
   Weight: heavy
   Host: mac
   Depends on: T002, T003
@@ -69,8 +69,10 @@ Status: IN_PROGRESS
   Read: build.md, engine/core, engine/assets, engine/physics, engine/scene_io and tests/test_asset_database.cpp.
   Acceptance: Native binaries run without GPU or Windows runtime. Assets link without RHI. Scene, terrain and vegetation fixtures round-trip, including UTF-8 paths, interrupted saves and case-sensitive volumes. No change to on-disk formats.
   Validation: M Debug and Release, W affected tests, layering check and compare portable case names. Treat platform-dependent numerical failures individually.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, b66cdd4, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3, AppleClang 21.0.0, arm64-osx. scripts/dev.sh build and ctest --preset macos-debug and macos-release: 409/409 each, layering included. Clean Debug build 15.6 s with cached dependencies, 3.3 GB peak. Test binaries are arm64 and link only libc++ and libSystem. No Vulkan, VMA or GameInput port installed. scripts/test_inventory.ps1 is the same in Debug and Release (403 CPU, 5 asset, 1 layering, 1 hidden).
+  Evidence: Before commit, same C++ sources: a fresh copy on a case-sensitive APFS volume, in a path with a space and an accent and with a non-ASCII TMPDIR, configured, built and passed 409/409. Scene, terrain and vegetation round trips and injected save faults are in that suite. A power loss was not simulated. All 409 case names are among the 1426 of the Windows msvc-debug job of run 50933366742.
+  Evidence: b66cdd4: scripts/test_bootstrap_mac.sh 19/19, bootstrap_mac.sh probe passed with the Jolt rtti feature, test_project_state 69, test_update_state 10, test_ci_change_scope 59, test_deliver 10. vcpkg --dry-run plans for a simulated x64-windows triplet are identical before and after. Platform differences fixed one by one: Jolt typeinfo, atan2f at a half-turn, wchar_t size (build.md). The Windows build and tests are checked by the quality-gate of PR #4. No visual change, so no golden run.
+  PR: #4 https://github.com/etherhum/aurore-engine/pull/4
 
 - [ ] T004a — Run the portable core in CI on a hosted Mac.
   Weight: heavy

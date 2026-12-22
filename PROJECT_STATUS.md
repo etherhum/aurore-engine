@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0047-cross-platform
 - Task: 0047:T004
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0047-mac-core
 - Integration base: fbd4162dddd8225c6029e3fcbcda9dcb044709ed
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0047:T004 (Build and test the portable engine core on Mac) [Host: mac] on branch `feature/0047-mac-core`.
+- Resume: Run `/next`: deliver 0047:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-core`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0047:T004 (Build and test the portable engine core on Mac) [Host: mac] on branch `feature/0047-mac-core`.
+**Only allowed action:** `/next` — deliver 0047:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-core`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
