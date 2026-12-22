@@ -1,0 +1,9 @@
+name: Set up the macOS toolchain
+description: Selects the recorded Xcode of the GitHub-hosted Mac image and installs the pinned tools it lacks (ADR-0050).
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode and install pinned tools
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/install.sh"'

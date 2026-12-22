@@ -70,11 +70,11 @@ Status: IN_PROGRESS
   Acceptance: Native binaries run without GPU or Windows runtime. Assets link without RHI. Scene, terrain and vegetation fixtures round-trip, including UTF-8 paths, interrupted saves and case-sensitive volumes. No change to on-disk formats.
   Validation: M Debug and Release, W affected tests, layering check and compare portable case names. Treat platform-dependent numerical failures individually.
   Evidence: 2026-12-22, b66cdd4, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3, AppleClang 21.0.0, arm64-osx. scripts/dev.sh build and ctest --preset macos-debug and macos-release: 409/409 each, layering included. Clean Debug build 15.6 s with cached dependencies, 3.3 GB peak. Test binaries are arm64 and link only libc++ and libSystem. No Vulkan, VMA or GameInput port installed. scripts/test_inventory.ps1 is the same in Debug and Release (403 CPU, 5 asset, 1 layering, 1 hidden).
-  Evidence: Before commit, same C++ sources: a fresh copy on a case-sensitive APFS volume, in a path with a space and an accent and with a non-ASCII TMPDIR, configured, built and passed 409/409. Scene, terrain and vegetation round trips and injected save faults are in that suite. A power loss was not simulated. All 409 case names are among the 1426 of the Windows msvc-debug job of run 50933366742.
+  Evidence: Before commit, same C++ sources: a fresh copy on a case-sensitive APFS volume, in a path with a space and an accent and with a non-ASCII TMPDIR, configured, built and passed 409/409. Scene, terrain and vegetation round trips and injected save faults are in that suite. A power loss was not simulated. All 409 case names are among the 1427 of the Windows msvc-debug job of run 50933366742.
   Evidence: b66cdd4: scripts/test_bootstrap_mac.sh 19/19, bootstrap_mac.sh probe passed with the Jolt rtti feature, test_project_state 69, test_update_state 10, test_ci_change_scope 59, test_deliver 10. vcpkg --dry-run plans for a simulated x64-windows triplet are identical before and after. Platform differences fixed one by one: Jolt typeinfo, atan2f at a half-turn, wchar_t size (build.md). The Windows build and tests are checked by the quality-gate of PR #4. No visual change, so no golden run.
   PR: #4 https://github.com/etherhum/aurore-engine/pull/4
 
-- [ ] T004a — Run the portable core in CI on a hosted Mac.
+- [x] T004a — Run the portable core in CI on a hosted Mac.
   Weight: heavy
   Host: any
   Depends on: T004
@@ -83,8 +83,11 @@ Status: IN_PROGRESS
   Read: ADR-0048 Amendment, ADR-0050, .github/workflows/ci.yml, .github/actions/setup-windows, scripts/bootstrap_mac.sh, scripts/dev.sh and docs/setup/macos.md.
   Acceptance: The job selects a recorded Xcode and fails on a missing tool, an empty test discovery or a failed test. The gate rejects a missing, skipped, cancelled or failed Mac job when it applies. Documentation PRs do not start it. The Windows checks do not change.
   Validation: C on its own PR with a cold and a cached run, times and peak memory recorded, and a gate fixture for each rejected result. Record the image contents that T007 needs, including the Metal toolchain.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, hosted xcode-27 image 20261216.0451.1 (macOS 27.0.1, virtual M1, 3 cores, 7 GB), Xcode 27.3 (27C47) selected over the default 27.1. macos-debug passed 409/409 in each run. Cold run 51014110653 (99c4a3e2): job 7 min 3 s, configure 4 min 9 s, build 1 min 45 s, tests 10 s. Cached run 51016993312 (02047b14): job 1 min 35 s, 202/202 compiler cache hits. The case names equal those of the local macos-debug build.
+  Evidence: Peak memory 1274 MB, no swap: build processes sampled every second in cold run 51017463441 (02047b14, 0/202 cache hits, 409/409). That run was dispatched by hand for this figure and its other jobs were then cancelled; it is not a full-matrix pass. The figure printed by the first run (12.5 GB) counted shared memory several times and is discarded.
+  Evidence: scripts/test_ci_quality_gate.ps1: 32/32, with the Mac job missing, skipped, cancelled and failed each rejected; removing the job from the gate script makes 6 cases fail. The workflow's own step scripts, run locally with stub commands, stop on a failed configure, build or test and on an empty discovery. setup-macos stops when Xcode 27.3 is absent. On a documentation change the job has the same condition as the Windows ones and the gate requires it to be skipped (fixture; no documentation PR was opened).
+  Evidence: PR run 51016993312 on 02047b14: quality-gate, msvc-debug, clang-asan, clang-tidy 1-4, clang-format and state checks passed. The Windows jobs are unchanged in ci.yml. Daily full run 51013101167 on main (a6bf8752) passed. For T007: the image has no Metal toolchain (xcodebuild -downloadComponent MetalToolchain); its contents are in docs/setup/macos.md.
+  PR: #5 https://github.com/etherhum/aurore-engine/pull/5
 
 - [ ] T005 — Verify shared jobs and Jolt on Apple Silicon.
   Weight: heavy

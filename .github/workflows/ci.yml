@@ -62,8 +62,8 @@ jobs:
             $summary = @("## CI applicability", "Tested commit: $($scope.tested)",
               "Base: $($scope.base); mode: $($scope.mode); changed paths: $($scope.changedPaths)",
               "Scope: $($scope.scope); full checks required: $($scope.fullRequired)")
-            $summary += if ($scope.fullRequired -and $env:GITHUB_EVENT_NAME -eq 'pull_request') { 'Per-PR checks are required: msvc-debug and clang-asan build/test, changed-file analysis and formatting (the full matrix runs daily and before convergence, ADR-0039).' }
-              elseif ($scope.fullRequired) { 'The full matrix is required: all five build/test presets, full analysis and formatting.' }
+            $summary += if ($scope.fullRequired -and $env:GITHUB_EVENT_NAME -eq 'pull_request') { 'Per-PR checks are required: msvc-debug, clang-asan and macos-debug build/test, changed-file analysis and formatting (the full matrix runs daily and before convergence, ADR-0039).' }
+              elseif ($scope.fullRequired) { 'The full matrix is required: all five Windows build/test presets, macos-debug, full analysis and formatting.' }
               else { 'Build/test presets, analysis and formatting are NOT APPLICABLE (not executed, not reported passing).' }
             $summary -join "`n`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           } finally { Stop-Transcript }
@@ -100,6 +100,7 @@ jobs:
               @{ Name = 'Project-state consistency'; Args = @('scripts/verify_project_state.ps1', '-CheckTracked') },
               @{ Name = 'Project-state fixtures'; Args = @('scripts/test_project_state.ps1') },
               @{ Name = 'CI scope fixtures'; Args = @('scripts/test_ci_change_scope.ps1') },
+              @{ Name = 'Quality-gate fixtures'; Args = @('scripts/test_ci_quality_gate.ps1') },
               @{ Name = 'Delivery fixtures'; Args = @('scripts/test_deliver.ps1') },
               @{ Name = 'Generated state'; Args = @('scripts/update_state.ps1', '-Check') },
               @{ Name = 'Generated-state fixtures'; Args = @('scripts/test_update_state.ps1') },
@@ -351,6 +352,81 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The engine core on a standard hosted Mac (0047:T004a, ADR-0048 amendment). Never use an
+  # `-xlarge` label: those machines are not free. 0047:T015a adds the other Mac checks.
+  mac:
+    name: macos-debug
+    needs: scope
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
+        with:
+          persist-credentials: false
+      - name: Set up the macOS toolchain
+        uses: ./.github/actions/setup-macos
+      - name: Restore dependency and compiler caches
+        id: caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: |
+            ${{ runner.temp }}/aurore-vcpkg-binary
+            ${{ runner.temp }}/aurore-sccache
+          key: build-macos-debug-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-macos-debug-
+      # Metal is recorded for 0047:T007. The engine core does not need it, so it never fails here.
+      - name: Record the machine
+        run: |
+          mkdir -p build/evidence
+          {
+            echo "Commit: $GITHUB_SHA; image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            sw_vers
+            echo "$(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cores, $(($(sysctl -n hw.memsize) / 1048576)) MB"
+            df -h "$RUNNER_TEMP" | tail -1
+            cmake --version | head -1
+            echo "Ninja $(ninja --version), PowerShell $(pwsh --version)"
+            echo "Metal toolchain: $(xcrun --sdk macosx metal --version 2>&1 | head -1 || true)"
+          } | tee build/evidence/machine.log
+      - name: Configure
+        run: scripts/dev.sh configure 2>&1 | tee build/evidence/macos-debug-configure.log
+      - name: Build
+        run: |
+          # Every second, the total memory of the build's processes, in MB (as bootstrap_mac.sh probe).
+          while :; do ps -axo rss=,comm= | awk '/clang|\/ld|ninja|cmake|sccache/ { total += $1 } END { print int(total / 1024) }'; sleep 1; done >build/evidence/memory.txt &
+          sampler=$!
+          trap 'kill $sampler' EXIT
+          sccache --zero-stats >/dev/null
+          scripts/dev.sh build 2>&1 | tee build/evidence/macos-debug-build.log
+          sccache --show-stats | tee -a build/evidence/macos-debug-build.log
+          echo "Peak memory of the build: $(sort -n build/evidence/memory.txt | tail -1) MB; swap: $(sysctl -n vm.swapusage)" | tee -a build/evidence/machine.log
+      - name: Test
+        run: |
+          # An empty or incomplete discovery fails here, before the tests run.
+          pwsh -NoProfile -Command '& scripts/test_inventory.ps1 -Build build/macos-debug | Export-Csv build/evidence/macos-debug-cases.csv'
+          echo "Discovered cases: $(($(wc -l <build/evidence/macos-debug-cases.csv) - 1))"
+          scripts/dev.sh test 2>&1 | tee build/evidence/macos-debug-test.log
+      # Saved even after a failure, so a retry does not compile everything again.
+      - name: Save dependency and compiler caches
+        if: ${{ !cancelled() && steps.caches.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: |
+            ${{ runner.temp }}/aurore-vcpkg-binary
+            ${{ runner.temp }}/aurore-sccache
+          key: build-macos-debug-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Retain build and test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
+        with:
+          name: evidence-macos-debug
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 14
+
   format-check:
     name: clang-format
     needs: scope
@@ -389,81 +465,25 @@ jobs:
           retention-days: 14
 
   # The only required protection context after the first observed full pass.
-  # A skipped build matrix has no six individual preset contexts on docs runs.
+  # A skipped build matrix has no individual preset contexts on docs runs.
   quality-gate:
     name: quality-gate
-    needs: [scope, project-state, build, analysis, format-check]
+    needs: [scope, project-state, build, mac, analysis, format-check]
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
+        with:
+          persist-credentials: false
       - name: Require every applicable current-run result
         shell: pwsh
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Path build/ci-gate -Force | Out-Null
-          $failures = [System.Collections.Generic.List[string]]::new()
-          $rows = [System.Collections.Generic.List[string]]::new()
-          $rows.Add('## Quality gate')
-          $rows.Add("Tested commit: $env:GITHUB_SHA; event: $env:GITHUB_EVENT_NAME")
-          $rows.Add('| Check | Applicability | Actual result |')
-          $rows.Add('| --- | --- | --- |')
-          $needs = $env:NEEDS_JSON | ConvertFrom-Json -AsHashtable
-          foreach ($job in @('scope', 'project-state', 'build', 'analysis', 'format-check')) {
-            if (-not $needs.ContainsKey($job) -or -not $needs[$job].ContainsKey('result')) {
-              $failures.Add("Missing dependency result: $job")
-            }
-          }
-          $outputs = if ($needs.ContainsKey('scope') -and $needs.scope.ContainsKey('outputs')) { $needs.scope.outputs } else { @{} }
-          $scope = [string]$outputs['scope']
-          $full = [string]$outputs['full_required']
-          $mode = [string]$outputs['mode']
-          $base = [string]$outputs['base']
-          $tested = [string]$outputs['tested']
-          $changed = [string]$outputs['changed_paths']
-          if ($scope -cnotin @('full', 'documentation') -or $full -cnotin @('true', 'false') -or
-              ($scope -ceq 'full') -ne ($full -ceq 'true')) {
-            $failures.Add('Missing or inconsistent scope/applicability metadata.')
-          }
-          if ($tested -cne $env:GITHUB_SHA) { $failures.Add('Scope does not describe this tested commit.') }
-          if ($changed -cnotmatch '^(?:0|[1-9][0-9]*)$') { $failures.Add('Missing or invalid changed-path count.') }
-          if ($env:GITHUB_EVENT_NAME -in @('workflow_dispatch', 'schedule')) {
-            if ($mode -cne 'manual-full' -or $scope -cne 'full' -or $full -cne 'true') {
-              $failures.Add('Manual and scheduled runs must require full validation.')
-            }
-          } elseif ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-            if ($mode -cne 'delta' -or $base -cne $env:BASE_SHA) { $failures.Add('Scope does not describe the current PR base-to-tested-merge delta.') }
-          } else { $failures.Add('Unsupported event.') }
-          if ($scope -ceq 'documentation' -and ($changed -cnotmatch '^[1-9][0-9]*$')) {
-            $failures.Add('Empty or invalid comparison cannot be documentation-only.')
-          }
-          foreach ($job in @('scope', 'project-state', 'build', 'analysis', 'format-check')) {
-            $actual = if ($needs.ContainsKey($job) -and $needs[$job].ContainsKey('result')) { [string]$needs[$job].result } else { 'missing' }
-            $required = $job -in @('scope', 'project-state') -or $full -cne 'false'
-            $applicability = if ($required) { 'required' } else { 'NOT APPLICABLE (not executed)' }
-            $rows.Add("| $job | $applicability | $actual |")
-            $expected = if ($required) { 'success' } else { 'skipped' }
-            if ($actual -cne $expected) { $failures.Add("${job}: expected $expected, observed $actual") }
-          }
-          # GitHub's build dependency is the aggregate of all matrix jobs;
-          # fail-fast:false preserves every result and any failure blocks success.
-          $rows.Add("Scope: $scope; mode: $mode; base: $base; changed paths: $changed")
-          $presets = if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { 'msvc-debug and clang-asan (per PR; the full matrix runs daily and before convergence, ADR-0039)' } else { 'msvc-debug, msvc-release, clang-release, clang-asan and clang-ubsan (full matrix)' }
-          $rows.Add("Build applicability covers $presets; clang-debug is local-only (ADR-0014 2026-12-03).")
-          $passed = $failures.Count -eq 0
-          $rows.Add("Gate accepted: $passed")
-          foreach ($failure in $failures) { $rows.Add("REJECTED: $failure") }
-          $proof = [ordered]@{ tested = $env:GITHUB_SHA; event = $env:GITHUB_EVENT_NAME; accepted = $passed; dependencies = $needs; errors = $failures.ToArray() }
-          $proof | ConvertTo-Json -Depth 10 | Out-File -FilePath build/ci-gate/gate.json -Encoding utf8
-          $summary = $rows -join "`n"
-          $summary | Out-File -FilePath build/ci-gate/gate.md -Encoding utf8
-          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          Write-Host $summary
-          if (-not $passed) { throw 'Quality gate rejected missing, failed, cancelled or inconsistent applicable checks.' }
+          pwsh -NoProfile -File scripts/ci_quality_gate.ps1
+          exit $LASTEXITCODE
       - name: Retain aggregate proof
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag

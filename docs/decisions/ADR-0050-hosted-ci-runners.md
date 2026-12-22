@@ -59,3 +59,10 @@ dependency is not necessary. Option A makes local and CI results differ. Option 
 
 Revisit if runs become too slow for daily work, if the caches exceed the repository quota, or if isolated GPU runners
 become available.
+
+## Amendment (2026-12-22): the Mac job
+
+0047:T004a applies this decision to macOS, as the approved [ADR-0048](ADR-0048-host-aware-delivery.md) amendment asks:
+the `macos-debug` job runs on the standard `xcode-27` machine, `.github/actions/setup-macos` pins what the image lacks, and
+the job has its own caches. Xcode comes from the image, like Visual Studio, but its build number is recorded: another
+build stops the job instead of changing the compiler silently.

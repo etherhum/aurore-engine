@@ -87,6 +87,28 @@ Add `--clean` after a change of compiler or port: every dependency is rebuilt fr
 source and nothing prebuilt is reused. `scripts/test_bootstrap_mac.sh` runs the
 rejection cases without the network.
 
+## CI
+
+Every code pull request and the daily run build the `macos-debug` preset and run its tests on a GitHub-hosted Mac
+(job `macos-debug` in [ci.yml](../../.github/workflows/ci.yml), required by `quality-gate`). It uses the standard
+`xcode-27` machine, which is free for a public repository; the `-xlarge` ones are not.
+
+[`setup-macos`](../../.github/actions/setup-macos/install.sh) selects the Xcode recorded there by version and build,
+runs `bootstrap_mac.sh install` and adds sccache, pinned by SHA-256. The job stops when the image drops that Xcode:
+verify another one with `bootstrap_mac.sh probe`, then change the version and the build together.
+
+| Hosted machine, 2026-12-22 | Value |
+|---|---|
+| Image | `xcode-27`, 20261216.0451.1, macOS 27.0.1 |
+| Machine | Apple M1 (virtual), 3 cores, 7 GB of memory, 42 GB of free disk |
+| Xcode | 27.3 (27C47); the image selects 27.1 by default |
+| Metal toolchain | Missing: 0047:T007 must download the component (about 840 MB) |
+| Missing tools | sccache, the pinned vcpkg and Slang |
+| Job time | 6 to 7 minutes with empty caches, 1.5 minutes with full ones |
+| Peak memory of a full build | 1.3 GB |
+
+Windows, input, GPU work and performance are checked on a real Mac (ADR-0048 amendment).
+
 ## Dependencies by platform
 
 `vcpkg.json` restricts Vulkan, VMA, GameInput and the Win32 and Vulkan ImGui bindings to
