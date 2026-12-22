@@ -279,9 +279,11 @@ function(aurore_compile_shaders TARGET_NAME)
                 if (_metal_entry STREQUAL "main")
                     set(_metal_entry "main_0")
                 endif()
+                # slangc keeps the file of an identical result, and Ninja then skips the library:
+                # remove both, so the library is rebuilt or, after an error, absent.
                 add_custom_command(
                     OUTPUT "${_out_metal}"
-                    COMMAND "${CMAKE_COMMAND}" -E rm -f "${_out_metallib}"
+                    COMMAND "${CMAKE_COMMAND}" -E rm -f "${_out_metal}" "${_out_metallib}"
                     COMMAND "${AURORE_SLANGC_EXECUTABLE}"
                         "${_src_abs}"
                         -target metal

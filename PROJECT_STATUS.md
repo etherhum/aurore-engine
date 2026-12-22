@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T008
-- Execution host: windows
+- Task: 0047:T009
+- Execution host: mac
 - Phase: publication
-- Branch: feature/0047-portable-window-events
-- Integration base: 792f6acbcf0f2f25197495395dd656bb770bcd2d
+- Branch: feature/0047-mac-window
+- Integration base: 7e12c08c0461e9bc00378bfe3d8b995af03f9ec5
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T008's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-portable-window-events`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0047:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-window`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T008's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0047-portable-window-events`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0047:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-window`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

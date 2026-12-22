@@ -67,7 +67,7 @@ struct ScrollEvent {
     float delta = 0.0F;
 };
 
-// Unaccelerated relative motion in device counts (see InputState::mouse_delta_x()).
+// Relative motion of the mouse itself, not of the cursor (see InputState::mouse_delta_x()).
 struct RelativeMotionEvent {
     float dx = 0.0F;
     float dy = 0.0F;

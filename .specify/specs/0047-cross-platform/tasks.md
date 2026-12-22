@@ -151,7 +151,7 @@ Status: IN_PROGRESS
   Evidence: Not exercised live, accepted by the user on 2026-12-22 ("Deliver now"). Alt+Tab during capture: the log has no focus-loss release; the rule is covered by test_window_events. Controller: no connection logged; the gamepad poll is unchanged by this task.
   PR: #9 https://github.com/etherhum/aurore-engine/pull/9
 
-- [ ] T009 — Run the Mac window and input sample.
+- [x] T009 — Run the Mac window and input sample.
   Weight: heavy
   Host: mac
   Depends on: T004, T008
@@ -160,8 +160,13 @@ Status: IN_PROGRESS
   Read: platform.md, engine/platform/include/aurore/platform/window.hpp, application.hpp, samples/platform_demo and tests/test_input.cpp.
   Acceptance: Main-thread pump, hidden and visible windows, close, display scaling, text, key edges, capture, gamepad hotplug and focus transitions work on Mac. Preserve logical and pixel geometry without double scaling.
   Validation: M adapter tests and M2 Pro GUI session. Check Retina, scale changes, controller and focus loss. Missing physical checks remain pending. W sample smoke for shared changes.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, e1dde584, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3, SDL 3.4.12. scripts/dev.sh test: Debug 515/515, Release 507/507. 14 adapter cases use SDL's event queue, its dummy video driver and a virtual gamepad: order in one pump, keys apart from text, one pixel scaling, focus loss, close, hook, gamepad hotplug with two pads, refused capture, second window and other thread refused. leaks on them and on the sample: 0.
+  Evidence: Same machine, real AppKit window on the Retina screen, aurore_platform_tests "[gui]", Debug 3 of 3 and Release 1 of 1: 640 x 480 logical is 1280 x 960 pixels, the capture starts, and a resize, a move and a minimize each release it. mac_platform_demo --hidden --frames 5 is a CTest case. Events posted to the program's own AppKit queue: the W position typing "z", a tap in one pump, Ctrl+P, a click at 100, 80 read at 200, 160 pixels, and Cmd+Q.
+  Evidence: 48b43541 fixes a build rule of T007 that the Release rebuild exposed. After an edit that kept the generated Metal source identical, the build passed with libraries missing: 54 became 38 with the old rule and stay 54 with the new one.
+  Evidence: 2026-12-22, the user's physical session on the same machine, Debug mac_platform_demo at e1dde584, French layout, 3751 frames. Log: 960 x 600 logical is 1920 x 1200 pixels, focus gained at start, W A S D positions typing z q s d, é typed and repeated while held, a click starts the capture, motion reads -12, +155 and Escape releases it, focus loss releases a second capture and the focus returns, then a clean exit.
+  Evidence: 2026-12-22, reported by the user after that session ("All six worked"): the six requested checks, which include a physical controller (connect, both sticks, bottom button, unplug and reconnect) and a display scale change. The only log available, the one above, shows neither of these two: they rest on the user's report and, for the controller logic, on the virtual gamepad cases.
+  Evidence: CI run 51065808260 on 911683e4: msvc-debug, clang-asan and clang-format passed; macos-debug stopped before its tests, because test_inventory.ps1 took the sample for a Catch2 suite. The script now lists it as a CTest case only: 517 cases on the M2 Pro, 515 of them in CTest and passing. The hosted Mac evidence is the quality-gate of the merged head.
+  PR: #10 https://github.com/etherhum/aurore-engine/pull/10
 
 - [ ] T010 — Preserve native modal dialogs on Mac.
   Weight: heavy

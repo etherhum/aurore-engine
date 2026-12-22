@@ -546,3 +546,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Affected:** `AerialPerspectivePushConstants`, `BackgroundPushConstants`, `FogInjectPushConstants`, `LitPushConstants`, `PostPushConstants`, `SkyCubePushConstants` and `TerrainShadowPushConstants`. A Metal backend that copied the C++ bytes would draw them wrongly.
 - **Guard:** [test_gpu_layouts.cpp](../tests/test_gpu_layouts.cpp) compares every built Metal library with the C++ records on a Mac and accepts only these seven.
 - **Exit:** before the first Metal draw (M47), give these records one layout for both formats and empty the list in the test. The change touches shared shaders, so it needs the golden cases on Windows.
+
+## KI-0027 — Relative mouse motion is accelerated on a Mac
+
+- **Status:** open, no effect yet: no Mac application uses `look` before the editor runs there. Found by [0047:T009](../.specify/specs/0047-cross-platform/tasks.md) on 2026-12-22, SDL 3.4.12.
+- **Cause:** in relative mode SDL reads AppKit's event deltas, which include the pointer acceleration of the system settings. Windows gives raw device counts (Raw Input, [ADR-0027](decisions/ADR-0027-input-actions.md) section 1).
+- **Effect:** the same `sensitivity` turns the camera by another angle on each system, and on a Mac the angle also depends on the speed of the hand.
+- **Exit:** when Play runs on a Mac, compare `look` on both systems. If the difference matters, read the motion from Apple's GameController framework (`GCMouse`) in the Mac backend.

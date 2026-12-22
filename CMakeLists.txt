@@ -73,9 +73,9 @@ if (APPLE)
         message(FATAL_ERROR "macOS needs a native arm64 AppleClang build (ADR-0047), not "
             "${CMAKE_CXX_COMPILER_ID} for ${CMAKE_SYSTEM_PROCESSOR}. See docs/setup/macos.md.")
     endif()
-    if (AURORE_BUILD_EDITOR OR AURORE_BUILD_SAMPLES)
-        message(FATAL_ERROR "The editor and the samples do not build on macOS yet. Use the "
-            "macos-debug or macos-release preset.")
+    if (AURORE_BUILD_EDITOR)
+        message(FATAL_ERROR "The editor does not build on macOS yet. Use the macos-debug or "
+            "macos-release preset.")
     endif()
 endif()
 
