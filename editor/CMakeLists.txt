@@ -51,6 +51,7 @@ add_library(aurore_editor_core STATIC
     vegetation_feed.cpp
     view_png.cpp
     viewport_pick.cpp
+    ui/image_registry.cpp
 )
 
 find_package(Stb REQUIRED)
@@ -74,6 +75,9 @@ endif()
 
 find_package(imgui CONFIG REQUIRED)
 find_package(imguizmo CONFIG REQUIRED)
+
+# The ImGui renderer over the RHI (0047:T012): the only ImGui-linked library besides the editor.
+add_subdirectory(ui)
 
 add_executable(aurore_editor
     main.cpp

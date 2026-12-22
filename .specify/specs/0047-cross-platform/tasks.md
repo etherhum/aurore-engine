@@ -197,7 +197,7 @@ Status: IN_PROGRESS
   Evidence: Same revision, aurore golden compare (full suite, shared pipeline and rendering paths): clusters, courtyard, fog, foliage, grass, grass_low, noon, sunset, terrain all passed with 0 changed pixels and max error 0 (opaque output unchanged). Each editor.log has validation=true, no VUID or validation message through instance destruction; the only warnings are the known glTF extension notices of the vegetation assets. Run: build/golden-17979497370413290.
   PR: #12 https://github.com/etherhum/aurore-engine/pull/12
 
-- [ ] T012 — Translate ImGui draw data and manage UI images.
+- [x] T012 — Translate ImGui draw data and manage UI images.
   Weight: heavy
   Host: windows
   Depends on: T011
@@ -206,8 +206,10 @@ Status: IN_PROGRESS
   Read: imgui.md, editor/asset_preview.cpp, editor/viewport_panel.cpp, tests/test_gpu_layouts.cpp and TD-0009.
   Acceptance: Handle multiple lists, more than 65k vertices, offsets, clipping, callbacks, atlas mutation, stale tokens, resource failure and teardown. No ImGui link from editor core or the engine.
   Validation: W synthetic draw and lifetime tests, actual RHI readback and G. Record old-path UI cost and memory for a repeatable scene.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, 2fa668b, Windows 11, AMD RX 7900 XTX (driver 2.0.416), msvc-debug. Approval: ADR-0047 Decision 3 (2026-12-21) covers the editor-owned Slang renderer, checked 32-bit indices, frame-safe buffers and generation-checked tokens. editor/ui (aurore_editor_ui, the only ImGui link besides the editor; tests/layering.cmake rejects a deliberate ImGui probe) translates several lists, VtxOffset past 65535 vertices, display origin, 2x framebuffer, empty and invalid clips, callbacks and resets. It creates ImGui's textures, rebuilds them whole under the same token and destroys them, and grows per-frame_slot buffers before recording. ./scripts/dev.ps1 test: 1460/1460. Format passed; dev.ps1 tidy passed for 357 files.
+  Evidence: Same revision and GPU. aurore_ui_tests, 6 CPU cases (179 assertions) on CountingDevice: translation; texture create, rebuild and destroy; a refused texture logged once and retried; slot buffers; growth, and a refused growth that draws nothing; stale tokens; callback state; teardown after real ImGui frames whose atlas grows at 48 px. Hidden aurore_ui_tests "[gpu]", 44 assertions, read back straight alpha, clip edges at 2x scale, a 70000-vertex list, a registered view, a skipped stale token, an atlas rebuild and 6 frames without readback, with validation=true and no validation error or warning. It failed with frame_slot pinned to 0 and with VtxOffset dropped. aurore_tests "[gpu]": 10 cases, 398 assertions passed.
+  Evidence: Old-path baseline, docs/performance/editor-ui-baseline.md (throwaway patch on f32292c, kept in build/t012-evidence): a 1200-frame hidden scenario on Sandbox's default scene, 1584x861. ImGui_ImplVulkan_RenderDrawData takes 0.108 ms CPU and the UI pass 0.058 ms GPU, for 4110 vertices, 6615 indices, 8 lists and 22 commands, with a 512x128 atlas and 440,455,168 B of device memory in use. No golden run: the editor does not link the new renderer until T013, so nothing visible changes.
+  PR: #13 https://github.com/etherhum/aurore-engine/pull/13
 
 - [ ] T013 — Switch the Windows editor to the common renderer.
   Weight: heavy
