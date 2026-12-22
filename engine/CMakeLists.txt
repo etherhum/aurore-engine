@@ -21,10 +21,6 @@ add_subdirectory(simulation)
 add_library(aurore_engine_core INTERFACE)
 target_link_libraries(aurore_engine_core INTERFACE aurore_core aurore_physics aurore_platform_common aurore_input aurore_assets aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation)
 
-if (AURORE_CORE_ONLY)
-    return()
-endif()
-
 add_subdirectory(gpu_layouts)
 add_subdirectory(rhi)
 add_subdirectory(render_graph)

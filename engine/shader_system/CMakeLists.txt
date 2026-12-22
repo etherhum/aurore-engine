@@ -25,11 +25,16 @@ target_link_libraries(aurore_shader_system PRIVATE aurore_compiler_options)
 
 # Process execution and file notifications are host services. The CPU
 # library above only handles reflection, permutations, caches and blobs.
-if (NOT WIN32)
-    return()
-endif()
 add_library(aurore_shader_tools STATIC src/shader_compiler.cpp)
 target_link_libraries(aurore_shader_tools PUBLIC aurore_shader_system PRIVATE aurore_compiler_options)
+if (WIN32)
+    target_sources(aurore_shader_tools PRIVATE src/host_process_win32.cpp src/directory_watcher_win32.cpp)
+else()
+    target_sources(aurore_shader_tools PRIVATE src/host_process_posix.cpp src/directory_watcher_mac.cpp)
+    target_link_libraries(aurore_shader_tools PRIVATE "-framework CoreServices")
+    target_compile_definitions(aurore_shader_tools
+        PRIVATE AURORE_SLANGC_EXECUTABLE="${AURORE_SLANGC_EXECUTABLE}")
+endif()
 
 # Hot reload (T008, R5) is a Debug-only feature (per ADR-0007/plan.md).
 # AURORE_SHADER_HOT_RELOAD_ENABLED gates hot_reload_watcher.hpp's

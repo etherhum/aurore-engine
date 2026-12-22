@@ -124,12 +124,13 @@ check_vcpkg() {
     pass vcpkg "$("$vcpkg_root/vcpkg" version | sed -n '1s/.*version //p') at $head ($vcpkg_root)"
 }
 
-# What configuring and building the engine core needs: no slangc and no Metal toolchain.
+# What configuring and building needs: slangc for the shaders and their C++ layouts, no Metal toolchain yet.
 check_build_tools() {
     check_xcode
     check_tool CMake "$(command -v cmake || true)" 3.28 --version
     check_tool Ninja "$(command -v ninja || true)" 1.11 --version
     check_vcpkg
+    check_tool slangc "$slangc" "=$slang_version" -version
 }
 
 finish_check() { [ "$failures" -eq 0 ] || die "$failures prerequisite(s) failed. See docs/setup/macos.md."; }
@@ -140,7 +141,7 @@ print_environment() {
     finish_check
     mkdir -p "$tools_root/vcpkg-binary"
     printf 'export %s=%q\n' DEVELOPER_DIR "$DEVELOPER_DIR" SDKROOT "$SDKROOT" CC "$CC" CXX "$CXX" \
-        VCPKG_ROOT "$vcpkg_root" \
+        VCPKG_ROOT "$vcpkg_root" AURORE_SLANGC "$slangc" \
         VCPKG_BINARY_SOURCES "${VCPKG_BINARY_SOURCES:-clear;files,$tools_root/vcpkg-binary,readwrite}"
 }
 
@@ -155,7 +156,6 @@ check() {
     esac
     check_build_tools
     [ -z "${SDKROOT:-}" ] || check_metal
-    check_tool slangc "$slangc" "=$slang_version" -version
     [ ! -f "$slangc" ] || pass "slangc digest" "sha256 $(digest "$slangc")"
     finish_check
 }

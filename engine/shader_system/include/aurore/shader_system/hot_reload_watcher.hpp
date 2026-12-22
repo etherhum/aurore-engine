@@ -25,10 +25,11 @@ struct WatchedShader {
     ShaderDefines defines;
 };
 
-// Watches a directory tree (Win32 `ReadDirectoryChangesW`, on a
-// dedicated background thread) and recompiles registered WatchedShader
-// source files when they change. Runtime matching does not track imported
-// modules; transitive depfile invalidation belongs to the build-time path.
+// Watches a directory tree (`ReadDirectoryChangesW` on Windows, FSEvents
+// on macOS, on a dedicated background thread) and recompiles registered
+// WatchedShader source files when their content changes, however they were
+// saved (in place or by a rename). Imported modules are not tracked;
+// transitive depfile invalidation belongs to the build-time path.
 //
 // Recompilation happens on the background watcher thread. poll() drains
 // completed reloads and invokes callbacks on its calling thread
@@ -40,6 +41,8 @@ struct WatchedShader {
 // invoked - the render graph/sample keeps using whatever CompiledShader
 // it already has, per R5's "never a crash, never a silently broken
 // frame" requirement.
+//
+// The destructor ends a running compilation and joins the thread.
 class HotReloadWatcher {
 public:
     using ReloadCallback =
