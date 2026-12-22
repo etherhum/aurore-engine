@@ -4,15 +4,21 @@
 //   mac_platform_demo [--hidden] [--frames <n>]
 //
 // Click in the window to capture the mouse and Escape to release it; Escape again, the close
-// button or Cmd+Q quits. --frames stops after n frames, for a check without a user.
+// button or Cmd+Q quits. G opens a file and H saves one, in a temporary folder with a few files:
+// the sample only logs the choice and never writes to it. --frames stops after n frames, for a
+// check without a user.
 
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 #include <aurore/platform/application.hpp>
+#include <aurore/platform/file_dialog.hpp>
 
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -30,6 +36,29 @@ constexpr std::pair<Key, const char*> kKeys[] = {
 };
 constexpr std::pair<MouseButton, const char*> kButtons[] = {
     {MouseButton::Left, "left"}, {MouseButton::Right, "right"}, {MouseButton::Middle, "middle"}};
+
+// Opens one of the two dialogs on example files and logs the answer.
+void show_dialog(const Window& window, bool save) {
+    namespace core = aurore::core;
+    const FileFilter filters[] = {{.name = "Scenes", .pattern = "*.scene.json"},
+                                  {.name = "All files", .pattern = "*.*"}};
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path() / "aurore_mac_platform_demo";
+    std::filesystem::create_directories(folder);
+    for (const char* name : {"level.scene.json", "\u00E9t\u00E9.scene.json", "notes.txt"}) {
+        std::ofstream(folder / core::path_from_utf8(name), std::ios::app);
+    }
+
+    const auto chosen = save ? save_file_dialog(window, "Save a scene (nothing is written)",
+                                                filters, folder, "level.scene.json")
+                             : open_file_dialog(window, "Open a scene", filters, folder);
+    if (chosen) {
+        AURORE_LOG_INFO("Sample", "Dialog: {} ({})", core::to_utf8(*chosen),
+                        std::filesystem::exists(*chosen) ? "exists" : "new");
+    } else {
+        AURORE_LOG_INFO("Sample", "Dialog cancelled");
+    }
+}
 
 } // namespace
 
@@ -155,6 +184,9 @@ int main(int argc, char** argv) {
                             moved ? "pushed" : "back", axes[0], axes[1], axes[2], axes[3]);
         }
 
+        if (input.was_pressed(Key::G) || input.was_pressed(Key::H)) {
+            show_dialog(window, input.was_pressed(Key::H));
+        }
         if (input.was_pressed(Key::Escape)) {
             if (captured) {
                 window.release_cursor();

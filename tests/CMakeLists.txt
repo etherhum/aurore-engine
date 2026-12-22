@@ -306,11 +306,13 @@ endif()
 # The Mac window backend, on SDL's dummy video driver: no display is needed. The hidden [gui]
 # cases need a user session. The CPU tests cannot link a native window.
 if (APPLE)
-    add_executable(aurore_platform_tests test_sdl_events.cpp test_sdl_window.cpp)
-    # Private headers: the translation of SDL's events.
+    add_executable(aurore_platform_tests test_sdl_events.cpp test_sdl_window.cpp
+        test_mac_file_dialog.cpp mac_dialog_driver.mm)
+    set_source_files_properties(mac_dialog_driver.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    # Private headers: the translation of SDL's events and the rules of the file dialogs.
     target_include_directories(aurore_platform_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/platform/mac/src")
     find_package(SDL3 CONFIG REQUIRED)
-    target_link_libraries(aurore_platform_tests PRIVATE aurore_platform SDL3::Headers
+    target_link_libraries(aurore_platform_tests PRIVATE aurore_platform SDL3::Headers "-framework AppKit"
         aurore_compiler_options Catch2::Catch2WithMain)
 endif()
 

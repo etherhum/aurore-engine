@@ -1,6 +1,6 @@
 // The Mac window and input backend over SDL3 (ADR-0047 Decision 2). SDL owns the AppKit window,
 // its event queue and the gamepads; no SDL type leaves this directory except through the
-// private UI hook. File dialogs are separate.
+// private UI hook. The file dialogs are in file_dialog.mm.
 
 #include <aurore/core/logging.hpp>
 #include <aurore/platform/events.hpp>
