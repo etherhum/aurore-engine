@@ -11,6 +11,7 @@ set(_layout_modules
     material
     shadows
     terrain
+    ui
     vegetation
 )
 

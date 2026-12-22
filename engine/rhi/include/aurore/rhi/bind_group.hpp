@@ -138,8 +138,9 @@ enum class StaticSampler {
 };
 
 // `mip_count` mip levels from `base_mip`, every array layer, of an image made by
-// Device::create_sampled_image or create_image with Sampled usage, read by the shader through the
-// shape the field declares. A D32_SFLOAT image is read by its depth.
+// Device::create_sampled_image, create_image with Sampled usage or create_texture (its
+// Texture::image), read by the shader through the shape the field declares. A D32_SFLOAT image is
+// read by its depth.
 struct SampledTextureView {
     ImageHandle image{};
     std::uint32_t base_mip = 0;

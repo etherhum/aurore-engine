@@ -1,0 +1,53 @@
+# Editor UI baseline before the RHI renderer (M46 / 0047:T012)
+
+Recorded 2026-12-22 by [0047:T012](../../.specify/specs/0047-cross-platform/tasks.md) so that
+0047:T013 can compare the editor's UI on the RHI renderer (`editor/ui`) with the ImGui Vulkan
+backend it replaces ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md) Decision 3).
+These are recorded figures, not budgets.
+
+## Provenance
+
+- Revision: main `f32292c` plus a throwaway patch, never committed, kept locally as
+  `build/t012-evidence/old-ui-baseline.patch` with its log `old-ui-baseline.log`. The patch adds:
+  - a `rhi::ScopedLabel` around the swapchain rendering that holds `ImGui_ImplVulkan_RenderDrawData`
+    (the clear and the UI), read through `Device::gpu_timings()`;
+  - a steady-clock delta around `ImGui_ImplVulkan_RenderDrawData` (CPU recording of the UI only;
+    `ImGui::Render()` and the panels' own work are outside it);
+  - 240-frame averages of the draw data and `Device::memory_budget()`.
+- Scenario: `aurore scenario run` of `[{"frame": 0}, {"frame": 1199}]` on a fresh copy of
+  `projects/Sandbox` with its default scene. The replay is hidden, uses a fixed 1/60 s step and the
+  default dock layout (no `imgui.ini`), and the window is 1584 x 861 (`format=50`, B8G8R8A8_SRGB,
+  3 swapchain images).
+- Machine and build: Windows 11, AMD Radeon RX 7900 XTX (driver 2.0.416), msvc-debug, Vulkan
+  validation on.
+
+## Figures
+
+The first 240-frame window includes startup. The last four agree within 0.001 ms.
+
+| Window | UI CPU ms | UI pass GPU ms | Vertices | Indices | Lists | Commands |
+|---|---|---|---|---|---|---|
+| frames 1-240 | 0.148 | 0.0579 | 4105 | 6608 | 8 | 21.8 |
+| frames 241-1200, each window | 0.108-0.109 | 0.0579-0.0581 | 4110 | 6615 | 8 | 22 |
+
+- Font atlas: one 512 x 128 RGBA texture, 262,144 B.
+- Device memory in use (whole process, `memory_budget().usage_bytes`): 440,455,168 B, unchanged
+  over the run.
+- The backend's buffers were not measured. They are calculated from the code (no
+  `MinAllocationSize`), one exact-size pair per swapchain image: 3 x (82,200 B of vertices +
+  13,230 B of 16-bit indices), about 286 KB.
+- The RHI renderer's buffers, calculated the same way, are one pair per frame slot
+  (2 slots) at its growth policy: 2 x (131,072 B of vertices + 65,536 B of 32-bit indices),
+  393,216 B, plus the same atlas.
+
+## How to repeat
+
+Apply the patch to the revision, build msvc-debug, then run the scenario on a project copy:
+
+```powershell
+$work = Join-Path $env:TEMP (New-Guid).Guid
+Copy-Item -Recurse projects/Sandbox $work
+'[{"frame": 0}, {"frame": 1199}]' | Set-Content "$work/base.json"
+./build/msvc-debug/tools/aurore_cli/aurore.exe scenario run "$work/base.json" --out "$work/run" --project $work
+Select-String -Path "$work/run/editor.log" -Pattern '\[T012\]'
+```

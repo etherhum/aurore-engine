@@ -197,6 +197,7 @@ if (NOT AURORE_ENGINE_ONLY)
         test_editor_preview_geometry.cpp
         test_editor_model_preview.cpp
         test_editor_placement.cpp
+        test_editor_ui_images.cpp
         test_editor_environment.cpp
         test_editor_sky.cpp
         test_editor_fog.cpp
@@ -230,6 +231,8 @@ target_link_libraries(aurore_cpu_tests
 
 # The shader directories test_gpu_layouts.cpp walks: every one whose shaders use a layout module.
 set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
+# Shaders that no other target of this configuration builds, compiled here for that walk only.
+set(_aurore_layout_shaders "")
 if (AURORE_BUILD_SAMPLES AND NOT APPLE)
     foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
         string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
@@ -237,13 +240,21 @@ if (AURORE_BUILD_SAMPLES AND NOT APPLE)
     endforeach ()
 else ()
     # Without those samples, the shaders that use the records of layouts/demo.slang.
-    aurore_compile_shaders(aurore_cpu_tests
-        SOURCES
-            "${CMAKE_SOURCE_DIR}/shaders/atmosphere_check.frag.slang"
-            "${CMAKE_SOURCE_DIR}/shaders/volume_demo.frag.slang"
-            "${CMAKE_SOURCE_DIR}/shaders/volume_demo_volume.comp.slang"
-            "${CMAKE_SOURCE_DIR}/shaders/volume_demo_sky.comp.slang"
-    )
+    list(APPEND _aurore_layout_shaders
+        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_check.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/volume_demo.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/volume_demo_volume.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/volume_demo_sky.comp.slang")
+endif ()
+if (TARGET aurore_editor_ui)
+    string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/editor/ui/shaders\"")
+    add_dependencies(aurore_cpu_tests aurore_editor_ui_shaders)
+else ()
+    # Without the editor, the shader that uses layouts/ui.slang.
+    list(APPEND _aurore_layout_shaders "${CMAKE_SOURCE_DIR}/shaders/ui.vert.slang")
+endif ()
+if (_aurore_layout_shaders)
+    aurore_compile_shaders(aurore_cpu_tests SOURCES ${_aurore_layout_shaders})
     string(APPEND _aurore_shader_dirs ", \"${CMAKE_CURRENT_BINARY_DIR}/shaders\"")
 endif ()
 target_compile_definitions(aurore_cpu_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
@@ -302,6 +313,18 @@ if (WIN32)
     target_compile_definitions(aurore_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
     target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe
         GPUOpen::VulkanMemoryAllocator aurore_compiler_options Catch2::Catch2WithMain)
+endif()
+
+# The editor's ImGui renderer (0047:T012), the only tests that link ImGui: draw translation and
+# lifetimes on the fake device, and the hidden [gpu] readback on Windows.
+if (TARGET aurore_editor_ui)
+    add_executable(aurore_ui_tests test_editor_ui_renderer.cpp)
+    target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_ui aurore_compiler_options
+        Catch2::Catch2WithMain)
+    if (WIN32)
+        target_sources(aurore_ui_tests PRIVATE test_gpu_editor_ui.cpp)
+        target_link_libraries(aurore_ui_tests PRIVATE aurore_engine)
+    endif()
 endif()
 
 # The Mac window backend, on SDL's dummy video driver: no display is needed. The hidden [gui]
@@ -406,6 +429,9 @@ aurore_discover_module_tests(aurore_cpu_tests)
 aurore_discover_module_tests(aurore_shader_tests)
 if (TARGET aurore_tests)
     aurore_discover_module_tests(aurore_tests)
+endif()
+if (TARGET aurore_ui_tests)
+    aurore_discover_module_tests(aurore_ui_tests)
 endif()
 if (TARGET aurore_platform_tests)
     aurore_discover_module_tests(aurore_platform_tests)

@@ -266,6 +266,7 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   - `place_cataloged_mesh` places an already resident mesh even after its catalog entry or source is gone (`resolve` answers `AlreadyLoaded` first); unreachable from the UI today.
   - The "displayed image equals the submitted frame" gate of `ViewportPanel::drop_point_at` has no CPU test (the geometry it calls is tested).
   - Untested boundaries: a rescan keeping resident textures and materials (only a mesh is checked), `entries()` not being rebuilt at an unchanged revision, a count of "reported once" log lines, `place_cataloged_mesh` with a model without nodes (it throws after `resolve`, leaving the asset resident), a CPU round trip of a placed entity, the shader's `& 2u` against `kInstanceFlagPreviewRig`, and the preview renderer's instance-buffer growth (`instance_capacity` 64 while a model can have more draws; growth runs inside the `render_frame` callback, the KI-0018 hazard).
+- **Update (2026-12-22, 0047:T012):** the editor's RHI UI renderer (`editor/ui`) names images by generation-checked tokens and binds each per frame, without a descriptor pool. The first item goes away when 0047:T013 moves `AssetPreview` to those tokens and removes the ImGui Vulkan backend.
 - **Resolution / exit:** fix each with a behavioral test when the owning code is next changed; none blocks a feature.
 - **Reason deferred / trigger:** bounded-scope convergence (no new mechanism in a closing task); each item needs a design choice or a device-level test seam that is not justified alone.
 

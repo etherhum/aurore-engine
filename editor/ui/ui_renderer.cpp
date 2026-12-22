@@ -1,0 +1,335 @@
+#include "ui_renderer.hpp"
+
+#include <aurore/core/logging.hpp>
+#include <aurore/shader_system/shader_library.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+
+namespace aurore::editor::ui {
+
+namespace {
+
+constexpr const char* kImageGroup = "ui_image";
+// Room for a typical editor frame from the start (about 4000 vertices); a growth at least doubles.
+constexpr std::size_t kMinimumBufferBytes = std::size_t{64} * 1024;
+
+// ImGuiPlatformIO::DrawCallback_ResetRenderState: an identifier, never called.
+void reset_render_state(const ImDrawList* /*list*/, const ImDrawCmd* /*command*/) {}
+
+[[nodiscard]] std::size_t grown(std::size_t capacity, std::size_t needed) {
+    return std::max({needed, capacity * 2, kMinimumBufferBytes});
+}
+
+constexpr std::size_t kRgbaBytes = 4;
+constexpr std::byte kFullChannel{0xFF};
+
+// A whole RGBA8 texture of `texture`'s pixels, or an invalid one with `reason`. Alpha8 coverage
+// becomes white with that alpha, as ImGui's own renderers sample it.
+[[nodiscard]] rhi::Texture create_texture_from(rhi::Device& device, const ImTextureData& texture,
+                                               std::string& reason) {
+    if (texture.Pixels == nullptr || texture.Width <= 0 || texture.Height <= 0) {
+        reason = "no pixels";
+        return {};
+    }
+    const rhi::TextureDesc desc{.width = static_cast<std::uint32_t>(texture.Width),
+                                .height = static_cast<std::uint32_t>(texture.Height),
+                                .format = rhi::Format::R8G8B8A8_UNORM};
+    const std::size_t texels = std::size_t{desc.width} * desc.height;
+    std::vector<std::byte> expanded;
+    std::span<const std::byte> pixels;
+    if (texture.Format == ImTextureFormat_Alpha8) {
+        expanded.assign(texels * kRgbaBytes, kFullChannel);
+        for (std::size_t i = 0; i < texels; ++i) {
+            expanded[(i * kRgbaBytes) + 3] = static_cast<std::byte>(texture.Pixels[i]);
+        }
+        pixels = expanded;
+    } else {
+        pixels = std::as_bytes(std::span(texture.Pixels, texels * kRgbaBytes));
+    }
+    try {
+        rhi::Texture created = device.create_texture(desc, pixels);
+        if (!created.valid()) {
+            reason = "refused by the device";
+        }
+        return created;
+    } catch (const std::exception& error) {
+        reason = error.what();
+        return {};
+    }
+}
+
+} // namespace
+
+UiRenderer::UiRenderer(rhi::Device& device, const UiRendererDesc& desc) : device_(device) {
+    if (ImGui::GetCurrentContext() == nullptr) {
+        throw std::logic_error("UiRenderer: no current ImGui context");
+    }
+    io_ = &ImGui::GetIO();
+    platform_ = &ImGui::GetPlatformIO();
+    if (io_->BackendRendererUserData != nullptr) {
+        throw std::logic_error("UiRenderer: the ImGui context already has a renderer backend");
+    }
+
+    shader_system::ShaderLibrary library(desc.shader_directory.empty()
+                                             ? std::filesystem::path(AURORE_EDITOR_UI_SHADERS_DIR)
+                                             : desc.shader_directory,
+                                         device.capabilities().shader_format);
+    rhi::GraphicsPipelineDesc pipeline{};
+    pipeline.vertex_shader = library.load("ui.vert");
+    pipeline.fragment_shader = library.load("ui.frag");
+    pipeline.vertex_input = {.bindings = {{.binding = 0, .stride = sizeof(ImDrawVert)}},
+                             .attributes = {{.location = 0,
+                                             .format = rhi::Format::R32G32_SFLOAT,
+                                             .offset = offsetof(ImDrawVert, pos)},
+                                            {.location = 1,
+                                             .format = rhi::Format::R32G32_SFLOAT,
+                                             .offset = offsetof(ImDrawVert, uv)},
+                                            {.location = 2,
+                                             .format = rhi::Format::R8G8B8A8_UNORM,
+                                             .offset = offsetof(ImDrawVert, col)}}};
+    pipeline.color_attachment_format = desc.color_format;
+    pipeline.blend = rhi::BlendMode::StraightAlpha;
+    pipeline.push_constant_size = sizeof(gpu_layouts::UiPushConstants);
+    pipeline_ = device.create_graphics_pipeline(pipeline);
+    slots_.resize(std::max(device.frames_in_flight(), 1U));
+
+    io_->BackendRendererUserData = this;
+    io_->BackendRendererName = "aurore_ui_rhi";
+    // Draws address vertices beyond 65535 through ImDrawCmd::VtxOffset, and the textures ImGui
+    // creates and grows (the font atlas) come here.
+    io_->BackendFlags |=
+        ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
+    platform_->Renderer_TextureMaxWidth = static_cast<int>(rhi::kMaxTextureExtent);
+    platform_->Renderer_TextureMaxHeight = static_cast<int>(rhi::kMaxTextureExtent);
+    platform_->DrawCallback_ResetRenderState = reset_render_state;
+}
+
+UiRenderer::~UiRenderer() {
+    for (ImTextureData* texture : platform_->Textures) {
+        if (textures_.contains(texture)) {
+            destroy_texture(*texture);
+        }
+    }
+    io_->BackendRendererUserData = nullptr;
+    io_->BackendRendererName = nullptr;
+    io_->BackendFlags &=
+        ~(ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures);
+    platform_->ClearRendererHandlers();
+
+    // Textures ImGui no longer lists.
+    for (const auto& [data, texture] : textures_) {
+        device_.destroy_texture(texture.texture);
+    }
+    for (const SlotBuffers& slot : slots_) {
+        if (slot.vertices.valid()) {
+            device_.destroy_buffer(slot.vertices);
+        }
+        if (slot.indices.valid()) {
+            device_.destroy_buffer(slot.indices);
+        }
+    }
+    device_.destroy_pipeline(pipeline_);
+}
+
+void UiRenderer::destroy_texture(ImTextureData& texture) {
+    if (const auto it = textures_.find(&texture); it != textures_.end()) {
+        device_.destroy_texture(it->second.texture);
+        images_.remove(it->second.token);
+        textures_.erase(it);
+    }
+    failed_.erase(&texture);
+    texture.SetTexID(ImTextureID_Invalid);
+    texture.SetStatus(ImTextureStatus_Destroyed);
+}
+
+void UiRenderer::update_texture(ImTextureData& texture) {
+    if (texture.Status == ImTextureStatus_WantDestroy) {
+        destroy_texture(texture);
+        return;
+    }
+    if (texture.Status != ImTextureStatus_WantCreate &&
+        texture.Status != ImTextureStatus_WantUpdates) {
+        return;
+    }
+    // The RHI uploads whole textures, so an update (new glyphs) rebuilds it: the atlas grows rarely
+    // and is small. The old texture stays until the frames that sample it have completed.
+    std::string reason;
+    const rhi::Texture created = create_texture_from(device_, texture, reason);
+    if (!created.valid()) {
+        ++stats_.texture_failures;
+        if (failed_.insert(&texture).second) {
+            AURORE_LOG_ERROR("EditorUI",
+                             "ImGui texture {} ({}x{}) could not be created ({}); its draws are "
+                             "skipped until it is.",
+                             texture.UniqueID, texture.Width, texture.Height, reason);
+        }
+        return;
+    }
+    failed_.erase(&texture);
+    ++stats_.texture_uploads;
+    const rhi::SampledTextureView view{.image = created.image};
+    if (const auto it = textures_.find(&texture); it != textures_.end()) {
+        device_.destroy_texture(it->second.texture);
+        it->second.texture = created;
+        images_.update(it->second.token, view);
+        texture.SetTexID(it->second.token);
+    } else {
+        const ImageToken token = images_.add(view);
+        textures_.emplace(&texture, Texture{.texture = created, .token = token});
+        texture.SetTexID(token);
+    }
+    texture.SetStatus(ImTextureStatus_OK);
+}
+
+bool UiRenderer::reserve(std::size_t vertex_bytes, std::size_t index_bytes) {
+    // A buffer always exists, even for a frame of callbacks only.
+    vertex_bytes = std::max<std::size_t>(vertex_bytes, 1);
+    index_bytes = std::max<std::size_t>(index_bytes, 1);
+    // Replaces a buffer smaller than `needed`; the device keeps the old one until the frames that
+    // read it have completed. Throws what create_buffer throws, the buffer unchanged.
+    const auto grow = [this](rhi::BufferHandle& buffer, std::size_t& capacity, std::size_t needed,
+                             rhi::BufferUsage usage) {
+        if (capacity >= needed) {
+            return;
+        }
+        const std::size_t size = grown(capacity, needed);
+        const rhi::BufferHandle created = device_.create_buffer(
+            {.size = size, .usage = usage, .memory = rhi::MemoryUsage::CpuToGpu});
+        if (buffer.valid()) {
+            device_.destroy_buffer(buffer);
+        }
+        buffer = created;
+        capacity = size;
+    };
+    try {
+        for (SlotBuffers& slot : slots_) {
+            grow(slot.vertices, slot.vertex_capacity, vertex_bytes, rhi::BufferUsage::VertexBuffer);
+            grow(slot.indices, slot.index_capacity, index_bytes, rhi::BufferUsage::IndexBuffer);
+        }
+    } catch (const std::exception& error) {
+        if (!std::exchange(growth_failed_, true)) {
+            AURORE_LOG_ERROR("EditorUI",
+                             "The UI buffers could not grow to {} vertex and {} index bytes ({}); "
+                             "the UI is not drawn until they can.",
+                             vertex_bytes, index_bytes, error.what());
+        }
+        return false;
+    }
+    growth_failed_ = false;
+    stats_.buffer_bytes = 0;
+    for (const SlotBuffers& slot : slots_) {
+        stats_.buffer_bytes += slot.vertex_capacity + slot.index_capacity;
+    }
+    return true;
+}
+
+bool UiRenderer::prepare(ImDrawData& data) {
+    ready_ = false;
+    stats_.draws = 0;
+    stats_.missing_images = 0;
+    stats_.callbacks = 0;
+    if (data.Textures != nullptr) {
+        for (ImTextureData* texture : *data.Textures) {
+            if (texture->Status != ImTextureStatus_OK) {
+                update_texture(*texture);
+            }
+        }
+    }
+    translate_draw_data(data, reset_render_state, frame_);
+    stats_.clipped = frame_.clipped;
+    stats_.invalid = frame_.invalid;
+    stats_.vertices = frame_.vertices.size();
+    stats_.indices = frame_.indices.size();
+    if (frame_.width == 0 || frame_.commands.empty()) {
+        return false;
+    }
+    if (!reserve(frame_.vertices.size() * sizeof(ImDrawVert),
+                 frame_.indices.size() * sizeof(std::uint32_t))) {
+        return false;
+    }
+    ready_ = true;
+    return true;
+}
+
+void UiRenderer::bind_state(rhi::CommandList& commands, const SlotBuffers& buffers) const {
+    commands.bind_pipeline(pipeline_);
+    commands.push_constants(pipeline_, &frame_.constants, sizeof(frame_.constants));
+    const std::uint64_t offset = 0;
+    commands.bind_vertex_buffers(0, {&buffers.vertices, 1}, {&offset, 1});
+    commands.bind_index_buffer(buffers.indices);
+}
+
+void UiRenderer::record(rhi::CommandList& commands) {
+    stats_.draws = 0;
+    stats_.missing_images = 0;
+    stats_.callbacks = 0;
+    if (!std::exchange(ready_, false)) {
+        return;
+    }
+    // The slot's previous frame has completed, so nothing on the GPU reads these buffers.
+    const SlotBuffers& buffers = slots_.at(commands.frame_slot());
+    device_.upload_buffer_data(buffers.vertices, 0, frame_.vertices.data(),
+                               frame_.vertices.size() * sizeof(ImDrawVert));
+    device_.upload_buffer_data(buffers.indices, 0, frame_.indices.data(),
+                               frame_.indices.size() * sizeof(std::uint32_t));
+
+    UiRenderState state{.commands = &commands, .pipeline = pipeline_};
+    struct StateScope {
+        ImGuiPlatformIO& platform;
+        explicit StateScope(ImGuiPlatformIO& io) : platform(io) {}
+        StateScope(const StateScope&) = delete;
+        StateScope& operator=(const StateScope&) = delete;
+        StateScope(StateScope&&) = delete;
+        StateScope& operator=(StateScope&&) = delete;
+        ~StateScope() {
+            platform.Renderer_RenderState = nullptr;
+        }
+    } scope{*platform_};
+    platform_->Renderer_RenderState = &state;
+
+    bind_state(commands, buffers);
+    ImageToken bound = kNoImage;
+    for (const UiCommand& command : frame_.commands) {
+        if (const auto* draw = std::get_if<UiDraw>(&command)) {
+            const std::optional<rhi::SampledTextureView> view = images_.find(draw->image);
+            if (!view) {
+                ++stats_.missing_images;
+                continue;
+            }
+            if (draw->image != bound) {
+                try {
+                    commands.bind_group(
+                        pipeline_, kImageGroup,
+                        {{.name = "image", .value = *view},
+                         {.name = "linear_clamp", .value = rhi::StaticSampler::LinearClamp}});
+                } catch (const std::invalid_argument&) {
+                    // The device logged it: an image destroyed before its token was removed.
+                    ++stats_.missing_images;
+                    bound = kNoImage;
+                    continue;
+                }
+                bound = draw->image;
+            }
+            commands.set_scissor(draw->scissor);
+            commands.draw_indexed(draw->index_count, draw->first_index);
+            ++stats_.draws;
+        } else if (const auto* callback = std::get_if<UiCallback>(&command)) {
+            callback->command->UserCallback(callback->list, callback->command);
+            ++stats_.callbacks;
+        } else {
+            bind_state(commands, buffers);
+            bound = kNoImage;
+        }
+    }
+    commands.set_scissor(rhi::kWholeRenderArea);
+}
+
+} // namespace aurore::editor::ui

@@ -154,6 +154,12 @@ Read these in ranges.
   `begin_*` resets it. Data rewritten each frame goes in one CpuToGpu range per
   `CommandList::frame_slot()`, written while recording: that slot's previous frame has then
   completed, whatever frames were skipped or failed (`tests/test_gpu_ui_draws.cpp`).
+- Editor UI renderer (0047:T012): `editor/ui` draws ImGui over the RHI (`ui.vert`/`ui.frag.slang`,
+  `layouts/ui.slang`). `aurore_editor_ui` and the editor are the only ImGui links
+  (`tests/layering.cmake`); `image_registry.cpp` is ImGui-free and lives in editor core. Call
+  `prepare()` after `ImGui::Render()` and before `render_frame`, and `record()` inside the
+  rendering. An `ImTextureID` is an `ImageToken`: remove it before destroying its image. An atlas
+  update rebuilds the whole texture under the same token. Tests: `aurore_ui_tests`.
 - Scene v6 stores a persistent `guid` alongside the file-local `id`. Versions 1-5
   migrate on load (ADR-0040). The scene keeps terrain data
   in `.r16`/`.splat` and vegetation instances in `.veg` sidecar files, and the fog

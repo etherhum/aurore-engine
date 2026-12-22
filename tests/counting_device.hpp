@@ -451,6 +451,12 @@ public:
                 return rhi::BoundImageInfo{.usage = image->usage,
                                            .array_layers = std::max(image->array_layers, 1U)};
             }
+            // A texture's image, as the backend records it: sampled, every level of its chain.
+            if (const auto texture = textures_.find(handle.id); texture != textures_.end()) {
+                return rhi::BoundImageInfo{.usage = rhi::ImageUsage::Sampled |
+                                                    rhi::ImageUsage::TransferDst,
+                                           .mip_levels = rhi::texture_mip_levels(texture->second)};
+            }
             const auto it = sampled_images_.find(handle.id);
             if (it == sampled_images_.end()) {
                 return std::nullopt;
@@ -780,6 +786,15 @@ public:
         std::vector<rhi::PipelineHandle> bound_pipelines;
         std::vector<FrameEvent> events;
         std::uint32_t draws = 0;
+        // The draw_indexed calls and the buffers bound for them, in order (0047:T012): the first
+        // buffer of each bind_vertex_buffers call and each index buffer.
+        struct IndexedDraw {
+            std::uint32_t index_count = 0;
+            std::uint32_t first_index = 0;
+        };
+        std::vector<IndexedDraw> indexed_draws;
+        std::vector<rhi::BufferHandle> vertex_buffers;
+        std::vector<rhi::BufferHandle> index_buffers;
         // The batches of CommandList::barriers, with the number of dispatches recorded before each,
         // and the passes into the swapchain image (0045:T001).
         struct BarrierBatch {
@@ -837,6 +852,9 @@ public:
             bound_pipelines.clear();
             events.clear();
             draws = 0;
+            indexed_draws.clear();
+            vertex_buffers.clear();
+            index_buffers.clear();
             push_constant_log.clear();
             memory_barriers.clear();
             barrier_batches.clear();
@@ -881,8 +899,17 @@ public:
             ++draws;
             events.push_back(FrameEvent::Draw);
         }
-        void draw_indexed(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) override {
+        void draw_indexed(std::uint32_t index_count, std::uint32_t first_index, std::uint32_t,
+                          std::uint32_t) override {
+            indexed_draws.push_back({.index_count = index_count, .first_index = first_index});
             events.push_back(FrameEvent::DrawIndexed);
+        }
+        void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle> buffers,
+                                 std::span<const std::uint64_t>) override {
+            vertex_buffers.push_back(buffers.empty() ? rhi::BufferHandle{} : buffers.front());
+        }
+        void bind_index_buffer(rhi::BufferHandle buffer) override {
+            index_buffers.push_back(buffer);
         }
         void draw_indexed_indirect(rhi::BufferHandle buffer, std::uint64_t offset,
                                    std::uint32_t draw_count, std::uint32_t stride) override {
