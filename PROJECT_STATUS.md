@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T010
-- Execution host: mac
-- Phase: publication
-- Branch: feature/0047-mac-dialogs
-- Integration base: f47abe33a04a1aeabde614f9f1bdc636d1aff2bd
+- Task: 0047:T011
+- Execution host: windows
+- Phase: implementation
+- Branch: feature/0047-ui-rhi-draws
+- Integration base: 83320de6d74a7df2ef22ae89b30b057b855b446b
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T010's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-dialogs`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0047:T011 (Support portable UI draws in the RHI) [Host: windows] on branch `feature/0047-ui-rhi-draws`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T010's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-dialogs`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0047:T011 (Support portable UI draws in the RHI) [Host: windows] on branch `feature/0047-ui-rhi-draws`.

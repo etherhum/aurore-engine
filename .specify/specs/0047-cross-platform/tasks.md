@@ -183,7 +183,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-22, 7a1c3051, the user's second session with mac_platform_demo. Its log: "essai" returned as essai.scene.json (new), and level.scene.json accepted as existing. The user's report, not in a log: Cancel on the engine's replace question goes back to the panel, macOS asks before replacing a name typed in full, and notes.txt is greyed out until the filter is "All files".
   PR: #11 https://github.com/etherhum/aurore-engine/pull/11
 
-- [ ] T011 — Support portable UI draws in the RHI.
+- [~] T011 — Support portable UI draws in the RHI.
   Weight: heavy
   Host: windows
   Depends on: T002
