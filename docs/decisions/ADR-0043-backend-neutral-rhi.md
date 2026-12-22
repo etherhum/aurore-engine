@@ -61,3 +61,15 @@ Which binding model, layout source, shader artifact and upload design let a seco
 - The Metal probe shows a Slang construct that cannot map (for example unbounded combined-sampler arrays).
 - `VK_EXT_descriptor_heap` becomes KHR with AMD support.
 - Residency sets or Metal 4 change the cost model of the bindless table.
+
+## Amendment (2026-12-22): the bindless table has a fixed size in Metal shaders
+
+Approved by the human on 2026-12-22 (0047:T007). Apple's compiler refuses the unbounded texture array slangc
+writes into an argument buffer ("flexible array members"), which stopped 25 of the 61 permutations.
+Metal shaders declare 16,384 textures (`rhi::kMetalBindlessTextures`), the cap the Vulkan backend already applies.
+Vulkan keeps the unbounded array and its SPIR-V does not change.
+
+- The table takes 128 KB, and Metal's API validation requires a buffer of that full size.
+- Rejected: 16,384 for both backends, which changes the Windows shaders and gives up the unbounded table there.
+- Rejected for now: a pointer to the textures. One form is refused by Apple's compiler and two crash Slang 2026.13.1.
+  Reconsider with a later Slang, or if a Mac scene needs more textures.

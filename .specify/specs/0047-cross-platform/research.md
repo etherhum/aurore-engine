@@ -18,6 +18,13 @@ The [Windows probe](../../../tests/test_metal_probe.cpp) has an empty failure li
 Apple [documents precompilation](https://developer.apple.com/documentation/metal/building-a-shader-library-by-precompiling-source-files)
 and [additional Xcode components](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
 Check the Metal tools on the host. Require an actual library for each permutation and a distinct manifest format.
+
+**Result (T007, 2026-12-22, Slang 2026.13.1, Metal 32023.928):** the source probe was not enough. Apple's compiler refused
+25 of the 61 permutations, every reader of the bindless table. With a table of 16,384 textures in Metal
+([ADR-0043 amendment](../../../docs/decisions/ADR-0043-backend-neutral-rhi.md)) all 61 compile. A compute shader reading eight
+textures through such a table gave the right values on an M2 Pro with API validation. slangc renames `main` to `main_0`,
+so the manifest gives each library its own entry. Seven push-constant records differ in Metal:
+[KI-0026](../../../docs/known-issues.md). Libraries are not reproducible byte for byte.
 MSL emission alone does not establish Apple compiler acceptance or GPU parity.
 
 [ADR-0040 Decision 1](../../../docs/decisions/ADR-0040-agent-tooling.md) requires a same-user Unix socket.

@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T006
+- Task: 0047:T007
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0047-mac-shader-tools
-- Integration base: 64d4dc746a60d200ae61b0122bf0be6cb6226eb8
+- Phase: implementation
+- Branch: feature/0047-mac-metal-libraries
+- Integration base: 91f42c87ae07648cda03d8571caa5e6c16f3fe75
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-shader-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0047:T007 (Produce Metal libraries for every shader permutation) [Host: mac] on branch `feature/0047-mac-metal-libraries`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-shader-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0047:T007 (Produce Metal libraries for every shader permutation) [Host: mac] on branch `feature/0047-mac-metal-libraries`.

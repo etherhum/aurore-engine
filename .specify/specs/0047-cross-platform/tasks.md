@@ -120,7 +120,7 @@ Status: IN_PROGRESS
   Evidence: Windows GPU, 2026-12-22, run and reported by the user on the PR branch before 0db357cc, which changes only the watcher: aurore_tests.exe "[gpu]", all tests passed, 309 assertions in 9 test cases. These tests compile shaders through the changed code. No separate statement on validation messages. No application uses HotReloadWatcher since M42, so there was no live editor scenario: its cases ran with the real slangc on Windows in CI.
   PR: #7 https://github.com/etherhum/aurore-engine/pull/7
 
-- [ ] T007 — Produce Metal libraries for every shader permutation.
+- [~] T007 — Produce Metal libraries for every shader permutation.
   Weight: heavy
   Host: mac
   Depends on: T006

@@ -537,3 +537,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Reproduction:** build vcpkg's joltphysics 5.6.0 with MSVC 19.52.37032 and run the physics tests against its Release library. 24 tests fail in `clang-release` and in `clang-ubsan`: a unit box rests at about 0.67 m instead of 0.50 m. The same tests pass with MSVC 19.51.36252.
 - **Cause:** with `/fp:fast`, MSVC 14.52 replaces -0.0f with 0.0f in Jolt's quaternion product and sign flips ([Jolt #2222](https://github.com/jrouwe/JoltPhysics/pull/2222)). The engine's own code is not involved.
 - **Exit:** the five presets pass with Jolt 5.7.0, which contains the upstream fix ([ADR-0004](decisions/ADR-0004-physics-backend.md), amendment of 2026-12-22).
+
+## KI-0026 — Push constants with a float3 have another layout in Metal
+
+- **Status:** open, no effect yet: nothing creates a Metal device before M47. Found by [0047:T007](../.specify/specs/0047-cross-platform/tasks.md) on 2026-12-22, Slang 2026.13.1.
+- **Reproduction:** compare the two reflections of `atmosphere_aerial_perspective.comp` in the Mac build (`.slang.json` and `.slang.metal.json`). `transmittance_width` is at offset 12 in SPIR-V and 16 in Metal.
+- **Cause:** slangc writes push constants to Metal with the native `float3`, which takes 16 bytes. The C++ records follow SPIR-V, where it takes 12. The records of storage buffers use packed vectors and agree.
+- **Affected:** `AerialPerspectivePushConstants`, `BackgroundPushConstants`, `FogInjectPushConstants`, `LitPushConstants`, `PostPushConstants`, `SkyCubePushConstants` and `TerrainShadowPushConstants`. A Metal backend that copied the C++ bytes would draw them wrongly.
+- **Guard:** [test_gpu_layouts.cpp](../tests/test_gpu_layouts.cpp) compares every built Metal library with the C++ records on a Mac and accepts only these seven.
+- **Exit:** before the first Metal draw (M47), give these records one layout for both formats and empty the list in the test. The change touches shared shaders, so it needs the golden cases on Windows.
