@@ -106,6 +106,29 @@ TEST_CASE("Real Mac file dialogs block, show their arguments and cancel", "[.][g
         CHECK(std::filesystem::equivalent(aurore::core::path_from_utf8(seen.directory), folder));
     }
 
+    SECTION("the question about replacing a file") {
+        const std::filesystem::path file =
+            folder / aurore::core::path_from_utf8("\u00E9t\u00E9.scene.json");
+        for (const bool replace : {false, true, false}) {
+            std::string message;
+            aurore::test::answer_next_alert(replace ? "Replace" : "Cancel", message);
+            CHECK(mac::confirm_replace(*window, file) == replace);
+            CHECK(message.contains("\u00E9t\u00E9.scene.json"));
+            pump(30);
+            CHECK(window->has_focus());
+        }
+    }
+
+    SECTION("a dialog can follow another at once") {
+        std::string message;
+        aurore::test::answer_next_alert("Cancel", message);
+        CHECK_FALSE(mac::confirm_replace(*window, folder / "level.scene.json"));
+        aurore::test::cancel_next_dialog(seen);
+        CHECK_FALSE(save_file_dialog(*window, "Save", filters, folder, "level.scene.json"));
+        CHECK(seen.sheet);
+        CHECK(seen.name == "level.scene.json");
+    }
+
     SECTION("a missing folder leaves the choice to the system") {
         aurore::test::cancel_next_dialog(seen);
         CHECK_FALSE(open_file_dialog(*window, "Open", {}, folder / "missing").has_value());

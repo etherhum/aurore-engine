@@ -24,11 +24,10 @@ NSString* to_ns(std::string_view text) {
 
 } // namespace
 
-// Filters the open panel and completes the name typed in the save panel.
+// Filters the open panel.
 @interface AuroreFileDialogDelegate : NSObject <NSOpenSavePanelDelegate> {
 @public
     std::vector<aurore::platform::FileFilter> filters;
-    std::string extension;
     NSUInteger selected;
     __weak NSSavePanel* shown;
 }
@@ -49,16 +48,6 @@ NSString* to_ns(std::string_view text) {
     NSString* name = url.lastPathComponent;
     return name != nil &&
            aurore::platform::mac::matches_filter(filters[selected].pattern, name.UTF8String);
-}
-
-// AppKit asks before replacing the file this returns, so the added extension can never lead to
-// an overwrite the user did not accept.
-- (NSString*)panel:(id)sender userEnteredFilename:(NSString*)filename confirmed:(BOOL)confirmed {
-    (void)sender;
-    if (!confirmed) {
-        return filename;
-    }
-    return to_ns(aurore::platform::mac::with_default_extension(filename.UTF8String, extension));
 }
 
 - (void)chooseFilter:(NSPopUpButton*)popup {
@@ -90,6 +79,28 @@ NSView* filter_menu(AuroreFileDialogDelegate* delegate) {
     return view;
 }
 
+// Runs `dialog` until the user answers: as a sheet that `begin` attaches to the parent, or with
+// `detached` when the parent is hidden or minimized, since a sheet would bring it back.
+//
+// The modal loop delivers every event, so the caller's own pump stays stopped. The window loses
+// the keyboard focus to the dialog: the next pump releases held keys and a capture.
+NSModalResponse run_modal(const Window& parent, NSWindow* dialog,
+                          void (^begin)(NSWindow*, void (^)(NSModalResponse)),
+                          NSModalResponse (^detached)()) {
+    NSWindow* window = (__bridge NSWindow*)parent.native_window().window;
+    if (!window.visible || window.attachedSheet != nil) {
+        return detached();
+    }
+    begin(window, ^(NSModalResponse result) {
+      [NSApp stopModalWithCode:result];
+    });
+    const NSModalResponse response = [NSApp runModalForWindow:dialog];
+    [dialog orderOut:nil]; // now, so that another sheet can follow
+    // AppKit does not give the keyboard back after a sheet closed inside a modal loop.
+    [window makeKeyWindow];
+    return response;
+}
+
 std::optional<std::filesystem::path> run(NSSavePanel* panel, AuroreFileDialogDelegate* delegate,
                                          const Window& parent, std::string_view title,
                                          const std::filesystem::path& initial_dir) {
@@ -106,22 +117,14 @@ std::optional<std::filesystem::path> run(NSSavePanel* panel, AuroreFileDialogDel
     panel.delegate = delegate;
     delegate->shown = panel;
 
-    // The modal loop delivers every event, so the caller's own pump stays stopped. The window
-    // loses the keyboard focus to the panel: the next pump releases held keys and a capture.
-    NSWindow* window = (__bridge NSWindow*)parent.native_window().window;
-    NSModalResponse response = NSModalResponseCancel;
-    if (window.visible && window.attachedSheet == nil) {
-        [panel beginSheetModalForWindow:window
-                      completionHandler:^(NSModalResponse result) {
-                        [NSApp stopModalWithCode:result];
-                      }];
-        response = [NSApp runModalForWindow:panel];
-        // AppKit does not give the keyboard back after a sheet closed inside a modal loop.
-        [window makeKeyWindow];
-    } else {
-        // Hidden or minimized: a sheet would bring the window back.
-        response = [panel runModal];
-    }
+    const NSModalResponse response = run_modal(
+        parent, panel,
+        ^(NSWindow* window, void (^done)(NSModalResponse)) {
+          [panel beginSheetModalForWindow:window completionHandler:done];
+        },
+        ^{
+          return [panel runModal];
+        });
     panel.delegate = nil; // the panel does not keep it alive
     if (response != NSModalResponseOK) {
         return std::nullopt;
@@ -147,6 +150,29 @@ bool can_show(const Window& parent) {
 }
 
 } // namespace
+
+bool mac::confirm_replace(const Window& parent, const std::filesystem::path& file) {
+    @autoreleasepool {
+        NSAlert* alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText =
+            [NSString stringWithFormat:@"\u201C%@\u201D already exists. Do you want to replace it?",
+                                       to_ns(core::to_utf8(file.filename()))];
+        // Escape cancels; no key replaces.
+        NSButton* replace = [alert addButtonWithTitle:@"Replace"];
+        replace.hasDestructiveAction = YES;
+        replace.keyEquivalent = @"";
+        [alert addButtonWithTitle:@"Cancel"];
+        return run_modal(
+                   parent, alert.window,
+                   ^(NSWindow* window, void (^done)(NSModalResponse)) {
+                     [alert beginSheetModalForWindow:window completionHandler:done];
+                   },
+                   ^{
+                     return [alert runModal];
+                   }) == NSAlertFirstButtonReturn;
+    }
+}
 
 std::optional<std::filesystem::path> open_file_dialog(const Window& parent, std::string_view title,
                                                       std::span<const FileFilter> filters,
@@ -180,17 +206,36 @@ std::optional<std::filesystem::path> save_file_dialog(const Window& parent, std:
     if (!can_show(parent)) {
         return std::nullopt;
     }
-    @autoreleasepool {
-        AuroreFileDialogDelegate* delegate = [[AuroreFileDialogDelegate alloc] init];
-        delegate->extension = default_extension(filters);
-        NSSavePanel* panel = [NSSavePanel savePanel];
-        panel.canCreateDirectories = YES;
-        panel.extensionHidden = NO;
-        panel.treatsFilePackagesAsDirectories = YES;
-        if (NSString* name = to_ns(leaf_file_name(default_name)); name.length > 0) {
-            panel.nameFieldStringValue = name;
+    const std::string extension = default_extension(filters);
+    std::filesystem::path folder = initial_dir;
+    std::string name = leaf_file_name(default_name);
+    while (true) {
+        std::optional<std::filesystem::path> chosen;
+        @autoreleasepool {
+            NSSavePanel* panel = [NSSavePanel savePanel];
+            panel.canCreateDirectories = YES;
+            panel.extensionHidden = NO;
+            panel.treatsFilePackagesAsDirectories = YES;
+            if (NSString* text = to_ns(name); text.length > 0) {
+                panel.nameFieldStringValue = text;
+            }
+            chosen = run(panel, [[AuroreFileDialogDelegate alloc] init], parent, title, folder);
         }
-        return run(panel, delegate, parent, title, initial_dir);
+        if (!chosen) {
+            return std::nullopt;
+        }
+        // AppKit ignores a name completed by the panel's delegate, so its overwrite question is
+        // about the name as typed. The completed name needs its own.
+        name = mac::with_default_extension(core::to_utf8(chosen->filename()), extension);
+        folder = chosen->parent_path();
+        const std::filesystem::path completed = folder / core::path_from_utf8(name);
+        std::error_code ec;
+        const bool asked = completed == *chosen;
+        if (asked || (!std::filesystem::exists(completed, ec) && !ec) ||
+            mac::confirm_replace(parent, completed)) {
+            return completed;
+        }
+        // Refused: back to the panel, in the same folder with the same name.
     }
 }
 

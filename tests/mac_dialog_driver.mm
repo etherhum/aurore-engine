@@ -22,7 +22,55 @@ std::string text(NSString* value) {
     return value != nil ? value.UTF8String : "";
 }
 
+NSButton* find_button(NSView* view, NSString* title) {
+    if ([view isKindOfClass:[NSButton class]] &&
+        [static_cast<NSButton*>(view).title isEqualToString:title]) {
+        return static_cast<NSButton*>(view);
+    }
+    for (NSView* child in view.subviews) {
+        if (NSButton* found = find_button(child, title)) {
+            return found;
+        }
+    }
+    return nil;
+}
+
+// Every text the view shows, one per line.
+std::string all_text(NSView* view) {
+    std::string result;
+    if ([view isKindOfClass:[NSTextField class]]) {
+        result = text(static_cast<NSTextField*>(view).stringValue) + "\n";
+    }
+    for (NSView* child in view.subviews) {
+        result += all_text(child);
+    }
+    return result;
+}
+
 } // namespace
+
+void answer_next_alert(std::string button, std::string& message) {
+    std::string* shown = &message;
+    NSTimer* timer =
+        [NSTimer timerWithTimeInterval:0.05
+                               repeats:YES
+                                 block:^(NSTimer* self_timer) {
+                                   NSWindow* modal = NSApp.modalWindow;
+                                   if (modal == nil || !modal.visible) {
+                                       return;
+                                   }
+                                   [self_timer invalidate];
+                                   NSButton* found =
+                                       find_button(modal.contentView, @(button.c_str()));
+                                   if (found == nil) {
+                                       [NSApp abortModal];
+                                       return;
+                                   }
+                                   *shown = all_text(modal.contentView);
+                                   [found performClick:nil];
+                                 }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+}
 
 void cancel_next_dialog(DialogObservation& observation, std::function<void()> while_open) {
     __block int ticks = 0;

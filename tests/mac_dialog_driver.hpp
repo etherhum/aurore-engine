@@ -20,4 +20,8 @@ struct DialogObservation {
 // program accept one: choosing a file is left to a user.
 void cancel_next_dialog(DialogObservation& observation, std::function<void()> while_open = {});
 
+// Presses the button titled `button` of the alert the test is about to open. Returns through
+// `message` the question it showed; empty when the button was not found.
+void answer_next_alert(std::string button, std::string& message);
+
 } // namespace aurore::test
