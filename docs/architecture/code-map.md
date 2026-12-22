@@ -40,7 +40,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
-| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 22 | 2342 | 24k |
+| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 22 | 2347 | 24k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 135 | 22200 | 279k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 6 | 1899 | 27k |
-| `tests/` | 183 | 57886 | 736k |
+| `tests/` | 183 | 57913 | 737k |
 | `shaders/` | 60 | 4572 | 60k |
 
 ### Most-included project headers
