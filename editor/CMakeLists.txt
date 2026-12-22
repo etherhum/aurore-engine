@@ -1,3 +1,26 @@
+# The automation endpoint (ADR-0040 Decision 1): the commands and JSON-RPC, without the engine, then
+# the frame queue over the transport of the host. macOS serves a test fixture with them (0047:T014).
+find_package(nlohmann_json CONFIG REQUIRED)
+add_library(aurore_automation STATIC automation_rpc.cpp command_registry.cpp)
+target_link_libraries(aurore_automation PUBLIC nlohmann_json::nlohmann_json PRIVATE aurore_compiler_options)
+
+add_library(aurore_editor_pipe STATIC automation_pipe.cpp)
+target_link_libraries(aurore_editor_pipe PUBLIC aurore_automation PRIVATE aurore_compiler_options)
+if (APPLE)
+    # Shared with the CLI's end.
+    add_library(aurore_automation_socket STATIC automation_socket.cpp)
+    target_link_libraries(aurore_automation_socket PRIVATE aurore_compiler_options)
+    target_sources(aurore_editor_pipe PRIVATE automation_transport_mac.cpp)
+    target_link_libraries(aurore_editor_pipe PUBLIC aurore_automation_socket)
+else()
+    target_sources(aurore_editor_pipe PRIVATE automation_transport_win32.cpp)
+    target_link_libraries(aurore_editor_pipe PRIVATE advapi32)
+endif()
+
+if (AURORE_ENGINE_ONLY)
+    return()
+endif()
+
 # The editor's ImGui-free logic (ADR-0040 Decision 6, 0041:T001): built once and linked by
 # the editor and the tests, which no longer compile these sources themselves. It has no
 # ImGui dependency, so the tests build it even when the editor executable is off.
@@ -7,12 +30,10 @@ add_library(aurore_editor_core STATIC
     asset_resolution.cpp
     scene_assets.cpp
     automation_commands.cpp
-    automation_rpc.cpp
     session_commands.cpp
     builtin_cube.cpp
     camera_authoring.cpp
     collider_outline.cpp
-    command_registry.cpp
     demo_scene.cpp
     display_world.cpp
     dock_settings.cpp
@@ -59,15 +80,11 @@ target_include_directories(aurore_editor_core SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 
 target_link_libraries(aurore_editor_core
     PUBLIC
+        aurore_automation
         aurore_engine_cpu
     PRIVATE
         aurore_compiler_options
 )
-
-if (WIN32)
-    add_library(aurore_editor_pipe STATIC automation_pipe.cpp)
-    target_link_libraries(aurore_editor_pipe PRIVATE aurore_editor_core aurore_compiler_options advapi32)
-endif()
 
 if (NOT AURORE_BUILD_EDITOR)
     return()

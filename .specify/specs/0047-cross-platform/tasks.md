@@ -227,7 +227,7 @@ Status: IN_PROGRESS
   Evidence: Cost against T012's baseline, same 1200-frame hidden scenario (docs/performance/editor-ui-baseline.md, patch and logs in build/t013-evidence): UI pass GPU 0.0586-0.0590 ms against 0.058; device memory 437,964,800 B, 2,490,368 B less; same 4110 vertices and 22 draws. CPU 0.20-0.22 ms against 0.108 ms: translation was 0.18 ms through Debug-checked accessors, fixed in f4eefae (now 0.03 ms); the rest is 9 bind_group calls a frame at about 9 us (a fresh descriptor set each) plus checked draw recording. Recorded as TD-0013, since a bind-group cache changes the RHI descriptor contract (ADR-0043).
   PR: #14 https://github.com/etherhum/aurore-engine/pull/14
 
-- [ ] T014 — Exercise Mac automation through a private local endpoint.
+- [x] T014 — Exercise Mac automation through a private local endpoint.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -236,8 +236,12 @@ Status: IN_PROGRESS
   Read: ADR-0040 Decisions 1–2, editor/automation_pipe.cpp, automation_rpc.cpp, tools/aurore_cli and tests/test_automation_pipe.cpp.
   Acceptance: Mutual UID checks, private directory, simultaneous instances, bounded I/O, framing and cleanup work. Unsafe paths and peers are rejected. No network listener, raw shell expansion or false editor success.
   Validation: M real CLI and fixture over a Unix socket, peer rejection, malformed and partial frames, timeout, cancellation, stale endpoint and concurrent shutdown. W CLI, MCP, pipe, scenarios and capture checks.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, bee853fe, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3. Approval: ADR-0047 Decision 5. CTest: Debug 539/539, Release 531/531, 21 new cases in aurore_automation_tests. 6 run the real aurore tool or MCP bridge against a fixture process (real endpoint, JSON-RPC, registry and frame loop). 15 cover the socket: partial, malformed and oversized lines, unsafe folders, wrong peer, stale, foreign and simultaneous endpoints, timeouts, abandoned requests and shutdown under load.
+  Evidence: Same machine: 40 repeats of the socket cases, four at a time beside both full suites, no failure. ThreadSanitizer on them: no report. leaks on the fixture: 0. lsof: one Unix socket, no network one. Removing each protection in a copy (both user checks, process number, folder mode, link refusal, stale and live endpoint rules, teardown identity, stop signal, abandoned clients) makes a test fail or hang; for abandoned clients, two layers had to go.
+  Evidence: Limit: a second account was not available, so the peer refusals change the expected user, not the real one. A scenario, golden or MCP capture on Mac reports that it needs the Windows editor.
+  Evidence: CI run 51177884036 on 9959bfbe: msvc-debug and clang-asan 1462/1462, including the pipe cases and the real aurore.exe and MCP capture against the fixture; macos-debug 539/539; clang-tidy, clang-format and quality-gate passed. The first run, 51169413883, failed on a Windows-only test line that did not compile, and on the hosted Mac, where the Metal toolchain was reported missing just after its download. setup-macos now waits up to a minute for it.
+  Evidence: Windows live check, 2026-12-22, on the user's PC, from the user's report ("Both passed"), without a log: aurore.exe golden compare --scene grass, which replays a scenario and captures through the new launch code, and the Editor CLI demo of docs/setup/toolchain.md over the live pipe.
+  PR: #15 https://github.com/etherhum/aurore-engine/pull/15
 
 - [ ] T015 — Reconcile native CPU coverage and developer tooling.
   Weight: heavy

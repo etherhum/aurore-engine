@@ -57,10 +57,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 141 | 22940 | 287k |
-| `tools/` | 22 | 2318 | 25k |
+| `editor/` | 146 | 23517 | 293k |
+| `tools/` | 31 | 2666 | 28k |
 | `samples/` | 6 | 1899 | 27k |
-| `tests/` | 187 | 59301 | 755k |
+| `tests/` | 190 | 60246 | 765k |
 | `shaders/` | 63 | 4628 | 61k |
 
 ### Most-included project headers
@@ -118,7 +118,9 @@ Read these in ranges.
   `editor/entity_commands.cpp` implements `entity.get` and `entity.set` using scene
   serializers and typed edit history. See the [component command contract](../../.specify/specs/0042-editor-automation/plan.md#order-and-slices).
   `editor/automation_rpc.cpp` handles JSON-RPC framing. `editor/automation_pipe.cpp`
-  queues one call for the frame thread. See the [local pipe and demo](../../.specify/specs/0042-editor-automation/plan.md#local-pipe).
+  queues one call for the frame thread, over `automation_transport_win32.cpp` (named pipe) or
+  `automation_transport_mac.cpp` (Unix socket: `automation_socket.hpp`, 0047:T014). The CLI mirrors
+  this split: `dispatch.cpp` is portable, `host_*`, `pipe_client_*` and `main_*` are per host. See the [local pipe and demo](../../.specify/specs/0042-editor-automation/plan.md#local-pipe).
   The [editor CLI](../setup/toolchain.md#editor-cli) lives in `tools/aurore_cli/`.
   `editor/automation_commands.cpp` handles entity queries, deletion and camera
   controls. `editor/session_commands.cpp` exposes the log ring and the frame probe with device capabilities and memory budget.

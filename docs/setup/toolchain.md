@@ -164,6 +164,8 @@ $created.result.data.guid
 & $cli --pid $editorId run file.quit
 ```
 
+On macOS the tool reaches a test process only: see [macos.md](macos.md#local-automation).
+
 Use `aurore [--pid PID] COMMAND`. Without a PID exactly one `aurore_editor.exe` must be running. Enable the [local pipe](../../.specify/specs/0042-editor-automation/plan.md#local-pipe) in the editor (the default). Connection timeout is 3 seconds, each exchange allows 15 seconds. After a timeout check the scene before retrying an edit. A command may have run even if its reply was lost.
 
 | Command | Behavior |

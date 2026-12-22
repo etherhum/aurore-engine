@@ -1,8 +1,8 @@
 #include "automation_rpc.hpp"
 
 #include <memory>
-#include <span>
-#include <spanstream>
+#include <ostream>
+#include <streambuf>
 #include <utility>
 
 #include "command_registry.hpp"
@@ -48,18 +48,30 @@ json error_body(int code, std::string_view message) {
     return {{"code", code}, {"message", message}};
 }
 
+// A stream into a fixed buffer that fails once it is full. Apple's libc++ has no
+// <spanstream>.
+class BoundedText : public std::streambuf {
+public:
+    BoundedText(char* begin, std::size_t size) {
+        setp(begin, begin + size);
+    }
+    [[nodiscard]] std::string_view text() const {
+        return {pbase(), pptr()};
+    }
+};
+
 // Binary component data expands in JSON. Bound the text while writing it
 // instead of materialising an arbitrarily large string and then measuring it.
 std::string encode(const json& id, std::uint64_t frame, const char* field, json body) {
     json envelope = {{"jsonrpc", "2.0"}, {"id", id}, {"frame", frame}};
     envelope[field] = std::move(body);
     auto storage = std::make_unique_for_overwrite<char[]>(kAutomationLimit);
-    std::ospanstream output(std::span<char>(storage.get(), kAutomationLimit));
+    BoundedText buffer(storage.get(), kAutomationLimit);
+    std::ostream output(&buffer);
     try {
         output << envelope;
         if (output) {
-            const auto text = output.span();
-            return {text.data(), text.size()};
+            return std::string(buffer.text());
         }
         envelope.erase(field);
         envelope["error"] = error_body(kLimitExceeded, "Response too large");

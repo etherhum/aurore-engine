@@ -317,6 +317,23 @@ if (WIN32)
         GPUOpen::VulkanMemoryAllocator aurore_compiler_options Catch2::Catch2WithMain)
 endif()
 
+# The local automation end to end (0047:T014): the real CLI against a fixture process, without the
+# engine or an editor.
+add_executable(aurore_automation_fixture automation_fixture.cpp)
+target_link_libraries(aurore_automation_fixture PRIVATE aurore_editor_pipe aurore_compiler_options)
+add_executable(aurore_automation_tests test_automation_cli.cpp)
+if (APPLE)
+    target_sources(aurore_automation_tests PRIVATE test_automation_socket.cpp)
+endif()
+add_dependencies(aurore_automation_tests aurore aurore_automation_fixture)
+target_compile_definitions(aurore_automation_tests PRIVATE
+    AURORE_CLI="$<TARGET_FILE:aurore>"
+    AURORE_AUTOMATION_FIXTURE="$<TARGET_FILE:aurore_automation_fixture>")
+# Private header: the process layer of the host.
+target_include_directories(aurore_automation_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/shader_system/src")
+target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_editor_pipe aurore_shader_tools
+    aurore_engine_cpu aurore_compiler_options Catch2::Catch2WithMain)
+
 # The editor's ImGui renderer (0047:T012), the only tests that link ImGui: draw translation and
 # lifetimes on the fake device, and the hidden [gpu] readback on Windows.
 if (TARGET aurore_editor_ui)
@@ -429,6 +446,7 @@ endfunction()
 
 aurore_discover_module_tests(aurore_cpu_tests)
 aurore_discover_module_tests(aurore_shader_tests)
+aurore_discover_module_tests(aurore_automation_tests)
 if (TARGET aurore_tests)
     aurore_discover_module_tests(aurore_tests)
 endif()
