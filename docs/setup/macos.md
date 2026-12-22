@@ -1,8 +1,8 @@
 # macOS setup (Apple Silicon)
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
-Windows stays primary: [windows.md](windows.md). This page covers the toolchain and its
-probe. The engine presets for macOS arrive with 0047:T004, so `cmake --preset` does not work here yet.
+Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
+engine core build. The shaders, renderer, editor and CLI do not build on macOS yet (0047:T006 and later).
 
 ## Requirements
 
@@ -45,6 +45,33 @@ No Vulkan SDK is needed or used.
    scripts/bootstrap_mac.sh install
    ```
 
+## Build and test
+
+After the installation, from the repository root:
+
+```bash
+scripts/dev.sh configure
+```
+
+```bash
+scripts/dev.sh build
+```
+
+```bash
+scripts/dev.sh test
+```
+
+They use the `macos-debug` preset. Add `--preset macos-release` for Release, `--label <module>` or
+`--filter <regex>` to run some tests, and `--fresh` to configure again from nothing. `dev.sh` finds Xcode and
+the pinned vcpkg itself and does not need Slang or the Metal toolchain. It shares built dependencies with the probe.
+
+The build contains the engine core: core, assets, ECS, world, procedural, scene I/O, physics, input and
+simulation. To list its cases, as on Windows:
+
+```bash
+pwsh -NoProfile -File scripts/test_inventory.ps1 -Build build/macos-debug
+```
+
 ## Check and probe
 
 `scripts/bootstrap_mac.sh check` lists each tool with its version, architecture and
@@ -65,7 +92,8 @@ rejection cases without the network.
 `vcpkg.json` restricts Vulkan, VMA, GameInput and the Win32 and Vulkan ImGui bindings to
 Windows, and SDL3 to macOS. Both platforms share the registry baseline and the
 overlays for tinygltf and Jolt. The Jolt overlay moved 5.6.0 to 5.7.0 on 2026-12-22 and
-the probe passed again; the table below records the earlier run. macOS uses the stock `arm64-osx` triplet: static libraries, built
+the probe passed again; the table below records the earlier run. On macOS Jolt is built with its
+`rtti` feature, which the engine's job adapter needs. macOS uses the stock `arm64-osx` triplet: static libraries, built
 for the macOS version of the build machine.
 
 ## Verified configuration

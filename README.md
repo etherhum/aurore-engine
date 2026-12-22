@@ -63,7 +63,7 @@ Open the editor on a temporary copy of the sample project:
 ```
 
 Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json` and `terrain_scene.json`.
-On a Mac, follow the [macOS guide](docs/setup/macos.md) for the current state.
+On an Apple Silicon Mac, the engine core builds and passes its tests, without rendering or the editor yet: follow the [macOS guide](docs/setup/macos.md).
 
 ## Repository layout
 

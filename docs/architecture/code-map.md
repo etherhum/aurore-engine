@@ -33,7 +33,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | Module | Direct links | Files | Lines | Tokens |
 |---|---|---|---|---|
 | `assets` | core, nlohmann_json; private: stb_image, mikktspace | 21 | 3913 | 48k |
-| `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1616 | 17k |
+| `core` | glm, nlohmann_json; private: enkiTS, spdlog | 19 | 1673 | 17k |
 | `ecs` | core | 7 | 644 | 7k |
 | `gpu_layouts` | - | 0 | 0 | <1k |
 | `input` | core, platform_common | 2 | 247 | 3k |
@@ -49,7 +49,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 16 | 1458 | 16k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
-| `simulation` | ecs, world, physics, input | 10 | 1457 | 17k |
+| `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
 | `stb_image` | - | 1 | 7 | <1k |
 | `world` | core, ecs, physics_types | 19 | 1897 | 24k |
 
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 133 | 22134 | 278k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 5 | 1690 | 24k |
-| `tests/` | 175 | 56299 | 718k |
+| `tests/` | 175 | 56329 | 718k |
 | `shaders/` | 60 | 4565 | 60k |
 
 ### Most-included project headers
@@ -69,7 +69,7 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/world/components.hpp` | 86 |
+| `aurore/world/components.hpp` | 87 |
 | `aurore/scene_io/scene.hpp` | 69 |
 | `aurore/core/asset_id.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 53 |

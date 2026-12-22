@@ -60,7 +60,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-21, 2b0b1df, repeated on public macOS 27.3.1 (26C91), same Xcode, compiler, Slang and vcpkg. Clean probe passed in 81 s (1.6 GB peak), cached in 9 s with 14 packages restored, deployment target 27.3, rejection cases 14/14. The beta run above is kept as history. The real Windows resolution and build are checked by the quality-gate of PR #326.
   PR: #326 https://github.com/etherhum/aurore-engine-archive/pull/326
 
-- [ ] T004 — Build and test the portable engine core on Mac.
+- [~] T004 — Build and test the portable engine core on Mac.
   Weight: heavy
   Host: mac
   Depends on: T002, T003
