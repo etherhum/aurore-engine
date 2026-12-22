@@ -318,6 +318,8 @@ jobs:
             $runtimePrefix = if ($env:AURORE_ASAN_RUNTIME) { "$env:AURORE_ASAN_RUNTIME;" } else { '' }
             cmd /v:on /c "`"$env:AURORE_VCVARS`" x64 && set `"PATH=$runtimePrefix$env:AURORE_LLVM_BIN;!PATH!`" && (sccache --stop-server >nul 2>nul & sccache --zero-stats >nul) && cmake --build --preset ${{ matrix.preset }} && sccache --show-stats" 2>&1 | Tee-Object -FilePath build/evidence/${{ matrix.preset }}-build-native.log
             if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
+            # The C++ records generated from the shaders, to compare with the other hosts.
+            Copy-Item -Recurse build/${{ matrix.preset }}/engine/gpu_layouts/include/aurore/gpu_layouts build/evidence/gpu_layouts
           } finally { Stop-Transcript }
 
       - name: Test
@@ -352,7 +354,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The engine core on a standard hosted Mac (0047:T004a, ADR-0048 amendment). Never use an
+  # The engine modules and shader tools on a standard hosted Mac (0047:T004a, ADR-0048 amendment). Never use an
   # `-xlarge` label: those machines are not free. 0047:T015a adds the other Mac checks.
   mac:
     name: macos-debug
@@ -378,7 +380,7 @@ jobs:
             ${{ runner.temp }}/aurore-sccache
           key: build-macos-debug-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: build-macos-debug-
-      # Metal is recorded for 0047:T007. The engine core does not need it, so it never fails here.
+      # Metal is recorded for 0047:T007. The build does not need it yet, so it never fails here.
       - name: Record the machine
         run: |
           mkdir -p build/evidence
@@ -402,6 +404,7 @@ jobs:
           sccache --zero-stats >/dev/null
           scripts/dev.sh build 2>&1 | tee build/evidence/macos-debug-build.log
           sccache --show-stats | tee -a build/evidence/macos-debug-build.log
+          cp -R build/macos-debug/engine/gpu_layouts/include/aurore/gpu_layouts build/evidence/gpu_layouts
           echo "Peak memory of the build: $(sort -n build/evidence/memory.txt | tail -1) MB; swap: $(sysctl -n vm.swapusage)" | tee -a build/evidence/machine.log
       - name: Test
         run: |
