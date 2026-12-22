@@ -136,7 +136,7 @@ Status: IN_PROGRESS
   Evidence: Windows GPU, 2026-12-22, run and reported by the user on the PR branch: aurore_tests.exe "[gpu]", all tests passed, 309 assertions in 9 test cases. No separate statement on validation messages. No live editor or golden run: the shared loader only adds a format check, and the Vulkan declaration of the table is unchanged.
   PR: #8 https://github.com/etherhum/aurore-engine/pull/8
 
-- [ ] T008 — Separate portable events and surface ownership from Win32.
+- [~] T008 — Separate portable events and surface ownership from Win32.
   Weight: heavy
   Host: windows
   Depends on: T002
