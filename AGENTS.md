@@ -86,8 +86,8 @@ Shared rendering changes, uncertain visual scope and every milestone convergence
 require the full local suite (ADR-0040 Decision 7, amended 2026-12-17).
 
 CI ([ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) Decision 5): each code PR
-runs msvc-debug, clang-asan, changed-file clang-tidy, formatting and the state
-checks; documentation-only PRs (an explicit allowlist; unknown paths count as
+runs msvc-debug, clang-asan, macos-debug (the engine core on a hosted Mac), changed-file
+clang-tidy, formatting and the state checks; documentation-only PRs (an explicit allowlist; unknown paths count as
 code) run the state checks. A non-applicable check is not a passing test. The full matrix (five
 presets, whole-tree clang-tidy) runs daily, on dispatch and before a milestone
 converges. Main requires the fail-closed `quality-gate`; a failed daily full run
