@@ -230,13 +230,13 @@ target_link_libraries(aurore_cpu_tests
 
 # The shader directories test_gpu_layouts.cpp walks: every one whose shaders use a layout module.
 set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
-if (AURORE_BUILD_SAMPLES)
+if (AURORE_BUILD_SAMPLES AND NOT APPLE)
     foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
         string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
         add_dependencies(aurore_cpu_tests ${_aurore_sample}_shaders)
     endforeach ()
 else ()
-    # Without the samples, the shaders that use the records of layouts/demo.slang.
+    # Without those samples, the shaders that use the records of layouts/demo.slang.
     aurore_compile_shaders(aurore_cpu_tests
         SOURCES
             "${CMAKE_SOURCE_DIR}/shaders/atmosphere_check.frag.slang"
@@ -301,6 +301,17 @@ if (WIN32)
     target_compile_definitions(aurore_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
     target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe
         GPUOpen::VulkanMemoryAllocator aurore_compiler_options Catch2::Catch2WithMain)
+endif()
+
+# The Mac window backend, on SDL's dummy video driver: no display is needed. The hidden [gui]
+# cases need a user session. The CPU tests cannot link a native window.
+if (APPLE)
+    add_executable(aurore_platform_tests test_sdl_events.cpp test_sdl_window.cpp)
+    # Private headers: the translation of SDL's events.
+    target_include_directories(aurore_platform_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/platform/mac/src")
+    find_package(SDL3 CONFIG REQUIRED)
+    target_link_libraries(aurore_platform_tests PRIVATE aurore_platform SDL3::Headers
+        aurore_compiler_options Catch2::Catch2WithMain)
 endif()
 
 # The asset database's tests link aurore_assets alone, so its importers and decoders provably run
@@ -392,4 +403,12 @@ aurore_discover_module_tests(aurore_cpu_tests)
 aurore_discover_module_tests(aurore_shader_tests)
 if (TARGET aurore_tests)
     aurore_discover_module_tests(aurore_tests)
+endif()
+if (TARGET aurore_platform_tests)
+    aurore_discover_module_tests(aurore_platform_tests)
+endif()
+if (TARGET mac_platform_demo)
+    # A real AppKit window, never shown.
+    add_test(NAME mac_platform_demo COMMAND mac_platform_demo --hidden --frames 5)
+    set_tests_properties(mac_platform_demo PROPERTIES LABELS platform)
 endif()

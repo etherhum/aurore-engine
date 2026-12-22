@@ -115,6 +115,8 @@ public:
     // from Win32 Raw Input: unaccelerated, sub-pixel, independent of the
     // cursor position and of the window edges. +x is rightward, +y is
     // toward the user (Raw Input's own sign, like screen coordinates).
+    // On a Mac SDL reports it with the system's pointer acceleration, and
+    // only the captured mouse moves past the screen edges.
     // Reset to 0 every frame by InputSystem::begin_frame().
     [[nodiscard]] float mouse_delta_x() const noexcept {
         return mouse_delta_x_;

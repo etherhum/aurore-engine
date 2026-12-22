@@ -22,14 +22,16 @@ struct WindowDesc {
 // the platform layer as well as the RHI. The thread that creates the window
 // pumps it and destroys it (the main thread on a Mac). Native UI events reach
 // tool code only through a backend's private hook (win32_ui_hook.hpp on
-// Windows), never through this interface (ADR-0047 Decision 2).
+// Windows, sdl_ui_hook.hpp on a Mac), never through this interface (ADR-0047
+// Decision 2).
 class Window {
 public:
     virtual ~Window() = default;
 
-    // Creates the platform's concrete window implementation (currently
-    // Win32 only). Feeds keyboard, text and mouse events into `input` as they
-    // occur, through the shared WindowEventRouter.
+    // Creates the platform's concrete window implementation (Win32, or SDL3
+    // on a Mac). The Mac one is the only window of the process at a time and
+    // throws std::runtime_error when it cannot be created. Feeds keyboard, text and mouse events
+    // into `input` as they occur, through the shared WindowEventRouter.
     static std::unique_ptr<Window> create(const WindowDesc& desc, InputSystem& input);
 
     // Processes pending OS messages without blocking. Must be called once
