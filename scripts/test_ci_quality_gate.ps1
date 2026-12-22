@@ -31,24 +31,12 @@ function New-Needs([string]$Scope = 'full', [string]$Mode = 'delta') {
     return $needs
 }
 
-# An empty -Rejection means that the gate must accept.
+# Records one case. An empty -Rejection means that the gate must accept.
+$cases = [Collections.Generic.List[object]]::new()
 function Assert-Gate([string]$Name, [hashtable]$Needs, [string]$Rejection, [string]$GitHubEvent = 'pull_request') {
-    $saved = @{}
-    $variables = @{ NEEDS_JSON = ($Needs | ConvertTo-Json -Depth 6); BASE_SHA = $base; GITHUB_SHA = $tested
-        GITHUB_EVENT_NAME = $GitHubEvent; GITHUB_STEP_SUMMARY = (Join-Path $output 'summary.md') }
-    foreach ($key in $variables.Keys) {
-        $saved[$key] = [Environment]::GetEnvironmentVariable($key)
-        [Environment]::SetEnvironmentVariable($key, $variables[$key])
-    }
-    try {
-        $text = @(& (Get-Process -Id $PID).Path -NoProfile -File $gate -OutputDirectory $output 2>&1) -join "`n"
-        $code = $LASTEXITCODE
-    } finally { foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) } }
-    $proof = Get-Content -LiteralPath (Join-Path $output 'gate.json') -Raw | ConvertFrom-Json
-    $good = if ($Rejection) { $code -ne 0 -and -not $proof.accepted -and $text.Contains("REJECTED: $Rejection") }
-            else { $code -eq 0 -and $proof.accepted }
-    if ($good) { $script:passed++ }
-    else { $script:failed++; Write-Host "FAIL $Name (exit $code, expected '$Rejection')`n$text" }
+    $cases.Add([pscustomobject]@{ Name = $Name; Rejection = $Rejection; Directory = Join-Path $output $cases.Count
+        Environment = @{ NEEDS_JSON = ($Needs | ConvertTo-Json -Depth 6); BASE_SHA = $base; GITHUB_SHA = $tested
+            GITHUB_EVENT_NAME = $GitHubEvent } })
 }
 
 New-Item -ItemType Directory -Force -Path $output | Out-Null
@@ -87,6 +75,31 @@ try {
     $needs.scope.outputs.tested = 'c' * 40
     Assert-Gate 'the scope of another commit' $needs 'Scope does not describe this tested commit.'
     Assert-Gate 'a partial scheduled run' (New-Needs 'documentation' 'delta') 'Manual and scheduled runs must require full validation.' 'schedule'
+
+    # Each case is a process with its own environment, so they can run together.
+    $pwsh = (Get-Process -Id $PID).Path
+    $results = $cases | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
+        $case = $_
+        New-Item -ItemType Directory -Force -Path $case.Directory | Out-Null
+        $start = [Diagnostics.ProcessStartInfo]::new($using:pwsh)
+        foreach ($argument in '-NoProfile', '-File', $using:gate, '-OutputDirectory', $case.Directory) { $start.ArgumentList.Add($argument) }
+        foreach ($key in $case.Environment.Keys) { $start.Environment[$key] = $case.Environment[$key] }
+        $start.Environment['GITHUB_STEP_SUMMARY'] = Join-Path $case.Directory 'summary.md'
+        $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+        $process = [Diagnostics.Process]::Start($start)
+        $errors = $process.StandardError.ReadToEndAsync()
+        $text = $process.StandardOutput.ReadToEnd() + $errors.Result
+        $process.WaitForExit()
+        $file = Join-Path $case.Directory 'gate.json'
+        $proof = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json }
+        $good = if (-not $proof) { $false }
+                elseif ($case.Rejection) { $process.ExitCode -ne 0 -and -not $proof.accepted -and $text.Contains("REJECTED: $($case.Rejection)") }
+                else { $process.ExitCode -eq 0 -and $proof.accepted }
+        [pscustomobject]@{ Good = $good; Text = "FAIL $($case.Name) (exit $($process.ExitCode), expected '$($case.Rejection)')`n$text" }
+    }
+    $passed += @($results | Where-Object Good).Count
+    $failed += $cases.Count - @($results | Where-Object Good).Count
+    $results | Where-Object { -not $_.Good } | ForEach-Object { Write-Host $_.Text }
 
     # The gate can only judge the jobs that the workflow gives it.
     $workflow = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../.github/workflows/ci.yml') -Raw
