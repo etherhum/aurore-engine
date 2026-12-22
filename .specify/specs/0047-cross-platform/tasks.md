@@ -145,8 +145,10 @@ Status: IN_PROGRESS
   Read: platform.md, ADR-0027, engine/platform, engine/input, editor/editor_app.cpp, engine/rhi/vulkan and samples.
   Acceptance: Physical keys and text stay separate, capture is released on focus loss and teardown, and size changes reach rendering in pixels. No public raw-message hook or duplicate native window lifetime. Samples and editor still create valid surfaces.
   Validation: W input and editor tests, event order and Unicode, live platform sample and editor with mouse, keyboard, controller, resize, minimize and restore. G.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, 116ea79, Windows 11 x64, MSVC msvc-debug, AMD RX 7900 XTX. dev.ps1 test: 1449/1449, including test_window_events (7 cases: pump order, keys apart from text, control and capacity limits, capture releases on focus loss, move, resize and close, minimize and Retina-scale geometry, UTF-16 surrogates, NativeWindow validity). Platform 51, input 97, editor 657 and rhi 189 pass. The new platform consumer is built with windows.h shadowed. It failed with its #error when a public platform header included windows.h, and the probe was then reverted. format: 606 files pass. tidy: 350 files pass.
+  Evidence: Same revision, G: aurore_tests.exe "[gpu]": 9 cases, 309 assertions pass, no VUID. aurore golden compare, all 9 cases (clusters, courtyard, fog, foliage, grass, grass_low, noon, sunset, terrain): 0 changed pixels, validation=true, no diagnostics. Only the existing glTF extension warnings appear, in foliage and grass. Live editor on a temporary Sandbox copy with sky_scene (aurore-live-20261222-130234): wait-frames, capture and file.quit succeed after 395 frames. The log shows the Win32 surface and "exiting cleanly", with no error or warning. platform_demo and triangle_demo start, GameInput initializes and the swapchain is 1264x681 as before; no diagnostics.
+  Evidence: Pending, human: a physical session in the real editor and platform_demo. Mouse and keyboard, typed text with accents in an ImGui field, a controller, resize, minimize and restore, Play capture released by Alt+Tab and Escape.
+  PR: #9 https://github.com/etherhum/aurore-engine/pull/9
 
 - [ ] T009 — Run the Mac window and input sample.
   Weight: heavy
