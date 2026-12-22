@@ -44,6 +44,9 @@ constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kFullTurn = 2.0F * kPi;
 // Below this horizontal length a direction or a front has no yaw.
 constexpr float kNoHorizontal = 1e-6F;
+// A turn this close to a half-turn is one: atan2 may return -pi one unit in the last place short
+// (Apple's does), and rounding must not choose the side.
+constexpr float kHalfTurnTolerance = 1e-6F;
 
 } // namespace
 
@@ -60,7 +63,7 @@ glm::quat character_facing(const glm::quat& current, core::Vec3 direction,
     while (delta > kPi) {
         delta -= kFullTurn;
     }
-    while (delta <= -kPi) {
+    while (delta <= -kPi + kHalfTurnTolerance) {
         delta += kFullTurn;
     }
     const float step = std::clamp(delta, -max_step_radians, max_step_radians);
