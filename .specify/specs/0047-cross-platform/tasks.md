@@ -236,8 +236,10 @@ Status: IN_PROGRESS
   Read: ADR-0040 Decisions 1–2, editor/automation_pipe.cpp, automation_rpc.cpp, tools/aurore_cli and tests/test_automation_pipe.cpp.
   Acceptance: Mutual UID checks, private directory, simultaneous instances, bounded I/O, framing and cleanup work. Unsafe paths and peers are rejected. No network listener, raw shell expansion or false editor success.
   Validation: M real CLI and fixture over a Unix socket, peer rejection, malformed and partial frames, timeout, cancellation, stale endpoint and concurrent shutdown. W CLI, MCP, pipe, scenarios and capture checks.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, bee853fe, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3. Approval: ADR-0047 Decision 5. CTest: Debug 539/539, Release 531/531, 21 new cases in aurore_automation_tests. 6 run the real aurore tool or MCP bridge against a fixture process (real endpoint, JSON-RPC, registry and frame loop). 15 cover the socket: partial, malformed and oversized lines, unsafe folders, wrong peer, stale, foreign and simultaneous endpoints, timeouts, abandoned requests and shutdown under load.
+  Evidence: Same machine: 40 repeats of the socket cases, four at a time beside both full suites, no failure. ThreadSanitizer on them: no report. leaks on the fixture: 0. lsof: one Unix socket, no network one. Removing each protection in a copy (both user checks, process number, folder mode, link refusal, stale and live endpoint rules, teardown identity, stop signal, abandoned clients) makes a test fail or hang; for abandoned clients, two layers had to go.
+  Evidence: Limit: a second account was not available, so the peer refusals change the expected user, not the real one. A scenario, golden or MCP capture on Mac reports that it needs the Windows editor.
+  PR: #15 https://github.com/etherhum/aurore-engine/pull/15
 
 - [ ] T015 — Reconcile native CPU coverage and developer tooling.
   Weight: heavy
