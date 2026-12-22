@@ -18,24 +18,28 @@ if (AURORE_ENABLE_ASAN)
     endforeach()
 endif()
 
-# Compile every public RHI header in a consumer with the SDK entry points
-# shadowed, even when vcpkg or the Windows SDK makes them visible globally.
-set(_neutral_dir "${CMAKE_CURRENT_BINARY_DIR}/neutral")
-foreach (_header IN ITEMS vulkan/vulkan.h vulkan/vulkan_core.h vk_mem_alloc.h)
-    file(CONFIGURE OUTPUT "${_neutral_dir}/${_header}" CONTENT "#error Native header in a neutral RHI consumer\n")
-endforeach ()
-file(GLOB _rhi_headers CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/engine/rhi/include"
-    "${PROJECT_SOURCE_DIR}/engine/rhi/include/aurore/rhi/*.hpp")
-set(_consumer "")
-foreach (_header IN LISTS _rhi_headers)
-    string(APPEND _consumer "#include <${_header}>\n")
-endforeach ()
-file(CONFIGURE OUTPUT "${_neutral_dir}/consumer.cpp" CONTENT "${_consumer}")
-add_library(aurore_rhi_consumer OBJECT "${_neutral_dir}/consumer.cpp")
-target_include_directories(aurore_rhi_consumer BEFORE PRIVATE "${_neutral_dir}")
-target_link_libraries(aurore_rhi_consumer PRIVATE aurore_rhi aurore_compiler_options)
+if (NOT AURORE_CORE_ONLY)
+    # Compile every public RHI header in a consumer with the SDK entry points
+    # shadowed, even when vcpkg or the Windows SDK makes them visible globally.
+    set(_neutral_dir "${CMAKE_CURRENT_BINARY_DIR}/neutral")
+    foreach (_header IN ITEMS vulkan/vulkan.h vulkan/vulkan_core.h vk_mem_alloc.h)
+        file(CONFIGURE OUTPUT "${_neutral_dir}/${_header}" CONTENT "#error Native header in a neutral RHI consumer\n")
+    endforeach ()
+    file(GLOB _rhi_headers CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/engine/rhi/include"
+        "${PROJECT_SOURCE_DIR}/engine/rhi/include/aurore/rhi/*.hpp")
+    set(_consumer "")
+    foreach (_header IN LISTS _rhi_headers)
+        string(APPEND _consumer "#include <${_header}>\n")
+    endforeach ()
+    file(CONFIGURE OUTPUT "${_neutral_dir}/consumer.cpp" CONTENT "${_consumer}")
+    add_library(aurore_rhi_consumer OBJECT "${_neutral_dir}/consumer.cpp")
+    target_include_directories(aurore_rhi_consumer BEFORE PRIVATE "${_neutral_dir}")
+    target_link_libraries(aurore_rhi_consumer PRIVATE aurore_rhi aurore_compiler_options)
+endif()
 
-add_executable(aurore_cpu_tests
+# The engine core's cases: every platform runs them, against aurore_engine_core alone on macOS.
+# A file belongs here when it includes no renderer, RHI, editor or tool header.
+set(_cpu_test_sources
     smoke_test.cpp
     test_frame_allocator.cpp
     test_job_system.cpp
@@ -43,41 +47,9 @@ add_executable(aurore_cpu_tests
     test_input_actions.cpp
     test_tick_clock.cpp
     test_file_dialog_args.cpp
-    test_rhi_types.cpp
-    test_editor_gpu_timing.cpp
-    test_sampled_image.cpp
-    test_compute_job.cpp
-    test_bind_group.cpp
-    test_rhi_volumes.cpp
-    test_render_graph.cpp
-    test_async_compute.cpp
-    test_transient_memory.cpp
-    test_graph_barriers.cpp
-    test_shader_reflection.cpp
-    test_shader_permutation.cpp
-    test_shader_cache.cpp
-    test_shader_library.cpp
-    test_gpu_layouts.cpp
-    test_material_params.cpp
-    test_material_instance.cpp
-    test_light_data.cpp
-    test_atmosphere.cpp
-    test_fog.cpp
     test_vegetation_data.cpp
     test_vegetation_scatter.cpp
     test_vegetation_collision.cpp
-    test_environment_lighting.cpp
-    test_environment_filtering.cpp
-    test_environment_builder.cpp
-    test_shadow_cascade_data.cpp
-    test_cascade_math.cpp
-    test_cascade_view_projection.cpp
-    test_scene_renderer.cpp
-    test_scene_renderer_frame.cpp
-    test_scene_renderer_atmosphere.cpp
-    test_scene_renderer_post.cpp
-    test_scene_renderer_fog.cpp
-    test_scene_features.cpp
     test_entity.cpp
     test_sparse_set.cpp
     test_registry.cpp
@@ -92,24 +64,14 @@ add_executable(aurore_cpu_tests
     test_scene_migration.cpp
     test_terrain.cpp
     test_terrain_collision.cpp
-    test_terrain_drawing.cpp
-    test_vegetation_drawing.cpp
-    test_grass.cpp
-    test_quality.cpp
     test_asset_id.cpp
     test_core_fs.cpp
     test_core_utf8.cpp
     test_asset_metadata.cpp
     test_project.cpp
     test_asset_catalog.cpp
-    test_scene_assets_resolve.cpp
-    test_asset_kinds.cpp
     test_texture_asset.cpp
-    test_environment_asset.cpp
     test_material_asset.cpp
-    test_resident_assets.cpp
-    test_residency.cpp
-    test_sandbox_content.cpp
     test_tangent_generation.cpp
     test_gltf_tangents.cpp
     test_physics_backend.cpp
@@ -117,110 +79,166 @@ add_executable(aurore_cpu_tests
     test_physics_sphere_cast.cpp
     test_character_system.cpp
     test_camera_system.cpp
-    test_character_course.cpp
-    test_starter_scene.cpp
-    test_terrain_scene.cpp
-    test_vegetation_scene.cpp
-    test_display_poses.cpp
     test_physics_sync.cpp
     test_physics_eligibility.cpp
     test_camera_component.cpp
-    test_editor_selection.cpp
-    test_editor_viewport_pick.cpp
-    test_editor_dock_settings.cpp
     test_name.cpp
-    test_editor_entity_name.cpp
-    test_editor_edit_history.cpp
-    test_editor_entity_ops.cpp
-    test_editor_play_session.cpp
-    test_editor_play_editing.cpp
-    test_editor_play_input.cpp
-    test_editor_frame_selection.cpp
-    test_command_registry.cpp
-    test_automation_rpc.cpp
-    test_automation_commands.cpp
-    test_aurore_cli.cpp
-    test_mcp_capture.cpp
-    test_mcp_stdio.cpp
-    test_mcp_tools.cpp
-    test_session_commands.cpp
-    test_view_png.cpp
-    test_entity_commands.cpp
-    test_entity_data_commands.cpp
     test_log_ring.cpp
-    test_editor_menu_bar.cpp
-    test_editor_asset_resolution.cpp
-    test_editor_args.cpp
-    test_editor_asset_import.cpp
-    test_editor_environment_import.cpp
-    test_scene_clock.cpp
-    test_editor_scene_draws.cpp
-    test_editor_display_world.cpp
-    test_editor_builtin_cube.cpp
-    test_editor_light_feed.cpp
-    test_editor_terrain_feed.cpp
-    test_editor_vegetation_feed.cpp
-    test_editor_light_marker.cpp
-    test_editor_material_authoring.cpp
-    test_editor_collider_outline.cpp
-    test_editor_physics_authoring.cpp
-    test_editor_character_authoring.cpp
-    test_editor_camera_authoring.cpp
-    test_editor_asset_browser.cpp
-    test_editor_thumbnail_cache.cpp
-    test_editor_preview_state.cpp
-    test_editor_preview_geometry.cpp
-    test_editor_model_preview.cpp
-    test_editor_placement.cpp
-    test_editor_environment.cpp
-    test_editor_sky.cpp
-    test_editor_fog.cpp
-    test_editor_terrain_authoring.cpp
-    test_editor_terrain_paint.cpp
-    test_editor_terrain_sculpt.cpp
-    test_editor_vegetation_authoring.cpp
     test_mesh_bounds.cpp
     test_gltf_import.cpp
-    test_mesh_upload.cpp
-    test_asset_import_project.cpp
 )
+if (NOT AURORE_CORE_ONLY)
+    list(APPEND _cpu_test_sources
+        test_rhi_types.cpp
+        test_editor_gpu_timing.cpp
+        test_sampled_image.cpp
+        test_compute_job.cpp
+        test_bind_group.cpp
+        test_rhi_volumes.cpp
+        test_render_graph.cpp
+        test_async_compute.cpp
+        test_transient_memory.cpp
+        test_graph_barriers.cpp
+        test_shader_reflection.cpp
+        test_shader_permutation.cpp
+        test_shader_cache.cpp
+        test_shader_library.cpp
+        test_gpu_layouts.cpp
+        test_material_params.cpp
+        test_material_instance.cpp
+        test_light_data.cpp
+        test_atmosphere.cpp
+        test_fog.cpp
+        test_environment_lighting.cpp
+        test_environment_filtering.cpp
+        test_environment_builder.cpp
+        test_shadow_cascade_data.cpp
+        test_cascade_math.cpp
+        test_cascade_view_projection.cpp
+        test_scene_renderer.cpp
+        test_scene_renderer_frame.cpp
+        test_scene_renderer_atmosphere.cpp
+        test_scene_renderer_post.cpp
+        test_scene_renderer_fog.cpp
+        test_scene_features.cpp
+        test_terrain_drawing.cpp
+        test_vegetation_drawing.cpp
+        test_grass.cpp
+        test_quality.cpp
+        test_scene_assets_resolve.cpp
+        test_asset_kinds.cpp
+        test_environment_asset.cpp
+        test_resident_assets.cpp
+        test_residency.cpp
+        test_sandbox_content.cpp
+        test_character_course.cpp
+        test_starter_scene.cpp
+        test_terrain_scene.cpp
+        test_vegetation_scene.cpp
+        test_display_poses.cpp
+        test_editor_selection.cpp
+        test_editor_viewport_pick.cpp
+        test_editor_dock_settings.cpp
+        test_editor_entity_name.cpp
+        test_editor_edit_history.cpp
+        test_editor_entity_ops.cpp
+        test_editor_play_session.cpp
+        test_editor_play_editing.cpp
+        test_editor_play_input.cpp
+        test_editor_frame_selection.cpp
+        test_command_registry.cpp
+        test_automation_rpc.cpp
+        test_automation_commands.cpp
+        test_aurore_cli.cpp
+        test_mcp_capture.cpp
+        test_mcp_stdio.cpp
+        test_mcp_tools.cpp
+        test_session_commands.cpp
+        test_view_png.cpp
+        test_entity_commands.cpp
+        test_entity_data_commands.cpp
+        test_editor_menu_bar.cpp
+        test_editor_asset_resolution.cpp
+        test_editor_args.cpp
+        test_editor_asset_import.cpp
+        test_editor_environment_import.cpp
+        test_scene_clock.cpp
+        test_editor_scene_draws.cpp
+        test_editor_display_world.cpp
+        test_editor_builtin_cube.cpp
+        test_editor_light_feed.cpp
+        test_editor_terrain_feed.cpp
+        test_editor_vegetation_feed.cpp
+        test_editor_light_marker.cpp
+        test_editor_material_authoring.cpp
+        test_editor_collider_outline.cpp
+        test_editor_physics_authoring.cpp
+        test_editor_character_authoring.cpp
+        test_editor_camera_authoring.cpp
+        test_editor_asset_browser.cpp
+        test_editor_thumbnail_cache.cpp
+        test_editor_preview_state.cpp
+        test_editor_preview_geometry.cpp
+        test_editor_model_preview.cpp
+        test_editor_placement.cpp
+        test_editor_environment.cpp
+        test_editor_sky.cpp
+        test_editor_fog.cpp
+        test_editor_terrain_authoring.cpp
+        test_editor_terrain_paint.cpp
+        test_editor_terrain_sculpt.cpp
+        test_editor_vegetation_authoring.cpp
+        test_mesh_upload.cpp
+        test_asset_import_project.cpp
+    )
+endif()
+add_executable(aurore_cpu_tests ${_cpu_test_sources})
 
 target_compile_definitions(aurore_cpu_tests
     PRIVATE
-        AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
         AURORE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-        AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
         AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
         AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"
         AURORE_IMAGE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/images"
-        AURORE_GPU_LAYOUT_PROBES_DIR="${CMAKE_BINARY_DIR}/engine/gpu_layouts/probes"
 )
-
-# The shader directories test_gpu_layouts.cpp walks: every one whose shaders use a layout module.
-set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
-if (AURORE_BUILD_SAMPLES)
-    foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
-        string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
-        add_dependencies(aurore_cpu_tests ${_aurore_sample}_shaders)
-    endforeach ()
-endif ()
-target_compile_definitions(aurore_cpu_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
-
-# stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of
-# test_vegetation_scene.cpp (0038:T004b); its implementation lives in that test file only.
-find_package(Stb REQUIRED)
-target_include_directories(aurore_cpu_tests BEFORE PRIVATE "${_neutral_dir}")
-target_include_directories(aurore_cpu_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
-add_dependencies(aurore_cpu_tests aurore_rhi_consumer)
-
 target_link_libraries(aurore_cpu_tests
     PRIVATE
-        aurore_editor_core
-        aurore_cli_core
-        aurore_gpu_layout_gen_core
+        aurore_engine_core
         aurore_compiler_options
         Catch2::Catch2WithMain
 )
+
+if (NOT AURORE_CORE_ONLY)
+    target_compile_definitions(aurore_cpu_tests
+        PRIVATE
+            AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
+            AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
+            AURORE_GPU_LAYOUT_PROBES_DIR="${CMAKE_BINARY_DIR}/engine/gpu_layouts/probes"
+    )
+
+    # The shader directories test_gpu_layouts.cpp walks: every one whose shaders use a layout module.
+    set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
+    if (AURORE_BUILD_SAMPLES)
+        foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
+            string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
+            add_dependencies(aurore_cpu_tests ${_aurore_sample}_shaders)
+        endforeach ()
+    endif ()
+    target_compile_definitions(aurore_cpu_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
+
+    # stb_image_write (the stb port aurore_assets already finds) encodes the merged foliage textures of
+    # test_vegetation_scene.cpp (0038:T004b); its implementation lives in that test file only.
+    find_package(Stb REQUIRED)
+    target_include_directories(aurore_cpu_tests BEFORE PRIVATE "${_neutral_dir}")
+    target_include_directories(aurore_cpu_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
+    add_dependencies(aurore_cpu_tests aurore_rhi_consumer)
+    target_link_libraries(aurore_cpu_tests
+        PRIVATE
+            aurore_editor_core
+            aurore_cli_core
+            aurore_gpu_layout_gen_core
+    )
+endif()
 
 if (TARGET aurore_shader_tools)
     add_executable(aurore_shader_tests

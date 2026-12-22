@@ -250,6 +250,12 @@ TEST_CASE("The facing rule turns toward the direction by at most one step on the
         CHECK_THAT(yaw_degrees(character_facing(Quat{1.0F, 0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F},
                                                 kTurnStep)),
                    WithinAbs(12.0, 1e-4));
+        // Whichever way rounding moves it, on every platform.
+        for (const float x : {-1e-7F, -0.0F, 0.0F, 1e-7F}) {
+            CHECK_THAT(yaw_degrees(character_facing(Quat{1.0F, 0.0F, 0.0F, 0.0F}, {x, 0.0F, 1.0F},
+                                                    kTurnStep)),
+                       WithinAbs(12.0, 1e-4));
+        }
     }
     SECTION("no horizontal direction keeps the rotation exactly, tilt included") {
         const Quat tilted = glm::normalize(Quat{0.9F, 0.3F, 0.2F, 0.1F});

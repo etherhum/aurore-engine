@@ -3,7 +3,10 @@
 function(aurore_check_layering)
     set(check "")
     set(roots aurore_ecs aurore_world aurore_procedural aurore_scene_io aurore_simulation
-        aurore_assets aurore_asset_tests aurore_rhi_consumer aurore_cpu_tests)
+        aurore_assets aurore_asset_tests aurore_cpu_tests)
+    if (TARGET aurore_rhi_consumer)
+        list(APPEND roots aurore_rhi_consumer)
+    endif()
     if (TARGET aurore_rhi_vulkan)
         # A disconnected, deliberately bad link. Exercise the same traversal
         # and predicate as the real CPU executable without changing its links.

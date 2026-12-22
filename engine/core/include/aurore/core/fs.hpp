@@ -15,8 +15,9 @@ namespace aurore::core::fs {
 // Replaces `path` with `bytes` (ADR-0042 Decision 5): the bytes go to a temporary file in the same
 // directory, which is flushed to disk and then moved over the target in one step (on Windows
 // MoveFileExW with REPLACE_EXISTING | WRITE_THROUGH, retried briefly while another process holds
-// the target open). A failure at any point leaves the previous file untouched and removes the
-// temporary file; a crash may leave a `<name>.<random>.tmp` file beside it, never a torn target.
+// the target open; elsewhere rename, then a flush of the directory). A failure at any point leaves
+// the previous file untouched and removes the temporary file; a crash may leave a
+// `<name>.<random>.tmp` file beside it, never a torn target.
 [[nodiscard]] std::expected<void, Error> write_atomic(const std::filesystem::path& path,
                                                       std::span<const std::uint8_t> bytes);
 [[nodiscard]] std::expected<void, Error> write_atomic(const std::filesystem::path& path,

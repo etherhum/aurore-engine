@@ -2,7 +2,8 @@
 // transform maths the culling shader mirrors, the vegetation buffer's layout and arguments, the
 // VegetationParams record, and the scene renderer's culling pass and indirect draws on the fakes;
 // 0038:T003a (ADR-0037 section 5): the wind's clock, record, foliage word and bending maths that
-// shaders/wind.slang mirrors, and the FOLIAGE pipelines the plants draw with.
+// shaders/wind.slang mirrors, and the FOLIAGE pipelines the plants draw with; 0038:T004a: a tree's
+// trunk body agrees with the drawn plant.
 
 #include <aurore/core/camera.hpp>
 #include <aurore/lighting/light_data.hpp>
@@ -10,9 +11,13 @@
 #include <aurore/scene_renderer/scene_renderer.hpp>
 #include <aurore/scene_renderer/vegetation_logic.hpp>
 #include <aurore/shader_system/shader_library.hpp>
+#include <aurore/world/components.hpp>
+#include <aurore/world/vegetation.hpp>
+#include <aurore/world/vegetation_data.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -22,6 +27,7 @@
 #include <numbers>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "counting_device.hpp"
@@ -808,4 +814,44 @@ TEST_CASE("a renderer without the vegetation pass creates no FOLIAGE or grass pi
     // blades' pipeline per mode (0038:T003b) and their caster (0038:T005b).
     CHECK(with_device.graphics_pipelines_created() ==
           without_device.graphics_pipelines_created() + (kLitVariantCount * 3) + 2 + 3 + 1);
+}
+
+TEST_CASE("A tree's trunk body is placed, turned and scaled like the drawn plant",
+          "[vegetation][physics][tree_collision]") {
+    using Catch::Matchers::WithinAbs;
+    constexpr float kTolerance = 1.0e-5F;
+    world::PlantType tree;
+    tree.name = "tree";
+    tree.tree = true;
+    tree.trunk = world::Collider{.center = {0.2F, 1.5F, -0.1F},
+                                 .shape = physics::BoxShape{.half_extents = {0.3F, 1.5F, 0.4F}}};
+    const world::PlantInstance instance{
+        .plant_type = 0, .position = {4.0F, 2.0F, -3.0F}, .yaw = 0.7F, .scale = 1.5F};
+
+    const physics::BodyDesc body = world::tree_trunk_body(tree, instance);
+    CHECK(body.motion_type == physics::MotionType::Static);
+    CHECK(body.position == core::Vec3{4.0F, 2.0F, -3.0F});
+    const auto& box = std::get<physics::BoxShape>(body.shape);
+    CHECK_THAT(box.half_extents.x, WithinAbs(0.45F, kTolerance));
+    CHECK_THAT(box.half_extents.y, WithinAbs(2.25F, kTolerance));
+    CHECK_THAT(box.half_extents.z, WithinAbs(0.6F, kTolerance));
+
+    // The trunk's centre and axes in the world agree with the drawn plant's model matrix.
+    const VegetationInstance drawn{
+        .plant_type = 0, .position = {4.0F, 2.0F, -3.0F}, .yaw = 0.7F, .scale = 1.5F};
+    const auto model = vegetation_instance_model(drawn, core::Mat4{1.0F});
+    const core::Vec3 drawn_centre = core::Vec3(model * glm::vec4(tree.trunk.center, 1.0F));
+    const core::Vec3 body_centre = body.position + (body.rotation * body.shape_offset);
+    CHECK(glm::length(body_centre - drawn_centre) < kTolerance);
+    const core::Vec3 drawn_x = core::Vec3(model * glm::vec4(1.0F, 0.0F, 0.0F, 0.0F)) / 1.5F;
+    CHECK(glm::length((body.rotation * core::Vec3{1.0F, 0.0F, 0.0F}) - drawn_x) < kTolerance);
+
+    // A sphere trunk scales its radius.
+    tree.trunk = world::Collider{.center = {0.0F, 0.5F, 0.0F},
+                                 .shape = physics::SphereShape{.radius = 0.4F}};
+    const physics::BodyDesc sphere = world::tree_trunk_body(
+        tree, world::PlantInstance{
+                  .plant_type = 0, .position = {0.0F, 0.0F, 0.0F}, .yaw = 0.0F, .scale = 2.0F});
+    CHECK_THAT(std::get<physics::SphereShape>(sphere.shape).radius, WithinAbs(0.8F, kTolerance));
+    CHECK_THAT(sphere.shape_offset.y, WithinAbs(1.0F, kTolerance));
 }

@@ -6,6 +6,8 @@
 #   scripts/bootstrap_mac.sh probe           check, then build and run tools/mac_probe and compile
 #                                            shaders to Metal libraries, reusing built dependencies
 #   scripts/bootstrap_mac.sh probe --clean   the same, building every dependency from source
+#   scripts/bootstrap_mac.sh env             check what an engine build needs and print its environment
+#                                            as export commands (scripts/dev.sh evaluates them)
 #
 # Never needs sudo and installs nothing outside AURORE_TOOLS_ROOT (default ~/Library/Caches/Aurore).
 # Xcode, its Metal toolchain, CMake and Ninja are manual prerequisites: docs/setup/macos.md.
@@ -77,7 +79,7 @@ check_tool() {
 }
 
 check_xcode() {
-    local xcode metal
+    local xcode
     if ! xcode=$(xcodebuild -version 2>/dev/null); then
         fail Xcode "no usable Xcode at $DEVELOPER_DIR; the Command Line Tools have no Metal compiler. Install Xcode, open it once, or set DEVELOPER_DIR."
         return
@@ -94,6 +96,10 @@ check_xcode() {
     export SDKROOT CC CXX
     pass "macOS SDK" "$(xcrun --sdk macosx --show-sdk-version) ($SDKROOT)"
     pass AppleClang "$("$CXX" --version | head -1) ($CXX)"
+}
+
+check_metal() {
+    local metal
     if metal=$(xcrun --sdk macosx metal --version 2>/dev/null); then
         pass Metal "$(echo "$metal" | head -1), sha256 $(digest "$(metal_binary)")"
     else
@@ -118,6 +124,26 @@ check_vcpkg() {
     pass vcpkg "$("$vcpkg_root/vcpkg" version | sed -n '1s/.*version //p') at $head ($vcpkg_root)"
 }
 
+# What configuring and building the engine core needs: no slangc and no Metal toolchain.
+check_build_tools() {
+    check_xcode
+    check_tool CMake "$(command -v cmake || true)" 3.28 --version
+    check_tool Ninja "$(command -v ninja || true)" 1.11 --version
+    check_vcpkg
+}
+
+finish_check() { [ "$failures" -eq 0 ] || die "$failures prerequisite(s) failed. See docs/setup/macos.md."; }
+
+# Only the exports go to stdout.
+print_environment() {
+    check_build_tools >/dev/null
+    finish_check
+    mkdir -p "$tools_root/vcpkg-binary"
+    printf 'export %s=%q\n' DEVELOPER_DIR "$DEVELOPER_DIR" SDKROOT "$SDKROOT" CC "$CC" CXX "$CXX" \
+        VCPKG_ROOT "$vcpkg_root" \
+        VCPKG_BINARY_SOURCES "${VCPKG_BINARY_SOURCES:-clear;files,$tools_root/vcpkg-binary,readwrite}"
+}
+
 check() {
     local build
     failures=0
@@ -127,13 +153,11 @@ check() {
     case "$build" in
         *[abcdefghijklmnopqrstuvwxyz]) printf '[WARN] %-16s %s\n' macOS "$build is a beta. ADR-0047 supports the current public release: record evidence there." ;;
     esac
-    check_xcode
-    check_tool CMake "$(command -v cmake || true)" 3.28 --version
-    check_tool Ninja "$(command -v ninja || true)" 1.11 --version
+    check_build_tools
+    [ -z "${SDKROOT:-}" ] || check_metal
     check_tool slangc "$slangc" "=$slang_version" -version
     [ ! -f "$slangc" ] || pass "slangc digest" "sha256 $(digest "$slangc")"
-    check_vcpkg
-    [ "$failures" -eq 0 ] || die "$failures prerequisite(s) failed. See docs/setup/macos.md."
+    finish_check
 }
 
 install() {
@@ -236,7 +260,8 @@ probe() {
 case "${1:-}${2:+ $2}" in
     install) require_native_host; install ;;
     check) require_native_host; select_xcode; check ;;
+    env) require_native_host; select_xcode; print_environment ;;
     probe) require_native_host; select_xcode; probe 0 ;;
     "probe --clean") require_native_host; select_xcode; probe 1 ;;
-    *) sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

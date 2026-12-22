@@ -21,7 +21,10 @@
     },
     "imguizmo",
     "tinygltf",
-    "joltphysics",
+    {
+      "name": "joltphysics",
+      "features": [{ "name": "rtti", "platform": "osx" }]
+    },
     "mikktspace",
     { "name": "gameinput", "platform": "windows" },
     { "name": "sdl3", "platform": "osx" }

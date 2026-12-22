@@ -4,6 +4,11 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include <aurore/core/asset_id.hpp>
@@ -13,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <string>
 #include <system_error>
@@ -118,30 +124,80 @@ std::expected<void, Error> replace_target(const std::filesystem::path& temporary
 
 #else
 
+std::string errno_text() {
+    return std::generic_category().message(errno);
+}
+
+int open_retrying(const std::filesystem::path& path, int flags) {
+    constexpr mode_t kMode = 0666; // the umask applies, as for any new file
+    int file = -1;
+    do {
+        file = ::open(path.c_str(), flags | O_CLOEXEC, kMode);
+    } while (file < 0 && errno == EINTR);
+    return file;
+}
+
+// Flushes `file` to the disk. On macOS fsync leaves the data in the drive's cache; F_FULLFSYNC
+// empties it, and fsync is the documented fallback for a volume without it (a network share).
+bool flush_to_disk(int file) {
+#ifdef F_FULLFSYNC
+    if (::fcntl(file, F_FULLFSYNC) == 0) {
+        return true;
+    }
+#endif
+    int result = -1;
+    do {
+        result = ::fsync(file);
+    } while (result != 0 && errno == EINTR);
+    return result == 0;
+}
+
+// Creates the temporary file, writes every byte and flushes it to the disk.
 std::expected<void, Error> write_temporary(const std::filesystem::path& temporary,
                                            const std::filesystem::path& target,
                                            std::span<const std::uint8_t> bytes) {
-    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-        return std::unexpected(io_error(target, "cannot create a temporary file"));
+    const int file = open_retrying(temporary, O_WRONLY | O_CREAT | O_EXCL);
+    if (file < 0) {
+        return std::unexpected(io_error(target, "cannot create a temporary file: " + errno_text()));
     }
-    out.write(reinterpret_cast<const char*>(bytes.data()),
-              static_cast<std::streamsize>(bytes.size()));
-    out.flush();
-    if (!out.good()) {
-        return std::unexpected(io_error(target, "the write failed"));
+    std::expected<void, Error> result;
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        constexpr std::size_t kMaxChunk = 1U << 30U; // macOS refuses more than INT_MAX bytes
+        const ssize_t written =
+            ::write(file, bytes.data() + offset, std::min(bytes.size() - offset, kMaxChunk));
+        if (written < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            result = std::unexpected(io_error(target, errno_text()));
+            break;
+        }
+        offset += static_cast<std::size_t>(written);
     }
-    return {};
+    if (result && !flush_to_disk(file)) {
+        result = std::unexpected(io_error(target, "cannot flush: " + errno_text()));
+    }
+    // EINTR still closes the file, and its bytes are already on the disk.
+    if (::close(file) != 0 && errno != EINTR && result) {
+        result = std::unexpected(io_error(target, "cannot close: " + errno_text()));
+    }
+    return result;
 }
 
-// POSIX rename replaces atomically; the fsync of the file and directory arrives with the macOS
-// port (M46).
+// rename replaces the target in one step. Flushing the directory makes the new name survive a
+// power loss; without it the previous file may come back, still whole, so a failure there is not
+// an error: the new content is already in place.
 std::expected<void, Error> replace_target(const std::filesystem::path& temporary,
                                           const std::filesystem::path& target) {
-    std::error_code ec;
-    std::filesystem::rename(temporary, target, ec);
-    if (ec) {
-        return std::unexpected(io_error(target, "cannot replace it: " + ec.message()));
+    if (::rename(temporary.c_str(), target.c_str()) != 0) {
+        return std::unexpected(io_error(target, "cannot replace it: " + errno_text()));
+    }
+    const std::filesystem::path parent = target.parent_path();
+    const int directory = open_retrying(parent.empty() ? "." : parent, O_RDONLY | O_DIRECTORY);
+    if (directory >= 0) {
+        flush_to_disk(directory);
+        ::close(directory);
     }
     return {};
 }

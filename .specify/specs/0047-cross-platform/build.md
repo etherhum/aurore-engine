@@ -33,9 +33,22 @@ Unverified here: actual installed Xcode, binary availability of the matching Sla
 
 A temporary build of core, ECS, physics, world, input, simulation, procedural and scene I/O with AppleClang
 ran 109 test cases on the M2 Pro. 108 passed, with Jolt 5.6.0 and with 5.7.0. It was not a repository preset,
-so it is not T004 evidence. Two points need a decision there:
+so it is not T004 evidence. It raised two points, settled in T004:
 
-- The vcpkg Jolt library has no RTTI on macOS, so `JoltJobs` fails to link: "typeinfo for
-  JPH::JobSystemWithBarrier" is undefined. Compiling `jolt_jobs.cpp` with `-fno-rtti` links. The port also has an `rtti` feature.
-- `tests/test_character_system.cpp:252` turns by -12 degrees instead of 12. The target is exactly half a turn
-  away, so the sign comes from rounding. Both Jolt versions give the same result.
+- The vcpkg Jolt library has no RTTI on macOS, so `JoltJobs` failed to link: "typeinfo for
+  JPH::JobSystemWithBarrier" was undefined. `vcpkg.json` turns on the port's `rtti` feature on macOS only.
+  Compiling `jolt_jobs.cpp` with `-fno-rtti` also links, but libc++ gives `std::function` another virtual table
+  without RTTI, so one library would mix two layouts.
+- `tests/test_character_system.cpp` turned by -12 degrees instead of 12 at an exact half-turn. Apple's
+  `atan2f(-0, -1)` returns -pi one unit in the last place short (-0x1.921fb4p+1), so the wrap into (-pi, pi] missed it.
+  `character_facing` now takes a turn within 1e-6 rad of a half-turn as one, which keeps the rule of ADR-0031.
+
+## Boundary after T004
+
+On macOS the root `CMakeLists.txt` sets `AURORE_CORE_ONLY`: `aurore_engine_core` (core, assets, ECS, world,
+procedural, scene I/O, physics, input, simulation and the common part of platform), its 46 test files and the benchmarks.
+Windows builds the same target inside `aurore_engine_cpu`. In `tests/CMakeLists.txt` a new test file goes
+in the first list when it includes no renderer, RHI, editor or tool header.
+
+For T015: a trial with the switch off and slangc on PATH compiled the other CPU test files with AppleClang. One
+source failed, `editor/automation_rpc.cpp`: this libc++ has no `<spanstream>`. Nothing was linked or run.
