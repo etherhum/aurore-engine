@@ -530,3 +530,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Workaround:** remove the unused plant type or give it one plant.
 - **Exit:** skip draws whose type has no instance in `vegetation_feature.cpp`, with a regression test and a clean validation log for the reproduction.
 - **Resolution:** `VegetationFeature` skips the draws of plant types without instances in the lit and shadow passes ([regression test](../tests/test_vegetation_drawing.cpp)). The 50,000-tree scene that logged 10 validation errors replays with none on the RX 7900 XTX, and the grass, grass_low and foliage golden cases are unchanged.
+
+## KI-0025 — Jolt 5.6.0 simulates wrongly when built with MSVC 14.52
+
+- **Status:** fix in this change (2026-12-22), was high. Found by the first full CI run on hosted machines ([run 50924026106](https://github.com/etherhum/aurore-engine/actions/runs/50924026106), commit 1ffb6f41).
+- **Reproduction:** build vcpkg's joltphysics 5.6.0 with MSVC 19.52.37032 and run the physics tests against its Release library. 24 tests fail in `clang-release` and in `clang-ubsan`: a unit box rests at about 0.67 m instead of 0.50 m. The same tests pass with MSVC 19.51.36252.
+- **Cause:** with `/fp:fast`, MSVC 14.52 replaces -0.0f with 0.0f in Jolt's quaternion product and sign flips ([Jolt #2222](https://github.com/jrouwe/JoltPhysics/pull/2222)). The engine's own code is not involved.
+- **Exit:** the five presets pass with Jolt 5.7.0, which contains the upstream fix ([ADR-0004](decisions/ADR-0004-physics-backend.md), amendment of 2026-12-22).

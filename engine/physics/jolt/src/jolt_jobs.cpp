@@ -26,6 +26,19 @@ JoltJobs::JobHandle JoltJobs::CreateJob(const char* name, JPH::ColorArg color,
     return handle;
 }
 
+void JoltJobs::CreateJobs(const char* name, JPH::ColorArg color, const JobFunction& work,
+                          JobHandle* handles, JPH::uint32 count, JPH::uint32 dependencies) {
+    // Every handle must be set before any job runs: a running job may use its siblings' handles.
+    for (JPH::uint32 i = 0; i < count; ++i) {
+        handles[i] = JobHandle(new Job(name, color, this, work, dependencies));
+    }
+    if (dependencies == 0) {
+        for (JPH::uint32 i = 0; i < count; ++i) {
+            QueueJob(handles[i].GetPtr());
+        }
+    }
+}
+
 void JoltJobs::FreeJob(Job* job) {
     delete job;
 }

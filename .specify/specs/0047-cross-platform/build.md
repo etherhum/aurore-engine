@@ -28,3 +28,14 @@ Paths below are relative to the repository root. These are proposed choices.
 4. **Heavy, test parity after 2–3.** Inventory cases by name, module and host. Require discovered and passing portable cases on arm64 including real Jolt and independent assets. Report every platform-specific exclusion with reason and alternate host coverage. Fail on missing or zero tests. Keep all Windows GPU, editor and sanitizer checks. A Mac CPU run establishes no Metal rendering claim.
 
 Unverified here: actual installed Xcode, binary availability of the matching Slang revision, arm64 port compilation, sanitizer compatibility, peak memory, case parity and timings. Resolve these before declaring the Mac build supported.
+
+## Findings for T004 (2026-12-22)
+
+A temporary build of core, ECS, physics, world, input, simulation, procedural and scene I/O with AppleClang
+ran 109 test cases on the M2 Pro. 108 passed, with Jolt 5.6.0 and with 5.7.0. It was not a repository preset,
+so it is not T004 evidence. Two points need a decision there:
+
+- The vcpkg Jolt library has no RTTI on macOS, so `JoltJobs` fails to link: "typeinfo for
+  JPH::JobSystemWithBarrier" is undefined. Compiling `jolt_jobs.cpp` with `-fno-rtti` links. The port also has an `rtti` feature.
+- `tests/test_character_system.cpp:252` turns by -12 degrees instead of 12. The target is exactly half a turn
+  away, so the sign comes from rounding. Both Jolt versions give the same result.
