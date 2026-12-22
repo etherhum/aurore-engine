@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
-#include <span>
 #include <stdexcept>
 
 namespace aurore::editor::ui {
@@ -68,11 +67,10 @@ constexpr float kClipSpan = 2.0F;
     // One resize and plain pointers: a frame holds thousands of indices, and the checked
     // accessors of a Debug build would cost more than the rest of the UI frame.
     indices.resize(first + command.ElemCount);
-    const std::span<const ImDrawIdx> source(list.IdxBuffer.Data + command.IdxOffset,
-                                            command.ElemCount);
+    const ImDrawIdx* const source = list.IdxBuffer.Data + command.IdxOffset;
     std::uint32_t* const target = indices.data() + first;
-    for (std::size_t i = 0; i < source.size(); ++i) {
-        const std::size_t local = std::size_t{source.data()[i]} + command.VtxOffset;
+    for (std::uint32_t i = 0; i < command.ElemCount; ++i) {
+        const std::size_t local = std::size_t{source[i]} + command.VtxOffset;
         if (local >= vertices) {
             indices.resize(first);
             return false;
