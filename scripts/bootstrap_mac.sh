@@ -124,13 +124,14 @@ check_vcpkg() {
     pass vcpkg "$("$vcpkg_root/vcpkg" version | sed -n '1s/.*version //p') at $head ($vcpkg_root)"
 }
 
-# What configuring and building needs: slangc for the shaders and their C++ layouts, no Metal toolchain yet.
+# What configuring and building needs: slangc and the Metal compiler for the shader libraries.
 check_build_tools() {
     check_xcode
     check_tool CMake "$(command -v cmake || true)" 3.28 --version
     check_tool Ninja "$(command -v ninja || true)" 1.11 --version
     check_vcpkg
     check_tool slangc "$slangc" "=$slang_version" -version
+    [ -z "${SDKROOT:-}" ] || check_metal
 }
 
 finish_check() { [ "$failures" -eq 0 ] || die "$failures prerequisite(s) failed. See docs/setup/macos.md."; }
@@ -155,7 +156,6 @@ check() {
         *[abcdefghijklmnopqrstuvwxyz]) printf '[WARN] %-16s %s\n' macOS "$build is a beta. ADR-0047 supports the current public release: record evidence there." ;;
     esac
     check_build_tools
-    [ -z "${SDKROOT:-}" ] || check_metal
     [ ! -f "$slangc" ] || pass "slangc digest" "sha256 $(digest "$slangc")"
     finish_check
 }
@@ -195,8 +195,8 @@ sample_memory() {
     done
 }
 
-# One shader per stage: Slang to Metal source, then Apple's compiler to a library. 0047:T007
-# compiles every permutation.
+# One shader per stage: Slang to Metal source, then Apple's compiler to a library. The engine build
+# compiles every permutation (cmake/AuroreShaders.cmake).
 probe_shaders() {
     local out=$1 name library
     mkdir -p "$out"

@@ -63,6 +63,9 @@ TEST_CASE("a pipeline refuses shader code of another format or stage", "[rhi]") 
     CHECK(refused(shader(ShaderFormat::Spirv, 0), ShaderStage::Vertex, ShaderFormat::Spirv));
     CHECK_FALSE(refused(shader(ShaderFormat::MetalSource, 7), ShaderStage::Vertex,
                         ShaderFormat::MetalSource));
+    // Not a library: its first bytes are not "MTLB".
+    CHECK(refused(shader(ShaderFormat::MetalLibrary, 7), ShaderStage::Vertex,
+                  ShaderFormat::MetalLibrary));
 }
 
 TEST_CASE("RHI Usage flag bitwise operations", "[rhi]") {

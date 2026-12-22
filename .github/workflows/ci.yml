@@ -380,7 +380,6 @@ jobs:
             ${{ runner.temp }}/aurore-sccache
           key: build-macos-debug-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: build-macos-debug-
-      # Metal is recorded for 0047:T007. The build does not need it yet, so it never fails here.
       - name: Record the machine
         run: |
           mkdir -p build/evidence
@@ -391,7 +390,7 @@ jobs:
             df -h "$RUNNER_TEMP" | tail -1
             cmake --version | head -1
             echo "Ninja $(ninja --version), PowerShell $(pwsh --version)"
-            echo "Metal toolchain: $(xcrun --sdk macosx metal --version 2>&1 | head -1 || true)"
+            echo "Metal toolchain: $(xcrun --sdk macosx metal --version 2>&1 | head -1)"
           } | tee build/evidence/machine.log
       - name: Configure
         run: scripts/dev.sh configure 2>&1 | tee build/evidence/macos-debug-configure.log

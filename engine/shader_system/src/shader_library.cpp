@@ -89,6 +89,8 @@ ShaderLibrary::ShaderLibrary(const std::filesystem::path& directory, rhi::Shader
             const Json& formats = shader.at("formats");
             if (formats.contains(format_name)) {
                 const Json& files = formats.at(format_name);
+                // Only for a format whose code names the function otherwise.
+                variant.entry = files.value("entry", variant.entry);
                 variant.code_path =
                     directory / core::path_from_utf8(files.at("code").get<std::string>());
                 variant.reflection_path =
@@ -124,9 +126,14 @@ rhi::ShaderModuleDesc ShaderLibrary::load(std::string_view name, const ShaderDef
     if (variant.bytes.empty()) {
         variant.bytes = read_file(variant.code_path);
     }
-    return {.stage = variant.stage,
-            .code = {.format = format_, .bytes = variant.bytes, .entry = variant.entry},
-            .bindings = reflection(name, defines).bindings};
+    rhi::ShaderModuleDesc shader{
+        .stage = variant.stage,
+        .code = {.format = format_, .bytes = variant.bytes, .entry = variant.entry},
+        .bindings = reflection(name, defines).bindings};
+    if (const char* error = rhi::shader_module_error(shader, variant.stage, format_)) {
+        fail(core::to_utf8(variant.code_path) + ": " + error);
+    }
+    return shader;
 }
 
 const ReflectionData& ShaderLibrary::reflection(std::string_view name,

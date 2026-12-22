@@ -29,6 +29,8 @@ inline constexpr std::uint32_t kMaxBoundSets = 4;
 // sampler, then the unbounded array of 2D textures (the last binding: its count is variable).
 inline constexpr std::uint32_t kBindlessSamplerBinding = 0;
 inline constexpr std::uint32_t kBindlessTextureBinding = 1;
+// The size of the table in Metal shaders, which cannot declare it unbounded (0047:T007).
+inline constexpr std::uint32_t kMetalBindlessTextures = 16384;
 
 enum class BindingKind {
     SampledTexture,

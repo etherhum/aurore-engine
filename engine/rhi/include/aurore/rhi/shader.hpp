@@ -5,6 +5,7 @@
 
 #include <aurore/rhi/bind_group.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -24,6 +25,7 @@ enum class ShaderFormat {
     Unknown,
     Spirv,
     MetalSource,
+    MetalLibrary, // a .metallib of Apple's compiler
 };
 
 // The format's name in the shader manifest, the logs and the editor's session probe.
@@ -33,6 +35,8 @@ enum class ShaderFormat {
         return "spirv";
     case ShaderFormat::MetalSource:
         return "metal";
+    case ShaderFormat::MetalLibrary:
+        return "metallib";
     case ShaderFormat::Unknown:
         break;
     }
@@ -40,7 +44,8 @@ enum class ShaderFormat {
 }
 
 // One compiled entry point. `bytes` is borrowed: its owner (a ShaderLibrary or a CompiledShader)
-// must outlive the pipeline creation that reads it.
+// must outlive the pipeline creation that reads it. `entry` is the function's name in the code,
+// which is not always the one in the Slang source: Metal reserves `main`.
 struct ShaderBlob {
     ShaderFormat format = ShaderFormat::Unknown;
     std::span<const std::uint8_t> bytes;
@@ -71,6 +76,13 @@ struct ShaderModuleDesc {
     constexpr std::size_t kSpirvWordBytes = 4;
     if (format == ShaderFormat::Spirv && shader.code.bytes.size() % kSpirvWordBytes != 0) {
         return "the SPIR-V size is not a multiple of 4";
+    }
+    constexpr std::string_view kMetalLibraryMagic = "MTLB";
+    if (format == ShaderFormat::MetalLibrary &&
+        !std::ranges::equal(
+            shader.code.bytes.first(std::min(shader.code.bytes.size(), kMetalLibraryMagic.size())),
+            kMetalLibraryMagic)) {
+        return "the code is not a Metal library";
     }
     return nullptr;
 }

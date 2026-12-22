@@ -2,6 +2,7 @@
 #include <aurore/shader_system/shader_library.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_exception.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <filesystem>
@@ -65,6 +66,41 @@ TEST_CASE("ShaderLibrary resolves a name and its defines to the code of one form
                          message("b.comp was not built for metal"));
 }
 
+TEST_CASE("ShaderLibrary gives a Metal library with the name of its function", "[shader_system]") {
+    const std::filesystem::path dir = manifest_dir("metallib", R"({"version": 1, "shaders": [
+      {"name": "a.frag", "defines": {}, "stage": "fragment", "entry": "main",
+       "formats": {"spirv": {"code": "a.bin", "reflection": "a.json"},
+                   "metallib": {"code": "a.metallib", "reflection": "a.json", "entry": "main_0"}}},
+      {"name": "b.frag", "defines": {}, "stage": "fragment", "entry": "main",
+       "formats": {"metallib": {"code": "gone.metallib", "reflection": "a.json"}}},
+      {"name": "c.frag", "defines": {}, "stage": "fragment", "entry": "main",
+       "formats": {"metallib": {"code": "a.bin", "reflection": "a.json"}}},
+      {"name": "d.frag", "defines": {}, "stage": "fragment", "entry": "main",
+       "formats": {"metallib": {"code": "short.bin", "reflection": "a.json"}}}]})");
+    write(dir / "a.bin", "codecode");
+    write(dir / "short.bin", "MTL");
+    write(dir / "a.metallib", "MTLBcode");
+    write(dir / "a.json", R"({"parameters": []})");
+
+    ShaderLibrary metal(dir, rhi::ShaderFormat::MetalLibrary);
+    const rhi::ShaderModuleDesc shader = metal.load("a.frag");
+    CHECK(shader.code.format == rhi::ShaderFormat::MetalLibrary);
+    CHECK(shader.code.entry == "main_0");
+    CHECK(rhi::shader_module_error(shader, rhi::ShaderStage::Fragment,
+                                   rhi::ShaderFormat::MetalLibrary) == nullptr);
+    ShaderLibrary spirv(dir, rhi::ShaderFormat::Spirv);
+    CHECK(spirv.load("a.frag").code.entry == "main");
+
+    // Missing, not a library, cut short, and only built for the other format.
+    const auto message = [](const char* text) { return MessageMatches(ContainsSubstring(text)); };
+    CHECK_THROWS_MATCHES(metal.load("b.frag"), std::runtime_error, message("gone.metallib"));
+    CHECK_THROWS_MATCHES(metal.load("c.frag"), std::runtime_error,
+                         message("a.bin: the code is not a Metal library"));
+    CHECK_THROWS_MATCHES(metal.load("d.frag"), std::runtime_error, message("short.bin"));
+    CHECK_THROWS_MATCHES(spirv.load("b.frag"), std::runtime_error,
+                         message("b.frag was not built for spirv"));
+}
+
 TEST_CASE("ShaderLibrary refuses a missing or malformed manifest", "[shader_system]") {
     const auto open = [](const std::filesystem::path& dir) {
         const ShaderLibrary shaders(dir, rhi::ShaderFormat::Spirv);
@@ -87,12 +123,19 @@ TEST_CASE("ShaderLibrary refuses a missing or malformed manifest", "[shader_syst
 
 TEST_CASE("the build's manifest lists every permutation of a scene shader",
           "[shader_system][scene_renderer]") {
-    ShaderLibrary shaders(scene_renderer::default_shader_directory(), rhi::ShaderFormat::Spirv);
+    // A Mac builds both.
+#ifdef __APPLE__
+    const rhi::ShaderFormat format =
+        GENERATE(rhi::ShaderFormat::Spirv, rhi::ShaderFormat::MetalLibrary);
+#else
+    const rhi::ShaderFormat format = rhi::ShaderFormat::Spirv;
+#endif
+    CAPTURE(rhi::shader_format_name(format));
+    ShaderLibrary shaders(scene_renderer::default_shader_directory(), format);
     for (const char* shadow : {"0", "1"}) {
         const rhi::ShaderModuleDesc terrain =
             shaders.load("terrain.vert", {{"SHADOW_DEPTH", shadow}});
-        CHECK(rhi::shader_module_error(terrain, rhi::ShaderStage::Vertex,
-                                       rhi::ShaderFormat::Spirv) == nullptr);
+        CHECK(rhi::shader_module_error(terrain, rhi::ShaderStage::Vertex, format) == nullptr);
     }
     for (int mask = 0; mask < 16; ++mask) {
         const auto bit = [mask](int index) { return (mask >> index) % 2 == 0 ? "0" : "1"; };
@@ -101,7 +144,7 @@ TEST_CASE("the build's manifest lists every permutation of a scene shader",
                                                 {"ENABLE_SHADOWS", bit(1)},
                                                 {"ENTITY_ID_OUTPUT", bit(2)},
                                                 {"USE_ALPHA_TEST", bit(3)}});
-        CHECK(rhi::shader_module_error(lit, rhi::ShaderStage::Fragment, rhi::ShaderFormat::Spirv) ==
-              nullptr);
+        CHECK(rhi::shader_module_error(lit, rhi::ShaderStage::Fragment, format) == nullptr);
+        CHECK(lit.bindings.bindless_set.has_value());
     }
 }

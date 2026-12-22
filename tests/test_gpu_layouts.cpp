@@ -84,6 +84,15 @@ using Fields = std::map<std::string, std::pair<std::size_t, std::size_t>>;
     return result;
 }
 
+// Field name to offset. The sizes differ in Metal for a float3 (16 bytes) that a scalar follows.
+[[nodiscard]] std::map<std::string, std::size_t> offsets_of(const Fields& fields) {
+    std::map<std::string, std::size_t> result;
+    for (const auto& [name, place] : fields) {
+        result.emplace(name, place.first);
+    }
+    return result;
+}
+
 } // namespace
 
 TEST_CASE("a layout module holds only imports, structs and uint constants", "[gpu_layouts]") {
@@ -200,10 +209,13 @@ TEST_CASE("every built shader takes its shared records and push constants from t
     // The probes lay a record out as a storage buffer element; the shaders also use it as a
     // push-constant block. Both must agree with the header, in every permutation.
     std::set<std::string> used;
+    std::set<std::string> different_in_metal;
+    bool has_metal = false;
     for (const std::filesystem::path directory : {AURORE_BUILT_SHADER_DIRS}) {
         const json manifest = read_json(directory / "manifest.json");
         for (const json& shader : manifest.at("shaders")) {
-            const auto file = shader.at("formats").at("spirv").at("reflection").get<std::string>();
+            const json& formats = shader.at("formats");
+            const auto file = formats.at("spirv").at("reflection").get<std::string>();
             CAPTURE(file);
             const json reflection = read_json(directory / file);
             visit_structs(reflection, [&](const std::string& name, const json& fields) {
@@ -213,6 +225,19 @@ TEST_CASE("every built shader takes its shared records and push constants from t
                     used.insert(name);
                 }
             });
+            // A Mac also builds Metal libraries, which read the same C++ records.
+            if (formats.contains("metallib")) {
+                const auto metal = formats.at("metallib").at("reflection").get<std::string>();
+                visit_structs(read_json(directory / metal),
+                              [&](const std::string& name, const json& fields) {
+                                  const auto layout = layouts.find(name);
+                                  if (layout != layouts.end() &&
+                                      offsets_of(fields_of(fields)) != offsets_of(layout->second)) {
+                                      different_in_metal.insert(name);
+                                  }
+                              });
+                has_metal = true;
+            }
             for (const json& parameter : reflection.at("parameters")) {
                 const json& type = parameter.at("type");
                 const bool push = type.value("kind", "") == "constantBuffer";
@@ -230,5 +255,13 @@ TEST_CASE("every built shader takes its shared records and push constants from t
     for (const auto& [name, fields] : layouts) {
         CAPTURE(name);
         CHECK(used.contains(name)); // a layout no shader uses any more
+    }
+    // KI-0026: a float3 in Metal push constants takes 16 bytes. This list may only shrink.
+    if (has_metal) {
+        CHECK(different_in_metal ==
+              std::set<std::string>{"AerialPerspectivePushConstants", "BackgroundPushConstants",
+                                    "FogInjectPushConstants", "LitPushConstants",
+                                    "PostPushConstants", "SkyCubePushConstants",
+                                    "TerrainShadowPushConstants"});
     }
 }

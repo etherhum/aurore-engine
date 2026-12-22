@@ -1,6 +1,6 @@
 #!/bin/bash
 # Prepares a GitHub-hosted Mac for scripts/dev.sh (0047:T004a). vcpkg and Slang come from
-# scripts/bootstrap_mac.sh, sccache from here, and CMake, Ninja and PowerShell from the image.
+# scripts/bootstrap_mac.sh, sccache and the Metal toolchain from here, and CMake, Ninja and PowerShell from the image.
 # To change the Xcode, change its version and build together: docs/setup/macos.md records it.
 set -euo pipefail
 
@@ -25,6 +25,18 @@ export AURORE_TOOLS_ROOT
 started=$SECONDS
 scripts/bootstrap_mac.sh install
 echo "vcpkg and Slang: $((SECONDS - started)) s"
+
+# A component of the selected Xcode, about 840 MB. The image does not have it.
+if ! xcrun --sdk macosx metal --version >/dev/null 2>&1; then
+    started=$SECONDS
+    for attempt in 1 2 3; do
+        xcodebuild -downloadComponent MetalToolchain && break
+        [ "$attempt" -lt 3 ] || die "the Metal toolchain cannot be downloaded."
+        sleep 10
+    done
+    echo "Metal toolchain: $((SECONDS - started)) s"
+fi
+xcrun --sdk macosx metal --version | head -1
 
 name="sccache-v$sccache_version-aarch64-apple-darwin"
 archive="$RUNNER_TEMP/$name.tar.gz"

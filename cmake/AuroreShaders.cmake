@@ -1,7 +1,7 @@
 # AuroreShaders.cmake
 #
-# Build-time Slang shader compilation (SPIR-V on Windows), per ADR-0007,
-# ADR-0043 Decision 4 and .specify/specs/0005-shader-system/plan.md.
+# Build-time Slang shader compilation (SPIR-V, and Metal libraries too on
+# macOS), per ADR-0007, ADR-0043 Decision 4 and .specify/specs/0005-shader-system/plan.md.
 #
 # T002 covered the single-permutation, no-reflection-consumption case.
 # T009 (this version) adds permutation support (R3): each source may
@@ -49,6 +49,32 @@ if (NOT AURORE_SLANGC_EXECUTABLE)
         "is set and points at an SDK version that bundles slangc. On macOS "
         "run scripts/bootstrap_mac.sh install and configure with scripts/dev.sh."
     )
+endif()
+
+# Apple's Metal compiler, for the libraries. xcrun finds it at every call, because it lives in a
+# component whose path changes at each start of the Mac. The version file rebuilds the libraries
+# after an update of the component.
+if (APPLE)
+    if (DEFINED ENV{DEVELOPER_DIR})
+        set(_developer_dir "$ENV{DEVELOPER_DIR}")
+        set(AURORE_DEVELOPER_DIR "${_developer_dir}" CACHE PATH "The Xcode that compiles the Metal libraries" FORCE)
+    elseif (NOT AURORE_DEVELOPER_DIR)
+        execute_process(COMMAND /usr/bin/xcode-select -p
+            OUTPUT_VARIABLE _developer_dir OUTPUT_STRIP_TRAILING_WHITESPACE)
+        set(AURORE_DEVELOPER_DIR "${_developer_dir}" CACHE PATH "The Xcode that compiles the Metal libraries")
+    endif()
+    set(_aurore_metal "${CMAKE_COMMAND}" -E env "DEVELOPER_DIR=${AURORE_DEVELOPER_DIR}"
+        /usr/bin/xcrun --sdk macosx metal)
+    execute_process(COMMAND ${_aurore_metal} --version
+        RESULT_VARIABLE _metal_result OUTPUT_VARIABLE _metal_version ERROR_VARIABLE _metal_version)
+    if (NOT _metal_result EQUAL 0)
+        message(FATAL_ERROR "The Metal toolchain of ${AURORE_DEVELOPER_DIR} is missing. Run "
+            "scripts/bootstrap_mac.sh check, then configure with scripts/dev.sh.\n${_metal_version}")
+    endif()
+    # Its first line. The others name that changing path.
+    string(REGEX MATCH "^[^\n]*" _metal_version "${_metal_version}")
+    set(_aurore_metal_version_file "${CMAKE_BINARY_DIR}/metal_version.txt")
+    file(CONFIGURE OUTPUT "${_aurore_metal_version_file}" CONTENT "${_metal_version}\n")
 endif()
 
 # _aurore_enumerate_permutations(<json-content> <out-var>)
@@ -121,6 +147,13 @@ endfunction()
 # .slang), defines, stage (from the .vert/.frag/.comp part of the name),
 # entry point, and per format the code and reflection files. Call this
 # function at most once per directory: the manifest is the directory's.
+#
+# Metal libraries (macOS, 0047:T007): each variant is also compiled to
+# <variant>.metal by slangc and to <variant>.metallib by Apple's compiler,
+# with its own reflection. This is the manifest's "metallib" format; its
+# "entry" is the function's name there, since Metal reserves `main` and
+# slangc writes main_0. A failure removes the earlier library, so a stale
+# one is never loaded.
 #
 # Dependency tracking: each compiled variant also gets a depfile
 # (`-depfile`) capturing every module the source transitively imports,
@@ -238,11 +271,53 @@ function(aurore_compile_shaders TARGET_NAME)
                 VERBATIM
             )
             list(APPEND _all_outputs "${_out_spv}")
+            set(_metal_format "")
+            if (APPLE)
+                set(_out_metal "${_output_dir}/${_variant_name}.metal")
+                set(_out_metallib "${_output_dir}/${_variant_name}.metallib")
+                set(_metal_entry "${ARG_ENTRY_POINT}")
+                if (_metal_entry STREQUAL "main")
+                    set(_metal_entry "main_0")
+                endif()
+                add_custom_command(
+                    OUTPUT "${_out_metal}"
+                    COMMAND "${CMAKE_COMMAND}" -E rm -f "${_out_metallib}"
+                    COMMAND "${AURORE_SLANGC_EXECUTABLE}"
+                        "${_src_abs}"
+                        -target metal
+                        -DAURORE_METAL
+                        -warnings-disable 40100
+                        -entry "${ARG_ENTRY_POINT}"
+                        -matrix-layout-row-major
+                        -I "${_src_dir}"
+                        ${_defines}
+                        -depfile "${_out_metal}.d"
+                        -reflection-json "${_out_metal}.json"
+                        -o "${_out_metal}"
+                    DEPENDS "${_src_abs}"
+                    DEPFILE "${_out_metal}.d"
+                    BYPRODUCTS "${_out_metal}.json"
+                    COMMENT "slangc: ${_src_name} -> ${_variant_name}.metal"
+                    VERBATIM
+                )
+                add_custom_command(
+                    OUTPUT "${_out_metallib}"
+                    COMMAND "${CMAKE_COMMAND}" -E rm -f "${_out_metallib}"
+                    COMMAND ${_aurore_metal} "${_out_metal}" -o "${_out_metallib}"
+                    DEPENDS "${_out_metal}" "${_aurore_metal_version_file}"
+                    COMMENT "metal: ${_variant_name}.metal -> ${_variant_name}.metallib"
+                    VERBATIM
+                )
+                list(APPEND _all_outputs "${_out_metallib}")
+                string(CONCAT _metal_format
+                    ", \"metallib\": {\"code\": \"${_variant_name}.metallib\", "
+                    "\"reflection\": \"${_variant_name}.metal.json\", \"entry\": \"${_metal_entry}\"}")
+            endif()
             string(CONCAT _entry
                 "    {\"name\": \"${_logical_name}\", \"defines\": {${_manifest_defines}}, "
                 "\"stage\": \"${_stage}\", \"entry\": \"${ARG_ENTRY_POINT}\", \"formats\": "
                 "{\"spirv\": {\"code\": \"${_variant_name}.spv\", "
-                "\"reflection\": \"${_variant_name}.json\"}}}")
+                "\"reflection\": \"${_variant_name}.json\"}${_metal_format}}}")
             list(APPEND _manifest_entries "${_entry}")
         endforeach()
     endforeach()

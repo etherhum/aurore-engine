@@ -120,7 +120,7 @@ Status: IN_PROGRESS
   Evidence: Windows GPU, 2026-12-22, run and reported by the user on the PR branch before 0db357cc, which changes only the watcher: aurore_tests.exe "[gpu]", all tests passed, 309 assertions in 9 test cases. These tests compile shaders through the changed code. No separate statement on validation messages. No application uses HotReloadWatcher since M42, so there was no live editor scenario: its cases ran with the real slangc on Windows in CI.
   PR: #7 https://github.com/etherhum/aurore-engine/pull/7
 
-- [ ] T007 — Produce Metal libraries for every shader permutation.
+- [x] T007 — Produce Metal libraries for every shader permutation.
   Weight: heavy
   Host: mac
   Depends on: T006
@@ -129,8 +129,12 @@ Status: IN_PROGRESS
   Read: ADR-0043 Decision 4, research.md, engine/rhi/include/aurore/rhi/shader.hpp, engine/shader_system, tests/test_metal_probe.cpp and test_shader_library.cpp.
   Acceptance: Every registered permutation, stage and entry compiles to an Apple library. Missing, stale, wrong-format or malformed artifacts fail clearly. Windows SPIR-V and the zero-exception Metal source probe stay intact.
   Validation: M clean and incremental shader builds, native library and entry verification, dependency edits, malformed manifest tests. W shader tests and G if shared loader changes.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, 3b8a9dc9, M2 Pro 16 GB, macOS 27.3.1, Xcode 27.3, Slang 2026.13.1, Metal 32023.928. scripts/dev.sh test: Debug 493/493, Release 485/485. test_bootstrap_mac.sh 21/21. Apple's compiler accepts all 61 permutations. metal-readobj finds in each of the 58 built libraries the function and stage its manifest names; a changed entry name in the manifest makes the test fail. The 58 SPIR-V files built on the Mac are byte-identical before and after.
+  Evidence: Same machine, build rules run on a separate two-variant project: clean build, no work on a second build, an edited import rebuilds both formats, a broken import leaves no library, a repaired one restores them, a deleted library or another Metal version rebuilds it, and configuring without the Metal toolchain stops with the command to run. Tests refuse missing, truncated, wrong-format and malformed manifest entries.
+  Evidence: The bindless table has 16,384 textures in Metal, approved by the user on 2026-12-22 (ADR-0043 amendment). Before it, Apple's compiler refused 25 permutations. A scratch compute shader read eight textures through a table of that size correctly on the M2 Pro with Metal API validation. Seven push-constant records have another layout in Metal: KI-0026, open, guarded by test_gpu_layouts.
+  Evidence: CI run 51042290118 on 3b8a9dc9: msvc-debug and clang-asan 1442/1442 with the Metal source probe still without exception, macos-debug 493/493 with 58 libraries built, clang-tidy, clang-format and quality-gate passed. The hosted Mac downloaded the Metal toolchain in 19 s.
+  Evidence: Windows GPU, 2026-12-22, run and reported by the user on the PR branch: aurore_tests.exe "[gpu]", all tests passed, 309 assertions in 9 test cases. No separate statement on validation messages. No live editor or golden run: the shared loader only adds a format check, and the Vulkan declaration of the table is unchanged.
+  PR: #8 https://github.com/etherhum/aurore-engine/pull/8
 
 - [ ] T008 — Separate portable events and surface ownership from Win32.
   Weight: heavy
