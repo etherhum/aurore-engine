@@ -14,7 +14,7 @@ param([string]$OutputDirectory = 'build/ci-gate')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
-$jobs = @('scope', 'project-state', 'build', 'mac', 'analysis', 'format-check')
+$jobs = @('scope', 'project-state', 'build', 'mac', 'inventory', 'analysis', 'mac-analysis', 'format-check', 'mac-format')
 $failures = [System.Collections.Generic.List[string]]::new()
 $rows = [System.Collections.Generic.List[string]]::new()
 $rows.Add('## Quality gate')
@@ -62,7 +62,8 @@ foreach ($job in $jobs) {
 # fail-fast:false preserves every result and any failure blocks success.
 $rows.Add("Scope: $scope; mode: $mode; base: $base; changed paths: $changed")
 $presets = if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { 'msvc-debug and clang-asan (per PR; the full matrix runs daily and before convergence, ADR-0039)' } else { 'msvc-debug, msvc-release, clang-release, clang-asan and clang-ubsan (full matrix)' }
-$rows.Add("Build applicability covers $presets; mac covers macos-debug; clang-debug is local-only (ADR-0014 2026-12-03).")
+$macPresets = if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { 'macos-debug and macos-asan' } else { 'macos-debug, macos-release and macos-asan' }
+$rows.Add("Build applicability covers $presets; mac covers $macPresets; clang-debug is local-only (ADR-0014 2026-12-03).")
 $passed = $failures.Count -eq 0
 $rows.Add("Gate accepted: $passed")
 foreach ($failure in $failures) { $rows.Add("REJECTED: $failure") }

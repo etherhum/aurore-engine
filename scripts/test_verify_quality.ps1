@@ -95,6 +95,11 @@ try {
     Assert-Run 'changed-header-selects-its-readers' (Invoke-Tidy @('-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'a.cpp,b.cpp'
     $parts = @(1..3 | ForEach-Object { (Invoke-Tidy @('-Shard', "$_/3")).Units -split ',' } | Where-Object { $_ } | Sort-Object) -join ','
     Assert-Run 'parts-cover-each-unit-once' ([pscustomobject]@{ Units = $parts; Code = 0; Output = '' }) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    # One LLVM formats and analyzes on both hosts, so the two pins change together.
+    $pins = @(@('.github/actions/setup-windows/install.ps1', "(?m)^\`$llvmVersion = '([0-9.]+)'"), @('scripts/bootstrap_mac.sh', '(?m)^llvm_version=([0-9.]+)') |
+        ForEach-Object { [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "../$($_[0])")), $_[1]).Groups[1].Value })
+    if ($pins[0] -and $pins[0] -ceq $pins[1]) { $passed++; Write-Host 'PASS: both-hosts-pin-one-llvm' }
+    else { $failed++; Write-Host "FAIL: both-hosts-pin-one-llvm - Windows [$($pins[0])], macOS [$($pins[1])]" }
 } finally {
     $env:PATH = $savedPath
     if (Test-Path $root) { Remove-Item -Recurse -Force $root }

@@ -62,8 +62,8 @@ jobs:
             $summary = @("## CI applicability", "Tested commit: $($scope.tested)",
               "Base: $($scope.base); mode: $($scope.mode); changed paths: $($scope.changedPaths)",
               "Scope: $($scope.scope); full checks required: $($scope.fullRequired)")
-            $summary += if ($scope.fullRequired -and $env:GITHUB_EVENT_NAME -eq 'pull_request') { 'Per-PR checks are required: msvc-debug, clang-asan and macos-debug build/test, changed-file analysis and formatting (the full matrix runs daily and before convergence, ADR-0039).' }
-              elseif ($scope.fullRequired) { 'The full matrix is required: all five Windows build/test presets, macos-debug, full analysis and formatting.' }
+            $summary += if ($scope.fullRequired -and $env:GITHUB_EVENT_NAME -eq 'pull_request') { 'Per-PR checks are required: msvc-debug, clang-asan, macos-debug and macos-asan build/test, the inventory comparison, changed-file analysis and formatting on both hosts (the full matrix runs daily and before convergence, ADR-0039).' }
+              elseif ($scope.fullRequired) { 'The full matrix is required: all five Windows and three macOS build/test presets, the inventory comparison, full analysis and formatting on both hosts.' }
               else { 'Build/test presets, analysis and formatting are NOT APPLICABLE (not executed, not reported passing).' }
             $summary -join "`n`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           } finally { Stop-Transcript }
@@ -359,14 +359,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The engine modules and shader tools on a standard hosted Mac (0047:T004a, ADR-0048 amendment). Never use an
-  # `-xlarge` label: those machines are not free. 0047:T015a adds the other Mac checks.
+  # The portable code on standard hosted Macs (0047:T004a and T015a, ADR-0048 amendment). Never use an
+  # `-xlarge` label: those machines are not free.
   mac:
-    name: macos-debug
+    name: ${{ matrix.preset }}
     needs: scope
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # As for Windows: Debug and ASan per PR, Release too in scheduled and manual runs.
+        preset: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-debug","macos-asan"]' || '["macos-debug","macos-release","macos-asan"]') }}
+    env:
+      PRESET: ${{ matrix.preset }}
     defaults:
       run:
         shell: bash
@@ -393,8 +400,8 @@ jobs:
           path: |
             ${{ runner.temp }}/aurore-vcpkg-binary
             ${{ runner.temp }}/aurore-sccache
-          key: build-macos-debug-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: build-macos-debug-
+          key: build-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-${{ matrix.preset }}-
       - name: Record the machine
         run: |
           mkdir -p build/evidence
@@ -408,7 +415,7 @@ jobs:
             echo "Metal toolchain: $(xcrun --sdk macosx metal --version 2>&1 | head -1)"
           } | tee build/evidence/machine.log
       - name: Configure
-        run: scripts/dev.sh configure 2>&1 | tee build/evidence/macos-debug-configure.log
+        run: scripts/dev.sh configure --preset "$PRESET" 2>&1 | tee "build/evidence/$PRESET-configure.log"
       - name: Build
         run: |
           # Every second, the total memory of the build's processes, in MB (as bootstrap_mac.sh probe).
@@ -416,16 +423,16 @@ jobs:
           sampler=$!
           trap 'kill $sampler' EXIT
           sccache --zero-stats >/dev/null
-          scripts/dev.sh build 2>&1 | tee build/evidence/macos-debug-build.log
-          sccache --show-stats | tee -a build/evidence/macos-debug-build.log
-          cp -R build/macos-debug/engine/gpu_layouts/include/aurore/gpu_layouts build/evidence/gpu_layouts
+          scripts/dev.sh build --preset "$PRESET" 2>&1 | tee "build/evidence/$PRESET-build.log"
+          sccache --show-stats | tee -a "build/evidence/$PRESET-build.log"
+          cp -R "build/$PRESET/engine/gpu_layouts/include/aurore/gpu_layouts" build/evidence/gpu_layouts
           echo "Peak memory of the build: $(sort -n build/evidence/memory.txt | tail -1) MB; swap: $(sysctl -n vm.swapusage)" | tee -a build/evidence/machine.log
       - name: Test
         run: |
           # An empty or incomplete discovery fails here, before the tests run.
-          pwsh -NoProfile -Command '& scripts/test_inventory.ps1 -Build build/macos-debug | Export-Csv build/evidence/macos-debug-cases.csv'
-          echo "Discovered cases: $(($(wc -l <build/evidence/macos-debug-cases.csv) - 1))"
-          scripts/dev.sh test 2>&1 | tee build/evidence/macos-debug-test.log
+          pwsh -NoProfile -Command "& scripts/test_inventory.ps1 -Build build/$PRESET | Export-Csv build/evidence/$PRESET-cases.csv"
+          echo "Discovered cases: $(($(wc -l <"build/evidence/$PRESET-cases.csv") - 1))"
+          scripts/dev.sh test --preset "$PRESET" 2>&1 | tee "build/evidence/$PRESET-test.log"
       # Saved even after a failure, so a retry does not compile everything again.
       - name: Save dependency and compiler caches
         if: ${{ !cancelled() && steps.caches.outcome == 'success' }}
@@ -434,12 +441,155 @@ jobs:
           path: |
             ${{ runner.temp }}/aurore-vcpkg-binary
             ${{ runner.temp }}/aurore-sccache
-          key: build-macos-debug-${{ github.run_id }}-${{ github.run_attempt }}
+          key: build-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain build and test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
         with:
+          name: evidence-${{ matrix.preset }}
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  # clang-tidy on the units of a Mac build, the Objective-C++ ones included. The macos-analysis preset
+  # is macos-debug under another name: this job uses macos-debug itself, to share its compiler cache.
+  mac-analysis:
+    name: clang-tidy macos ${{ matrix.part }}/2
+    needs: scope
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
+        with:
+          persist-credentials: false
+          # The PR merge commit and its base parent: the changed-file Tidy delta.
+          fetch-depth: 2
+      - name: Set up the macOS toolchain
+        uses: ./.github/actions/setup-macos
+        with:
+          tools: analysis
+      - name: Restore dependency and compiler caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: |
+            ${{ runner.temp }}/aurore-vcpkg-binary
+            ${{ runner.temp }}/aurore-sccache
+          key: build-macos-debug-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-macos-debug-
+      - name: Restore earlier analysis results
+        id: results
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: ${{ runner.temp }}/aurore-tidy-results
+          key: tidy-macos-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tidy-macos-${{ matrix.part }}-
+      - name: Configure and build
+        run: |
+          mkdir -p build/evidence
+          { scripts/dev.sh configure && scripts/dev.sh build && sccache --show-stats; } 2>&1 | tee build/evidence/build.log
+      - name: Analyze project translation units
+        env:
+          TIDY_PART: ${{ matrix.part }}/2
+        run: |
+          arguments=(-Check Tidy -BuildDirectory build/macos-debug -Shard "$TIDY_PART" -ResultCacheDirectory "$RUNNER_TEMP/aurore-tidy-results")
+          # As on Windows: the changed units on a pull request, everything again in other runs.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD >build/evidence/tidy-changed-paths.txt
+            arguments+=(-ChangedPathsFile build/evidence/tidy-changed-paths.txt)
+          else
+            arguments+=(-IgnoreCachedResults)
+          fi
+          llvm=$(scripts/bootstrap_mac.sh llvm)
+          PATH="$llvm:$PATH" pwsh -NoProfile -File scripts/verify_quality.ps1 "${arguments[@]}" 2>&1 | tee build/evidence/clang-tidy.log
+      - name: Save analysis results
+        if: ${{ !cancelled() && steps.results.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
+        with:
+          path: ${{ runner.temp }}/aurore-tidy-results
+          key: tidy-macos-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Retain analysis evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
+        with:
+          name: evidence-clang-tidy-macos-${{ matrix.part }}
+          path: |
+            build/evidence/
+            build/macos-debug/compile_commands.json
+          if-no-files-found: error
+          retention-days: 14
+
+  mac-format:
+    name: clang-format macos
+    needs: scope
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
+        with:
+          persist-credentials: false
+      - name: Set up LLVM
+        uses: ./.github/actions/setup-macos
+        with:
+          tools: format
+      - name: Check all maintained project C++ formatting
+        run: |
+          mkdir -p build/evidence
+          scripts/dev.sh format 2>&1 | tee build/evidence/clang-format.log
+      - name: Retain formatting evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
+        with:
+          name: evidence-clang-format-macos
+          path: build/evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  # The cases of both hosts at one commit: a case missing on one of them needs a recorded reason (0047:T015).
+  inventory:
+    name: test-inventory
+    needs: [scope, build, mac]
+    # Also after a failure of another preset, which would hide a missing case.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
+        with:
+          persist-credentials: false
+      - name: Fetch the Windows cases
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2, verified official tag
+        with:
+          name: evidence-msvc-debug
+          path: build/cases/msvc-debug
+      - name: Fetch the macOS cases
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2, verified official tag
+        with:
           name: evidence-macos-debug
+          path: build/cases/macos-debug
+      - name: Compare the cases of both hosts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build/evidence -Force | Out-Null
+          pwsh -NoProfile -File scripts/compare_inventories.ps1 -Windows build/cases/msvc-debug/msvc-debug-cases.csv -Mac build/cases/macos-debug/macos-debug-cases.csv 2>&1 |
+            Tee-Object -FilePath build/evidence/inventories.log
+          exit $LASTEXITCODE
+      - name: Retain the comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
+        with:
+          name: evidence-test-inventory
           path: build/evidence/
           if-no-files-found: error
           retention-days: 14
@@ -485,7 +635,7 @@ jobs:
   # A skipped build matrix has no individual preset contexts on docs runs.
   quality-gate:
     name: quality-gate
-    needs: [scope, project-state, build, mac, analysis, format-check]
+    needs: [scope, project-state, build, mac, inventory, analysis, mac-analysis, format-check, mac-format]
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
