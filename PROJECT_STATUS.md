@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0047-cross-platform
 - Task: 0047:T010
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0047-mac-dialogs
 - Integration base: f47abe33a04a1aeabde614f9f1bdc636d1aff2bd
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0047:T010 (Preserve native modal dialogs on Mac) [Host: mac] on branch `feature/0047-mac-dialogs`.
+- Resume: Run `/next`: deliver 0047:T010's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-dialogs`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0047:T010 (Preserve native modal dialogs on Mac) [Host: mac] on branch `feature/0047-mac-dialogs`.
+**Only allowed action:** `/next` — deliver 0047:T010's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-dialogs`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
