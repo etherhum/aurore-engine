@@ -2,7 +2,7 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules, the shader tools, the CLI and a window sample. The editor does not build on macOS yet, and nothing draws.
+build of the engine modules, the editor logic, the shader tools, the CLI and a window sample. The editor application does not build on macOS yet, and nothing draws.
 
 ## Requirements
 
@@ -17,6 +17,7 @@ build of the engine modules, the shader tools, the CLI and a window sample. The 
 | Git LFS | For the golden images | Homebrew |
 | vcpkg | The `builtin-baseline` commit of `vcpkg.json` | `bootstrap_mac.sh install` |
 | Slang | 2026.13.1, the Windows release, pinned by SHA-256 | `bootstrap_mac.sh install` |
+| LLVM (only for formatting and analysis) | clang-format and clang-tidy 22.1.8, the CI release, pinned by SHA-256 | `bootstrap_mac.sh install-llvm` |
 
 No Vulkan SDK is needed or used.
 
@@ -37,6 +38,12 @@ No Vulkan SDK is needed or used.
    brew install cmake ninja powershell git-lfs
    ```
 
+   Then, in the clone, fetch the golden images. Without this they are small text files.
+
+   ```bash
+   git lfs install --local && git lfs pull
+   ```
+
 4. From the repository root, fetch the pinned vcpkg and Slang. They go to
    `~/Library/Caches/Aurore` (`AURORE_TOOLS_ROOT` changes it), without `sudo`. A vcpkg
    checkout you use for other projects is left alone.
@@ -44,6 +51,15 @@ No Vulkan SDK is needed or used.
    ```bash
    scripts/bootstrap_mac.sh install
    ```
+
+5. To format or analyze code, also fetch LLVM: a 1.5 GB download, of which 132 MB stay.
+
+   ```bash
+   scripts/bootstrap_mac.sh install-llvm
+   ```
+
+   `AURORE_LLVM_BIN` names the `bin` directory of another LLVM. Both tools must have the same version, 20.1.8 or
+   later, as on Windows. Homebrew's `clang-format` on `PATH` is not used.
 
 ## Build and test
 
@@ -61,19 +77,64 @@ scripts/dev.sh build
 scripts/dev.sh test
 ```
 
-They use the `macos-debug` preset. Add `--preset macos-release` for Release, `--label <module>` or
+They use the `macos-debug` preset. Add `--preset macos-release` for Release or `--preset macos-asan` for
+AddressSanitizer, `--label <module>` or
 `--filter <regex>` to run some tests, and `--fresh` to configure again from nothing. `dev.sh` finds Xcode and
 the Metal toolchain and the pinned vcpkg and Slang itself. It shares built dependencies with the probe.
 `AURORE_SLANGC` names another `slangc`, which must be the pinned release.
 
 The build contains every engine module except the Vulkan backend, the SPIR-V shaders and their
 Metal libraries (`.metallib`, the `metallib` format of each `manifest.json`), the C++ layouts
-generated from them, and the shader tools with Debug hot reload. The tests of the renderer planning, editor logic and CLI parsing
-follow in 0047:T015. To list the cases, as on Windows:
+generated from them, the shader tools with Debug hot reload, the editor logic and the ImGui renderer over the
+RHI. Every portable test runs, on the CPU: the renderer and the UI use a fake device, so this proves nothing about a GPU.
+
+`-ffp-contract=off` keeps `a * b + c` as two roundings, as on x64. Without it arm64 fuses them, and a scene
+generated from the same seed differs from the Windows one in its last bits.
+
+### Cases of each host
+
+[tests/platform_cases.json](../../tests/platform_cases.json) lists every case that runs on one host only, with the reason and the check
+that owns it. To verify it, export the cases of a Debug build on each host at the same revision (CI keeps
+`msvc-debug-cases.csv` and `macos-debug-cases.csv` as evidence), then compare them:
 
 ```bash
-pwsh -NoProfile -File scripts/test_inventory.ps1 -Build build/macos-debug
+pwsh -NoProfile -Command '& scripts/test_inventory.ps1 -Build build/macos-debug | Export-Csv build/mac-cases.csv'
 ```
+
+```bash
+pwsh -NoProfile -File scripts/compare_inventories.ps1 -Windows windows-cases.csv -Mac build/mac-cases.csv
+```
+
+It fails for a case missing on one host without a recorded reason, a test file that no host builds, an entry that no
+longer applies, other labels and an empty list.
+
+## Sanitizer, formatting and analysis
+
+`macos-asan` is a Debug build with AddressSanitizer in the project, Catch2 and Jolt. The other ports are not
+instrumented. Apple's runtime has no leak detection, and the undefined behavior sanitizer runs on Windows only.
+
+```bash
+scripts/dev.sh format
+```
+
+```bash
+scripts/dev.sh tidy
+```
+
+`tidy` builds `macos-analysis`, then analyzes the units changed against `main` and those that read a changed
+header. `--all` analyzes the whole project, including the Mac code that Windows never compiles. The policy is the one of
+[toolchain.md](toolchain.md#static-analysis).
+
+Memory and time from nothing, with 12 jobs on the M2 Pro (16 GB), dependencies already built, 2026-12-22:
+
+| Command | Peak memory of its processes | Time |
+|---|---|---|
+| `build --preset macos-release` | 3.8 GB | 70 s |
+| `build --preset macos-asan` | 4.1 GB | 76 s |
+| `tidy --all`, 325 units | 4.9 GB | 5 minutes |
+
+So one job needs about 0.4 GB. With less memory, set `CMAKE_BUILD_PARALLEL_LEVEL` for a build, or pass `-Jobs <n>` to
+`scripts/verify_quality.ps1 -Check Tidy`.
 
 ## Window and input
 
@@ -131,7 +192,7 @@ build/macos-debug/tools/aurore_cli/aurore run fixture.quit
 
 ## Check and probe
 
-`scripts/bootstrap_mac.sh check` lists each tool with its version, architecture and
+`scripts/bootstrap_mac.sh check` (`verify_environment.ps1` runs it on a Mac) lists each tool with its version, architecture and
 digest. It exits 1 with the command to run when one is missing, old, unpinned or not arm64.
 
 `scripts/bootstrap_mac.sh probe` then builds [tools/mac_probe](../../tools/mac_probe/CMakeLists.txt)

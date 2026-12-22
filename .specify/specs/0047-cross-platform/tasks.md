@@ -243,7 +243,7 @@ Status: IN_PROGRESS
   Evidence: Windows live check, 2026-12-22, on the user's PC, from the user's report ("Both passed"), without a log: aurore.exe golden compare --scene grass, which replays a scenario and captures through the new launch code, and the Editor CLI demo of docs/setup/toolchain.md over the live pipe.
   PR: #15 https://github.com/etherhum/aurore-engine/pull/15
 
-- [ ] T015 — Reconcile native CPU coverage and developer tooling.
+- [~] T015 — Reconcile native CPU coverage and developer tooling.
   Weight: heavy
   Host: mac
   Depends on: T005, T007, T010, T013, T014

@@ -246,7 +246,8 @@ after building. Compare like configurations because Debug enables watcher tests.
 
 The [inventory](../../scripts/test_inventory.ps1) records each CTest name, module
 labels and target. Hidden cases carry their Catch tags. Listing a generator
-does not run it. CTest remains the aggregate for Windows. The executable split
+does not run it. [compare_inventories.ps1](../../scripts/compare_inventories.ps1) checks the lists of
+Windows and macOS against each other ([macos.md](macos.md#cases-of-each-host)). CTest remains the aggregate for Windows. The executable split
 lets CPU tests link without Vulkan, VMA, GameInput or native windows.
 
 | Target | Coverage |
@@ -289,7 +290,8 @@ It first runs [check_path_strings.ps1](../../scripts/check_path_strings.ps1), wh
 `path.string()` and `generic_string()` in product code (use `core::to_utf8`, ADR-0042 Decision 7).
 Every invocation of `clang-format --dry-run --Werror` is checked. Engine,
 editor, tools, runtime/game if present, tests, samples and benchmarks are included;
-empty input and enumeration errors fail. The script does not rewrite files.
+empty input and enumeration errors fail. The script does not rewrite files. The style covers the
+Objective-C++ (`.mm`) of the Mac backend. On a Mac, `scripts/dev.sh format` and `tidy` run the same script ([macos.md](macos.md)).
 
 ### Static analysis
 

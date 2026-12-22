@@ -72,3 +72,16 @@ macOS also builds the CLI, `aurore_automation` (commands and JSON-RPC, no engine
 leaves out the rest of `editor/` and the second list of `aurore_cpu_tests`, including the CLI parsing, MCP and JSON-RPC cases, for T015.
 `automation_rpc.cpp` no longer needs `<spanstream>`. `aurore_automation_tests` runs the real tool against a fixture process on both
 hosts; its socket cases are Mac only, as `test_automation_pipe.cpp` is Windows only.
+
+## Boundary after T015 (2026-12-22)
+
+`AURORE_ENGINE_ONLY` is gone. macOS builds everything except the Vulkan backend, the editor application, the Windows samples and the
+Windows endpoint. `aurore_editor_ui` no longer needs `AURORE_BUILD_EDITOR`, so its tests and its two shaders are in every test build.
+The tests that had never run on arm64 showed two differences between the hosts:
+
+- AppleClang fuses `a * b + c` on arm64. The vegetation scene then differed from the committed one, and four of its plants
+  stood off the ground. The project now compiles with `-ffp-contract=off` on macOS. Cost on an M2 Pro, Release: about 1% on
+  terrain generation (1025 x 1025 samples, 68.6 to 69.5 ms), nothing measurable on `aurore_bench_physics_forest`. This makes the tested scenes equal
+  on both hosts. It does not promise equal results from the math library or from Jolt, which is built with its own options.
+- `ThumbnailCache::invalidate` queued the previews of an asset in the order of an `unordered_map`, which each standard library
+  chooses. They now keep their previous order.
