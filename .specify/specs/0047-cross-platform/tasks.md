@@ -211,7 +211,7 @@ Status: IN_PROGRESS
   Evidence: Old-path baseline, docs/performance/editor-ui-baseline.md (throwaway patch on f32292c, kept in build/t012-evidence): a 1200-frame hidden scenario on Sandbox's default scene, 1584x861. ImGui_ImplVulkan_RenderDrawData takes 0.108 ms CPU and the UI pass 0.058 ms GPU, for 4110 vertices, 6615 indices, 8 lists and 22 commands, with a 512x128 atlas and 440,455,168 B of device memory in use. No golden run: the editor does not link the new renderer until T013, so nothing visible changes.
   PR: #13 https://github.com/etherhum/aurore-engine/pull/13
 
-- [~] T013 — Switch the Windows editor to the common renderer.
+- [x] T013 — Switch the Windows editor to the common renderer.
   Weight: heavy
   Host: windows
   Depends on: T008, T012
@@ -220,8 +220,12 @@ Status: IN_PROGRESS
   Read: imgui.md, editor/editor_app.cpp, viewport_panel.cpp, asset_preview.cpp, vcpkg.json and engine/rhi.
   Acceptance: Views and thumbnails use valid image tokens and render in order. No native graphics handles or Vulkan draw calls in the UI. No hidden descriptor lifetime dependency. Equal CPU and GPU coverage after cutover.
   Validation: W full and G. Record actual UI screenshots during docking, DPI, fonts, clipping, gizmos, picking, both views, preview churn, resize and Play/Stop. Compare timings and memory to T012 and investigate regressions.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, f0830a6 to 78394f4, Windows 11, AMD RX 7900 XTX (driver 2.0.416), msvc-debug. Approval: ADR-0047 Decision 3 (2026-12-21) covers retiring the ImGui Vulkan backend and the native accessors. EditorApp prepares UiRenderer before render_frame and records it in the swapchain rendering. ViewportPanel and AssetPreview register UI tokens; a token ends before its image and the device defers the image, so the resize wait, the preview release queue (PreviewState::retire) and the descriptor pool are gone. vulkan_native_handles.hpp/.cpp, their accessors and imgui[vulkan-binding] are removed, and aurore_rhi_vulkan links Vulkan privately. grep: no Vk type, VK_ constant, Vulkan header or ImGui_ImplVulkan in editor/, only convention comments.
+  Evidence: Same machine. ./scripts/dev.ps1 test: 1458/1458 (three retirement-queue cases removed, one submitted-frame counter case added). aurore_tests "[gpu]": 10 cases, 398 assertions; aurore_ui_tests: 6 CPU cases, 179 assertions, and "[gpu]" 44 assertions, all passed. Format passed (627 files); dev.ps1 tidy passed (356 files) with no new finding in the changed code. aurore golden compare, full suite on the final renderer: clusters, courtyard, fog, foliage, grass, grass_low, noon, sunset, terrain passed, 0 changed pixels, max error 0; each log validation=true, no VUID or validation message through teardown, only the known glTF extension notices (build/golden-17979700376451738).
+  Evidence: Live editor, dev.ps1 editor on Sandbox copies (aurore-live-20261222-205725 and -210656), real mouse input, screenshots in build/t013-evidence/ui: default dock layout and fonts; viewport pick and ImGuizmo gizmo, drag to X 1.359; Renderer view with its timing overlay; asset list scrolled back and forth with thumbnails and preview pane (76 to 156 MiB loaded); Play with its input window and border, then Stop; maximize (swapchain 2560x1385) and restore; Assets undocked and floating, blended over the views; second monitor, clipped at the window edge; minimize and restore. Logs: validation=true, no warning or error, clean exit and device destruction.
+  Evidence: DPI: the editor process is not DPI aware (engine/platform/src/win32_window.cpp:68) and both monitors run at 100%, so ImGui's FramebufferScale stays 1 and no DPI change reaches the renderer; the 2x framebuffer scale is covered by the aurore_ui_tests [gpu] readback.
+  Evidence: Cost against T012's baseline, same 1200-frame hidden scenario (docs/performance/editor-ui-baseline.md, patch and logs in build/t013-evidence): UI pass GPU 0.0586-0.0590 ms against 0.058; device memory 437,964,800 B, 2,490,368 B less; same 4110 vertices and 22 draws. CPU 0.20-0.22 ms against 0.108 ms: translation was 0.18 ms through Debug-checked accessors, fixed in f4eefae (now 0.03 ms); the rest is 9 bind_group calls a frame at about 9 us (a fresh descriptor set each) plus checked draw recording. Recorded as TD-0013, since a bind-group cache changes the RHI descriptor contract (ADR-0043).
+  PR: #14 https://github.com/etherhum/aurore-engine/pull/14
 
 - [ ] T014 — Exercise Mac automation through a private local endpoint.
   Weight: heavy

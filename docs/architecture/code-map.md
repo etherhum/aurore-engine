@@ -44,7 +44,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core, platform_common | 50 | 8339 | 104k |
+| `rhi` | core, platform_common | 48 | 8250 | 103k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1955 | 22k |
@@ -57,10 +57,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 141 | 23020 | 288k |
+| `editor/` | 141 | 22940 | 287k |
 | `tools/` | 22 | 2318 | 25k |
 | `samples/` | 6 | 1899 | 27k |
-| `tests/` | 187 | 59349 | 755k |
+| `tests/` | 187 | 59301 | 755k |
 | `shaders/` | 63 | 4628 | 61k |
 
 ### Most-included project headers
@@ -79,8 +79,8 @@ Changing one needs a grep of its includers.
 | `editor/edit_history.hpp` | 47 |
 | `editor/selection_state.hpp` | 43 |
 | `aurore/ecs/view.hpp` | 41 |
-| `aurore/rhi/device.hpp` | 37 |
 | `editor/scene_assets.hpp` | 37 |
+| `aurore/rhi/device.hpp` | 36 |
 
 ### Largest source files
 
@@ -88,7 +88,7 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2021 |
+| `editor/editor_app.cpp` | 2008 |
 | `editor/inspector_panel.cpp` | 1538 |
 | `editor/edit_history.cpp` | 1280 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
