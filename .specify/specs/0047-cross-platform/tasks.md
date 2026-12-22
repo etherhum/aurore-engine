@@ -89,7 +89,7 @@ Status: IN_PROGRESS
   Evidence: PR run 51016993312 on 02047b14: quality-gate, msvc-debug, clang-asan, clang-tidy 1-4, clang-format and state checks passed. The Windows jobs are unchanged in ci.yml. Daily full run 51013101167 on main (a6bf8752) passed. For T007: the image has no Metal toolchain (xcodebuild -downloadComponent MetalToolchain); its contents are in docs/setup/macos.md.
   PR: #5 https://github.com/etherhum/aurore-engine/pull/5
 
-- [~] T005 — Verify shared jobs and Jolt on Apple Silicon.
+- [x] T005 — Verify shared jobs and Jolt on Apple Silicon.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -98,8 +98,11 @@ Status: IN_PROGRESS
   Read: ADR-0045 Decisions 1–3, engine/core/src/job_system.cpp, engine/physics/jolt, tests/test_job_system.cpp, test_physics_backend.cpp and test_vegetation_collision.cpp.
   Acceptance: One pool across repeated worlds. No leaked or stuck jobs. One and multiple workers give matching transforms on the same host. Record 50k forest and jobs benchmarks with native provenance.
   Validation: M repeat stress and lifecycle tests, compare medians with configuration and host stated. W core/physics/simulation. Do not equate cross-CPU bit equality with per-host determinism.
-  Evidence:
-  PR:
+  Evidence: 2026-12-22, f76ecee1, M2 Pro 16 GB, macOS 27.3.1, AppleClang 21.0.0. ctest --preset macos-debug 413/413. Workers run at QOS_CLASS_USER_INITIATED, read back from a job on a test pool and on engine_pool(). Ten worlds on the 11-worker engine pool equal a one-worker pool bit for bit on this host; the 1 and 4 worker case passes too. The process held 13 threads throughout those worlds: main, 11 engine workers and the test's own one-worker pool.
+  Evidence: Stress on 174d30d5 of 14 job, Jolt and 50,000-tree cases (ctest -j 4 --repeat until-fail, 60 s timeout): Debug 40 times, Release 150 times, no failure or timeout. leaks --atExit on the [jobs] cases: 0 leaks. The final code differs by vector reserves and a test constant; its Release suite passed 413/413 before that constant.
+  Evidence: ThreadSanitizer build of the engine core and its vcpkg ports, Jolt and enkiTS included, in a scratch directory: 413/413. It found that enkiTS 1.12 does not order a graph job after all the jobs it joins. Fixed in Pool::run; the new join test races on the old code and not on the new. One report remains, inside enkiTS (TD-0012). No wrong value in 6.8 million joins without the fix; no engine code runs such a graph.
+  Evidence: docs/performance/macos-cpu-baseline.json, 203314ee against 174d30d5, seven alternating fresh Release processes on mains power. Jobs median 2.102 and 2.100 ms. 50,000 trees: start 15.753 and 15.879 ms, tick 0.0030 ms for both. Debug forest (3 runs) start 213.954 ms. The class changes nothing measurable, also beside 12 busy processes. Windows core, physics and simulation cases run in this PR's required msvc-debug and clang-asan jobs.
+  PR: #6 https://github.com/etherhum/aurore-engine/pull/6
 
 - [ ] T006 — Port shader process execution and file watching.
   Weight: heavy
