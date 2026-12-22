@@ -6,8 +6,8 @@
     Compares the lists that test_inventory.ps1 exports from a Debug build on each host, at the same
     revision. A case of one host only must have an entry in tests/platform_cases.json, by source
     file or by name, with its reason and the check that owns it. A shared case must have the same
-    target and labels. Also fails for an empty list, an entry that no longer applies and a test
-    file without any case on either host.
+    target and labels. Also fails for an empty list, two cases with one name in a file, an entry
+    that no longer applies and a test file without any case on either host.
 .EXAMPLE
     ./scripts/compare_inventories.ps1 -Windows windows-cases.csv -Mac mac-cases.csv
 #>
@@ -30,7 +30,9 @@ foreach ($list in @(@{ Name = 'windows'; Path = $Windows }, @{ Name = 'mac'; Pat
             if (!$row.PSObject.Properties[$column] -or !$row.$column) { throw "A $($list.Name) case has no ${column}: $row" }
         }
         # Two files may each have a case of the same name.
-        $cases["$($row.Kind) | $($row.Name) | $($row.Source)"] = $row
+        $key = "$($row.Kind) | $($row.Name) | $($row.Source)"
+        # CTest selects by name: one of the two could disappear unnoticed.
+        if (!$cases.TryAdd($key, $row)) { $problems.Add("Two $($list.Name) cases with one name: $key") }
         [void]$sources.Add($row.Source)
     }
     if (!$cases.Count) { throw "Empty $($list.Name) inventory: $($list.Path)" }

@@ -52,6 +52,7 @@ try {
         'hidden | generator'
     Assert-Comparison 'reason-of-the-other-host' @($common, $pipe, $quality) @($common) 'Only on windows, without a reason'
     Assert-Comparison 'empty-inventory' @($common, $pipe) @() 'Empty mac inventory'
+    Assert-Comparison 'two-cases-with-one-name' @($common, $pipe, $pipe) @($common, $quality) 'Two windows cases with one name: ctest | pipe'
     Assert-Comparison 'test-file-not-built' @($common, $pipe) @($common, $quality) 'No case of test_forgotten.cpp' `
         -Files 'test_common.cpp', 'test_pipe.cpp', 'test_forgotten.cpp'
     Assert-Comparison 'stale-file-entry' @($common) @($common, $quality) 'Stale platform_cases.json entry: windows test_pipe.cpp' -Files 'test_common.cpp'
