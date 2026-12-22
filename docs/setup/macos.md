@@ -104,6 +104,8 @@ verify another one with `bootstrap_mac.sh probe`, then change the version and th
 | Xcode | 27.3 (27C47); the image selects 27.1 by default |
 | Metal toolchain | Missing: 0047:T007 must download the component (about 840 MB) |
 | Missing tools | sccache, the pinned vcpkg and Slang |
+| Job time | 6 to 7 minutes with empty caches, 1.5 minutes with full ones |
+| Peak memory of a full build | 1.3 GB |
 
 Windows, input, GPU work and performance are checked on a real Mac (ADR-0048 amendment).
 
