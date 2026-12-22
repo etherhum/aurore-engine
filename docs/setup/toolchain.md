@@ -441,7 +441,7 @@ Visual Studio, CMake and Ninja come from the `windows-2025-vs2026` image.
 [`setup-windows`](../../.github/actions/setup-windows/install.ps1) installs LLVM, the
 Vulkan SDK, sccache and vcpkg at pinned versions and checks each downloaded file's
 SHA-256. When you change a version, change its hash in the same commit.
-The `macos-debug` job runs on the `xcode-27` image; [macos.md](macos.md#ci) describes it.
+The Mac jobs run on the `xcode-27` image; [macos.md](macos.md#ci) describes them.
 Action SHAs are verified against their official repository tags; token access
 is `contents: read`, and checkout does not persist credentials.
 
@@ -450,8 +450,9 @@ policy uses draft PRs for intermediate pushes, then final PR CI on Ready for
 review/non-draft changes. There is no duplicate main push run. Since 0040:T003
 ([ADR-0039](../decisions/ADR-0039-workflow-v2.md) Decision 5) a code/build/
 dependency/CI/script/instruction/unknown PR runs msvc-debug, clang-asan and
-(since 0047:T004a) macos-debug build/test, clang-tidy on the changed translation units, formatting and state.
-The full matrix (all five Windows CI presets, macos-debug, whole-tree clang-tidy, formatting, state)
+(since 0047:T004a and T015a) macos-debug and macos-asan build/test, the comparison of the test cases of both hosts,
+clang-tidy on the changed translation units and formatting on both hosts, and state.
+The full matrix (all five Windows CI presets, macos-debug, macos-release, macos-asan, whole-tree clang-tidy, formatting, state)
 runs on `main` daily, on manual dispatch and before a milestone converges:
 
 - a `schedule` run starts daily at 02:00 UTC;

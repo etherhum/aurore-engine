@@ -268,7 +268,7 @@ Status: IN_PROGRESS
   Read: ADR-0048 Amendment, ADR-0050, .github/workflows/ci.yml, scripts/verify_quality.ps1, scripts/test_verify_quality.ps1 and docs/setup/macos.md.
   Acceptance: CI runs every portable case that the T015 inventory lists for Mac. A memory error, an analysis finding, a format error and a missing case each fail. LLVM tools follow the Windows version policy. Memory and storage stay within the standard machine, or the task stops for a decision.
   Validation: C with one negative case per check, a cold and a cached run and one full dispatch. Compare the case names with the local M2 Pro inventory at the same revision.
-  Evidence:
+  Evidence: 2026-12-23: the human waived the separate cached run ("Skip the rerun"), because the next pull requests show the cached times. No cached time of the new Mac jobs is claimed here.
   PR:
 
 - [ ] T015b — Verify CI applicability and required results.

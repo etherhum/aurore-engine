@@ -207,12 +207,20 @@ rejection cases without the network.
 
 ## CI
 
-Every code pull request and the daily run build the `macos-debug` preset and run its tests on a GitHub-hosted Mac
-(job `macos-debug` in [ci.yml](../../.github/workflows/ci.yml), required by `quality-gate`). It uses the standard
-`xcode-27` machine, which is free for a public repository; the `-xlarge` ones are not.
+[ci.yml](../../.github/workflows/ci.yml) checks the portable code on GitHub-hosted Macs. They are the standard
+`xcode-27` machines, which are free for a public repository; the `-xlarge` ones are not. `quality-gate` requires every job:
+
+| Job | Code pull request | Daily and manual runs |
+|---|---|---|
+| Build and tests | `macos-debug`, `macos-asan` | the same and `macos-release` |
+| `clang-tidy macos`, two machines | The changed units and those that read a changed header | Every unit, without the kept results |
+| `clang-format macos` | Every file | Every file |
+| `test-inventory` | The [cases of both hosts](#cases-of-each-host) at the same commit | The same |
+
+The analysis uses the `macos-debug` build, which has the same options as `macos-analysis`, and so shares its caches.
 
 [`setup-macos`](../../.github/actions/setup-macos/install.sh) selects the Xcode recorded there by version and build,
-runs `bootstrap_mac.sh install`, downloads the Metal toolchain of that Xcode and adds sccache, pinned by SHA-256. The job stops when the image drops that Xcode:
+runs `bootstrap_mac.sh install`, downloads the Metal toolchain of that Xcode and adds sccache, pinned by SHA-256. The analysis and formatting jobs add the LLVM of `bootstrap_mac.sh install-llvm`, which has the version of the Windows jobs. A job stops when the image drops that Xcode:
 verify another one with `bootstrap_mac.sh probe`, then change the version and the build together.
 
 | Hosted machine, 2026-12-22 | Value |
@@ -220,7 +228,7 @@ verify another one with `bootstrap_mac.sh probe`, then change the version and th
 | Image | `xcode-27`, 20261216.0451.1, macOS 27.0.1 |
 | Machine | Apple M1 (virtual), 3 cores, 7 GB of memory, 42 GB of free disk |
 | Xcode | 27.3 (27C47); the image selects 27.1 by default |
-| Metal toolchain | Missing: `setup-macos` downloads the component (about 840 MB) in each job |
+| Metal toolchain | Missing: `setup-macos` downloads the component (about 840 MB) in each job, except formatting |
 | Missing tools | sccache, the pinned vcpkg and Slang |
 | Job time | 9 minutes for the first build of 0047:T006. Before it: 6 to 7 minutes with empty caches, 1.5 minutes with full ones |
 | Peak memory of a full build | 1.3 GB |
