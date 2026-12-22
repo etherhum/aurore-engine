@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "../editor/edit_history.hpp"
+#include "../editor/environment_state.hpp"
 #include "../editor/fog_authoring.hpp"
 #include "../editor/selection_state.hpp"
 #include "../editor/sky_authoring.hpp"
@@ -235,4 +236,23 @@ TEST_CASE("the scene wind is one undo step, clamped, and refuses values that are
     CHECK(scene.wind().velocity[0] == 5.0F);
     REQUIRE(history.undo(scene, selection));
     CHECK(scene.wind() == authored);
+}
+
+TEST_CASE("the renderer's fog drifts with the scene wind of a version 4 file",
+          "[editor][fog][wind]") {
+    const TempDir dir("aurore-editor-fog-v4");
+    const auto path = dir.root / "fog_v4.json";
+    aurore::test::write_text_file(path, R"({"version": 4, "entities": [], "fog": {
+        "density": 0.04, "base_height": 0.0, "height_falloff": 0.15, "albedo": [1.0, 1.0, 1.0],
+        "anisotropy": 0.6, "noise_strength": 0.4, "noise_scale": 8.0, "wind": [1.0, 0.0, 0.5],
+        "volumetric_distance": 128.0}})");
+    scene_io::Scene scene;
+    REQUIRE(scene.load(path));
+
+    const auto fog = editor::fog_settings_for(scene);
+    REQUIRE(fog.has_value());
+    CHECK(fog->wind.x == 1.0F);
+    CHECK(fog->wind.y == 0.0F);
+    CHECK(fog->wind.z == 0.5F);
+    CHECK(fog->density == 0.04F);
 }

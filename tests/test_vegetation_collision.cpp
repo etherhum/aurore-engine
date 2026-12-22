@@ -1,10 +1,10 @@
 // Tree collision in Play (ADR-0037 section 6, 0038:T004a): the trunk body rule of
 // world::tree_trunk_tiles and the static tile bodies (ADR-0045 Decision 3) PhysicsSync creates from
-// it, against the real Jolt backend. Grass and the other plant types never collide.
+// it, against the real Jolt backend. Grass and the other plant types never collide. The trunk body
+// against the drawn plant is in test_vegetation_drawing.cpp, which has the renderer.
 #include <aurore/core/math.hpp>
 #include <aurore/ecs/registry.hpp>
 #include <aurore/physics/physics_backend.hpp>
-#include <aurore/scene_renderer/vegetation_logic.hpp>
 #include <aurore/simulation/physics_sync.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/vegetation.hpp>
@@ -33,14 +33,12 @@ using aurore::physics::GroundState;
 using aurore::physics::MotionType;
 using aurore::physics::PhysicsBackend;
 using aurore::physics::SphereCast;
-using aurore::physics::SphereShape;
 using aurore::simulation::PhysicsSync;
 using aurore::world::Collider;
 using aurore::world::PlantInstance;
 using aurore::world::PlantType;
 using aurore::world::RigidBody;
 using aurore::world::Transform;
-using aurore::world::tree_trunk_body;
 using aurore::world::tree_trunk_tiles;
 using aurore::world::TreeTrunkTile;
 using aurore::world::Vegetation;
@@ -49,7 +47,6 @@ using Catch::Matchers::WithinAbs;
 namespace {
 
 constexpr float kTick = 1.0F / 60.0F;
-constexpr float kTolerance = 1.0e-5F;
 // Collide-and-slide keeps a small padding off surfaces (test_physics_character.cpp).
 constexpr float kContactTolerance = 0.05F;
 
@@ -116,39 +113,6 @@ bool hits_along_x(const PhysicsBackend& backend, Vec3 origin, float distance) {
 }
 
 } // namespace
-
-TEST_CASE("A tree's trunk body is placed, turned and scaled like the drawn plant",
-          "[vegetation][physics][tree_collision]") {
-    PlantType tree = tree_type();
-    tree.trunk = Collider{.center = {0.2F, 1.5F, -0.1F},
-                          .shape = BoxShape{.half_extents = {0.3F, 1.5F, 0.4F}}};
-    const PlantInstance instance = plant(0, {4.0F, 2.0F, -3.0F}, 0.7F, 1.5F);
-
-    const BodyDesc body = tree_trunk_body(tree, instance);
-    CHECK(body.motion_type == MotionType::Static);
-    CHECK(body.position == Vec3{4.0F, 2.0F, -3.0F});
-    const auto& box = std::get<BoxShape>(body.shape);
-    CHECK_THAT(box.half_extents.x, WithinAbs(0.45F, kTolerance));
-    CHECK_THAT(box.half_extents.y, WithinAbs(2.25F, kTolerance));
-    CHECK_THAT(box.half_extents.z, WithinAbs(0.6F, kTolerance));
-
-    // The trunk's centre and axes in the world agree with the drawn plant's model matrix.
-    const aurore::scene_renderer::VegetationInstance drawn{
-        .plant_type = 0, .position = {4.0F, 2.0F, -3.0F}, .yaw = 0.7F, .scale = 1.5F};
-    const auto model =
-        aurore::scene_renderer::vegetation_instance_model(drawn, aurore::core::Mat4{1.0F});
-    const Vec3 drawn_centre = Vec3(model * glm::vec4(tree.trunk.center, 1.0F));
-    const Vec3 body_centre = body.position + (body.rotation * body.shape_offset);
-    CHECK(glm::length(body_centre - drawn_centre) < kTolerance);
-    const Vec3 drawn_x = Vec3(model * glm::vec4(1.0F, 0.0F, 0.0F, 0.0F)) / 1.5F;
-    CHECK(glm::length((body.rotation * Vec3{1.0F, 0.0F, 0.0F}) - drawn_x) < kTolerance);
-
-    // A sphere trunk scales its radius.
-    tree.trunk = Collider{.center = {0.0F, 0.5F, 0.0F}, .shape = SphereShape{.radius = 0.4F}};
-    const BodyDesc sphere = tree_trunk_body(tree, plant(0, {0.0F, 0.0F, 0.0F}, 0.0F, 2.0F));
-    CHECK_THAT(std::get<SphereShape>(sphere.shape).radius, WithinAbs(0.8F, kTolerance));
-    CHECK_THAT(sphere.shape_offset.y, WithinAbs(1.0F, kTolerance));
-}
 
 TEST_CASE("Only the stored instances of tree types of the scene's valid vegetation collide",
           "[vegetation][physics][tree_collision]") {

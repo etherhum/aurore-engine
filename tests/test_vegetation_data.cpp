@@ -27,7 +27,6 @@
 #include <string>
 #include <vector>
 
-#include "../editor/environment_state.hpp"
 #include "project_test_support.hpp"
 
 using aurore::core::AssetId;
@@ -505,14 +504,6 @@ TEST_CASE("a version 4 fog scene loads with the same fog and the same drift",
     CHECK(loaded.fog()->density == 0.04F);
     CHECK(loaded.fog()->noise_scale == 8.0F);
     CHECK(loaded.wind() == WindSettings{.velocity = {1.0F, 0.0F, 0.5F}, .gustiness = 0.0F});
-
-    // The renderer's fog drifts exactly as version 4's did.
-    const auto fog = aurore::editor::fog_settings_for(loaded);
-    REQUIRE(fog.has_value());
-    CHECK(fog->wind.x == 1.0F);
-    CHECK(fog->wind.y == 0.0F);
-    CHECK(fog->wind.z == 0.5F);
-    CHECK(fog->density == 0.04F);
 
     // The re-saved fog has no wind of its own.
     REQUIRE(loaded.save(path));
