@@ -1,0 +1,54 @@
+# Plan: 0049 - The scene renderer and the editor on the Mac
+
+Status: DRAFT — [decision batch](spec.md#decisions), [ADR-0052](../../../docs/decisions/ADR-0052-mac-editor-and-image-parity.md)
+
+## Boundary
+
+- Host files follow the existing names: `editor/*_mac.cpp` beside `*_win32.cpp`, `tools/aurore_cli/host_mac.cpp`. The CI scope already knows them.
+- Shared code that changes: `editor/main.cpp`, `user_settings.cpp`, the viewport layout, the menu texts, the golden command and the build files.
+- The renderer, the render graph, the shaders and the RHI do not change. A Metal defect is fixed in `engine/rhi/metal/src`. A need beyond that stops the task.
+
+## Design
+
+- **ImGui platform.** `imgui_platform_mac.cpp` feeds ImGui's SDL3 backend through the private hook of ADR-0047 Decision 2. `imgui[sdl3-binding]` is on for macOS only.
+  The bridge must get its SDL window from the platform layer, not by listing SDL's windows as the prototype did.
+- **Settings.** `~/Library/Application Support/Aurore/editor_settings.json`, the Mac's usual place.
+- **Shortcuts.** One function gives the text of a shortcut for the host. A captured mouse listens to Cmd+P on the Mac.
+- **Density (D4).** The layout takes the scale of the framebuffer: render size in pixels, display size in units. A fixed `--render-size` ignores it,
+  so golden images do not depend on the display.
+- **References (D2).** The Windows set stays in `tests/golden/`, the Mac set goes to `tests/golden/metal/`. The case list stays one file.
+  On the Mac each case needs zero changes against its own set and passes the FLIP limit against the Windows set. `update` writes the set of the host only.
+- **Metric (D3).** Both the mean and the worst 40x40 tile are reported. The limit applies to the worst tile. Proposed: 0.075, between 0.049 (worst scene) and
+  0.108 (mildest fault). T001 confirms the values with NVIDIA's code, T004 with faults planted in the renderer. One limit for every scene unless evidence says otherwise.
+- **Launching.** `posix_spawn` with an argument list and no shell. The CLI looks beside itself, then in the build tree, as on Windows.
+
+## Order
+
+1. T001 the metric, then T002 the editor: they are independent.
+2. T003 to T005 on the Mac.
+3. T006 the workflows by hand and T007 the measurements, on the finished editor.
+4. T008 on Windows, then T009 converges.
+
+Everything but T008 runs on the Mac.
+
+## Validation
+
+- **M.** `scripts/dev.sh configure`, `build`, `test` and `tidy` with `macos-debug`, and `macos-asan` for lifetime work.
+- **MG.** The golden cases on the M2 Pro with `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` and `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`: no message.
+- **G.** The nine cases on Windows, zero changed pixels, logs read through teardown ([live-editor-check](../../../.agents/procedures/live-editor-check.md)).
+- **P.** State checks, and the scope and inventory fixtures when paths or cases move.
+
+## Risks
+
+- Shared editor code changes on a Mac without a Windows GPU at hand. CI builds and tests it there; T008 runs it before the milestone closes.
+- A macOS update may change some pixels. The FLIP limit then tells a harmless change from a defect before the Mac set is updated.
+- The editor adds build time to the Mac jobs of each PR. T002 records it.
+
+## Human demo
+
+1. On the M2 Pro, `scripts/dev.sh build`, then `scripts/dev.sh editor --scene Assets/Scenes/vegetation_scene.json`: the editor opens on a copy of the
+   Sandbox project with terrain, trees and grass, sharp on the Retina display. Move the camera, select and move an object, Cmd+Z, press Play.
+2. `build/macos-debug/tools/aurore_cli/aurore golden compare`: nine cases pass, with their FLIP values.
+3. On Windows, the same command: nine cases, zero changed pixels.
+
+Caveats: a real Mac and a user session are needed. Debug is slower than Release. No frame-time target before M49.
