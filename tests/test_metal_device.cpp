@@ -44,8 +44,7 @@ TEST_CASE("the Metal backend refuses a window it cannot present to", "[rhi]") {
                     std::invalid_argument);
 }
 
-TEST_CASE("a Metal device without a window runs uploads and frees what is destroyed",
-          "[.][gpu][rhi]") {
+TEST_CASE("a Metal device without a window runs uploads and closes cleanly", "[.][gpu][rhi]") {
     const test::LogCapture validation(rhi::kValidationLogCategory);
     const test::LogCapture log("RHI");
     {
@@ -74,26 +73,20 @@ TEST_CASE("a Metal device without a window runs uploads and frees what is destro
         CHECK_THROWS_AS(device.upload_buffer_data(doomed, 0, words.data(), 4),
                         std::invalid_argument);
         CHECK_THROWS_AS(device.upload_buffer_data(buffer, 252, words.data(), 8), std::out_of_range);
-        // The set holds both buffers and the three stagings until the copies have run.
-        CHECK(device.resources().residency().allocationCount() == 5);
         device.wait_idle();
         CHECK(device.queue().completed() == device.queue().submitted());
 
-        const auto staging = device.resources().create_staging(256);
-        const auto allocator = rhi::own(device.handle().newCommandAllocator(), "allocator");
-        const auto commands = rhi::own(device.handle().newCommandBuffer(), "commands");
-        commands->beginCommandBuffer(allocator.get());
-        MTL4::ComputeCommandEncoder* const copy = commands->computeCommandEncoder();
-        copy->barrierAfterQueueStages(MTL::StageAll, MTL::StageBlit, MTL4::VisibilityOptionDevice);
-        copy->copyFromBuffer(device.resources().find(buffer)->buffer.get(), 0, staging.get(), 0,
-                             256);
-        copy->endEncoding();
-        commands->endCommandBuffer();
-        device.resources().commit_residency();
-        // One buffer and the staging of this copy are left.
-        CHECK(device.resources().residency().allocationCount() == 2);
-        const MTL4::CommandBuffer* const submitted = commands.get();
-        device.queue().wait(device.queue().submit({&submitted, 1}));
+        const auto staging =
+            rhi::own(device.handle().newBuffer(256, MTL::ResourceStorageModeShared), "buffer");
+        device.residency().add(staging.get());
+        device.run([&](MTL4::CommandBuffer& commands) {
+            MTL4::ComputeCommandEncoder& copy = *commands.computeCommandEncoder();
+            copy.barrierAfterQueueStages(MTL::StageAll, MTL::StageBlit,
+                                         MTL4::VisibilityOptionDevice);
+            copy.copyFromBuffer(device.resources().find(buffer)->buffer.get(), 0, staging.get(), 0,
+                                256);
+            copy.endEncoding();
+        });
         const auto* const copied = static_cast<const std::uint32_t*>(staging->contents());
         bool same = true;
         for (std::uint32_t i = 0; i < 64; ++i) {
@@ -106,8 +99,8 @@ TEST_CASE("a Metal device without a window runs uploads and frees what is destro
             device.create_image({.width = 0, .height = 4, .format = rhi::Format::R8G8B8A8_SRGB}),
             std::invalid_argument);
         CHECK_THROWS_MATCHES(
-            device.create_memory({}), std::runtime_error,
-            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("0048:T006")));
+            device.create_compute_pipeline({}), std::runtime_error,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("0048:T008")));
         // `buffer` is left to the destructor.
     }
     CHECK(log.count("Metal device destroyed") == 1);
@@ -157,20 +150,16 @@ TEST_CASE("Metal's shader validation reports to the engine log", "[.][gpu][rhi]"
         table_desc->setMaxBufferBindCount(1);
         const auto table =
             rhi::own(gpu.newArgumentTable(table_desc.get(), &error), "argument table", error);
-        const auto buffer = device.resources().create_staging(256);
+        const auto buffer = rhi::own(gpu.newBuffer(256, MTL::ResourceStorageModeShared), "buffer");
+        device.residency().add(buffer.get());
         table->setAddress(buffer->gpuAddress(), 0);
-        const auto allocator = rhi::own(gpu.newCommandAllocator(), "allocator");
-        const auto commands = rhi::own(gpu.newCommandBuffer(), "commands");
-        commands->beginCommandBuffer(allocator.get());
-        MTL4::ComputeCommandEncoder* const encoder = commands->computeCommandEncoder();
-        encoder->setComputePipelineState(pipeline.get());
-        encoder->setArgumentTable(table.get());
-        encoder->dispatchThreads(MTL::Size(4, 1, 1), MTL::Size(1, 1, 1));
-        encoder->endEncoding();
-        commands->endCommandBuffer();
-        device.resources().commit_residency();
-        const MTL4::CommandBuffer* const submitted = commands.get();
-        device.queue().submit({&submitted, 1});
+        device.run([&](MTL4::CommandBuffer& commands) {
+            MTL4::ComputeCommandEncoder* const encoder = commands.computeCommandEncoder();
+            encoder->setComputePipelineState(pipeline.get());
+            encoder->setArgumentTable(table.get());
+            encoder->dispatchThreads(MTL::Size(4, 1, 1), MTL::Size(1, 1, 1));
+            encoder->endEncoding();
+        });
         device.wait_idle();
         // Metal reports before the wait ends.
         CHECK(validation.count("[error]") == 1);

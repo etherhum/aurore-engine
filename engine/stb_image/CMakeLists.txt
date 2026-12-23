@@ -1,5 +1,5 @@
-# The one stb_image implementation (header-only library). The asset database and the Vulkan
-# backend both decode with it and neither links the other (ADR-0045 Decision 4).
+# The one stb_image implementation (header-only library). The asset database and the
+# graphics backends decode with it and neither links the other (ADR-0045 Decision 4).
 find_package(Stb REQUIRED)
 
 add_library(aurore_stb_image STATIC stb_image_impl.cpp)

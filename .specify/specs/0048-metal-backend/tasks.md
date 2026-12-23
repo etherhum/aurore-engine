@@ -76,7 +76,7 @@ Status: IN_PROGRESS
   Evidence: Eight faults planted in the backend: seven caught; removing the layer's color space changes nothing visible on this display. Each of the four Metal headers fails the neutral consumer. Scope fixtures 142, with Metal-only paths that select the Mac alone. The whole-tree tidy found five files with blocking errors, fixed and analyzed again alone: metal-cpp's null `release()` is patched in our port (plan.md). With a window, validation needs `MTL_DEBUG_LAYER=1` in the environment, since AppKit makes the first Metal device (macos.md). Plain buffers, images, uploads and the RGBA8 readback came forward from T006 for the frame-recovery case.
   PR: https://github.com/etherhum/aurore-engine/pull/28
 
-- [ ] T006 — Implement Metal resources, uploads and readback.
+- [x] T006 — Implement Metal resources, uploads and readback.
   Weight: heavy
   Host: mac
   Depends on: T003, T005
@@ -85,8 +85,9 @@ Status: IN_PROGRESS
   Read: device.hpp resource contracts, engine/rhi/include/aurore/rhi/bindless_members.hpp, engine/rhi/vulkan/src/vulkan_upload_service.cpp and vulkan_resources.cpp in ranges, ADR-0043 Decision 6.
   Acceptance: The upload, texture and sampled-image cases are on, except where they need a pipeline: those are listed for T007 or T008. A resource destroyed with a pending upload outlives it. Refusals match the messages of the contract.
   Validation: M, MG, macos-asan. Memory returns to its start after 1,000 create and destroy cycles.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 on the task branch, Apple M2 Pro, macOS 27.3.1, SDK 27.3. `dev.sh test`: 1478 of 1478 in macos-debug and in macos-asan. With API and shader validation, in both builds: `aurore_tests [gpu]` 16,539 assertions, `aurore_gpu_tests [gpu]` 84, `aurore_tests [gui]` 34; the only message is the one a case causes on purpose. `resources destroyed with a pending upload outlive it` is on, moved to `test_gpu_lifetime.cpp`; Windows only compiles the move, in CI. The other upload, texture and sampled-image cases need a compute pipeline and are listed for T008 (plan.md, platform_cases.json). `test_metal_resources.cpp` reads the same content back with native copies.
+  Evidence: After 1,000 create and destroy cycles, resident objects, texture slots and allocated memory are back at their start; shader validation may take one more 2 MiB pool step, seen in 2 of 6 repeated runs. Fifteen faults planted in the backend: fourteen caught; leaving out the barrier between two uploads changes nothing visible on this GPU. Metal's shader validation reads a freed heap when a command buffer is reused, reproduced without the engine, so the backend renews command buffers in that mode only (plan.md). Tidy clean on the changed units; scope fixtures 143.
+  PR: https://github.com/etherhum/aurore-engine/pull/29
 
 - [ ] T007 — Draw the first triangle with Metal pipelines.
   Weight: heavy

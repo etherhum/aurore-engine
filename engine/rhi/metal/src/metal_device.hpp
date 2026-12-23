@@ -6,12 +6,14 @@
 #include <memory>
 
 #include "metal_queue.hpp"
+#include "metal_residency.hpp"
 #include "metal_resources.hpp"
 #include "metal_surface.hpp"
+#include "metal_uploads.hpp"
 
 namespace aurore::rhi {
 
-// The device of the Metal backend (ADR-0051). What 0048:T006 to T009 still bring throws a
+// The device of the Metal backend (ADR-0051). What 0048:T007 to T009 still bring throws a
 // std::runtime_error that names the task.
 class MetalDevice final : public Device {
 public:
@@ -83,13 +85,18 @@ public:
     [[nodiscard]] MetalResources& resources() {
         return *resources_;
     }
+    [[nodiscard]] MetalResidency& residency() {
+        return *residency_;
+    }
+    // Submits `record` after the pending uploads and waits for it. Not while a frame is recording,
+    // which may still name what this frees.
+    void run(const std::function<void(MTL4::CommandBuffer&)>& record);
 
 private:
     // One recorder: an allocator may only be reused once the GPU finished its last submission.
     struct Recorder {
         Ref<MTL4::CommandAllocator> allocator;
         Ref<MTL4::CommandBuffer> commands;
-        Ref<MTL4::CommandBuffer> uploads;
         std::uint64_t value = 0; // of its last submission
     };
 
@@ -99,12 +106,18 @@ private:
                       const std::function<void(CommandList&)>& record_commands);
     // Submits the recorder's commands after the pending uploads.
     void submit(Recorder& recorder, const CA::MetalDrawable* drawable);
-    // Submits `record`, and the pending uploads before it, outside any frame and waits for it.
-    void submit_and_wait(const std::function<void(MTL4::CommandBuffer&)>& record);
+    // An empty Texture, and one error in the log, when `desc` is wrong or every slot is taken.
+    [[nodiscard]] Texture make_texture(const char* caller, const TextureDesc& desc,
+                                       std::size_t bytes);
+    // A region of the first level of a single-layer image, tightly packed.
+    void read_back(const MetalImage& image, MTL::Origin origin, MTL::Size size,
+                   std::span<std::byte> texels);
 
     Ref<MTL::Device> device_;
     DeviceCapabilities capabilities_;
     std::unique_ptr<MetalQueue> queue_;
+    std::unique_ptr<MetalResidency> residency_;
+    std::unique_ptr<MetalUploads> uploads_;
     std::unique_ptr<MetalResources> resources_;
     std::unique_ptr<MetalSurface> surface_; // null without a window
     std::array<Recorder, kFramesInFlight> slots_;

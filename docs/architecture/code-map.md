@@ -44,7 +44,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core, platform_common | 61 | 9803 | 120k |
+| `rhi` | core, platform_common | 64 | 10381 | 127k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 146 | 23521 | 293k |
 | `tools/` | 37 | 3810 | 44k |
 | `samples/` | 6 | 1929 | 27k |
-| `tests/` | 200 | 62043 | 789k |
+| `tests/` | 202 | 62622 | 797k |
 | `shaders/` | 64 | 4651 | 61k |
 
 ### Most-included project headers
@@ -72,11 +72,11 @@ Changing one needs a grep of its includers.
 | `aurore/world/components.hpp` | 87 |
 | `aurore/scene_io/scene.hpp` | 69 |
 | `aurore/core/logging.hpp` | 58 |
+| `aurore/core/utf8.hpp` | 57 |
 | `aurore/core/asset_id.hpp` | 56 |
-| `aurore/core/utf8.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 53 |
+| `aurore/rhi/device.hpp` | 51 |
 | `aurore/core/math.hpp` | 50 |
-| `aurore/rhi/device.hpp` | 49 |
 | `editor/edit_history.hpp` | 47 |
 | `editor/selection_state.hpp` | 43 |
 | `aurore/ecs/view.hpp` | 41 |
@@ -140,8 +140,9 @@ Read these in ranges.
 - Every Vulkan submission but the frame's goes through `vulkan_upload_service.cpp`
   (uploads, compute jobs, readback). An upload is only recorded when the call returns: a
   resource it names must be destroyed through `VulkanDevice::defer_destruction`.
-- Metal backend (0048:T005): every submission goes through `MetalQueue`, whose timeline value stands for its end. A frame slot,
-  a destroyed resource and a staging buffer each wait for one. A command list is only valid during its frame. Every
+- Metal backend (0048:T005, T006): every submission goes through `MetalQueue`, whose timeline value stands for its end. A frame
+  slot, a destroyed resource and a staging block each wait for one. Start a recording with `begin_recording`, never directly.
+  An upload is only recorded when the call returns; `MetalDevice::submit` sends the batch first. A command list is only valid during its frame. Every
   entry point that calls Metal opens an `AutoreleasePool`. What is not written yet throws and names its task.
 - Shader resources (0044:T006): a shader declares a `ParameterBlock` and C++ binds it by name
   with `CommandList::bind_group`, every field given (`rhi/bind_group.hpp`). Never write a set or

@@ -3,6 +3,8 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/rhi/error.hpp>
 
+#include "metal_validation.hpp"
+
 namespace aurore::rhi {
 
 namespace {
@@ -42,14 +44,16 @@ std::uint64_t MetalQueue::submit(std::span<const MTL4::CommandBuffer* const> com
         --status->outstanding;
         status->reported.notify_all();
     });
-    {
-        const std::scoped_lock lock(status_->mutex);
-        ++status_->outstanding;
-    }
     if (drawable != nullptr) {
         queue_->wait(drawable);
     }
     queue_->commit(commands.data(), commands.size(), options.get());
+    {
+        // After the commit: Metal's validation can raise an exception in it, and then reports
+        // nothing. The report may come first, so the count may pass through -1.
+        const std::scoped_lock lock(status_->mutex);
+        ++status_->outstanding;
+    }
     queue_->signalEvent(timeline_.get(), ++submitted_);
     if (drawable != nullptr) {
         queue_->signalDrawable(drawable);
@@ -77,6 +81,16 @@ void MetalQueue::require_alive() const {
     if (status_->failed()) {
         throw DeviceLostError("The GPU failed in an earlier submission: the device is lost");
     }
+}
+
+void begin_recording(MTL::Device& device, MTL4::CommandAllocator& allocator,
+                     Ref<MTL4::CommandBuffer>& commands) {
+    static const bool renew = shader_validation_requested();
+    if (renew) {
+        commands = own(device.newCommandBuffer(), "command buffer");
+    }
+    allocator.reset();
+    commands->beginCommandBuffer(&allocator);
 }
 
 } // namespace aurore::rhi

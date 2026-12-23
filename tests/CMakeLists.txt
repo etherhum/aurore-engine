@@ -309,11 +309,13 @@ endif()
 if (APPLE)
     add_executable(aurore_tests
         test_metal_device.cpp
+        test_metal_resources.cpp
         test_metal_validation.cpp
         test_metal_window.cpp
         mac_window_driver.mm
     )
     set_source_files_properties(mac_window_driver.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    target_compile_definitions(aurore_tests PRIVATE AURORE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
     target_include_directories(aurore_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/rhi/metal/src")
     target_include_directories(aurore_tests SYSTEM PRIVATE ${METAL_CPP_INCLUDE_DIR})
     target_link_libraries(aurore_tests PRIVATE aurore_engine "-framework AppKit"
@@ -327,6 +329,7 @@ add_executable(aurore_gpu_tests
     gpu_bench.cpp
     test_gpu_bench.cpp
     test_gpu_frame_recovery.cpp
+    test_gpu_lifetime.cpp
 )
 if (NOT APPLE)
     # Each task of 0048 moves the cases that the Metal backend can run to the list above.

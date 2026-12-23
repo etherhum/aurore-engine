@@ -63,8 +63,8 @@ private:
     struct Status {
         std::mutex mutex;
         std::condition_variable reported;
-        std::uint64_t outstanding = 0; // submissions Metal has not reported on
-        std::string failure;           // the first one, empty while the device lives
+        std::int64_t outstanding = 0; // submissions Metal has not reported on
+        std::string failure;          // the first one, empty while the device lives
 
         void fail(const std::string& reason);
         [[nodiscard]] bool failed();
@@ -75,5 +75,14 @@ private:
     std::shared_ptr<Status> status_;
     std::uint64_t submitted_ = 0;
 };
+
+// Starts a new recording into `commands`, whose last submission the GPU has finished with.
+// `allocator` gives its memory back.
+//
+// Under shader validation `commands` becomes a new object. Metal's checks keep an unowned pointer
+// to every heap that was resident at a command buffer's last submission, and read it at the next
+// one, after the heap is gone (seen on macOS 27.3; a new command buffer has no such list).
+void begin_recording(MTL::Device& device, MTL4::CommandAllocator& allocator,
+                     Ref<MTL4::CommandBuffer>& commands);
 
 } // namespace aurore::rhi
