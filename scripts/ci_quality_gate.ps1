@@ -8,15 +8,11 @@
     cancelled or failed rejects the run, and so does a job that ran although it does not apply.
     Exits nonzero on rejection. Fixtures: scripts/test_ci_quality_gate.ps1.
 
-    With -ByPlatform, a change that belongs to one host requires the jobs of that host only (ADR-0048,
-    Applicability and delivery). ci.yml does not use it before 0047:T016: until then every code change
-    requires every job.
+    A change that belongs to one host requires the jobs of that host only (ADR-0048, Applicability
+    and delivery); ci.yml starts the same jobs. Scheduled and manual runs require every job.
 #>
 [CmdletBinding()]
-param(
-    [string]$OutputDirectory = 'build/ci-gate',
-    [switch]$ByPlatform
-)
+param([string]$OutputDirectory = 'build/ci-gate')
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -51,8 +47,8 @@ if ($scope -cnotin @('full', 'documentation') -or $full -cnotin @('true', 'false
     ($scope -ceq 'full') -ne ($full -ceq 'true')) {
   $failures.Add('Missing or inconsistent scope/applicability metadata.')
 }
-$platforms = if ($ByPlatform) { [string]$outputs['platforms'] } elseif ($full -ceq 'false') { 'none' } else { 'both' }
-if ($ByPlatform -and ($platforms -cnotin @('none', 'windows', 'mac', 'both') -or ($platforms -ceq 'none') -ne ($scope -ceq 'documentation'))) {
+$platforms = [string]$outputs['platforms']
+if ($platforms -cnotin @('none', 'windows', 'mac', 'both') -or ($platforms -ceq 'none') -ne ($scope -ceq 'documentation')) {
   $failures.Add('Missing or inconsistent platform metadata.')
   $platforms = 'both'
 }

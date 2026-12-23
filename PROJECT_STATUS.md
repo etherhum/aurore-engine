@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T015b
+- Task: 0047:T016
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0047-ci-applicability
-- Integration base: 5e098328799a511493b0afda6e1fb63075eb8f36
+- Phase: implementation
+- Branch: feature/0047-platform-ci
+- Integration base: c73244d55dc2bb50dce242b114daf399b117ee73
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T015b's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-ci-applicability`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0047:T016 (Activate cross-host CI and the protected aggregate gate) [Host: any] on branch `feature/0047-platform-ci`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T015b's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-ci-applicability`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0047:T016 (Activate cross-host CI and the protected aggregate gate) [Host: any] on branch `feature/0047-platform-ci`.

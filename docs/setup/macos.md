@@ -208,13 +208,15 @@ rejection cases without the network.
 ## CI
 
 [ci.yml](../../.github/workflows/ci.yml) checks the portable code on GitHub-hosted Macs. They are the standard
-`xcode-27` machines, which are free for a public repository; the `-xlarge` ones are not. `quality-gate` requires every job:
+`xcode-27` machines, which are free for a public repository; the `-xlarge` ones are not. A pull request that changes only
+Windows files or documentation starts none of these jobs, and one that changes only Mac files starts no Windows job
+([rules](toolchain.md)). `quality-gate` requires every job that applies:
 
 | Job | Code pull request | Daily and manual runs |
 |---|---|---|
 | Build and tests | `macos-debug`, `macos-asan` | the same and `macos-release` |
 | `macos-quality` | clang-format on every file, clang-tidy on the changed units and those that read a changed header | The same on every unit, without the kept results |
-| `test-inventory` | The [cases of both hosts](#cases-of-each-host) at the same commit | The same |
+| `test-inventory` | The [cases of both hosts](#cases-of-each-host) at the same commit, if the change needs both | The same |
 
 The analysis uses the `macos-debug` build, which has the same options as `macos-analysis`, and so shares its caches.
 A pull request uses three Macs. GitHub runs only a few at once for one account, so avoid adding more.

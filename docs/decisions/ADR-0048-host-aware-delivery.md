@@ -109,6 +109,9 @@ as soon as 0047:T004 builds the core, they answered “Mets à jour le plan”.
   jobs and the fail-closed gate stay.
 - From T004a to T016, every code pull request runs the Windows and the Mac checks. T016 then allows a platform-private
   change to skip the other platform.
+- Since 0047:T016 (2026-12-23) this rule is active. `scripts/ci_change_scope.ps1` holds the list of platform-private files,
+  `ci.yml` starts the jobs of the platforms that it names, and `scripts/ci_quality_gate.ps1` requires exactly those jobs.
+  The comparison of the test cases needs both hosts, so after a change of one platform the daily full run does it.
 - Real windows, input, GPU work and memory measurements stay on the real machines.
 
 ## Consequences

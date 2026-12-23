@@ -452,6 +452,7 @@ review/non-draft changes. There is no duplicate main push run. Since 0040:T003
 dependency/CI/script/instruction/unknown PR runs msvc-debug, clang-asan and
 (since 0047:T004a and T015a) macos-debug and macos-asan build/test, the comparison of the test cases of both hosts,
 clang-tidy on the changed translation units and formatting on both hosts, and state.
+Since 0047:T016, a PR whose files belong to one platform runs the checks of that platform only.
 The full matrix (all five Windows CI presets, macos-debug, macos-release, macos-asan, whole-tree clang-tidy, formatting, state)
 runs on `main` daily, on manual dispatch and before a milestone converges:
 
@@ -463,10 +464,12 @@ first (ADR-0039; the `/next` check arrives with 0040:T004).
 An explicit non-executable documentation/evidence-only
 allowlist runs current mandatory scope/state/fixture checks without compiling
 the engine; skipped checks are not claimed as passing tests.
-`scripts/ci_change_scope.ps1` also names the platforms that a change needs (`none`, `windows`, `mac` or `both`), from a
-short list of files that only one host compiles. `scripts/ci_quality_gate.ps1 -ByPlatform` requires the jobs of that
-platform. CI does not use either before 0047:T016: every code pull request still runs the checks of both hosts. A new
-file that only one host compiles is added to `Get-PathPlatform`, with a sample in `scripts/test_ci_change_scope.ps1`.
+`scripts/ci_change_scope.ps1` names the platforms that a change needs (`none`, `windows`, `mac` or `both`), from a short
+list of files that only one host compiles. `ci.yml` starts the jobs of those platforms, and `scripts/ci_quality_gate.ps1`
+requires them and rejects any other result. Everything else needs both: shared code, build rules, scripts, CI, policy and
+unknown files. The daily full run checks both hosts whatever changed, and is the only one that compares the test cases
+after a PR of one platform. A new file that only one host compiles is added to `Get-PathPlatform`, with a sample in
+`scripts/test_ci_change_scope.ps1`.
 
 Main's required Actions-app `quality-gate` must actually execute and require
 every applicable dependency; failed/missing/cancelled applicable results

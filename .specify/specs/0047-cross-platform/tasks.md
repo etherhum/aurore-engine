@@ -303,7 +303,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23, the 55 Windows and 26 Mac files of the list compared with the files that the hosted Windows build (run 51214323126) and the three local Mac builds read: none is read by the other host, and each is compiled by its own.
   PR: [#19](https://github.com/etherhum/aurore-engine/pull/19)
 
-- [ ] T016 — Activate cross-host CI and the protected aggregate gate.
+- [~] T016 — Activate cross-host CI and the protected aggregate gate.
   Weight: heavy
   Host: any
   Depends on: T015a, T015b, T015c
