@@ -1,0 +1,146 @@
+# Tasks: 0048 - Native Metal backend
+
+Milestone: M47
+Feature-ID: F4801
+Status: DRAFT
+
+## Shared task contract
+
+- [Spec and decisions](spec.md), [plan](plan.md), [research](research.md) and [ADR-0051](../../../docs/decisions/ADR-0051-metal-backend.md) apply throughout.
+- W, G, M, MG and P refer to [validation](plan.md#validation). Always run the state checks and the applicable CI.
+- "On" a conformance case means that it passes on Metal under MG. A case that cannot pass yet is listed in the task's evidence, never skipped silently.
+- Keep each evidence line under 800 characters. A build does not prove a GPU case.
+
+## Atomic tasks
+
+- [ ] T001 — Give push constants one layout in SPIR-V and Metal.
+  Weight: heavy
+  Host: windows
+  Depends on: none
+  Requirements: spec.md R1; D6
+  Scope: A packed three-float type in `shaders/layouts`, explicit pads, the accessor at each use in the seven records of KI-0026, and the layout generator. No change of a C++ offset.
+  Read: research.md "Measured on the shaders", docs/known-issues.md KI-0026, shaders/layouts/frame.slang, atmosphere.slang, fog.slang, shadows.slang, tools/gpu_layout_gen/layout_gen.cpp, tests/test_gpu_layouts.cpp.
+  Acceptance: The generated C++ records keep every offset and size. The list of different records in test_gpu_layouts.cpp is empty and the test compares Metal reflections on Windows too, from slangc alone. KI-0026 is resolved.
+  Validation: W with -Label gpu_layouts, shader_system and scene_renderer; G complete. A changed pixel stops the task. Mac CI runs the layout test on the built libraries.
+  Evidence:
+  PR:
+
+- [ ] T002 — Carry the push-constant slot, the thread-group size and per-stage slots in reflection.
+  Weight: light
+  Host: any
+  Depends on: none
+  Requirements: spec.md R1; D6
+  Scope: `rhi::ShaderBindings`, `reflection_json.cpp` and the merge of two stages, which must accept different Metal slots for one block and keep refusing a real conflict. Vulkan behavior is unchanged.
+  Read: research.md "Measured on the shaders", engine/rhi/include/aurore/rhi/bind_group.hpp, engine/shader_system/src/reflection_json.cpp, their tests.
+  Acceptance: For every built shader, the slots and the thread-group size equal those of slangc's reflection in both formats. A Metal pair with `pc` and a block at the same index in different stages merges. A stage with three blocks, the table and push constants is accepted on Metal and still limited by the sets on Vulkan.
+  Validation: W with -Label rhi and shader_system, the hidden [gpu] cases, M through CI.
+  Evidence:
+  PR:
+
+- [ ] T003 — Make the GPU cases one conformance suite over the public RHI.
+  Weight: heavy
+  Host: windows
+  Depends on: T002
+  Requirements: spec.md R2; D5
+  Scope: One executable, `aurore_gpu_tests`, for bind groups, uploads, textures, frame recovery, render graph and UI draws. Results are read with the public readbacks, through a shader that compares buffers. Shaders compile for the device's format. Validation messages have one neutral log category. Cases on private Vulkan classes stay in `aurore_tests`.
+  Read: tests/gpu_bench.hpp, tests/test_gpu_*.cpp, tests/test_upload_service.cpp, tests/CMakeLists.txt, tests/platform_cases.json, scripts/ci_change_scope.ps1.
+  Acceptance: No suite source includes a backend header or names a shader format. Every property checked before is still checked, with a table old case to new case in the evidence. New cases cover orientation, front face, depth compare, indirect draws, fill, 3D and cube images, and the bindless table. A planted error in each group fails.
+  Validation: W, the suite on the RX 7900 XTX with validation, clang-asan for its lifetimes, P with the inventory of both hosts.
+  Evidence:
+  PR:
+
+- [ ] T004 — Measure Metal's conventions on the M2 Pro.
+  Weight: heavy
+  Host: mac
+  Depends on: none
+  Requirements: spec.md R5, R6; D2
+  Scope: A small program in tools/mac_probe, without the engine: negative viewport height and front face, argument buffers written by hand for a real built library, the vertex slots, placement heaps, timestamps at both granularities and an empty encoder. Also report the device of the hosted Mac in one CI run.
+  Read: research.md "Not known yet" and "Other facts", tools/mac_probe, docs/setup/macos.md, ADR-0051.
+  Acceptance: research.md records each result with the OS and SDK. The clip-space method is chosen with evidence for both windings. A result that contradicts ADR-0051 stops the task for the human.
+  Validation: MG for the probe, run twice with the same result. P.
+  Evidence:
+  PR:
+
+- [ ] T005 — Create the Metal device, its frames and its window surface.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R3, R7; D2, D3, D4
+  Scope: Target `aurore_rhi_metal`, `Device::create`, capabilities, memory budget, frame slots, timeline, `CAMetalLayer` on the borrowed window, clear and present, resize, validation log, device loss. The path rules of `engine/rhi/metal/src` in ci_change_scope.ps1. Operations of later tasks throw a clear error.
+  Read: ADR-0051, engine/rhi/include/aurore/rhi/device.hpp, engine/rhi/vulkan/src/vulkan_frame_context.cpp and vulkan_device.cpp (render_frame), engine/platform/mac/src/sdl_window.cpp, docs/decisions/ADR-0048-host-aware-delivery.md.
+  Acceptance: A window clears to a color, survives resize, minimize and scale change, and closes cleanly. A device without a window works. A throwing recording drops its frame and the next ones complete. A neutral consumer sees no Metal type. A Metal-only path fixture starts no Windows job.
+  Validation: M, MG with the frame-recovery case, macos-asan, a real window session with its log, P.
+  Evidence:
+  PR:
+
+- [ ] T006 — Implement Metal resources, uploads and readback.
+  Weight: heavy
+  Host: mac
+  Depends on: T003, T005
+  Requirements: spec.md R4
+  Scope: Buffers, images, sampled images, placement heaps, textures in one or several parts, mips, the upload path for unified memory, both readbacks, the residency set and deferred destruction.
+  Read: device.hpp resource contracts, engine/rhi/include/aurore/rhi/bindless_members.hpp, engine/rhi/vulkan/src/vulkan_upload_service.cpp and vulkan_resources.cpp in ranges, ADR-0043 Decision 6.
+  Acceptance: The upload, texture and sampled-image cases are on, except where they need a pipeline: those are listed for T007 or T008. A resource destroyed with a pending upload outlives it. Refusals match the messages of the contract.
+  Validation: M, MG, macos-asan. Memory returns to its start after 1,000 create and destroy cycles.
+  Evidence:
+  PR:
+
+- [ ] T007 — Draw the first triangle with Metal pipelines.
+  Weight: heavy
+  Host: mac
+  Depends on: T006
+  Requirements: spec.md R5
+  Scope: Graphics pipelines from built libraries, vertex input, push constants, clip space and front face, depth, blending, scissor, offscreen and depth-only rendering, the unsigned attachment, indirect draws. `triangle_demo` builds on both hosts.
+  Read: T004's results in research.md, pipeline.hpp, command_list.hpp, engine/rhi/vulkan/src/vulkan_pipeline.cpp, samples/triangle_demo.
+  Acceptance: triangle_demo shows red at the top, as on Windows. The orientation, front face, depth, blend, scissor and indirect cases are on. Both hosts build the sample from one source.
+  Validation: M, MG, the sample in a real window with its log. W builds and runs the sample.
+  Evidence:
+  PR:
+
+- [ ] T008 — Bind parameter blocks and the bindless table, and run compute jobs.
+  Weight: heavy
+  Host: mac
+  Depends on: T007
+  Requirements: spec.md R4, R5
+  Scope: Argument buffers from reflection, both static samplers, the table and its repeat sampler, compute pipelines with their thread-group size, `run_compute_job`, `fill_buffer` for any 32-bit value, hot reload of a Metal library.
+  Read: bind_group.hpp, shaders/bindless.slang, engine/rhi/vulkan/src/vulkan_bind_groups.cpp and vulkan_bindless_table.cpp, ADR-0043 amendment of 2026-12-22.
+  Acceptance: Every bind-group, bindless, compute, 3D and cube case is on. Every built library of the renderer creates its pipeline. A destroyed texture leaves the table and the residency set only when the GPU has finished.
+  Validation: M, MG, macos-asan, -Label shader_system.
+  Evidence:
+  PR:
+
+- [ ] T009 — Run the render graph on Metal with barriers, aliasing and pass timings.
+  Weight: heavy
+  Host: mac
+  Depends on: T008
+  Requirements: spec.md R6; D4
+  Scope: Image, buffer, aliasing and global barriers, load and store actions, labels and timestamps.
+  Read: sync.hpp, engine/render_graph/src/render_graph.cpp (execute), engine/rhi/vulkan/src/vulkan_barriers.cpp and vulkan_timings.cpp, ADR-0044 Decision 1.
+  Acceptance: The render graph case is on in pooled, aliased and clobbered modes. Removing one barrier in a scratch build makes a case fail or validation report it; if neither happens, the evidence says so. Timings are positive or absent.
+  Validation: M, MG, 20 runs of the graph case without a difference, a GPU capture of one frame reviewed.
+  Evidence:
+  PR:
+
+- [ ] T010 — Draw the editor's UI renderer on Metal.
+  Weight: light
+  Host: mac
+  Depends on: T009
+  Requirements: spec.md R2, R5
+  Scope: The hidden GPU case of `aurore_ui_tests` on the Mac. No editor application.
+  Read: tests/test_gpu_editor_ui.cpp, editor/ui, tests/CMakeLists.txt.
+  Acceptance: The case passes on both backends with the same expected pixels. The complete suite is on: its list equals the one of Windows, apart from reasons recorded in platform_cases.json.
+  Validation: M, MG for both executables, P with both inventories.
+  Evidence:
+  PR:
+
+- [ ] T011 — Converge M47 and show the triangle on both hosts.
+  Weight: heavy
+  Host: any
+  Depends on: T001, T010
+  Requirements: spec.md R1-R7
+  Scope: Code versus spec, plan, ADR and tasks. Update the architecture page, code map, macos.md, features, known issues and debt. State what M48 needs, the image metric included. Run the demo.
+  Read: All task evidence, ADR-0051, plan.md Human demo, docs/architecture/overview.md.
+  Acceptance: R1 to R7 have evidence on their hosts. The demo is seen by the human. No claim of image parity.
+  Validation: W, G, M, MG and P on the final code; the full matrix of both hosts on the final head.
+  Evidence:
+  PR:
