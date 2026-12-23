@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0047-cross-platform
 - Task: 0047:T018
 - Execution host: windows
-- Phase: validation
+- Phase: publication
 - Branch: feature/0047-convergence
 - Integration base: 382992ea201b3e7bccd7374bd0da6f2e072731eb
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0047:T018 (Converge M46 and give the two-host demo) [Host: any] on branch `feature/0047-convergence`.
+- Resume: Run `/next`: deliver 0047:T018's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-convergence`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0047:T018 (Converge M46 and give the two-host demo) [Host: any] on branch `feature/0047-convergence`.
+**Only allowed action:** `/next` — deliver 0047:T018's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-convergence`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.

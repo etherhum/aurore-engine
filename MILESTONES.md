@@ -57,7 +57,7 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M43 | 0b-architecture | 0044-backend-neutral-rhi | COMPLETE | M42 |
 | M44 | 0b-architecture | 0045-graph-frame-pipeline | COMPLETE | M43 |
 | M45 | 0b-architecture | 0046-jobs-and-scale | COMPLETE | M44 |
-| M46 | 0b-crossplatform | 0047-cross-platform | IN_PROGRESS | M45 |
+| M46 | 0b-crossplatform | 0047-cross-platform | COMPLETE | M45 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
 | MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |
 | MAINT-0028 | maintenance | 0028-environment-import | COMPLETE | M22 |

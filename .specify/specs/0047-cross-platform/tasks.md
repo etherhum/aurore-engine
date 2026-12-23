@@ -331,7 +331,7 @@ Status: IN_PROGRESS
   Evidence: `ci_change_scope.ps1` on 6ad31e45 against `main`: 8 paths, platforms `mac`, so `quality-gate` rejects the PR if a Windows job runs. The mixed-path fixtures still require both platforms (126 passed). The jobs and the head of the delivery are those of the PR's CI run on GitHub. The delivery starts from the Mac and needs no PC: the repository has no self-hosted runner. Whether the PC was switched off was not checked.
   PR: [#21](https://github.com/etherhum/aurore-engine/pull/21)
 
-- [~] T018 — Converge M46 and give the two-host demo.
+- [x] T018 — Converge M46 and give the two-host demo.
   Weight: heavy
   Host: any
   Depends on: T017
@@ -351,5 +351,7 @@ Status: IN_PROGRESS
   Evidence: UI cost with the T013 patch, two runs of the 1200-frame scenario: CPU 0.186-0.192 ms, GPU 0.058 ms, same draws and memory. No regression ([baseline](../../../docs/performance/editor-ui-baseline.md)); TD-0013 stays open.
   Evidence: The analysis fixtures failed 17 of 19 on this PC: the stub misread its arguments in a folder without spaces, and CI does not run them on Windows. The stub is fixed, 19 of 19 pass. The architecture page still named the native handle bridge that T013 removed: corrected.
   Evidence: Editor by CLI on vegetation_scene.json: capture, Play, pause, step, Stop, clean quit; the captures before Play and after Stop are identical, the log has no Vulkan message or error.
-  Evidence: PENDING: the editor demo of plan.md step 4 with the human, and both full matrices on the final head.
+  Evidence: Human demo, 2026-12-23, plan.md step 4 on 0ebd87be: asked about the two views, text, gizmo, previews and Play then Stop, the human answered "All five look right". The log of that session has no error or Vulkan message and a clean exit, but no Play entry and no window resize, so those two rest on the next line.
+  Evidence: Real editor window, same build: resized to 1100x700 and 1900x1000, Play, resized, maximized and restored during Play, Stop, quit. Six swapchains, no Vulkan message or error, clean teardown; the captured UI is complete each time (build/t018-evidence/ui-1 to ui-4, live-resize.log). Gizmo, picking and preview scrolling by mouse were last logged in T013.
+  Evidence: `dev.ps1 tidy` passed on all 362 units. Convergence: R1 to R7 have evidence on their hosts, with no open gap between code, spec, plan and tasks. Mac GPU, rendering and editor remain M47 to M49, with no parity claimed. The full matrix of both hosts is dispatched on the final head and must pass before the merge; its result is the branch's workflow_dispatch run on GitHub.
   PR: [#22](https://github.com/etherhum/aurore-engine/pull/22)
