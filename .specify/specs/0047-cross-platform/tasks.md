@@ -303,7 +303,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23, the 55 Windows and 26 Mac files of the list compared with the files that the hosted Windows build (run 51214323126) and the three local Mac builds read: none is read by the other host, and each is compiled by its own.
   PR: [#19](https://github.com/etherhum/aurore-engine/pull/19)
 
-- [ ] T016 — Activate cross-host CI and the protected aggregate gate.
+- [x] T016 — Activate cross-host CI and the protected aggregate gate.
   Weight: heavy
   Host: any
   Depends on: T015a, T015b, T015c
@@ -312,8 +312,10 @@ Status: IN_PROGRESS
   Read: ADR-0048, ADR-0050, .github/workflows/ci.yml, scripts/ci_change_scope.ps1 and deliver.ps1.
   Acceptance: Hosted machines only, no secrets. Scope and gate run independently of Windows. Required missing, skipped, cancelled and failed jobs block. Unknown paths, renames, mixed changes and policy edits require both. Full dispatch includes all host matrices.
   Validation: P and C including negative routing fixtures, one full dispatch, cold and cached timing and least-privilege review. Verify check name and exact-head matching before retiring the run-everything rule.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23, 5f2df17c, `ci.yml` starts the jobs of the platforms that the classifier names and `quality-gate` requires exactly those. Changes simulated by pushes to temporary branches: documentation ran no build (run 51289478099), a Windows file with a document ran no Mac job (5.2 min, run 51289355549), a Mac file with a document ran no Windows job (12.5 min with the wait for Macs, longest job 7.5 min, run 51289317718). Without a valid base commit the classifier failed and the gate rejected the run (51289059456).
+  Evidence: 2026-12-23, full manual run 51289178790 on 5f2df17c: every job of both platforms passed, `macos-quality` on its second attempt. The first one lost its connection during a download; `bootstrap_mac.sh` now retries that case, reproduced with a local server that cuts the connection. Full run of `main` without Mac caches: 37 min (51229249094); with caches: 25 min (51288093063).
+  Evidence: 2026-12-23, `test_ci_quality_gate.ps1`: 160 passed. It tries every result of every job for every platform, and checks that `ci.yml` starts the same jobs, that scope and gate need no Windows or Mac machine, and that the workflow keeps hosted machines, a read-only token, no secret and pinned actions. It catches each wrong route or permission put in on purpose. The check name and the exact-head merge are unchanged (`test_deliver.ps1`).
+  PR: [#20](https://github.com/etherhum/aurore-engine/pull/20)
 
 - [ ] T017 — Prove a Mac-only code delivery without Windows jobs.
   Weight: heavy

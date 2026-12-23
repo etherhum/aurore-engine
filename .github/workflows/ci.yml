@@ -31,6 +31,7 @@ jobs:
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
       full_required: ${{ steps.classify.outputs.full_required }}
+      platforms: ${{ steps.classify.outputs.platforms }}
       base: ${{ steps.classify.outputs.base }}
       tested: ${{ steps.classify.outputs.tested }}
       changed_paths: ${{ steps.classify.outputs.changed_paths }}
@@ -61,10 +62,16 @@ jobs:
             $scope = Get-Content -LiteralPath build/ci-scope/scope.json -Raw | ConvertFrom-Json
             $summary = @("## CI applicability", "Tested commit: $($scope.tested)",
               "Base: $($scope.base); mode: $($scope.mode); changed paths: $($scope.changedPaths)",
-              "Scope: $($scope.scope); full checks required: $($scope.fullRequired)")
-            $summary += if ($scope.fullRequired -and $env:GITHUB_EVENT_NAME -eq 'pull_request') { 'Per-PR checks are required: msvc-debug, clang-asan, macos-debug and macos-asan build/test, the inventory comparison, changed-file analysis and formatting on both hosts (the full matrix runs daily and before convergence, ADR-0039).' }
-              elseif ($scope.fullRequired) { 'The full matrix is required: all five Windows and three macOS build/test presets, the inventory comparison, full analysis and formatting on both hosts.' }
-              else { 'Build/test presets, analysis and formatting are NOT APPLICABLE (not executed, not reported passing).' }
+              "Scope: $($scope.scope); platforms: $($scope.platforms)")
+            $perRequest = $env:GITHUB_EVENT_NAME -eq 'pull_request'
+            $summary += switch ($scope.platforms) {
+              'none' { 'Build/test presets, analysis and formatting are NOT APPLICABLE (not executed, not reported passing).' }
+              { $_ -in 'windows', 'both' } { "Windows checks: $($perRequest ? 'msvc-debug and clang-asan' : 'all five presets'), analysis and formatting." }
+              { $_ -in 'mac', 'both' } { "Mac checks: $($perRequest ? 'macos-debug and macos-asan' : 'all three presets'), analysis and formatting." }
+              'both' { 'The comparison of the test cases of both hosts.' }
+              'windows' { 'The Mac checks are NOT APPLICABLE: every changed file belongs to Windows alone (ADR-0048).' }
+              'mac' { 'The Windows checks are NOT APPLICABLE: every changed file belongs to the Mac alone (ADR-0048).' }
+            }
             $summary -join "`n`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           } finally { Stop-Transcript }
       - name: Retain applicability proof
@@ -135,7 +142,7 @@ jobs:
   analysis:
     name: clang-tidy ${{ matrix.part }}/4
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && contains(fromJSON('["windows","both"]'), needs.scope.outputs.platforms) }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 180
     strategy:
@@ -234,7 +241,7 @@ jobs:
   build:
     name: ${{ matrix.preset }}
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && contains(fromJSON('["windows","both"]'), needs.scope.outputs.platforms) }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 180
     strategy:
@@ -368,7 +375,7 @@ jobs:
   mac:
     name: ${{ matrix.preset }}
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && contains(fromJSON('["mac","both"]'), needs.scope.outputs.platforms) }}
     runs-on: xcode-27
     timeout-minutes: 90
     strategy:
@@ -462,7 +469,7 @@ jobs:
   mac-quality:
     name: macos-quality
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && contains(fromJSON('["mac","both"]'), needs.scope.outputs.platforms) }}
     runs-on: xcode-27
     timeout-minutes: 120
     defaults:
@@ -541,7 +548,7 @@ jobs:
     name: test-inventory
     needs: [scope, build, mac]
     # Also after a failure of another preset, which would hide a missing case.
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.platforms == 'both' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -577,7 +584,7 @@ jobs:
   format-check:
     name: clang-format
     needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && contains(fromJSON('["windows","both"]'), needs.scope.outputs.platforms) }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 15
     steps:
