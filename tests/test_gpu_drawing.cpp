@@ -291,7 +291,7 @@ TEST_CASE("each draw keeps the push constants of its time", "[.][gpu][rhi]") {
         const auto vertex = bench.compile(rhi::ShaderStage::Vertex, R"(
 struct Constants { float4 rectangle; float4 unused[6]; float4 color; };
 [[vk::push_constant]] Constants pc;
-[shader("vertex")] float4 main(uint id : SV_VertexID) : SV_Position {
+[shader("vertex")] float4 main(uint id : SV_VulkanVertexID) : SV_Position {
     const float2 corner = float2(id & 1, id >> 1);
     return float4(lerp(pc.rectangle.xy, pc.rectangle.zw, corner), 0.0, 1.0);
 }
