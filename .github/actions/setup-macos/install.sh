@@ -1,6 +1,7 @@
 #!/bin/bash
-# Prepares a GitHub-hosted Mac for scripts/dev.sh (0047:T004a). vcpkg and Slang come from
-# scripts/bootstrap_mac.sh, sccache and the Metal toolchain from here, and CMake, Ninja and PowerShell from the image.
+# Prepares a GitHub-hosted Mac for scripts/dev.sh (0047:T004a). vcpkg, Slang and LLVM come from
+# scripts/bootstrap_mac.sh, sccache and the Metal toolchain from here, and CMake, Ninja and PowerShell from the
+# image. AURORE_TOOLS is build, or analysis to add LLVM.
 # To change the Xcode, change its version and build together: docs/setup/macos.md records it.
 set -euo pipefail
 
@@ -20,8 +21,21 @@ export DEVELOPER_DIR
 actual_build=$(xcodebuild -version | sed -n 's/^Build version //p')
 [ "$actual_build" = "$xcode_build" ] || die "Xcode $xcode_version has build $actual_build, not the recorded $xcode_build."
 
+set_variable DEVELOPER_DIR "$DEVELOPER_DIR"
 AURORE_TOOLS_ROOT="$RUNNER_TEMP/aurore-tools"
 export AURORE_TOOLS_ROOT
+set_variable AURORE_TOOLS_ROOT "$AURORE_TOOLS_ROOT"
+
+case "${AURORE_TOOLS:-build}" in
+    build) ;;
+    analysis)
+        started=$SECONDS
+        scripts/bootstrap_mac.sh install-llvm
+        echo "LLVM: $((SECONDS - started)) s"
+        ;;
+    *) die "unknown tools: $AURORE_TOOLS" ;;
+esac
+
 started=$SECONDS
 scripts/bootstrap_mac.sh install
 echo "vcpkg and Slang: $((SECONDS - started)) s"
@@ -54,8 +68,6 @@ tar -xzf "$archive" -C "$AURORE_TOOLS_ROOT"
 [ -x "$AURORE_TOOLS_ROOT/$name/sccache" ] || die "the sccache archive has no $name/sccache."
 echo "$AURORE_TOOLS_ROOT/$name" >>"$GITHUB_PATH"
 
-set_variable DEVELOPER_DIR "$DEVELOPER_DIR"
-set_variable AURORE_TOOLS_ROOT "$AURORE_TOOLS_ROOT"
 # The two directories the workflow restores and saves with actions/cache.
 mkdir -p "$RUNNER_TEMP/aurore-vcpkg-binary"
 set_variable VCPKG_BINARY_SOURCES "clear;files,$RUNNER_TEMP/aurore-vcpkg-binary,readwrite"

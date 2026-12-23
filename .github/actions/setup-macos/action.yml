@@ -1,9 +1,16 @@
 name: Set up the macOS toolchain
 description: Selects the recorded Xcode of the GitHub-hosted Mac image and installs the pinned tools it lacks (ADR-0050).
 
+inputs:
+  tools:
+    description: "'build' installs what is needed to compile and test, 'analysis' adds LLVM."
+    default: build
+
 runs:
   using: composite
   steps:
     - name: Select Xcode and install pinned tools
       shell: bash
       run: '"$GITHUB_ACTION_PATH/install.sh"'
+      env:
+        AURORE_TOOLS: ${{ inputs.tools }}

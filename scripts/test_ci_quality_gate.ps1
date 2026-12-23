@@ -14,8 +14,8 @@ $gate = Join-Path $PSScriptRoot 'ci_quality_gate.ps1'
 $output = Join-Path ([IO.Path]::GetTempPath()) "aurore-gate-fixture-$PID"
 $tested = 'a' * 40
 $base = 'b' * 40
-$jobs = @('project-state', 'build', 'mac', 'analysis', 'format-check')
-$codeJobs = @('build', 'mac', 'analysis', 'format-check')
+$codeJobs = @('build', 'mac', 'inventory', 'analysis', 'mac-quality', 'format-check')
+$jobs = @('project-state') + $codeJobs
 $passed = 0
 $failed = 0
 

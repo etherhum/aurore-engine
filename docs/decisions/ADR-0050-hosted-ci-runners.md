@@ -66,3 +66,8 @@ become available.
 the `macos-debug` job runs on the standard `xcode-27` machine, `.github/actions/setup-macos` pins what the image lacks, and
 the job has its own caches. Xcode comes from the image, like Visual Studio, but its build number is recorded: another
 build stops the job instead of changing the compiler silently.
+
+0047:T015a adds the other Mac checks: `macos-asan`, `macos-release` in the daily and manual runs, and `macos-quality`,
+one machine for clang-format and clang-tidy with the result cache of point 5. Three Macs per pull request leave room for a second one. LLVM has one version on both hosts, which a fixture checks. The Mac analysis
+restores the caches of `macos-debug` and saves none of its own, because the repository is near its cache quota. The
+`test-inventory` job compares the test cases of both hosts at the same commit.

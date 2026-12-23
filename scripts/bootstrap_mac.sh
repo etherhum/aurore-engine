@@ -231,7 +231,7 @@ install_llvm() {
     if [ ! -x "$directory/bin/clang-tidy" ]; then
         mkdir -p "$tools_root/downloads"
         if [ ! -f "$archive" ]; then
-            curl --fail --silent --show-error --location --output "$archive.part" "$llvm_url"
+            curl --fail --silent --show-error --location --retry 5 --output "$archive.part" "$llvm_url"
             mv "$archive.part" "$archive"
         fi
         [ "$(digest "$archive")" = "$llvm_sha256" ] ||

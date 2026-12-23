@@ -259,7 +259,7 @@ Status: IN_PROGRESS
   Evidence: Windows and CI. Run 51195167167: msvc-debug and clang-asan 1462/1462, macos-debug 1469/1469, clang-tidy, clang-format and quality-gate passed. Full run 51190995374 on 9785ba01: all five Windows presets and the analysis passed; macos-debug failed one case, because its job did not fetch the Git LFS golden images. The job now does.
   PR: #16
 
-- [ ] T015a — Complete the hosted Mac checks.
+- [x] T015a — Complete the hosted Mac checks.
   Weight: heavy
   Host: any
   Depends on: T004a, T015
@@ -268,8 +268,11 @@ Status: IN_PROGRESS
   Read: ADR-0048 Amendment, ADR-0050, .github/workflows/ci.yml, scripts/verify_quality.ps1, scripts/test_verify_quality.ps1 and docs/setup/macos.md.
   Acceptance: CI runs every portable case that the T015 inventory lists for Mac. A memory error, an analysis finding, a format error and a missing case each fail. LLVM tools follow the Windows version policy. Memory and storage stay within the standard machine, or the task stops for a decision.
   Validation: C with one negative case per check, a cold and a cached run and one full dispatch. Compare the case names with the local M2 Pro inventory at the same revision.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23: the human waived the separate cached run ("Skip the rerun"), because the next pull requests show the cached times. No cached time of the new Mac jobs is claimed here.
+  Evidence: Full run 51201741277 on b9a42dae, new jobs with empty caches, all 20 jobs passed: macos-debug and macos-asan 1469/1469, macos-release 1461/1461, clang-tidy 325/325 units, clang-format 646 files, test-inventory 1436 shared cases, 44 only on Windows, 42 only on macOS. Its 1478 Mac cases have the names, labels and targets of the M2 Pro (test_inventory.ps1 -Compare). Peak build memory 2.2 GB of 7 GB, 41 GB of free disk.
+  Evidence: Negative run 51204114731 on a throwaway branch, one planted fault per check: macos-asan stopped on the heap overflow while macos-debug and macos-release passed; macos-quality failed on the moved string (clang-tidy) and on the spacing (clang-format); test-inventory refused the two cases without a reason; quality-gate rejected the run.
+  Evidence: After the full run, formatting and analysis moved to the one macos-quality job (three Macs per pull request instead of five). The negative run used it: 27 minutes with empty caches. Its passing run is the delivery run of this pull request. Fixtures: quality gate 42, verify-quality 16 (one LLVM version on both hosts), CI scope 59, bootstrap 26.
+  PR: #17
 
 - [ ] T015b — Verify CI applicability and required results.
   Weight: heavy
