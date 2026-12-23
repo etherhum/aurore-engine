@@ -4,7 +4,8 @@
     Fixtures for ci_quality_gate.ps1: which CI results the protected gate accepts and rejects.
 .DESCRIPTION
     Runs the real script on made-up `needs` contexts, and checks that ci.yml gives the gate every
-    job the script requires.
+    job the script requires. The cases run in this process; one accepted and one rejected run also
+    check the exit code of a process of its own.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -16,25 +17,30 @@ $tested = 'a' * 40
 $base = 'b' * 40
 $codeJobs = @('build', 'mac', 'inventory', 'analysis', 'mac-quality', 'format-check')
 $jobs = @('project-state') + $codeJobs
+# The jobs that a change of each platform must run (ADR-0048), written out independently of the gate.
+$hostJobs = @{ none = @(); windows = @('build', 'analysis', 'format-check'); mac = @('mac', 'mac-quality'); both = $codeJobs }
 $passed = 0
 $failed = 0
 
 # A run in which everything went well: a code change, or a documentation-only change.
-function New-Needs([string]$Scope = 'full', [string]$Mode = 'delta') {
+function New-Needs([string]$Scope = 'full', [string]$Mode = 'delta', [string]$Platforms) {
     $full = $Scope -eq 'full'
+    if (-not $Platforms) { $Platforms = if ($full) { 'both' } else { 'none' } }
+    $run = $hostJobs[$Platforms]
     $needs = @{ scope = @{ result = 'success'; outputs = @{
         scope = $Scope; full_required = "$full".ToLowerInvariant(); mode = $Mode
-        base = $(if ($Mode -eq 'delta') { $base } else { '' }); tested = $tested; changed_paths = '3' } } }
+        base = $(if ($Mode -eq 'delta') { $base } else { '' }); tested = $tested; changed_paths = '3'
+        platforms = $Platforms } } }
     foreach ($job in $jobs) {
-        $needs[$job] = @{ result = $(if ($full -or $job -eq 'project-state') { 'success' } else { 'skipped' }); outputs = @{} }
+        $needs[$job] = @{ result = $(if ($job -cin $run -or $job -eq 'project-state') { 'success' } else { 'skipped' }); outputs = @{} }
     }
     return $needs
 }
 
 # Records one case. An empty -Rejection means that the gate must accept.
 $cases = [Collections.Generic.List[object]]::new()
-function Assert-Gate([string]$Name, [hashtable]$Needs, [string]$Rejection, [string]$GitHubEvent = 'pull_request') {
-    $cases.Add([pscustomobject]@{ Name = $Name; Rejection = $Rejection; Directory = Join-Path $output $cases.Count
+function Assert-Gate([string]$Name, [hashtable]$Needs, [string]$Rejection, [string]$GitHubEvent = 'pull_request', [switch]$ByPlatform) {
+    $cases.Add([pscustomobject]@{ Name = $Name; Rejection = $Rejection; Directory = Join-Path $output $cases.Count; ByPlatform = [bool]$ByPlatform
         Environment = @{ NEEDS_JSON = ($Needs | ConvertTo-Json -Depth 6); BASE_SHA = $base; GITHUB_SHA = $tested
             GITHUB_EVENT_NAME = $GitHubEvent } })
 }
@@ -76,30 +82,70 @@ try {
     Assert-Gate 'the scope of another commit' $needs 'Scope does not describe this tested commit.'
     Assert-Gate 'a partial scheduled run' (New-Needs 'documentation' 'delta') 'Manual and scheduled runs must require full validation.' 'schedule'
 
-    # Each case is a process with its own environment, so they can run together.
-    $pwsh = (Get-Process -Id $PID).Path
-    $results = $cases | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
-        $case = $_
-        New-Item -ItemType Directory -Force -Path $case.Directory | Out-Null
-        $start = [Diagnostics.ProcessStartInfo]::new($using:pwsh)
-        foreach ($argument in '-NoProfile', '-File', $using:gate, '-OutputDirectory', $case.Directory) { $start.ArgumentList.Add($argument) }
-        foreach ($key in $case.Environment.Keys) { $start.Environment[$key] = $case.Environment[$key] }
-        $start.Environment['GITHUB_STEP_SUMMARY'] = Join-Path $case.Directory 'summary.md'
-        $start.RedirectStandardOutput = $start.RedirectStandardError = $true
-        $process = [Diagnostics.Process]::Start($start)
-        $errors = $process.StandardError.ReadToEndAsync()
-        $text = $process.StandardOutput.ReadToEnd() + $errors.Result
-        $process.WaitForExit()
-        $file = Join-Path $case.Directory 'gate.json'
-        $proof = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json }
-        $good = if (-not $proof) { $false }
-                elseif ($case.Rejection) { $process.ExitCode -ne 0 -and -not $proof.accepted -and $text.Contains("REJECTED: $($case.Rejection)") }
-                else { $process.ExitCode -eq 0 -and $proof.accepted }
-        [pscustomobject]@{ Good = $good; Text = "FAIL $($case.Name) (exit $($process.ExitCode), expected '$($case.Rejection)')`n$text" }
+    # Before 0047:T016 the active gate requires every job, whatever the platform.
+    foreach ($platform in 'windows', 'mac') {
+        $skipped = @($codeJobs | Where-Object { $_ -cnotin $hostJobs[$platform] })[0]
+        Assert-Gate "the active gate rejects a run of the $platform jobs only" (New-Needs 'full' 'delta' $platform) "${skipped}: expected success, observed skipped"
     }
-    $passed += @($results | Where-Object Good).Count
-    $failed += $cases.Count - @($results | Where-Object Good).Count
-    $results | Where-Object { -not $_.Good } | ForEach-Object { Write-Host $_.Text }
+    # The rules by platform. Every job is tried in every state for every platform.
+    foreach ($platform in 'none', 'windows', 'mac', 'both') {
+        $scopeName = if ($platform -eq 'none') { 'documentation' } else { 'full' }
+        Assert-Gate "$platform change" (New-Needs $scopeName 'delta' $platform) '' -ByPlatform
+        foreach ($job in $jobs) {
+            $expected = if ($job -eq 'project-state' -or $job -cin $hostJobs[$platform]) { 'success' } else { 'skipped' }
+            foreach ($result in @('success', 'skipped', 'cancelled', 'failure') -cne $expected) {
+                $needs = New-Needs $scopeName 'delta' $platform
+                $needs[$job].result = $result
+                Assert-Gate "$platform change, $job $result" $needs "${job}: expected $expected, observed $result" -ByPlatform
+            }
+            $needs = New-Needs $scopeName 'delta' $platform
+            $needs.Remove($job)
+            Assert-Gate "$platform change, $job missing" $needs "Missing dependency result: $job" -ByPlatform
+        }
+        if ($platform -ne 'both') {
+            Assert-Gate "a scheduled run of $platform" (New-Needs $scopeName 'manual-full' $platform) 'Manual and scheduled runs must require both platforms.' 'schedule' -ByPlatform
+        }
+    }
+    Assert-Gate 'a full scheduled run by platform' (New-Needs 'full' 'manual-full') '' 'schedule' -ByPlatform
+    foreach ($wrong in @(@('full', 'none'), @('full', 'linux'), @('full', 'Mac'), @('full', ' '), @('documentation', 'mac'), @('documentation', 'both'))) {
+        $needs = New-Needs $wrong[0]
+        $needs.scope.outputs.platforms = $wrong[1].Trim()
+        Assert-Gate "a $($wrong[0]) scope with platform '$($wrong[1])'" $needs 'Missing or inconsistent platform metadata.' -ByPlatform
+    }
+    $needs = New-Needs
+    $needs.scope.outputs.Remove('platforms')
+    Assert-Gate 'no platform' $needs 'Missing or inconsistent platform metadata.' -ByPlatform
+    foreach ($field in 'tested', 'base') {
+        $needs = New-Needs 'full' 'delta' 'mac'
+        $needs.scope.outputs[$field] = 'c' * 40
+        $reason = if ($field -eq 'tested') { 'Scope does not describe this tested commit.' } else { 'Scope does not describe the current PR base-to-tested-merge delta.' }
+        Assert-Gate "a mac change with another $field commit" $needs $reason -ByPlatform
+    }
+
+    $saved = @{}
+    foreach ($key in @($cases[0].Environment.Keys) + 'GITHUB_STEP_SUMMARY') { $saved[$key] = [Environment]::GetEnvironmentVariable($key) }
+    try {
+        foreach ($case in $cases) {
+            foreach ($key in $case.Environment.Keys) { [Environment]::SetEnvironmentVariable($key, $case.Environment[$key]) }
+            New-Item -ItemType Directory -Force -Path $case.Directory | Out-Null
+            $env:GITHUB_STEP_SUMMARY = Join-Path $case.Directory 'summary.md'
+            $rejected = $false
+            $text = try { (& $gate -OutputDirectory $case.Directory -ByPlatform:$case.ByPlatform *>&1) -join "`n" }
+                catch { $rejected = $true; "$_`n" + (Get-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Raw -ErrorAction Ignore) }
+            $file = Join-Path $case.Directory 'gate.json'
+            $proof = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json }
+            $good = if (-not $proof) { $false }
+                    elseif ($case.Rejection) { $rejected -and -not $proof.accepted -and $text.Contains("REJECTED: $($case.Rejection)") }
+                    else { -not $rejected -and $proof.accepted }
+            if ($good) { $passed++ } else { $failed++; Write-Host "FAIL $($case.Name) (rejected: $rejected, expected '$($case.Rejection)')`n$text" }
+        }
+        foreach ($rejection in $false, $true) {
+            $case = @($cases | Where-Object { [bool]$_.Rejection -eq $rejection })[0]
+            foreach ($key in $case.Environment.Keys) { [Environment]::SetEnvironmentVariable($key, $case.Environment[$key]) }
+            & (Get-Process -Id $PID).Path -NoProfile -File $gate -OutputDirectory (Join-Path $output "process-$rejection") *> $null
+            if (($LASTEXITCODE -ne 0) -eq $rejection) { $passed++ } else { $failed++; Write-Host "FAIL exit code $LASTEXITCODE for '$($case.Name)'" }
+        }
+    } finally { foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) } }
 
     # The gate can only judge the jobs that the workflow gives it.
     $workflow = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../.github/workflows/ci.yml') -Raw

@@ -289,7 +289,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23, this Mac, PowerShell fixtures: delivery 14, analysis cache 19, gate 42, update-state 10, project-state 69, all passed. The new delivery and cache cases fail against the scripts of 3053ad60. The time of a whole pull request is measured on the next ones, once `main` holds the new caches.
   PR: [#18](https://github.com/etherhum/aurore-engine/pull/18)
 
-- [ ] T015b — Verify CI applicability and required results.
+- [~] T015b — Verify CI applicability and required results.
   Weight: heavy
   Host: any
   Depends on: T015

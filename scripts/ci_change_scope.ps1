@@ -6,7 +6,12 @@
     Only explicitly allowlisted regular, non-executable documentation/evidence
     is documentation-only. Renames are inspected as deletion plus addition.
     Empty comparisons require full CI; invalid Git inputs exit 1. -Full is the
-    manual-dispatch mode, not a way to reuse prior statuses. JSON is emitted on
+    manual-dispatch mode, not a way to reuse prior statuses.
+
+    `platforms` names the hosts whose checks the change needs: none (documentation), windows, mac or
+    both. Only the implementation files of Get-PathPlatform belong to one host; documentation may
+    accompany them. Shared headers, build rules, CI, policy, scripts and unknown paths need both
+    (ADR-0048, Applicability and delivery). JSON is emitted on
     stdout and optionally retained at OutputPath; successful scope outputs may
     also be appended to GitHubOutputPath.
 #>
@@ -72,12 +77,36 @@ function Test-DocumentationPath([string]$Path) {
     )
 }
 
+# The host that alone compiles this file, or 'both'. A file belongs here only if its name or directory
+# says so and no target of the other host reads it. The [gpu] tests stay shared: M47 runs them on Metal.
+function Get-PathPlatform([string]$Path) {
+    if ($Path -cmatch '^engine/platform/src/win32_[a-z0-9_]+\.[ch]pp$' -or
+        $Path -cmatch '^engine/platform/win32/include/aurore/platform/[a-z0-9_]+\.hpp$' -or
+        $Path -cmatch '^engine/rhi/vulkan/src/[a-z0-9_]+\.[ch]pp$' -or
+        $Path -cmatch '^(?:editor|engine/shader_system/src|tools/aurore_cli)/[a-z0-9_]+_win32\.[ch]pp$' -or
+        $Path -cmatch '^tests/test_(?:automation_pipe|deletion_queue|gpu_timestamps|upload_service|vulkan_readback|vulkan_translation)\.cpp$') {
+        return 'windows'
+    }
+    if ($Path -cmatch '^engine/platform/mac/src/[a-z0-9_]+\.(?:[ch]pp|mm)$' -or
+        $Path -cmatch '^engine/platform/mac/include/aurore/platform/[a-z0-9_]+\.hpp$' -or
+        $Path -cmatch '^(?:editor|engine/shader_system/src|tools/aurore_cli)/[a-z0-9_]+_mac\.[ch]pp$' -or
+        $Path -cmatch '^editor/automation_socket\.[ch]pp$' -or
+        $Path -cmatch '^engine/shader_system/src/host_process_posix\.cpp$' -or
+        $Path -cmatch '^samples/mac_platform_demo/main\.cpp$' -or
+        $Path -cmatch '^tests/mac_dialog_driver\.(?:hpp|mm)$' -or
+        $Path -cmatch '^tests/test_(?:automation_socket|mac_file_dialog|metal_library|sdl_events|sdl_window)\.cpp$') {
+        return 'mac'
+    }
+    return 'both'
+}
+
 $result = [ordered]@{
     schemaVersion = 1
     valid = $false
     mode = if ($Full) { 'manual-full' } else { 'delta' }
     scope = 'invalid'
     fullRequired = $true
+    platforms = 'both'
     base = $null
     tested = $null
     changedPaths = 0
@@ -114,7 +143,8 @@ try {
                 $regular = $oldMode -in @('000000', '100644') -and $newMode -in @('000000', '100644')
                 $allowlisted = Test-DocumentationPath $path
                 $documentation = $regular -and $allowlisted
-                $changes.Add([ordered]@{ path = $path; status = $status; oldMode = $oldMode; newMode = $newMode; documentation = $documentation })
+                $platform = if ($documentation) { 'none' } elseif ($regular) { Get-PathPlatform $path } else { 'both' }
+                $changes.Add([ordered]@{ path = $path; status = $status; oldMode = $oldMode; newMode = $newMode; documentation = $documentation; platform = $platform })
                 if (-not $documentation) {
                     $reason = if (-not $regular) { 'executable/symlink/nonregular mode' } else { 'outside documentation/evidence allowlist' }
                     $reasons.Add("${path}: $reason")
@@ -125,6 +155,8 @@ try {
         $result.changes = $changes.ToArray()
         $result.fullRequired = $reasons.Count -gt 0
         $result.scope = if ($result.fullRequired) { 'full' } else { 'documentation' }
+        $needed = @($changes | ForEach-Object { $_.platform } | Where-Object { $_ -cne 'none' } | Select-Object -Unique)
+        $result.platforms = if (-not $result.fullRequired) { 'none' } elseif ($needed.Count -eq 1) { $needed[0] } else { 'both' }
         $result.reasons = if ($result.fullRequired) { $reasons.ToArray() } else { @('Every changed old/new path is allowlisted regular non-executable documentation/evidence.') }
     }
     $result.valid = $true
@@ -140,7 +172,7 @@ try {
         [System.IO.File]::WriteAllText($OutputPath, $json + "`n")
     }
     if ($exitCode -eq 0 -and $GitHubOutputPath) {
-        $outputs = "scope=$($result.scope)`nfull_required=$($result.fullRequired.ToString().ToLowerInvariant())`nbase=$($result.base)`ntested=$($result.tested)`nchanged_paths=$($result.changedPaths)`nmode=$($result.mode)`n"
+        $outputs = "scope=$($result.scope)`nfull_required=$($result.fullRequired.ToString().ToLowerInvariant())`nbase=$($result.base)`ntested=$($result.tested)`nchanged_paths=$($result.changedPaths)`nmode=$($result.mode)`nplatforms=$($result.platforms)`n"
         [System.IO.File]::AppendAllText($GitHubOutputPath, $outputs)
     }
 } catch {
