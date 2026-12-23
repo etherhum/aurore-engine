@@ -88,7 +88,8 @@ function Add-PathFixtures([string]$Name, [string[]]$Paths, [string]$Scope = 'ful
         $cases.Add([pscustomobject]@{ Name = "$Name-$index"; Outputs = "$root-$index-outputs.txt"; Scope = $Scope; Platforms = $Platforms; ExitCode = 0
             Arguments = @{ Root = $root; BaseRef = 'base'; TestedRef = "path-$index"; GitHubOutputPath = "$root-$index-outputs.txt" } })
     }
-    $stream.Append("done`n").ToString() | & git -C $root fast-import --quiet --done
+    # Git for Windows otherwise refuses a name that a commit made elsewhere may have.
+    $stream.Append("done`n").ToString() | & git -C $root -c core.protectNTFS=false fast-import --quiet --done
     if ($LASTEXITCODE -ne 0) { throw "git fast-import failed for $Name" }
 }
 
