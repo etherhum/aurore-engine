@@ -37,7 +37,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23 at `7ebf655`, Windows 11, msvc-debug, RX 7900 XTX. `ShaderBindings` gains `push_constant_slot` and `thread_group_size`; `stage_slots_error` is Metal's rule for two stages and `add_stage_bindings` is unchanged. `test_metal_probe.cpp` compiles every permutation to SPIR-V and Metal source with slangc and compares the slots and group sizes with the entry point's own list; nine graphics shader pairs pass each device's rule. `test_bind_group.cpp` covers `pc` and a block at one index, and three blocks, the table and `pc` in one stage. CTest 1466/1466, `[gpu]` 10/10, no Vulkan diagnostic. The built Metal libraries are checked by the Mac CI of the PR.
   PR: https://github.com/etherhum/aurore-engine/pull/25
 
-- [ ] T003 — Make the GPU cases one conformance suite over the public RHI.
+- [~] T003 — Make the GPU cases one conformance suite over the public RHI.
   Weight: heavy
   Host: windows
   Depends on: T002
