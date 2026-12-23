@@ -16,7 +16,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Execution host: mac
 - Phase: implementation
 - Branch: feature/0048-converge
-- Integration base: a3c497f2e6b6ff6cb8b8568348c78402c50895a7
+- Integration base: ecb09ac49fcd66cbaa65f796fa0c4cc8cade5e54
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: continue 0048:T011 (Converge M47 and show the triangle on both hosts) [Host: any] on branch `feature/0048-converge`.
