@@ -117,7 +117,7 @@ Status: IN_PROGRESS
   Evidence: The barriers inside a compute encoder wait for all earlier work until T009. The editor's UI library is left to T010. Not run on Windows: the new shared cases, which CI only compiles there; the inline shaders of the block and upload cases compile to SPIR-V with the `Shader` capability alone. T011 runs them.
   PR: https://github.com/etherhum/aurore-engine/pull/33
 
-- [ ] T009 — Run the render graph on Metal with barriers, aliasing and pass timings.
+- [x] T009 — Run the render graph on Metal with barriers, aliasing and pass timings.
   Weight: heavy
   Host: mac
   Depends on: T008
@@ -126,8 +126,10 @@ Status: IN_PROGRESS
   Read: sync.hpp, engine/render_graph/src/render_graph.cpp (execute), engine/rhi/vulkan/src/vulkan_barriers.cpp and vulkan_timings.cpp, ADR-0044 Decision 1.
   Acceptance: The render graph case is on in pooled, aliased and clobbered modes. Removing one barrier in a scratch build makes a case fail or validation report it; if neither happens, the evidence says so. Timings are positive or absent.
   Validation: M, MG, 20 runs of the graph case without a difference, a GPU capture of one frame reviewed.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 on the task branch, Apple M2 Pro, macOS 27.3.1, SDK 27.3. `ctest`: 1480 of 1480 in macos-debug and in macos-asan. With API and shader validation, in both builds: `aurore_gpu_tests [gpu]` 1,143 assertions in 36 cases, `aurore_tests [gpu]` 16,637 in 16; `aurore_tests [gui]` 34 in macos-debug. The only validation message is the one a case causes on purpose. Tidy clean on the changed units; scope fixtures 144.
+  Evidence: `test_gpu_render_graph.cpp` is on in its three modes. It ran 20 times with the barrier and timing cases, without a difference. Of 23 faults planted in the backend, 21 make a GPU case fail, among them every barrier left out. Two are neither caught nor reported by validation: no alias visibility on the barriers, and debug groups left open after a recording that throws. Labels inside a rendering have no duration; the others are zero or more.
+  Evidence: A GPU capture of the graph's fourth frame, read with `gpudebug`, showed barriers that waited for more and more stages: a pass that only clears or loads did not count as work. Fixed, then captured again: an ordinary pass waits for the fragment stage only. The two compute passes of this graph dispatch nothing, so what follows them still names the stages they waited for. Not run on Windows: the new shared cases, whose shaders compile to SPIR-V; T011 runs them.
+  PR: https://github.com/etherhum/aurore-engine/pull/34
 
 - [ ] T010 — Draw the editor's UI renderer on Metal.
   Weight: light

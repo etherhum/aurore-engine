@@ -50,9 +50,29 @@ void set_depth(MTL4::RenderPassDescriptor& pass, const MetalImage& image, std::u
 
 MetalCommandList::~MetalCommandList() {
     if (rendering_ != nullptr) {
+        if (frame_) {
+            frame_->timings.end_rendering(*rendering_);
+        }
         rendering_->endEncoding();
     }
     end_compute();
+    if (frame_) {
+        frame_->timings.end_frame(commands_);
+    }
+}
+
+void MetalCommandList::begin_label(std::string_view name) {
+    if (frame_) {
+        end_compute();
+        frame_->timings.begin_label(commands_, rendering_, name);
+    }
+}
+
+void MetalCommandList::end_label() noexcept {
+    if (frame_) {
+        end_compute();
+        frame_->timings.end_label(commands_, rendering_);
+    }
 }
 
 std::uint32_t MetalCommandList::frame_slot() const {
@@ -60,8 +80,9 @@ std::uint32_t MetalCommandList::frame_slot() const {
     return frame_->slot;
 }
 
-void MetalCommandList::transition_swapchain_image(SwapchainImageBarrier /*barrier*/) {
+void MetalCommandList::transition_swapchain_image(SwapchainImageBarrier barrier) {
     require_graphics("transition_swapchain_image");
+    memory_barrier(barrier.before, barrier.after);
 }
 
 void MetalCommandList::require_graphics(const char* command) const {
@@ -78,15 +99,15 @@ void MetalCommandList::require_no_rendering(const char* command) const {
 
 MTL4::ComputeCommandEncoder& MetalCommandList::compute(const char* command) {
     require_no_rendering(command);
+    const MTL::Stages in_encoder = compute_ != nullptr ? MTL::StageDispatch : 0;
     if (compute_ == nullptr) {
         compute_ = commands_.computeCommandEncoder();
         if (compute_ == nullptr) {
             throw std::runtime_error("Metal: no compute command encoder");
         }
         compute_ready_ = false;
-        compute_->barrierAfterQueueStages(MTL::StageAll, MTL::StageAll,
-                                          MTL4::VisibilityOptionDevice);
     }
+    barriers_.flush(*compute_, in_encoder);
     return *compute_;
 }
 
@@ -94,13 +115,6 @@ void MetalCommandList::end_compute() {
     if (compute_ != nullptr) {
         compute_->endEncoding();
         compute_ = nullptr;
-    }
-}
-
-void MetalCommandList::order() {
-    if (compute_ != nullptr) {
-        compute_->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch,
-                                            MTL4::VisibilityOptionDevice);
     }
 }
 
@@ -122,6 +136,7 @@ MTL4::RenderCommandEncoder& MetalCommandList::drawing(const char* command) {
     if (!primitive_) {
         throw std::logic_error(std::string(command) + ": no graphics pipeline is bound");
     }
+    barriers_.used(MTL::StageVertex);
     return encoder;
 }
 
@@ -143,7 +158,8 @@ void MetalCommandList::begin(MTL4::RenderPassDescriptor& pass, Extent area) {
     }
     area_ = area;
     primitive_.reset();
-    rendering_->barrierAfterQueueStages(MTL::StageAll, MTL::StageAll, MTL4::VisibilityOptionDevice);
+    barriers_.flush(*rendering_, 0);
+    barriers_.used(MTL::StageFragment); // the load and store actions, even without a draw
     const double height = area.height;
     rendering_->setViewport({0.0, height, static_cast<double>(area.width), -height, 0.0, 1.0});
     rendering_->setArgumentTable(&arguments_.vertex(), MTL::RenderStageVertex);
@@ -223,16 +239,18 @@ void MetalCommandList::begin_shadow_rendering(ImageHandle depth_array_image, std
 }
 
 void MetalCommandList::end_rendering() {
-    rendering("end_rendering").endEncoding();
+    MTL4::RenderCommandEncoder& encoder = rendering("end_rendering");
+    frame_->timings.end_rendering(encoder);
+    encoder.endEncoding();
     rendering_ = nullptr;
 }
 
-void MetalCommandList::transition_image(ImageHandle image, ResourceState /*before*/,
-                                        ResourceState /*after*/) {
+void MetalCommandList::transition_image(ImageHandle image, ResourceState before,
+                                        ResourceState after) {
     if (resources_.find(image) == nullptr) {
         throw std::invalid_argument("transition_image: the image is not live");
     }
-    order();
+    memory_barrier(before, after);
 }
 
 void MetalCommandList::set_scissor(const ScissorRect& rect) {
@@ -419,6 +437,7 @@ void MetalCommandList::dispatch(std::uint32_t group_count_x, std::uint32_t group
     }
     encoder.dispatchThreadgroups(MTL::Size(group_count_x, group_count_y, group_count_z),
                                  pipeline->threads);
+    barriers_.used(MTL::StageDispatch);
 }
 
 void MetalCommandList::bind_group(PipelineHandle pipeline, std::string_view group,
@@ -443,7 +462,7 @@ void MetalCommandList::bind_group(PipelineHandle pipeline, std::string_view grou
 }
 
 void MetalCommandList::transition_image(ImageHandle image, const ImageSubresourceRange& range,
-                                        ResourceState /*before*/, ResourceState /*after*/) {
+                                        ResourceState before, ResourceState after) {
     const MetalImage* const record = resources_.find(image);
     if (record == nullptr) {
         throw std::invalid_argument("transition_image: the image is not live");
@@ -453,17 +472,41 @@ void MetalCommandList::transition_image(ImageHandle image, const ImageSubresourc
         error != nullptr) {
         throw std::invalid_argument(std::string("transition_image: ") + error);
     }
-    order();
+    memory_barrier(before, after);
 }
 
-void MetalCommandList::barriers(std::span<const ImageBarrier> /*images*/,
-                                std::span<const BufferBarrier> /*buffers*/,
-                                std::span<const AliasingBarrier> /*memory*/) {
-    not_implemented("barriers", "T009");
+void MetalCommandList::barriers(std::span<const ImageBarrier> images,
+                                std::span<const BufferBarrier> buffers,
+                                std::span<const AliasingBarrier> memory) {
+    std::vector<StateChange> changes;
+    changes.reserve(images.size() + buffers.size() + memory.size());
+    for (const ImageBarrier& barrier : images) {
+        const MetalImage* const image = resources_.find(barrier.image);
+        if (image == nullptr) {
+            throw std::invalid_argument("barriers: the image is not live");
+        }
+        if (const char* error = image_subresource_range_error(barrier.range, image->mip_levels,
+                                                              image->desc.array_layers);
+            error != nullptr) {
+            throw std::invalid_argument(std::string("barriers: ") + error);
+        }
+        changes.push_back({.before = barrier.before, .after = barrier.after});
+    }
+    for (const BufferBarrier& barrier : buffers) {
+        if (resources_.find(barrier.buffer) == nullptr) {
+            throw std::invalid_argument("barriers: the buffer is not live");
+        }
+        changes.push_back({.before = barrier.before, .after = barrier.after});
+    }
+    for (const AliasingBarrier& barrier : memory) {
+        changes.push_back({.before = barrier.before, .after = barrier.after, .aliased = true});
+    }
+    barriers_.add(changes);
 }
 
-void MetalCommandList::memory_barrier(ResourceState /*before*/, ResourceState /*after*/) {
-    order();
+void MetalCommandList::memory_barrier(ResourceState before, ResourceState after) {
+    const StateChange change{.before = before, .after = after};
+    barriers_.add({&change, 1});
 }
 
 void MetalCommandList::fill_buffer(const BufferRange& range, std::uint32_t value) {
@@ -485,6 +528,7 @@ void MetalCommandList::fill_buffer(const BufferRange& range, std::uint32_t value
     encoder.setArgumentTable(&table);
     encoder.dispatchThreads(MTL::Size(range.size / sizeof(value), 1, 1),
                             MTL::Size(kernel.threadExecutionWidth(), 1, 1));
+    barriers_.used(MTL::StageDispatch);
     compute_ready_ = false;
 }
 

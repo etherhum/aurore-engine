@@ -126,6 +126,7 @@ MetalDevice::MetalDevice(const DeviceDesc& desc) : width_(desc.width), height_(d
     resources_ = std::make_unique<MetalResources>(*device_.get(), *queue_, *residency_, *uploads_);
     pipelines_ = std::make_unique<MetalPipelines>(*device_.get(), *resources_);
     groups_ = std::make_unique<MetalBindGroups>(*device_.get());
+    timings_ = std::make_unique<MetalTimings>(*device_.get(), kFramesInFlight);
     for (Recorder& slot : slots_) {
         slot = make_recorder();
     }
@@ -183,12 +184,27 @@ MetalDevice::Recorder MetalDevice::make_recorder() const {
             .arguments = std::make_unique<MetalArguments>(*device_.get(), *residency_)};
 }
 
-MetalRecordingState MetalDevice::recording_state(Recorder& recorder) {
+void MetalDevice::record_list(Recorder& recorder, std::optional<MetalFrame> frame,
+                              const std::function<void(CommandList&)>& record) {
     recorder.arguments->begin();
-    return {.resources = *resources_,
-            .pipelines = *pipelines_,
-            .groups = *groups_,
-            .arguments = *recorder.arguments};
+    MetalBarriers barriers = barriers_;
+    {
+        MetalCommandList list(*recorder.commands.get(),
+                              {.resources = *resources_,
+                               .pipelines = *pipelines_,
+                               .groups = *groups_,
+                               .arguments = *recorder.arguments,
+                               .barriers = barriers},
+                              frame);
+        const ScopedFlag recording(recording_);
+        record(list);
+    }
+    barriers_ = barriers;
+}
+
+std::span<const GpuPassTiming> MetalDevice::gpu_timings() {
+    const AutoreleasePool pool;
+    return timings_->collect(queue_->completed());
 }
 
 MemoryBudget MetalDevice::memory_budget() const {
@@ -202,6 +218,9 @@ void MetalDevice::submit(Recorder& recorder, const CA::MetalDrawable* drawable) 
     const MTL4::CommandBuffer* const commands = recorder.commands.get();
     recorder.value = queue_->submit({&commands, 1}, drawable);
     resources_->submitted(recorder.value);
+    if (drawable != nullptr) {
+        timings_->submitted(recorder.value);
+    }
 }
 
 void MetalDevice::run(const std::function<void(MTL4::CommandBuffer&)>& record) {
@@ -257,6 +276,7 @@ bool MetalDevice::render_frame(const std::function<void(CommandList&)>& record_c
     const std::uint64_t completed = queue_->completed();
     resources_->collect(completed);
     uploads_->release(completed);
+    static_cast<void>(timings_->collect(completed)); // before the slot is used again
 
     // Waits for the display. No drawable within a second: skip the frame.
     CA::MetalDrawable* const drawable = surface_->layer().nextDrawable();
@@ -295,16 +315,18 @@ void MetalDevice::record_frame(Recorder& recorder, MTL::Texture& target,
     begin_recording(*device_.get(), *recorder.allocator.get(), recorder.commands);
     std::exception_ptr failure;
     try {
-        MetalCommandList list(*recorder.commands.get(), recording_state(recorder),
-                              MetalFrame{.target = target, .slot = slot_});
-        if (record_commands) {
-            const ScopedFlag recording(recording_);
-            record_commands(list);
-        } else {
-            const std::array<float, 4> black{0.0F, 0.0F, 0.0F, 1.0F};
-            list.begin_rendering(black.data(), {}, 1.0F, {}, {});
-            list.end_rendering();
-        }
+        timings_->begin_frame(slot_);
+        record_list(recorder, MetalFrame{.target = target, .timings = *timings_, .slot = slot_},
+                    [&record_commands](CommandList& list) {
+                        const ScopedLabel frame(list, "GPU frame");
+                        if (record_commands) {
+                            record_commands(list);
+                        } else {
+                            const std::array<float, 4> black{0.0F, 0.0F, 0.0F, 1.0F};
+                            list.begin_rendering(black.data(), {}, 1.0F, {}, {});
+                            list.end_rendering();
+                        }
+                    });
     } catch (...) {
         failure = std::current_exception();
     }
@@ -327,13 +349,8 @@ bool MetalDevice::run_compute_job(const std::function<void(CommandList&)>& recor
     }
     queue_->require_alive();
     const AutoreleasePool pool;
-    // No barrier after it: the encoders of later work wait for all of the queue, and the wait below
-    // covers the CPU.
-    run([&](MTL4::CommandBuffer& commands) {
-        MetalCommandList list(commands, recording_state(immediate_), std::nullopt);
-        const ScopedFlag recording(recording_);
-        record(list);
-    });
+    run([&](MTL4::CommandBuffer&) { record_list(immediate_, std::nullopt, record); });
+    barriers_.add_full(); // the caller needs none to use the results
     return true;
 }
 

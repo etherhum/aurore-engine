@@ -308,6 +308,7 @@ endif()
 # The same for the Metal backend, and its hidden [gui] window session.
 if (APPLE)
     add_executable(aurore_tests
+        test_metal_barriers.cpp
         test_metal_device.cpp
         test_metal_pipelines.cpp
         test_metal_resources.cpp
@@ -328,22 +329,18 @@ endif()
 # runs, on a real device. The native headers are shadowed, so no case can reach a backend.
 add_executable(aurore_gpu_tests
     gpu_bench.cpp
+    test_gpu_barriers.cpp
     test_gpu_bench.cpp
     test_gpu_bind_group.cpp
     test_gpu_drawing.cpp
     test_gpu_frame_recovery.cpp
     test_gpu_lifetime.cpp
+    test_gpu_render_graph.cpp
     test_gpu_shaders.cpp
     test_gpu_textures.cpp
     test_gpu_ui_draws.cpp
     test_gpu_uploads.cpp
 )
-if (NOT APPLE)
-    # Each task of 0048 moves the cases that the Metal backend can run to the list above.
-    target_sources(aurore_gpu_tests PRIVATE
-        test_gpu_render_graph.cpp
-    )
-endif()
 target_compile_definitions(aurore_gpu_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
 target_include_directories(aurore_gpu_tests BEFORE PRIVATE "${_neutral_dir}")
 # Private headers: the pipeline states of the renderer (test_gpu_shaders.cpp).

@@ -70,12 +70,6 @@
     },
     {
         "host": "windows",
-        "source": "test_gpu_render_graph.cpp",
-        "reason": "The conformance suite of the public RHI. The Metal backend cannot run these cases yet (0048:T009).",
-        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
-    },
-    {
-        "host": "windows",
         "source": "test_gpu_editor_ui.cpp",
         "reason": "Draws the editor UI on a real device, and waits for the Metal backend (0048:T010).",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
@@ -119,6 +113,12 @@
         "source": "test_mac_file_dialog.cpp",
         "reason": "AppKit dialogs. test_file_dialog_args.cpp covers the shared rules, and the Windows dialog is checked in the editor.",
         "check": "aurore_platform_tests in macos-debug, and the hidden [gui] run on a Mac"
+    },
+    {
+        "host": "mac",
+        "source": "test_metal_barriers.cpp",
+        "reason": "Private to the Metal backend. test_gpu_barriers.cpp covers the public contract.",
+        "check": "aurore_tests in macos-debug and macos-asan"
     },
     {
         "host": "mac",

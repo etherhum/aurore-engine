@@ -52,11 +52,4 @@ template <typename Descriptor> [[nodiscard]] Ref<Descriptor> make_descriptor() {
     return NS::TransferPtr(Descriptor::alloc()->init());
 }
 
-// For an operation of the RHI that a later task of 0048 brings.
-[[noreturn]] inline void not_implemented(std::string_view operation, std::string_view task) {
-    throw std::runtime_error(
-        std::string(operation) +
-        ": the Metal backend does not implement this yet (0048:" + std::string(task) + ")");
-}
-
 } // namespace aurore::rhi

@@ -6,20 +6,21 @@
 #include <memory>
 
 #include "metal_arguments.hpp"
+#include "metal_barriers.hpp"
 #include "metal_bind_groups.hpp"
 #include "metal_pipelines.hpp"
 #include "metal_queue.hpp"
 #include "metal_residency.hpp"
 #include "metal_resources.hpp"
 #include "metal_surface.hpp"
+#include "metal_timings.hpp"
 #include "metal_uploads.hpp"
 
 namespace aurore::rhi {
 
-struct MetalRecordingState;
+struct MetalFrame;
 
-// The device of the Metal backend (ADR-0051). What 0048:T009 still brings throws a
-// std::runtime_error that names the task.
+// The device of the Metal backend (ADR-0051).
 class MetalDevice final : public Device {
 public:
     static constexpr std::uint32_t kFramesInFlight = 2;
@@ -38,6 +39,7 @@ public:
         return kFramesInFlight;
     }
     [[nodiscard]] MemoryBudget memory_budget() const override;
+    [[nodiscard]] std::span<const GpuPassTiming> gpu_timings() override;
 
     void wait_idle() override;
     void resize_swapchain(int width, int height) override;
@@ -110,7 +112,9 @@ private:
     };
 
     [[nodiscard]] Recorder make_recorder() const;
-    [[nodiscard]] MetalRecordingState recording_state(Recorder& recorder);
+    // Records with a command list, whose barriers count only if `record` succeeds.
+    void record_list(Recorder& recorder, std::optional<MetalFrame> frame,
+                     const std::function<void(CommandList&)>& record);
     // Records `target`'s frame. Without a callback, a black one.
     void record_frame(Recorder& recorder, MTL::Texture& target,
                       const std::function<void(CommandList&)>& record_commands);
@@ -131,6 +135,8 @@ private:
     std::unique_ptr<MetalResources> resources_;
     std::unique_ptr<MetalPipelines> pipelines_;
     std::unique_ptr<MetalBindGroups> groups_;
+    std::unique_ptr<MetalTimings> timings_;
+    MetalBarriers barriers_;                // of the work recorded so far
     std::unique_ptr<MetalSurface> surface_; // null without a window
     std::array<Recorder, kFramesInFlight> slots_;
     std::uint32_t slot_ = 0;
