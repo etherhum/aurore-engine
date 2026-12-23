@@ -158,4 +158,4 @@ Status: IN_PROGRESS
   Evidence: Review of R1 to R7 on the Mac side: no Metal, metal-cpp or Objective-C type outside `engine/rhi/metal/src`, apart from the T004 probe tool and the platform layer's AppKit dialogs; no operation of the RHI left unimplemented; the renderer, the render graph and the editor unchanged, apart from the shader records of D6. The accepted differences, five planted faults that nothing shows on this GPU, and what M48 needs are in plan.md "Convergence (T011)". Architecture page, README, macos.md and KI-0001 corrected.
   Evidence: Mac demo, 2026-12-23: the human opened `triangle_demo` on the M2 Pro (macos-debug, validation on), resized its window and closed it. Asked whether the triangle was right, red at the top, during the resize too: "Oui, tout est correct". The log ends cleanly without a validation message. A change of display scale was not reported; `aurore_tests [gui]` covers it.
   Evidence: Pending on the Windows PC: W with the cases added or moved since T003, G, the triangle, and the full matrix of both hosts on the final head. Then close F4801 and M47.
-  PR:
+  PR: https://github.com/etherhum/aurore-engine/pull/36
