@@ -2,12 +2,25 @@
 
 #include <aurore/rhi/command_list.hpp>
 
+#include <array>
+#include <cstddef>
+#include <optional>
+
+#include "metal_arguments.hpp"
+#include "metal_pipelines.hpp"
 #include "metal_resources.hpp"
 
 namespace aurore::rhi {
 
-// Records one frame. Pipelines, binding, compute and the graph's barriers come with 0048:T007 to
+// The push constants go through MetalArguments, which has no limit of its own. This is what Vulkan
+// 1.4 guarantees, so a pipeline made on a Mac is not refused on Windows.
+inline constexpr std::uint32_t kMaxPushConstantSize = 256;
+
+// Records one frame. Parameter blocks, compute and the graph's barriers come with 0048:T008 and
 // T009: their commands throw until then.
+//
+// The clip space is Vulkan's, where +y points down: every rendering has a viewport of negative
+// height, so shaders, windings and scissors stay as they are (0048:T004).
 //
 // Metal has no image layout, and nothing tracks the hazards. Until the graph's barriers are mapped
 // (T009), every encoder waits for all earlier work of the queue, so a transition records nothing.
@@ -15,8 +28,10 @@ class MetalCommandList final : public CommandList {
 public:
     // `target` is the drawable's texture.
     MetalCommandList(MTL4::CommandBuffer& commands, MTL::Texture& target,
-                     const MetalResources& resources, std::uint32_t slot)
-        : commands_(commands), target_(target), resources_(resources), slot_(slot) {}
+                     const MetalResources& resources, const MetalPipelines& pipelines,
+                     MetalArguments& arguments, std::uint32_t slot)
+        : commands_(commands), target_(target), resources_(resources), pipelines_(pipelines),
+          arguments_(arguments), slot_(slot) {}
     // Closes a rendering that an exception left open: Metal refuses to end or drop the command
     // buffer otherwise.
     ~MetalCommandList() override;
@@ -63,14 +78,41 @@ public:
     void memory_barrier(ResourceState before, ResourceState after) override;
 
 private:
-    void begin_color(const MTL::Texture& texture, const std::array<float, 4>& clear,
-                     AttachmentOps ops);
+    struct Extent {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+    };
+
+    void require_no_rendering() const;
+    // The open rendering, for `command`.
+    [[nodiscard]] MTL4::RenderCommandEncoder& rendering(const char* command) const;
+    // The same with a pipeline bound, for a draw.
+    [[nodiscard]] MTL4::RenderCommandEncoder& drawing(const char* command);
+    // The live image of a depth attachment.
+    [[nodiscard]] const MetalImage& depth_image(ImageHandle handle) const;
+    void begin(MTL4::RenderPassDescriptor& pass, Extent area);
+    void apply(const MetalPipeline& pipeline);
+    // The bytes of the bound index buffer from `first_index` on.
+    struct Indices {
+        MTL::GPUAddress address = 0;
+        std::uint64_t bytes = 0;
+    };
+    [[nodiscard]] Indices indices(const char* command, std::uint32_t first_index) const;
 
     MTL4::CommandBuffer& commands_;
     MTL::Texture& target_;
     const MetalResources& resources_;
+    const MetalPipelines& pipelines_;
+    MetalArguments& arguments_;
     std::uint32_t slot_;
     MTL4::RenderCommandEncoder* rendering_ = nullptr; // open between begin_* and end_rendering
+    Extent area_;                                     // of that rendering
+    // The topology of the pipeline the open rendering has, if any.
+    std::optional<MTL::PrimitiveType> primitive_;
+    // What a new rendering takes over, as in a Vulkan command buffer.
+    PipelineHandle pipeline_;
+    Indices indices_;
+    std::array<std::byte, kMaxPushConstantSize> constants_{};
 };
 
 } // namespace aurore::rhi

@@ -90,6 +90,8 @@ public:
     void destroy(ImageHandle handle);
     void destroy(Texture texture);
     void destroy(MemoryHandle handle);
+    // Keeps a destroyed pipeline until the GPU has finished with it.
+    void retire(const MTL::RenderPipelineState& pipeline);
 
     // The frame or job that `value` ends is submitted: it is the last that may use what was
     // destroyed since the one before. An upload batch does not count, since a frame still being
@@ -103,7 +105,7 @@ public:
 private:
     struct Retired {
         Ref<MTL::Allocation> allocation;
-        bool placed = false; // its heap is resident in its place
+        bool placed = false; // not in the residency set: its heap is, and a pipeline needs none
         std::uint32_t slot = kInvalidBindlessIndex;
         std::uint64_t value = 0;
     };
