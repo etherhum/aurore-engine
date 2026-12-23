@@ -21,7 +21,8 @@ param(
     # Tidy only: a file of repository-relative changed paths (one per line, as
     # `git diff --name-only` prints them). Analyzes the changed translation
     # units plus every unit whose recorded Ninja dependencies include a changed
-    # header; a changed tool/build configuration still analyzes everything.
+    # header, or that have no recorded dependencies; a changed tool/build
+    # configuration still analyzes everything.
     # Omit it for a full analysis.
     [string]$ChangedPathsFile,
     # Tidy only: a directory of results to keep between runs. A unit is skipped
@@ -131,6 +132,13 @@ if ($Check -eq 'Format') {
                 $current.Add($keys[$path])
             }
         }
+        # A project unit always includes something. An empty list means that the compiler cache lost it
+        # (sccache in direct mode, docs/setup/toolchain.md): the unit is unknown, not independent.
+        $unknown = @($files | Where-Object { -not $table.ContainsKey($_) -or $table[$_].Count -eq 0 })
+        foreach ($source in $unknown) { $table.Remove($source) }
+        if ($unknown.Count -gt 0) {
+            Write-Host "clang-tidy: $($unknown.Count) unit(s) without recorded headers are always analyzed: $(($unknown | Select-Object -First 5 | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ')"
+        }
         return $table
     }
 
@@ -148,8 +156,9 @@ if ($Check -eq 'Format') {
             $headers = @($changed | Where-Object { $_ -match '\.(?:h|hh|hpp|hxx|inl|ipp)$' })
             if ($headers.Count -gt 0) {
                 $dependenciesBySource = Read-BuildDependency
-                foreach ($source in $dependenciesBySource.Keys) {
+                foreach ($source in $files) {
                     if ($selected.ContainsKey($source)) { continue }
+                    if (-not $dependenciesBySource.ContainsKey($source)) { $selected[$source] = 'its headers are unknown'; continue }
                     foreach ($dependency in $dependenciesBySource[$source]) {
                         if ($changedFull.ContainsKey($dependency)) { $selected[$source] = 'includes a changed header'; break }
                     }

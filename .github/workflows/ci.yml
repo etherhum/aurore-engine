@@ -142,6 +142,10 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4]
+    env:
+      # In direct mode, sccache answers a hit without the /showIncludes lines: Ninja then records no
+      # header, and the analysis cannot tell which units a header changes (KI-0028).
+      SCCACHE_DIRECT: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
         with:

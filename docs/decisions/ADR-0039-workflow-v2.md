@@ -3,6 +3,7 @@
 Status: ACCEPTED (2026-12-11, 0040:T000). The exact texts are in [protocol-texts.md](../../.specify/specs/0040-workflow-v2/protocol-texts.md).
 
 Amended 2026-12-21 by [ADR-0050](ADR-0050-hosted-ci-runners.md): CI runs on GitHub-hosted runners.
+Amended 2026-12-23: the next task may start while a delivery waits for CI (end of this file).
 Approval evidence: the human's answers at 0040:T000 on 2026-12-11 (AskUserQuestion):
 - **Protocol:** "Approuver tel quel (Recommandé)".
 - **Full-matrix timing:** "J'allume mon pc a des moments aleatoires. Je pense le meilleur serait si possible au demarrage du pc. Aussi petite question mais on fera comment sur macOS une fois que le projet sera compatible et que je pourrais bosser dessus ? attention a ca". This amends Decision 5's schedule; the macOS concern becomes Decision 10.
@@ -151,3 +152,15 @@ The PR number must be in the ledger before the final CI run, so `deliver.ps1` ha
 - Measured start-up or CI time does not drop.
 - The daily full run misses regressions that matter.
 - Another agent tool needs a native adapter.
+
+## Amendment (2026-12-23): work while CI runs
+
+The human ships about 15 pull requests a day and asked for a much faster CI. Offered to make the speed-up the next task,
+"including the rule change that lets me start a new task while the previous PR is still in CI", they answered "Yes, speed up CI".
+The last 24 code pull requests took 6 to 20 minutes, 12 at the median, during which no work was allowed.
+
+- While `scripts/deliver.ps1` waits for the `quality-gate` of a complete task, the next task may start on a branch from the
+  delivered head. There is one delivery and one task in progress at most.
+- If that gate fails, the earlier pull request is fixed and delivered first, then merged into the new branch.
+- A branch that contains another open pull request, or lacks the current `main`, cannot be delivered: `deliver.ps1` refuses it.
+- Nothing else changes: the same checks, the exact-head merge, no force-push, no copied statuses.

@@ -39,7 +39,7 @@ try {
     Write-Fixture '.clang-tidy' 'Checks: a'
     Write-Fixture 'tests/.clang-tidy' 'Checks: b'
     Write-Fixture 'engine/shared.hpp' 'int shared;'
-    $names = @('a', 'b', 'c', 'd')
+    $names = @('a', 'b', 'c', 'd', 'e')
     foreach ($name in $names) { Write-Fixture "engine/$name.cpp" "int $name;" }
     $compiler, $otherCompiler = if ($IsWindows) { 'clang-cl', 'cl' } else { 'clang++', 'g++' }
     function Write-Database([string]$Flag, [string]$Compiler = $compiler) {
@@ -48,10 +48,11 @@ try {
         Write-Fixture 'build/compile_commands.json' (ConvertTo-Json $entries)
     }
     Write-Database '/O2'
-    # a and b read the shared header; d has no recorded dependencies.
+    # a and b read the shared header; the headers of d and e are unknown: d has no entry and e an
+    # empty one, as after an sccache hit in direct mode.
     $deps = "a.obj: #deps 2, deps mtime 1 (VALID)`n    ../engine/a.cpp`n    ../engine/shared.hpp`n`n" +
         "b.obj: #deps 2, deps mtime 1 (VALID)`n    ../engine/b.cpp`n    ../engine/shared.hpp`n`n" +
-        "c.obj: #deps 1, deps mtime 1 (VALID)`n    ../engine/c.cpp`n"
+        "c.obj: #deps 1, deps mtime 1 (VALID)`n    ../engine/c.cpp`n`ne.obj: #deps 0, deps mtime 1 (VALID)`n"
     Write-Fixture 'deps.txt' $deps
     # The stubs: clang-tidy logs its unit and fails when the unit contains BAD.
     if ($IsWindows) {
@@ -69,32 +70,41 @@ try {
     if ($IsWindows) { $env:VSCMD_ARG_TGT_ARCH = 'x64'; $env:INCLUDE = 'x'; $env:LIB = 'x' }
     $cache = @('-ResultCacheDirectory', (Join-Path $root 'results'))
 
-    Assert-Run 'without-cache-everything-runs' (Invoke-Tidy @()) 'a.cpp,b.cpp,c.cpp,d.cpp'
-    Assert-Run 'empty-cache-everything-runs' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
-    Assert-Run 'same-inputs-are-skipped-unless-unknown' (Invoke-Tidy $cache) 'd.cpp'
-    Assert-Run 'ignore-cached-results' (Invoke-Tidy ($cache + '-IgnoreCachedResults')) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Assert-Run 'without-cache-everything-runs' (Invoke-Tidy @()) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
+    Assert-Run 'empty-cache-everything-runs' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
+    Assert-Run 'same-inputs-are-skipped-unless-unknown' (Invoke-Tidy $cache) 'd.cpp,e.cpp'
+    Assert-Run 'ignore-cached-results' (Invoke-Tidy ($cache + '-IgnoreCachedResults')) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
     Write-Fixture 'version.txt' "LLVM version 1.0.0`n  Host CPU: two`n"
-    Assert-Run 'another-processor-keeps-results' (Invoke-Tidy $cache) 'd.cpp'
+    Assert-Run 'another-processor-keeps-results' (Invoke-Tidy $cache) 'd.cpp,e.cpp'
     Write-Fixture 'engine/shared.hpp' 'long shared;'
-    Assert-Run 'header-change-runs-its-readers' (Invoke-Tidy $cache) 'a.cpp,b.cpp,d.cpp'
+    Assert-Run 'header-change-runs-its-readers' (Invoke-Tidy $cache) 'a.cpp,b.cpp,d.cpp,e.cpp'
     Write-Fixture 'engine/c.cpp' 'BAD'
-    Assert-Run 'failure-is-reported' (Invoke-Tidy $cache) 'c.cpp,d.cpp' 1
-    Assert-Run 'failure-is-not-kept' (Invoke-Tidy $cache) 'c.cpp,d.cpp' 1
+    Assert-Run 'failure-is-reported' (Invoke-Tidy $cache) 'c.cpp,d.cpp,e.cpp' 1
+    Assert-Run 'failure-is-not-kept' (Invoke-Tidy $cache) 'c.cpp,d.cpp,e.cpp' 1
     Write-Fixture 'engine/c.cpp' 'int c;'
-    Assert-Run 'restored-source-reuses-its-result' (Invoke-Tidy $cache) 'd.cpp'
+    Assert-Run 'restored-source-reuses-its-result' (Invoke-Tidy $cache) 'd.cpp,e.cpp'
     Write-Fixture 'tests/.clang-tidy' 'Checks: c'
-    Assert-Run 'configuration-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Assert-Run 'configuration-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
     Write-Database '/Od'
-    Assert-Run 'command-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Assert-Run 'command-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
     Write-Database '/Od' $otherCompiler
     Assert-Run 'another-compiler-is-refused' (Invoke-Tidy $cache) '' 1
     Write-Database '/Od'
     Write-Fixture 'version.txt' "LLVM version 2.0.0`n"
-    Assert-Run 'tool-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Assert-Run 'tool-change-runs-everything' (Invoke-Tidy $cache) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
     Write-Fixture 'changed.txt' "engine/shared.hpp`n"
-    Assert-Run 'changed-header-selects-its-readers' (Invoke-Tidy @('-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'a.cpp,b.cpp'
+    Assert-Run 'changed-header-selects-its-readers' (Invoke-Tidy @('-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'a.cpp,b.cpp,d.cpp,e.cpp'
+    Write-Fixture 'changed.txt' "engine/c.cpp`n"
+    Assert-Run 'changed-source-selects-itself' (Invoke-Tidy @('-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'c.cpp'
+    # A finding that a header causes fails again on the next run, whatever the compiler cache answers.
+    Write-Fixture 'engine/e.cpp' 'BAD'
+    Write-Fixture 'changed.txt' "engine/shared.hpp`n"
+    foreach ($attempt in 1, 2) {
+        Assert-Run "unknown-headers-never-hide-a-failure-$attempt" (Invoke-Tidy ($cache + '-ChangedPathsFile', (Join-Path $root 'changed.txt'))) 'd.cpp,e.cpp' 1
+    }
+    Write-Fixture 'engine/e.cpp' 'int e;'
     $parts = @(1..3 | ForEach-Object { (Invoke-Tidy @('-Shard', "$_/3")).Units -split ',' } | Where-Object { $_ } | Sort-Object) -join ','
-    Assert-Run 'parts-cover-each-unit-once' ([pscustomobject]@{ Units = $parts; Code = 0; Output = '' }) 'a.cpp,b.cpp,c.cpp,d.cpp'
+    Assert-Run 'parts-cover-each-unit-once' ([pscustomobject]@{ Units = $parts; Code = 0; Output = '' }) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
     # One LLVM formats and analyzes on both hosts, so the two pins change together.
     $pins = @(@('.github/actions/setup-windows/install.ps1', "(?m)^\`$llvmVersion = '([0-9.]+)'"), @('scripts/bootstrap_mac.sh', '(?m)^llvm_version=([0-9.]+)') |
         ForEach-Object { [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "../$($_[0])")), $_[1]).Groups[1].Value })

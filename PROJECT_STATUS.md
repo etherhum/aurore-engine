@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T015a
+- Task: 0047:T015c
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0047-hosted-mac-checks
-- Integration base: bc56a4d8cf3f3b48b48bab44e87e21ff52a2b5ce
+- Branch: feature/0047-faster-pr-ci
+- Integration base: a9fa45980569a6131089c12e8afc6eca354bd10d
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T015a's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-hosted-mac-checks`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0047:T015c's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-faster-pr-ci`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T015a's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-hosted-mac-checks`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0047:T015c's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-faster-pr-ci`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
