@@ -37,7 +37,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23 at `7ebf655`, Windows 11, msvc-debug, RX 7900 XTX. `ShaderBindings` gains `push_constant_slot` and `thread_group_size`; `stage_slots_error` is Metal's rule for two stages and `add_stage_bindings` is unchanged. `test_metal_probe.cpp` compiles every permutation to SPIR-V and Metal source with slangc and compares the slots and group sizes with the entry point's own list; nine graphics shader pairs pass each device's rule. `test_bind_group.cpp` covers `pc` and a block at one index, and three blocks, the table and `pc` in one stage. CTest 1466/1466, `[gpu]` 10/10, no Vulkan diagnostic. The built Metal libraries are checked by the Mac CI of the PR.
   PR: https://github.com/etherhum/aurore-engine/pull/25
 
-- [~] T003 — Make the GPU cases one conformance suite over the public RHI.
+- [x] T003 — Make the GPU cases one conformance suite over the public RHI.
   Weight: heavy
   Host: windows
   Depends on: T002
@@ -46,8 +46,9 @@ Status: IN_PROGRESS
   Read: tests/gpu_bench.hpp, tests/test_gpu_*.cpp, tests/test_upload_service.cpp, tests/CMakeLists.txt, tests/platform_cases.json, scripts/ci_change_scope.ps1.
   Acceptance: No suite source includes a backend header or names a shader format. Every property checked before is still checked, with a table old case to new case in the evidence. New cases cover orientation, front face, depth compare, indirect draws, fill, 3D and cube images, and the bindless table. A planted error in each group fails.
   Validation: W, the suite on the RX 7900 XTX with validation, clang-asan for its lifetimes, P with the inventory of both hosts.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 at `a469753`, Windows 11, RX 7900 XTX (driver 2.0.416), validation on. `aurore_gpu_tests "[gpu]"` 18 cases, 680 assertions; `aurore_tests` 2 cases; `aurore_ui_tests` 1 case: all pass with no validation message, in msvc-debug and clang-asan (the ASan run came before three self-checks of the comparison were added). CTest 1467/1467. The suite includes no backend header (the build shadows the native ones) and names no shader format.
+  Evidence: The table of old and new cases, with the planted faults, is in plan.md "Conformance cases (T003)". 19 temporary faults in the Vulkan backend each failed a case. A flipped viewport first passed the orientation case, whose picture was symmetric; the case was fixed and then failed. clang-tidy has no error on the changed sources. Scope fixtures 130, inventory comparison fixtures 14; the CI of the PR compares the inventories of both hosts. No golden run: the engine change is a log category.
+  PR: https://github.com/etherhum/aurore-engine/pull/26
 
 - [ ] T004 — Measure Metal's conventions on the M2 Pro.
   Weight: heavy

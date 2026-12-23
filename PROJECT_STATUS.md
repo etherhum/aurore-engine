@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0048-metal-backend
 - Task: 0048:T003
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0048-gpu-conformance
 - Integration base: 7df7fc25fbdbe9d56d9035f14a88c48c4ea1b458
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0048:T003 (Make the GPU cases one conformance suite over the public RHI) [Host: windows] on branch `feature/0048-gpu-conformance`.
+- Resume: Run `/next`: deliver 0048:T003's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-gpu-conformance`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0048:T003 (Make the GPU cases one conformance suite over the public RHI) [Host: windows] on branch `feature/0048-gpu-conformance`.
+**Only allowed action:** `/next` — deliver 0048:T003's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-gpu-conformance`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
