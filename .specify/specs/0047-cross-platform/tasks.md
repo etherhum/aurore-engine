@@ -274,7 +274,7 @@ Status: IN_PROGRESS
   Evidence: After the full run, formatting and analysis moved to the one macos-quality job (three Macs per pull request instead of five). The negative run used it: 27 minutes with empty caches. Its passing run is the delivery run of this pull request. Fixtures: quality gate 42, verify-quality 16 (one LLVM version on both hosts), CI scope 59, bootstrap 26.
   PR: #17
 
-- [~] T015c — Shorten the CI of pull requests.
+- [x] T015c — Shorten the CI of pull requests.
   Weight: heavy
   Host: any
   Depends on: T015a
@@ -284,7 +284,10 @@ Status: IN_PROGRESS
   Acceptance: Delivery keeps the branch and the changes of a task started meanwhile, and refuses a branch that contains another open PR or lacks main. A second run on unchanged code analyzes no unit again, on both hosts. A changed source, header, command, configuration or tool still analyzes the unit.
   Validation: P fixtures for delivery and the result cache, a proven cause for the lost results, and C with two runs of the same code. Record the time before and after.
   Evidence: 2026-12-23: the human approved this task before T015b ("Yes, speed up CI"). Before: the last 24 code pull request runs took 6 to 20 minutes, median 12; clang-tidy was the longest job in 18. Run 51199137906 analyzed 298 of 362 units again although no input had changed since run 51195167167.
-  PR:
+  Evidence: 2026-12-23, cause (KI-0028): in direct mode sccache 0.20.1 drops the include lines of a cached Windows compile. Two clean builds on one hosted machine, the second from the cache: 468 of 734 header lists were empty (run 51211579219). With `SCCACHE_DIRECT=false`, the 734 lists are identical and the cached build takes 64 s instead of 414 s (run 51214323126).
+  Evidence: 2026-12-23, two analysis runs of the same code (51214581602, then 51220754023): the second analyzed none of the 362 Windows and 325 Mac units again. The Windows parts went from 17-24 min to 3 min. The Mac job went from 36 to 14 min; it still compiled everything, because the throwaway branch had no saved Mac build.
+  Evidence: 2026-12-23, this Mac, PowerShell fixtures: delivery 14, analysis cache 19, gate 42, update-state 10, project-state 69, all passed. The new delivery and cache cases fail against the scripts of 3053ad60. The time of a whole pull request is measured on the next ones, once `main` holds the new caches.
+  PR: [#18](https://github.com/etherhum/aurore-engine/pull/18)
 
 - [ ] T015b — Verify CI applicability and required results.
   Weight: heavy
