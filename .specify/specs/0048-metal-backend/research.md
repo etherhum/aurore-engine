@@ -1,6 +1,6 @@
 # Research: 0048 - Native Metal backend (M47)
 
-Status: DRAFT (2026-12-23), at e5ec62e. Every choice below is a proposal for the [decision batch](spec.md#decisions).
+Status: APPROVED (2026-12-23), at e5ec62e. The [decision batch](spec.md#decisions) holds the answers.
 
 Goal: a Metal device behind `rhi::Device` that passes the same GPU conformance cases as Vulkan and draws the first
 triangle on the M2 Pro. The scene renderer, the Mac editor and image parity follow in M48 and M49.
@@ -81,12 +81,19 @@ An implicit conversion from the struct to `float3` does not resolve for generic 
 ## Language binding
 
 - Objective-C++ with ARC is already enabled on Mac and used by the platform layer. It needs nothing new.
-- [metal-cpp](https://developer.apple.com/metal/cpp/) is Apple's header-only C++ wrapper. It would be a new dependency, retains and
-  releases by hand, and does not give the `CAMetalLayer` to an `NSView`, so some Objective-C++ stays anyway.
+- [metal-cpp](https://github.com/apple/metal-cpp) is Apple's header-only C++ interface, Apache-2.0. Its changelog covers Metal 4 (macOS 26) and
+  macOS 27.0.1. It has the `MTL4*` headers and `CA::MetalLayer`. Apple claims no measurable overhead over the Objective-C headers.
+- Ownership is manual and follows Cocoa's rules. `NS::SharedPtr` helps, and temporaries need an autorelease pool per frame and per thread.
+- Epic adopted it in Unreal Engine 5.4
+  ([Epic](https://www.unrealengine.com/en-US/tech-blog/bringing-unreal-engine-on-macos-up-to-feature-parity-with-windowsprogress-report)).
+- The pinned vcpkg baseline has no port, so it needs an overlay like tinygltf. Release to pin: `release/metal-cpp_macOS27.0.1_iOS27.0.1`,
+  commit `8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0`.
+- Attaching the layer to the window's `NSView` is AppKit work, so one small Objective-C++ file stays.
 
 ## Risks
 
 - **Conformance is not image parity.** Small cases prove the primitives. The first scene arrives in M48.
 - **Shared shader change.** T001 changes the SPIR-V of the lit and post passes. The nine golden cases must stay at zero changed pixels, or the task stops.
 - **Two hosts.** Every Metal task needs the real Mac. Three tasks can run on Windows first.
+- **Manual ownership.** A missed release leaks and an extra one crashes. macos-asan and the memory check of T006 watch it.
 - **Metal 4 is young.** If a needed operation fails, the mix of queue types allows a Metal 3 path, which would need a new approval.

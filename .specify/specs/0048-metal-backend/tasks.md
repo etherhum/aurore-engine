@@ -2,11 +2,11 @@
 
 Milestone: M47
 Feature-ID: F4801
-Status: DRAFT
+Status: IN_PROGRESS
 
 ## Shared task contract
 
-- [Spec and decisions](spec.md), [plan](plan.md), [research](research.md) and [ADR-0051](../../../docs/decisions/ADR-0051-metal-backend.md) apply throughout.
+- Read: the [spec and decisions](spec.md), [plan](plan.md), [research](research.md) and [ADR-0051](../../../docs/decisions/ADR-0051-metal-backend.md) apply throughout.
 - W, G, M, MG and P refer to [validation](plan.md#validation). Always run the state checks and the applicable CI.
 - "On" a conformance case means that it passes on Metal under MG. A case that cannot pass yet is listed in the task's evidence, never skipped silently.
 - Keep each evidence line under 800 characters. A build does not prove a GPU case.
@@ -53,11 +53,11 @@ Status: DRAFT
   Weight: heavy
   Host: mac
   Depends on: none
-  Requirements: spec.md R5, R6; D2
-  Scope: A small program in tools/mac_probe, without the engine: negative viewport height and front face, argument buffers written by hand for a real built library, the vertex slots, placement heaps, timestamps at both granularities and an empty encoder. Also report the device of the hosted Mac in one CI run.
+  Requirements: spec.md R5, R6; D2, D3
+  Scope: The metal-cpp overlay port (macOS only, pinned commit of research.md, third-party notice), then a small program in tools/mac_probe that uses it, without the engine: negative viewport height and front face, argument buffers written by hand for a real built library, the vertex slots, placement heaps, timestamps at both granularities and an empty encoder. Also report the device of the hosted Mac in one CI run.
   Read: research.md "Not known yet" and "Other facts", tools/mac_probe, docs/setup/macos.md, ADR-0051.
   Acceptance: research.md records each result with the OS and SDK. The clip-space method is chosen with evidence for both windings. A result that contradicts ADR-0051 stops the task for the human.
-  Validation: MG for the probe, run twice with the same result. P.
+  Validation: MG for the probe, run twice with the same result. `bootstrap_mac.sh probe --clean`. The Windows dependency plan does not change. P.
   Evidence:
   PR:
 
@@ -68,7 +68,7 @@ Status: DRAFT
   Requirements: spec.md R3, R7; D2, D3, D4
   Scope: Target `aurore_rhi_metal`, `Device::create`, capabilities, memory budget, frame slots, timeline, `CAMetalLayer` on the borrowed window, clear and present, resize, validation log, device loss. The path rules of `engine/rhi/metal/src` in ci_change_scope.ps1. Operations of later tasks throw a clear error.
   Read: ADR-0051, engine/rhi/include/aurore/rhi/device.hpp, engine/rhi/vulkan/src/vulkan_frame_context.cpp and vulkan_device.cpp (render_frame), engine/platform/mac/src/sdl_window.cpp, docs/decisions/ADR-0048-host-aware-delivery.md.
-  Acceptance: A window clears to a color, survives resize, minimize and scale change, and closes cleanly. A device without a window works. A throwing recording drops its frame and the next ones complete. A neutral consumer sees no Metal type. A Metal-only path fixture starts no Windows job.
+  Acceptance: A window clears to a color, survives resize, minimize and scale change, and closes cleanly. A device without a window works. A throwing recording drops its frame and the next ones complete. A neutral consumer sees no Metal type, and the metal-cpp headers join the ones it shadows. A Metal-only path fixture starts no Windows job.
   Validation: M, MG with the frame-recovery case, macos-asan, a real window session with its log, P.
   Evidence:
   PR:

@@ -1,16 +1,17 @@
 # Plan: 0048 - Native Metal backend
 
-Status: DRAFT (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051](../../../docs/decisions/ADR-0051-metal-backend.md)
+Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051](../../../docs/decisions/ADR-0051-metal-backend.md)
 
 ## Boundary
 
-- New private code in `engine/rhi/metal/src/` (`metal_*.mm`, `metal_*.hpp`), target `aurore_rhi_metal`, built on Apple only and linked
-  privately to Metal, QuartzCore and Foundation. The umbrella `aurore_engine` links it on the Mac as it links Vulkan on Windows.
+- New private code in `engine/rhi/metal/src/` (`metal_*.cpp`, `metal_*.hpp` and one `.mm` for the window's layer), target `aurore_rhi_metal`, built on
+  Apple only and linked privately to metal-cpp, Metal, QuartzCore, Foundation and AppKit. The umbrella `aurore_engine` links it on the Mac as it links Vulkan on Windows.
 - Shared code changes only in T001 to T003: Slang records, reflection, `rhi/bind_group.hpp`, `rhi/shader.hpp` and the GPU tests.
 - The renderer, the render graph and the editor do not change. If a Metal task needs that, it stops (ADR-0051).
 
 ## Design
 
+- **Ownership.** `NS::SharedPtr` for every owned object, one autorelease pool per frame. The metal-cpp implementation macros live in one source file, as VMA's do.
 - **Frames.** One `MTL4CommandQueue`, one allocator and one ring per frame slot, one shared event as the timeline. It replaces fences for frame reuse,
   uploads and deferred destruction.
 - **Binding.** An argument table per stage. A parameter block is written into the frame's ring as 8-byte handles and addresses, in the order reflection

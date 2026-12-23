@@ -1,10 +1,11 @@
 # ADR-0051: The native Metal backend
 
-Status: PROPOSED (2026-12-23)
+Status: ACCEPTED (2026-12-23)
 
 - **Research:** [0048 research](../../.specify/specs/0048-metal-backend/research.md).
-- **Decision batch:** [0048 spec](../../.specify/specs/0048-metal-backend/spec.md#decisions), D1 to D7.
-- **Extends:** [ADR-0038](ADR-0038-agentic-foundation-program.md) Decisions 1.6, 4 and 5, [ADR-0043](ADR-0043-backend-neutral-rhi.md),
+- **Decision batch:** [0048 spec](../../.specify/specs/0048-metal-backend/spec.md#decisions), D1 to D7,
+  answered by the human on 2026-12-23 and recorded there verbatim. D3 was delegated: "think with a long term AAA vision and chose the better option".
+- **Extends:** [ADR-0002](ADR-0002-build-and-dependencies.md) (one dependency), [ADR-0038](ADR-0038-agentic-foundation-program.md) Decisions 1.6, 4 and 5, [ADR-0043](ADR-0043-backend-neutral-rhi.md),
   [ADR-0044](ADR-0044-graph-frame-pipeline.md) Decision 1.
 
 ## Context
@@ -31,7 +32,8 @@ Which Metal API, language binding, queue model, shared contract and proof let th
    terrain, vegetation and golden parity. Each is planned by its own `/objective`. M48 decides the image metric across backends (ADR-0040 Decision 3).
 2. **Metal 4 only.** One `MTL4CommandQueue`, an allocator per frame slot, argument tables, untracked resources and explicit barriers from the render graph.
    No Metal 3 path. A need for one returns to the human.
-3. **Objective-C++ with ARC**, private to `engine/rhi/metal/src`. No new dependency, no Apple type in a public header.
+3. **metal-cpp**, private to `engine/rhi/metal/src`: Apple's maintained C++ interface, Apache-2.0, a macOS-only overlay port pinned by commit.
+   `NS::SharedPtr` owns objects and each frame has an autorelease pool. One Objective-C++ file attaches the layer to the window. No Apple type in a public header.
 4. **One queue.** `async_compute` is false until M49 measures a second queue on the real frame. ADR-0044's second queue stays planned.
 5. **One conformance suite** on the public `rhi::Device`, with the same expected values on both backends. Backend tests cover only what is private.
    It runs on real machines: CI proves the build, not the GPU (KI-0001).
@@ -43,6 +45,7 @@ Which Metal API, language binding, queue model, shared contract and proof let th
 
 - The render graph's barriers get a second, stricter reader: nothing tracks hazards for it.
 - Each RHI change now needs both backends or a recorded gap (ADR-0038 Decision 4).
+- metal-cpp moves with each SDK: update its pin with Xcode.
 - Macs before the Apple7 family stay unsupported, as Intel Macs already are.
 - The Metal tasks need the human's Mac. Hosted Macs only build and run CPU tests.
 
@@ -50,7 +53,8 @@ Which Metal API, language binding, queue model, shared contract and proof let th
 
 - Metal 3: automatic tracking would hide a missing barrier, and the older binding model fits the RHI less.
 - Both APIs: two command paths for one supported machine.
-- metal-cpp: a dependency that still needs Objective-C++ for the window.
+- Objective-C++ with ARC: no dependency, and the draft's recommendation. It would split the RHI between two languages for the life of the engine,
+  while Apple and Epic both chose C++ for this use.
 - Repairs inside the backend: a table of byte moves by record name is a second copy of the layouts.
 
 ## Future reconsideration criteria
