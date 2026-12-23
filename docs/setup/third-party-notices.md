@@ -28,3 +28,14 @@ dependency (AGENTS.md section 7).
 - **Acknowledgment (appreciated, not required):** tangent generation uses MikkTSpace by Morten S.
   Mikkelsen.
 - **Alterations:** none; Aurore uses the library unmodified through the vcpkg port.
+
+## metal-cpp (added by 0048:T004, approved in ADR-0051 Decision 3, 2026-12-23)
+
+- **Use:** Apple's C++ interface for Metal, on macOS only: the probe of [tools/mac_probe](../../tools/mac_probe/CMakeLists.txt)
+  and, from 0048:T005, the private sources of the Metal backend. No header of it is exposed by an Aurore header.
+- **Source:** the overlay port `vcpkg-overlays/metal-cpp`, which installs the headers of
+  [apple/metal-cpp](https://github.com/apple/metal-cpp) at commit `8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0`
+  (`release/metal-cpp_macOS27.0.1_iOS27.0.1`) under `include/metal-cpp`.
+- **Licence:** Apache License 2.0, copyright Apple Inc. The port installs `LICENSE.txt` as its `copyright` file. A binary that
+  contains this code must come with a copy of the licence. The repository has no NOTICE file.
+- **Alterations:** none.

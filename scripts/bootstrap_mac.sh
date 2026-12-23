@@ -254,13 +254,15 @@ sample_memory() {
     done
 }
 
-# One shader per stage: Slang to Metal source, then Apple's compiler to a library. The engine build
-# compiles every permutation (cmake/AuroreShaders.cmake).
+# One shader per stage and those of aurore_metal_probe: Slang to Metal source, then Apple's compiler to
+# a library, with the options of cmake/AuroreShaders.cmake, which compiles every permutation.
 probe_shaders() {
     local out=$1 name library
     mkdir -p "$out"
-    for name in triangle.vert post_process.frag light_culling.comp; do
-        "$slangc" "$repo/shaders/$name.slang" -target metal -entry main -matrix-layout-row-major \
+    for name in triangle.vert post_process.frag light_culling.comp environment_cube_downsample.comp \
+        shadow_alpha.vert shadow_alpha.frag; do
+        "$slangc" "$repo/shaders/$name.slang" -target metal -DAURORE_METAL -warnings-disable 40100 \
+            -entry main -matrix-layout-row-major \
             -I "$repo/shaders" -o "$out/$name.metal"
         library="$out/$name.metallib"
         xcrun --sdk macosx metal "$out/$name.metal" -o "$library"

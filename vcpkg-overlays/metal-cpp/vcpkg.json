@@ -1,0 +1,8 @@
+{
+  "name": "metal-cpp",
+  "version": "27.0.1",
+  "description": "Apple's header-only C++ interface for Metal.",
+  "homepage": "https://github.com/apple/metal-cpp",
+  "license": "Apache-2.0",
+  "supports": "osx"
+}

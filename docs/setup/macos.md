@@ -202,6 +202,16 @@ engine, enkiTS, a Jolt simulation and every other portable port. It fails if a W
 Vulkan port enters the Mac closure, and compiles one shader per stage to a Metal
 library. It opens no window and needs no GPU. Expect `PASS` lines, then `Mac probe passed.`
 
+It also builds `aurore_metal_probe`, which measures the Metal 4 conventions of the backend (0048:T004) and needs a real GPU.
+Run it after the probe. `MEASURED` lines are the same on each run; `INFO` lines hold the device and the times:
+
+```bash
+MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 build/mac-probe/aurore_metal_probe build/mac-probe/shaders
+```
+
+Without the last variable the messages of shader validation go to the system log only, and a run looks clean. Exit code 1 is a result
+that contradicts the backend's design, 2 a machine without Metal 4. The [results](../../.specify/specs/0048-metal-backend/research.md#measured-on-the-m2-pro-t004-2026-12-23) are in the research of 0048.
+
 Add `--clean` after a change of compiler or port: every dependency is rebuilt from
 source and nothing prebuilt is reused. `scripts/test_bootstrap_mac.sh` runs the
 rejection cases without the network.
@@ -230,6 +240,7 @@ verify another one with `bootstrap_mac.sh probe`, then change the version and th
 |---|---|
 | Image | `xcode-27`, 20261216.0451.1, macOS 27.0.1 |
 | Machine | Apple M1 (virtual), 3 cores, 7 GB of memory |
+| GPU | "Apple Paravirtual device", family Apple5, no Metal 4 (2026-12-23): the Metal backend cannot run there |
 | Xcode | 27.3 (27C47); the image selects 27.1 by default |
 | Metal toolchain | Missing: `setup-macos` downloads the component (about 840 MB) in each job |
 | Missing tools | sccache, the pinned vcpkg and Slang |
@@ -243,8 +254,8 @@ Windows, input, GPU work and performance are checked on a real Mac (ADR-0048 ame
 ## Dependencies by platform
 
 `vcpkg.json` restricts Vulkan, VMA, GameInput and the Win32 and Vulkan ImGui bindings to
-Windows, and SDL3 to macOS. Both platforms share the registry baseline and the
-overlays for tinygltf and Jolt. The Jolt overlay moved 5.6.0 to 5.7.0 on 2026-12-22 and
+Windows, and SDL3 and metal-cpp to macOS. Both platforms share the registry baseline and the
+overlays for tinygltf and Jolt; metal-cpp has its own, whose pin moves with the SDK of Xcode. The Jolt overlay moved 5.6.0 to 5.7.0 on 2026-12-22 and
 the probe passed again; the table below records the earlier run. On macOS Jolt is built with its
 `rtti` feature, which the engine's job adapter needs. macOS uses the stock `arm64-osx` triplet: static libraries, built
 for the macOS version of the build machine.

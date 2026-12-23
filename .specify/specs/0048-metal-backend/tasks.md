@@ -50,7 +50,7 @@ Status: IN_PROGRESS
   Evidence: The table of old and new cases, with the planted faults, is in plan.md "Conformance cases (T003)". 19 temporary faults in the Vulkan backend each failed a case. A flipped viewport first passed the orientation case, whose picture was symmetric; the case was fixed and then failed. clang-tidy has no error on the changed sources. Scope fixtures 130, inventory comparison fixtures 14; the CI of the PR compares the inventories of both hosts. No golden run: the engine change is a log category.
   PR: https://github.com/etherhum/aurore-engine/pull/26
 
-- [ ] T004 — Measure Metal's conventions on the M2 Pro.
+- [x] T004 — Measure Metal's conventions on the M2 Pro.
   Weight: heavy
   Host: mac
   Depends on: none
@@ -59,8 +59,9 @@ Status: IN_PROGRESS
   Read: research.md "Not known yet" and "Other facts", tools/mac_probe, docs/setup/macos.md, ADR-0051.
   Acceptance: research.md records each result with the OS and SDK. The clip-space method is chosen with evidence for both windings. A result that contradicts ADR-0051 stops the task for the human.
   Validation: MG for the probe, run twice with the same result. `bootstrap_mac.sh probe --clean`. The Windows dependency plan does not change. P.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 on the task branch, Apple M2 Pro, macOS 27.3.1 (26C91), SDK 27.3. `aurore_metal_probe` with API and shader validation, twice: the same results, no message (308 repeated runs also agree). Results and choices are in research.md "Measured on the M2 Pro". Clip space uses a viewport of negative height; the front face keeps its name for both windings and three cull modes. Blocks of 8-byte handles are exact on three built libraries, with the bindless table and vertex slots 28 to 30. Placement heaps alias. An encoder without work leaves timestamps at 0. Nothing contradicts ADR-0051.
+  Evidence: Five faults planted in copies of the probe were each caught by validation or by the values. Shader validation reaches stderr only with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`, which MG now sets. `bootstrap_mac.sh probe --clean` passed in 73 s, `test_bootstrap_mac.sh` 26 of 26, scope fixtures 130. The vcpkg plan for x64-windows, resolved on the Mac, has the same 19 packages before and after. The hosted Mac (run 51391103676) offers an Apple Paravirtual device, family Apple5, without Metal 4.
+  PR: https://github.com/etherhum/aurore-engine/pull/27
 
 - [ ] T005 — Create the Metal device, its frames and its window surface.
   Weight: heavy
