@@ -4,6 +4,7 @@
 
 #include <aurore/core/logging.hpp>
 #include <aurore/platform/events.hpp>
+#include <aurore/platform/sdl_display_info.hpp>
 #include <aurore/platform/sdl_ui_hook.hpp>
 #include <aurore/platform/window.hpp>
 
@@ -179,6 +180,23 @@ public:
         ui_hook_ = std::move(hook);
     }
 
+    [[nodiscard]] sdl::DisplayInfo display_info() const {
+        sdl::DisplayInfo info;
+        SDL_GetWindowPosition(window_.get(), &info.window_x, &info.window_y);
+        info.pixel_density = SDL_GetWindowPixelDensity(window_.get());
+        info.content_scale = SDL_GetWindowDisplayScale(window_.get());
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(window_.get());
+        if (const char* name = SDL_GetDisplayName(display)) {
+            info.display = name;
+        }
+        if (SDL_Rect bounds; SDL_GetDisplayBounds(display, &bounds)) {
+            info.display_x = bounds.x;
+            info.display_y = bounds.y;
+            info.display_size = {bounds.w, bounds.h};
+        }
+        return info;
+    }
+
     [[nodiscard]] bool has_focus() const override {
         return (SDL_GetWindowFlags(window_.get()) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }
@@ -294,6 +312,14 @@ void set_ui_event_hook(Window& window, UiEventHook hook) {
         throw std::invalid_argument("set_ui_event_hook: not a Mac window");
     }
     native->set_ui_hook(std::move(hook));
+}
+
+DisplayInfo display_info(const Window& window) {
+    const auto* native = dynamic_cast<const SdlWindow*>(&window);
+    if (native == nullptr) {
+        throw std::invalid_argument("display_info: not a Mac window");
+    }
+    return native->display_info();
 }
 
 } // namespace sdl

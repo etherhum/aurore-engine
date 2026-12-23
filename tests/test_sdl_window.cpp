@@ -4,6 +4,7 @@
 //   aurore_platform_tests "[gui]"
 
 #include <aurore/platform/input.hpp>
+#include <aurore/platform/sdl_display_info.hpp>
 #include <aurore/platform/sdl_ui_hook.hpp>
 #include <aurore/platform/window.hpp>
 
@@ -139,6 +140,27 @@ TEST_CASE("The Mac window follows a resize", "[platform][sdl]") {
     test.pump();
     CHECK(test.window->geometry().logical == Extent{800, 600});
     CHECK(test.window->pixel_size() == Extent{800, 600});
+}
+
+TEST_CASE("The Mac display diagnostic follows the window", "[platform][sdl]") {
+    TestWindow test;
+    REQUIRE(SDL_SetWindowPosition(TestWindow::native(), 30, 40));
+    test.pump();
+    const sdl::DisplayInfo before = sdl::display_info(*test.window);
+    CHECK(before.window_x == 30);
+    CHECK(before.window_y == 40);
+    CHECK_FALSE(before.display.empty());
+    CHECK_FALSE(before.display_size.empty());
+    CHECK(before.pixel_density == test.window->geometry().pixel_scale());
+    CHECK(before.content_scale > 0.0F);
+    CHECK(sdl::display_info(*test.window) == before);
+
+    REQUIRE(SDL_SetWindowPosition(TestWindow::native(), 70, 90));
+    test.pump();
+    const sdl::DisplayInfo after = sdl::display_info(*test.window);
+    CHECK(after.window_x == 70);
+    CHECK(after.window_y == 90);
+    CHECK(after.display == before.display);
 }
 
 TEST_CASE("The Mac window reports a close request once asked", "[platform][sdl]") {
@@ -313,6 +335,7 @@ TEST_CASE("The Mac hook refuses a window of another backend", "[platform][sdl]")
         }
     } other;
     CHECK_THROWS_AS(sdl::set_ui_event_hook(other, {}), std::invalid_argument);
+    CHECK_THROWS_AS(sdl::display_info(other), std::invalid_argument);
 }
 
 TEST_CASE("A real Mac window captures, resizes and minimizes", "[.][gui]") {
@@ -332,6 +355,7 @@ TEST_CASE("A real Mac window captures, resizes and minimizes", "[.][gui]") {
     const float scale = test.window->geometry().pixel_scale();
     CHECK(test.window->geometry().logical == Extent{640, 480});
     CHECK(test.window->pixel_size().width == static_cast<int>(640.0F * scale));
+    CHECK(sdl::display_info(*test.window).pixel_density == scale);
 
     const auto capture = [&] {
         const Extent size = test.window->pixel_size();
@@ -363,6 +387,8 @@ TEST_CASE("A real Mac window captures, resizes and minimizes", "[.][gui]") {
     SDL_GetWindowPosition(TestWindow::native(), &x, &y);
     REQUIRE(SDL_SetWindowPosition(TestWindow::native(), x + 40, y + 40));
     CHECK(settle(released));
+    CHECK(sdl::display_info(*test.window).window_x == x + 40);
+    CHECK(sdl::display_info(*test.window).window_y == y + 40);
 
     capture();
     REQUIRE(SDL_MinimizeWindow(TestWindow::native()));

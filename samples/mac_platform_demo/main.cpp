@@ -7,11 +7,16 @@
 // button or Cmd+Q quits. G opens a file and H saves one, in a temporary folder with a few files:
 // the sample only logs the choice and never writes to it. --frames stops after n frames, for a
 // check without a user.
+//
+// The log also gives the window's place on the desktop and the scale of its display, at the start
+// and each time they settle on new values: move the window, drag it to another display or change
+// the resolution in System Settings.
 
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 #include <aurore/platform/application.hpp>
 #include <aurore/platform/file_dialog.hpp>
+#include <aurore/platform/sdl_display_info.hpp>
 
 #include <charconv>
 #include <chrono>
@@ -36,6 +41,9 @@ constexpr std::pair<Key, const char*> kKeys[] = {
 };
 constexpr std::pair<MouseButton, const char*> kButtons[] = {
     {MouseButton::Left, "left"}, {MouseButton::Right, "right"}, {MouseButton::Middle, "middle"}};
+
+// About a quarter of a second without a change: the window has stopped.
+constexpr long kStillFrames = 30;
 
 // Opens one of the two dialogs on example files and logs the answer.
 void show_dialog(const Window& window, bool save) {
@@ -92,7 +100,19 @@ int main(int argc, char** argv) {
                         size.logical.width, size.logical.height, size.pixels.width,
                         size.pixels.height, size.pixel_scale());
     };
+    const auto log_display = [](const sdl::DisplayInfo& info) {
+        AURORE_LOG_INFO("Sample",
+                        "Display: \"{}\", {} x {} at {}, {}; window at {}, {}; {} pixels per unit, "
+                        "content scale {}",
+                        info.display, info.display_size.width, info.display_size.height,
+                        info.display_x, info.display_y, info.window_x, info.window_y,
+                        info.pixel_density, info.content_scale);
+    };
     log_geometry();
+    sdl::DisplayInfo shown_display = sdl::display_info(window);
+    sdl::DisplayInfo last_display = shown_display;
+    long still_frames = 0;
+    log_display(shown_display);
     if (window.native_window().kind != NativeWindowKind::Cocoa || window.pixel_size().empty()) {
         AURORE_LOG_ERROR("Sample", "The window has no native window or no size.");
         return 1;
@@ -113,6 +133,14 @@ int main(int argc, char** argv) {
         if (window.geometry() != geometry) {
             geometry = window.geometry();
             log_geometry();
+        }
+        // A drag changes the position over many frames: only the place where it stops is logged.
+        const sdl::DisplayInfo display = sdl::display_info(window);
+        still_frames = display == last_display ? still_frames + 1 : 0;
+        last_display = display;
+        if (still_frames == kStillFrames && display != shown_display) {
+            shown_display = display;
+            log_display(display);
         }
         if (window.has_focus() != focused) {
             focused = !focused;
@@ -142,9 +170,11 @@ int main(int argc, char** argv) {
             const bool down = input.is_mouse_down(kButtons[i].first);
             if (down != buttons[i]) {
                 buttons[i] = down;
-                AURORE_LOG_INFO("Sample", "Mouse {} {} at {:.0f}, {:.0f} pixels",
+                AURORE_LOG_INFO("Sample",
+                                "Mouse {} {} at {:.0f}, {:.0f} pixels ({:.0f}, {:.0f} logical)",
                                 kButtons[i].second, down ? "pressed" : "released", input.mouse_x(),
-                                input.mouse_y());
+                                input.mouse_y(), input.mouse_x() / geometry.pixel_scale(),
+                                input.mouse_y() / geometry.pixel_scale());
                 if (down && i == 0 && !captured) {
                     // A view inside the window, as the editor captures one.
                     const Extent size = window.pixel_size();
