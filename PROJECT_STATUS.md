@@ -16,7 +16,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Execution host: mac
 - Phase: publication
 - Branch: feature/0048-metal-resources
-- Integration base: 53b634b7f6de528cd4ee24c073fa6565debc979b
+- Integration base: 8143b6cdd281fbc6e3ac1eadd977109adc92b963
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: deliver 0048:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-resources`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
