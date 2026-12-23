@@ -1,0 +1,34 @@
+# Temporary (0048:T004): what Metal device a hosted Mac offers. Removed before the pull request is Ready.
+name: Metal device
+
+on:
+  push:
+    branches: [feature/0048-metal-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-macos
+      - run: scripts/bootstrap_mac.sh probe
+      - name: Measure, without and with validation
+        run: |
+          sw_vers
+          for validation in 0 1; do
+            echo "::group::validation $validation"
+            status=0
+            MTL_DEBUG_LAYER=$validation MTL_SHADER_VALIDATION=$validation MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 \
+              build/mac-probe/aurore_metal_probe build/mac-probe/shaders || status=$?
+            echo "exit $status"
+            echo "::endgroup::"
+          done
