@@ -38,6 +38,7 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIR tiny_gltf.h REQUIRED)
+find_path(METAL_CPP_INCLUDE_DIR Metal/Metal.hpp PATH_SUFFIXES metal-cpp REQUIRED)
 
 add_executable(aurore_mac_probe language.cpp ports.cpp main.cpp)
 target_compile_options(aurore_mac_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -55,3 +56,10 @@ target_link_libraries(aurore_mac_probe PRIVATE
     spdlog::spdlog
     Threads::Threads
 )
+
+# Metal 4's conventions (0048:T004). It needs a real GPU, so the bootstrap only builds it.
+add_executable(aurore_metal_probe
+    metal_gpu.cpp metal_clip_space.cpp metal_binding.cpp metal_memory.cpp metal_main.cpp)
+target_compile_options(aurore_metal_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_include_directories(aurore_metal_probe SYSTEM PRIVATE ${METAL_CPP_INCLUDE_DIR})
+target_link_libraries(aurore_metal_probe PRIVATE "-framework Foundation" "-framework Metal")

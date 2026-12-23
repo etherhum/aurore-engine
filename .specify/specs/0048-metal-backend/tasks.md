@@ -50,7 +50,7 @@ Status: IN_PROGRESS
   Evidence: The table of old and new cases, with the planted faults, is in plan.md "Conformance cases (T003)". 19 temporary faults in the Vulkan backend each failed a case. A flipped viewport first passed the orientation case, whose picture was symmetric; the case was fixed and then failed. clang-tidy has no error on the changed sources. Scope fixtures 130, inventory comparison fixtures 14; the CI of the PR compares the inventories of both hosts. No golden run: the engine change is a log category.
   PR: https://github.com/etherhum/aurore-engine/pull/26
 
-- [ ] T004 — Measure Metal's conventions on the M2 Pro.
+- [~] T004 — Measure Metal's conventions on the M2 Pro.
   Weight: heavy
   Host: mac
   Depends on: none
