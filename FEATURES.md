@@ -818,3 +818,8 @@ Bundle (APPROVED 2026-12-17, [ADR-0045](docs/decisions/ADR-0045-jobs-physics-sca
 
 Bundle (APPROVED 2026-12-21, [ADR-0047](docs/decisions/ADR-0047-cross-platform-foundations.md) and [ADR-0048](docs/decisions/ADR-0048-host-aware-delivery.md)) in [0047-cross-platform](.specify/specs/0047-cross-platform/spec.md) with R1–R7 and 22 tasks.
 
+- [ ] F4801 — M47 native Metal backend: the RHI on Metal 4 with metal-cpp, one layout
+      for push constants, one GPU conformance suite for both backends and the first
+      triangle on Apple Silicon.
+
+Bundle (APPROVED 2026-12-23, [ADR-0051](docs/decisions/ADR-0051-metal-backend.md)): [0048-metal-backend](.specify/specs/0048-metal-backend/spec.md) with R1-R7 and tasks T001-T011.

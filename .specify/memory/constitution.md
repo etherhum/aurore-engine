@@ -1,8 +1,8 @@
 # Aurore Engine — Constitution
 
 Status: ACTIVE
-Version: 2.2.0
-Last updated: 2026-12-21
+Version: 2.3.0
+Last updated: 2026-12-23
 
 This document defines the non-negotiable rules of the Aurore project. It is
 the highest-authority document in the repository. If any other document
@@ -38,8 +38,8 @@ faster.
 - Language: C++23 (see ADR-0001).
 - Primary platform: Windows 11. M46 adds Apple Silicon macOS as a secondary
   development and portable CPU test target (ADR-0001 and ADR-0047).
-- Graphics API: Vulkan, behind an RHI abstraction. No gameplay/engine code
-  may call Vulkan directly (see ADR-0003).
+- Graphics APIs: Vulkan on Windows and Metal on macOS, behind one RHI abstraction.
+  No gameplay/engine code may call either directly (see ADR-0003 and ADR-0051).
 - Build system: CMake + CMake Presets + Ninja. Package manager: vcpkg
   manifest mode as the default source of third-party dependencies (see
   ADR-0002).
@@ -102,13 +102,12 @@ A feature is DONE only when, as applicable to that feature:
 - Static analysis (clang-tidy) passing with no unexplained suppressions.
 - Formatting (clang-format) passing.
 - ASan and changed-file analysis passing on each applicable platform for code PRs.
-  Keep the existing Windows checks until 0047:T016. From that cutover, shared
-  and unknown changes require both platforms (ADR-0048). Documentation-only PRs
-  retain the state checks and protected gate. Require the full Windows matrix
+  Shared and unknown changes require both platforms (ADR-0048). Documentation-only
+  PRs retain the state checks and protected gate. Require the full Windows matrix
   (including Release, UBSan and full clang-tidy) plus Mac Debug, Release, ASan
-  and full analysis from cutover in daily runs and before milestone convergence.
-- Vulkan validation layers clean (rendering features) with no ignored
-  warnings.
+  and full analysis in daily runs and before milestone convergence.
+- Vulkan validation layers and Metal API validation clean on each backend the
+  change affects (rendering features) with no ignored warnings.
 - Benchmarks measured and baseline updated where performance-relevant.
 - Documentation updated (spec/plan/tasks/ADR/architecture docs as needed).
 - No unexplained compiler warnings (warnings-as-errors).
@@ -213,3 +212,6 @@ corresponding ADR.
 - 2.2.0 (2026-12-21) Human decision to publish the project under the MIT license
   (“Un commit par jalon”, “MIT”, “etherhum”, “Garder, mais ranger”). Section 3 replaces
   the private-repository line (ADR-0049). No gate or approval class changes.
+- 2.3.0 (2026-12-23) Human approval "Amend it (Recommended)" in 0048 D7. Section 3
+  names Metal on macOS beside Vulkan (ADR-0051). Section 6 asks for clean Metal API
+  validation and drops the wording about the past CI cutover. No gate is removed.

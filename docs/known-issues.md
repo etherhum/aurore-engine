@@ -546,7 +546,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Cause:** slangc writes push constants to Metal with the native `float3`, which takes 16 bytes. The C++ records follow SPIR-V, where it takes 12. The records of storage buffers use packed vectors and agree.
 - **Affected:** `AerialPerspectivePushConstants`, `BackgroundPushConstants`, `FogInjectPushConstants`, `LitPushConstants`, `PostPushConstants`, `SkyCubePushConstants` and `TerrainShadowPushConstants`. A Metal backend that copied the C++ bytes would draw them wrongly.
 - **Guard:** [test_gpu_layouts.cpp](../tests/test_gpu_layouts.cpp) compares every built Metal library with the C++ records on a Mac and accepts only these seven.
-- **Exit:** before the first Metal draw (M47), give these records one layout for both formats and empty the list in the test. The change touches shared shaders, so it needs the golden cases on Windows.
+- **Exit:** before the first Metal draw ([0048:T001](../.specify/specs/0048-metal-backend/tasks.md)), give these records one layout for both formats and empty the list in the test. The change touches shared shaders, so it needs the golden cases on Windows.
 
 ## KI-0027 — Relative mouse motion is accelerated on a Mac
 

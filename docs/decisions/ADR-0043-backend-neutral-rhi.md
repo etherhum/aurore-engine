@@ -3,6 +3,7 @@
 Status: ACCEPTED (2026-12-17)
 
 [ADR-0047](ADR-0047-cross-platform-foundations.md) extends this decision on 2026-12-21 with M46 Metal library validation and generic RHI drawing support for ImGui.
+[ADR-0051](ADR-0051-metal-backend.md) extends it on 2026-12-23 with the Metal backend, packed push-constant vectors and richer shader reflection.
 
 - **Amended 2026-12-21:** the human approved deferring the dedicated Vulkan transfer queue in [0046:T008](../../.specify/specs/0046-jobs-and-scale/tasks.md). Decision 6 originally scheduled it for M45. The upload service and its interface remain in place.
 
