@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0048-metal-backend
 - Task: 0048:T008
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0048-metal-bindings
 - Integration base: 0b14cbdc90024217ee3ccb4ddd2c0b32a4195db3
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0048:T008 (Bind parameter blocks and the bindless table, and run compute jobs) [Host: mac] on branch `feature/0048-metal-bindings`.
+- Resume: Run `/next`: deliver 0048:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-bindings`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0048:T008 (Bind parameter blocks and the bindless table, and run compute jobs) [Host: mac] on branch `feature/0048-metal-bindings`.
+**Only allowed action:** `/next` — deliver 0048:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-bindings`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

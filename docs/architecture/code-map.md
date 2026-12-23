@@ -44,7 +44,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core, platform_common | 69 | 11103 | 135k |
+| `rhi` | core, platform_common | 73 | 11698 | 142k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 146 | 23521 | 293k |
 | `tools/` | 37 | 3810 | 44k |
 | `samples/` | 6 | 1929 | 27k |
-| `tests/` | 203 | 63230 | 805k |
+| `tests/` | 204 | 63597 | 811k |
 | `shaders/` | 64 | 4651 | 61k |
 
 ### Most-included project headers
@@ -71,11 +71,11 @@ Changing one needs a grep of its includers.
 |---|---|
 | `aurore/world/components.hpp` | 87 |
 | `aurore/scene_io/scene.hpp` | 69 |
-| `aurore/core/logging.hpp` | 59 |
+| `aurore/core/logging.hpp` | 60 |
 | `aurore/core/utf8.hpp` | 57 |
 | `aurore/core/asset_id.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 53 |
-| `aurore/rhi/device.hpp` | 52 |
+| `aurore/rhi/device.hpp` | 53 |
 | `aurore/core/math.hpp` | 50 |
 | `editor/edit_history.hpp` | 47 |
 | `editor/selection_state.hpp` | 43 |
