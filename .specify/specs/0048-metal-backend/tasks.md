@@ -63,7 +63,7 @@ Status: IN_PROGRESS
   Evidence: Five faults planted in copies of the probe were each caught by validation or by the values. Shader validation reaches stderr only with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`, which MG now sets. `bootstrap_mac.sh probe --clean` passed in 73 s, `test_bootstrap_mac.sh` 26 of 26, scope fixtures 130. The vcpkg plan for x64-windows, resolved on the Mac, has the same 19 packages before and after. The hosted Mac (run 51391103676) offers an Apple Paravirtual device, family Apple5, without Metal 4.
   PR: https://github.com/etherhum/aurore-engine/pull/27
 
-- [ ] T005 — Create the Metal device, its frames and its window surface.
+- [~] T005 — Create the Metal device, its frames and its window surface.
   Weight: heavy
   Host: mac
   Depends on: T004

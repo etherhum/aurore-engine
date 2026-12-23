@@ -12,6 +12,7 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
 ## Design
 
 - **Ownership.** `NS::SharedPtr` for every owned object, one autorelease pool per frame. The metal-cpp implementation macros live in one source file, as VMA's do.
+  Our port patches `NS::SharedPtr` to skip null objects: calling a member of one is undefined in C++, and clang-tidy blocks it (T005).
 - **Frames.** One `MTL4CommandQueue`, one allocator and one ring per frame slot, one shared event as the timeline. It replaces fences for frame reuse,
   uploads and deferred destruction.
 - **Binding.** An argument table per stage. A parameter block is written into the frame's ring as 8-byte handles and addresses, in the order reflection
@@ -21,13 +22,15 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
   stage barrier or nothing. Only the graph's order is trusted: resources are untracked.
 - **Clip space.** A viewport of negative height, set in one place in the backend. The front face keeps its name
   ([T004](research.md#measured-on-the-m2-pro-t004-2026-12-23)).
-- **Errors.** Validation messages reach the engine log under one backend-neutral category that the tests can read.
+- **Errors.** Validation messages reach the engine log under one backend-neutral category that the tests can read. A wrong API call stops
+  the process instead: Metal has no callback for it. Shader reports come from the process's stderr stream, which the backend copies (T005).
 
 ## Order
 
 1. T001 to T003 on Windows: the shared contract and the portable suite, proven on Vulkan first.
 2. T004 on the Mac: the unknowns, measured before any design rests on them.
 3. T005 to T010 on the Mac: device, resources, pipelines, binding, synchronization, then the UI renderer. Each one turns more of the suite on.
+   T005 already brings plain buffers and images, uploads and the RGBA8 readback, which the frame-recovery case needs. T006 brings the rest.
 4. T011: convergence on both hosts.
 
 T001, T002 and T003 can all run before the Mac is available. T004 needs none of them.
