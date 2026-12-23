@@ -1,4 +1,4 @@
-// Hidden: it needs a real Vulkan GPU and the validation layers, which CI does not have (KI-0001).
+// Hidden: it needs a real GPU and its validation, which CI does not have (KI-0001).
 // Run it with `aurore_ui_tests "[gpu]"`. The editor's ImGui renderer (ADR-0047 Decision 3,
 // 0047:T012) read back from the GPU: a display origin and a 2x framebuffer, straight alpha, clip
 // rectangles, more than 65535 vertices, a view image registered by token, a stale token, an atlas

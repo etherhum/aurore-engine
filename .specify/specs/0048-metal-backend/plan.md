@@ -65,7 +65,7 @@ T001, T002 and T003 can all run before the Mac is available. T004 needs none of 
 - **W.** `./scripts/dev.ps1 configure`, `build` and the affected `test -Label`; the hidden `[gpu]` cases on the RX 7900 XTX.
 - **G.** The nine golden cases on Windows, zero changed pixels, logs read through teardown ([live-editor-check](../../../.agents/procedures/live-editor-check.md)).
 - **M.** `scripts/dev.sh configure`, `build`, `test` and `tidy` with `macos-debug`, and `macos-asan` for lifetime work.
-- **MG.** The hidden `[gpu]` cases on the M2 Pro with `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` and
+- **MG.** The hidden `[gpu]` cases of the three executables on the M2 Pro with `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` and
   `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`: all pass, no message. Without the last one, shader errors go to the system log only.
 - **P.** State checks, and the scope and inventory fixtures when paths or cases move.
 
@@ -86,7 +86,7 @@ buffers on the GPU or the pixels of a target. The last column names faults plant
 | A frame whose recording throws | The same, in `test_gpu_frame_recovery.cpp` | The failed work is submitted |
 | The render graph in three memory modes, async on and off | The same, in `test_gpu_render_graph.cpp`. A load that clears now shows | Load clears; image barriers left out |
 | UI draws: blending, scissors, frame slots | The same, in `test_gpu_ui_draws.cpp`. The refusals of a compute job moved to `test_gpu_uploads.cpp` (T007) | Additive blending; scissor ignored; one slot |
-| The editor's UI renderer | Stays in `aurore_ui_tests`, which links ImGui (T010) | - |
+| The editor's UI renderer | Stays in `aurore_ui_tests`, which links ImGui. On for the Mac since T010, unchanged | On Metal: blending off or additive; scissor or first index ignored |
 | New | Orientation, fragment position and depth value | Flipped viewport |
 | New | Front face and culling, six combinations | Exchanged windings |
 | New | Four depth comparisons, with and without depth writes | LessOrEqual as Less; no depth write |

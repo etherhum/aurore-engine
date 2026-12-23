@@ -366,14 +366,10 @@ target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_edit
     aurore_engine_cpu aurore_compiler_options Catch2::Catch2WithMain)
 
 # The editor's ImGui renderer (0047:T012), the only tests that link ImGui: draw translation and
-# lifetimes on the fake device, and the hidden [gpu] readback on Windows.
-add_executable(aurore_ui_tests test_editor_ui_renderer.cpp)
-target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_ui aurore_compiler_options
+# lifetimes on the fake device, and the hidden [gpu] readback on the device of the host.
+add_executable(aurore_ui_tests test_editor_ui_renderer.cpp test_gpu_editor_ui.cpp)
+target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_ui aurore_engine aurore_compiler_options
     Catch2::Catch2WithMain)
-if (WIN32)
-    target_sources(aurore_ui_tests PRIVATE test_gpu_editor_ui.cpp)
-    target_link_libraries(aurore_ui_tests PRIVATE aurore_engine)
-endif()
 
 # The Mac window backend, on SDL's dummy video driver: no display is needed. The hidden [gui]
 # cases need a user session. The CPU tests cannot link a native window.

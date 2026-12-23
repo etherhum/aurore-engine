@@ -131,7 +131,7 @@ Status: IN_PROGRESS
   Evidence: A GPU capture of the graph's fourth frame, read with `gpudebug`, showed barriers that waited for more and more stages: a pass that only clears or loads did not count as work. Fixed, then captured again: an ordinary pass waits for the fragment stage only. The two compute passes of this graph dispatch nothing, so what follows them still names the stages they waited for. Not run on Windows: the new shared cases, whose shaders compile to SPIR-V; T011 runs them.
   PR: https://github.com/etherhum/aurore-engine/pull/34
 
-- [ ] T010 — Draw the editor's UI renderer on Metal.
+- [x] T010 — Draw the editor's UI renderer on Metal.
   Weight: light
   Host: mac
   Depends on: T009
@@ -140,8 +140,10 @@ Status: IN_PROGRESS
   Read: tests/test_gpu_editor_ui.cpp, editor/ui, tests/CMakeLists.txt.
   Acceptance: The case passes on both backends with the same expected pixels. The complete suite is on: its list equals the one of Windows, apart from reasons recorded in platform_cases.json.
   Validation: M, MG for both executables, P with both inventories.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 on the task branch, Apple M2 Pro, macOS 27.3.1, SDK 27.3. The case is the one Windows passed in T003: only its first comment and the build rules change. With API and shader validation, in macos-debug and macos-asan: `aurore_ui_tests [gpu]` 44 assertions, `aurore_gpu_tests [gpu]` 1,143 in 36 cases, `aurore_tests [gpu]` 16,637 in 16. The only validation message is the one a case causes on purpose. `ctest`: 1480 of 1480 in both. Tidy clean on the case.
+  Evidence: Four faults planted in the Metal backend make the case fail: blending off, additive blending, scissor ignored, first index ignored. A frame slot that is always 0 does not, because the GPU ends each small frame before the next; `test_gpu_ui_draws.cpp` checks the slots themselves and catches it.
+  Evidence: Every source of `aurore_gpu_tests` and `aurore_ui_tests` is now common to both hosts. `platform_cases.json` keeps ten Windows entries, none of which waits for the Metal backend. The inventory fixtures pass (14); the comparison of the two real lists is the `test-inventory` check of the PR, required to merge.
+  PR: https://github.com/etherhum/aurore-engine/pull/35
 
 - [ ] T011 — Converge M47 and show the triangle on both hosts.
   Weight: heavy
