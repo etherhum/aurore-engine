@@ -7,9 +7,11 @@
 #include <optional>
 
 #include "metal_arguments.hpp"
+#include "metal_barriers.hpp"
 #include "metal_bind_groups.hpp"
 #include "metal_pipelines.hpp"
 #include "metal_resources.hpp"
+#include "metal_timings.hpp"
 
 namespace aurore::rhi {
 
@@ -23,37 +25,41 @@ struct MetalRecordingState {
     MetalPipelines& pipelines;
     const MetalBindGroups& groups;
     MetalArguments& arguments;
+    MetalBarriers& barriers;
 };
 
 // What a frame has and a compute job has not.
 struct MetalFrame {
     MTL::Texture& target; // of the drawable
+    MetalTimings& timings;
     std::uint32_t slot = 0;
 };
 
-// Records one frame, or one compute job without `frame`. The batch of barriers of the graph comes
-// with 0048:T009 and throws until then.
+// Records one frame, or one compute job without `frame`.
 //
 // The clip space is Vulkan's, where +y points down: every rendering has a viewport of negative
 // height, so shaders, windings and scissors stay as they are (0048:T004).
 //
-// Metal has no image layout, and nothing tracks the hazards. Until the graph's barriers are mapped
-// (T009), every encoder waits for all earlier work of the queue. The dispatches and fills of one
-// encoder run side by side, so a transition or a memory barrier between two of them makes all that
-// follow wait for all before.
+// Metal has no image layout, so every kind of barrier only orders stages (MetalBarriers). Nothing
+// tracks the hazards: the dispatches and fills between two renderings share an encoder, in which
+// they run side by side unless a barrier separates them.
 class MetalCommandList final : public CommandList {
 public:
     MetalCommandList(MTL4::CommandBuffer& commands, const MetalRecordingState& state,
                      std::optional<MetalFrame> frame)
         : commands_(commands), resources_(state.resources), pipelines_(state.pipelines),
-          groups_(state.groups), arguments_(state.arguments), frame_(frame) {}
-    // Closes the open encoder. Metal refuses to end or drop the command buffer otherwise.
+          groups_(state.groups), arguments_(state.arguments), barriers_(state.barriers),
+          frame_(frame) {}
+    // Closes the open encoder and labels. Metal refuses to end or drop the command buffer
+    // otherwise.
     ~MetalCommandList() override;
     MetalCommandList(const MetalCommandList&) = delete;
     MetalCommandList& operator=(const MetalCommandList&) = delete;
     MetalCommandList(MetalCommandList&&) = delete;
     MetalCommandList& operator=(MetalCommandList&&) = delete;
 
+    void begin_label(std::string_view name) override;
+    void end_label() noexcept override;
     [[nodiscard]] std::uint32_t frame_slot() const override;
     void transition_swapchain_image(SwapchainImageBarrier barrier) override;
     void begin_rendering(const float clear_color[4], ImageHandle depth_image, float clear_depth,
@@ -108,8 +114,6 @@ private:
     // The open compute encoder, for `command`, or a new one.
     [[nodiscard]] MTL4::ComputeCommandEncoder& compute(const char* command);
     void end_compute();
-    // What the open compute encoder runs from here on waits for what it ran so far.
-    void order();
     // Binds `address` at the slots `pipeline` has in its two stages, if any.
     void bind(const MetalPipeline& pipeline, MTL::GPUAddress address,
               std::optional<std::uint32_t> first, std::optional<std::uint32_t> fragment);
@@ -126,6 +130,7 @@ private:
     MetalPipelines& pipelines_;
     const MetalBindGroups& groups_;
     MetalArguments& arguments_;
+    MetalBarriers& barriers_;
     std::optional<MetalFrame> frame_;
     MTL4::RenderCommandEncoder* rendering_ = nullptr; // open between begin_* and end_rendering
     Extent area_;                                     // of that rendering

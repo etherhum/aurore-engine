@@ -13,9 +13,11 @@ if (APPLE)
         metal/src/metal_validation.cpp
         metal/src/metal_queue.cpp
         metal/src/metal_surface.mm
+        metal/src/metal_timings.cpp
         metal/src/metal_uploads.cpp
         metal/src/metal_resources.cpp
         metal/src/metal_arguments.cpp
+        metal/src/metal_barriers.cpp
         metal/src/metal_bindless_table.cpp
         metal/src/metal_bind_groups.cpp
         metal/src/metal_pipelines.cpp

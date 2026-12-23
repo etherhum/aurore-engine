@@ -70,12 +70,6 @@
     },
     {
         "host": "windows",
-        "source": "test_gpu_render_graph.cpp",
-        "reason": "The conformance suite of the public RHI. The Metal backend cannot run these cases yet (0048:T009).",
-        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
-    },
-    {
-        "host": "windows",
         "source": "test_gpu_editor_ui.cpp",
         "reason": "Draws the editor UI on a real device, and waits for the Metal backend (0048:T010).",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
