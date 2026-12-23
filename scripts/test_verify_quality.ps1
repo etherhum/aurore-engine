@@ -55,10 +55,12 @@ try {
         "c.obj: #deps 1, deps mtime 1 (VALID)`n    ../engine/c.cpp`n`ne.obj: #deps 0, deps mtime 1 (VALID)`n"
     Write-Fixture 'deps.txt' $deps
     # The stubs: clang-tidy logs its unit and fails when the unit contains BAD.
+    # The unit is the last argument: cmd splits -p=<folder> at the equals sign when it has no space.
     if ($IsWindows) {
         Write-Fixture 'bin/ninja.cmd' "@type `"$root\deps.txt`"`r`n"
         Write-Fixture 'bin/clang-tidy.cmd' ("@if `"%1`"==`"--version`" (type `"$root\version.txt`" & exit /b 0)`r`n" +
-            "@echo %~2>> `"$root\calls.log`"`r`n@findstr /c:BAD `"%~2`" >nul && exit /b 1`r`n@exit /b 0`r`n")
+            "@for %%a in (%*) do @set `"unit=%%~a`"`r`n" +
+            "@echo %unit%>> `"$root\calls.log`"`r`n@findstr /c:BAD `"%unit%`" >nul && exit /b 1`r`n@exit /b 0`r`n")
     } else {
         Write-Fixture 'bin/ninja' "#!/bin/sh`ncat '$root/deps.txt'`n"
         Write-Fixture 'bin/clang-tidy' ("#!/bin/sh`nif [ `"`$1`" = --version ]; then cat '$root/version.txt'; exit 0; fi`n" +
