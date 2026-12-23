@@ -25,7 +25,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23 at `e7a1f3e`, Windows 11, msvc-debug, RX 7900 XTX. `PackedFloat3` (`shaders/layouts/packed.slang`) in the seven records; the generated offsets and sizes are those of before. `test_gpu_layouts.cpp` compares offsets and sizes with slangc's Metal reflections, has no exception list, and fails when `PostPushConstants` takes a raw `float3`. It moved to `aurore_shader_tests`: the layering check keeps the compiler out of `aurore_cpu_tests`. CTest 1463/1463, `[gpu]` 10/10. `golden compare`: nine cases, 0 changed pixels before and after, `validation=true`, no Vulkan diagnostic. KI-0026 resolved. The built Metal libraries are compared by the Mac CI of the PR.
   PR: https://github.com/etherhum/aurore-engine/pull/24
 
-- [~] T002 — Carry the push-constant slot, the thread-group size and per-stage slots in reflection.
+- [x] T002 — Carry the push-constant slot, the thread-group size and per-stage slots in reflection.
   Weight: light
   Host: any
   Depends on: none
@@ -34,8 +34,8 @@ Status: IN_PROGRESS
   Read: research.md "Measured on the shaders", engine/rhi/include/aurore/rhi/bind_group.hpp, engine/shader_system/src/reflection_json.cpp, their tests.
   Acceptance: For every built shader, the slots and the thread-group size equal those of slangc's reflection in both formats. A Metal pair with `pc` and a block at the same index in different stages merges. A stage with three blocks, the table and push constants is accepted on Metal and still limited by the sets on Vulkan.
   Validation: W with -Label rhi and shader_system, the hidden [gpu] cases, M through CI.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 at `7ebf655`, Windows 11, msvc-debug, RX 7900 XTX. `ShaderBindings` gains `push_constant_slot` and `thread_group_size`; `stage_slots_error` is Metal's rule for two stages and `add_stage_bindings` is unchanged. `test_metal_probe.cpp` compiles every permutation to SPIR-V and Metal source with slangc and compares the slots and group sizes with the entry point's own list; nine graphics shader pairs pass each device's rule. `test_bind_group.cpp` covers `pc` and a block at one index, and three blocks, the table and `pc` in one stage. CTest 1466/1466, `[gpu]` 10/10, no Vulkan diagnostic. The built Metal libraries are checked by the Mac CI of the PR.
+  PR: https://github.com/etherhum/aurore-engine/pull/25
 
 - [ ] T003 — Make the GPU cases one conformance suite over the public RHI.
   Weight: heavy
