@@ -213,7 +213,7 @@ install() {
     fi
     [ -x "$checkout/vcpkg" ] || "$checkout/bootstrap-vcpkg.sh" -disableMetrics
     if [ ! -f "$archive" ]; then
-        curl --fail --silent --show-error --location --output "$archive.part" "$slang_url"
+        curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$archive.part" "$slang_url"
         mv "$archive.part" "$archive"
     fi
     [ "$(digest "$archive")" = "$slang_sha256" ] ||
@@ -231,7 +231,7 @@ install_llvm() {
     if [ ! -x "$directory/bin/clang-tidy" ]; then
         mkdir -p "$tools_root/downloads"
         if [ ! -f "$archive" ]; then
-            curl --fail --silent --show-error --location --retry 5 --output "$archive.part" "$llvm_url"
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$archive.part" "$llvm_url"
             mv "$archive.part" "$archive"
         fi
         [ "$(digest "$archive")" = "$llvm_sha256" ] ||
