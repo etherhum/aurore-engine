@@ -89,7 +89,7 @@
     {
         "host": "windows",
         "source": "test_gpu_textures.cpp",
-        "reason": "The conformance suite of the public RHI. The Metal backend cannot run these cases yet (0048:T006 to T008).",
+        "reason": "The conformance suite of the public RHI. Its cases need a compute pipeline, which the Metal backend gets with 0048:T008.",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {
@@ -101,7 +101,7 @@
     {
         "host": "windows",
         "source": "test_gpu_uploads.cpp",
-        "reason": "The conformance suite of the public RHI. The Metal backend cannot run these cases yet (0048:T006 to T008).",
+        "reason": "The conformance suite of the public RHI. Its cases need a compute pipeline, which the Metal backend gets with 0048:T008.",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {
@@ -161,6 +161,12 @@
         "source": "test_metal_library.cpp",
         "reason": "Only macOS has Apple's shader compiler.",
         "check": "aurore_shader_tests in macos-debug"
+    },
+    {
+        "host": "mac",
+        "source": "test_metal_resources.cpp",
+        "reason": "Private to the Metal backend: its cases record native copies, so they need no pipeline.",
+        "check": "The hidden [gpu] run on a Mac (docs/setup/macos.md); CI has no GPU with Metal 4"
     },
     {
         "host": "mac",

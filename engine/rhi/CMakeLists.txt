@@ -13,6 +13,7 @@ if (APPLE)
         metal/src/metal_validation.cpp
         metal/src/metal_queue.cpp
         metal/src/metal_surface.mm
+        metal/src/metal_uploads.cpp
         metal/src/metal_resources.cpp
         metal/src/metal_command_list.cpp
         metal/src/metal_device.cpp
@@ -22,7 +23,7 @@ if (APPLE)
     target_link_libraries(aurore_rhi_metal
         PUBLIC aurore_rhi
         PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation"
-            "-framework AppKit" "-framework CoreGraphics" aurore_compiler_options)
+            "-framework AppKit" "-framework CoreGraphics" aurore_stb_image aurore_compiler_options)
 endif()
 
 if (NOT WIN32)

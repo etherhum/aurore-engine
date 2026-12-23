@@ -2,7 +2,10 @@
 
 #include <aurore/rhi/device.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
 namespace aurore::rhi {
@@ -12,6 +15,9 @@ namespace {
 // The largest 2D texture of the GPUs that run Metal 4.
 constexpr std::uint32_t kMaxExtent = 16384;
 constexpr std::uint32_t kMaxLayers = 2048;
+
+// Every placed resource is private, so all of them fit the same heaps.
+constexpr std::uint32_t kPrivateMemory = 1;
 
 // Nothing in the backend relies on Metal's own hazard tracking (ADR-0051 Decision 2).
 constexpr MTL::ResourceOptions kShared =
@@ -61,35 +67,13 @@ MTL::TextureUsage texture_usage(ImageUsage usage) {
     return result; // copies need no usage
 }
 
-} // namespace
-
-MetalResources::MetalResources(MTL::Device& device) : device_(device) {
-    const auto desc = make_descriptor<MTL::ResidencySetDescriptor>();
-    NS::Error* error = nullptr;
-    MTL::ResidencySet* const set = device_.newResidencySet(desc.get(), &error);
-    residency_ = own(set, "residency set", error);
-}
-
-BufferHandle MetalResources::create_buffer(const BufferDesc& desc) {
-    if (desc.size == 0 || desc.size > device_.maxBufferLength()) {
-        throw std::invalid_argument("create_buffer: the size is 0 or above the device's limit");
-    }
-    auto buffer =
-        own(device_.newBuffer(desc.size, desc.memory == MemoryUsage::GpuOnly ? kPrivate : kShared),
-            "buffer");
-    reside(buffer.get());
-    const std::uint64_t id = next_id_++;
-    buffers_.emplace(id, MetalBuffer{.buffer = std::move(buffer), .desc = desc});
-    return {.id = id};
-}
-
-ImageHandle MetalResources::create_image(const ImageDesc& desc) {
+Ref<MTL::TextureDescriptor> texture_descriptor(const ImageDesc& desc) {
     if (desc.width == 0 || desc.height == 0 || desc.width > kMaxExtent ||
         desc.height > kMaxExtent || desc.array_layers == 0 || desc.array_layers > kMaxLayers) {
         throw std::invalid_argument(
             "create_image: an extent or the layer count is 0 or above the device's limit");
     }
-    const auto info = make_descriptor<MTL::TextureDescriptor>();
+    auto info = make_descriptor<MTL::TextureDescriptor>();
     info->setTextureType(desc.array_layers > 1 ? MTL::TextureType2DArray : MTL::TextureType2D);
     info->setPixelFormat(pixel_format(desc.format));
     info->setWidth(desc.width);
@@ -97,11 +81,220 @@ ImageHandle MetalResources::create_image(const ImageDesc& desc) {
     info->setArrayLength(desc.array_layers);
     info->setUsage(texture_usage(desc.usage));
     info->setResourceOptions(kPrivate);
-    auto texture = own(device_.newTexture(info.get()), "texture");
-    reside(texture.get());
+    return info;
+}
+
+// Whole alignment steps, so that any two resources may be neighbours.
+MemoryRequirements requirements_of(const MTL::SizeAndAlign& needs) {
+    return {.size = (needs.size + needs.align - 1) / needs.align * needs.align,
+            .alignment = needs.align,
+            .memory_types = kPrivateMemory};
+}
+
+} // namespace
+
+MetalResources::MetalResources(MTL::Device& device, const MetalQueue& queue,
+                               MetalResidency& residency, MetalUploads& uploads)
+    : device_(device), queue_(queue), residency_(residency), uploads_(uploads) {}
+
+BufferHandle MetalResources::create_buffer(const BufferDesc& desc) {
+    if (desc.size == 0 || desc.size > device_.maxBufferLength()) {
+        throw std::invalid_argument("create_buffer: the size is 0 or above the device's limit");
+    }
+    // Every GPU with Metal 4 shares its memory with the CPU, so a buffer that takes uploads is
+    // visible to both and its first ones are plain writes.
+    const bool visible =
+        desc.memory != MemoryUsage::GpuOnly || has_flag(desc.usage, BufferUsage::TransferDst);
+    auto buffer = own(device_.newBuffer(desc.size, visible ? kShared : kPrivate), "buffer");
+    residency_.add(buffer.get());
     const std::uint64_t id = next_id_++;
-    images_.emplace(id, MetalImage{.texture = std::move(texture), .desc = desc});
+    buffers_.emplace(
+        id,
+        MetalBuffer{.buffer = std::move(buffer), .desc = desc, .created_at = queue_.submitted()});
     return {.id = id};
+}
+
+ImageHandle MetalResources::add_image(MetalImage image) {
+    if (!image.placed) {
+        residency_.add(image.texture.get());
+    }
+    const std::uint64_t id = next_id_++;
+    images_.emplace(id, std::move(image));
+    return {.id = id};
+}
+
+ImageHandle MetalResources::create_image(const ImageDesc& desc) {
+    const auto info = texture_descriptor(desc);
+    return add_image({.texture = own(device_.newTexture(info.get()), "texture"), .desc = desc});
+}
+
+MemoryRequirements MetalResources::memory_requirements(const BufferDesc& desc) const {
+    if (desc.size == 0 || desc.size > device_.maxBufferLength()) {
+        throw std::invalid_argument("create_buffer: the size is 0 or above the device's limit");
+    }
+    return requirements_of(device_.heapBufferSizeAndAlign(desc.size, kPrivate));
+}
+
+MemoryRequirements MetalResources::memory_requirements(const ImageDesc& desc) const {
+    return requirements_of(device_.heapTextureSizeAndAlign(texture_descriptor(desc).get()));
+}
+
+MemoryHandle MetalResources::create_memory(const MemoryRequirements& requirements) {
+    if (requirements.size == 0 || (requirements.memory_types & kPrivateMemory) == 0) {
+        throw std::invalid_argument("create_memory: no size, or a memory type the device lacks");
+    }
+    const auto desc = make_descriptor<MTL::HeapDescriptor>();
+    desc->setType(MTL::HeapTypePlacement);
+    desc->setResourceOptions(kPrivate);
+    desc->setSize(requirements.size);
+    auto heap = own(device_.newHeap(desc.get()), "heap");
+    residency_.add(heap.get());
+    const std::uint64_t id = next_id_++;
+    memories_.emplace(id, MetalMemory{.heap = std::move(heap), .size = requirements.size});
+    return {.id = id};
+}
+
+MTL::Heap& MetalResources::heap_for(const MemoryRequirements& needs,
+                                    const MetalPlacement& placement) const {
+    const auto found = memories_.find(placement.memory.id);
+    if (found == memories_.end()) {
+        throw std::invalid_argument("placed resource: the memory is not live");
+    }
+    const std::uint64_t size = found->second.size;
+    if (placement.offset % needs.alignment != 0 || placement.offset > size ||
+        needs.size > size - placement.offset) {
+        throw std::invalid_argument("placed resource: it does not fit the memory");
+    }
+    return *found->second.heap.get();
+}
+
+BufferHandle MetalResources::create_placed_buffer(const BufferDesc& desc,
+                                                  const MetalPlacement& placement) {
+    MTL::Heap& heap = heap_for(memory_requirements(desc), placement);
+    auto buffer = own(heap.newBuffer(desc.size, kPrivate, placement.offset), "placed buffer");
+    const std::uint64_t id = next_id_++;
+    MetalBuffer record{.buffer = std::move(buffer), .desc = desc, .placed = true};
+    record.desc.memory = MemoryUsage::GpuOnly;
+    buffers_.emplace(id, std::move(record));
+    return {.id = id};
+}
+
+ImageHandle MetalResources::create_placed_image(const ImageDesc& desc,
+                                                const MetalPlacement& placement) {
+    MTL::Heap& heap = heap_for(memory_requirements(desc), placement);
+    const auto info = texture_descriptor(desc);
+    return add_image({.texture = own(heap.newTexture(info.get(), placement.offset), "placed image"),
+                      .desc = desc,
+                      .placed = true});
+}
+
+Texture MetalResources::begin_texture(const TextureDesc& desc) {
+    const std::uint32_t mip_levels = texture_mip_levels(desc);
+    const ImageDesc image{.width = desc.width,
+                          .height = desc.height,
+                          .format = desc.format,
+                          .usage = ImageUsage::Sampled | ImageUsage::TransferDst |
+                                   (mip_levels > 1 ? ImageUsage::TransferSrc : ImageUsage::None)};
+    const auto info = texture_descriptor(image);
+    info->setMipmapLevelCount(mip_levels);
+    const ImageHandle handle = add_image({.texture = own(device_.newTexture(info.get()), "texture"),
+                                          .desc = image,
+                                          .mip_levels = mip_levels,
+                                          .uploaded_rows = 0});
+    return {.image = handle, .bindless_index = textures_.add(handle)};
+}
+
+void MetalResources::upload_texture_rows(ImageHandle image, std::uint32_t first_row,
+                                         std::span<const std::byte> pixels) {
+    const auto found = images_.find(image.id);
+    if (found == images_.end() || !found->second.uploaded_rows) {
+        throw std::invalid_argument("upload_texture_rows: the texture is not waiting for pixels");
+    }
+    MetalImage& target = found->second;
+    const std::uint32_t height = target.desc.height;
+    const std::size_t row_bytes = std::size_t{target.desc.width} * 4;
+    if (first_row != *target.uploaded_rows || pixels.data() == nullptr || pixels.empty() ||
+        pixels.size() % row_bytes != 0 || pixels.size() / row_bytes > height - first_row) {
+        throw std::invalid_argument("upload_texture_rows: rows must be whole, in order and inside "
+                                    "the texture");
+    }
+    const auto rows = static_cast<std::uint32_t>(pixels.size() / row_bytes);
+
+    // Nothing can fail once the pixels are staged.
+    const MetalUploads::Staged staged = uploads_.stage(pixels.data(), pixels.size());
+    staged.copy.copyFromBuffer(&staged.buffer, staged.offset, row_bytes, 0,
+                               MTL::Size(target.desc.width, rows, 1), target.texture.get(), 0, 0,
+                               MTL::Origin(0, first_row, 0));
+    target.uploaded_rows = first_row + rows;
+    if (first_row + rows < height) {
+        return;
+    }
+    target.uploaded_rows.reset();
+    if (target.mip_levels > 1) {
+        staged.copy.barrierAfterEncoderStages(MTL::StageBlit, MTL::StageBlit,
+                                              MTL4::VisibilityOptionDevice);
+        staged.copy.generateMipmaps(target.texture.get());
+    }
+}
+
+ImageHandle MetalResources::create_sampled_image(const SampledImageDesc& desc,
+                                                 std::span<const std::byte> data) {
+    const ImageDesc image{.width = desc.width,
+                          .height = desc.height,
+                          .format = desc.format,
+                          .usage = desc.usage |
+                                   (data.empty() ? ImageUsage::None : ImageUsage::TransferDst),
+                          .array_layers = desc.array_layers};
+    const auto info = texture_descriptor(image);
+    info->setMipmapLevelCount(desc.mip_levels);
+    if (desc.depth > 1) {
+        info->setTextureType(MTL::TextureType3D);
+        info->setDepth(desc.depth);
+    } else if (desc.cube) {
+        info->setTextureType(MTL::TextureTypeCube);
+        info->setArrayLength(1); // of whole cubes
+    }
+    const auto texture = own(device_.newTexture(info.get()), "texture");
+    if (!data.empty()) {
+        // One copy per level and layer, tightly packed. Each writes texels of its own.
+        const MetalUploads::Staged staged = uploads_.stage(data.data(), data.size());
+        std::size_t offset = staged.offset;
+        for (std::uint32_t level = 0; level < desc.mip_levels; ++level) {
+            const MTL::Size size(sampled_image_mip_extent(desc.width, level),
+                                 sampled_image_mip_extent(desc.height, level),
+                                 sampled_image_mip_extent(desc.depth, level));
+            const std::size_t row_bytes = size.width * kSampledImageTexelBytes;
+            const std::size_t slice_bytes = row_bytes * size.height;
+            for (std::uint32_t layer = 0; layer < desc.array_layers; ++layer) {
+                staged.copy.copyFromBuffer(&staged.buffer, offset, row_bytes, slice_bytes, size,
+                                           texture.get(), layer, level, MTL::Origin(0, 0, 0));
+                offset += slice_bytes * size.depth;
+            }
+        }
+    }
+    return add_image(
+        {.texture = texture, .desc = image, .mip_levels = desc.mip_levels, .depth = desc.depth});
+}
+
+void MetalResources::upload_buffer(BufferHandle buffer, std::size_t offset, const void* data,
+                                   std::size_t size) {
+    const MetalBuffer* const target = find(buffer);
+    if (target == nullptr) {
+        throw std::invalid_argument("upload_buffer_data: buffer is not live");
+    }
+    validate_buffer_upload(target->desc.size, offset, data, size);
+    if (size == 0) {
+        return;
+    }
+    // No submission can use a buffer made since the last one. A placed buffer is private.
+    const bool unused = !target->placed && target->created_at == queue_.submitted() &&
+                        target->buffer->storageMode() == MTL::StorageModeShared;
+    if (target->desc.memory == MemoryUsage::CpuToGpu || unused) {
+        std::memcpy(static_cast<std::byte*>(target->buffer->contents()) + offset, data, size);
+        return;
+    }
+    const MetalUploads::Staged staged = uploads_.stage(data, size);
+    staged.copy.copyFromBuffer(&staged.buffer, staged.offset, target->buffer.get(), offset, size);
 }
 
 const MetalBuffer* MetalResources::find(BufferHandle handle) const {
@@ -114,82 +307,61 @@ const MetalImage* MetalResources::find(ImageHandle handle) const {
     return found == images_.end() ? nullptr : &found->second;
 }
 
-void MetalResources::destroy(BufferHandle handle, std::uint64_t value) {
-    if (auto node = buffers_.extract(handle.id)) {
-        retire(NS::RetainPtr<MTL::Allocation>(node.mapped().buffer.get()), value);
+void MetalResources::destroy(BufferHandle handle) {
+    if (const auto node = buffers_.extract(handle.id)) {
+        retire(node.mapped().buffer.get(), node.mapped().placed);
     }
 }
 
-void MetalResources::destroy(ImageHandle handle, std::uint64_t value) {
-    if (auto node = images_.extract(handle.id)) {
-        retire(NS::RetainPtr<MTL::Allocation>(node.mapped().texture.get()), value);
+void MetalResources::destroy(ImageHandle handle) {
+    if (const auto node = images_.extract(handle.id)) {
+        retire(node.mapped().texture.get(), node.mapped().placed);
     }
 }
 
-void MetalResources::retire(Ref<MTL::Allocation> allocation, std::uint64_t value) {
-    retired_.push_back({.allocation = std::move(allocation), .value = value});
+void MetalResources::destroy(Texture texture) {
+    if (const auto node = images_.extract(texture.image.id)) {
+        retire(node.mapped().texture.get(), node.mapped().placed, texture.bindless_index);
+    }
+}
+
+void MetalResources::destroy(MemoryHandle handle) {
+    if (const auto node = memories_.extract(handle.id)) {
+        retire(node.mapped().heap.get(), false);
+    }
+}
+
+void MetalResources::retire(const MTL::Allocation* allocation, bool placed, std::uint32_t slot) {
+    destroyed_.push_back({.allocation = NS::RetainPtr(const_cast<MTL::Allocation*>(allocation)),
+                          .placed = placed,
+                          .slot = slot});
+}
+
+void MetalResources::submitted(std::uint64_t value) {
+    for (Retired& destroyed : destroyed_) {
+        destroyed.value = value;
+        retired_.push_back(std::move(destroyed));
+    }
+    destroyed_.clear();
 }
 
 void MetalResources::collect(std::uint64_t completed) {
-    while (!retired_.empty() && retired_.front().value <= completed) {
-        residency_->removeAllocation(retired_.front().allocation.get());
-        residency_changed_ = true;
-        retired_.pop_front();
+    const auto end = std::ranges::find_if(
+        retired_, [completed](const Retired& retired) { return retired.value > completed; });
+    for (auto it = retired_.begin(); it != end; ++it) {
+        if (!it->placed) {
+            residency_.remove(it->allocation.get());
+        }
+        textures_.remove(it->slot); // not a slot for anything but a texture
     }
+    // The set must have let go of an object before it dies.
+    residency_.commit();
+    retired_.erase(retired_.begin(), end);
 }
 
-Ref<MTL::Buffer> MetalResources::create_staging(std::size_t size) {
-    auto buffer = own(device_.newBuffer(size, kShared), "staging buffer");
-    reside(buffer.get());
-    return buffer;
-}
-
-void MetalResources::upload(BufferHandle buffer, std::size_t offset, const void* data,
-                            std::size_t size) {
-    const MetalBuffer* const target = find(buffer);
-    if (target == nullptr) {
-        throw std::invalid_argument("upload_buffer_data: buffer is not live");
-    }
-    validate_buffer_upload(target->desc.size, offset, data, size);
-    if (size == 0) {
-        return;
-    }
-    if (target->desc.memory == MemoryUsage::CpuToGpu) {
-        std::memcpy(static_cast<std::byte*>(target->buffer->contents()) + offset, data, size);
-        return;
-    }
-    Ref<MTL::Buffer> staging = create_staging(size);
-    std::memcpy(staging->contents(), data, size);
-    uploads_.push_back(
-        {.staging = std::move(staging), .destination = target->buffer, .offset = offset});
-}
-
-void MetalResources::record_uploads(MTL4::CommandBuffer& commands, std::uint64_t value) {
-    MTL4::ComputeCommandEncoder& copy = *commands.computeCommandEncoder();
-    copy.barrierAfterQueueStages(MTL::StageAll, MTL::StageBlit, MTL4::VisibilityOptionDevice);
-    for (Upload& upload : uploads_) {
-        copy.copyFromBuffer(upload.staging.get(), 0, upload.destination.get(), upload.offset,
-                            upload.staging->length());
-        // Two uploads may write the same bytes: the later call wins.
-        copy.barrierAfterEncoderStages(MTL::StageBlit, MTL::StageBlit,
-                                       MTL4::VisibilityOptionDevice);
-        retire(NS::RetainPtr<MTL::Allocation>(upload.staging.get()), value);
-    }
-    copy.barrierAfterStages(MTL::StageBlit, MTL::StageAll, MTL4::VisibilityOptionDevice);
-    copy.endEncoding();
-    uploads_.clear();
-}
-
-void MetalResources::reside(const MTL::Allocation* allocation) {
-    residency_->addAllocation(allocation);
-    residency_changed_ = true;
-}
-
-void MetalResources::commit_residency() {
-    if (residency_changed_) {
-        residency_->commit();
-        residency_changed_ = false;
-    }
+void MetalResources::collect_all() {
+    submitted(queue_.submitted());
+    collect(std::numeric_limits<std::uint64_t>::max());
 }
 
 } // namespace aurore::rhi

@@ -1,11 +1,12 @@
 #include "metal_device.hpp"
 
 #include <aurore/core/logging.hpp>
+#include <aurore/core/utf8.hpp>
 
 #include <cstring>
 #include <exception>
-#include <limits>
 #include <objc/runtime.h>
+#include <stb_image.h>
 #include <utility>
 
 #include "metal_command_list.hpp"
@@ -124,8 +125,10 @@ MetalDevice::MetalDevice(const DeviceDesc& desc) : width_(desc.width), height_(d
     device_ = create_device(desc.enable_validation);
     capabilities_ = capabilities_of(*device_.get());
     queue_ = std::make_unique<MetalQueue>(*device_.get());
-    resources_ = std::make_unique<MetalResources>(*device_.get());
-    queue_->add_residency(resources_->residency());
+    residency_ = std::make_unique<MetalResidency>(*device_.get());
+    queue_->add_residency(residency_->set());
+    uploads_ = std::make_unique<MetalUploads>(*device_.get(), *queue_, *residency_);
+    resources_ = std::make_unique<MetalResources>(*device_.get(), *queue_, *residency_, *uploads_);
     for (Recorder& slot : slots_) {
         slot = make_recorder();
     }
@@ -179,8 +182,7 @@ MetalDevice::~MetalDevice() {
 
 MetalDevice::Recorder MetalDevice::make_recorder() const {
     return {.allocator = own(device_->newCommandAllocator(), "command allocator"),
-            .commands = own(device_->newCommandBuffer(), "command buffer"),
-            .uploads = own(device_->newCommandBuffer(), "command buffer")};
+            .commands = own(device_->newCommandBuffer(), "command buffer")};
 }
 
 MemoryBudget MetalDevice::memory_budget() const {
@@ -189,43 +191,33 @@ MemoryBudget MetalDevice::memory_budget() const {
 }
 
 void MetalDevice::submit(Recorder& recorder, const CA::MetalDrawable* drawable) {
-    const std::uint64_t value = queue_->submitted() + 1;
-    std::array<const MTL4::CommandBuffer*, 2> commands{};
-    std::size_t count = 0;
-    if (resources_->has_uploads()) {
-        recorder.uploads->beginCommandBuffer(recorder.allocator.get());
-        resources_->record_uploads(*recorder.uploads.get(), value);
-        recorder.uploads->endCommandBuffer();
-        commands.at(count++) = recorder.uploads.get();
-    }
-    commands.at(count++) = recorder.commands.get();
-    resources_->commit_residency();
-    recorder.value = queue_->submit({commands.data(), count}, drawable);
+    uploads_->flush();
+    residency_->commit();
+    const MTL4::CommandBuffer* const commands = recorder.commands.get();
+    recorder.value = queue_->submit({&commands, 1}, drawable);
+    resources_->submitted(recorder.value);
 }
 
-void MetalDevice::submit_and_wait(const std::function<void(MTL4::CommandBuffer&)>& record) {
-    immediate_.allocator->reset();
-    immediate_.commands->beginCommandBuffer(immediate_.allocator.get());
+void MetalDevice::run(const std::function<void(MTL4::CommandBuffer&)>& record) {
+    begin_recording(*device_.get(), *immediate_.allocator.get(), immediate_.commands);
     record(*immediate_.commands.get());
     immediate_.commands->endCommandBuffer();
     submit(immediate_, nullptr);
     queue_->wait(immediate_.value);
+    resources_->collect(immediate_.value);
+    uploads_->release(immediate_.value);
 }
 
 void MetalDevice::wait_idle() {
     const AutoreleasePool pool;
-    if (recording_) {
-        // The open frame may name the pending uploads and what was destroyed: both wait for it.
-        queue_->wait_idle();
-        return;
-    }
-    queue_->require_alive();
     // The pending uploads run too: what is freed below may be named by one.
-    if (resources_->has_uploads()) {
-        submit_and_wait([](MTL4::CommandBuffer&) {});
-    }
+    uploads_->flush();
     queue_->wait_idle();
-    resources_->collect(std::numeric_limits<std::uint64_t>::max());
+    // An open frame may still name what was destroyed.
+    if (!recording_) {
+        resources_->collect_all();
+        uploads_->release(queue_->completed());
+    }
 }
 
 void MetalDevice::resize_swapchain(int width, int height) {
@@ -248,7 +240,9 @@ bool MetalDevice::render_frame(const std::function<void(CommandList&)>& record_c
     const AutoreleasePool pool;
     Recorder& slot = slots_.at(slot_);
     queue_->wait(slot.value);
-    resources_->collect(queue_->completed());
+    const std::uint64_t completed = queue_->completed();
+    resources_->collect(completed);
+    uploads_->release(completed);
 
     // Waits for the display. No drawable within a second: skip the frame.
     CA::MetalDrawable* const drawable = surface_->layer().nextDrawable();
@@ -284,8 +278,7 @@ bool MetalDevice::render_frame(const std::function<void(CommandList&)>& record_c
 
 void MetalDevice::record_frame(Recorder& recorder, MTL::Texture& target,
                                const std::function<void(CommandList&)>& record_commands) {
-    recorder.allocator->reset();
-    recorder.commands->beginCommandBuffer(recorder.allocator.get());
+    begin_recording(*device_.get(), *recorder.allocator.get(), recorder.commands);
     std::exception_ptr failure;
     try {
         MetalCommandList list(*recorder.commands.get(), target, *resources_, slot_);
@@ -316,15 +309,14 @@ BufferHandle MetalDevice::create_buffer(const BufferDesc& desc) {
     return resources_->create_buffer(desc);
 }
 
-// Every use of a resource, recorded or an upload, is part of the next submission at the latest.
 void MetalDevice::destroy_buffer(BufferHandle buffer) {
-    resources_->destroy(buffer, queue_->submitted() + 1);
+    resources_->destroy(buffer);
 }
 
 void MetalDevice::upload_buffer_data(BufferHandle buffer, std::size_t offset, const void* data,
                                      std::size_t size) {
     const AutoreleasePool pool;
-    resources_->upload(buffer, offset, data, size);
+    resources_->upload_buffer(buffer, offset, data, size);
 }
 
 ImageHandle MetalDevice::create_image(const ImageDesc& desc) {
@@ -333,35 +325,181 @@ ImageHandle MetalDevice::create_image(const ImageDesc& desc) {
 }
 
 void MetalDevice::destroy_image(ImageHandle image) {
-    resources_->destroy(image, queue_->submitted() + 1);
+    resources_->destroy(image);
+}
+
+MemoryRequirements MetalDevice::memory_requirements(const ImageDesc& desc) const {
+    const AutoreleasePool pool;
+    return resources_->memory_requirements(desc);
+}
+
+MemoryRequirements MetalDevice::memory_requirements(const BufferDesc& desc) const {
+    return resources_->memory_requirements(desc);
+}
+
+MemoryHandle MetalDevice::create_memory(const MemoryRequirements& requirements) {
+    const AutoreleasePool pool;
+    return resources_->create_memory(requirements);
+}
+
+void MetalDevice::destroy_memory(MemoryHandle memory) {
+    resources_->destroy(memory);
+}
+
+ImageHandle MetalDevice::create_placed_image(const ImageDesc& desc, MemoryHandle memory,
+                                             std::uint64_t offset) {
+    const AutoreleasePool pool;
+    return resources_->create_placed_image(desc, {.memory = memory, .offset = offset});
+}
+
+BufferHandle MetalDevice::create_placed_buffer(const BufferDesc& desc, MemoryHandle memory,
+                                               std::uint64_t offset) {
+    const AutoreleasePool pool;
+    return resources_->create_placed_buffer(desc, {.memory = memory, .offset = offset});
+}
+
+void MetalDevice::read_back(const MetalImage& image, MTL::Origin origin, MTL::Size size,
+                            std::span<std::byte> texels) {
+    const AutoreleasePool pool;
+    queue_->require_alive();
+    const auto staging =
+        own(device_->newBuffer(texels.size(), MTL::ResourceStorageModeShared), "readback buffer");
+    residency_->add(staging.get());
+    run([&](MTL4::CommandBuffer& commands) {
+        MTL4::ComputeCommandEncoder& copy = *commands.computeCommandEncoder();
+        copy.barrierAfterQueueStages(MTL::StageAll, MTL::StageBlit, MTL4::VisibilityOptionDevice);
+        copy.copyFromTexture(image.texture.get(), 0, 0, origin, size, staging.get(), 0,
+                             texels.size() / size.height, texels.size());
+        copy.endEncoding();
+    });
+    std::memcpy(texels.data(), staging->contents(), texels.size());
+    residency_->remove(staging.get());
+}
+
+std::optional<std::array<std::uint32_t, 2>>
+MetalDevice::read_image_pixel_uint2_sync(ImageHandle image, std::uint32_t x, std::uint32_t y) {
+    const MetalImage* const source = resources_->find(image);
+    if (recording_ || source == nullptr || source->desc.format != Format::R32G32_UINT ||
+        source->desc.array_layers != 1 ||
+        !has_flag(source->desc.usage, ImageUsage::ColorAttachment | ImageUsage::TransferSrc) ||
+        x >= source->desc.width || y >= source->desc.height) {
+        return std::nullopt;
+    }
+    std::array<std::uint32_t, 2> words{};
+    read_back(*source, MTL::Origin(x, y, 0), MTL::Size(1, 1, 1),
+              std::as_writable_bytes(std::span(words)));
+    return words;
 }
 
 std::optional<std::vector<std::uint8_t>>
 MetalDevice::read_image_rgba8_sync(ImageHandle image, std::uint32_t x, std::uint32_t y,
                                    std::uint32_t width, std::uint32_t height) {
     const MetalImage* const source = resources_->find(image);
-    if (recording_ || source == nullptr) {
+    if (recording_ || source == nullptr || source->mip_levels != 1 || source->depth != 1) {
         return std::nullopt;
     }
     const std::size_t size = rgba8_bytes(source->desc, x, y, width, height);
     if (size == 0) {
         return std::nullopt;
     }
-    const AutoreleasePool pool;
-    queue_->require_alive();
-    const Ref<MTL::Buffer> staging = resources_->create_staging(size);
-    submit_and_wait([&](MTL4::CommandBuffer& commands) {
-        MTL4::ComputeCommandEncoder& copy = *commands.computeCommandEncoder();
-        copy.barrierAfterQueueStages(MTL::StageAll, MTL::StageBlit, MTL4::VisibilityOptionDevice);
-        copy.copyFromTexture(source->texture.get(), 0, 0, MTL::Origin(x, y, 0),
-                             MTL::Size(width, height, 1), staging.get(), 0, std::size_t{width} * 4,
-                             size);
-        copy.endEncoding();
-    });
     std::vector<std::uint8_t> pixels(size);
-    std::memcpy(pixels.data(), staging->contents(), size);
-    resources_->retire(NS::RetainPtr<MTL::Allocation>(staging.get()), immediate_.value);
+    read_back(*source, MTL::Origin(x, y, 0), MTL::Size(width, height, 1),
+              std::as_writable_bytes(std::span(pixels)));
     return pixels;
+}
+
+Texture MetalDevice::make_texture(const char* caller, const TextureDesc& desc, std::size_t bytes) {
+    if (const char* error = texture_desc_error(desc, bytes); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "{}: {}.", caller, error);
+        return {};
+    }
+    if (resources_->textures().free_count() == 0) {
+        AURORE_LOG_ERROR("RHI", "create_texture: all {} bindless texture slots are in use.",
+                         resources_->textures().capacity());
+        return {};
+    }
+    const AutoreleasePool pool;
+    return resources_->begin_texture(desc);
+}
+
+Texture MetalDevice::create_texture(const TextureDesc& desc, std::span<const std::byte> pixels) {
+    const Texture texture = make_texture("create_texture", desc, pixels.size());
+    if (!texture.valid()) {
+        return texture;
+    }
+    std::exception_ptr failure;
+    try {
+        upload_texture_rows(texture, 0, pixels);
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    if (failure) {
+        destroy_texture(texture);
+        std::rethrow_exception(failure);
+    }
+    AURORE_LOG_INFO("RHI", "Created texture ({}x{}, {} mip level(s), {}) in bindless slot {}.",
+                    desc.width, desc.height, texture_mip_levels(desc),
+                    desc.format == Format::R8G8B8A8_SRGB ? "sRGB" : "UNORM",
+                    texture.bindless_index);
+    return texture;
+}
+
+Texture MetalDevice::begin_texture(const TextureDesc& desc) {
+    return make_texture("begin_texture", desc, std::size_t{desc.width} * desc.height * 4);
+}
+
+void MetalDevice::upload_texture_rows(Texture texture, std::uint32_t first_row,
+                                      std::span<const std::byte> pixels) {
+    const AutoreleasePool pool;
+    resources_->upload_texture_rows(texture.image, first_row, pixels);
+}
+
+Texture MetalDevice::create_texture_from_file(const std::filesystem::path& path) {
+    int width = 0;
+    int height = 0;
+    int source_channels = 0;
+    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
+        stbi_load(core::to_utf8(path).c_str(), &width, &height, &source_channels, STBI_rgb_alpha),
+        &stbi_image_free);
+    if (pixels == nullptr) {
+        AURORE_LOG_FATAL("RHI", "Failed to load texture '{}': {}", core::to_utf8(path),
+                         stbi_failure_reason());
+        return {};
+    }
+    const TextureDesc desc{.width = static_cast<std::uint32_t>(width),
+                           .height = static_cast<std::uint32_t>(height)};
+    const Texture texture = create_texture(
+        desc, std::as_bytes(std::span(pixels.get(), std::size_t{desc.width} * desc.height * 4)));
+    if (texture.valid()) {
+        AURORE_LOG_INFO("RHI", "Loaded texture '{}' ({}x{}) into bindless slot {}.",
+                        core::to_utf8(path), width, height, texture.bindless_index);
+    }
+    return texture;
+}
+
+void MetalDevice::destroy_texture(Texture texture) {
+    resources_->destroy(texture);
+}
+
+// A destroyed texture keeps its slot until the GPU has finished with it.
+std::uint32_t MetalDevice::free_texture_slots() const noexcept {
+    return resources_->textures().free_count();
+}
+
+ImageHandle MetalDevice::create_sampled_image(const SampledImageDesc& desc,
+                                              std::span<const std::byte> data) {
+    if (const char* error = sampled_image_desc_error(desc, data.size()); error != nullptr) {
+        AURORE_LOG_ERROR("RHI", "create_sampled_image: {}.", error);
+        return {};
+    }
+    const AutoreleasePool pool;
+    const ImageHandle image = resources_->create_sampled_image(desc, data);
+    AURORE_LOG_INFO("RHI",
+                    "Created sampled image ({}x{}x{}, {} layer(s){}, {} mip level(s), {} B "
+                    "of initial data).",
+                    desc.width, desc.height, desc.depth, desc.array_layers,
+                    desc.cube ? ", cube" : "", desc.mip_levels, data.size());
+    return image;
 }
 
 PipelineHandle MetalDevice::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
@@ -376,69 +514,6 @@ PipelineHandle MetalDevice::create_compute_pipeline(const ComputePipelineDesc& d
 
 void MetalDevice::destroy_pipeline(PipelineHandle /*pipeline*/) {
     not_implemented("destroy_pipeline", "T007");
-}
-
-MemoryRequirements MetalDevice::memory_requirements(const ImageDesc& /*desc*/) const {
-    not_implemented("memory_requirements", "T006");
-}
-
-MemoryRequirements MetalDevice::memory_requirements(const BufferDesc& /*desc*/) const {
-    not_implemented("memory_requirements", "T006");
-}
-
-MemoryHandle MetalDevice::create_memory(const MemoryRequirements& /*requirements*/) {
-    not_implemented("create_memory", "T006");
-}
-
-void MetalDevice::destroy_memory(MemoryHandle /*memory*/) {
-    not_implemented("destroy_memory", "T006");
-}
-
-ImageHandle MetalDevice::create_placed_image(const ImageDesc& /*desc*/, MemoryHandle /*memory*/,
-                                             std::uint64_t /*offset*/) {
-    not_implemented("create_placed_image", "T006");
-}
-
-BufferHandle MetalDevice::create_placed_buffer(const BufferDesc& /*desc*/, MemoryHandle /*memory*/,
-                                               std::uint64_t /*offset*/) {
-    not_implemented("create_placed_buffer", "T006");
-}
-
-std::optional<std::array<std::uint32_t, 2>>
-MetalDevice::read_image_pixel_uint2_sync(ImageHandle /*image*/, std::uint32_t /*x*/,
-                                         std::uint32_t /*y*/) {
-    not_implemented("read_image_pixel_uint2_sync", "T006");
-}
-
-Texture MetalDevice::create_texture_from_file(const std::filesystem::path& /*path*/) {
-    not_implemented("create_texture_from_file", "T006");
-}
-
-Texture MetalDevice::create_texture(const TextureDesc& /*desc*/,
-                                    std::span<const std::byte> /*pixels*/) {
-    not_implemented("create_texture", "T006");
-}
-
-Texture MetalDevice::begin_texture(const TextureDesc& /*desc*/) {
-    not_implemented("begin_texture", "T006");
-}
-
-void MetalDevice::upload_texture_rows(Texture /*texture*/, std::uint32_t /*first_row*/,
-                                      std::span<const std::byte> /*pixels*/) {
-    not_implemented("upload_texture_rows", "T006");
-}
-
-void MetalDevice::destroy_texture(Texture /*texture*/) {
-    not_implemented("destroy_texture", "T006");
-}
-
-std::uint32_t MetalDevice::free_texture_slots() const noexcept {
-    return 0; // no table yet (0048:T006)
-}
-
-ImageHandle MetalDevice::create_sampled_image(const SampledImageDesc& /*desc*/,
-                                              std::span<const std::byte> /*data*/) {
-    not_implemented("create_sampled_image", "T006");
 }
 
 } // namespace aurore::rhi
