@@ -24,6 +24,7 @@ function OriginHead([string]$b) { (git --git-dir $origin rev-parse "refs/heads/$
 $cmd = "$($args[0]) $($args[1])"
 switch -Regex ($cmd) {
   '^pr list' {
+    if ($args -contains '--base') { Save; ConvertTo-Json -InputObject @($s.others | Where-Object { $_ }); break }
     if ($s.pr -and $s.pr.state -eq 'OPEN') { Save; '[{"number":' + $s.pr.number + ',"isDraft":' + ($s.pr.isDraft.ToString().ToLower()) + '}]' } else { Save; '[]' }
   }
   '^pr create' { $s.pr = @{ number = 7; isDraft = ($args -contains '--draft'); state = 'OPEN'; branch = $s.branch; mergeCommit = $null }; Save; 'https://github.com/o/r/pull/7' }
@@ -64,6 +65,8 @@ switch -Regex ($cmd) {
     git -C $work push --quiet origin main 2>&1 | Out-Null
     git -C $work push --quiet origin --delete $s.pr.branch 2>&1 | Out-Null
     $s.pr.mergeCommit = (git -C $work rev-parse HEAD); $s.pr.state = 'MERGED'; Save
+    # The next task started here while the delivery waited.
+    if ($s.moveOn) { git switch --quiet -c feature/9999-next; Set-Content wip.txt 'work' }
   }
   default { Save; "unexpected gh call: $($args -join ' ')"; exit 3 }
 }
@@ -88,7 +91,7 @@ function New-Fixture([string]$Name, [string]$Gate, [hashtable]$Pr) {
         $Pr.branch = 'feature/9999-task'; $Pr.state = 'OPEN'; $Pr.mergeCommit = $null
     }
     $state = Join-Path $dir 'state.json'
-    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @() } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
+    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @(); others = @(); moveOn = $false } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
     $gh = Join-Path $dir 'gh.ps1'
     Set-Content $gh $fakeGh
     Set-Content (Join-Path $dir 'body.md') 'body'
@@ -102,6 +105,12 @@ function Invoke-Deliver($Fixture, [string[]]$Extra, [int]$Timeout = 1) {
         $out = & pwsh -NoProfile -File $deliver -NoStateCheck -PollSeconds 0 -TimeoutMinutes $Timeout -Json @Extra 2>&1
         [pscustomobject]@{ Code = $LASTEXITCODE; Text = (@($out) -join "`n") }
     } finally { Pop-Location }
+}
+
+function Edit-State($Fixture, [hashtable]$Values) {
+    $state = Get-Content -Raw $Fixture.State | ConvertFrom-Json -AsHashtable
+    foreach ($key in $Values.Keys) { $state[$key] = $Values[$key] }
+    $state | ConvertTo-Json -Depth 6 | Set-Content -NoNewline $Fixture.State
 }
 
 function Assert-Case([string]$Name, [scriptblock]$Check) {
@@ -186,6 +195,42 @@ try {
         $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
         if ($r.Code -eq 0 -or $r.Text -notmatch 'not clean') { throw "unexpected: $($r.Code) $($r.Text)" }
         if (git --git-dir $f.Origin branch --list 'feature/9999-task') { throw 'pushed despite a dirty tree' }
+    }
+    Assert-Case 'a next task started during the wait keeps its branch and changes' {
+        $f = New-Fixture 'moved-on' 'success' $null
+        Edit-State $f @{ moveOn = $true }
+        $head = git -C $f.Clone rev-parse HEAD
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+        if ((git -C $f.Clone rev-parse --abbrev-ref HEAD) -ne 'feature/9999-next') { throw 'left the next task' }
+        if (-not (Test-Path (Join-Path $f.Clone 'wip.txt'))) { throw 'lost uncommitted work' }
+        if ((git -C $f.Clone rev-parse 'main^2') -ne $head) { throw 'main was not updated' }
+        if (git -C $f.Clone branch --list 'feature/9999-task') { throw 'local branch survived' }
+    }
+    Assert-Case 'refuses a branch that contains another open PR, but prepares it' {
+        $f = New-Fixture 'stacked' 'success' $null
+        Edit-State $f @{ others = @(@{ number = 6; headRefName = 'feature/9999-earlier'; headRefOid = (git -C $f.Clone rev-parse HEAD) }) }
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -eq 0 -or $r.Text -notmatch 'contains PR #6, which must merge first') { throw "unexpected: $($r.Code) $($r.Text)" }
+        if (git --git-dir $f.Origin branch --list 'feature/9999-task') { throw 'pushed before the earlier PR merged' }
+        $r = Invoke-Deliver $f @('-Prepare', '-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "prepare exit $($r.Code): $($r.Text)" }
+    }
+    Assert-Case 'another open PR that this branch does not contain changes nothing' {
+        $f = New-Fixture 'unrelated' 'success' $null
+        Edit-State $f @{ others = @(@{ number = 6; headRefName = 'x'; headRefOid = ('c' * 40) }) }
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+    }
+    Assert-Case 'refuses a branch without the current main' {
+        $f = New-Fixture 'behind' 'success' $null
+        git -C $f.Clone switch --quiet main
+        Set-Content (Join-Path $f.Clone 'c.txt') 'main moved'
+        git -C $f.Clone add c.txt; git -C $f.Clone -c user.name=t -c user.email=t@t commit --quiet -m 'other'
+        git -C $f.Clone push --quiet origin main 2>&1 | Out-Null
+        git -C $f.Clone switch --quiet feature/9999-task
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -eq 0 -or $r.Text -notmatch 'run git merge origin/main') { throw "unexpected: $($r.Code) $($r.Text)" }
     }
     Assert-Case 'requires a title and body to create a PR' {
         $f = New-Fixture 'nobody' 'success' $null

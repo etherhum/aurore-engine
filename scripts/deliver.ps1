@@ -14,6 +14,11 @@
   7. Observes MERGED and the remote branch's deletion, then fast-forwards main
      and deletes the local branch with `git branch -d`.
 
+  The next task may start in the same checkout while steps 5 and 6 wait (ADR-0039
+  amendment of 2026-12-23). Step 7 then leaves the new branch and its changes alone.
+  A branch that starts from another open PR is refused until that PR has merged and
+  origin/main is merged into the branch.
+
   With -Prepare it stops after step 3, creating the PR as a draft (no CI run) and
   printing its number, so the ledger's `PR:` line can be committed before the real
   run; the next plain invocation pushes that commit, marks the PR Ready and goes on.
@@ -71,6 +76,20 @@ $head = (Invoke-Git rev-parse HEAD).Text
 $ahead = (Invoke-Git rev-list --count "origin/$Base..HEAD").Text
 if ($ahead -eq '0') { Stop-Delivery "branch $branch has no commit beyond origin/$Base" }
 Write-Step "branch $branch at $head ($ahead commit(s) ahead of origin/$Base)"
+if (-not $Prepare) {
+    $others = Invoke-Gh pr list --state open --base $Base --json 'number,headRefName,headRefOid'
+    if ($others.Code -ne 0) { Stop-Delivery "gh pr list failed: $($others.Text)" }
+    foreach ($other in @($others.Text | ConvertFrom-Json)) {
+        if ($other.headRefName -eq $branch) { continue }
+        if ((Invoke-Git merge-base --is-ancestor $other.headRefOid HEAD).Code -eq 0) {
+            Stop-Delivery "this branch contains PR #$($other.number), which must merge first"
+        }
+    }
+    # The protected branch accepts only a head that contains it: do not spend a CI run on another one.
+    if ((Invoke-Git merge-base --is-ancestor "origin/$Base" HEAD).Code -ne 0) {
+        Stop-Delivery "this branch does not contain origin/${Base}: run git merge origin/$Base, then deliver again"
+    }
+}
 
 # 2. Offline state check.
 if (-not $NoStateCheck) {
@@ -191,11 +210,19 @@ if ((Invoke-Git ls-remote --heads origin $branch).Text) {
     $del = Invoke-Git push --quiet origin --delete $branch
     if ($del.Code -ne 0) { Stop-Delivery "remote branch $branch still exists: $($del.Text)" }
 }
-if ((Invoke-Git rev-parse --abbrev-ref HEAD).Text -ne $Base) {
-    $switch = Invoke-Git switch --quiet $Base
-    if ($switch.Code -ne 0) { Stop-Delivery "cannot switch to ${Base}: $($switch.Text)" }
+$current = (Invoke-Git rev-parse --abbrev-ref HEAD).Text
+# `gh pr merge --delete-branch` may already have switched to the base.
+$movedOn = $current -notin $branch, $Base
+if ($movedOn) {
+    # The next task is under way here: update the base without touching the checkout.
+    $pull = Invoke-Git fetch --quiet origin "${Base}:$Base"
+} else {
+    if ($current -ne $Base) {
+        $switch = Invoke-Git switch --quiet $Base
+        if ($switch.Code -ne 0) { Stop-Delivery "cannot switch to ${Base}: $($switch.Text)" }
+    }
+    $pull = Invoke-Git pull --quiet --ff-only origin $Base
 }
-$pull = Invoke-Git pull --quiet --ff-only origin $Base
 if ($pull.Code -ne 0) { Stop-Delivery "fast-forward of $Base failed: $($pull.Text)" }
 if ((Invoke-Git branch --list $branch).Text) {
     $local = Invoke-Git branch -d $branch
@@ -203,7 +230,8 @@ if ((Invoke-Git branch --list $branch).Text) {
 }
 $parent = (Invoke-Git rev-parse "$mergeCommit^2").Text
 if ($parent -ne $head) { Stop-Delivery "merge second parent $parent differs from the reviewed head $head" }
-Write-Step "cleaned up: $Base at $((Invoke-Git rev-parse HEAD).Text), $branch deleted"
+Write-Step "cleaned up: $Base at $((Invoke-Git rev-parse $Base).Text), $branch deleted"
+if ($movedOn) { Write-Step "still on ${current}: run git merge origin/$Base there before its delivery" }
 
 $result = [ordered]@{ delivered = $true; pr = $number; reviewedHead = $head; mergeCommit = $mergeCommit; branch = $branch; steps = $log }
 if ($Json) { $result | ConvertTo-Json -Depth 4 } else { Write-Host "deliver: delivered PR #$number" }

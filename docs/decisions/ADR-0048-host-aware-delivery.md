@@ -88,7 +88,7 @@ The human asked “pourquoi pas juste mettre any, windows et mac?” (2026-12-21
 Use only `Host: any`, `Host: windows` or `Host: mac` for new records. Keep GPU and UI
 requirements in validation. Live acceptance always needs the corresponding device
 and interactive session. Retain strict order for existing untagged ledgers. Recover
-the owned open PR first. A blocked or approval task remains a barrier.
+the owned open PR first, except while its delivery waits for CI (ADR-0039 amendment of 2026-12-23). A blocked or approval task remains a barrier.
 Only pass a host-incompatible pending row when the candidate's full dependency
 chain is complete and no barrier is crossed. Never pass an earlier compatible
 task, split an open batch or infer acceptance from the current host.

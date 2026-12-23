@@ -40,7 +40,8 @@ OBJECTIVE -> RESEARCH -> ONE DECISION BATCH -> MILESTONES/FEATURES/TASKS
   (`scripts/update_state.ps1`, `scripts/update_code_map.ps1`) is never edited by hand.
 - A task's own PR marks it `[x]` with its evidence and `PR:` line; only merged
   work reaches `main`. An open PR pins its task: resume and deliver it before
-  anything else. Historical `[v]` and folded records stay as written.
+  anything else. Only while `scripts/deliver.ps1` waits for its CI may the next task
+  start (ADR-0039 amendment of 2026-12-23). Historical `[v]` and folded records stay as written.
 - For tagged ledgers use `scripts/update_state.ps1 -Preview` after recovery.
   Add `-AfterMerge` only after confirming the publication PR merged. Report
   the ID and required Host. Pass only incompatible pending rows, never a

@@ -274,6 +274,18 @@ Status: IN_PROGRESS
   Evidence: After the full run, formatting and analysis moved to the one macos-quality job (three Macs per pull request instead of five). The negative run used it: 27 minutes with empty caches. Its passing run is the delivery run of this pull request. Fixtures: quality gate 42, verify-quality 16 (one LLVM version on both hosts), CI scope 59, bootstrap 26.
   PR: #17
 
+- [~] T015c — Shorten the CI of pull requests.
+  Weight: heavy
+  Host: any
+  Depends on: T015a
+  Requirements: spec.md R1
+  Scope: Let the next task start while a delivery waits for CI. Make clang-tidy reuse the results of unchanged units after a run that compiled them. Keep every check.
+  Read: ADR-0039 amendment of 2026-12-23, ADR-0050 point 5, scripts/deliver.ps1, scripts/verify_quality.ps1 and .github/workflows/ci.yml.
+  Acceptance: Delivery keeps the branch and the changes of a task started meanwhile, and refuses a branch that contains another open PR or lacks main. A second run on unchanged code analyzes no unit again, on both hosts. A changed source, header, command, configuration or tool still analyzes the unit.
+  Validation: P fixtures for delivery and the result cache, a proven cause for the lost results, and C with two runs of the same code. Record the time before and after.
+  Evidence: 2026-12-23: the human approved this task before T015b ("Yes, speed up CI"). Before: the last 24 code pull request runs took 6 to 20 minutes, median 12; clang-tidy was the longest job in 18. Run 51199137906 analyzed 298 of 362 units again although no input had changed since run 51195167167.
+  PR:
+
 - [ ] T015b — Verify CI applicability and required results.
   Weight: heavy
   Host: any
@@ -289,7 +301,7 @@ Status: IN_PROGRESS
 - [ ] T016 — Activate cross-host CI and the protected aggregate gate.
   Weight: heavy
   Host: any
-  Depends on: T015a, T015b
+  Depends on: T015a, T015b, T015c
   Requirements: spec.md R1, R2, R3
   Scope: Use the T015b classification to start only the lanes that a change needs, and make the protected aggregate and delivery check them. Keep one protected gate.
   Read: ADR-0048, ADR-0050, .github/workflows/ci.yml, scripts/ci_change_scope.ps1 and deliver.ps1.
