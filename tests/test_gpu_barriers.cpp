@@ -389,6 +389,7 @@ TEST_CASE("a pass that starts over waits for the one before it", "[.][gpu][rhi][
                 cmd.end_rendering();
                 // The only barrier between the two: it keeps nothing, but still names the last use.
                 const rhi::ImageBarrier start_over{.image = target,
+                                                   .range = {},
                                                    .before = State::ColorAttachmentWrite,
                                                    .after = State::ColorAttachmentWrite,
                                                    .discard = true};
