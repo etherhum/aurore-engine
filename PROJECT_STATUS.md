@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M46
 - Feature: 0047-cross-platform
-- Task: 0047:T017
+- Task: 0047:T018
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0047-mac-diagnostic
-- Integration base: 629c8c8ed6824fca2bae46e6733bcf1224b0c4a6
+- Phase: implementation
+- Branch: feature/0047-convergence
+- Integration base: 382992ea201b3e7bccd7374bd0da6f2e072731eb
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T017's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-diagnostic`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0047:T018 (Converge M46 and give the two-host demo) [Host: any] on branch `feature/0047-convergence`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T017's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0047-mac-diagnostic`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0047:T018 (Converge M46 and give the two-host demo) [Host: any] on branch `feature/0047-convergence`.

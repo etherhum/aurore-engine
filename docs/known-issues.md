@@ -19,7 +19,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Owner:** rendering verification, [runner setup](setup/self-hosted-runner.md).
 - **Local automation (0042:T007-T008):** the [agent procedure](../.agents/procedures/live-editor-check.md)
   runs selected comparisons during development and the full suite at milestone
-  convergence. The eight 1080p views cover sky, fog, clustered lights, materials,
+  convergence. The nine 1080p views cover sky, fog, clustered lights, materials,
   terrain and vegetation. The RX 7900 XTX reproduced them at zero RGB error.
   Editor UI, other GPUs and unrepresented scenarios need separate checks. CI
   verifies PNG headers and comparison logic. Service rendering remains unmeasured

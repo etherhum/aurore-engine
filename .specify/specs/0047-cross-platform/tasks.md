@@ -331,7 +331,7 @@ Status: IN_PROGRESS
   Evidence: `ci_change_scope.ps1` on 6ad31e45 against `main`: 8 paths, platforms `mac`, so `quality-gate` rejects the PR if a Windows job runs. The mixed-path fixtures still require both platforms (126 passed). The jobs and the head of the delivery are those of the PR's CI run on GitHub. The delivery starts from the Mac and needs no PC: the repository has no self-hosted runner. Whether the PC was switched off was not checked.
   PR: [#21](https://github.com/etherhum/aurore-engine/pull/21)
 
-- [ ] T018 — Converge M46 and give the two-host demo.
+- [~] T018 — Converge M46 and give the two-host demo.
   Weight: heavy
   Host: any
   Depends on: T017
