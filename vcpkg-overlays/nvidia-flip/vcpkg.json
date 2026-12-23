@@ -1,0 +1,7 @@
+{
+  "name": "nvidia-flip",
+  "version": "1.7",
+  "description": "NVIDIA's perceptual difference between two rendered images, as a C++ header.",
+  "homepage": "https://github.com/NVlabs/flip",
+  "license": "BSD-3-Clause"
+}

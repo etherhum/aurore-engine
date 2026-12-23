@@ -27,6 +27,7 @@
     "mikktspace",
     { "name": "gameinput", "platform": "windows" },
     { "name": "sdl3", "platform": "osx" },
-    { "name": "metal-cpp", "platform": "osx" }
+    { "name": "metal-cpp", "platform": "osx" },
+    "nvidia-flip"
   ]
 }
