@@ -20,6 +20,13 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
 - **Drawing (T007).** Vertex binding `n` takes buffer slot `30 - n`. The memory of push constants grows by blocks of 64 KiB per frame slot, and a push copies
   the whole range of the pipeline. A pipeline, its buffers and its constants stay bound from one rendering to the next, as in a Vulkan command buffer;
   the encoder gets the pipeline at the first draw, because the attachments may be others. Metal has no `PolygonMode::Point`: pipeline creation refuses it.
+- **Blocks (T008).** A block is written when it is bound, at the places reflection gives, and its address goes to the slot each stage has for it.
+  A view of some levels, or of another shape, is made when a block first names it and kept until its image is freed.
+- **Bindless table (T008).** One shared buffer: the repeat sampler, then a handle per slot. A slot is written when a texture takes it and emptied
+  when the GPU has finished with the texture. Binding a pipeline binds the table.
+- **Compute (T008).** Dispatches and fills between two renderings share one encoder, in which they run side by side. Until T009 maps the states, every
+  transition and memory barrier there makes what follows wait for all before. The group size comes from reflection, because a Metal library lacks it.
+  Metal fills with a repeated byte only, so `fill_buffer` is a small kernel that the backend compiles from source at its first use.
 - **Residency.** One set for the device, attached to the queue and updated when resources are created and really destroyed.
   A heap stands for what is placed in it. A removal is committed before the object is released (T006).
 - **Uploads (T006).** Copies go through four shared blocks of 8 MiB, each reused once the GPU has passed its timeline value; a larger upload gets a
@@ -42,8 +49,8 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
 2. T004 on the Mac: the unknowns, measured before any design rests on them.
 3. T005 to T010 on the Mac: device, resources, pipelines, binding, synchronization, then the UI renderer. Each one turns more of the suite on.
    T005 already brings plain buffers and images, uploads and the RGBA8 readback, which the frame-recovery case needs. T006 brings the rest.
-   Only one case of T006 needs no pipeline. The others of `test_gpu_textures.cpp` and `test_gpu_uploads.cpp` read results back in a compute job, so they
-   wait for T008, which also writes the table and makes the per-level storage views. `test_metal_resources.cpp` covers the same content with native copies.
+   Only one case of T006 needs no pipeline. The others of `test_gpu_textures.cpp` and `test_gpu_uploads.cpp` read results back in a compute job and came
+   with T008. `test_metal_resources.cpp` covers the same content with native copies.
 4. T011: convergence on both hosts.
 
 T001, T002 and T003 can all run before the Mac is available. T004 needs none of them.
@@ -83,9 +90,13 @@ buffers on the GPU or the pixels of a target. The last column names faults plant
 | New (T007) | Vertex streams per vertex and per instance, first index, first instance, five refusals | Offsets, first index or first instance ignored; wrong step |
 | New (T007) | Depth-only passes into the layers of an array, then loaded and compared | Layer ignored; load clears |
 | New (T007) | The unsigned attachment: clear, write, load | Clear value lost; load clears |
+| New (T008) | The shadow sampler: two layers, an equal depth, outside the map | Black border; LessOrEqual; samplers exchanged |
+| New (T008) | A fill between two dispatches, a block bound before its pipeline | The pipeline is lost after the fill |
+| New (T008) | Every built shader of the renderer creates its pipeline | - |
+| New (T008) | A shader the watcher recompiled, with another group size | The group size is always 1 |
 | New | Fill of three ranges, and five refusals | Only the low byte of the value |
 | New | Mip values, 3D texels, 3D storage writes and filtering, cube directions | Shifted mip source; last slice left out; swapped faces |
-| New | Bindless table: four slots in one draw, both formats, a reused slot | Neighbouring slots exchanged |
+| New | Bindless table: four slots in one draw, both formats, a reused slot. Since T008 the unseen column has its own color | Neighbouring slots exchanged; the sampler clamps |
 
 ## Human demo
 

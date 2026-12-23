@@ -140,10 +140,10 @@ Read these in ranges.
 - Every Vulkan submission but the frame's goes through `vulkan_upload_service.cpp`
   (uploads, compute jobs, readback). An upload is only recorded when the call returns: a
   resource it names must be destroyed through `VulkanDevice::defer_destruction`.
-- Metal backend (0048:T005, T006): every submission goes through `MetalQueue`, whose timeline value stands for its end. A frame
+- Metal backend (0048:T005 to T008): every submission goes through `MetalQueue`, whose timeline value stands for its end. A frame
   slot, a destroyed resource and a staging block each wait for one. Start a recording with `begin_recording`, never directly.
   An upload is only recorded when the call returns; `MetalDevice::submit` sends the batch first. A command list is only valid during its frame. Every
-  entry point that calls Metal opens an `AutoreleasePool`. What is not written yet throws and names its task.
+  entry point that calls Metal opens an `AutoreleasePool`. Blocks, push constants and fills live in `MetalArguments` until its next `begin()`. What is not written yet throws and names its task.
 - Shader resources (0044:T006): a shader declares a `ParameterBlock` and C++ binds it by name
   with `CommandList::bind_group`, every field given (`rhi/bind_group.hpp`). Never write a set or
   binding number for a block: slangc assigns them and reflection carries them. Textures addressed

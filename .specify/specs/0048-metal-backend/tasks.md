@@ -103,7 +103,7 @@ Status: IN_PROGRESS
   Evidence: Not run on Windows: the sample and the new or moved GPU cases, which CI only compiles there. T011 runs them; the inline shaders of `test_gpu_drawing.cpp` compile to SPIR-V with the `Shader` capability alone. Correction to T006: its runs had a second validation message, from a test that simulated the end of a submission while an upload was pending. The test is fixed, and the resource cases now read the log after the device closes.
   PR: https://github.com/etherhum/aurore-engine/pull/31
 
-- [ ] T008 — Bind parameter blocks and the bindless table, and run compute jobs.
+- [~] T008 — Bind parameter blocks and the bindless table, and run compute jobs.
   Weight: heavy
   Host: mac
   Depends on: T007
