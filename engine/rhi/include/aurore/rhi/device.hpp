@@ -50,6 +50,9 @@ struct DeviceCapabilities {
     bool hardware_ray_tracing = false;
 };
 
+// The log category of every message of the graphics API's validation, on each backend.
+inline constexpr const char* kValidationLogCategory = "GpuValidation";
+
 // Aggregate device-local heaps. Estimates when the driver has no budget reporting.
 struct MemoryBudget {
     std::uint64_t usage_bytes = 0;
@@ -71,6 +74,8 @@ inline void validate_buffer_upload(std::size_t capacity, std::size_t offset, con
 // must outlive the device. No window (kind None) means a device without a swapchain. A window
 // kind the backend cannot present to is rejected with std::invalid_argument. The size is the
 // window's drawable size in pixels (platform::Window::pixel_size()).
+// `enable_validation` asks for the validation layer of the backend's API; its messages reach the
+// engine log under kValidationLogCategory, whatever the API.
 struct DeviceDesc {
     platform::NativeWindow window;
     int width = 1280;

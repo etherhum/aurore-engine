@@ -39,6 +39,32 @@ T001, T002 and T003 can all run before the Mac is available. T004 needs none of 
 - **MG.** The hidden `[gpu]` cases on the M2 Pro with `MTL_DEBUG_LAYER=1` and `MTL_SHADER_VALIDATION=1`: all pass, no message.
 - **P.** State checks, and the scope and inventory fixtures when paths or cases move.
 
+## Conformance cases (T003)
+
+`aurore_gpu_tests` holds the cases of the public RHI. `gpu_bench.hpp` compiles their shaders for the device's format, and compares two
+buffers on the GPU or the pixels of a target. The last column names faults planted in the Vulkan backend: each made the case fail.
+
+| Case before | Case now | Planted fault |
+|---|---|---|
+| Bind groups, however many a job takes | The same, in `test_gpu_bind_group.cpp`. Unwritten words are compared too | Every buffer range starts at 0 |
+| Uploads of every size, in call order (64 KiB ring) | Stays in `aurore_tests` for the private ring. `test_gpu_uploads.cpp`: a 40 MiB buffer through `Device` | The last word is not copied |
+| A new buffer is written in place | Stays in `aurore_tests`: only the private service shows the path | - |
+| A job whose recording throws keeps the uploads | `test_gpu_uploads.cpp`, with `run_compute_job` | The last word is not copied |
+| Resources destroyed with a pending upload | `test_gpu_uploads.cpp`, unchanged | - |
+| Uploaded textures and sampled images | `test_gpu_textures.cpp`: textures with their level count, and cubes with every level and face | Swapped faces |
+| A texture uploaded in parts | `test_gpu_textures.cpp`: every level equals that of the whole texture | Later rows land one row too high |
+| A frame whose recording throws | The same, in `test_gpu_frame_recovery.cpp` | The failed work is submitted |
+| The render graph in three memory modes, async on and off | The same, in `test_gpu_render_graph.cpp`. A load that clears now shows | Load clears; image barriers left out |
+| UI draws: blending, scissors, frame slots | The same, in `test_gpu_ui_draws.cpp` | Additive blending; scissor ignored; one slot |
+| The editor's UI renderer | Stays in `aurore_ui_tests`, which links ImGui (T010) | - |
+| New | Orientation, fragment position and depth value | Flipped viewport |
+| New | Front face and culling, six combinations | Exchanged windings |
+| New | Four depth comparisons, with and without depth writes | LessOrEqual as Less; no depth write |
+| New | Indirect draws with a stride, an offset and an empty record | Stride ignored |
+| New | Fill of three ranges, and five refusals | Only the low byte of the value |
+| New | Mip values, 3D texels, 3D storage writes and filtering, cube directions | Shifted mip source; last slice left out; swapped faces |
+| New | Bindless table: four slots in one draw, both formats, a reused slot | Neighbouring slots exchanged |
+
 ## Human demo
 
 1. On the M2 Pro, `scripts/dev.sh build`, then `build/macos-debug/samples/triangle_demo/triangle_demo`: a window with a red, green and blue

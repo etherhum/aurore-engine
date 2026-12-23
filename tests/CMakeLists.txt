@@ -285,27 +285,40 @@ target_link_libraries(aurore_shader_tests PRIVATE aurore_shader_tools aurore_eng
     aurore_gpu_layout_gen_core
     aurore_compiler_options Catch2::Catch2WithMain)
 
-# Keep the existing Windows entry point for hidden [gpu] runs and the
-# backend-specific CPU checks. Portable cases never inherit these links.
+# The Windows pipe and what only the private classes of the Vulkan backend show, with hidden [gpu]
+# cases. Portable cases never inherit these links.
 if (WIN32)
     find_package(Vulkan REQUIRED)
     find_package(VulkanMemoryAllocator CONFIG REQUIRED)
     add_executable(aurore_tests
         test_automation_pipe.cpp
         test_deletion_queue.cpp
-        test_gpu_bind_group.cpp
-        test_gpu_frame_recovery.cpp
-        test_gpu_render_graph.cpp
         test_gpu_timestamps.cpp
-        test_gpu_ui_draws.cpp
         test_upload_service.cpp
         test_vulkan_readback.cpp
         test_vulkan_translation.cpp
     )
-    target_compile_definitions(aurore_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
     # The backend-specific checks include the Vulkan backend's private headers.
     target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe Vulkan::Vulkan
         GPUOpen::VulkanMemoryAllocator aurore_compiler_options Catch2::Catch2WithMain)
+
+    # The conformance suite of the public RHI (0048:T003): hidden [gpu] cases that every backend
+    # runs, on a real device. The native headers are shadowed, so no case can reach a backend.
+    add_executable(aurore_gpu_tests
+        gpu_bench.cpp
+        test_gpu_bench.cpp
+        test_gpu_bind_group.cpp
+        test_gpu_drawing.cpp
+        test_gpu_frame_recovery.cpp
+        test_gpu_render_graph.cpp
+        test_gpu_textures.cpp
+        test_gpu_ui_draws.cpp
+        test_gpu_uploads.cpp
+    )
+    target_compile_definitions(aurore_gpu_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
+    target_include_directories(aurore_gpu_tests BEFORE PRIVATE "${_neutral_dir}")
+    target_link_libraries(aurore_gpu_tests PRIVATE aurore_engine aurore_compiler_options
+        Catch2::Catch2WithMain)
 endif()
 
 # The local automation end to end (0047:T014): the real CLI against a fixture process, without the
@@ -438,6 +451,7 @@ aurore_discover_module_tests(aurore_shader_tests)
 aurore_discover_module_tests(aurore_automation_tests)
 if (TARGET aurore_tests)
     aurore_discover_module_tests(aurore_tests)
+    aurore_discover_module_tests(aurore_gpu_tests)
 endif()
 aurore_discover_module_tests(aurore_ui_tests)
 if (TARGET aurore_platform_tests)

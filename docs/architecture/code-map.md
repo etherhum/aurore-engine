@@ -156,6 +156,9 @@ Read these in ranges.
   `begin_*` resets it. Data rewritten each frame goes in one CpuToGpu range per
   `CommandList::frame_slot()`, written while recording: that slot's previous frame has then
   completed, whatever frames were skipped or failed (`tests/test_gpu_ui_draws.cpp`).
+- GPU conformance (0048:T003): `aurore_gpu_tests` states what every backend must do, over the public RHI and
+  `tests/gpu_bench.hpp`. Clip space has +y down, and `FrontFace` is the winding seen on the screen. A case that needs a
+  private backend class belongs in `aurore_tests`. Validation messages have the category `rhi::kValidationLogCategory`.
 - Editor UI renderer (0047:T012): `editor/ui` draws ImGui over the RHI (`ui.vert`/`ui.frag.slang`,
   `layouts/ui.slang`). `aurore_editor_ui` and the editor are the only ImGui links
   (`tests/layering.cmake`); `image_registry.cpp` is ImGui-free and lives in editor core. Call

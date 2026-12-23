@@ -255,8 +255,21 @@ lets CPU tests link without Vulkan, VMA, GameInput or native windows.
 | `aurore_cpu_tests` | Portable engine, editor and CLI logic. Hidden scene generators and ECS benchmark. |
 | `aurore_asset_tests` | Asset database independent of the RHI. |
 | `aurore_shader_tests` | Host process layer, compiler, GPU layouts, shader ports, Metal probe and Debug watcher, on Windows and macOS. On macOS also the Metal libraries. |
-| `aurore_tests` | Windows pipe and Vulkan implementation tests. Run `./build/msvc-debug/tests/aurore_tests.exe "[gpu]"` separately on Windows with validation. |
+| `aurore_gpu_tests` | The GPU conformance suite: hidden `[gpu]` cases over the public RHI, the same on every backend. Shaders compile for the device's format, and results come back through the public readbacks. It compares buffers on the GPU ([gpu_bench.hpp](../../tests/gpu_bench.hpp)). |
+| `aurore_ui_tests` | The editor's ImGui renderer on a fake device, with one hidden `[gpu]` case on Windows. |
+| `aurore_tests` | Windows pipe and what only the private classes of the Vulkan backend show, with hidden `[gpu]` cases. |
 | `cmake` | Layering, including a negative link fixture. |
+
+CTest skips the hidden GPU cases. Run them on a Windows PC with validation:
+
+```powershell
+foreach ($suite in 'aurore_gpu_tests', 'aurore_tests', 'aurore_ui_tests') {
+    & "./build/msvc-debug/tests/$suite.exe" "[gpu]"
+    if ($LASTEXITCODE) { throw "$suite failed" }
+}
+```
+
+Validation messages of every backend have the log category `GpuValidation` (`rhi::kValidationLogCategory`).
 
 Expand local compiler/Release/sanitizer/analysis checks for affected configuration,
 memory/UB, dependency/build, diagnostic or performance risk, recording why.

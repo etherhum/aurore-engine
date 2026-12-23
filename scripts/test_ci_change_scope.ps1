@@ -204,7 +204,8 @@ try {
     $platformPaths = @{
         windows = @('engine/platform/src/win32_window.cpp', 'engine/platform/win32/include/aurore/platform/win32_ui_hook.hpp',
             'engine/rhi/vulkan/src/vulkan_device.cpp', 'engine/rhi/vulkan/src/vulkan_common.hpp', 'editor/imgui_platform_win32.cpp',
-            'engine/shader_system/src/directory_watcher_win32.cpp', 'tools/aurore_cli/main_win32.cpp', 'tests/test_vulkan_readback.cpp')
+            'engine/shader_system/src/directory_watcher_win32.cpp', 'tools/aurore_cli/main_win32.cpp', 'tests/test_vulkan_readback.cpp',
+            'tests/test_upload_service.cpp', 'tests/vulkan_upload_bench.hpp')
         mac = @('engine/platform/mac/src/file_dialog.mm', 'engine/platform/mac/src/sdl_events.hpp',
             'engine/platform/mac/include/aurore/platform/sdl_ui_hook.hpp', 'editor/automation_transport_mac.cpp', 'editor/automation_socket.cpp',
             'engine/shader_system/src/host_process_posix.cpp', 'tools/aurore_cli/pipe_client_mac.hpp', 'samples/mac_platform_demo/main.cpp',
@@ -214,7 +215,7 @@ try {
             'engine/platform/CMakeLists.txt', 'engine/platform/mac/CMakeLists.txt', 'engine/platform/mac/src/notes.txt',
             'engine/platform/mac/src/nested/window.cpp', 'engine/rhi/vulkan/CMakeLists.txt', 'engine/rhi/include/aurore/rhi/device.hpp',
             'engine/rhi/vulkan/include/vulkan_device.hpp', 'samples/mac_platform_demo/CMakeLists.txt', 'tests/test_window_events.cpp',
-            'tests/test_gpu_render_graph.cpp', 'tests/platform_cases.json', 'scripts/bootstrap_mac.sh', 'engine/core/src/clock_win32.cpp',
+            'tests/test_gpu_render_graph.cpp', 'tests/test_gpu_uploads.cpp', 'tests/gpu_bench.hpp', 'tests/platform_cases.json', 'scripts/bootstrap_mac.sh', 'engine/core/src/clock_win32.cpp',
             'engine/core/src/clock_mac.cpp', 'Engine/platform/src/win32_window.cpp', 'engine/platform/src/WIN32_window.cpp',
             '.github/actions/setup-macos/action.yml', 'docs/setup/bootstrap_mac.cpp', 'other/engine/platform/mac/src/sdl_window.cpp',
             '"engine/platform/mac/src/sdl_window.cpp\n"')
