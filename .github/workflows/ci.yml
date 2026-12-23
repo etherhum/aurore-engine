@@ -515,12 +515,16 @@ jobs:
           { scripts/dev.sh configure && scripts/dev.sh build && sccache --show-stats; } 2>&1 | tee build/evidence/build.log
       - name: Analyze project translation units
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          PLATFORMS: ${{ needs.scope.outputs.platforms }}
         run: |
           arguments=(-Check Tidy -BuildDirectory build/macos-debug -ResultCacheDirectory "$RUNNER_TEMP/aurore-tidy-results")
-          # As on Windows: the changed units on a pull request, everything again in other runs.
+          # As on Windows: the changed units on a pull request, everything again in other runs. When the
+          # Windows jobs run too, they analyze the shared units, and this one those they do not cover.
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git diff --name-only --no-renames HEAD^1 HEAD >build/evidence/tidy-changed-paths.txt
             arguments+=(-ChangedPathsFile build/evidence/tidy-changed-paths.txt)
+            if [ "$PLATFORMS" = both ]; then arguments+=(-SkipWindowsUnits); fi
           else
             arguments+=(-IgnoreCachedResults)
           fi

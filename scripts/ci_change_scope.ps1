@@ -9,9 +9,9 @@
     manual-dispatch mode, not a way to reuse prior statuses.
 
     `platforms` names the hosts whose checks the change needs: none (documentation), windows, mac or
-    both. Only the implementation files of Get-PathPlatform belong to one host; documentation may
-    accompany them. Shared headers, build rules, CI, policy, scripts and unknown paths need both
-    (ADR-0048, Applicability and delivery). JSON is emitted on
+    both. Only the implementation files of Get-PathPlatform (path_platform.ps1) belong to one host;
+    documentation may accompany them. Shared headers, build rules, CI, policy, scripts and unknown
+    paths need both (ADR-0048, Applicability and delivery). JSON is emitted on
     stdout and optionally retained at OutputPath; successful scope outputs may
     also be appended to GitHubOutputPath.
 #>
@@ -77,31 +77,7 @@ function Test-DocumentationPath([string]$Path) {
     )
 }
 
-# The host that alone compiles this file, or 'both'. A file belongs here only if its name or directory
-# says so and no target of the other host reads it. The [gpu] tests stay shared: M47 runs them on Metal.
-function Get-PathPlatform([string]$Path) {
-    if ($Path -match '[\x00-\x1f\x7f]') { return 'both' }
-    if ($Path -cmatch '^engine/platform/src/win32_[a-z0-9_]+\.[ch]pp$' -or
-        $Path -cmatch '^engine/platform/win32/include/aurore/platform/[a-z0-9_]+\.hpp$' -or
-        $Path -cmatch '^engine/rhi/vulkan/src/[a-z0-9_]+\.[ch]pp$' -or
-        $Path -cmatch '^(?:editor|engine/shader_system/src|tools/aurore_cli)/[a-z0-9_]+_win32\.[ch]pp$' -or
-        $Path -cmatch '^tests/test_(?:automation_pipe|deletion_queue|gpu_timestamps|upload_service|vulkan_readback|vulkan_translation)\.cpp$' -or
-        $Path -cmatch '^tests/vulkan_upload_bench\.hpp$') {
-        return 'windows'
-    }
-    if ($Path -cmatch '^engine/platform/mac/src/[a-z0-9_]+\.(?:[ch]pp|mm)$' -or
-        $Path -cmatch '^engine/platform/mac/include/aurore/platform/[a-z0-9_]+\.hpp$' -or
-        $Path -cmatch '^engine/rhi/metal/src/[a-z0-9_]+\.(?:[ch]pp|mm)$' -or
-        $Path -cmatch '^(?:editor|engine/shader_system/src|tools/aurore_cli)/[a-z0-9_]+_mac\.[ch]pp$' -or
-        $Path -cmatch '^editor/automation_socket\.[ch]pp$' -or
-        $Path -cmatch '^engine/shader_system/src/host_process_posix\.cpp$' -or
-        $Path -cmatch '^samples/mac_platform_demo/main\.cpp$' -or
-        $Path -cmatch '^tests/mac_(?:dialog|window)_driver\.(?:hpp|mm)$' -or
-        $Path -cmatch '^tests/test_(?:automation_socket|mac_file_dialog|metal_device|metal_library|metal_resources|metal_validation|metal_window|sdl_events|sdl_window)\.cpp$') {
-        return 'mac'
-    }
-    return 'both'
-}
+. (Join-Path $PSScriptRoot 'path_platform.ps1')
 
 $result = [ordered]@{
     schemaVersion = 1
