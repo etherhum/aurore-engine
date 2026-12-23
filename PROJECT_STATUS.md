@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0047-cross-platform
 - Task: 0047:T015a
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0047-hosted-mac-checks
 - Integration base: bc56a4d8cf3f3b48b48bab44e87e21ff52a2b5ce
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0047:T015a (Complete the hosted Mac checks) [Host: any] on branch `feature/0047-hosted-mac-checks`.
+- Resume: Run `/next`: deliver 0047:T015a's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-hosted-mac-checks`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0047:T015a (Complete the hosted Mac checks) [Host: any] on branch `feature/0047-hosted-mac-checks`.
+**Only allowed action:** `/next` — deliver 0047:T015a's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-hosted-mac-checks`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

@@ -226,12 +226,14 @@ verify another one with `bootstrap_mac.sh probe`, then change the version and th
 | Hosted machine, 2026-12-22 | Value |
 |---|---|
 | Image | `xcode-27`, 20261216.0451.1, macOS 27.0.1 |
-| Machine | Apple M1 (virtual), 3 cores, 7 GB of memory, 42 GB of free disk |
+| Machine | Apple M1 (virtual), 3 cores, 7 GB of memory |
 | Xcode | 27.3 (27C47); the image selects 27.1 by default |
 | Metal toolchain | Missing: `setup-macos` downloads the component (about 840 MB) in each job |
 | Missing tools | sccache, the pinned vcpkg and Slang |
-| Job time | 9 minutes for the first build of 0047:T006. Before it: 6 to 7 minutes with empty caches, 1.5 minutes with full ones |
-| Peak memory of a full build | 1.3 GB |
+| Free disk | 41 GB before the build |
+| Job time with empty caches | `macos-debug` 20 minutes, `macos-release` 17, `macos-asan` 16. `macos-quality` 27 minutes, of which 16 analyze all 326 units |
+| Job time with full caches | `macos-debug` about 5 minutes |
+| Peak memory of a full build | Debug 1.4 GB, Release 1.6 GB, ASan 2.2 GB |
 
 Windows, input, GPU work and performance are checked on a real Mac (ADR-0048 amendment).
 
