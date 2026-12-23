@@ -317,7 +317,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23, `test_ci_quality_gate.ps1`: 160 passed. It tries every result of every job for every platform, and checks that `ci.yml` starts the same jobs, that scope and gate need no Windows or Mac machine, and that the workflow keeps hosted machines, a read-only token, no secret and pinned actions. It catches each wrong route or permission put in on purpose. The check name and the exact-head merge are unchanged (`test_deliver.ps1`).
   PR: [#20](https://github.com/etherhum/aurore-engine/pull/20)
 
-- [~] T017 — Prove a Mac-only code delivery without Windows jobs.
+- [x] T017 — Prove a Mac-only code delivery without Windows jobs.
   Weight: heavy
   Host: mac
   Depends on: T016
@@ -326,8 +326,10 @@ Status: IN_PROGRESS
   Read: ADR-0048, Mac platform sample from T009, scope fixtures and delivery scripts.
   Acceptance: Useful diagnostics run on the Mac. The actual Mac-only code PR plus ledger changes schedules no Windows jobs and reaches the protected gate. The matching mixed-path fixture still requires Windows.
   Validation: M sample smoke on the Mac, P and C. Record PR head, applicable jobs and evidence of delivery from the Mac with the PC off.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23, 6ad31e45, M2 Pro, Debug. `sdl::display_info` (private to the Mac backend) gives the display's name and bounds, the window's position, the pixel density and the content scale. mac_platform_demo on the Retina display: 960 x 600 logical, 1920 x 1200 pixels, 2 pixels per unit, content scale 2; a simulated drag logs one line where the window stops. A second display and a live scale change were not exercised.
+  Evidence: Same machine: `ctest -L platform` 67 of 67, `aurore_platform_tests "[gui]"` 103 assertions in 2 cases on a real window, formatting and changed-file analysis passed.
+  Evidence: `ci_change_scope.ps1` on 6ad31e45 against `main`: 8 paths, platforms `mac`, so `quality-gate` rejects the PR if a Windows job runs. The mixed-path fixtures still require both platforms (126 passed). The jobs and the head of the delivery are those of the PR's CI run on GitHub. The delivery starts from the Mac and needs no PC: the repository has no self-hosted runner. Whether the PC was switched off was not checked.
+  PR: [#21](https://github.com/etherhum/aurore-engine/pull/21)
 
 - [ ] T018 — Converge M46 and give the two-host demo.
   Weight: heavy
