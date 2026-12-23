@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M47
 - Feature: 0048-metal-backend
-- Task: 0048:T008
+- Task: 0048:T009
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0048-metal-bindings
-- Integration base: 0b14cbdc90024217ee3ccb4ddd2c0b32a4195db3
+- Phase: implementation
+- Branch: feature/0048-metal-graph
+- Integration base: 19c8ca863de17c11caf16c2782946242a2a30467
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0048:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-bindings`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0048:T009 (Run the render graph on Metal with barriers, aliasing and pass timings) [Host: mac] on branch `feature/0048-metal-graph`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0048:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-bindings`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0048:T009 (Run the render graph on Metal with barriers, aliasing and pass timings) [Host: mac] on branch `feature/0048-metal-graph`.
