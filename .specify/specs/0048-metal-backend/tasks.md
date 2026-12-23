@@ -145,7 +145,7 @@ Status: IN_PROGRESS
   Evidence: Every source of `aurore_gpu_tests` and `aurore_ui_tests` is now common to both hosts. `platform_cases.json` keeps ten Windows entries, none of which waits for the Metal backend. The inventory fixtures pass (14); the comparison of the two real lists is the `test-inventory` check of the PR, required to merge.
   PR: https://github.com/etherhum/aurore-engine/pull/35
 
-- [~] T011 — Converge M47 and show the triangle on both hosts.
+- [x] T011 — Converge M47 and show the triangle on both hosts.
   Weight: heavy
   Host: any
   Depends on: T001, T010
@@ -160,5 +160,5 @@ Status: IN_PROGRESS
   Evidence: Windows 11, 2026-12-23, `b1a68ba`, RX 7900 XTX (driver 2.0.416), msvc-debug, validation on. The first run of the T009 cases on Vulkan failed one: "a pass that starts over" named `Undefined` for an image just drawn, and validation reported a write after write. The case now uses a discarding barrier from the last use, as sync.hpp asks; no engine code changed. Then `aurore_gpu_tests [gpu]` 1,151 assertions in 36 cases, `aurore_tests [gpu]` 21 in 2, `aurore_ui_tests [gpu]` 44 in 1, no validation message. `dev.ps1 test` 1467 of 1467, run before that fix, which only touches a hidden case. Formatting 700 files.
   Evidence: `aurore golden compare` on the same build, one process per scene and three at a time: nine cases, 0 changed pixels, maximum error 0. Each log: validation=true, no Vulkan message through teardown, only the known glTF extension warnings.
   Evidence: Windows demo, 2026-12-23: the human watched `triangle_demo` on the RX 7900 XTX and resized its window. Asked whether the triangle was right, red at the top, during the resize too: "All correct". One new swapchain, no validation message, clean teardown; the window was closed by a close request, not by Escape.
-  Evidence: Pending on the M2 Pro, as the human chose ("Rerun it on the Mac first"): MG with the corrected case of `b1a68ba`. By reading the code, Metal records the same wait for both forms. Then close F4801 and M47, and run the full matrix of both hosts on the final head.
+  Evidence: Mac rerun, 2026-12-23, `0e181ea4`, macos-debug and macos-asan with API and shader validation: the corrected case and every other `[gpu]` case pass, with the counts of the first Mac run; `ctest` 1480 of 1480 in both. A backend that does not wait for what a pass drew fails the corrected case. The wait from `Undefined`, which it no longer uses, is checked by `test_metal_barriers.cpp`: a planted fault fails there. The full matrix of both hosts runs on the final head before delivery and is linked in the PR.
   PR: https://github.com/etherhum/aurore-engine/pull/36

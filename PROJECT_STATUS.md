@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0048-metal-backend
 - Task: 0048:T011
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0048-converge
 - Integration base: ecb09ac49fcd66cbaa65f796fa0c4cc8cade5e54
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0048:T011 (Converge M47 and show the triangle on both hosts) [Host: any] on branch `feature/0048-converge`.
+- Resume: Run `/next`: deliver 0048:T011's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0048-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0048:T011 (Converge M47 and show the triangle on both hosts) [Host: any] on branch `feature/0048-converge`.
+**Only allowed action:** `/next` — deliver 0048:T011's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0048-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
