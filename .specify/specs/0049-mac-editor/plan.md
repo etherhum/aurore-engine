@@ -6,7 +6,7 @@ Status: DRAFT — [decision batch](spec.md#decisions), [ADR-0052](../../../docs/
 
 - Host files follow the existing names: `editor/*_mac.cpp` beside `*_win32.cpp`, `tools/aurore_cli/host_mac.cpp`. The CI scope already knows them.
 - Shared code that changes: `editor/main.cpp`, `user_settings.cpp`, the viewport layout, the menu texts, the golden command and the build files.
-- The renderer, the render graph, the shaders and the RHI do not change. A Metal defect is fixed in `engine/rhi/metal/src`. A need beyond that stops the task.
+- T009 alone may change the Metal queue and the passes marked asynchronous. For the rest, the renderer, the render graph, the shaders and the RHI do not change. A Metal defect is fixed in `engine/rhi/metal/src`. A need beyond that stops the task.
 
 ## Design
 
@@ -20,16 +20,21 @@ Status: DRAFT — [decision batch](spec.md#decisions), [ADR-0052](../../../docs/
   On the Mac each case needs zero changes against its own set and passes the FLIP limit against the Windows set. `update` writes the set of the host only.
 - **Metric (D3).** Both the mean and the worst 40x40 tile are reported. The limit applies to the worst tile. Proposed: 0.075, between 0.049 (worst scene) and
   0.108 (mildest fault). T001 confirms the values with NVIDIA's code, T004 with faults planted in the renderer. One limit for every scene unless evidence says otherwise.
+- **Default quality (D5).** `default_quality_level` keeps its form, from capabilities and memory, with no separate Mac profile. Only its limit for shared memory moves.
+- **Second queue (T009).** A second `MTL4CommandQueue`, ordered with the first by shared events. The graph already schedules `AsyncCompute` passes and Vulkan runs them.
+  The gain is the GPU frame of the same build with `--async-compute on` and `off`, at a fixed GPU clock. It counts only beyond the spread of repeated runs.
+  Without a gain the code is not merged: the task delivers the numbers and `async_compute` stays false.
 - **Launching.** `posix_spawn` with an argument list and no shell. The CLI looks beside itself, then in the build tree, as on Windows.
 
 ## Order
 
 1. T001 the metric, then T002 the editor: they are independent.
 2. T003 to T005 on the Mac.
-3. T006 the workflows by hand and T007 the measurements, on the finished editor.
-4. T008 on Windows, then T009 converges.
+3. T006 the workflows by hand. The Mac editor is usable here: a demo is possible before the performance work.
+4. T007 the measurements, then T008 the default quality and T009 the second queue, which both rest on them. T010 the parity table.
+5. T011 on Windows, then T012 converges.
 
-Everything but T008 runs on the Mac.
+Everything but T011 runs on the Mac.
 
 ## Validation
 
@@ -40,7 +45,8 @@ Everything but T008 runs on the Mac.
 
 ## Risks
 
-- Shared editor code changes on a Mac without a Windows GPU at hand. CI builds and tests it there; T008 runs it before the milestone closes.
+- Shared editor code changes on a Mac without a Windows GPU at hand. CI builds and tests it there; T011 runs it before the milestone closes.
+- Times at a changing GPU clock mislead. T007 fixes the clock or says how it accounts for it.
 - A macOS update may change some pixels. The FLIP limit then tells a harmless change from a defect before the Mac set is updated.
 - The editor adds build time to the Mac jobs of each PR. T002 records it.
 
@@ -51,4 +57,6 @@ Everything but T008 runs on the Mac.
 2. `build/macos-debug/tools/aurore_cli/aurore golden compare`: nine cases pass, with their FLIP values.
 3. On Windows, the same command: nine cases, zero changed pixels.
 
-Caveats: a real Mac and a user session are needed. Debug is slower than Release. No frame-time target before M49.
+4. The frame-time page in docs/performance and the parity table.
+
+Caveats: a real Mac and a user session are needed. Debug is slower than Release.

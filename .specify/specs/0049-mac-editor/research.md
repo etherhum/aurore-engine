@@ -14,7 +14,23 @@ Machine: M2 Pro (19 GPU cores, 16 GB), macOS 27.3.1, `macos-debug`. The renderer
 - The visible editor starts, answers the CLI, sets the camera, captures and quits with exit code 0.
 - `terrain`, `grass` and `clusters` rendered twice give the same bytes. The other scenes were not repeated.
 
-So the split of ADR-0051 Decision 1 (scene in M48; sky, fog, terrain and vegetation in M49) no longer matches the work: M49's scenes already draw.
+So the split of ADR-0051 Decision 1 (scene in M48; sky, fog, terrain and vegetation in M49) no longer matches the work: M49's scenes already draw. The human then joined both milestones (D1).
+
+## Frame times
+
+Same prototype, a visible editor in `macos-debug` with validation off, medians of 100 frames (90th percentile in brackets), one run each. Presentation
+waits for the 120 Hz display, so the GPU lowers its clock when it can: these times are upper bounds and do not rank the quality levels.
+
+| View | Render size | Quality | GPU frame | Main pass | Time between frames |
+|---|---|---|---|---|---|
+| foliage camera of `vegetation_scene` | 1920x1080 | High | 2.78 ms (6.32) | 1.96 ms | 8.33 ms |
+| the same | 2462x1184 | High | 3.73 ms (6.34) | 2.44 ms | 8.32 ms |
+| the same | 2462x1184 | Medium | 4.10 ms (7.01) | 2.53 ms | 8.32 ms |
+| fog camera of `fog_scene` | 2462x1184 | High | 1.36 ms (4.95) | 0.70 ms | 8.60 ms |
+
+- 2462x1184 is every pixel of the default viewport on the built-in display. High holds the display's 120 Hz there.
+- **The default level is Medium on this Mac.** `default_quality_level` counts half of a shared budget: 12.7 GB gives 5.9 GiB, just under the 6 GiB of High.
+- **What a second queue can win is bounded.** Everything outside the main and post passes, the interface included, takes 1.2 ms of the foliage view and 0.5 ms of the fog view.
 
 ## Metal against the Windows references
 
@@ -65,6 +81,6 @@ shadow or light.
 
 ## Not known yet
 
-- Frame times on the Mac, in Debug or Release. The prototype measured none.
+- Frame times in Release, of the other scenes, and at a fixed GPU clock.
 - Dialogs, imports, Play with a captured mouse, hot reload, minimizing and moving between displays in the Mac editor.
 - Whether another Apple GPU or macOS version gives the same bytes. Exact Mac references may need an update after a macOS update.

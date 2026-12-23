@@ -79,25 +79,55 @@ Status: DRAFT
   Requirements: spec.md R6
   Scope: Release, 1920x1080 and the full density of the viewport, the nine cases: CPU, GPU and the passes with a duration, the cost of recording indirect draws, memory. A page in docs/performance. No optimization.
   Read: docs/performance (one existing baseline), engine/rhi/metal/src/metal_timings*, research.md "Not known yet".
-  Acceptance: Medians and spread of repeated runs, the method and the commands. The page names the two largest costs for M49 and says whether D4's default holds 60 frames per second.
+  Acceptance: Medians and spread of repeated runs, the method and the commands. The GPU clock is fixed or its effect stated. The page names the two largest costs and says which scenes meet D5 at full density.
   Validation: Two series agree within the reported spread; P.
 
-- [ ] T008 — Prove the Windows editor unchanged.
+- [ ] T008 — Choose the default quality of the Mac from the measurements.
+  Weight: light
+  Host: mac
+  Depends on: T007
+  Requirements: spec.md R6; D5
+  Scope: The limit of `default_quality_level` for shared memory, its tests and texts. No separate Mac profile, no change of a level's values. A scene that misses D5 is named with its cost, not tuned here.
+  Read: engine/scene_renderer/include/aurore/scene_renderer/quality.hpp, engine/scene_renderer/src/quality.cpp, their tests, ADR-0044 Decision 4, the page of T007.
+  Acceptance: A Mac without a saved choice starts at the level D5 names, and a saved choice still wins. A Mac with 8 GB does not get High. The RX 7900 XTX keeps High. The nine cases do not change.
+  Validation: M with -L scene_renderer and editor, MG complete, P.
+
+- [ ] T009 — Measure a second Metal queue, and keep it only if it is faster.
+  Weight: heavy
+  Host: mac
+  Depends on: T007
+  Requirements: spec.md R7; ADR-0044 Decision 1
+  Scope: A second queue in the Metal backend behind `async_compute`, its events, allocators, residency and deferred destruction, and the conformance cases of asynchronous compute. Then the measurement of plan.md. ADR-0051 Decision 4 gets the result either way.
+  Read: plan.md "Design", engine/rhi/metal/src/metal_queue*, metal_barriers*, engine/rhi/vulkan/src/vulkan_frame_commands.cpp, engine/rhi/include/aurore/rhi/command_list.hpp, tests/test_gpu_render_graph.cpp.
+  Acceptance: On and off give the same bytes for the nine cases with clean validation. The GPU frame of each scene is reported for both, with spreads. With a gain, only the passes that gain are asynchronous. Without one, the PR holds the numbers and no queue code.
+  Validation: MG complete in both modes, the hidden [gpu] cases, macos-asan, P.
+
+- [ ] T010 — Generate the table of features by backend.
+  Weight: light
+  Host: any
+  Depends on: T004, T009
+  Requirements: spec.md R8; ADR-0038 Decision 4
+  Scope: A script that builds docs/architecture/backend-parity.md from the case lists, the golden suite, `platform_cases.json` and a results file per host. A CI check that the page is current. Known gaps name their task.
+  Read: tests/platform_cases.json, scripts/test_inventory.ps1, scripts/compare_inventories.ps1, tests/golden/suite.json.
+  Acceptance: Each feature of the renderer and the RHI has a state on Vulkan and Metal with the case that proves it. Removing a case or a result makes the check fail.
+  Validation: The script's fixtures on both hosts through CI, P.
+
+- [ ] T011 — Prove the Windows editor unchanged.
   Weight: light
   Host: windows
-  Depends on: T006
+  Depends on: T006, T008, T009, T010
   Requirements: spec.md R4
-  Scope: The full golden suite and a live session of the editor: arguments with accents, settings, shortcuts, picking, dialogs, Play capture. Fixes for what M48 broke.
+  Scope: The full golden suite and a live session of the editor: arguments with accents, settings, shortcuts, picking, dialogs, Play capture. The Windows results of the parity table. Fixes for what M48 broke.
   Read: plan.md "Risks", .agents/procedures/live-editor-check.md.
   Acceptance: Nine cases with zero changed pixels. The hidden [gpu] cases pass. The live session shows no difference. The FLIP values of the Mac set against the Windows set equal those computed on the Mac.
   Validation: G complete, the hidden [gpu] cases on the RX 7900 XTX, P.
 
-- [ ] T009 — Converge M48.
+- [ ] T012 — Converge M48.
   Weight: heavy
   Host: mac
-  Depends on: T005, T007, T008
-  Requirements: spec.md R1 to R6
-  Scope: Code versus spec, plan, ADR and tasks. Update the architecture page, code map, macos.md, features, known issues and debt. State what M49 needs. Run the demo.
+  Depends on: T005, T011
+  Requirements: spec.md R1 to R8
+  Scope: Code versus spec, plan, ADR and tasks. Update the architecture page, code map, macos.md, features, known issues and debt. State what M50 needs. Run the demo.
   Read: spec.md, plan.md, ADR-0052, docs/architecture/overview.md.
   Acceptance: Every requirement has evidence, accepted differences are listed, and the human demo of plan.md runs from its commands.
   Validation: MG complete on the final code, the full CI matrix, P.
