@@ -1,6 +1,6 @@
 # Plan: 0049 - The scene renderer and the editor on the Mac
 
-Status: DRAFT — [decision batch](spec.md#decisions), [ADR-0052](../../../docs/decisions/ADR-0052-mac-editor-and-image-parity.md)
+Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0052](../../../docs/decisions/ADR-0052-mac-editor-and-image-parity.md)
 
 ## Boundary
 

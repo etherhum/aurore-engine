@@ -63,7 +63,7 @@ Which architecture lets an agent drive the real editor, replay scenarios determi
 ## Future reconsideration criteria
 
 - An official C++ MCP SDK, or a breaking MCP revision the bridge cannot follow cheaply.
-- Reassess FLIP at Metal integration (M48, when the first scene renders on Metal: [ADR-0051](ADR-0051-metal-backend.md) Decision 1), or earlier if harmless driver or GPU variations repeatedly fail numerical comparisons.
+- FLIP was reassessed for M48 on 2026-12-24: [ADR-0052](ADR-0052-mac-editor-and-image-parity.md) adopts it between backends and gives the Mac its own exact set. Reassess the exact comparison if harmless driver or GPU variations repeatedly fail numerical comparisons.
 - Reconsider a GPU runner if contributors or platforms multiply, or local coverage misses regressions. An interactive runner still needs separate trust approval.
 
 ## Decision batch

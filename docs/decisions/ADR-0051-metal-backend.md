@@ -2,6 +2,8 @@
 
 Status: ACCEPTED (2026-12-23)
 
+[ADR-0052](ADR-0052-mac-editor-and-image-parity.md) amends Decision 1 on 2026-12-24: M48 takes over M49. What this page leaves to M49 is done in M48.
+
 - **Research:** [0048 research](../../.specify/specs/0048-metal-backend/research.md).
 - **Decision batch:** [0048 spec](../../.specify/specs/0048-metal-backend/spec.md#decisions), D1 to D7,
   answered by the human on 2026-12-23 and recorded there verbatim. D3 was delegated: "think with a long term AAA vision and chose the better option".

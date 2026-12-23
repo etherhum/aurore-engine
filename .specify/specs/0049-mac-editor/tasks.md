@@ -2,7 +2,7 @@
 
 Milestone: M48
 Feature-ID: F4901
-Status: DRAFT
+Status: IN_PROGRESS
 
 ## Shared task contract
 
@@ -37,7 +37,7 @@ Status: DRAFT
   Host: mac
   Depends on: T002
   Requirements: spec.md R2; D4
-  Scope: `viewport_layout` with a scale, picking, drops, gizmo, outlines, previews and thumbnails, the View option if approved. A change of display or scale recreates the targets.
+  Scope: `viewport_layout` with a scale, picking, drops, gizmo, outlines, previews and thumbnails, the View option for half resolution. A change of display or scale recreates the targets.
   Read: research.md "Findings in the code", editor/viewport_pick.cpp, viewport_panel.cpp, asset_preview.cpp, gizmo.cpp, tests/test_viewport_pick.cpp.
   Acceptance: At 200% a capture has two pixels per unit in each direction. A click on the edge of an object selects what is drawn there, at 100% and 200%. `--render-size` gives the same bytes at both scales. At a scale of 1 nothing changes.
   Validation: M with -L editor, a live run on the Retina display with picks through the UI, P.

@@ -1,9 +1,10 @@
 # ADR-0052: The Mac editor and image parity between backends
 
-Status: PROPOSED (2026-12-24)
+Status: ACCEPTED (2026-12-24)
 
 - **Research:** [0049 research](../../.specify/specs/0049-mac-editor/research.md).
-- **Decision batch:** [0049 spec](../../.specify/specs/0049-mac-editor/spec.md#decisions), D1 to D5.
+- **Decision batch:** [0049 spec](../../.specify/specs/0049-mac-editor/spec.md#decisions), D1 to D5,
+  answered by the human on 2026-12-24 and recorded there verbatim. D1 joined M49 to M48, so the bundle was redrafted and D5 asked after it.
 - **Amends:** [ADR-0040](ADR-0040-agent-tooling.md) Decision 3 (references and metric), [ADR-0051](ADR-0051-metal-backend.md) Decision 1 (content of M48 and M49),
   [ADR-0038](ADR-0038-agentic-foundation-program.md) (M49 joins M48).
 - **Extends:** [ADR-0002](ADR-0002-build-and-dependencies.md) (one dependency), [ADR-0047](ADR-0047-cross-platform-foundations.md) Decisions 2 and 3.

@@ -147,3 +147,7 @@ The human was shown the [audit](../audit/2026-12-codebase-audit.md) and answered
    - They were removed with `git worktree remove` and `git branch -d` on 2026-12-11. This was a local action, not part of the repository.
 
 Unchanged: Decisions 2-6. The protocol principles stay delegated to Claude (Decision 3) and are written in M39's first task. That task stays an approval checkpoint, because it amends the constitution.
+
+### Amendment of 2026-12-24
+
+At `/objective M48` the human joined M49 to M48: "M48 and M49 together" ([ADR-0052](ADR-0052-mac-editor-and-image-parity.md)). M48 completes native Metal, the number M49 is not reused, and M50 stays the editor UI.
