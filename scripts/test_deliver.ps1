@@ -58,6 +58,13 @@ switch -Regex ($cmd) {
   }
   '^pr merge' {
     $want = $args[$args.IndexOf('--match-head-commit') + 1]
+    if ($s.lateCommit) {
+      # Somebody pushes to the PR after its gate passed.
+      $late = Join-Path (Split-Path $origin) 'late'
+      git clone --quiet --branch $s.pr.branch $origin $late 2>&1 | Out-Null
+      git -C $late -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m 'late'
+      git -C $late push --quiet origin $s.pr.branch 2>&1 | Out-Null
+    }
     if ((OriginHead $s.pr.branch) -ne $want) { Save; 'head mismatch'; exit 1 }
     $work = Join-Path (Split-Path $origin) ('merge-' + [guid]::NewGuid().ToString('N'))
     git clone --quiet $origin $work 2>&1 | Out-Null
@@ -91,7 +98,7 @@ function New-Fixture([string]$Name, [string]$Gate, [hashtable]$Pr) {
         $Pr.branch = 'feature/9999-task'; $Pr.state = 'OPEN'; $Pr.mergeCommit = $null
     }
     $state = Join-Path $dir 'state.json'
-    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @(); others = @(); moveOn = $false } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
+    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @(); others = @(); moveOn = $false; lateCommit = $false } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
     $gh = Join-Path $dir 'gh.ps1'
     Set-Content $gh $fakeGh
     Set-Content (Join-Path $dir 'body.md') 'body'
@@ -195,6 +202,16 @@ try {
         $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
         if ($r.Code -eq 0 -or $r.Text -notmatch 'not clean') { throw "unexpected: $($r.Code) $($r.Text)" }
         if (git --git-dir $f.Origin branch --list 'feature/9999-task') { throw 'pushed despite a dirty tree' }
+    }
+    Assert-Case 'a commit pushed after the gate passed is not merged' {
+        $f = New-Fixture 'late-commit' 'success' $null
+        Edit-State $f @{ lateCommit = $true }
+        $head = git -C $f.Clone rev-parse HEAD
+        $main = git --git-dir $f.Origin rev-parse main
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -eq 0 -or $r.Text -notmatch 'gh pr merge failed: head mismatch') { throw "unexpected: $($r.Code) $($r.Text)" }
+        if ((git --git-dir $f.Origin rev-parse main) -ne $main) { throw 'main changed' }
+        if ((git --git-dir $f.Origin rev-parse 'feature/9999-task~1') -ne $head) { throw 'the late commit was lost' }
     }
     Assert-Case 'a next task started during the wait keeps its branch and changes' {
         $f = New-Fixture 'moved-on' 'success' $null

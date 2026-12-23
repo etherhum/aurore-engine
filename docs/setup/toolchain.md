@@ -463,6 +463,10 @@ first (ADR-0039; the `/next` check arrives with 0040:T004).
 An explicit non-executable documentation/evidence-only
 allowlist runs current mandatory scope/state/fixture checks without compiling
 the engine; skipped checks are not claimed as passing tests.
+`scripts/ci_change_scope.ps1` also names the platforms that a change needs (`none`, `windows`, `mac` or `both`), from a
+short list of files that only one host compiles. `scripts/ci_quality_gate.ps1 -ByPlatform` requires the jobs of that
+platform. CI does not use either before 0047:T016: every code pull request still runs the checks of both hosts. A new
+file that only one host compiles is added to `Get-PathPlatform`, with a sample in `scripts/test_ci_change_scope.ps1`.
 
 Main's required Actions-app `quality-gate` must actually execute and require
 every applicable dependency; failed/missing/cancelled applicable results

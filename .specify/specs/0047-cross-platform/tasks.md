@@ -289,7 +289,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23, this Mac, PowerShell fixtures: delivery 14, analysis cache 19, gate 42, update-state 10, project-state 69, all passed. The new delivery and cache cases fail against the scripts of 3053ad60. The time of a whole pull request is measured on the next ones, once `main` holds the new caches.
   PR: [#18](https://github.com/etherhum/aurore-engine/pull/18)
 
-- [ ] T015b — Verify CI applicability and required results.
+- [x] T015b — Verify CI applicability and required results.
   Weight: heavy
   Host: any
   Depends on: T015
@@ -298,8 +298,10 @@ Status: IN_PROGRESS
   Read: ADR-0048 Applicability and delivery, scripts/ci_change_scope.ps1, scripts/test_ci_change_scope.ps1, scripts/test_deliver.ps1.
   Acceptance: Docs, platform-private, mixed and unknown paths are correctly distinguished, including routine accompanying ledger edits. Invalid input, missing required jobs and changed heads cannot pass.
   Validation: P fixtures on Windows and Mac, including deletion, rename across hosts, symlink, executable bit, malformed diff, policy edits, cancelled and skipped checks. Preserve the active gate until T016.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23, e1bed0bc, `ci_change_scope.ps1` names the platforms of a change and `ci_quality_gate.ps1 -ByPlatform` requires the jobs of those platforms. `ci.yml` uses neither: the active gate still requires every job, and a fixture proves that it rejects a run of one platform only.
+  Evidence: 2026-12-23, fixtures on this Mac and on a hosted Windows machine (run 51285875231): classification 126, gate 175, delivery 15, all passed. They cover deletion, rename across hosts, symlink, executable bit, malformed deltas, policy edits, ledger edits, missing, skipped, cancelled and failed jobs, another tested commit and a commit pushed after the gate. Ten rules broken on purpose are all caught.
+  Evidence: 2026-12-23, the 55 Windows and 26 Mac files of the list compared with the files that the hosted Windows build (run 51214323126) and the three local Mac builds read: none is read by the other host, and each is compiled by its own.
+  PR: [#19](https://github.com/etherhum/aurore-engine/pull/19)
 
 - [ ] T016 — Activate cross-host CI and the protected aggregate gate.
   Weight: heavy
