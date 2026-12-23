@@ -309,6 +309,7 @@ endif()
 if (APPLE)
     add_executable(aurore_tests
         test_metal_device.cpp
+        test_metal_pipelines.cpp
         test_metal_resources.cpp
         test_metal_validation.cpp
         test_metal_window.cpp
@@ -328,17 +329,17 @@ endif()
 add_executable(aurore_gpu_tests
     gpu_bench.cpp
     test_gpu_bench.cpp
+    test_gpu_drawing.cpp
     test_gpu_frame_recovery.cpp
     test_gpu_lifetime.cpp
+    test_gpu_ui_draws.cpp
 )
 if (NOT APPLE)
     # Each task of 0048 moves the cases that the Metal backend can run to the list above.
     target_sources(aurore_gpu_tests PRIVATE
         test_gpu_bind_group.cpp
-        test_gpu_drawing.cpp
         test_gpu_render_graph.cpp
         test_gpu_textures.cpp
-        test_gpu_ui_draws.cpp
         test_gpu_uploads.cpp
     )
 endif()

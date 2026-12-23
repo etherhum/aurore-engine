@@ -17,6 +17,9 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
   uploads and deferred destruction.
 - **Binding.** An argument table per stage. A parameter block is written into the frame's ring as 8-byte handles and addresses, in the order reflection
   gives. Push constants go through the same ring. Vertex bindings take the top of the 31 buffer slots.
+- **Drawing (T007).** Vertex binding `n` takes buffer slot `30 - n`. The memory of push constants grows by blocks of 64 KiB per frame slot, and a push copies
+  the whole range of the pipeline. A pipeline, its buffers and its constants stay bound from one rendering to the next, as in a Vulkan command buffer;
+  the encoder gets the pipeline at the first draw, because the attachments may be others. Metal has no `PolygonMode::Point`: pipeline creation refuses it.
 - **Residency.** One set for the device, attached to the queue and updated when resources are created and really destroyed.
   A heap stands for what is placed in it. A removal is committed before the object is released (T006).
 - **Uploads (T006).** Copies go through four shared blocks of 8 MiB, each reused once the GPU has passed its timeline value; a larger upload gets a
@@ -70,12 +73,16 @@ buffers on the GPU or the pixels of a target. The last column names faults plant
 | A texture uploaded in parts | `test_gpu_textures.cpp`: every level equals that of the whole texture | Later rows land one row too high |
 | A frame whose recording throws | The same, in `test_gpu_frame_recovery.cpp` | The failed work is submitted |
 | The render graph in three memory modes, async on and off | The same, in `test_gpu_render_graph.cpp`. A load that clears now shows | Load clears; image barriers left out |
-| UI draws: blending, scissors, frame slots | The same, in `test_gpu_ui_draws.cpp` | Additive blending; scissor ignored; one slot |
+| UI draws: blending, scissors, frame slots | The same, in `test_gpu_ui_draws.cpp`. The refusals of a compute job moved to `test_gpu_uploads.cpp` (T007) | Additive blending; scissor ignored; one slot |
 | The editor's UI renderer | Stays in `aurore_ui_tests`, which links ImGui (T010) | - |
 | New | Orientation, fragment position and depth value | Flipped viewport |
 | New | Front face and culling, six combinations | Exchanged windings |
 | New | Four depth comparisons, with and without depth writes | LessOrEqual as Less; no depth write |
-| New | Indirect draws with a stride, an offset and an empty record | Stride ignored |
+| New | Indirect draws with a stride, an offset and an empty record. Since T007 their arguments are uploaded, in `test_gpu_drawing.cpp`; a record that a shader writes has its own case in `test_gpu_render_graph.cpp` | Stride ignored |
+| New (T007, faults planted in the Metal backend) | Push constants of 1,024 draws, a shorter push, and of frames in flight | One block only; the rest lost; one memory for both slots |
+| New (T007) | Vertex streams per vertex and per instance, first index, first instance, five refusals | Offsets, first index or first instance ignored; wrong step |
+| New (T007) | Depth-only passes into the layers of an array, then loaded and compared | Layer ignored; load clears |
+| New (T007) | The unsigned attachment: clear, write, load | Clear value lost; load clears |
 | New | Fill of three ranges, and five refusals | Only the low byte of the value |
 | New | Mip values, 3D texels, 3D storage writes and filtering, cube directions | Shifted mip source; last slice left out; swapped faces |
 | New | Bindless table: four slots in one draw, both formats, a reused slot | Neighbouring slots exchanged |

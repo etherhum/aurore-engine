@@ -12,9 +12,11 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <random>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "log_capture.hpp"
@@ -41,6 +43,7 @@ Bytes random_bytes(std::mt19937& random, std::size_t size) {
 class Bench {
 public:
     ~Bench() {
+        device_.reset(); // submits what is pending
         CHECK(validation_.count("[error]") == 0);
         CHECK(log_.count("validation=true") == 1);
     }
@@ -51,14 +54,14 @@ public:
     Bench& operator=(Bench&&) = delete;
 
     [[nodiscard]] rhi::MetalDevice& device() {
-        return device_;
+        return *device_;
     }
     [[nodiscard]] std::size_t logged(const std::string& text) const {
         return log_.count(text);
     }
     [[nodiscard]] std::size_t resident() {
-        device_.residency().commit();
-        return device_.residency().set().allocationCount();
+        device_->residency().commit();
+        return device_->residency().set().allocationCount();
     }
 
     // The bytes that `copy` writes to a buffer, after the pending uploads.
@@ -67,29 +70,29 @@ public:
            const std::function<void(MTL4::ComputeCommandEncoder&, const MTL::Buffer*)>& copy) {
         const rhi::AutoreleasePool pool;
         const auto staging =
-            rhi::own(device_.handle().newBuffer(size, MTL::ResourceStorageModeShared), "buffer");
-        device_.residency().add(staging.get());
-        device_.run([&](MTL4::CommandBuffer& commands) {
+            rhi::own(device_->handle().newBuffer(size, MTL::ResourceStorageModeShared), "buffer");
+        device_->residency().add(staging.get());
+        device_->run([&](MTL4::CommandBuffer& commands) {
             MTL4::ComputeCommandEncoder& encoder = *commands.computeCommandEncoder();
             encoder.barrierAfterQueueStages(MTL::StageAll, MTL::StageBlit,
                                             MTL4::VisibilityOptionDevice);
             copy(encoder, staging.get());
             encoder.endEncoding();
         });
-        device_.residency().remove(staging.get());
+        device_->residency().remove(staging.get());
         Bytes bytes(size);
         std::memcpy(bytes.data(), staging->contents(), size);
         return bytes;
     }
     [[nodiscard]] Bytes read(rhi::BufferHandle buffer) {
-        const rhi::MetalBuffer& source = *device_.resources().find(buffer);
+        const rhi::MetalBuffer& source = *device_->resources().find(buffer);
         return copied(source.desc.size, [&](auto& encoder, const MTL::Buffer* to) {
             encoder.copyFromBuffer(source.buffer.get(), 0, to, 0, source.desc.size);
         });
     }
     // Every level of an image, then every layer of a level, tightly packed.
     [[nodiscard]] Bytes read(rhi::ImageHandle image, std::size_t texel_bytes) {
-        const rhi::MetalImage& source = *device_.resources().find(image);
+        const rhi::MetalImage& source = *device_->resources().find(image);
         struct Part {
             std::uint32_t level;
             std::uint32_t layer;
@@ -120,7 +123,8 @@ public:
 private:
     test::LogCapture validation_{rhi::kValidationLogCategory};
     test::LogCapture log_{"RHI"};
-    rhi::MetalDevice device_{{.window = {}, .enable_validation = true}};
+    std::optional<rhi::MetalDevice> device_{
+        std::in_place, rhi::DeviceDesc{.window = {}, .enable_validation = true}};
 };
 
 bool starts_with(const Bytes& actual, const Bytes& expected) {
@@ -335,7 +339,9 @@ TEST_CASE("Metal textures take a slot until the GPU has finished with them", "[.
     const rhi::Texture last = device.create_texture(kDesc, pixel);
     CHECK(last.bindless_index == second.bindless_index);
 
-    // Freed once the GPU has passed the submission that ends its use, not before.
+    // Freed once the GPU has passed the submission that ends its use, not before. That submission
+    // is made up below, so its upload must be over.
+    device.wait_idle();
     device.destroy_texture(last);
     const std::uint64_t value = device.queue().submitted() + 5;
     device.resources().submitted(value);

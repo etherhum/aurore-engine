@@ -208,10 +208,6 @@ TEST_CASE("UI draws blend, clip and reuse frame slots on the GPU", "[.][gpu][rhi
                                  [&](std::uint32_t, std::uint32_t) { return expected; }) == "none");
                 device.destroy_image(images[frame]);
             }
-            CHECK(device.run_compute_job([](rhi::CommandList& cmd) {
-                CHECK_THROWS_AS(static_cast<void>(cmd.frame_slot()), std::logic_error);
-                CHECK_THROWS_AS(cmd.set_scissor(rhi::kWholeRenderArea), std::logic_error);
-            }));
         }
 
         device.destroy_image(target);

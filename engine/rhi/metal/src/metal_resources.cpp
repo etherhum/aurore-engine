@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "metal_format.hpp"
+
 namespace aurore::rhi {
 
 namespace {
@@ -24,33 +26,6 @@ constexpr MTL::ResourceOptions kShared =
     MTL::ResourceStorageModeShared | MTL::ResourceHazardTrackingModeUntracked;
 constexpr MTL::ResourceOptions kPrivate =
     MTL::ResourceStorageModePrivate | MTL::ResourceHazardTrackingModeUntracked;
-
-MTL::PixelFormat pixel_format(Format format) {
-    switch (format) {
-    case Format::R8G8B8A8_UNORM:
-        return MTL::PixelFormatRGBA8Unorm;
-    case Format::R8G8B8A8_SRGB:
-        return MTL::PixelFormatRGBA8Unorm_sRGB;
-    case Format::B8G8R8A8_UNORM:
-        return MTL::PixelFormatBGRA8Unorm;
-    case Format::B8G8R8A8_SRGB:
-        return MTL::PixelFormatBGRA8Unorm_sRGB;
-    case Format::R32G32_SFLOAT:
-        return MTL::PixelFormatRG32Float;
-    case Format::R32G32B32A32_SFLOAT:
-        return MTL::PixelFormatRGBA32Float;
-    case Format::D32_SFLOAT:
-        return MTL::PixelFormatDepth32Float;
-    case Format::R32G32_UINT:
-        return MTL::PixelFormatRG32Uint;
-    case Format::R16G16B16A16_SFLOAT:
-        return MTL::PixelFormatRGBA16Float;
-    case Format::Undefined:
-    case Format::R32G32B32_SFLOAT: // vertex data only
-        break;
-    }
-    throw std::invalid_argument("create_image: Metal has no texture of this format");
-}
 
 MTL::TextureUsage texture_usage(ImageUsage usage) {
     MTL::TextureUsage result = MTL::TextureUsageUnknown;
@@ -335,6 +310,10 @@ void MetalResources::retire(const MTL::Allocation* allocation, bool placed, std:
     destroyed_.push_back({.allocation = NS::RetainPtr(const_cast<MTL::Allocation*>(allocation)),
                           .placed = placed,
                           .slot = slot});
+}
+
+void MetalResources::retire(const MTL::RenderPipelineState& pipeline) {
+    retire(&pipeline, true);
 }
 
 void MetalResources::submitted(std::uint64_t value) {

@@ -210,7 +210,7 @@ try {
             'engine/platform/mac/include/aurore/platform/sdl_ui_hook.hpp', 'editor/automation_transport_mac.cpp', 'editor/automation_socket.cpp',
             'engine/shader_system/src/host_process_posix.cpp', 'tools/aurore_cli/pipe_client_mac.hpp', 'samples/mac_platform_demo/main.cpp',
             'engine/rhi/metal/src/metal_device.cpp', 'engine/rhi/metal/src/metal_common.hpp', 'engine/rhi/metal/src/metal_surface.mm',
-            'tests/mac_dialog_driver.mm', 'tests/mac_window_driver.hpp', 'tests/test_sdl_window.cpp', 'tests/test_metal_device.cpp', 'tests/test_metal_resources.cpp')
+            'tests/mac_dialog_driver.mm', 'tests/mac_window_driver.hpp', 'tests/test_sdl_window.cpp', 'tests/test_metal_device.cpp', 'tests/test_metal_pipelines.cpp', 'tests/test_metal_resources.cpp')
         # Names that look like one host's, but are shared, build rules, policy or unknown.
         both = @('engine/platform/include/aurore/platform/native_window.hpp', 'engine/platform/src/window_events.cpp',
             'engine/platform/CMakeLists.txt', 'engine/platform/mac/CMakeLists.txt', 'engine/platform/mac/src/notes.txt',

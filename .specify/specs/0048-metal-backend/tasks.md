@@ -89,7 +89,7 @@ Status: IN_PROGRESS
   Evidence: After 1,000 create and destroy cycles, resident objects, texture slots and allocated memory are back at their start; shader validation may take one more 2 MiB pool step, seen in 2 of 6 repeated runs. Fifteen faults planted in the backend: fourteen caught; leaving out the barrier between two uploads changes nothing visible on this GPU. Metal's shader validation reads a freed heap when a command buffer is reused, reproduced without the engine, so the backend renews command buffers in that mode only (plan.md). Tidy clean on the changed units; scope fixtures 143.
   PR: https://github.com/etherhum/aurore-engine/pull/29
 
-- [ ] T007 — Draw the first triangle with Metal pipelines.
+- [x] T007 — Draw the first triangle with Metal pipelines.
   Weight: heavy
   Host: mac
   Depends on: T006
@@ -98,8 +98,10 @@ Status: IN_PROGRESS
   Read: T004's results in research.md, pipeline.hpp, command_list.hpp, engine/rhi/vulkan/src/vulkan_pipeline.cpp, samples/triangle_demo.
   Acceptance: triangle_demo shows red at the top, as on Windows. The orientation, front face, depth, blend, scissor and indirect cases are on. Both hosts build the sample from one source.
   Validation: M, MG, the sample in a real window with its log. W builds and runs the sample.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 on the task branch, Apple M2 Pro, macOS 27.3.1, SDK 27.3. `ctest`: 1478 of 1478 in macos-debug and in macos-asan. With API and shader validation, in both builds: `aurore_gpu_tests [gpu]` 284 assertions in 12 cases, `aurore_tests [gpu]` 16,580 in 14; `aurore_tests [gui]` 34 in macos-debug. The only validation message is the one a case causes on purpose. `triangle_demo` in a real window of 2560x1440 pixels: red at the top in a capture of the window, no message, exit code 0. Tidy clean on the changed units; scope fixtures 144.
+  Evidence: `test_gpu_drawing.cpp` and `test_gpu_ui_draws.cpp` are on, with five new cases (plan.md). The indirect case now uploads its arguments; the record a shader writes moved to `test_gpu_render_graph.cpp` (T009) and the refusals of a compute job to `test_gpu_uploads.cpp` (T008), because both need compute. Of 22 faults planted in the backend, 21 were caught; keeping the addresses of the last recording in the argument tables changes nothing visible.
+  Evidence: Not run on Windows: the sample and the new or moved GPU cases, which CI only compiles there. T011 runs them; the inline shaders of `test_gpu_drawing.cpp` compile to SPIR-V with the `Shader` capability alone. Correction to T006: its runs had a second validation message, from a test that simulated the end of a submission while an upload was pending. The test is fixed, and the resource cases now read the log after the device closes.
+  PR: https://github.com/etherhum/aurore-engine/pull/31
 
 - [ ] T008 — Bind parameter blocks and the bindless table, and run compute jobs.
   Weight: heavy

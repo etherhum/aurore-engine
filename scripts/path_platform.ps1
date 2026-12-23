@@ -22,7 +22,7 @@ function Get-PathPlatform([string]$Path) {
         $Path -cmatch '^engine/shader_system/src/host_process_posix\.cpp$' -or
         $Path -cmatch '^samples/mac_platform_demo/main\.cpp$' -or
         $Path -cmatch '^tests/mac_(?:dialog|window)_driver\.(?:hpp|mm)$' -or
-        $Path -cmatch '^tests/test_(?:automation_socket|mac_file_dialog|metal_device|metal_library|metal_resources|metal_validation|metal_window|sdl_events|sdl_window)\.cpp$') {
+        $Path -cmatch '^tests/test_(?:automation_socket|mac_file_dialog|metal_device|metal_library|metal_pipelines|metal_resources|metal_validation|metal_window|sdl_events|sdl_window)\.cpp$') {
         return 'mac'
     }
     return 'both'
