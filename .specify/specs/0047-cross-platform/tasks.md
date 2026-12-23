@@ -317,7 +317,7 @@ Status: IN_PROGRESS
   Evidence: 2026-12-23, `test_ci_quality_gate.ps1`: 160 passed. It tries every result of every job for every platform, and checks that `ci.yml` starts the same jobs, that scope and gate need no Windows or Mac machine, and that the workflow keeps hosted machines, a read-only token, no secret and pinned actions. It catches each wrong route or permission put in on purpose. The check name and the exact-head merge are unchanged (`test_deliver.ps1`).
   PR: [#20](https://github.com/etherhum/aurore-engine/pull/20)
 
-- [ ] T017 — Prove a Mac-only code delivery without Windows jobs.
+- [~] T017 — Prove a Mac-only code delivery without Windows jobs.
   Weight: heavy
   Host: mac
   Depends on: T016

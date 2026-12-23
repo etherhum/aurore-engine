@@ -147,7 +147,8 @@ build/macos-debug/samples/mac_platform_demo/mac_platform_demo
 ```
 
 Click to capture the mouse, press Escape to release it and Escape again to quit. G and H show the open and save
-dialogs on a temporary folder; the sample logs the choice and writes nothing. Two checks need no user. CTest
+dialogs on a temporary folder; the sample logs the choice and writes nothing. The log also names the display and gives its scale and the window's
+place on the desktop, again after each move, change of display or change of resolution. Two checks need no user. CTest
 runs the first one. The second opens real windows and file dialogs for a few seconds and takes the focus, so CTest leaves it out.
 AppKit lets no program accept a file dialog: choosing a file and the overwrite question are checked by hand.
 
