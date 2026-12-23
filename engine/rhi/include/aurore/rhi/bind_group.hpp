@@ -8,6 +8,7 @@
 #include <aurore/rhi/handles.hpp>
 #include <aurore/rhi/types.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -31,6 +32,9 @@ inline constexpr std::uint32_t kBindlessSamplerBinding = 0;
 inline constexpr std::uint32_t kBindlessTextureBinding = 1;
 // The size of the table in Metal shaders, which cannot declare it unbounded (0047:T007).
 inline constexpr std::uint32_t kMetalBindlessTextures = 16384;
+// The buffer slots of one Metal stage. Its blocks, the bindless table, the push constants and the
+// vertex streams share them.
+inline constexpr std::uint32_t kMetalBufferSlots = 31;
 
 enum class BindingKind {
     SampledTexture,
@@ -58,7 +62,8 @@ struct BindGroupLayoutEntry {
     friend bool operator==(const BindGroupLayoutEntry&, const BindGroupLayoutEntry&) = default;
 };
 
-// One parameter block: the name of the shader's variable, its set and its fields.
+// One parameter block: the name of the shader's variable, its set and its fields. In a Metal shader
+// `set` is the buffer slot of the block's argument buffer, which each stage numbers on its own.
 struct BindGroupLayout {
     std::string name;
     std::uint32_t set = 0;
@@ -68,10 +73,14 @@ struct BindGroupLayout {
 };
 
 // What one shader declares, from its reflection (shader_system). `bindless_set` is the set of the
-// bindless table, for a shader that reads it.
+// bindless table, for a shader that reads it (its buffer slot in Metal).
 struct ShaderBindings {
     std::vector<BindGroupLayout> groups;
     std::optional<std::uint32_t> bindless_set;
+    // The buffer slot of the push constants in a Metal shader that has some. SPIR-V has none.
+    std::optional<std::uint32_t> push_constant_slot{};
+    // The threads of one group, x, y and z, for a compute shader. Zero for the other stages.
+    std::array<std::uint32_t, 3> thread_group_size{};
 
     [[nodiscard]] const BindGroupLayout* find(std::string_view name) const noexcept {
         for (const BindGroupLayout& group : groups) {
@@ -93,7 +102,8 @@ struct ShaderBindings {
     }
 };
 
-// Adds the bindings of another stage of the same pipeline to `pipeline`. A block both stages
+// Adds the bindings of another stage of the same pipeline to `pipeline`, for a device whose stages
+// share their sets (Vulkan; stage_slots_error is Metal's rule). A block both stages
 // declare is shared and must be identical. Returns an empty string, or why the stages cannot form
 // one pipeline (`pipeline` is then unspecified): a set used for two things, a set beyond
 // kMaxBoundSets or more than kMaxBindGroups blocks.
@@ -124,6 +134,45 @@ struct ShaderBindings {
         pipeline.bindless_set = stage.bindless_set;
     }
     if (pipeline.groups.size() > kMaxBindGroups) {
+        return "a pipeline has at most 3 parameter blocks";
+    }
+    return {};
+}
+
+// Returns an empty string when the stages can form one pipeline on a device where each stage has
+// its own buffer slots (Metal), otherwise why not. `second` stays empty for a compute pipeline. A
+// block both stages declare may sit at another slot in each, but its fields must be the same: one
+// group fills both. The backend keeps the bindings of each stage and binds a block at the slot of
+// each.
+[[nodiscard]] inline std::string stage_slots_error(const ShaderBindings& first,
+                                                   const ShaderBindings& second = {}) {
+    for (const ShaderBindings* stage : {&first, &second}) {
+        std::array<bool, kMetalBufferSlots> used{};
+        const auto take = [&used](std::uint32_t slot) {
+            return slot < used.size() && !std::exchange(used.at(slot), true);
+        };
+        for (const BindGroupLayout& group : stage->groups) {
+            if (!take(group.set)) {
+                return "the slot of the parameter block '" + group.name + "' is not free";
+            }
+        }
+        if (stage->bindless_set && !take(*stage->bindless_set)) {
+            return "the bindless table's slot is not free";
+        }
+        if (stage->push_constant_slot && !take(*stage->push_constant_slot)) {
+            return "the push constants' slot is not free";
+        }
+    }
+    std::size_t blocks = first.groups.size();
+    for (const BindGroupLayout& group : second.groups) {
+        const BindGroupLayout* shared = first.find(group.name);
+        if (shared == nullptr) {
+            ++blocks;
+        } else if (shared->entries != group.entries) {
+            return "the stages declare the parameter block '" + group.name + "' differently";
+        }
+    }
+    if (blocks > kMaxBindGroups) {
         return "a pipeline has at most 3 parameter blocks";
     }
     return {};

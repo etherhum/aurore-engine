@@ -105,6 +105,46 @@ TEST_CASE("The stages of a pipeline share identical blocks and refuse conflictin
                     .empty());
 }
 
+TEST_CASE("Each Metal stage has its own slots and shares the fields of a block",
+          "[rhi][bind_group]") {
+    // The push constants of one stage sit where the other has a block, and `view` moves.
+    const ShaderBindings vertex{
+        .groups = {block("view", 1)}, .bindless_set = std::nullopt, .push_constant_slot = 0};
+    const ShaderBindings fragment{.groups = {block("view", 0), block("material", 1)},
+                                  .bindless_set = 2,
+                                  .push_constant_slot = 3};
+    CHECK(stage_slots_error(vertex, fragment).empty());
+    CHECK(stage_slots_error(fragment, vertex).empty());
+    ShaderBindings sets = vertex;
+    CHECK_FALSE(add_stage_bindings(sets, fragment).empty()); // one numbering in Vulkan
+
+    // Three blocks, the table and the push constants pass the four sets of Vulkan.
+    const ShaderBindings full{.groups = {block("a", 0), block("b", 1), block("c", 2)},
+                              .bindless_set = 4,
+                              .push_constant_slot = 3};
+    CHECK(stage_slots_error(full).empty());
+    ShaderBindings full_sets;
+    CHECK_FALSE(add_stage_bindings(full_sets, full).empty());
+
+    BindGroupLayout changed = block("view", 0);
+    changed.entries[0].kind = BindingKind::ReadOnlyBuffer;
+    CHECK_FALSE(stage_slots_error(vertex, {.groups = {changed}, .bindless_set = {}}).empty());
+    const auto refused = [](const ShaderBindings& stage) {
+        // As either stage.
+        return !stage_slots_error(stage).empty() && !stage_slots_error({}, stage).empty();
+    };
+    CHECK(refused({.groups = {block("a", 0), block("b", 0)}, .bindless_set = std::nullopt}));
+    CHECK(refused({.groups = {block("a", 0)}, .bindless_set = 0}));
+    CHECK(refused(
+        {.groups = {block("a", 0)}, .bindless_set = std::nullopt, .push_constant_slot = 0}));
+    CHECK(refused({.groups = {}, .bindless_set = 1, .push_constant_slot = 1}));
+    CHECK_FALSE(refused({.groups = {block("a", kMetalBufferSlots - 1)}, .bindless_set = {}}));
+    CHECK(refused({.groups = {block("a", kMetalBufferSlots)}, .bindless_set = std::nullopt}));
+    // The blocks are counted over the pipeline.
+    CHECK_FALSE(stage_slots_error(full, {.groups = {block("d", 0)}, .bindless_set = {}}).empty());
+    CHECK(stage_slots_error(full, {.groups = {block("c", 0)}, .bindless_set = {}}).empty());
+}
+
 TEST_CASE("A group gives every field of the block one value of its kind", "[rhi][bind_group]") {
     World world;
     const ImageHandle image = world.add_image({.usage = kStorageUsage});

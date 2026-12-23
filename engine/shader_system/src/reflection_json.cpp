@@ -41,6 +41,29 @@ ResourceKind classify_resource_type(const Json& type) {
     return ResourceKind::SampledImage;
 }
 
+// Whether `param` is a push-constant block. SPIR-V says so. Metal has no push constants: slangc
+// writes the block as an ordinary constant buffer. The shaders declare no other one, since every
+// other parameter belongs to a parameter block.
+bool is_push_constants(const Json& param) {
+    const std::string binding = param.value("binding", Json::object()).value("kind", "");
+    return binding == "pushConstantBuffer" ||
+           (binding == "constantBuffer" &&
+            param.value("type", Json::object()).value("kind", "") == "constantBuffer");
+}
+
+// The buffer slot of a push-constant block in Metal. The index SPIR-V gives counts blocks: it is
+// not a slot.
+void parse_push_constant_slot(const Json& param, rhi::ShaderBindings& out) {
+    if (!is_push_constants(param) || param.at("binding").at("kind") != "constantBuffer") {
+        return;
+    }
+    if (out.push_constant_slot) {
+        throw std::runtime_error("aurore::shader_system: '" + param.value("name", "") +
+                                 "' is a second constant buffer outside a parameter block");
+    }
+    out.push_constant_slot = param.at("binding").value("index", 0U);
+}
+
 // Attempts to turn one raw reflection JSON parameter object into a
 // ShaderParameter. Returns std::nullopt for parameters this parser
 // deliberately does not track (varying inputs/outputs, Slang's
@@ -90,7 +113,7 @@ std::optional<ShaderParameter> parse_parameter(const Json& param) {
         return out;
     }
 
-    if (binding_kind == "pushConstantBuffer") {
+    if (is_push_constants(param)) {
         ShaderParameter out;
         out.name = name;
         out.kind = ResourceKind::PushConstant;
@@ -254,6 +277,7 @@ void collect_parameters(const Json& array, ReflectionData& out) {
         if (parse_block(param, out.bindings)) {
             continue;
         }
+        parse_push_constant_slot(param, out.bindings);
         if (auto parsed = parse_parameter(param)) {
             out.parameters.push_back(std::move(*parsed));
         }
@@ -287,6 +311,9 @@ ReflectionData parse_reflection_json(std::string_view json_text) {
         for (const Json& entry_point : root.at("entryPoints")) {
             if (entry_point.contains("parameters")) {
                 collect_parameters(entry_point.at("parameters"), result);
+            }
+            if (entry_point.contains("threadGroupSize")) {
+                entry_point.at("threadGroupSize").get_to(result.bindings.thread_group_size);
             }
         }
     }

@@ -27,6 +27,16 @@ struct Probe {
     std::string name; // "textured_mesh.frag DEBUG_HEATMAP=0,..."
     shader_system::CompileRequest request;
     std::string error; // empty = it compiled
+    shader_system::ReflectionData reflection;
+
+    // The reflection slangc wrote, beside the code.
+    [[nodiscard]] std::filesystem::path reflection_path() const {
+        const std::string suffix =
+            shader_system::PermutationCombination{.defines = request.defines}.suffix();
+        return request.intermediate_dir /
+               core::path_from_utf8(core::to_utf8(request.source_path.filename()) +
+                                    (suffix.empty() ? "" : "." + suffix) + ".json");
+    }
 };
 
 inline shader_system::ShaderStage stage_of(const std::string& name) {
@@ -70,13 +80,14 @@ inline std::vector<Probe> every_permutation(rhi::ShaderFormat format) {
                                           .entry_point = "main",
                                           .defines = combination.defines,
                                           .intermediate_dir = dir},
-                              .error = {}});
+                              .error = {},
+                              .reflection = {}});
         }
     }
     return probes;
 }
 
-// Compiles them on up to 8 threads and fills their `error`.
+// Compiles them on up to 8 threads and fills their `error` and `reflection`.
 inline void compile_all(std::vector<Probe>& probes) {
     std::atomic<std::size_t> next{0};
     std::vector<std::jthread> workers;
@@ -86,7 +97,7 @@ inline void compile_all(std::vector<Probe>& probes) {
         workers.emplace_back([&] {
             for (std::size_t at = next++; at < probes.size(); at = next++) {
                 try {
-                    static_cast<void>(shader_system::compile(probes[at].request));
+                    probes[at].reflection = shader_system::compile(probes[at].request).reflection;
                 } catch (const std::exception& error) {
                     probes[at].error = error.what();
                 }
