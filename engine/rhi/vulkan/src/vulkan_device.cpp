@@ -3,6 +3,7 @@
 #include <aurore/core/utf8.hpp>
 
 #include <cstring>
+#include <exception>
 #include <stb_image.h>
 
 #include "vulkan_readback.hpp"
@@ -643,16 +644,23 @@ bool VulkanDevice::render_frame(const std::function<void(CommandList&)>& record_
     // From here to the submission the fence is unsignalled and the acquire semaphore pending: a
     // failure still submits and presents a minimal frame, or the next wait on this slot would never
     // return (ADR-0043 Decision 7). Every unwound scope (labels, a rendering pass) has finished
-    // with the command buffer when the handler resets it.
+    // with the command buffer when the recovery resets it. The recovery and the rethrow run after
+    // the handlers, not inside them (TD-0005).
+    std::exception_ptr failure;
     try {
         record_frame(image_index, record_commands);
         submit_frame(frame, image_index);
     } catch (const DeviceLostError&) {
         device_lost_ = true;
-        throw;
+        failure = std::current_exception();
     } catch (...) {
-        recover_frame(frame, image_index);
-        throw;
+        failure = std::current_exception();
+    }
+    if (failure) {
+        if (!device_lost_) {
+            recover_frame(frame, image_index);
+        }
+        std::rethrow_exception(failure);
     }
 
     VK_CHECK(present_frame(image_index));

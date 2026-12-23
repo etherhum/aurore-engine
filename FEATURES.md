@@ -812,9 +812,9 @@ Bundle (APPROVED 2026-12-17, [ADR-0044](docs/decisions/ADR-0044-graph-frame-pipe
 
 Bundle (APPROVED 2026-12-17, [ADR-0045](docs/decisions/ADR-0045-jobs-physics-scale-asset-residency.md)): `.specify/specs/0046-jobs-and-scale/` (spec R1-R7, plan, research, tasks T001-T008).
 
-- [ ] F4701 — M46 cross-platform foundations with Windows as primary, Apple Silicon
+- [x] F4701 — M46 cross-platform foundations with Windows as primary, Apple Silicon
       CPU tests and tooling, native windows and input, ImGui via RHI, task selection
       by host and protected delivery from either machine.
 
-Bundle (APPROVED 2026-12-21, [ADR-0047](docs/decisions/ADR-0047-cross-platform-foundations.md) and [ADR-0048](docs/decisions/ADR-0048-host-aware-delivery.md)) in [0047-cross-platform](.specify/specs/0047-cross-platform/spec.md) with R1–R7 and 21 tasks.
+Bundle (APPROVED 2026-12-21, [ADR-0047](docs/decisions/ADR-0047-cross-platform-foundations.md) and [ADR-0048](docs/decisions/ADR-0048-host-aware-delivery.md)) in [0047-cross-platform](.specify/specs/0047-cross-platform/spec.md) with R1–R7 and 22 tasks.
 

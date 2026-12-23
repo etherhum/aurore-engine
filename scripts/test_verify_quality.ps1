@@ -55,10 +55,12 @@ try {
         "c.obj: #deps 1, deps mtime 1 (VALID)`n    ../engine/c.cpp`n`ne.obj: #deps 0, deps mtime 1 (VALID)`n"
     Write-Fixture 'deps.txt' $deps
     # The stubs: clang-tidy logs its unit and fails when the unit contains BAD.
+    # The unit is the last argument: cmd splits -p=<folder> at the equals sign when it has no space.
     if ($IsWindows) {
         Write-Fixture 'bin/ninja.cmd' "@type `"$root\deps.txt`"`r`n"
         Write-Fixture 'bin/clang-tidy.cmd' ("@if `"%1`"==`"--version`" (type `"$root\version.txt`" & exit /b 0)`r`n" +
-            "@echo %~2>> `"$root\calls.log`"`r`n@findstr /c:BAD `"%~2`" >nul && exit /b 1`r`n@exit /b 0`r`n")
+            "@for %%a in (%*) do @set `"unit=%%~a`"`r`n" +
+            "@echo %unit%>> `"$root\calls.log`"`r`n@findstr /c:BAD `"%unit%`" >nul && exit /b 1`r`n@exit /b 0`r`n")
     } else {
         Write-Fixture 'bin/ninja' "#!/bin/sh`ncat '$root/deps.txt'`n"
         Write-Fixture 'bin/clang-tidy' ("#!/bin/sh`nif [ `"`$1`" = --version ]; then cat '$root/version.txt'; exit 0; fi`n" +
@@ -105,6 +107,31 @@ try {
     Write-Fixture 'engine/e.cpp' 'int e;'
     $parts = @(1..3 | ForEach-Object { (Invoke-Tidy @('-Shard', "$_/3")).Units -split ',' } | Where-Object { $_ } | Sort-Object) -join ','
     Assert-Run 'parts-cover-each-unit-once' ([pscustomobject]@{ Units = $parts; Code = 0; Output = '' }) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
+    if ($IsMacOS) {
+        # CMake records the accent of a folder as one character, and macOS can return it as two.
+        $recorded = Join-Path $root "projet `u{E9}t`u{E9}"
+        New-Item -ItemType Directory -Force -Path $recorded | Out-Null
+        foreach ($name in 'scripts', 'engine', 'build') { Copy-Item -Recurse -LiteralPath (Join-Path $root $name) $recorded }
+        $database = (Get-Content -Raw (Join-Path $root 'build/compile_commands.json') | ConvertFrom-Json)
+        foreach ($entry in $database) {
+            $entry.directory = Join-Path $recorded 'build'
+            $entry.file = Join-Path $recorded "engine/$([IO.Path]::GetFileName($entry.file))"
+        }
+        [IO.File]::WriteAllText((Join-Path $recorded 'build/compile_commands.json'), (ConvertTo-Json $database))
+        Write-Fixture 'changed.txt' "engine/shared.hpp`n"
+        foreach ($case in @(
+                @{ Name = 'accented-folder'; Home = $recorded; Units = 'a.cpp,b.cpp,d.cpp,e.cpp'; Code = 0 },
+                @{ Name = 'another-source-folder-is-refused'; Home = $root; Units = ''; Code = 1 })) {
+            [IO.File]::WriteAllText((Join-Path $recorded 'build/CMakeCache.txt'), "CMAKE_HOME_DIRECTORY:INTERNAL=$($case.Home)`n")
+            $log = Join-Path $root 'calls.log'
+            if (Test-Path $log) { Remove-Item $log }
+            $script = Join-Path $recorded.Normalize([Text.NormalizationForm]::FormD) 'scripts/verify_quality.ps1'
+            $output = @(& pwsh -NoProfile -File $script -Check Tidy -BuildDirectory build -Jobs 1 -ChangedPathsFile (Join-Path $root 'changed.txt') 2>&1)
+            $code = $LASTEXITCODE
+            $units = @(if (Test-Path $log) { Get-Content $log | ForEach-Object { [IO.Path]::GetFileName($_.Trim()) } | Sort-Object }) -join ','
+            Assert-Run $case.Name ([pscustomobject]@{ Units = $units; Code = $code; Output = $output -join "`n" }) $case.Units $case.Code
+        }
+    }
     # One LLVM formats and analyzes on both hosts, so the two pins change together.
     $pins = @(@('.github/actions/setup-windows/install.ps1', "(?m)^\`$llvmVersion = '([0-9.]+)'"), @('scripts/bootstrap_mac.sh', '(?m)^llvm_version=([0-9.]+)') |
         ForEach-Object { [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "../$($_[0])")), $_[1]).Groups[1].Value })

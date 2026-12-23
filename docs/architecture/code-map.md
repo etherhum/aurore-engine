@@ -44,7 +44,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
-| `rhi` | core, platform_common | 48 | 8250 | 103k |
+| `rhi` | core, platform_common | 48 | 8263 | 103k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1955 | 22k |
@@ -97,7 +97,7 @@ Read these in ranges.
 | `engine/render_graph/src/render_graph.cpp` | 877 |
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
 | `samples/atmosphere_check/main.cpp` | 776 |
-| `engine/rhi/vulkan/src/vulkan_device.cpp` | 758 |
+| `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
 | `engine/scene_io/src/scene.cpp` | 718 |
 | `engine/scene_io/src/component_serialization.cpp` | 625 |
 

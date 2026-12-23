@@ -67,6 +67,21 @@ if ($Check -eq 'Format') {
     $tool = (Get-Command clang-tidy -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     if (-not [IO.Path]::IsPathRooted($BuildDirectory)) { $BuildDirectory = Join-Path $repoRoot $BuildDirectory }
     $BuildDirectory = (Resolve-Path -LiteralPath $BuildDirectory).Path
+    if ($IsMacOS) {
+        # macOS can give this folder another spelling than CMake recorded: an accent in one character
+        # or two, /private/tmp or /tmp. Every path below then follows CMake's.
+        function Get-FolderKey([string]$Path) { $Path.Normalize() -replace '^/private(?=/(?:tmp|var)/)', '' }
+        $cache = Join-Path $BuildDirectory 'CMakeCache.txt'
+        $recorded = if (Test-Path -LiteralPath $cache) {
+            (Select-String -LiteralPath $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$' | Select-Object -First 1).Matches.Groups[1].Value
+        }
+        if ($recorded -and (Get-FolderKey $recorded) -ceq (Get-FolderKey $repoRoot)) {
+            if ($BuildDirectory.StartsWith("$repoRoot/", [StringComparison]::Ordinal)) {
+                $BuildDirectory = $recorded + $BuildDirectory.Substring($repoRoot.Length)
+            }
+            $repoRoot = $recorded
+        }
+    }
     $database = Join-Path $BuildDirectory 'compile_commands.json'
     $entries = @(Get-Content -LiteralPath $database -Raw | ConvertFrom-Json)
     $ownedPaths = @($sourceRoots | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $repoRoot $_)) + [IO.Path]::DirectorySeparatorChar })
