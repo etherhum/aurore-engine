@@ -72,3 +72,10 @@ Same scenario, machine and build as above.
   descriptor pool or pipeline of its own). UI buffers 393,216 B as calculated above; the atlas is
   the same 512 x 128 texture.
 
+## At the M46 convergence (0047:T018)
+
+Measured 2026-12-23 on `5e3e02c` with the T013 patch, same scenario, machine and build, two runs.
+Each window of frames 241-1200: UI CPU 0.186-0.192 ms, UI pass GPU 0.058 ms, 4110 vertices,
+6615 indices, 22 draws, 437,964,800 B of device memory. No regression since T013;
+[TD-0013](../technical-debt.md) stays open.
+
