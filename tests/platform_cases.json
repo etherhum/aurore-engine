@@ -110,6 +110,12 @@
     },
     {
         "host": "mac",
+        "source": "test_metal_barriers.cpp",
+        "reason": "Private to the Metal backend. test_gpu_barriers.cpp covers the public contract.",
+        "check": "aurore_tests in macos-debug and macos-asan"
+    },
+    {
+        "host": "mac",
         "source": "test_metal_device.cpp",
         "reason": "Private to the Metal backend. Its hidden [gpu] cases need a GPU with Metal 4.",
         "check": "aurore_tests in macos-debug and macos-asan, and the hidden [gpu] run on a Mac"
