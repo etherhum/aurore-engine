@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -186,6 +187,7 @@ void VulkanUploadService::flush() {
 
 void VulkanUploadService::submit_and_wait(const std::function<void(VkCommandBuffer)>& record) {
     const std::size_t job = begin_commands();
+    std::exception_ptr failure; // rethrown after the handler, not inside it (TD-0005)
     try {
         record(commands_[job].buffer);
         VK_CHECK(vkEndCommandBuffer(commands_[job].buffer));
@@ -193,8 +195,11 @@ void VulkanUploadService::submit_and_wait(const std::function<void(VkCommandBuff
         end_batch();
         submit(job);
     } catch (...) {
+        failure = std::current_exception();
+    }
+    if (failure) {
         commands_[job].value = 0;
-        throw;
+        std::rethrow_exception(failure);
     }
     wait(submitted_);
 }

@@ -179,12 +179,13 @@ shader-system/toolchain; no loss of sanitizer coverage or exception contract.**
   `0xc0000409` on the first Ready run, and it now uses a scope guard like `EnvironmentBuilder`.
 - **Spread (2026-12-21, first hosted CI run):** the non-inlined helper of the reflection parser was not enough with the
   newer compiler of the GitHub image. The parser now throws after its handler too, and the helper is gone.
-- **Follow-up (0046:T008):** [T005](../.specify/specs/0046-jobs-and-scale/tasks.md)
-  observed a clang-asan abort during the hidden GPU frame recovery test in
-  `recover_frame`. The standard sanitizer suite excludes these GPU cases.
-  The relationship to this compiler issue is unconfirmed. Reproduce with
-  `aurore_tests.exe "[gpu]"` on the sanitizer build and capture the native stack
-  before attributing it to the same cause.
+- **Spread (2026-12-23, 0047:T018), closes the 0046:T008 follow-up:** three hidden GPU cases aborted in
+  clang-asan as `stack-overflow`: two in `recover_frame`, called from a handler of `render_frame`, and one at the
+  `throw;` of `VulkanUploadService::submit_and_wait`. A stack of 8 MB instead of 1 MB changed nothing, so the stack
+  was not full. Both functions now keep the exception, leave the handler, then recover and rethrow. All ten
+  `aurore_tests.exe "[gpu]"` cases pass in clang-asan. CI has no GPU and still does not run them. Other handlers in
+  `engine/rhi/vulkan/src` clean up and rethrow inside the handler; no test reaches them, so apply the same change
+  if one aborts.
 
 ### TD-0006 — Retained static-analysis advice needs scoped triage
 
