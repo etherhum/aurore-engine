@@ -13,7 +13,7 @@ Status: IN_PROGRESS
 
 ## Atomic tasks
 
-- [ ] T001 — Give push constants one layout in SPIR-V and Metal.
+- [~] T001 — Give push constants one layout in SPIR-V and Metal.
   Weight: heavy
   Host: windows
   Depends on: none
