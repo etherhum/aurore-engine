@@ -184,6 +184,7 @@ Read these in ranges.
   types. Change the Slang module, never a generated header. A new module is listed in that
   CMake file; `tests/test_gpu_layouts.cpp` refuses a record or push constant defined in a shader.
   Field defaults are `[CppDefault("...")]` attributes.
+  Push constants take a `PackedFloat3` (`layouts/packed.slang`), never a `float3`: Metal gives that 16 bytes.
 - The stored plants and the generated grass (`grass_logic.hpp`) draw through
   `CommandList::draw_indexed_indirect` from GPU-written buffers.
 - Keep a residency handle while using an asset. The manager evicts unreferenced assets under

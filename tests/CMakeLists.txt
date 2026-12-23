@@ -109,7 +109,6 @@ add_executable(aurore_cpu_tests
     test_shader_permutation.cpp
     test_shader_cache.cpp
     test_shader_library.cpp
-    test_gpu_layouts.cpp
     test_rhi_types.cpp
     test_editor_gpu_timing.cpp
     test_sampled_image.cpp
@@ -217,42 +216,16 @@ target_compile_definitions(aurore_cpu_tests
         AURORE_IMAGE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/images"
         AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
         AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
-        AURORE_GPU_LAYOUT_PROBES_DIR="${CMAKE_BINARY_DIR}/engine/gpu_layouts/probes"
 )
 target_link_libraries(aurore_cpu_tests
     PRIVATE
         aurore_editor_core
         aurore_cli_core
         aurore_engine_cpu
-        aurore_gpu_layout_gen_core
         aurore_compiler_options
         Catch2::Catch2WithMain
 )
 
-# The shader directories test_gpu_layouts.cpp walks: every one whose shaders use a layout module.
-set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
-# Shaders that no other target of this configuration builds, compiled here for that walk only.
-set(_aurore_layout_shaders "")
-if (AURORE_BUILD_SAMPLES AND NOT APPLE)
-    foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
-        string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
-        add_dependencies(aurore_cpu_tests ${_aurore_sample}_shaders)
-    endforeach ()
-else ()
-    # Without those samples, the shaders that use the records of layouts/demo.slang.
-    list(APPEND _aurore_layout_shaders
-        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_check.frag.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/volume_demo.frag.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/volume_demo_volume.comp.slang"
-        "${CMAKE_SOURCE_DIR}/shaders/volume_demo_sky.comp.slang")
-endif ()
-string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/editor/ui/shaders\"")
-add_dependencies(aurore_cpu_tests aurore_editor_ui_shaders)
-if (_aurore_layout_shaders)
-    aurore_compile_shaders(aurore_cpu_tests SOURCES ${_aurore_layout_shaders})
-    string(APPEND _aurore_shader_dirs ", \"${CMAKE_CURRENT_BINARY_DIR}/shaders\"")
-endif ()
-target_compile_definitions(aurore_cpu_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
 target_include_directories(aurore_cpu_tests BEFORE PRIVATE "${_neutral_dir}")
 add_dependencies(aurore_cpu_tests aurore_rhi_consumer aurore_platform_consumer)
 
@@ -264,6 +237,7 @@ target_include_directories(aurore_cpu_tests SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 add_executable(aurore_shader_tests
     test_host_process.cpp
     test_shader_compiler.cpp
+    test_gpu_layouts.cpp
     test_metal_probe.cpp
     test_hot_reload_watcher.cpp
     test_shader_ports.cpp
@@ -271,19 +245,44 @@ add_executable(aurore_shader_tests
 target_compile_definitions(aurore_shader_tests PRIVATE
     AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
     AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
+    AURORE_GPU_LAYOUT_PROBES_DIR="${CMAKE_BINARY_DIR}/engine/gpu_layouts/probes"
     AURORE_METAL_PROBE_LIST="${CMAKE_SOURCE_DIR}/.specify/specs/0044-backend-neutral-rhi/metal-probe-failures.txt"
 )
 if (APPLE)
     # The Metal libraries of the build (test_metal_library.cpp).
     target_sources(aurore_shader_tests PRIVATE test_metal_library.cpp)
     target_compile_definitions(aurore_shader_tests PRIVATE
-        "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}"
         AURORE_DEVELOPER_DIR="${AURORE_DEVELOPER_DIR}")
-    add_dependencies(aurore_shader_tests aurore_cpu_tests)
 endif()
+# The shader directories test_gpu_layouts.cpp and test_metal_library.cpp walk: every one whose
+# shaders use a layout module.
+set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
+# Shaders that no other target of this configuration builds, compiled here for that walk only.
+set(_aurore_layout_shaders "")
+if (AURORE_BUILD_SAMPLES AND NOT APPLE)
+    foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
+        string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
+        add_dependencies(aurore_shader_tests ${_aurore_sample}_shaders)
+    endforeach ()
+else ()
+    # Without those samples, the shaders that use the records of layouts/demo.slang.
+    list(APPEND _aurore_layout_shaders
+        "${CMAKE_SOURCE_DIR}/shaders/atmosphere_check.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/volume_demo.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/volume_demo_volume.comp.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/volume_demo_sky.comp.slang")
+endif ()
+string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/editor/ui/shaders\"")
+add_dependencies(aurore_shader_tests aurore_editor_ui_shaders)
+if (_aurore_layout_shaders)
+    aurore_compile_shaders(aurore_shader_tests SOURCES ${_aurore_layout_shaders})
+    string(APPEND _aurore_shader_dirs ", \"${CMAKE_CURRENT_BINARY_DIR}/shaders\"")
+endif ()
+target_compile_definitions(aurore_shader_tests PRIVATE "AURORE_BUILT_SHADER_DIRS=${_aurore_shader_dirs}")
 # Private headers: the process and directory layers of the host.
 target_include_directories(aurore_shader_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/shader_system/src")
 target_link_libraries(aurore_shader_tests PRIVATE aurore_shader_tools aurore_engine_cpu
+    aurore_gpu_layout_gen_core
     aurore_compiler_options Catch2::Catch2WithMain)
 
 # Keep the existing Windows entry point for hidden [gpu] runs and the

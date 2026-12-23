@@ -1,3 +1,5 @@
+#include <aurore/gpu_layouts/frame.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_exception.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -14,6 +16,7 @@
 #include <vector>
 
 #include "../tools/gpu_layout_gen/layout_gen.hpp"
+#include "shader_permutations.hpp"
 
 namespace {
 
@@ -80,15 +83,6 @@ using Fields = std::map<std::string, std::pair<std::size_t, std::size_t>>;
         result.emplace(f.at("name").get<std::string>(),
                        std::pair{binding.at("offset").get<std::size_t>(),
                                  binding.at("size").get<std::size_t>()});
-    }
-    return result;
-}
-
-// Field name to offset. The sizes differ in Metal for a float3 (16 bytes) that a scalar follows.
-[[nodiscard]] std::map<std::string, std::size_t> offsets_of(const Fields& fields) {
-    std::map<std::string, std::size_t> result;
-    for (const auto& [name, place] : fields) {
-        result.emplace(name, place.first);
     }
     return result;
 }
@@ -160,6 +154,24 @@ TEST_CASE("the generated struct reproduces the shader's offsets, gaps and stride
     CHECK_THAT(header, ContainsSubstring("static_assert(offsetof(Record, albedo) == 16);"));
 }
 
+TEST_CASE("a packed float3 becomes a float[3] without a gap", "[gpu_layouts]") {
+    // layouts/packed.slang: 12 B aligned to 4, so it may start anywhere.
+    const json packed = {{"kind", "struct"},
+                         {"name", "PackedFloat3"},
+                         {"fields", json::array({field("x", scalar("float32"), 0, 4),
+                                                 field("y", scalar("float32"), 4, 4),
+                                                 field("z", scalar("float32"), 8, 4)})}};
+    const json fields = {field("index", scalar("uint32"), 0, 4), field("position", packed, 4, 12)};
+    const std::string header =
+        emit_header({.name = "m", .constants = {}, .structs = {"Record"}},
+                    reflection_of(json::array({layout_parameter("Record", fields, 16)})));
+    CHECK_THAT(header, ContainsSubstring("struct Record {\n"
+                                         "    std::uint32_t index = {};\n"
+                                         "    float position[3] = {};\n"
+                                         "};\n"
+                                         "static_assert(sizeof(Record) == 16);\n"));
+}
+
 TEST_CASE("a layout without an exact C++ form is refused", "[gpu_layouts]") {
     const auto emit = [](const json& fields) {
         return emit_header({.name = "m", .constants = {}, .structs = {"Record"}},
@@ -187,8 +199,8 @@ TEST_CASE("every built shader takes its shared records and push constants from t
     std::map<std::string, Fields> layouts;
     const std::filesystem::path sources = std::filesystem::path(AURORE_SHADERS_DIR) / "layouts";
     for (const auto& source : std::filesystem::directory_iterator(sources)) {
-        if (source.path().stem() == "attributes") {
-            continue; // the generator's own attributes
+        if (source.path().stem() == "attributes" || source.path().stem() == "packed") {
+            continue; // what the layout modules import: no record of their own
         }
         std::filesystem::path probe =
             std::filesystem::path(AURORE_GPU_LAYOUT_PROBES_DIR) / source.path().filename();
@@ -204,13 +216,16 @@ TEST_CASE("every built shader takes its shared records and push constants from t
         });
     }
     REQUIRE(layouts.contains("LightData"));
+    // The generated header is the one of these reflections.
+    using aurore::gpu_layouts::LitPushConstants;
     REQUIRE(layouts.contains("LitPushConstants"));
+    CHECK(layouts.at("LitPushConstants").at("camera_position").first ==
+          offsetof(LitPushConstants, camera_position));
 
     // The probes lay a record out as a storage buffer element; the shaders also use it as a
     // push-constant block. Both must agree with the header, in every permutation.
     std::set<std::string> used;
-    std::set<std::string> different_in_metal;
-    bool has_metal = false;
+    std::vector<std::filesystem::path> metal_reflections;
     for (const std::filesystem::path directory : {AURORE_BUILT_SHADER_DIRS}) {
         const json manifest = read_json(directory / "manifest.json");
         for (const json& shader : manifest.at("shaders")) {
@@ -227,16 +242,8 @@ TEST_CASE("every built shader takes its shared records and push constants from t
             });
             // A Mac also builds Metal libraries, which read the same C++ records.
             if (formats.contains("metallib")) {
-                const auto metal = formats.at("metallib").at("reflection").get<std::string>();
-                visit_structs(read_json(directory / metal),
-                              [&](const std::string& name, const json& fields) {
-                                  const auto layout = layouts.find(name);
-                                  if (layout != layouts.end() &&
-                                      offsets_of(fields_of(fields)) != offsets_of(layout->second)) {
-                                      different_in_metal.insert(name);
-                                  }
-                              });
-                has_metal = true;
+                metal_reflections.push_back(
+                    directory / formats.at("metallib").at("reflection").get<std::string>());
             }
             for (const json& parameter : reflection.at("parameters")) {
                 const json& type = parameter.at("type");
@@ -256,12 +263,35 @@ TEST_CASE("every built shader takes its shared records and push constants from t
         CAPTURE(name);
         CHECK(used.contains(name)); // a layout no shader uses any more
     }
-    // KI-0026: a float3 in Metal push constants takes 16 bytes. This list may only shrink.
-    if (has_metal) {
-        CHECK(different_in_metal ==
-              std::set<std::string>{"AerialPerspectivePushConstants", "BackgroundPushConstants",
-                                    "FogInjectPushConstants", "LitPushConstants",
-                                    "PostPushConstants", "SkyCubePushConstants",
-                                    "TerrainShadowPushConstants"});
+
+    // Elsewhere slangc alone gives the Metal reflections, beside the sources it writes.
+    if (metal_reflections.empty()) {
+        std::vector<aurore::test::Probe> probes =
+            aurore::test::every_permutation(aurore::rhi::ShaderFormat::MetalSource);
+        aurore::test::compile_all(probes);
+        for (const aurore::test::Probe& probe : probes) {
+            INFO(probe.name << "\n" << probe.error);
+            REQUIRE(probe.error.empty());
+        }
+        for (const auto& file :
+             std::filesystem::directory_iterator(probes.front().request.intermediate_dir)) {
+            if (file.path().extension() == ".json") {
+                metal_reflections.push_back(file.path());
+            }
+        }
+        REQUIRE(metal_reflections.size() == probes.size());
     }
+    std::set<std::string> used_in_metal;
+    for (const std::filesystem::path& file : metal_reflections) {
+        CAPTURE(file);
+        visit_structs(read_json(file), [&](const std::string& name, const json& fields) {
+            if (const auto layout = layouts.find(name); layout != layouts.end()) {
+                // A float3 in push constants takes 16 bytes in Metal: use PackedFloat3 (KI-0026).
+                CAPTURE(name);
+                CHECK(fields_of(fields) == layout->second);
+                used_in_metal.insert(name);
+            }
+        });
+    }
+    CHECK(used_in_metal == used);
 }

@@ -51,7 +51,7 @@ float3 apply_aerial_perspective(float3 color, float2 uv, float3 world_position, 
     }
     const float size = float(kAtmosphereAerialPerspectiveSize);
     const float distance =
-        length(world_position - pc.camera_position) * kAtmosphereKilometresPerSceneUnit;
+        length(world_position - pc.camera_position.xyz) * kAtmosphereKilometresPerSceneUnit;
     const float w = aerial_perspective_slice_coordinate(distance);
     const float first = 0.5 / size;
     const float weight = saturate(w / first);
@@ -111,7 +111,7 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
         }
         // lighting::analytic_height_fog: albedo * incident * (1 - T) seen from analytic_start.
         const float depth = height_fog_optical_depth(
-            params, pc.camera_position + direction * analytic_start, direction,
+            params, pc.camera_position.xyz + direction * analytic_start, direction,
             distance - analytic_start);
         const float beyond = exp(-depth);
         const float scattered = depth < 1e-3 ? depth * (1.0 - 0.5 * depth) : 1.0 - beyond;
@@ -136,7 +136,7 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
     if (depth > 0.0) {
         const float4 world = mul(float4(uv * 2.0 - 1.0, depth, 1.0), pc.inverse_view_projection);
         const float3 position = world.xyz / world.w;
-        const float3 offset = position - pc.camera_position;
+        const float3 offset = position - pc.camera_position.xyz;
         const float distance = length(offset);
         color = apply_fog(color, uv, offset / max(distance, 1e-6), distance, exposure);
         color = apply_aerial_perspective(color, uv, position, exposure);
@@ -145,7 +145,7 @@ float3 apply_fog(float3 color, float2 uv, float3 direction, float distance, floa
         // (far_plane carries SceneRenderer's background_fog_distance, ADR-0036 section 4).
         const float4 far_point =
             mul(float4(uv * 2.0 - 1.0, 0.5, 1.0), pc.inverse_view_projection);
-        const float3 direction = normalize(far_point.xyz / far_point.w - pc.camera_position);
+        const float3 direction = normalize(far_point.xyz / far_point.w - pc.camera_position.xyz);
         color = apply_fog(color, uv, direction, pc.far_plane, exposure);
     }
     return float4(aces_approx(color), 1.0);

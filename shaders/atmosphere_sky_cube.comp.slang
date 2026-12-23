@@ -34,15 +34,15 @@ static const float kHalfFloatMax = 65504.0;
     // The sky-view mapping reads only the planet radius of the record.
     AtmosphereParams params = {};
     params.bottom_radius = pc.bottom_radius;
-    params.camera_position = pc.camera_position;
+    params.camera_position = pc.camera_position.xyz;
 
-    const float r = length(pc.camera_position);
-    const float3 up = r > 0.0 ? pc.camera_position / r : float3(0.0, 1.0, 0.0);
+    const float r = length(pc.camera_position.xyz);
+    const float3 up = r > 0.0 ? pc.camera_position.xyz / r : float3(0.0, 1.0, 0.0);
     const float mu = dot(ray, up);
     // The azimuth relative to the sun, about the local up vector (1 when either is vertical), as
     // environment_background.frag.slang computes it.
     const float3 ray_flat = ray - up * mu;
-    const float3 sun_flat = pc.sun_direction - up * dot(pc.sun_direction, up);
+    const float3 sun_flat = pc.sun_direction.xyz - up * dot(pc.sun_direction.xyz, up);
     const float flat_lengths = length(ray_flat) * length(sun_flat);
     const float cos_azimuth =
         flat_lengths > 1e-6 ? clamp(dot(ray_flat, sun_flat) / flat_lengths, -1.0, 1.0) : 1.0;
@@ -55,6 +55,6 @@ static const float kHalfFloatMax = 65504.0;
     const float2 uv = float2(lookup_uv_from_unit(unit.x, float(width)),
                              lookup_uv_from_unit(unit.y, float(height)));
     const float3 radiance =
-        pass.skyView.SampleLevel(pass.linear_clamp, float3(uv, 0.0), 0.0).rgb * pc.sun_illuminance;
+        pass.skyView.SampleLevel(pass.linear_clamp, float3(uv, 0.0), 0.0).rgb * pc.sun_illuminance.xyz;
     pass.destination[id] = float4(clamp(radiance, 0.0, kHalfFloatMax), 1.0);
 }

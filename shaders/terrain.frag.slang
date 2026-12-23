@@ -254,7 +254,7 @@ float4 shade(FragmentInput input) {
     const float4 weights = layer_weights(params, input.uv);
     const float3 N = normalize(input.world_normal);
 
-    const float view_distance = length(world_position - pc.camera_position);
+    const float view_distance = length(world_position - pc.camera_position.xyz);
     const float far = saturate((view_distance - params.far_blend_start) /
                                max(params.far_blend_end - params.far_blend_start, 1e-3));
     // The steep-slope share of a triplanar layer, and the projection blend it uses: the top-down

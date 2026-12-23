@@ -64,7 +64,7 @@ float3 to_world(float3 local_position, float4 column0, float4 column1, float4 co
 float3 morphed_position(float4 position_morph, float3 translation, uint packed_range) {
     const float morph_start = half_to_float(packed_range & 0xFFFFu);
     const float morph_end = half_to_float(packed_range >> 16);
-    const float distance_to_camera = length(position_morph.xyz + translation - pc.camera_position);
+    const float distance_to_camera = length(position_morph.xyz + translation - pc.camera_position.xyz);
     const float factor =
         saturate((distance_to_camera - morph_start) / max(morph_end - morph_start, 1e-3));
     return float3(position_morph.x, lerp(position_morph.y, position_morph.w, factor),

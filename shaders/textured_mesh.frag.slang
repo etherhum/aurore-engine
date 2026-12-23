@@ -173,7 +173,7 @@ float4 shade(FragmentInput input) {
 
     // Preview-rig instance flag (bit 1): fixed lights, no sun/cluster/shadow read below.
     if ((input.instance_flags.x & 2u) != 0u) {
-        const float3 V = normalize(pc.camera_position - worldPosition);
+        const float3 V = normalize(pc.camera_position.xyz - worldPosition);
         return float4(preview_rig_color(N, V, albedo, perceptual_roughness * perceptual_roughness,
                                         metallic, occlusion),
                       kDisplayReferredAlpha);
