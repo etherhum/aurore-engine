@@ -47,7 +47,8 @@ struct ShaderParameter {
 struct ReflectionData {
     // Global parameters outside any parameter block.
     std::vector<ShaderParameter> parameters;
-    // The parameter blocks and the bindless table: what a pipeline's layout is built from.
+    // The parameter blocks, the bindless table, the push constants' slot in Metal and the
+    // thread-group size: what a pipeline is built from.
     rhi::ShaderBindings bindings;
 };
 
@@ -64,10 +65,12 @@ struct ReflectionData {
 //
 // A ParameterBlock becomes one rhi::BindGroupLayout with a field per entry, or the bindless table's
 // set when it holds an unbounded texture array (shaders/bindless.slang). For Metal the "set" is the
-// index of the block's argument buffer; the bindings are the same numbers.
+// index of the block's argument buffer; the bindings are the same numbers. Metal has no push
+// constants: a constant buffer outside a block is read as them.
 //
 // Throws std::runtime_error (wrapping the underlying JSON parse error)
-// if `json_text` is not valid JSON, or naming the field for a parameter
+// if `json_text` is not valid JSON, for a second constant buffer outside
+// a block in a Metal reflection, or naming the field for a parameter
 // block that holds something the RHI cannot bind: ordinary data, a
 // combined texture-sampler, a sized array, a nested block. Does not throw
 // for JSON that is merely missing fields this parser does not care about

@@ -1,8 +1,10 @@
 #include <aurore/shader_system/reflection.hpp>
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -219,6 +221,39 @@ TEST_CASE("parse_reflection_json gives a block the same slots on Metal",
                      aurore::rhi::TextureShape::Texture3D},
                     {"clamp", 1, aurore::rhi::BindingKind::Sampler}}};
     CHECK(data.bindings.groups.front() == expected);
+}
+
+TEST_CASE("parse_reflection_json reads the push constants' slot and the thread-group size",
+          "[shader_system][reflection]") {
+    const auto push_constants = [](const std::string& binding) {
+        return R"({"name": "pc", "binding": {"kind": ")" + binding + R"(", "index": 2},
+            "type": {"kind": "constantBuffer", "elementVarLayout":
+                {"binding": {"kind": "uniform", "offset": 0, "size": 96}}}})";
+    };
+    const auto shader = [](const std::string& parameters) {
+        return R"({"parameters": [)" + parameters +
+               R"(], "entryPoints": [{"name": "main", "threadGroupSize": [8, 4, 1]}]})";
+    };
+    const ReflectionData metal = parse_reflection_json(shader(push_constants("constantBuffer")));
+    CHECK(metal.bindings.push_constant_slot == 2U);
+    CHECK(metal.bindings.thread_group_size == std::array<std::uint32_t, 3>{8, 4, 1});
+    const ShaderParameter* pc = find_by_name(metal, "pc");
+    REQUIRE(pc != nullptr);
+    CHECK(pc->kind == ResourceKind::PushConstant);
+    CHECK(pc->push_constant_size == 96);
+
+    // The index of SPIR-V is not a slot.
+    const ReflectionData spirv =
+        parse_reflection_json(shader(push_constants("pushConstantBuffer")));
+    CHECK_FALSE(spirv.bindings.push_constant_slot.has_value());
+    CHECK(spirv.bindings.thread_group_size == metal.bindings.thread_group_size);
+
+    // Metal cannot tell a second constant buffer from the push constants.
+    CHECK_THROWS_WITH(parse_reflection_json(shader(push_constants("constantBuffer") + "," +
+                                                   push_constants("constantBuffer"))),
+                      Catch::Matchers::ContainsSubstring("'pc'"));
+    CHECK(parse_reflection_json(block_json(field_json("clamp", 0, kSampler)))
+              .bindings.thread_group_size == std::array<std::uint32_t, 3>{});
 }
 
 TEST_CASE("parse_reflection_json refuses a block field the RHI cannot bind and names it",

@@ -135,6 +135,7 @@ TEST_CASE("every built Metal library holds the function its manifest names",
             const aurore::rhi::ShaderBindings& other = spirv.load(name, defines).bindings;
             CHECK(library.bindings.groups.size() == other.groups.size());
             CHECK(library.bindings.bindless_set.has_value() == other.bindless_set.has_value());
+            CHECK(library.bindings.thread_group_size == other.thread_group_size);
         }
     }
     REQUIRE(libraries.size() > 50);
