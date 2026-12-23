@@ -34,8 +34,8 @@ waits for the 120 Hz display, so the GPU lowers its clock when it can: these tim
 
 ## Metal against the Windows references
 
-1920x1080, 8-bit sRGB. "Tile" is the highest mean over tiles of 40x40 pixels. FLIP is LDR-FLIP at 67 pixels per degree, computed by a NumPy
-implementation written from the paper for this research, not by NVIDIA's code: T001 must confirm the values.
+1920x1080, 8-bit sRGB. "Tile" is the highest mean over tiles of 40x40 pixels. FLIP is LDR-FLIP at 67 pixels per degree. The values, first computed
+by a NumPy implementation of the paper, are those of NVIDIA's own tool to the digits shown, for the nine scenes and the three faults (T001, version 1.7).
 
 | Image | Changed pixels | Mean error | Largest error | PSNR | Tile, mean error | FLIP mean | Tile, FLIP |
 |---|---|---|---|---|---|---|---|
@@ -60,6 +60,8 @@ shadow or light.
 - **The worst tile separates them.** With FLIP the worst healthy scene is 0.049 and the mildest fault 0.108, a factor of 2.2. With the plain error it is
   3.82 against 5.00, a factor of 1.3.
 - **An exact Mac reference is possible**, because the Mac repeats its own images. It would show changes of one pixel, which the FLIP limit hides.
+- **Shader validation changes the image** (T001). The table was made with it. Without it `noon` differs from Windows in 616,553 pixels instead of 616,518 and
+  `grass_low` in 776,280 instead of 775,400. Each mode repeats its own bytes, API validation alone changes nothing, and the worst tile is the same to six decimals.
 
 ## FLIP
 

@@ -12,7 +12,7 @@ Status: IN_PROGRESS
 
 ## Atomic tasks
 
-- [ ] T001 — Compare golden images with FLIP and its worst tile.
+- [~] T001 — Compare golden images with FLIP and its worst tile.
   Weight: heavy
   Host: any
   Depends on: none
@@ -49,7 +49,7 @@ Status: IN_PROGRESS
   Requirements: spec.md R3, R4; D2
   Scope: The launcher of `host_mac.cpp`, signals and exit codes, the MCP capture image, the reference sets and `update` per host, the MCP registration on a Mac, live-editor-check.md for both hosts, KI-0001.
   Read: tools/aurore_cli/host_win32.cpp, host_mac.cpp, mcp_capture.cpp, golden.cpp, tests/golden/suite.json, tests/test_automation_cli.cpp, .agents/procedures/live-editor-check.md.
-  Acceptance: Nine cases pass on the M2 Pro and repeat byte for byte in three runs. At least four faults planted in the renderer or the Metal backend, one of them small and local, fail a case. An editor that crashes gives an error, never a pass. Paths with spaces and accents work.
+  Acceptance: Nine cases pass on the M2 Pro and repeat byte for byte in three runs without shader validation. With it, the command says that the exact comparison does not apply and still checks the FLIP limit. At least four faults planted in the renderer or the Metal backend, one of them small and local, fail a case. An editor that crashes gives an error, never a pass. Paths with spaces and accents work.
   Validation: M, MG complete, P with the inventory of both hosts.
 
 - [ ] T005 — Build the renderer's samples on the Mac.
