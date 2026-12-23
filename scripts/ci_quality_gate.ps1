@@ -14,7 +14,7 @@ param([string]$OutputDirectory = 'build/ci-gate')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
-$jobs = @('scope', 'project-state', 'build', 'mac', 'inventory', 'analysis', 'mac-analysis', 'format-check', 'mac-format')
+$jobs = @('scope', 'project-state', 'build', 'mac', 'inventory', 'analysis', 'mac-quality', 'format-check')
 $failures = [System.Collections.Generic.List[string]]::new()
 $rows = [System.Collections.Generic.List[string]]::new()
 $rows.Add('## Quality gate')

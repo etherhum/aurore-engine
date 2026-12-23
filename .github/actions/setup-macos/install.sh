@@ -1,7 +1,7 @@
 #!/bin/bash
 # Prepares a GitHub-hosted Mac for scripts/dev.sh (0047:T004a). vcpkg, Slang and LLVM come from
 # scripts/bootstrap_mac.sh, sccache and the Metal toolchain from here, and CMake, Ninja and PowerShell from the
-# image. AURORE_TOOLS is build (no LLVM), analysis (everything) or format (LLVM only).
+# image. AURORE_TOOLS is build, or analysis to add LLVM.
 # To change the Xcode, change its version and build together: docs/setup/macos.md records it.
 set -euo pipefail
 
@@ -28,11 +28,10 @@ set_variable AURORE_TOOLS_ROOT "$AURORE_TOOLS_ROOT"
 
 case "${AURORE_TOOLS:-build}" in
     build) ;;
-    analysis | format)
+    analysis)
         started=$SECONDS
         scripts/bootstrap_mac.sh install-llvm
         echo "LLVM: $((SECONDS - started)) s"
-        [ "$AURORE_TOOLS" = analysis ] || exit 0
         ;;
     *) die "unknown tools: $AURORE_TOOLS" ;;
 esac

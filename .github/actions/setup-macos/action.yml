@@ -3,7 +3,7 @@ description: Selects the recorded Xcode of the GitHub-hosted Mac image and insta
 
 inputs:
   tools:
-    description: "'build' installs what is needed to compile and test, 'analysis' adds LLVM, 'format' installs LLVM only."
+    description: "'build' installs what is needed to compile and test, 'analysis' adds LLVM."
     default: build
 
 runs:

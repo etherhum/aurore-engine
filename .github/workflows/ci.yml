@@ -453,16 +453,14 @@ jobs:
 
   # clang-tidy on the units of a Mac build, the Objective-C++ ones included. The macos-analysis preset
   # is macos-debug under another name: this job uses macos-debug itself, to share its compiler cache.
-  mac-analysis:
-    name: clang-tidy macos ${{ matrix.part }}/2
+  # One machine for analysis and formatting: GitHub runs few Macs at once, so more of them would make
+  # pull requests wait for each other.
+  mac-quality:
+    name: macos-quality
     needs: scope
     if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
     runs-on: xcode-27
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2]
     defaults:
       run:
         shell: bash
@@ -476,7 +474,13 @@ jobs:
         uses: ./.github/actions/setup-macos
         with:
           tools: analysis
+      - name: Check all maintained project C++ formatting
+        run: |
+          mkdir -p build/evidence
+          scripts/dev.sh format 2>&1 | tee build/evidence/clang-format.log
+      # The steps below also run after a formatting error, to report both.
       - name: Restore dependency and compiler caches
+        if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: |
@@ -486,20 +490,22 @@ jobs:
           restore-keys: build-macos-debug-
       - name: Restore earlier analysis results
         id: results
+        if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: ${{ runner.temp }}/aurore-tidy-results
-          key: tidy-macos-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: tidy-macos-${{ matrix.part }}-
+          key: tidy-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tidy-macos-
       - name: Configure and build
+        id: build
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p build/evidence
           { scripts/dev.sh configure && scripts/dev.sh build && sccache --show-stats; } 2>&1 | tee build/evidence/build.log
       - name: Analyze project translation units
-        env:
-          TIDY_PART: ${{ matrix.part }}/2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          arguments=(-Check Tidy -BuildDirectory build/macos-debug -Shard "$TIDY_PART" -ResultCacheDirectory "$RUNNER_TEMP/aurore-tidy-results")
+          arguments=(-Check Tidy -BuildDirectory build/macos-debug -ResultCacheDirectory "$RUNNER_TEMP/aurore-tidy-results")
           # As on Windows: the changed units on a pull request, everything again in other runs.
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git diff --name-only --no-renames HEAD^1 HEAD >build/evidence/tidy-changed-paths.txt
@@ -514,45 +520,15 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: ${{ runner.temp }}/aurore-tidy-results
-          key: tidy-macos-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: tidy-macos-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain analysis evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
         with:
-          name: evidence-clang-tidy-macos-${{ matrix.part }}
+          name: evidence-macos-quality
           path: |
             build/evidence/
             build/macos-debug/compile_commands.json
-          if-no-files-found: error
-          retention-days: 14
-
-  mac-format:
-    name: clang-format macos
-    needs: scope
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.scope.outputs.full_required == 'true' }}
-    runs-on: xcode-27
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, verified official tag
-        with:
-          persist-credentials: false
-      - name: Set up LLVM
-        uses: ./.github/actions/setup-macos
-        with:
-          tools: format
-      - name: Check all maintained project C++ formatting
-        run: |
-          mkdir -p build/evidence
-          scripts/dev.sh format 2>&1 | tee build/evidence/clang-format.log
-      - name: Retain formatting evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, verified official tag
-        with:
-          name: evidence-clang-format-macos
-          path: build/evidence/
           if-no-files-found: error
           retention-days: 14
 
@@ -635,7 +611,7 @@ jobs:
   # A skipped build matrix has no individual preset contexts on docs runs.
   quality-gate:
     name: quality-gate
-    needs: [scope, project-state, build, mac, inventory, analysis, mac-analysis, format-check, mac-format]
+    needs: [scope, project-state, build, mac, inventory, analysis, mac-quality, format-check]
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
