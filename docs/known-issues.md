@@ -541,12 +541,10 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0026 — Push constants with a float3 have another layout in Metal
 
-- **Status:** open, no effect yet: nothing creates a Metal device before M47. Found by [0047:T007](../.specify/specs/0047-cross-platform/tasks.md) on 2026-12-22, Slang 2026.13.1.
-- **Reproduction:** compare the two reflections of `atmosphere_aerial_perspective.comp` in the Mac build (`.slang.json` and `.slang.metal.json`). `transmittance_width` is at offset 12 in SPIR-V and 16 in Metal.
-- **Cause:** slangc writes push constants to Metal with the native `float3`, which takes 16 bytes. The C++ records follow SPIR-V, where it takes 12. The records of storage buffers use packed vectors and agree.
-- **Affected:** `AerialPerspectivePushConstants`, `BackgroundPushConstants`, `FogInjectPushConstants`, `LitPushConstants`, `PostPushConstants`, `SkyCubePushConstants` and `TerrainShadowPushConstants`. A Metal backend that copied the C++ bytes would draw them wrongly.
-- **Guard:** [test_gpu_layouts.cpp](../tests/test_gpu_layouts.cpp) compares every built Metal library with the C++ records on a Mac and accepts only these seven.
-- **Exit:** before the first Metal draw ([0048:T001](../.specify/specs/0048-metal-backend/tasks.md)), give these records one layout for both formats and empty the list in the test. The change touches shared shaders, so it needs the golden cases on Windows.
+- **Status:** RESOLVED on 2026-12-23 by [0048:T001](../.specify/specs/0048-metal-backend/tasks.md), before any Metal draw. Found by [0047:T007](../.specify/specs/0047-cross-platform/tasks.md) on 2026-12-22, Slang 2026.13.1.
+- **Cause:** slangc writes push constants to Metal with the native `float3`, which takes 16 bytes. SPIR-V and the C++ records give it 12, so the fields after it moved. The records of storage buffers use packed vectors and agree.
+- **Fix:** the seven records use `PackedFloat3` ([packed.slang](../shaders/layouts/packed.slang)) with explicit pads. No C++ offset moved.
+- **Guard:** [test_gpu_layouts.cpp](../tests/test_gpu_layouts.cpp) compares every Metal reflection with the C++ records, offsets and sizes: slangc's on Windows, the built libraries' on a Mac.
 
 ## KI-0027 — Relative mouse motion is accelerated on a Mac
 

@@ -13,7 +13,7 @@ Status: IN_PROGRESS
 
 ## Atomic tasks
 
-- [ ] T001 — Give push constants one layout in SPIR-V and Metal.
+- [x] T001 — Give push constants one layout in SPIR-V and Metal.
   Weight: heavy
   Host: windows
   Depends on: none
@@ -22,8 +22,8 @@ Status: IN_PROGRESS
   Read: research.md "Measured on the shaders", docs/known-issues.md KI-0026, shaders/layouts/frame.slang, atmosphere.slang, fog.slang, shadows.slang, tools/gpu_layout_gen/layout_gen.cpp, tests/test_gpu_layouts.cpp.
   Acceptance: The generated C++ records keep every offset and size. The list of different records in test_gpu_layouts.cpp is empty and the test compares Metal reflections on Windows too, from slangc alone. KI-0026 is resolved.
   Validation: W with -Label gpu_layouts, shader_system and scene_renderer; G complete. A changed pixel stops the task. Mac CI runs the layout test on the built libraries.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 at `e7a1f3e`, Windows 11, msvc-debug, RX 7900 XTX. `PackedFloat3` (`shaders/layouts/packed.slang`) in the seven records; the generated offsets and sizes are those of before. `test_gpu_layouts.cpp` compares offsets and sizes with slangc's Metal reflections, has no exception list, and fails when `PostPushConstants` takes a raw `float3`. It moved to `aurore_shader_tests`: the layering check keeps the compiler out of `aurore_cpu_tests`. CTest 1463/1463, `[gpu]` 10/10. `golden compare`: nine cases, 0 changed pixels before and after, `validation=true`, no Vulkan diagnostic. KI-0026 resolved. The built Metal libraries are compared by the Mac CI of the PR.
+  PR: https://github.com/etherhum/aurore-engine/pull/24
 
 - [ ] T002 — Carry the push-constant slot, the thread-group size and per-stage slots in reflection.
   Weight: light

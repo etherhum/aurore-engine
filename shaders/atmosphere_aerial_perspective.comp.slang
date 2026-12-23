@@ -43,7 +43,7 @@ float3 sun_transmittance(AtmosphereParams params, float r, float mu_s) {
     }
     const AtmosphereParams params = pass.atmosphere[0];
     const float2 ndc = (float2(id.xy) + 0.5) / float(pc.size) * 2.0 - 1.0;
-    const float3 direction = normalize(pc.forward + ndc.x * pc.right_scaled - ndc.y * pc.up_scaled);
+    const float3 direction = normalize(pc.forward.xyz + ndc.x * pc.right_scaled.xyz - ndc.y * pc.up_scaled.xyz);
     const float3 origin = params.camera_position;
     const float3 sun = params.sun_direction;
     const float limit = max(ray_sphere_nearest(origin, direction, params.top_radius), 0.0);

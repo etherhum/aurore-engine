@@ -1,5 +1,6 @@
 // layouts/shadows.slang - the sun cascades and the shadow passes' push constants (spec 0009).
 import attributes;
+import packed;
 
 static const uint kCascadeCount = 4;
 
@@ -31,6 +32,6 @@ struct ShadowAlphaPushConstants {
 // terrain.vert.slang with SHADOW_DEPTH = 1: also the camera position the morph uses.
 struct TerrainShadowPushConstants {
     float4x4 view_projection;
-    float3 camera_position;
+    PackedFloat3 camera_position;
     float _pad0;
 };

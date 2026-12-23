@@ -56,10 +56,10 @@ static const float kGrassRootShade = 0.45;
     const float3 forward = float3(cos(yaw), 0.0, sin(yaw));
     const float3 across = float3(-sin(yaw), 0.0, cos(yaw));
     float3 normal = normalize(forward + across * (side * 0.4));
-    if (dot(normal, pc.camera_position - world_position) < 0.0) {
+    if (dot(normal, pc.camera_position.xyz - world_position) < 0.0) {
         normal = -normal;
     }
-    const float distance = length(pc.camera_position - base);
+    const float distance = length(pc.camera_position.xyz - base);
     const float to_ground = 0.35 + 0.55 * saturate(distance / max(params.grass_view.x, 1.0e-3));
     normal = normalize(lerp(normal, grass_unpack_normal(inWords.x), to_ground));
 

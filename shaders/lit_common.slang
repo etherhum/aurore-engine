@@ -256,7 +256,7 @@ float3 environment_ambient(EnvironmentParams env, float3 N, float3 V, float3 alb
 // The constants are provisional look values, tuned by eye against the real previews.
 float3 preview_rig_color(float3 N, float3 V, float3 albedo, float roughness, float metallic,
                          float occlusion) {
-    const float3 F = normalize(pc.camera_forward);
+    const float3 F = normalize(pc.camera_forward.xyz);
     const float3 R = normalize(cross(F, float3(0.0, 1.0, 0.0)));
     const float3 U = cross(R, F);
     // Directions TOWARD the lights.
@@ -294,7 +294,7 @@ struct LitSurface {
 float4 shade_surface(LitSurface surface, float4 frag_coord) {
     const float3 worldPosition = surface.world_position;
     const float3 N = surface.normal;
-    const float3 V = normalize(pc.camera_position - worldPosition);
+    const float3 V = normalize(pc.camera_position.xyz - worldPosition);
     const float3 albedo = surface.albedo;
     const float perceptual_roughness = surface.perceptual_roughness;
     const float roughness = perceptual_roughness * perceptual_roughness;
@@ -305,7 +305,7 @@ float4 shade_surface(LitSurface surface, float4 frag_coord) {
     // spec 0009 T012's cascade selection below - both need the same
     // value, computed once here).
     const float view_z =
-        max(dot(worldPosition - pc.camera_position, pc.camera_forward), pc.near_plane);
+        max(dot(worldPosition - pc.camera_position.xyz, pc.camera_forward.xyz), pc.near_plane);
 
     // In cd/m2 (ADR-0033 section 5): the relative 0.03 of before, scaled like the migrated lights,
     // so at the default exposure it shades exactly as before.

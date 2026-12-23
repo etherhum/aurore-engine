@@ -139,6 +139,9 @@ using StructSizes = std::map<std::string, std::uint32_t, std::less<>>;
     }
     if (kind == "struct") {
         const std::string name = type.at("name").get<std::string>();
+        if (name == "PackedFloat3") { // layouts/packed.slang
+            return {.type = "float", .dimensions = "[3]", .bytes = 3 * kWordBytes};
+        }
         const auto known = structs.find(name);
         if (known == structs.end()) {
             throw std::runtime_error(std::format(

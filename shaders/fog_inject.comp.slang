@@ -50,7 +50,7 @@ FogInjectPushConstants pc;
 // column (x, y) of a width x height volume.
 float3 fog_column_direction(uint2 column, uint width, uint height) {
     const float2 ndc = (float2(column) + 0.5) / float2(width, height) * 2.0 - 1.0;
-    return normalize(pc.ray_centre + ndc.x * pc.ray_right + ndc.y * pc.ray_up);
+    return normalize(pc.ray_centre.xyz + ndc.x * pc.ray_right.xyz + ndc.y * pc.ray_up.xyz);
 }
 
 // One comparison sample of the cascaded shadow map (1 lit, 0 shadowed), cascades selected like
@@ -59,7 +59,7 @@ float sun_visibility(float3 position) {
     if ((pc.flags & kFogInjectShadows) == 0u) {
         return 1.0;
     }
-    const float view_z = dot(position - pc.camera_position, normalize(pc.ray_centre));
+    const float view_z = dot(position - pc.camera_position.xyz, normalize(pc.ray_centre.xyz));
     // Beyond the shadow distance (the last cascade's end, ADR-0036 section 3) the sun is unshadowed,
     // faded out like lit_common.slang's compute_shadow_factor.
     const float shadow_end = frame.shadow_cascades[kCascadeCount - 1].far_split_depth;
@@ -95,7 +95,7 @@ float sun_visibility(float3 position) {
     }
     const float3 direction = fog_column_direction(id.xy, width, height);
     const float3 position =
-        pc.camera_position + direction * fog_froxel_distance(params, id.z, pc.jitter);
+        pc.camera_position.xyz + direction * fog_froxel_distance(params, id.z, pc.jitter);
     const float3 noise_offset = float3(pc.noise_offset_x, pc.noise_offset_y, pc.noise_offset_z);
     const float extinction = height_fog_extinction(params, position.y) *
                              fog_density_modulation(params, position, noise_offset);
@@ -118,7 +118,7 @@ float sun_visibility(float3 position) {
         // lit shader reads at the same screen position and depth), unshadowed, in candela
         // (lighting::fog_point_light_radiance).
         const float2 uv = (float2(id.xy) + 0.5) / float2(width, height);
-        const float view_z = dot(position - pc.camera_position, normalize(pc.ray_centre));
+        const float view_z = dot(position - pc.camera_position.xyz, normalize(pc.ray_centre.xyz));
         // Beyond the clusters' range (far_plane, SceneRenderer's cluster_range, ADR-0036 section 4)
         // no point light reaches the froxel, as in the lit shader.
         ClusterLightRange range =
@@ -145,10 +145,10 @@ float sun_visibility(float3 position) {
 
     if ((pc.flags & kFogInjectHistory) != 0u) {
         // The froxel's centre (not its jittered sample) in the previous frame's volume.
-        const float3 centre = pc.camera_position + direction * fog_froxel_distance(params, id.z);
+        const float3 centre = pc.camera_position.xyz + direction * fog_froxel_distance(params, id.z);
         float3 coordinate;
-        if (fog_reproject(params, pc.to_previous_row0, pc.to_previous_row1, pc.to_previous_row2,
-                          pc.previous_position, centre, coordinate)) {
+        if (fog_reproject(params, pc.to_previous_row0.xyz, pc.to_previous_row1.xyz, pc.to_previous_row2.xyz,
+                          pc.previous_position.xyz, centre, coordinate)) {
             result = lerp(pass.history.SampleLevel(pass.linear_clamp, coordinate, 0.0), result,
                           kFogHistoryWeight);
         }

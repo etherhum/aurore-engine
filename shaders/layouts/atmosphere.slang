@@ -1,5 +1,6 @@
 // layouts/atmosphere.slang - the atmosphere record (ADR-0033 sections 1 and 2) and its lookups' push
 // constants. Lengths in km, coefficients in 1/km, the planet centre at the origin, +y up.
+import packed;
 
 // AtmosphereParams::flags. The second is per frame (0035:T002a): the bound aerial-perspective volume
 // has been written, so the post pass applies it.
@@ -70,11 +71,11 @@ struct SkyViewPushConstants {
 // atmosphere_aerial_perspective.comp.slang: the camera ray basis (BackgroundPushConstants') and the
 // volume's and lookups' sizes.
 struct AerialPerspectivePushConstants {
-    float3 forward;
+    PackedFloat3 forward;
     float transmittance_width;
-    float3 right_scaled;
+    PackedFloat3 right_scaled;
     float transmittance_height;
-    float3 up_scaled;
+    PackedFloat3 up_scaled;
     float multi_scattering_size;
     uint size;
     uint steps_per_slice;
@@ -84,10 +85,10 @@ struct AerialPerspectivePushConstants {
 
 // atmosphere_sky_cube.comp.slang: the camera and sun rows of the frame that wrote the sky view.
 struct SkyCubePushConstants {
-    float3 camera_position; // km from the planet's centre
+    PackedFloat3 camera_position; // km from the planet's centre
     uint face_size;
-    float3 sun_direction; // unit, toward the sun
+    PackedFloat3 sun_direction; // unit, toward the sun
     float bottom_radius;
-    float3 sun_illuminance; // top of the atmosphere
+    PackedFloat3 sun_illuminance; // top of the atmosphere
     float _pad0;
 };

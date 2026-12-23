@@ -10,16 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M46
-- Feature: 0047-cross-platform
-- Task: 0047:T018
+- Milestone: M47
+- Feature: 0048-metal-backend
+- Task: 0048:T001
 - Execution host: windows
 - Phase: publication
-- Branch: feature/0047-convergence
-- Integration base: 382992ea201b3e7bccd7374bd0da6f2e072731eb
+- Branch: feature/0048-push-constant-layout
+- Integration base: 718bf66d1f8c4f11f97bb7e7ab88f5002f548a9a
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0047:T018's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-convergence`); once it is MERGED, M47 opens with 0048:T001 (Give push constants one layout in SPIR-V and Metal).
+- Resume: Run `/next`: deliver 0048:T001's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-push-constant-layout`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0047:T018's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0047-convergence`); once it is MERGED, M47 opens with 0048:T001 (Give push constants one layout in SPIR-V and Metal).
+**Only allowed action:** `/next` — deliver 0048:T001's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-push-constant-layout`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

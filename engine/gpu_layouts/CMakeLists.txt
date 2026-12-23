@@ -21,7 +21,7 @@ set(_header_dir "${CMAKE_CURRENT_BINARY_DIR}/include/aurore/gpu_layouts")
 file(MAKE_DIRECTORY "${_probe_dir}" "${_header_dir}")
 
 # Modules import each other, so every header depends on all of them.
-set(_layout_sources "${_layout_source_dir}/attributes.slang")
+set(_layout_sources "${_layout_source_dir}/attributes.slang" "${_layout_source_dir}/packed.slang")
 foreach (_module IN LISTS _layout_modules)
     list(APPEND _layout_sources "${_layout_source_dir}/${_module}.slang")
 endforeach()

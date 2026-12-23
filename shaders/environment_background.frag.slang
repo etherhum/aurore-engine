@@ -74,7 +74,7 @@ float3 sky_radiance(AtmosphereParams params, float3 ray) {
 float4 background_color(FragmentInput input) {
     const EnvironmentParams environment = frame.environment[0];
     const AtmosphereParams params = frame.atmosphere[0];
-    const float3 ray = normalize(pc.forward + input.ndc.x * pc.right_scaled - input.ndc.y * pc.up_scaled);
+    const float3 ray = normalize(pc.forward.xyz + input.ndc.x * pc.right_scaled.xyz - input.ndc.y * pc.up_scaled.xyz);
     float3 radiance;
     if ((params.flags & kAtmosphereFlagHasAtmosphere) != 0) {
         radiance = sky_radiance(params, ray);

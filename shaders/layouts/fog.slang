@@ -1,5 +1,6 @@
 // layouts/fog.slang - the volumetric height fog's record (ADR-0034 sections 1, 3 and 6) and its
 // passes' push constants. Lengths in metres, extinction in 1/m, +y up.
+import packed;
 
 static const uint kFogFlagHasFog = 1; // FogParams::flags
 static const uint kFogVolumeTileSize = 8; // screen pixels per froxel, x and y
@@ -29,21 +30,21 @@ static const uint kFogInjectPointLights = 4; // the frame's light clusters are v
 // (lighting::FogViewRays), the previous camera (its position and the rows of
 // lighting::fog_reprojection_matrix) and, in the spare fourth components, the per-frame scalars.
 struct FogInjectPushConstants {
-    float3 camera_position;
+    PackedFloat3 camera_position;
     uint size; // width | height << 16
-    float3 ray_centre;
+    PackedFloat3 ray_centre;
     float jitter; // lighting::fog_frame_jitter, in [0, 1)
-    float3 ray_right;
+    PackedFloat3 ray_right;
     uint flags;
-    float3 ray_up;
+    PackedFloat3 ray_up;
     float noise_offset_x; // lighting::fog_noise_offset
-    float3 previous_position;
+    PackedFloat3 previous_position;
     float noise_offset_y;
-    float3 to_previous_row0;
+    PackedFloat3 to_previous_row0;
     float noise_offset_z;
-    float3 to_previous_row1;
+    PackedFloat3 to_previous_row1;
     float near_plane; // the cluster lookup's depth range
-    float3 to_previous_row2;
+    PackedFloat3 to_previous_row2;
     float far_plane;
 };
 
