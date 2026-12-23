@@ -331,7 +331,9 @@ record the list and reasons. All other check families still run.
 restricts the run to changed translation units and the units whose Ninja
 dependencies include a changed header; configuration changes fall back to a
 full run, and an empty selection passes with a message. Without the option the
-whole project is analyzed.
+whole project is analyzed. `-SkipWindowsUnits` keeps only the units that Windows does not
+cover: the files of `Get-PathPlatform` for the Mac, and the shared ones with a preprocessor
+condition on the platform. The Mac job of a pull request uses it when the Windows jobs also run.
 The 2026-10-09 human-approved policy separates **blocking** compiler,
 analyzer, correctness and local-copy diagnostics (the explicit
 `WarningsAsErrors` list in `.clang-tidy`) from **advisory** generic API,
@@ -464,7 +466,7 @@ review/non-draft changes. There is no duplicate main push run. Since 0040:T003
 ([ADR-0039](../decisions/ADR-0039-workflow-v2.md) Decision 5) a code/build/
 dependency/CI/script/instruction/unknown PR runs msvc-debug, clang-asan and
 (since 0047:T004a and T015a) macos-debug and macos-asan build/test, the comparison of the test cases of both hosts,
-clang-tidy on the changed translation units and formatting on both hosts, and state.
+clang-tidy on the changed translation units (on the Mac, those that Windows does not cover) and formatting on both hosts, and state.
 Since 0047:T016, a PR whose files belong to one platform runs the checks of that platform only.
 The full matrix (all five Windows CI presets, macos-debug, macos-release, macos-asan, whole-tree clang-tidy, formatting, state)
 runs on `main` daily, on manual dispatch and before a milestone converges:
@@ -481,7 +483,7 @@ the engine; skipped checks are not claimed as passing tests.
 list of files that only one host compiles. `ci.yml` starts the jobs of those platforms, and `scripts/ci_quality_gate.ps1`
 requires them and rejects any other result. Everything else needs both: shared code, build rules, scripts, CI, policy and
 unknown files. The daily full run checks both hosts whatever changed, and is the only one that compares the test cases
-after a PR of one platform. A new file that only one host compiles is added to `Get-PathPlatform`, with a sample in
+after a PR of one platform. A new file that only one host compiles is added to `Get-PathPlatform` (`scripts/path_platform.ps1`), with a sample in
 `scripts/test_ci_change_scope.ps1`.
 
 Main's required Actions-app `quality-gate` must actually execute and require

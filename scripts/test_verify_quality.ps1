@@ -35,7 +35,7 @@ function Assert-Run([string]$Name, $Run, [string]$Units, [int]$Code = 0) {
 
 try {
     New-Item -ItemType Directory -Force -Path (Join-Path $root 'scripts'), (Join-Path $root 'build'), (Join-Path $root 'bin') | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'verify_quality.ps1') (Join-Path $root 'scripts')
+    Copy-Item (Join-Path $PSScriptRoot 'verify_quality.ps1'), (Join-Path $PSScriptRoot 'path_platform.ps1') (Join-Path $root 'scripts')
     Write-Fixture '.clang-tidy' 'Checks: a'
     Write-Fixture 'tests/.clang-tidy' 'Checks: b'
     Write-Fixture 'engine/shared.hpp' 'int shared;'
@@ -107,6 +107,26 @@ try {
     Write-Fixture 'engine/e.cpp' 'int e;'
     $parts = @(1..3 | ForEach-Object { (Invoke-Tidy @('-Shard', "$_/3")).Units -split ',' } | Where-Object { $_ } | Sort-Object) -join ','
     Assert-Run 'parts-cover-each-unit-once' ([pscustomobject]@{ Units = $parts; Code = 0; Output = '' }) 'a.cpp,b.cpp,c.cpp,d.cpp,e.cpp'
+    # The units that Windows does not cover: f is for the Mac alone, and c takes another branch there.
+    $portable = $names
+    $names = $portable + 'platform/mac/src/f'
+    Write-Fixture 'engine/platform/mac/src/f.cpp' 'int f;'
+    Write-Fixture 'engine/c.cpp' "#if defined(_WIN32)`nint c;`n#endif"
+    Write-Fixture 'engine/d.cpp' "// __APPLE__ in a comment`nint d;"
+    Write-Database '/Od'
+    Assert-Run 'only-units-windows-does-not-cover' (Invoke-Tidy @('-SkipWindowsUnits')) 'c.cpp,f.cpp'
+    Write-Fixture 'changed.txt' "engine/a.cpp`nengine/c.cpp`n"
+    $changedOnly = @('-SkipWindowsUnits', '-ChangedPathsFile', (Join-Path $root 'changed.txt'))
+    Assert-Run 'only-the-changed-ones' (Invoke-Tidy ($cache + $changedOnly)) 'c.cpp'
+    Write-Fixture 'changed.txt' "engine/a.cpp`n"
+    Assert-Run 'nothing-left-passes' (Invoke-Tidy ($cache + $changedOnly)) ''
+    Write-Fixture 'changed.txt' "engine/CMakeLists.txt`n"
+    Assert-Run 'a-build-change-adds-no-windows-unit' (Invoke-Tidy $changedOnly) 'c.cpp,f.cpp'
+    Write-Fixture 'engine/platform/mac/src/f.cpp' 'BAD'
+    Assert-Run 'a-mac-failure-is-reported' (Invoke-Tidy @('-SkipWindowsUnits')) 'c.cpp,f.cpp' 1
+    $names = $portable
+    Write-Fixture 'engine/c.cpp' 'int c;'
+    Write-Database '/Od'
     if ($IsMacOS) {
         # CMake records the accent of a folder as one character, and macOS can return it as two.
         $recorded = Join-Path $root "projet `u{E9}t`u{E9}"

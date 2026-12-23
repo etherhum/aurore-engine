@@ -71,3 +71,15 @@ build stops the job instead of changing the compiler silently.
 one machine for clang-format and clang-tidy with the result cache of point 5. Three Macs per pull request leave room for a second one. LLVM has one version on both hosts, which a fixture checks. The Mac analysis
 restores the caches of `macos-debug` and saves none of its own, because the repository is near its cache quota. The
 `test-inventory` job compares the test cases of both hosts at the same commit.
+
+## Amendment (2026-12-23): the Mac analysis of a pull request
+
+Approved by the human on 2026-12-23. When a pull request runs the jobs of both hosts, `macos-quality` runs clang-tidy only on
+the units that the four Windows jobs do not cover: the files that only the Mac compiles, and the shared ones with a
+preprocessor condition on the platform. A pull request that starts no Windows job keeps the whole selection of point 5.
+
+In the full run of 2026-12-23, Windows had also analyzed 306 of the 325 Mac units, with the same clang-tidy. The job
+took up to 33 minutes when the other jobs of a pull request took 9 to 17, because a changed `CMakeLists.txt` selects every unit.
+
+The daily, manual and convergence runs still analyze every unit on both hosts. A finding that only the Mac headers cause
+in a shared file is therefore reported within a day, not on its pull request. Revisit if that happens often.
