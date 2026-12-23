@@ -80,6 +80,7 @@ function Test-DocumentationPath([string]$Path) {
 # The host that alone compiles this file, or 'both'. A file belongs here only if its name or directory
 # says so and no target of the other host reads it. The [gpu] tests stay shared: M47 runs them on Metal.
 function Get-PathPlatform([string]$Path) {
+    if ($Path -match '[\x00-\x1f\x7f]') { return 'both' }
     if ($Path -cmatch '^engine/platform/src/win32_[a-z0-9_]+\.[ch]pp$' -or
         $Path -cmatch '^engine/platform/win32/include/aurore/platform/[a-z0-9_]+\.hpp$' -or
         $Path -cmatch '^engine/rhi/vulkan/src/[a-z0-9_]+\.[ch]pp$' -or

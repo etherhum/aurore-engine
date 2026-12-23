@@ -215,7 +215,8 @@ try {
             'engine/rhi/vulkan/include/vulkan_device.hpp', 'samples/mac_platform_demo/CMakeLists.txt', 'tests/test_window_events.cpp',
             'tests/test_gpu_render_graph.cpp', 'tests/platform_cases.json', 'scripts/bootstrap_mac.sh', 'engine/core/src/clock_win32.cpp',
             'engine/core/src/clock_mac.cpp', 'Engine/platform/src/win32_window.cpp', 'engine/platform/src/WIN32_window.cpp',
-            '.github/actions/setup-macos/action.yml', 'docs/setup/bootstrap_mac.cpp', 'other/engine/platform/mac/src/sdl_window.cpp')
+            '.github/actions/setup-macos/action.yml', 'docs/setup/bootstrap_mac.cpp', 'other/engine/platform/mac/src/sdl_window.cpp',
+            '"engine/platform/mac/src/sdl_window.cpp\n"')
     }
     foreach ($platform in $platformPaths.Keys) { Add-PathFixtures "$platform-path" $platformPaths[$platform] -Platforms $platform }
     $windowsFile = 'engine/platform/src/win32_window.cpp'
