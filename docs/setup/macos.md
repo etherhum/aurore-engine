@@ -251,7 +251,7 @@ Windows files or documentation starts none of these jobs, and one that changes o
 | Job | Code pull request | Daily and manual runs |
 |---|---|---|
 | Build and tests | `macos-debug`, `macos-asan` | the same and `macos-release` |
-| `macos-quality` | clang-format on every file, clang-tidy on the changed units and those that read a changed header | The same on every unit, without the kept results |
+| `macos-quality` | clang-format on every file, clang-tidy on the changed units and those that read a changed header. If the Windows jobs run too, only those that Windows does not cover | clang-format and clang-tidy on every file and unit, without the kept results |
 | `test-inventory` | The [cases of both hosts](#cases-of-each-host) at the same commit, if the change needs both | The same |
 
 The analysis uses the `macos-debug` build, which has the same options as `macos-analysis`, and so shares its caches.

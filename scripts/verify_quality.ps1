@@ -31,6 +31,9 @@ param(
     [string]$ResultCacheDirectory,
     # Tidy only: analyze every selected unit, but still record the results.
     [switch]$IgnoreCachedResults,
+    # Tidy only: leave out the units that Windows analyzes in the same way. The others are the files
+    # that Windows does not compile, and the shared ones that test the platform (ADR-0050).
+    [switch]$SkipWindowsUnits,
     # Tidy only: 'i/n' analyzes the i-th of n stable parts of the selection.
     [ValidatePattern('^[1-9][0-9]*/[1-9][0-9]*$')]
     [string]$Shard = '1/1'
@@ -186,6 +189,16 @@ if ($Check -eq 'Format') {
                 exit 0
             }
         }
+    }
+    if ($SkipWindowsUnits) {
+        . (Join-Path $PSScriptRoot 'path_platform.ps1')
+        $selectedCount = $files.Count
+        $files = @($files | Where-Object {
+            $relative = [IO.Path]::GetRelativePath($repoRoot, $_).Replace('\', '/')
+            (Get-PathPlatform $relative) -ceq 'mac' -or (Select-String -Quiet -LiteralPath $_ -CaseSensitive `
+                -Pattern '^\s*#\s*(?:el)?if.*\b(?:__APPLE__|TARGET_OS_\w+|_WIN32|_MSC_VER|__aarch64__|__ARM_NEON)\b')
+        })
+        Write-Host "clang-tidy: $($selectedCount - $files.Count) of $selectedCount unit(s) left to the Windows analysis"
     }
     $sha = [Security.Cryptography.SHA256]::Create()
     function Get-TextHash([string]$Text) { [Convert]::ToHexString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))) }
