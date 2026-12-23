@@ -823,3 +823,9 @@ Bundle (APPROVED 2026-12-21, [ADR-0047](docs/decisions/ADR-0047-cross-platform-f
       triangle on Apple Silicon.
 
 Bundle (APPROVED 2026-12-23, [ADR-0051](docs/decisions/ADR-0051-metal-backend.md)): [0048-metal-backend](.specify/specs/0048-metal-backend/spec.md) with R1-R7 and tasks T001-T011.
+
+- [ ] F4901 — M48 the Mac editor and image parity: the editor, its automation and
+      the samples on macOS, nine golden scenes compared with FLIP between backends,
+      full Retina density and measured frame times.
+
+Bundle (APPROVED 2026-12-24, [ADR-0052](docs/decisions/ADR-0052-mac-editor-and-image-parity.md)): [0049-mac-editor](.specify/specs/0049-mac-editor/spec.md) with R1-R8 and tasks T001-T012.
