@@ -55,10 +55,16 @@ function Stop-Delivery([string]$Text, [int]$Code = 1) {
     else { Write-Host "deliver: STOP: $Text" }
     exit $Code
 }
+# Text is stdout alone, safe to parse: gh also writes notices to stderr on success.
+# All adds stderr, for error messages.
 function Invoke-Gh {
     $output = if ($ghCommand -like '*.ps1') { & pwsh -NoProfile -File $ghCommand @args 2>&1 } else { & $ghCommand @args 2>&1 }
     $code = $LASTEXITCODE
-    [pscustomobject]@{ Code = $code; Text = (@($output | ForEach-Object { "$_" }) -join "`n") }
+    [pscustomobject]@{
+        Code = $code
+        Text = (@($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n")
+        All  = (@($output | ForEach-Object { "$_" }) -join "`n")
+    }
 }
 function Invoke-Git {
     $output = & git @args 2>&1
@@ -78,7 +84,7 @@ if ($ahead -eq '0') { Stop-Delivery "branch $branch has no commit beyond origin/
 Write-Step "branch $branch at $head ($ahead commit(s) ahead of origin/$Base)"
 if (-not $Prepare) {
     $others = Invoke-Gh pr list --state open --base $Base --json 'number,headRefName,headRefOid'
-    if ($others.Code -ne 0) { Stop-Delivery "gh pr list failed: $($others.Text)" }
+    if ($others.Code -ne 0) { Stop-Delivery "gh pr list failed: $($others.All)" }
     foreach ($other in @($others.Text | ConvertFrom-Json)) {
         if ($other.headRefName -eq $branch) { continue }
         if ((Invoke-Git merge-base --is-ancestor $other.headRefOid HEAD).Code -eq 0) {
@@ -109,7 +115,7 @@ $push = Invoke-Git push --quiet -u origin $branch
 if ($push.Code -ne 0) { Stop-Delivery "push failed: $($push.Text)" }
 Write-Step "pushed $branch"
 $list = Invoke-Gh pr list --head $branch --state open --json 'number,isDraft'
-if ($list.Code -ne 0) { Stop-Delivery "gh pr list failed: $($list.Text)" }
+if ($list.Code -ne 0) { Stop-Delivery "gh pr list failed: $($list.All)" }
 $open = @($list.Text | ConvertFrom-Json)
 if ($open.Count -gt 1) { Stop-Delivery "several open PRs for $branch" }
 $markReady = $false
@@ -123,9 +129,9 @@ if ($open.Count -eq 1) {
     $createArgs = @('pr', 'create', '--base', $Base, '--head', $branch, '--title', $Title, '--body-file', $BodyFile)
     if ($Prepare) { $createArgs += '--draft' }
     $create = Invoke-Gh @createArgs
-    if ($create.Code -ne 0) { Stop-Delivery "gh pr create failed: $($create.Text)" }
+    if ($create.Code -ne 0) { Stop-Delivery "gh pr create failed: $($create.All)" }
     $match = [regex]::Match($create.Text, '/pull/(\d+)')
-    if (-not $match.Success) { Stop-Delivery "cannot read the PR number from: $($create.Text)" }
+    if (-not $match.Success) { Stop-Delivery "cannot read the PR number from: $($create.All)" }
     $number = [int]$match.Groups[1].Value
     Write-Step "created PR #$number ($(if ($Prepare) { 'draft' } else { 'Ready' }))"
 }
@@ -156,7 +162,7 @@ while ($true) {
 Write-Step "PR #$number head is $head"
 if ($markReady) {
     $ready = Invoke-Gh pr ready $number
-    if ($ready.Code -ne 0) { Stop-Delivery "gh pr ready failed: $($ready.Text)" }
+    if ($ready.Code -ne 0) { Stop-Delivery "gh pr ready failed: $($ready.All)" }
     Write-Step "PR #$number marked Ready"
 }
 
@@ -179,10 +185,16 @@ while ($true) {
             if ($latest.conclusion -eq 'success') { break }
             if ($latest.conclusion -eq 'cancelled' -and -not $rerun) {
                 $cancelled = Invoke-Gh run list --commit $head --event pull_request --json 'databaseId,conclusion'
+                if ($cancelled.Code -ne 0) {
+                    # Which run to rerun is unknown: ask again, like the loop's other failed calls.
+                    if ((Get-Date) -gt $deadline) { Stop-Delivery "gh run list failed until the deadline: $($cancelled.All)" }
+                    Start-Sleep -Seconds $PollSeconds
+                    continue
+                }
                 $target = @(($cancelled.Text | ConvertFrom-Json) | Where-Object conclusion -eq 'cancelled' | Sort-Object { [long]$_.databaseId } -Descending)
                 if ($target.Count -gt 0) {
                     $again = Invoke-Gh run rerun $target[0].databaseId
-                    if ($again.Code -ne 0) { Stop-Delivery "gh run rerun failed: $($again.Text)" }
+                    if ($again.Code -ne 0) { Stop-Delivery "gh run rerun failed: $($again.All)" }
                     $rerun = $true
                     Write-Step "quality-gate run $($target[0].databaseId) was cancelled; rerunning it on the same head"
                     Start-Sleep -Seconds $PollSeconds
@@ -199,8 +211,10 @@ Write-Step "quality-gate success on $head"
 
 # 6. Exact-head merge.
 $merge = Invoke-Gh pr merge $number --merge --match-head-commit $head --delete-branch
-if ($merge.Code -ne 0) { Stop-Delivery "gh pr merge failed: $($merge.Text)" }
-$final = (Invoke-Gh pr view $number --json 'state,mergeCommit').Text | ConvertFrom-Json
+if ($merge.Code -ne 0) { Stop-Delivery "gh pr merge failed: $($merge.All)" }
+$merged = Invoke-Gh pr view $number --json 'state,mergeCommit'
+if ($merged.Code -ne 0) { Stop-Delivery "gh pr merge succeeded for PR #$number, but gh pr view failed: $($merged.All)" }
+$final = $merged.Text | ConvertFrom-Json
 if ($final.state -ne 'MERGED') { Stop-Delivery "PR #$number is $($final.state) after merge" }
 $mergeCommit = $final.mergeCommit.oid
 Write-Step "PR #$number MERGED at $mergeCommit"
