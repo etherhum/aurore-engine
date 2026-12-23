@@ -69,12 +69,6 @@
         "check": "aurore_tests in msvc-debug and clang-asan"
     },
     {
-        "host": "windows",
-        "source": "test_gpu_editor_ui.cpp",
-        "reason": "Draws the editor UI on a real device, and waits for the Metal backend (0048:T010).",
-        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
-    },
-    {
         "host": "mac",
         "source": "test_automation_socket.cpp",
         "reason": "The Unix socket is the Mac endpoint. test_automation_pipe.cpp covers the Windows one.",
