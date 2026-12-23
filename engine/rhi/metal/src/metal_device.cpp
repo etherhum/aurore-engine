@@ -16,9 +16,6 @@ namespace aurore::rhi {
 
 namespace {
 
-// The push constants go through the frame's ring, which has no limit of its own. This is what
-// Vulkan 1.4 guarantees, so a pipeline made on a Mac is not refused on Windows.
-constexpr std::uint32_t kMaxPushConstantSize = 256;
 // The largest alignment of a shader type in a buffer (float4).
 constexpr std::size_t kBufferOffsetAlignment = 16;
 // Metal's limit of an argument buffer: https://developer.apple.com/metal/capabilities/
@@ -129,6 +126,7 @@ MetalDevice::MetalDevice(const DeviceDesc& desc) : width_(desc.width), height_(d
     queue_->add_residency(residency_->set());
     uploads_ = std::make_unique<MetalUploads>(*device_.get(), *queue_, *residency_);
     resources_ = std::make_unique<MetalResources>(*device_.get(), *queue_, *residency_, *uploads_);
+    pipelines_ = std::make_unique<MetalPipelines>(*device_.get(), *resources_);
     for (Recorder& slot : slots_) {
         slot = make_recorder();
     }
@@ -182,7 +180,8 @@ MetalDevice::~MetalDevice() {
 
 MetalDevice::Recorder MetalDevice::make_recorder() const {
     return {.allocator = own(device_->newCommandAllocator(), "command allocator"),
-            .commands = own(device_->newCommandBuffer(), "command buffer")};
+            .commands = own(device_->newCommandBuffer(), "command buffer"),
+            .arguments = std::make_unique<MetalArguments>(*device_.get(), *residency_)};
 }
 
 MemoryBudget MetalDevice::memory_budget() const {
@@ -279,9 +278,11 @@ bool MetalDevice::render_frame(const std::function<void(CommandList&)>& record_c
 void MetalDevice::record_frame(Recorder& recorder, MTL::Texture& target,
                                const std::function<void(CommandList&)>& record_commands) {
     begin_recording(*device_.get(), *recorder.allocator.get(), recorder.commands);
+    recorder.arguments->begin();
     std::exception_ptr failure;
     try {
-        MetalCommandList list(*recorder.commands.get(), target, *resources_, slot_);
+        MetalCommandList list(*recorder.commands.get(), target, *resources_, *pipelines_,
+                              *recorder.arguments, slot_);
         if (record_commands) {
             const ScopedFlag recording(recording_);
             record_commands(list);
@@ -504,7 +505,8 @@ ImageHandle MetalDevice::create_sampled_image(const SampledImageDesc& desc,
 
 PipelineHandle MetalDevice::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
     require_push_constant_size(desc.push_constant_size);
-    not_implemented("create_graphics_pipeline", "T007");
+    const AutoreleasePool pool;
+    return pipelines_->create(desc);
 }
 
 PipelineHandle MetalDevice::create_compute_pipeline(const ComputePipelineDesc& desc) {
@@ -512,8 +514,8 @@ PipelineHandle MetalDevice::create_compute_pipeline(const ComputePipelineDesc& d
     not_implemented("create_compute_pipeline", "T008");
 }
 
-void MetalDevice::destroy_pipeline(PipelineHandle /*pipeline*/) {
-    not_implemented("destroy_pipeline", "T007");
+void MetalDevice::destroy_pipeline(PipelineHandle pipeline) {
+    pipelines_->destroy(pipeline);
 }
 
 } // namespace aurore::rhi

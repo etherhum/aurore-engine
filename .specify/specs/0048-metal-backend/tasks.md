@@ -89,7 +89,7 @@ Status: IN_PROGRESS
   Evidence: After 1,000 create and destroy cycles, resident objects, texture slots and allocated memory are back at their start; shader validation may take one more 2 MiB pool step, seen in 2 of 6 repeated runs. Fifteen faults planted in the backend: fourteen caught; leaving out the barrier between two uploads changes nothing visible on this GPU. Metal's shader validation reads a freed heap when a command buffer is reused, reproduced without the engine, so the backend renews command buffers in that mode only (plan.md). Tidy clean on the changed units; scope fixtures 143.
   PR: https://github.com/etherhum/aurore-engine/pull/29
 
-- [ ] T007 — Draw the first triangle with Metal pipelines.
+- [~] T007 — Draw the first triangle with Metal pipelines.
   Weight: heavy
   Host: mac
   Depends on: T006

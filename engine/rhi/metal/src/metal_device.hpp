@@ -5,6 +5,8 @@
 #include <array>
 #include <memory>
 
+#include "metal_arguments.hpp"
+#include "metal_pipelines.hpp"
 #include "metal_queue.hpp"
 #include "metal_residency.hpp"
 #include "metal_resources.hpp"
@@ -13,7 +15,7 @@
 
 namespace aurore::rhi {
 
-// The device of the Metal backend (ADR-0051). What 0048:T007 to T009 still bring throws a
+// The device of the Metal backend (ADR-0051). What 0048:T008 and T009 still bring throws a
 // std::runtime_error that names the task.
 class MetalDevice final : public Device {
 public:
@@ -85,6 +87,9 @@ public:
     [[nodiscard]] MetalResources& resources() {
         return *resources_;
     }
+    [[nodiscard]] const MetalPipelines& pipelines() const {
+        return *pipelines_;
+    }
     [[nodiscard]] MetalResidency& residency() {
         return *residency_;
     }
@@ -97,6 +102,7 @@ private:
     struct Recorder {
         Ref<MTL4::CommandAllocator> allocator;
         Ref<MTL4::CommandBuffer> commands;
+        std::unique_ptr<MetalArguments> arguments;
         std::uint64_t value = 0; // of its last submission
     };
 
@@ -119,6 +125,7 @@ private:
     std::unique_ptr<MetalResidency> residency_;
     std::unique_ptr<MetalUploads> uploads_;
     std::unique_ptr<MetalResources> resources_;
+    std::unique_ptr<MetalPipelines> pipelines_;
     std::unique_ptr<MetalSurface> surface_; // null without a window
     std::array<Recorder, kFramesInFlight> slots_;
     std::uint32_t slot_ = 0;

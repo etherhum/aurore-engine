@@ -88,6 +88,18 @@ TEST_CASE("a job whose recording throws loses no upload", "[.][gpu][rhi]") {
     log.check_clean();
 }
 
+TEST_CASE("a compute job has no frame slot and no scissor", "[.][gpu][rhi]") {
+    const test::GpuLog log;
+    {
+        const test::GpuBench bench;
+        CHECK(bench.device().run_compute_job([](rhi::CommandList& cmd) {
+            CHECK_THROWS_AS(static_cast<void>(cmd.frame_slot()), std::logic_error);
+            CHECK_THROWS_AS(cmd.set_scissor(rhi::kWholeRenderArea), std::logic_error);
+        }));
+    }
+    log.check_clean();
+}
+
 TEST_CASE("a fill writes its range and nothing else", "[.][gpu][rhi]") {
     const test::GpuLog log;
     {

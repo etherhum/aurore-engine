@@ -29,12 +29,12 @@ constexpr Vertex kTriangleVertices[] = {
 
 int main() {
     aurore::core::Log::init();
-    AURORE_LOG_INFO("Sample", "Starting Aurore triangle_demo sample (Milestone M2).");
+    AURORE_LOG_INFO("Sample", "Starting Aurore triangle_demo sample.");
 
     WindowDesc win_desc;
     win_desc.width = 1280;
     win_desc.height = 720;
-    win_desc.title = "Aurore - Vulkan Triangle Demo (M2)";
+    win_desc.title = "Aurore - Triangle Demo";
 
     Application app(win_desc);
 

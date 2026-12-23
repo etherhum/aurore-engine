@@ -2,7 +2,7 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules, the editor logic, the shader tools, the CLI and a window sample. The editor application does not build on macOS yet. The Metal backend clears a window and creates, fills and reads resources so far; it has no pipelines yet.
+build of the engine modules, the editor logic, the shader tools, the CLI and two samples. The editor application does not build on macOS yet. The Metal backend draws with graphics pipelines so far; parameter blocks and compute come next.
 
 ## Requirements
 
@@ -111,6 +111,12 @@ restored. The case compares the colors that the display shows:
 MTL_DEBUG_LAYER=1 build/macos-debug/tests/aurore_tests "[gui]"
 ```
 
+The first drawing sample is the one of Windows. It shows a red, green and blue triangle, red at the top, until Escape:
+
+```bash
+MTL_DEBUG_LAYER=1 build/macos-debug/samples/triangle_demo/triangle_demo
+```
+
 - **Turn validation on in the environment.** Metal reads these variables with the first Metal device of the process, and AppKit makes one
   with the first window. `DeviceDesc::enable_validation` alone is enough only without a window. The log says `validation=true` or warns.
 - **A wrong API call** stops the process with Metal's message on stderr.
@@ -165,7 +171,7 @@ So one job needs about 0.4 GB. With less memory, set `CMAKE_BUILD_PARALLEL_LEVEL
 
 `aurore_platform` is the SDL3 backend in [engine/platform/mac](../../engine/platform/mac/src/sdl_window.cpp)
 (ADR-0047 Decision 2): one window at a time, on the main thread. Its tests use SDL's dummy video driver and a
-virtual gamepad. The sample shows a real window and logs its events:
+virtual gamepad. `mac_platform_demo` shows a real window and logs its events:
 
 ```bash
 build/macos-debug/samples/mac_platform_demo/mac_platform_demo

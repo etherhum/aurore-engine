@@ -1,4 +1,5 @@
-// The render graph on a real GPU. Hidden (gpu_bench.hpp); run it with `aurore_gpu_tests "[gpu]"`.
+// The render graph and its barriers on a real GPU. Hidden (gpu_bench.hpp); run it with
+// `aurore_gpu_tests "[gpu]"`.
 
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
@@ -8,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "gpu_bench.hpp"
@@ -140,6 +142,66 @@ TEST_CASE("a graph's barriers, targets and transients are valid on the GPU",
         }
         device.destroy_image(output);
         device.wait_idle();
+    }
+    log.check_clean();
+}
+
+TEST_CASE("an indirect draw reads the arguments a shader wrote", "[.][gpu][rhi]") {
+    const test::GpuLog log;
+    {
+        test::GpuBench bench;
+        rhi::Device& device = bench.device();
+        constexpr std::uint32_t kSize = 16;
+        constexpr std::array<float, 4> kBlue{0.0F, 0.0F, 1.0F, 1.0F};
+        constexpr std::array<float, 4> kGreen{0.0F, 1.0F, 0.0F, 1.0F};
+        // The buffer first draws nothing. The shader asks for the second quad.
+        const std::array<test::ColorQuad, 2> quads{
+            test::color_quad(-1.0F, -1.0F, 0.0F, 1.0F, {1.0F, 0.0F, 0.0F, 1.0F}),
+            test::color_quad(0.0F, -1.0F, 1.0F, 1.0F, kGreen)};
+        const std::array<std::uint32_t, 5> nothing{};
+        const rhi::BufferHandle vertices =
+            bench.buffer(std::as_bytes(std::span(quads)), rhi::BufferUsage::VertexBuffer);
+        const rhi::BufferHandle indices = bench.buffer(std::as_bytes(std::span(test::kQuadIndices)),
+                                                       rhi::BufferUsage::IndexBuffer);
+        const rhi::BufferHandle arguments =
+            bench.buffer(std::as_bytes(std::span(nothing)), rhi::BufferUsage::IndirectBuffer);
+        const rhi::PipelineHandle write = bench.compute_pipeline(R"(
+struct PassResources { RWStructuredBuffer<uint> arguments; };
+ParameterBlock<PassResources> pass;
+static const uint kRecord[5] = { 6, 1, 0, 4, 0 };
+[shader("compute")][numthreads(5, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
+    pass.arguments[id.x] = kRecord[id.x];
+}
+)");
+        const auto vertex = bench.compile(rhi::ShaderStage::Vertex, test::kColorVertexShader);
+        const auto fragment = bench.compile(rhi::ShaderStage::Fragment, test::kColorFragmentShader);
+        const rhi::PipelineHandle draw =
+            device.create_graphics_pipeline(test::color_pipeline(vertex, fragment));
+        const rhi::ImageHandle target = bench.target(kSize);
+        REQUIRE(bench.draw_into(
+            {.color_image = target, .clear_color = kBlue},
+            [&](rhi::CommandList& cmd) {
+                cmd.bind_pipeline(draw);
+                cmd.bind_vertex_buffer(vertices);
+                cmd.bind_index_buffer(indices);
+                cmd.draw_indexed_indirect(arguments, 0, 1, rhi::kDrawIndexedIndirectCommandSize);
+            },
+            [&](rhi::CommandList& cmd) {
+                cmd.bind_pipeline(write);
+                cmd.bind_group(write, "pass",
+                               {{"arguments", rhi::BufferRange{.buffer = arguments}}});
+                cmd.dispatch(1, 1, 1);
+                cmd.memory_barrier(State::ComputeWrite, State::IndirectArgumentRead);
+            }));
+        CHECK(bench.mismatches(target, kSize, [&](std::uint32_t x, std::uint32_t) {
+            return test::srgb(x < kSize / 2 ? kBlue : kGreen);
+        }) == "none");
+        for (const rhi::BufferHandle buffer : {vertices, indices, arguments}) {
+            device.destroy_buffer(buffer);
+        }
+        device.destroy_image(target);
+        device.destroy_pipeline(write);
+        device.destroy_pipeline(draw);
     }
     log.check_clean();
 }
