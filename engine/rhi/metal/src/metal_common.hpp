@@ -5,11 +5,15 @@
 
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
 namespace aurore::rhi {
+
+// Of a buffer bound at an offset: the largest alignment of a shader type (float4).
+inline constexpr std::size_t kBufferOffsetAlignment = 16;
 
 // An owned Metal object.
 template <typename T> using Ref = NS::SharedPtr<T>;

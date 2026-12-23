@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "metal_arguments.hpp"
+#include "metal_bind_groups.hpp"
 #include "metal_pipelines.hpp"
 #include "metal_queue.hpp"
 #include "metal_residency.hpp"
@@ -15,7 +16,9 @@
 
 namespace aurore::rhi {
 
-// The device of the Metal backend (ADR-0051). What 0048:T008 and T009 still bring throws a
+struct MetalRecordingState;
+
+// The device of the Metal backend (ADR-0051). What 0048:T009 still brings throws a
 // std::runtime_error that names the task.
 class MetalDevice final : public Device {
 public:
@@ -93,8 +96,8 @@ public:
     [[nodiscard]] MetalResidency& residency() {
         return *residency_;
     }
-    // Submits `record` after the pending uploads and waits for it. Not while a frame is recording,
-    // which may still name what this frees.
+    // Submits `record` after the pending uploads and waits for it. Not while a frame or a job is
+    // recording, which may still name what this frees. Nothing is submitted if `record` throws.
     void run(const std::function<void(MTL4::CommandBuffer&)>& record);
 
 private:
@@ -107,6 +110,7 @@ private:
     };
 
     [[nodiscard]] Recorder make_recorder() const;
+    [[nodiscard]] MetalRecordingState recording_state(Recorder& recorder);
     // Records `target`'s frame. Without a callback, a black one.
     void record_frame(Recorder& recorder, MTL::Texture& target,
                       const std::function<void(CommandList&)>& record_commands);
@@ -126,13 +130,14 @@ private:
     std::unique_ptr<MetalUploads> uploads_;
     std::unique_ptr<MetalResources> resources_;
     std::unique_ptr<MetalPipelines> pipelines_;
+    std::unique_ptr<MetalBindGroups> groups_;
     std::unique_ptr<MetalSurface> surface_; // null without a window
     std::array<Recorder, kFramesInFlight> slots_;
     std::uint32_t slot_ = 0;
     Recorder immediate_;
     int width_ = 0;
     int height_ = 0;
-    bool recording_ = false;
+    bool recording_ = false; // a frame or a compute job
 };
 
 } // namespace aurore::rhi

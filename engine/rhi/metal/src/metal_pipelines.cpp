@@ -79,6 +79,19 @@ MTL::VertexStepFunction step_function(VertexInputRate rate) {
     throw std::invalid_argument("Unknown VertexInputRate");
 }
 
+void require_shader(const ShaderModuleDesc& shader, ShaderStage stage) {
+    if (const char* error = shader_module_error(shader, stage, ShaderFormat::MetalLibrary)) {
+        throw std::invalid_argument(error);
+    }
+}
+
+void require_slots(const ShaderBindings& first, const ShaderBindings& second = {}) {
+    if (const std::string error = stage_slots_error(first, second); !error.empty()) {
+        AURORE_LOG_ERROR("RHI", "Pipeline refused: {}.", error);
+        throw std::invalid_argument(error);
+    }
+}
+
 // Refuses what no backend accepts, and code this one cannot consume.
 void require_valid(const GraphicsPipelineDesc& desc) {
     if (desc.auxiliary_color_attachment_format != Format::Undefined) {
@@ -93,21 +106,11 @@ void require_valid(const GraphicsPipelineDesc& desc) {
     if (const char* error = blend_mode_error(desc); error != nullptr) {
         throw std::invalid_argument(std::string("create_graphics_pipeline: ") + error);
     }
-    const auto require_shader = [](const ShaderModuleDesc& shader, ShaderStage stage) {
-        if (const char* error = shader_module_error(shader, stage, ShaderFormat::MetalLibrary)) {
-            throw std::invalid_argument(error);
-        }
-    };
     require_shader(desc.vertex_shader, ShaderStage::Vertex);
     if (!desc.depth_only || !desc.fragment_shader.code.bytes.empty()) {
         require_shader(desc.fragment_shader, ShaderStage::Fragment);
     }
-    if (const std::string error =
-            stage_slots_error(desc.vertex_shader.bindings, desc.fragment_shader.bindings);
-        !error.empty()) {
-        AURORE_LOG_ERROR("RHI", "Pipeline refused: {}.", error);
-        throw std::invalid_argument(error);
-    }
+    require_slots(desc.vertex_shader.bindings, desc.fragment_shader.bindings);
 }
 
 Ref<MTL::VertexDescriptor> vertex_descriptor(const VertexInputDesc& input,
@@ -208,8 +211,10 @@ PipelineHandle MetalPipelines::create(const GraphicsPipelineDesc& desc) {
                            .cull = cull_mode(desc.cull_mode),
                            .front = winding(desc.front_face),
                            .push_constant_size = desc.push_constant_size,
-                           .vertex_constants = desc.vertex_shader.bindings.push_constant_slot,
-                           .fragment_constants = desc.fragment_shader.bindings.push_constant_slot};
+                           .first = desc.vertex_shader.bindings,
+                           .fragment = desc.fragment_shader.bindings,
+                           .compute = {},
+                           .threads = {}};
 
     const auto target = make_descriptor<MTL4::RenderPipelineDescriptor>();
     const auto vertex = function(desc.vertex_shader.code);
@@ -240,16 +245,74 @@ PipelineHandle MetalPipelines::create(const GraphicsPipelineDesc& desc) {
         compiler_->newRenderPipelineState(target.get(), nullptr, &error);
     pipeline.state = own(state, "render pipeline", error);
 
-    const std::uint64_t id = next_id_++;
-    pipelines_.emplace(id, std::move(pipeline));
     AURORE_LOG_INFO("RHI", "Graphics pipeline created (color format={}, depth_only={}).",
                     static_cast<int>(desc.color_attachment_format), desc.depth_only);
+    return add(std::move(pipeline));
+}
+
+PipelineHandle MetalPipelines::create(const ComputePipelineDesc& desc) {
+    require_shader(desc.compute_shader, ShaderStage::Compute);
+    const ShaderBindings& bindings = desc.compute_shader.bindings;
+    require_slots(bindings);
+    // The library does not carry the size.
+    const auto [x, y, z] = bindings.thread_group_size;
+    const std::uint64_t threads = std::uint64_t{x} * y * z;
+    if (threads == 0 || threads > device_.maxThreadsPerThreadgroup().width) {
+        throw std::invalid_argument("The thread-group size is 0 or above the device's limit");
+    }
+    MetalPipeline pipeline{.state = {},
+                           .push_constant_size = desc.push_constant_size,
+                           .first = bindings,
+                           .fragment = {},
+                           .compute = {},
+                           .threads = MTL::Size(x, y, z)};
+    const auto kernel = function(desc.compute_shader.code);
+    const auto target = make_descriptor<MTL4::ComputePipelineDescriptor>();
+    target->setComputeFunctionDescriptor(kernel.get());
+    target->setRequiredThreadsPerThreadgroup(pipeline.threads);
+    NS::Error* error = nullptr;
+    MTL::ComputePipelineState* const state =
+        compiler_->newComputePipelineState(target.get(), nullptr, &error);
+    pipeline.compute = own(state, "compute pipeline", error);
+    AURORE_LOG_INFO("RHI", "Compute pipeline created.");
+    return add(std::move(pipeline));
+}
+
+PipelineHandle MetalPipelines::add(MetalPipeline pipeline) {
+    const std::uint64_t id = next_id_++;
+    pipelines_.emplace(id, std::move(pipeline));
     return {.id = id};
+}
+
+const MTL::ComputePipelineState& MetalPipelines::fill() {
+    if (!fill_) {
+        const NS::String* const source = NS::String::string(
+            "kernel void fill(device uint* words [[buffer(0)]], constant uint& value [[buffer(1)]],"
+            " uint at [[thread_position_in_grid]]) { words[at] = value; }",
+            NS::UTF8StringEncoding);
+        NS::Error* error = nullptr;
+        MTL::Library* const made = device_.newLibrary(source, nullptr, &error);
+        const auto library = own(made, "fill library", error);
+        const auto kernel = make_descriptor<MTL4::LibraryFunctionDescriptor>();
+        kernel->setLibrary(library.get());
+        kernel->setName(NS::String::string("fill", NS::UTF8StringEncoding));
+        const auto target = make_descriptor<MTL4::ComputePipelineDescriptor>();
+        target->setComputeFunctionDescriptor(kernel.get());
+        MTL::ComputePipelineState* const state =
+            compiler_->newComputePipelineState(target.get(), nullptr, &error);
+        fill_ = own(state, "fill pipeline", error);
+    }
+    return *fill_.get();
 }
 
 void MetalPipelines::destroy(PipelineHandle handle) {
     if (const auto node = pipelines_.extract(handle.id)) {
-        resources_.retire(*node.mapped().state.get());
+        const MetalPipeline& pipeline = node.mapped();
+        if (pipeline.is_compute()) {
+            resources_.retire_pipeline(*pipeline.compute.get());
+        } else {
+            resources_.retire_pipeline(*pipeline.state.get());
+        }
     }
 }
 

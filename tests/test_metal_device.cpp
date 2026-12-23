@@ -98,9 +98,6 @@ TEST_CASE("a Metal device without a window runs uploads and closes cleanly", "[.
         CHECK_THROWS_AS(
             device.create_image({.width = 0, .height = 4, .format = rhi::Format::R8G8B8A8_SRGB}),
             std::invalid_argument);
-        CHECK_THROWS_MATCHES(
-            device.create_compute_pipeline({}), std::runtime_error,
-            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("0048:T008")));
         // `buffer` is left to the destructor.
     }
     CHECK(log.count("Metal device destroyed") == 1);

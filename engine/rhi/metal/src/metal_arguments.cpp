@@ -23,15 +23,16 @@ Ref<MTL4::ArgumentTable> make_table(MTL::Device& device) {
 
 MetalArguments::MetalArguments(MTL::Device& device, MetalResidency& residency)
     : device_(device), residency_(residency), vertex_(make_table(device)),
-      fragment_(make_table(device)) {}
+      fragment_(make_table(device)), compute_(make_table(device)), fill_(make_table(device)) {}
 
 void MetalArguments::begin() {
     block_ = 0;
     used_ = 0;
     // The addresses of the last recording may be those of buffers that are gone.
-    for (std::uint32_t slot = 0; slot < kMetalBufferSlots; ++slot) {
-        vertex_->setAddress(0, slot);
-        fragment_->setAddress(0, slot);
+    for (MTL4::ArgumentTable* const table : {vertex_.get(), fragment_.get(), compute_.get()}) {
+        for (std::uint32_t slot = 0; slot < kMetalBufferSlots; ++slot) {
+            table->setAddress(0, slot);
+        }
     }
 }
 

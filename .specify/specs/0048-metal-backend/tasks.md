@@ -103,7 +103,7 @@ Status: IN_PROGRESS
   Evidence: Not run on Windows: the sample and the new or moved GPU cases, which CI only compiles there. T011 runs them; the inline shaders of `test_gpu_drawing.cpp` compile to SPIR-V with the `Shader` capability alone. Correction to T006: its runs had a second validation message, from a test that simulated the end of a submission while an upload was pending. The test is fixed, and the resource cases now read the log after the device closes.
   PR: https://github.com/etherhum/aurore-engine/pull/31
 
-- [ ] T008 — Bind parameter blocks and the bindless table, and run compute jobs.
+- [x] T008 — Bind parameter blocks and the bindless table, and run compute jobs.
   Weight: heavy
   Host: mac
   Depends on: T007
@@ -112,8 +112,10 @@ Status: IN_PROGRESS
   Read: bind_group.hpp, shaders/bindless.slang, engine/rhi/vulkan/src/vulkan_bind_groups.cpp and vulkan_bindless_table.cpp, ADR-0043 amendment of 2026-12-22.
   Acceptance: Every bind-group, bindless, compute, 3D and cube case is on. Every built library of the renderer creates its pipeline. A destroyed texture leaves the table and the residency set only when the GPU has finished.
   Validation: M, MG, macos-asan, -Label shader_system.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 on the task branch, Apple M2 Pro, macOS 27.3.1, SDK 27.3. `ctest`: 1478 of 1478 in macos-debug and in macos-asan, which include the shader_system tests. With API and shader validation, in both builds: `aurore_gpu_tests [gpu]` 647 assertions in 27 cases, `aurore_tests [gpu]` 16,637 in 16; `aurore_tests [gui]` 34 in macos-debug. The only validation message is the one a case causes on purpose. Tidy clean on the changed units; scope fixtures 144.
+  Evidence: `test_gpu_bind_group.cpp`, `test_gpu_textures.cpp` and `test_gpu_uploads.cpp` are on: blocks, table, compute, 3D and cube. `test_gpu_shaders.cpp` creates a pipeline from each of the renderer's 54 built libraries, six of which no frame uses, and runs a shader that the hot-reload watcher recompiled with another group size. A destroyed texture keeps its table entry, views and residency until the GPU's value is reached. Of 24 faults planted in the backend, 23 were caught at once; the last, a table sampler that clamps, is caught since the table case has a distinct unseen column.
+  Evidence: The barriers inside a compute encoder wait for all earlier work until T009. The editor's UI library is left to T010. Not run on Windows: the new shared cases, which CI only compiles there; the inline shaders of the block and upload cases compile to SPIR-V with the `Shader` capability alone. T011 runs them.
+  PR: https://github.com/etherhum/aurore-engine/pull/33
 
 - [ ] T009 — Run the render graph on Metal with barriers, aliasing and pass timings.
   Weight: heavy

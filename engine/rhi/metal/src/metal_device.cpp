@@ -16,8 +16,6 @@ namespace aurore::rhi {
 
 namespace {
 
-// The largest alignment of a shader type in a buffer (float4).
-constexpr std::size_t kBufferOffsetAlignment = 16;
 // Metal's limit of an argument buffer: https://developer.apple.com/metal/capabilities/
 constexpr std::uint32_t kMaxBindless = 1'000'000;
 
@@ -127,6 +125,7 @@ MetalDevice::MetalDevice(const DeviceDesc& desc) : width_(desc.width), height_(d
     uploads_ = std::make_unique<MetalUploads>(*device_.get(), *queue_, *residency_);
     resources_ = std::make_unique<MetalResources>(*device_.get(), *queue_, *residency_, *uploads_);
     pipelines_ = std::make_unique<MetalPipelines>(*device_.get(), *resources_);
+    groups_ = std::make_unique<MetalBindGroups>(*device_.get());
     for (Recorder& slot : slots_) {
         slot = make_recorder();
     }
@@ -184,6 +183,14 @@ MetalDevice::Recorder MetalDevice::make_recorder() const {
             .arguments = std::make_unique<MetalArguments>(*device_.get(), *residency_)};
 }
 
+MetalRecordingState MetalDevice::recording_state(Recorder& recorder) {
+    recorder.arguments->begin();
+    return {.resources = *resources_,
+            .pipelines = *pipelines_,
+            .groups = *groups_,
+            .arguments = *recorder.arguments};
+}
+
 MemoryBudget MetalDevice::memory_budget() const {
     return {.usage_bytes = device_->currentAllocatedSize(),
             .budget_bytes = device_->recommendedMaxWorkingSetSize()};
@@ -199,8 +206,16 @@ void MetalDevice::submit(Recorder& recorder, const CA::MetalDrawable* drawable) 
 
 void MetalDevice::run(const std::function<void(MTL4::CommandBuffer&)>& record) {
     begin_recording(*device_.get(), *immediate_.allocator.get(), immediate_.commands);
-    record(*immediate_.commands.get());
+    std::exception_ptr failure;
+    try {
+        record(*immediate_.commands.get());
+    } catch (...) {
+        failure = std::current_exception();
+    }
     immediate_.commands->endCommandBuffer();
+    if (failure) {
+        std::rethrow_exception(failure);
+    }
     submit(immediate_, nullptr);
     queue_->wait(immediate_.value);
     resources_->collect(immediate_.value);
@@ -229,7 +244,7 @@ void MetalDevice::resize_swapchain(int width, int height) {
 
 bool MetalDevice::render_frame(const std::function<void(CommandList&)>& record_commands) {
     if (recording_) {
-        AURORE_LOG_ERROR("RHI", "render_frame: not allowed while a frame is recording.");
+        AURORE_LOG_ERROR("RHI", "render_frame: not allowed while a frame or a job is recording.");
         return false;
     }
     queue_->require_alive();
@@ -278,11 +293,10 @@ bool MetalDevice::render_frame(const std::function<void(CommandList&)>& record_c
 void MetalDevice::record_frame(Recorder& recorder, MTL::Texture& target,
                                const std::function<void(CommandList&)>& record_commands) {
     begin_recording(*device_.get(), *recorder.allocator.get(), recorder.commands);
-    recorder.arguments->begin();
     std::exception_ptr failure;
     try {
-        MetalCommandList list(*recorder.commands.get(), target, *resources_, *pipelines_,
-                              *recorder.arguments, slot_);
+        MetalCommandList list(*recorder.commands.get(), recording_state(recorder),
+                              MetalFrame{.target = target, .slot = slot_});
         if (record_commands) {
             const ScopedFlag recording(recording_);
             record_commands(list);
@@ -301,8 +315,26 @@ void MetalDevice::record_frame(Recorder& recorder, MTL::Texture& target,
     }
 }
 
-bool MetalDevice::run_compute_job(const std::function<void(CommandList&)>& /*record*/) {
-    not_implemented("run_compute_job", "T008");
+bool MetalDevice::run_compute_job(const std::function<void(CommandList&)>& record) {
+    if (recording_) {
+        AURORE_LOG_ERROR("RHI",
+                         "run_compute_job: not allowed while a frame or another job is recording.");
+        return false;
+    }
+    if (!record) {
+        AURORE_LOG_ERROR("RHI", "run_compute_job: the record callback is empty.");
+        return false;
+    }
+    queue_->require_alive();
+    const AutoreleasePool pool;
+    // No barrier after it: the encoders of later work wait for all of the queue, and the wait below
+    // covers the CPU.
+    run([&](MTL4::CommandBuffer& commands) {
+        MetalCommandList list(commands, recording_state(immediate_), std::nullopt);
+        const ScopedFlag recording(recording_);
+        record(list);
+    });
+    return true;
 }
 
 BufferHandle MetalDevice::create_buffer(const BufferDesc& desc) {
@@ -414,9 +446,9 @@ Texture MetalDevice::make_texture(const char* caller, const TextureDesc& desc, s
         AURORE_LOG_ERROR("RHI", "{}: {}.", caller, error);
         return {};
     }
-    if (resources_->textures().free_count() == 0) {
+    if (resources_->textures().members().free_count() == 0) {
         AURORE_LOG_ERROR("RHI", "create_texture: all {} bindless texture slots are in use.",
-                         resources_->textures().capacity());
+                         resources_->textures().members().capacity());
         return {};
     }
     const AutoreleasePool pool;
@@ -484,7 +516,7 @@ void MetalDevice::destroy_texture(Texture texture) {
 
 // A destroyed texture keeps its slot until the GPU has finished with it.
 std::uint32_t MetalDevice::free_texture_slots() const noexcept {
-    return resources_->textures().free_count();
+    return resources_->textures().members().free_count();
 }
 
 ImageHandle MetalDevice::create_sampled_image(const SampledImageDesc& desc,
@@ -511,7 +543,8 @@ PipelineHandle MetalDevice::create_graphics_pipeline(const GraphicsPipelineDesc&
 
 PipelineHandle MetalDevice::create_compute_pipeline(const ComputePipelineDesc& desc) {
     require_push_constant_size(desc.push_constant_size);
-    not_implemented("create_compute_pipeline", "T008");
+    const AutoreleasePool pool;
+    return pipelines_->create(desc);
 }
 
 void MetalDevice::destroy_pipeline(PipelineHandle pipeline) {

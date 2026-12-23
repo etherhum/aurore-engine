@@ -1,5 +1,5 @@
-// The resources of the Metal backend, read back with native copies: the cases of the conformance
-// suite that show the same need a compute pipeline. Hidden: they need a GPU with Metal 4 (KI-0001).
+// The resources of the Metal backend, read back with native copies, and when they are freed.
+// Hidden: they need a GPU with Metal 4 (KI-0001).
 
 #include <aurore/rhi/device.hpp>
 
@@ -291,7 +291,7 @@ TEST_CASE("Metal textures take a slot until the GPU has finished with them", "[.
     rhi::MetalDevice& device = bench.device();
     constexpr rhi::TextureDesc kDesc{.width = 1, .height = 1};
     const std::uint32_t capacity = device.free_texture_slots();
-    CHECK(capacity == rhi::MetalResources::kMaxTextures);
+    CHECK(capacity == rhi::kMetalBindlessTextures);
     const std::size_t resident = bench.resident();
 
     const Bytes pixel(4);
@@ -317,10 +317,10 @@ TEST_CASE("Metal textures take a slot until the GPU has finished with them", "[.
     CHECK(device.queue().submitted() == submitted + 3);
     device.queue().wait(submitted + 3);
     device.resources().collect(device.queue().completed());
-    CHECK(device.resources().textures().at(third.bindless_index) == third.image);
-    CHECK(device.resources().textures().at(first.bindless_index) != first.image);
+    CHECK(device.resources().textures().members().at(third.bindless_index) == third.image);
+    CHECK(device.resources().textures().members().at(first.bindless_index) != first.image);
     device.wait_idle();
-    CHECK_FALSE(device.resources().textures().at(third.bindless_index).valid());
+    CHECK_FALSE(device.resources().textures().members().at(third.bindless_index).valid());
     CHECK(device.free_texture_slots() == capacity - 2);
     // The freed slot serves the next texture.
     CHECK(device.create_texture(kDesc, pixel).bindless_index == third.bindless_index);
@@ -354,6 +354,47 @@ TEST_CASE("Metal textures take a slot until the GPU has finished with them", "[.
     CHECK(bench.logged("create_texture: pixel span size must equal") == 1);
     CHECK_FALSE(device.begin_texture({.width = 0, .height = 1}).valid());
     CHECK(bench.logged("begin_texture: extent must not be zero") == 1);
+}
+
+TEST_CASE("the Metal table and views of a texture last until the GPU has finished",
+          "[.][gpu][rhi]") {
+    Bench bench;
+    rhi::MetalDevice& device = bench.device();
+    constexpr rhi::TextureDesc kDesc{.width = 4, .height = 4, .generate_mips = true};
+    const rhi::Texture texture = device.create_texture(kDesc, Bytes(64));
+    const rhi::MetalBindlessTable& table = device.resources().textures();
+    const std::uint32_t slot = texture.bindless_index;
+    const MTL::Texture& whole = *device.resources().find(texture.image)->texture.get();
+    CHECK(table.texture(slot)._impl == whole.gpuResourceID()._impl);
+    CHECK(table.texture(slot + 1)._impl == 0);
+
+    // The image itself where the shape and the levels are its own, else one view per part.
+    using enum rhi::TextureShape;
+    CHECK(&device.resources().view(texture.image, Texture2D, 0, 3) == &whole);
+    const auto view = NS::RetainPtr(
+        const_cast<MTL::Texture*>(&device.resources().view(texture.image, Texture2D, 1, 1)));
+    CHECK(view->width() == 2);
+    CHECK(view->mipmapLevelCount() == 1);
+    CHECK(&device.resources().view(texture.image, Texture2D, 1, 1) == view.get());
+    const MTL::Texture& array = device.resources().view(texture.image, Texture2DArray, 1, 1);
+    CHECK(array.textureType() == MTL::TextureType2DArray);
+    CHECK(&device.resources().view(texture.image, Texture2D, 1, 2) != view.get());
+    CHECK(device.resources().find(texture.image)->views.size() == 3);
+
+    device.wait_idle();
+    const std::size_t resident = bench.resident();
+    const NS::UInteger owners = view->retainCount();
+    device.destroy_texture(texture);
+    const std::uint64_t value = device.queue().submitted() + 5; // made up: the GPU is not there yet
+    device.resources().submitted(value);
+    device.resources().collect(value - 1);
+    CHECK(table.texture(slot)._impl != 0);
+    CHECK(view->retainCount() == owners);
+    CHECK(bench.resident() == resident);
+    device.resources().collect(value);
+    CHECK(table.texture(slot)._impl == 0);
+    CHECK(view->retainCount() == owners - 1);
+    CHECK(bench.resident() == resident - 1);
 }
 
 TEST_CASE("a Metal texture comes from an image file", "[.][gpu][rhi]") {

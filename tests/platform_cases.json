@@ -70,26 +70,8 @@
     },
     {
         "host": "windows",
-        "source": "test_gpu_bind_group.cpp",
-        "reason": "The conformance suite of the public RHI. The Metal backend cannot run these cases yet (0048:T008).",
-        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
-    },
-    {
-        "host": "windows",
         "source": "test_gpu_render_graph.cpp",
         "reason": "The conformance suite of the public RHI. The Metal backend cannot run these cases yet (0048:T009).",
-        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
-    },
-    {
-        "host": "windows",
-        "source": "test_gpu_textures.cpp",
-        "reason": "The conformance suite of the public RHI. Its cases need a compute pipeline, which the Metal backend gets with 0048:T008.",
-        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
-    },
-    {
-        "host": "windows",
-        "source": "test_gpu_uploads.cpp",
-        "reason": "The conformance suite of the public RHI. Its cases need a compute pipeline, which the Metal backend gets with 0048:T008.",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {
