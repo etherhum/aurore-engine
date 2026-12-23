@@ -554,3 +554,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Cause:** in relative mode SDL reads AppKit's event deltas, which include the pointer acceleration of the system settings. Windows gives raw device counts (Raw Input, [ADR-0027](decisions/ADR-0027-input-actions.md) section 1).
 - **Effect:** the same `sensitivity` turns the camera by another angle on each system, and on a Mac the angle also depends on the speed of the hand.
 - **Exit:** when Play runs on a Mac, compare `look` on both systems. If the difference matters, read the motion from Apple's GameController framework (`GCMouse`) in the Mac backend.
+
+## KI-0028 — sccache loses the headers of a cached Windows compile
+
+- **Status:** worked around on 2026-12-23 ([0047:T015c](../.specify/specs/0047-cross-platform/tasks.md)), was high. sccache 0.20.1 has the defect, and the source of 0.21.0 and 0.22.0 has the same line.
+- **Reproduction:** build `clang-analysis` twice from nothing with sccache, then compare `ninja -t deps`. With 470 cache hits, 468 of the 734 recorded objects have no header left (run 51211579219).
+- **Cause:** in direct mode a hit skips the preprocessor. For `/showIncludes`, sccache then replaces the stored include lines with those of the skipped run: none.
+- **Effect:** clang-tidy analyzed most units again on unchanged code, which made pull requests slow. On a second push, a finding that came from a changed header could also stay unseen: its units were not selected, or an older result was reused. The daily and manual runs analyze every unit and were not affected; run 51201741277 passed on the whole tree. In a local build, Ninja would not rebuild after a header change.
+- **Workaround:** the Windows analysis jobs set `SCCACHE_DIRECT=false`. `verify_quality.ps1` always analyzes a unit without recorded headers, and `test_verify_quality.ps1` covers it. The macOS build uses dependency files and is not affected.
+- **Exit:** an sccache release that keeps the include lines in direct mode, proven by the reproduction above.

@@ -477,7 +477,9 @@ superseded runs, including conversion back to draft; draft jobs do not run
 on any machine. Each job uses all the cores of its own machine, and restores the
 vcpkg and sccache directories from `actions/cache`. Four `clang-tidy` jobs share the
 files; on a pull request they skip a unit that already passed with the same inputs
-(`-ResultCacheDirectory`, `-Shard` in `scripts/verify_quality.ps1`).
+(`-ResultCacheDirectory`, `-Shard` in `scripts/verify_quality.ps1`). The inputs include the headers that Ninja recorded, so
+these jobs set `SCCACHE_DIRECT=false`: in its default direct mode sccache loses them on Windows
+([KI-0028](../known-issues.md#ki-0028--sccache-loses-the-headers-of-a-cached-windows-compile)). Set it too for a local build with sccache.
 Timeouts are 10 minutes for state, 15 for formatting, 60 for the Mac and 180 for the Windows build/analysis;
 new scope/gate jobs have their bounded workflow timeouts. Actual deployment/
 overlap and protected publication evidence belong to 0017, not this policy.
