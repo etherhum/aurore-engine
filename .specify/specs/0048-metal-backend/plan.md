@@ -19,7 +19,8 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
 - **Residency.** One set for the device, attached to the queue and updated when resources are created and really destroyed.
 - **Barriers.** `ResourceState` maps to stages and visibility as `vulkan_barriers.cpp` does. Metal has no image layout, so a transition is a
   stage barrier or nothing. Only the graph's order is trusted: resources are untracked.
-- **Clip space.** Handled in one place in the backend, by the method T004 proves.
+- **Clip space.** A viewport of negative height, set in one place in the backend. The front face keeps its name
+  ([T004](research.md#measured-on-the-m2-pro-t004-2026-12-23)).
 - **Errors.** Validation messages reach the engine log under one backend-neutral category that the tests can read.
 
 ## Order
@@ -36,7 +37,8 @@ T001, T002 and T003 can all run before the Mac is available. T004 needs none of 
 - **W.** `./scripts/dev.ps1 configure`, `build` and the affected `test -Label`; the hidden `[gpu]` cases on the RX 7900 XTX.
 - **G.** The nine golden cases on Windows, zero changed pixels, logs read through teardown ([live-editor-check](../../../.agents/procedures/live-editor-check.md)).
 - **M.** `scripts/dev.sh configure`, `build`, `test` and `tidy` with `macos-debug`, and `macos-asan` for lifetime work.
-- **MG.** The hidden `[gpu]` cases on the M2 Pro with `MTL_DEBUG_LAYER=1` and `MTL_SHADER_VALIDATION=1`: all pass, no message.
+- **MG.** The hidden `[gpu]` cases on the M2 Pro with `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` and
+  `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`: all pass, no message. Without the last one, shader errors go to the system log only.
 - **P.** State checks, and the scope and inventory fixtures when paths or cases move.
 
 ## Conformance cases (T003)

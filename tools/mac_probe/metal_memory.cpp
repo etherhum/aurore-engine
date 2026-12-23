@@ -250,8 +250,7 @@ void timestamps_of(Gpu& gpu, MTL4::TimestampGranularity granularity, std::string
              written(Begin), written(AfterCompute), written(AfterComputeWithoutWork), written(End));
     const double pass_time = elapsed(AfterClear, End);
     info("{}: the pass that draws took {:.1f} us between the command buffer's entries, {:.1f} from "
-         "its "
-         "vertex entry at the start to its fragment entry at the end",
+         "its vertex entry at the start to its fragment entry at the end",
          name, pass_time, elapsed(DrawBeginVertex, DrawEndFragment));
     measured("{}: a pass that draws leaves {} and {} before the draw (vertex, fragment), {} and {} "
              "after it",

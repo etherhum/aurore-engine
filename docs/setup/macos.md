@@ -240,6 +240,7 @@ verify another one with `bootstrap_mac.sh probe`, then change the version and th
 |---|---|
 | Image | `xcode-27`, 20261216.0451.1, macOS 27.0.1 |
 | Machine | Apple M1 (virtual), 3 cores, 7 GB of memory |
+| GPU | "Apple Paravirtual device", family Apple5, no Metal 4 (2026-12-23): the Metal backend cannot run there |
 | Xcode | 27.3 (27C47); the image selects 27.1 by default |
 | Metal toolchain | Missing: `setup-macos` downloads the component (about 840 MB) in each job |
 | Missing tools | sccache, the pinned vcpkg and Slang |
