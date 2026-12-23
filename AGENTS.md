@@ -43,7 +43,8 @@ OBJECTIVE -> RESEARCH -> ONE DECISION BATCH -> MILESTONES/FEATURES/TASKS
   anything else. Only while `scripts/deliver.ps1` waits for its CI may the next task
   start (ADR-0039 amendment of 2026-12-23). Historical `[v]` and folded records stay as written.
 - For tagged ledgers use `scripts/update_state.ps1 -Preview` after recovery.
-  Add `-AfterMerge` only after confirming the publication PR merged. Report
+  Add `-AfterMerge` only after confirming the publication PR merged, or while its
+  delivery waits for CI. Report
   the ID and required Host. Pass only incompatible pending rows, never a
   compatible task, unmet prerequisite of the candidate, active work, approval
   or blocker. Untagged ledgers keep strict order (ADR-0048).
