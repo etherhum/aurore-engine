@@ -2,7 +2,7 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules, the editor logic, the shader tools, the CLI and a window sample. The editor application does not build on macOS yet, and nothing draws.
+build of the engine modules, the editor logic, the shader tools, the CLI and a window sample. The editor application does not build on macOS yet. The Metal backend only clears a window so far.
 
 ## Requirements
 
@@ -90,6 +90,31 @@ RHI. Every portable test runs, on the CPU: the renderer and the UI use a fake de
 
 `-ffp-contract=off` keeps `a * b + c` as two roundings, as on x64. Without it arm64 fuses them, and a scene
 generated from the same seed differs from the Windows one in its last bits.
+
+### Metal backend
+
+The backend ([ADR-0051](../decisions/ADR-0051-metal-backend.md)) needs a GPU with Metal 4, so its GPU cases are hidden and CTest skips
+them. Run them on a real Mac, with Metal's API and shader validation. All must pass:
+
+```bash
+MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 build/macos-debug/tests/aurore_gpu_tests "[gpu]"
+```
+
+```bash
+MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 build/macos-debug/tests/aurore_tests "[gpu]"
+```
+
+This one opens a window for about four seconds. It is orange, then green, blue and violet, while it is resized, minimized and
+restored. The case compares the colors that the display shows:
+
+```bash
+MTL_DEBUG_LAYER=1 build/macos-debug/tests/aurore_tests "[gui]"
+```
+
+- **Turn validation on in the environment.** Metal reads these variables with the first Metal device of the process, and AppKit makes one
+  with the first window. `DeviceDesc::enable_validation` alone is enough only without a window. The log says `validation=true` or warns.
+- **A wrong API call** stops the process with Metal's message on stderr.
+- **A shader error** is logged under `GpuValidation`, like a Vulkan message. One case of `aurore_tests` causes one on purpose.
 
 ### Cases of each host
 

@@ -25,7 +25,8 @@ endif()
 # Compile every public RHI header in a consumer with the SDK entry points
 # shadowed, even when vcpkg or the Windows SDK makes them visible globally.
 set(_neutral_dir "${CMAKE_CURRENT_BINARY_DIR}/neutral")
-foreach (_header IN ITEMS vulkan/vulkan.h vulkan/vulkan_core.h vk_mem_alloc.h)
+foreach (_header IN ITEMS vulkan/vulkan.h vulkan/vulkan_core.h vk_mem_alloc.h
+        Metal/Metal.hpp Foundation/Foundation.hpp QuartzCore/QuartzCore.hpp Metal/Metal.h)
     file(CONFIGURE OUTPUT "${_neutral_dir}/${_header}" CONTENT "#error Native header in a neutral RHI consumer\n")
 endforeach ()
 file(GLOB _rhi_headers CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/engine/rhi/include"
@@ -302,24 +303,46 @@ if (WIN32)
     target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe Vulkan::Vulkan
         GPUOpen::VulkanMemoryAllocator aurore_compiler_options Catch2::Catch2WithMain)
 
-    # The conformance suite of the public RHI (0048:T003): hidden [gpu] cases that every backend
-    # runs, on a real device. The native headers are shadowed, so no case can reach a backend.
-    add_executable(aurore_gpu_tests
-        gpu_bench.cpp
-        test_gpu_bench.cpp
+endif()
+
+# The same for the Metal backend, and its hidden [gui] window session.
+if (APPLE)
+    add_executable(aurore_tests
+        test_metal_device.cpp
+        test_metal_validation.cpp
+        test_metal_window.cpp
+        mac_window_driver.mm
+    )
+    set_source_files_properties(mac_window_driver.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    target_include_directories(aurore_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/rhi/metal/src")
+    target_include_directories(aurore_tests SYSTEM PRIVATE ${METAL_CPP_INCLUDE_DIR})
+    target_link_libraries(aurore_tests PRIVATE aurore_engine "-framework AppKit"
+        "-framework QuartzCore" "-framework CoreGraphics" "-framework ScreenCaptureKit"
+        aurore_compiler_options Catch2::Catch2WithMain)
+endif()
+
+# The conformance suite of the public RHI (0048:T003): hidden [gpu] cases that every backend
+# runs, on a real device. The native headers are shadowed, so no case can reach a backend.
+add_executable(aurore_gpu_tests
+    gpu_bench.cpp
+    test_gpu_bench.cpp
+    test_gpu_frame_recovery.cpp
+)
+if (NOT APPLE)
+    # Each task of 0048 moves the cases that the Metal backend can run to the list above.
+    target_sources(aurore_gpu_tests PRIVATE
         test_gpu_bind_group.cpp
         test_gpu_drawing.cpp
-        test_gpu_frame_recovery.cpp
         test_gpu_render_graph.cpp
         test_gpu_textures.cpp
         test_gpu_ui_draws.cpp
         test_gpu_uploads.cpp
     )
-    target_compile_definitions(aurore_gpu_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
-    target_include_directories(aurore_gpu_tests BEFORE PRIVATE "${_neutral_dir}")
-    target_link_libraries(aurore_gpu_tests PRIVATE aurore_engine aurore_compiler_options
-        Catch2::Catch2WithMain)
 endif()
+target_compile_definitions(aurore_gpu_tests PRIVATE AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders")
+target_include_directories(aurore_gpu_tests BEFORE PRIVATE "${_neutral_dir}")
+target_link_libraries(aurore_gpu_tests PRIVATE aurore_engine aurore_compiler_options
+    Catch2::Catch2WithMain)
 
 # The local automation end to end (0047:T014): the real CLI against a fixture process, without the
 # engine or an editor.
@@ -449,10 +472,8 @@ endfunction()
 aurore_discover_module_tests(aurore_cpu_tests)
 aurore_discover_module_tests(aurore_shader_tests)
 aurore_discover_module_tests(aurore_automation_tests)
-if (TARGET aurore_tests)
-    aurore_discover_module_tests(aurore_tests)
-    aurore_discover_module_tests(aurore_gpu_tests)
-endif()
+aurore_discover_module_tests(aurore_tests)
+aurore_discover_module_tests(aurore_gpu_tests)
 aurore_discover_module_tests(aurore_ui_tests)
 if (TARGET aurore_platform_tests)
     aurore_discover_module_tests(aurore_platform_tests)
