@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M47
 - Feature: 0048-metal-backend
-- Task: 0048:T005
+- Task: 0048:T006
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0048-metal-device
-- Integration base: 01ecd621b27b03c70ca65a5916f943eec1c4149b
+- Phase: implementation
+- Branch: feature/0048-metal-resources
+- Integration base: bcd4d9b4744cac7225a1754df2b45a62c4a39ba3
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0048:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-device`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0048:T006 (Implement Metal resources, uploads and readback) [Host: mac] on branch `feature/0048-metal-resources`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0048:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-device`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0048:T006 (Implement Metal resources, uploads and readback) [Host: mac] on branch `feature/0048-metal-resources`.

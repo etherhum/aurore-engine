@@ -76,7 +76,7 @@ Status: IN_PROGRESS
   Evidence: Eight faults planted in the backend: seven caught; removing the layer's color space changes nothing visible on this display. Each of the four Metal headers fails the neutral consumer. Scope fixtures 142, with Metal-only paths that select the Mac alone. The whole-tree tidy found five files with blocking errors, fixed and analyzed again alone: metal-cpp's null `release()` is patched in our port (plan.md). With a window, validation needs `MTL_DEBUG_LAYER=1` in the environment, since AppKit makes the first Metal device (macos.md). Plain buffers, images, uploads and the RGBA8 readback came forward from T006 for the frame-recovery case.
   PR: https://github.com/etherhum/aurore-engine/pull/28
 
-- [ ] T006 — Implement Metal resources, uploads and readback.
+- [~] T006 — Implement Metal resources, uploads and readback.
   Weight: heavy
   Host: mac
   Depends on: T003, T005

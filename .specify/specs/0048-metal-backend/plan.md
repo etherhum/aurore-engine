@@ -18,6 +18,14 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
 - **Binding.** An argument table per stage. A parameter block is written into the frame's ring as 8-byte handles and addresses, in the order reflection
   gives. Push constants go through the same ring. Vertex bindings take the top of the 31 buffer slots.
 - **Residency.** One set for the device, attached to the queue and updated when resources are created and really destroyed.
+  A heap stands for what is placed in it. A removal is committed before the object is released (T006).
+- **Uploads (T006).** Copies go through four shared blocks of 8 MiB, each reused once the GPU has passed its timeline value; a larger upload gets a
+  buffer of its own, one at a time. The copies are recorded at once into a batch, which is submitted on its own before the next submission or when the
+  blocks are full. `GpuOnly` buffers that take uploads use shared memory, so a buffer no submission can use yet is written in place.
+- **Destruction (T006).** What is destroyed waits for the end of the next frame or job. An upload batch does not count: a frame still being recorded
+  comes after it and may name the resource. A texture's slot is freed with its memory.
+- **Command buffers (T006).** Reused, except under shader validation. Its checks keep an unowned pointer to every heap resident at a command buffer's
+  last submission and read it at the next one, after the heap is gone: a crash, reproduced without the engine on macOS 27.3.1.
 - **Barriers.** `ResourceState` maps to stages and visibility as `vulkan_barriers.cpp` does. Metal has no image layout, so a transition is a
   stage barrier or nothing. Only the graph's order is trusted: resources are untracked.
 - **Clip space.** A viewport of negative height, set in one place in the backend. The front face keeps its name
@@ -31,6 +39,8 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
 2. T004 on the Mac: the unknowns, measured before any design rests on them.
 3. T005 to T010 on the Mac: device, resources, pipelines, binding, synchronization, then the UI renderer. Each one turns more of the suite on.
    T005 already brings plain buffers and images, uploads and the RGBA8 readback, which the frame-recovery case needs. T006 brings the rest.
+   Only one case of T006 needs no pipeline. The others of `test_gpu_textures.cpp` and `test_gpu_uploads.cpp` read results back in a compute job, so they
+   wait for T008, which also writes the table and makes the per-level storage views. `test_metal_resources.cpp` covers the same content with native copies.
 4. T011: convergence on both hosts.
 
 T001, T002 and T003 can all run before the Mac is available. T004 needs none of them.
@@ -55,7 +65,7 @@ buffers on the GPU or the pixels of a target. The last column names faults plant
 | Uploads of every size, in call order (64 KiB ring) | Stays in `aurore_tests` for the private ring. `test_gpu_uploads.cpp`: a 40 MiB buffer through `Device` | The last word is not copied |
 | A new buffer is written in place | Stays in `aurore_tests`: only the private service shows the path | - |
 | A job whose recording throws keeps the uploads | `test_gpu_uploads.cpp`, with `run_compute_job` | The last word is not copied |
-| Resources destroyed with a pending upload | `test_gpu_uploads.cpp`, unchanged | - |
+| Resources destroyed with a pending upload | `test_gpu_lifetime.cpp`, apart since T006 because it needs no pipeline | - |
 | Uploaded textures and sampled images | `test_gpu_textures.cpp`: textures with their level count, and cubes with every level and face | Swapped faces |
 | A texture uploaded in parts | `test_gpu_textures.cpp`: every level equals that of the whole texture | Later rows land one row too high |
 | A frame whose recording throws | The same, in `test_gpu_frame_recovery.cpp` | The failed work is submitted |
