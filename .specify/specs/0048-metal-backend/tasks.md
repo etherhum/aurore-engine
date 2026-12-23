@@ -145,7 +145,7 @@ Status: IN_PROGRESS
   Evidence: Every source of `aurore_gpu_tests` and `aurore_ui_tests` is now common to both hosts. `platform_cases.json` keeps ten Windows entries, none of which waits for the Metal backend. The inventory fixtures pass (14); the comparison of the two real lists is the `test-inventory` check of the PR, required to merge.
   PR: https://github.com/etherhum/aurore-engine/pull/35
 
-- [ ] T011 — Converge M47 and show the triangle on both hosts.
+- [~] T011 — Converge M47 and show the triangle on both hosts.
   Weight: heavy
   Host: any
   Depends on: T001, T010
