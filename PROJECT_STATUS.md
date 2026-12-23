@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M47
 - Feature: 0048-metal-backend
-- Task: 0048:T009
+- Task: 0048:T010
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0048-metal-graph
-- Integration base: 0b0d505a5c27d4176f44edf1343722ee1f5e44f4
+- Phase: implementation
+- Branch: feature/0048-metal-ui
+- Integration base: 951a9a72e8ced31386565ea3fa6925bb1c5dd89d
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0048:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-graph`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0048:T010 (Draw the editor's UI renderer on Metal) [Host: mac] on branch `feature/0048-metal-ui`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0048:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0048-metal-graph`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0048:T010 (Draw the editor's UI renderer on Metal) [Host: mac] on branch `feature/0048-metal-ui`.

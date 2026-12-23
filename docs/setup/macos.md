@@ -104,6 +104,10 @@ MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR
 MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 build/macos-debug/tests/aurore_tests "[gpu]"
 ```
 
+```bash
+MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 build/macos-debug/tests/aurore_ui_tests "[gpu]"
+```
+
 This one opens a window for about four seconds. It is orange, then green, blue and violet, while it is resized, minimized and
 restored. The case compares the colors that the display shows:
 
