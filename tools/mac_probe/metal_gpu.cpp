@@ -46,7 +46,7 @@ Ref<MTL::Texture> Gpu::texture(const MTL::TextureDescriptor* desc) {
 }
 
 Ref<MTL::Library> Gpu::built_library(std::string_view name) const {
-    const std::string path = (libraries_ / std::format("{}.metallib", name)).string();
+    const std::string path = (libraries_ / std::format("{}.metallib", name)).native();
     NS::Error* error = nullptr;
     MTL::Library* const library = device_->newLibrary(NS::URL::fileURLWithPath(text(path)), &error);
     return own(library, path, error);
