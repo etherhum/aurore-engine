@@ -387,8 +387,12 @@ TEST_CASE("a pass that starts over waits for the one before it", "[.][gpu][rhi][
                 cmd.push_constants(bench.slow_color, kBlue.data(), sizeof(kBlue));
                 cmd.draw(3);
                 cmd.end_rendering();
-                // The only barrier between the two.
-                cmd.transition_image(target, State::Undefined, State::ColorAttachmentWrite);
+                // The only barrier between the two: it keeps nothing, but still names the last use.
+                const rhi::ImageBarrier start_over{.image = target,
+                                                   .before = State::ColorAttachmentWrite,
+                                                   .after = State::ColorAttachmentWrite,
+                                                   .discard = true};
+                cmd.barriers({&start_over, 1}, {});
                 cmd.begin_offscreen_rendering({.color_image = target, .clear_color = kGreen});
                 cmd.end_rendering();
                 cmd.transition_image(target, State::ColorAttachmentWrite, State::ShaderReadOnly);
