@@ -24,9 +24,14 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
   A view of some levels, or of another shape, is made when a block first names it and kept until its image is freed.
 - **Bindless table (T008).** One shared buffer: the repeat sampler, then a handle per slot. A slot is written when a texture takes it and emptied
   when the GPU has finished with the texture. Binding a pipeline binds the table.
-- **Compute (T008).** Dispatches and fills between two renderings share one encoder, in which they run side by side. Until T009 maps the states, every
-  transition and memory barrier there makes what follows wait for all before. The group size comes from reflection, because a Metal library lacks it.
+- **Compute (T008).** Dispatches and fills between two renderings share one encoder, in which they run side by side unless a barrier
+  separates them. The group size comes from reflection, because a Metal library lacks it.
   Metal fills with a repeated byte only, so `fill_buffer` is a small kernel that the backend compiles from source at its first use.
+- **Barriers (T009).** Each state stands for the stages that use it: vertex, fragment, or dispatch and blit. A barrier is kept until the next command that needs
+  an encoder, then encoded twice: for that encoder and for those after it. Unlike Vulkan's, two Metal barriers do not chain when nothing ran in the stage
+  between them, so the second one also names what the first one waited for. What a frame leaves holds for the next one.
+- **Timings (T009).** A label outside a rendering writes a timestamp once all work before it has ended, and one once its own has: durations are never negative
+  or counted twice. Inside a rendering a label is only a debug group, without a duration, because the GPU shades tile by tile.
 - **Residency.** One set for the device, attached to the queue and updated when resources are created and really destroyed.
   A heap stands for what is placed in it. A removal is committed before the object is released (T006).
 - **Uploads (T006).** Copies go through four shared blocks of 8 MiB, each reused once the GPU has passed its timeline value; a larger upload gets a
@@ -94,6 +99,11 @@ buffers on the GPU or the pixels of a target. The last column names faults plant
 | New (T008) | A fill between two dispatches, a block bound before its pipeline | The pipeline is lost after the fill |
 | New (T008) | Every built shader of the renderer creates its pipeline | - |
 | New (T008) | A shader the watcher recompiled, with another group size | The group size is always 1 |
+| New (T009) | One barrier before two passes, across encoders and frames, with changing values | Barrier of the encoder, of those after it or of the last frame left out |
+| New (T009) | Two barriers with nothing, labels or a clear between them | No chain |
+| New (T009) | Vertices, indices and arguments a slow dispatch wrote; a dispatch that reads what a pass drew; a pass that starts over | Each state without its stage |
+| New (T009) | An image and a buffer that take turns in the same memory | Aliasing barriers left out |
+| New (T009) | Names and durations of the passes of six frames | Start and end exchanged; no end; an older frame |
 | New | Fill of three ranges, and five refusals | Only the low byte of the value |
 | New | Mip values, 3D texels, 3D storage writes and filtering, cube directions | Shifted mip source; last slice left out; swapped faces |
 | New | Bindless table: four slots in one draw, both formats, a reused slot. Since T008 the unseen column has its own color | Neighbouring slots exchanged; the sampler clamps |
