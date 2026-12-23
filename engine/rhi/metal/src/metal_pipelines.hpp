@@ -6,8 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
-#include <span>
+#include <string_view>
 #include <unordered_map>
 
 #include "metal_common.hpp"
@@ -32,9 +31,20 @@ struct MetalPipeline {
     MTL::CullMode cull = MTL::CullModeNone;
     MTL::Winding front = MTL::WindingCounterClockwise;
     std::uint32_t push_constant_size = 0;
-    // The buffer slot of the push constants in each stage that reads them.
-    std::optional<std::uint32_t> vertex_constants;
-    std::optional<std::uint32_t> fragment_constants;
+    // Each stage numbers its buffer slots on its own. The first is the vertex or the compute stage.
+    ShaderBindings first;
+    ShaderBindings fragment;
+    Ref<MTL::ComputePipelineState> compute; // instead of `state`
+    MTL::Size threads;                      // of one group
+
+    [[nodiscard]] bool is_compute() const {
+        return static_cast<bool>(compute);
+    }
+    // The parameter block `name`, whose fields are the same in both stages. Null without one.
+    [[nodiscard]] const BindGroupLayout* find(std::string_view name) const noexcept {
+        const BindGroupLayout* const group = first.find(name);
+        return group != nullptr ? group : fragment.find(name);
+    }
 };
 
 class MetalPipelines {
@@ -44,12 +54,17 @@ public:
     // Throws std::invalid_argument for a description the backend refuses, and std::runtime_error
     // with Metal's reason when it cannot build the pipeline.
     [[nodiscard]] PipelineHandle create(const GraphicsPipelineDesc& desc);
+    [[nodiscard]] PipelineHandle create(const ComputePipelineDesc& desc);
     // The object lives until the GPU has finished with it.
     void destroy(PipelineHandle handle);
     // Null for a handle that is not live.
     [[nodiscard]] const MetalPipeline* find(PipelineHandle handle) const;
+    // Writes the 32-bit word at slot 1 to one word per thread from slot 0 on: Metal's own fill
+    // repeats a byte. Made when needed.
+    [[nodiscard]] const MTL::ComputePipelineState& fill();
 
 private:
+    [[nodiscard]] PipelineHandle add(MetalPipeline pipeline);
     [[nodiscard]] Ref<MTL4::LibraryFunctionDescriptor> function(const ShaderBlob& code) const;
     [[nodiscard]] const MTL::DepthStencilState* depth_state(const GraphicsPipelineDesc& desc);
 
@@ -59,6 +74,7 @@ private:
     std::unordered_map<std::uint64_t, MetalPipeline> pipelines_;
     // No depth test, then each comparison without and with depth writes. Made when needed.
     std::array<Ref<MTL::DepthStencilState>, 9> depth_states_;
+    Ref<MTL::ComputePipelineState> fill_;
     std::uint64_t next_id_ = 1;
 };
 

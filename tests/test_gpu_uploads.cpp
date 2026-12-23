@@ -142,3 +142,41 @@ TEST_CASE("a fill writes its range and nothing else", "[.][gpu][rhi]") {
     }
     log.check_clean();
 }
+
+TEST_CASE("a fill leaves the bound pipeline and its resources alone", "[.][gpu][rhi]") {
+    const test::GpuLog log;
+    {
+        test::GpuBench bench;
+        rhi::Device& device = bench.device();
+        const rhi::PipelineHandle add = bench.compute_pipeline(R"(
+struct PassResources { RWStructuredBuffer<uint> words; };
+ParameterBlock<PassResources> pass;
+struct Constants { uint value; };
+[[vk::push_constant]] Constants pc;
+[shader("compute")][numthreads(4, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
+    pass.words[id.x] += pc.value;
+}
+)",
+                                                               sizeof(std::uint32_t));
+        const rhi::BufferHandle words = bench.buffer(Bytes(16));
+        REQUIRE(device.run_compute_job([&](rhi::CommandList& cmd) {
+            const std::uint32_t value = 5;
+            // The block may come before the pipeline.
+            cmd.bind_group(add, "pass", {{"words", rhi::BufferRange{words, 0, 16}}});
+            cmd.push_constants(add, &value, sizeof(value));
+            cmd.bind_pipeline(add);
+            cmd.dispatch(1, 1, 1);
+            cmd.memory_barrier(ResourceState::ComputeReadWrite, ResourceState::TransferDst);
+            cmd.fill_buffer({.buffer = words, .offset = 4, .size = 8}, 0x01020304);
+            cmd.memory_barrier(ResourceState::TransferDst, ResourceState::ComputeReadWrite);
+            cmd.dispatch(1, 1, 1);
+            cmd.memory_barrier(ResourceState::ComputeReadWrite,
+                               ResourceState::ComputeShaderReadOnly);
+        }));
+        CHECK(bench.difference(words, std::vector<std::uint32_t>{10, 0x01020309, 0x01020309, 10}) ==
+              "none");
+        device.destroy_buffer(words);
+        device.destroy_pipeline(add);
+    }
+    log.check_clean();
+}

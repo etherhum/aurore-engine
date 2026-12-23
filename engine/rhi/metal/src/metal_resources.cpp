@@ -59,6 +59,20 @@ Ref<MTL::TextureDescriptor> texture_descriptor(const ImageDesc& desc) {
     return info;
 }
 
+MTL::TextureType texture_type(TextureShape shape) {
+    switch (shape) {
+    case TextureShape::Texture2D:
+        return MTL::TextureType2D;
+    case TextureShape::Texture2DArray:
+        return MTL::TextureType2DArray;
+    case TextureShape::TextureCube:
+        return MTL::TextureTypeCube;
+    case TextureShape::Texture3D:
+        return MTL::TextureType3D;
+    }
+    throw std::invalid_argument("Unknown TextureShape");
+}
+
 // Whole alignment steps, so that any two resources may be neighbours.
 MemoryRequirements requirements_of(const MTL::SizeAndAlign& needs) {
     return {.size = (needs.size + needs.align - 1) / needs.align * needs.align,
@@ -70,7 +84,8 @@ MemoryRequirements requirements_of(const MTL::SizeAndAlign& needs) {
 
 MetalResources::MetalResources(MTL::Device& device, const MetalQueue& queue,
                                MetalResidency& residency, MetalUploads& uploads)
-    : device_(device), queue_(queue), residency_(residency), uploads_(uploads) {}
+    : device_(device), queue_(queue), residency_(residency), uploads_(uploads),
+      textures_(device, residency) {}
 
 BufferHandle MetalResources::create_buffer(const BufferDesc& desc) {
     if (desc.size == 0 || desc.size > device_.maxBufferLength()) {
@@ -172,11 +187,10 @@ Texture MetalResources::begin_texture(const TextureDesc& desc) {
                                    (mip_levels > 1 ? ImageUsage::TransferSrc : ImageUsage::None)};
     const auto info = texture_descriptor(image);
     info->setMipmapLevelCount(mip_levels);
-    const ImageHandle handle = add_image({.texture = own(device_.newTexture(info.get()), "texture"),
-                                          .desc = image,
-                                          .mip_levels = mip_levels,
-                                          .uploaded_rows = 0});
-    return {.image = handle, .bindless_index = textures_.add(handle)};
+    const auto texture = own(device_.newTexture(info.get()), "texture");
+    const ImageHandle handle = add_image(
+        {.texture = texture, .desc = image, .mip_levels = mip_levels, .uploaded_rows = 0});
+    return {.image = handle, .bindless_index = textures_.add(handle, *texture.get())};
 }
 
 void MetalResources::upload_texture_rows(ImageHandle image, std::uint32_t first_row,
@@ -247,8 +261,11 @@ ImageHandle MetalResources::create_sampled_image(const SampledImageDesc& desc,
             }
         }
     }
-    return add_image(
-        {.texture = texture, .desc = image, .mip_levels = desc.mip_levels, .depth = desc.depth});
+    return add_image({.texture = texture,
+                      .desc = image,
+                      .mip_levels = desc.mip_levels,
+                      .depth = desc.depth,
+                      .cube = desc.cube});
 }
 
 void MetalResources::upload_buffer(BufferHandle buffer, std::size_t offset, const void* data,
@@ -282,38 +299,68 @@ const MetalImage* MetalResources::find(ImageHandle handle) const {
     return found == images_.end() ? nullptr : &found->second;
 }
 
+const MTL::Texture& MetalResources::view(ImageHandle handle, TextureShape shape,
+                                         std::uint32_t base_mip, std::uint32_t mip_count) {
+    MetalImage& image = images_.at(handle.id);
+    const MTL::Texture& whole = *image.texture.get();
+    const MTL::TextureType type = texture_type(shape);
+    if (type == whole.textureType() && base_mip == 0 && mip_count == image.mip_levels) {
+        return whole;
+    }
+    const auto found = std::ranges::find_if(image.views, [&](const MetalView& view) {
+        return view.type == type && view.base_mip == base_mip && view.mip_count == mip_count;
+    });
+    if (found != image.views.end()) {
+        return *found->texture.get();
+    }
+    image.views.push_back(
+        {.type = type,
+         .base_mip = base_mip,
+         .mip_count = mip_count,
+         .texture = own(image.texture->newTextureView(whole.pixelFormat(), type,
+                                                      NS::Range(base_mip, mip_count),
+                                                      NS::Range(0, image.desc.array_layers)),
+                        "texture view")});
+    return *image.views.back().texture.get();
+}
+
 void MetalResources::destroy(BufferHandle handle) {
     if (const auto node = buffers_.extract(handle.id)) {
-        retire(node.mapped().buffer.get(), node.mapped().placed);
+        retire(*node.mapped().buffer.get(), node.mapped().placed);
     }
 }
 
 void MetalResources::destroy(ImageHandle handle) {
-    if (const auto node = images_.extract(handle.id)) {
-        retire(node.mapped().texture.get(), node.mapped().placed);
+    if (auto node = images_.extract(handle.id)) {
+        retire(std::move(node.mapped()), kInvalidBindlessIndex);
     }
 }
 
 void MetalResources::destroy(Texture texture) {
-    if (const auto node = images_.extract(texture.image.id)) {
-        retire(node.mapped().texture.get(), node.mapped().placed, texture.bindless_index);
+    if (auto node = images_.extract(texture.image.id)) {
+        retire(std::move(node.mapped()), texture.bindless_index);
     }
 }
 
 void MetalResources::destroy(MemoryHandle handle) {
     if (const auto node = memories_.extract(handle.id)) {
-        retire(node.mapped().heap.get(), false);
+        retire(*node.mapped().heap.get(), false);
     }
 }
 
-void MetalResources::retire(const MTL::Allocation* allocation, bool placed, std::uint32_t slot) {
-    destroyed_.push_back({.allocation = NS::RetainPtr(const_cast<MTL::Allocation*>(allocation)),
-                          .placed = placed,
-                          .slot = slot});
+void MetalResources::retire(const MTL::Allocation& allocation, bool placed) {
+    destroyed_.push_back(
+        {.allocation = NS::RetainPtr(const_cast<MTL::Allocation*>(&allocation)), .placed = placed});
 }
 
-void MetalResources::retire(const MTL::RenderPipelineState& pipeline) {
-    retire(&pipeline, true);
+void MetalResources::retire(MetalImage image, std::uint32_t slot) {
+    retire(*image.texture.get(), image.placed);
+    destroyed_.back().slot = slot;
+    destroyed_.back().views = std::move(image.views);
+}
+
+void MetalResources::retire_pipeline(const MTL::Allocation& pipeline) {
+    retire(pipeline, true);
 }
 
 void MetalResources::submitted(std::uint64_t value) {

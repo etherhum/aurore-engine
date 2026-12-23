@@ -329,10 +329,12 @@ TEST_CASE("one draw reads many slots of the bindless table", "[.][gpu][rhi]") {
         constexpr std::uint32_t kSize = 16;
         constexpr std::size_t kColumns = 4;
         // The colours a target stores: the linear texture goes through its encoding, the sRGB one
-        // comes back as it was. The top row of a texture is its first.
+        // comes back as it was. The top row of a texture is its first. No pixel shows its right
+        // column.
         const auto create = [&](rhi::Format format, const Rgba& top, const Rgba& bottom) {
-            const std::array<std::uint32_t, 4> pixels{word(top), word(top), word(bottom),
-                                                      word(bottom)};
+            constexpr Rgba kUnseen{10, 200, 90, 255};
+            const std::array<std::uint32_t, 4> pixels{word(top), word(kUnseen), word(bottom),
+                                                      word(kUnseen)};
             const rhi::Texture texture = device.create_texture(
                 {.width = 2, .height = 2, .format = format}, std::as_bytes(std::span(pixels)));
             REQUIRE(texture.valid());

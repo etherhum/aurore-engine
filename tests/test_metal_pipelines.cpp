@@ -36,12 +36,17 @@ struct Constants { float4 color; };
 [[vk::push_constant]] Constants pc;
 [shader("fragment")] float4 main() : SV_Target { return pc.color; }
 )";
+constexpr std::string_view kCompute = R"(
+[shader("compute")][numthreads(2, 1, 1)] void main() {}
+)";
 
 shader_system::CompiledShader compile(rhi::ShaderStage stage, std::string_view source) {
     const std::filesystem::path directory = test::process_scratch_root() / "metal_pipelines";
     std::filesystem::create_directories(directory);
     const std::filesystem::path path =
-        directory / (stage == rhi::ShaderStage::Vertex ? "vertex.slang" : "fragment.slang");
+        directory / (stage == rhi::ShaderStage::Vertex     ? "vertex.slang"
+                     : stage == rhi::ShaderStage::Fragment ? "fragment.slang"
+                                                           : "compute.slang");
     std::ofstream(path, std::ios::binary) << source;
     return shader_system::compile({.source_path = path,
                                    .format = rhi::ShaderFormat::MetalLibrary,
@@ -172,6 +177,104 @@ TEST_CASE("Metal draws take over what was bound and refuse to draw without it", 
         }));
         CHECK(scene.device.read_image_rgba8_sync(scene.image, 0, 0, 4, 4) ==
               std::vector<std::uint8_t>(64, 255));
+    }
+    CHECK(validation.count("[error]") == 0);
+}
+
+TEST_CASE("Metal compute commands refuse what they cannot run", "[.][gpu][rhi]") {
+    const test::LogCapture validation(rhi::kValidationLogCategory);
+    const test::LogCapture log("RHI");
+    {
+        Scene scene;
+        rhi::MetalDevice& device = scene.device;
+        const rhi::PipelineHandle graphics = device.create_graphics_pipeline(scene.desc());
+        const shader_system::CompiledShader kernel = compile(rhi::ShaderStage::Compute, kCompute);
+        CHECK(kernel.reflection.bindings.thread_group_size ==
+              std::array<std::uint32_t, 3>{2, 1, 1});
+        rhi::ComputePipelineDesc desc{.compute_shader = kernel.module_desc()};
+        const rhi::PipelineHandle pipeline = device.create_compute_pipeline(desc);
+        CHECK_THROWS_AS(device.create_compute_pipeline({}), std::invalid_argument);
+        desc.compute_shader.bindings.thread_group_size = {0, 1, 1};
+        CHECK_THROWS_AS(device.create_compute_pipeline(desc), std::invalid_argument);
+        desc.compute_shader.bindings.thread_group_size = {65536, 65536, 1};
+        CHECK_THROWS_AS(device.create_compute_pipeline(desc), std::invalid_argument);
+
+        REQUIRE(device.render_frame([&](rhi::CommandList& cmd) {
+            CHECK_THROWS_AS(cmd.dispatch(1, 1, 1), std::logic_error);
+            cmd.bind_pipeline(pipeline);
+            cmd.dispatch(0, 1, 1);
+            cmd.begin_offscreen_rendering({.color_image = scene.image});
+            CHECK_THROWS_AS(cmd.draw(3), std::logic_error); // the compute pipeline does not draw
+            CHECK_THROWS_AS(cmd.dispatch(1, 1, 1), std::logic_error);
+            cmd.end_rendering();
+            CHECK_FALSE(device.run_compute_job([](rhi::CommandList&) {}));
+        }));
+
+        const std::uint64_t submitted = device.queue().submitted();
+        CHECK(device.run_compute_job([&](rhi::CommandList& cmd) {
+            CHECK_THROWS_AS(cmd.dispatch(1, 1, 1), std::logic_error);
+            CHECK_THROWS_AS(cmd.bind_pipeline(graphics), std::logic_error);
+            CHECK_THROWS_AS(cmd.bind_pipeline({}), std::logic_error);
+            CHECK_THROWS_AS(cmd.begin_rendering(kWhite.data()), std::logic_error);
+            CHECK_THROWS_AS(cmd.begin_offscreen_rendering({.color_image = scene.image}),
+                            std::logic_error);
+            CHECK_THROWS_AS(cmd.begin_shadow_rendering(scene.image, 0, 4, 1.0F), std::logic_error);
+            CHECK_THROWS_AS(cmd.end_rendering(), std::logic_error);
+            CHECK_THROWS_AS(cmd.transition_swapchain_image({}), std::logic_error);
+            CHECK_THROWS_AS(cmd.bind_vertex_buffer({}), std::logic_error);
+            CHECK_THROWS_AS(cmd.bind_vertex_buffers(0, {}, {}), std::logic_error);
+            CHECK_THROWS_AS(cmd.bind_index_buffer({}), std::logic_error);
+            CHECK_THROWS_AS(cmd.draw(3), std::logic_error);
+            CHECK_THROWS_AS(cmd.draw_indexed(3), std::logic_error);
+            CHECK_THROWS_AS(cmd.transition_image(scene.image, {0, 2, 0, 1},
+                                                 rhi::ResourceState::Undefined,
+                                                 rhi::ResourceState::ComputeWrite),
+                            std::invalid_argument);
+            CHECK_THROWS_AS(cmd.transition_image({}, {0, 1, 0, 1}, rhi::ResourceState::Undefined,
+                                                 rhi::ResourceState::ComputeWrite),
+                            std::invalid_argument);
+            CHECK_FALSE(device.run_compute_job([](rhi::CommandList&) {}));
+            CHECK_FALSE(device.render_frame([](rhi::CommandList&) {}));
+        }));
+        CHECK(device.queue().submitted() == submitted + 1);
+        CHECK_FALSE(device.run_compute_job({}));
+        CHECK(log.count("run_compute_job: the record callback is empty") == 1);
+        CHECK(log.count("run_compute_job: not allowed while") == 2);
+
+        // An exception with an open encoder: nothing is submitted, and the next job runs.
+        CHECK_THROWS_AS(device.run_compute_job([&](rhi::CommandList& cmd) {
+            cmd.bind_pipeline(pipeline);
+            cmd.dispatch(1, 1, 1);
+            throw std::runtime_error("stop");
+        }),
+                        std::runtime_error);
+        CHECK(device.queue().submitted() == submitted + 1);
+        CHECK(device.run_compute_job([&](rhi::CommandList& cmd) {
+            cmd.bind_pipeline(pipeline);
+            cmd.dispatch(1, 1, 1);
+        }));
+
+        // The jobs reuse the memory of their push constants and blocks.
+        const auto resident_after_a_large_job = [&] {
+            REQUIRE(device.run_compute_job([&](rhi::CommandList& cmd) {
+                for (std::size_t i = 0; i < rhi::MetalArguments::kBlockBytes / 16 + 1; ++i) {
+                    cmd.push_constants(graphics, kWhite.data(), sizeof(kWhite));
+                }
+            }));
+            device.residency().commit();
+            return device.residency().set().allocationCount();
+        };
+        const std::size_t resident = resident_after_a_large_job();
+        CHECK(resident_after_a_large_job() == resident);
+
+        const auto state = NS::RetainPtr(device.pipelines().find(pipeline)->compute.get());
+        const NS::UInteger owners = state->retainCount();
+        device.wait_idle();
+        device.destroy_pipeline(pipeline);
+        CHECK(device.pipelines().find(pipeline) == nullptr);
+        CHECK(state->retainCount() == owners);
+        device.wait_idle();
+        CHECK(state->retainCount() < owners);
     }
     CHECK(validation.count("[error]") == 0);
 }

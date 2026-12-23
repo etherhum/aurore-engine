@@ -140,3 +140,60 @@ ParameterBlock<PassResources> pass;
     }
     log.check_clean();
 }
+
+TEST_CASE("the shadow sampler compares with one layer and passes outside it",
+          "[.][gpu][rhi][bind_group]") {
+    const test::GpuLog log;
+    {
+        test::GpuBench bench;
+        rhi::Device& device = bench.device();
+        const rhi::PipelineHandle compare = bench.compute_pipeline(R"(
+struct PassResources {
+    DepthTexture2DArray map;
+    SamplerComparisonState compare;
+    RWStructuredBuffer<float> lit;
+};
+ParameterBlock<PassResources> pass;
+[shader("compute")][numthreads(1, 1, 1)] void main() {
+    const float2 inside = float2(0.5, 0.5);
+    pass.lit[0] = pass.map.SampleCmpLevelZero(pass.compare, float3(inside, 0), 0.4);
+    pass.lit[1] = pass.map.SampleCmpLevelZero(pass.compare, float3(inside, 1), 0.4);
+    pass.lit[2] = pass.map.SampleCmpLevelZero(pass.compare, float3(inside, 0), 0.5);
+    pass.lit[3] = pass.map.SampleCmpLevelZero(pass.compare, float3(3.0, 0.5, 1), 0.9);
+}
+)");
+        constexpr std::uint32_t kSize = 4;
+        const rhi::ImageHandle map = device.create_image(
+            {.width = kSize,
+             .height = kSize,
+             .format = rhi::Format::D32_SFLOAT,
+             .usage = rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::Sampled,
+             .array_layers = 2});
+        const rhi::BufferHandle lit = bench.buffer(4 * sizeof(float));
+        constexpr std::array<float, 2> kDepths{0.5F, 0.25F};
+        // The dispatch follows the passes in the same frame.
+        REQUIRE(device.render_frame([&](rhi::CommandList& cmd) {
+            for (std::uint32_t layer = 0; layer < kDepths.size(); ++layer) {
+                const rhi::ImageSubresourceRange range{0, 1, layer, 1};
+                cmd.transition_image(map, range, ResourceState::Undefined,
+                                     ResourceState::DepthAttachmentWrite);
+                cmd.begin_shadow_rendering(map, layer, kSize, kDepths.at(layer));
+                cmd.end_rendering();
+                cmd.transition_image(map, range, ResourceState::DepthAttachmentWrite,
+                                     ResourceState::ComputeShaderReadOnly);
+            }
+            cmd.bind_pipeline(compare);
+            cmd.bind_group(compare, "pass",
+                           {{"map", rhi::SampledTextureView{.image = map}},
+                            {"compare", rhi::StaticSampler::ShadowCompare},
+                            {"lit", BufferRange{lit, 0, 4 * sizeof(float)}}});
+            cmd.dispatch(1, 1, 1);
+            cmd.memory_barrier(ResourceState::ComputeWrite, ResourceState::ComputeShaderReadOnly);
+        }));
+        CHECK(bench.difference(lit, std::vector<float>{1.0F, 0.0F, 0.0F, 1.0F}) == "none");
+        device.destroy_buffer(lit);
+        device.destroy_image(map);
+        device.destroy_pipeline(compare);
+    }
+    log.check_clean();
+}
