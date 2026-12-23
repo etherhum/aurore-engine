@@ -35,9 +35,11 @@ add_subdirectory(residency)
 add_library(aurore_engine_cpu INTERFACE)
 target_link_libraries(aurore_engine_cpu INTERFACE aurore_engine_core aurore_gpu_layouts aurore_rhi aurore_render_graph aurore_shader_system aurore_materials aurore_lighting aurore_shadows aurore_scene_renderer aurore_residency)
 
-# Preserve the aggregate used by Windows applications and the GPU fixtures.
+# The whole engine of a host, with its window and its graphics backend.
 add_library(aurore_engine INTERFACE)
 target_link_libraries(aurore_engine INTERFACE aurore_engine_cpu)
 if (WIN32)
     target_link_libraries(aurore_engine INTERFACE aurore_platform aurore_rhi_vulkan aurore_shader_tools)
+elseif (APPLE)
+    target_link_libraries(aurore_engine INTERFACE aurore_platform aurore_rhi_metal aurore_shader_tools)
 endif()

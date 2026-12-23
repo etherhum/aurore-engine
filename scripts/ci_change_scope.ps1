@@ -91,12 +91,13 @@ function Get-PathPlatform([string]$Path) {
     }
     if ($Path -cmatch '^engine/platform/mac/src/[a-z0-9_]+\.(?:[ch]pp|mm)$' -or
         $Path -cmatch '^engine/platform/mac/include/aurore/platform/[a-z0-9_]+\.hpp$' -or
+        $Path -cmatch '^engine/rhi/metal/src/[a-z0-9_]+\.(?:[ch]pp|mm)$' -or
         $Path -cmatch '^(?:editor|engine/shader_system/src|tools/aurore_cli)/[a-z0-9_]+_mac\.[ch]pp$' -or
         $Path -cmatch '^editor/automation_socket\.[ch]pp$' -or
         $Path -cmatch '^engine/shader_system/src/host_process_posix\.cpp$' -or
         $Path -cmatch '^samples/mac_platform_demo/main\.cpp$' -or
-        $Path -cmatch '^tests/mac_dialog_driver\.(?:hpp|mm)$' -or
-        $Path -cmatch '^tests/test_(?:automation_socket|mac_file_dialog|metal_library|sdl_events|sdl_window)\.cpp$') {
+        $Path -cmatch '^tests/mac_(?:dialog|window)_driver\.(?:hpp|mm)$' -or
+        $Path -cmatch '^tests/test_(?:automation_socket|mac_file_dialog|metal_device|metal_library|metal_validation|metal_window|sdl_events|sdl_window)\.cpp$') {
         return 'mac'
     }
     return 'both'

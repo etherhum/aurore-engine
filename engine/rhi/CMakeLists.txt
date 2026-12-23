@@ -4,6 +4,27 @@ target_include_directories(aurore_rhi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/incl
 target_link_libraries(aurore_rhi INTERFACE aurore_core aurore_platform_common)
 target_compile_features(aurore_rhi INTERFACE cxx_std_23)
 
+# The Mac backend (ADR-0051): Metal 4 through metal-cpp, both private. The .mm file attaches the
+# layer to the window.
+if (APPLE)
+    find_path(METAL_CPP_INCLUDE_DIR Metal/Metal.hpp PATH_SUFFIXES metal-cpp REQUIRED)
+    add_library(aurore_rhi_metal STATIC
+        metal/src/metal_impl.cpp
+        metal/src/metal_validation.cpp
+        metal/src/metal_queue.cpp
+        metal/src/metal_surface.mm
+        metal/src/metal_resources.cpp
+        metal/src/metal_command_list.cpp
+        metal/src/metal_device.cpp
+    )
+    set_source_files_properties(metal/src/metal_surface.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    target_include_directories(aurore_rhi_metal SYSTEM PRIVATE ${METAL_CPP_INCLUDE_DIR})
+    target_link_libraries(aurore_rhi_metal
+        PUBLIC aurore_rhi
+        PRIVATE "-framework Metal" "-framework QuartzCore" "-framework Foundation"
+            "-framework AppKit" "-framework CoreGraphics" aurore_compiler_options)
+endif()
+
 if (NOT WIN32)
     return()
 endif()

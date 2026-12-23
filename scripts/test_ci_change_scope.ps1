@@ -209,12 +209,14 @@ try {
         mac = @('engine/platform/mac/src/file_dialog.mm', 'engine/platform/mac/src/sdl_events.hpp',
             'engine/platform/mac/include/aurore/platform/sdl_ui_hook.hpp', 'editor/automation_transport_mac.cpp', 'editor/automation_socket.cpp',
             'engine/shader_system/src/host_process_posix.cpp', 'tools/aurore_cli/pipe_client_mac.hpp', 'samples/mac_platform_demo/main.cpp',
-            'tests/mac_dialog_driver.mm', 'tests/test_sdl_window.cpp')
+            'engine/rhi/metal/src/metal_device.cpp', 'engine/rhi/metal/src/metal_common.hpp', 'engine/rhi/metal/src/metal_surface.mm',
+            'tests/mac_dialog_driver.mm', 'tests/mac_window_driver.hpp', 'tests/test_sdl_window.cpp', 'tests/test_metal_device.cpp')
         # Names that look like one host's, but are shared, build rules, policy or unknown.
         both = @('engine/platform/include/aurore/platform/native_window.hpp', 'engine/platform/src/window_events.cpp',
             'engine/platform/CMakeLists.txt', 'engine/platform/mac/CMakeLists.txt', 'engine/platform/mac/src/notes.txt',
             'engine/platform/mac/src/nested/window.cpp', 'engine/rhi/vulkan/CMakeLists.txt', 'engine/rhi/include/aurore/rhi/device.hpp',
-            'engine/rhi/vulkan/include/vulkan_device.hpp', 'samples/mac_platform_demo/CMakeLists.txt', 'tests/test_window_events.cpp',
+            'engine/rhi/vulkan/include/vulkan_device.hpp', 'engine/rhi/metal/CMakeLists.txt', 'engine/rhi/metal/src/nested/metal_device.cpp',
+            'engine/rhi/metal/src/shader.metal', 'tests/test_metal_probe.cpp', 'samples/mac_platform_demo/CMakeLists.txt', 'tests/test_window_events.cpp',
             'tests/test_gpu_render_graph.cpp', 'tests/test_gpu_uploads.cpp', 'tests/gpu_bench.hpp', 'tests/platform_cases.json', 'scripts/bootstrap_mac.sh', 'engine/core/src/clock_win32.cpp',
             'engine/core/src/clock_mac.cpp', 'Engine/platform/src/win32_window.cpp', 'engine/platform/src/WIN32_window.cpp',
             '.github/actions/setup-macos/action.yml', 'docs/setup/bootstrap_mac.cpp', 'other/engine/platform/mac/src/sdl_window.cpp',
@@ -227,6 +229,10 @@ try {
     $mixtures = @(
         @{ Name = 'mac-with-ledger'; Platforms = 'mac'; Paths = @($macFile, 'tests/test_sdl_window.cpp', 'PROJECT_STATUS.md',
             '.specify/specs/0047-cross-platform/tasks.md', 'docs/architecture/code-map.md') },
+        @{ Name = 'metal-with-ledger'; Platforms = 'mac'; Paths = @('engine/rhi/metal/src/metal_queue.cpp', 'tests/test_metal_window.cpp', 'PROJECT_STATUS.md',
+            '.specify/specs/0048-metal-backend/tasks.md') },
+        @{ Name = 'metal-with-vulkan'; Platforms = 'both'; Paths = @('engine/rhi/metal/src/metal_queue.cpp', 'engine/rhi/vulkan/src/vulkan_device.cpp') },
+        @{ Name = 'metal-with-rhi-header'; Platforms = 'both'; Paths = @('engine/rhi/metal/src/metal_queue.cpp', 'engine/rhi/include/aurore/rhi/device.hpp') },
         @{ Name = 'windows-with-ledger'; Platforms = 'windows'; Paths = @($windowsFile, 'PROJECT_STATUS.md', '.specify/specs/0047-cross-platform/tasks.md') },
         @{ Name = 'windows-with-mac'; Platforms = 'both'; Paths = @($windowsFile, $macFile) },
         @{ Name = 'mac-with-shared-header'; Platforms = 'both'; Paths = @($macFile, 'engine/platform/include/aurore/platform/window.hpp') },
