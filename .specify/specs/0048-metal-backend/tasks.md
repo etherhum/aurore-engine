@@ -63,7 +63,7 @@ Status: IN_PROGRESS
   Evidence: Five faults planted in copies of the probe were each caught by validation or by the values. Shader validation reaches stderr only with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`, which MG now sets. `bootstrap_mac.sh probe --clean` passed in 73 s, `test_bootstrap_mac.sh` 26 of 26, scope fixtures 130. The vcpkg plan for x64-windows, resolved on the Mac, has the same 19 packages before and after. The hosted Mac (run 51391103676) offers an Apple Paravirtual device, family Apple5, without Metal 4.
   PR: https://github.com/etherhum/aurore-engine/pull/27
 
-- [~] T005 — Create the Metal device, its frames and its window surface.
+- [x] T005 — Create the Metal device, its frames and its window surface.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -72,8 +72,9 @@ Status: IN_PROGRESS
   Read: ADR-0051, engine/rhi/include/aurore/rhi/device.hpp, engine/rhi/vulkan/src/vulkan_frame_context.cpp and vulkan_device.cpp (render_frame), engine/platform/mac/src/sdl_window.cpp, docs/decisions/ADR-0048-host-aware-delivery.md.
   Acceptance: A window clears to a color, survives resize, minimize and scale change, and closes cleanly. A device without a window works. A throwing recording drops its frame and the next ones complete. A neutral consumer sees no Metal type, and the metal-cpp headers join the ones it shadows. A Metal-only path fixture starts no Windows job.
   Validation: M, MG with the frame-recovery case, macos-asan, a real window session with its log, P.
-  Evidence:
-  PR:
+  Evidence: 2026-12-23 on the task branch, Apple M2 Pro, macOS 27.3.1, SDK 27.3. `dev.sh test`: 1478 of 1478 in macos-debug and in macos-asan. With API and shader validation, in both builds: `aurore_gpu_tests [gpu]` 40 assertions (frame recovery), `aurore_tests [gpu]` 29 (no window, lost device, shader report), `aurore_tests [gui]` 34. The log says `validation=true`; the only message is the one a case causes on purpose. The window session resizes, drags, minimizes, restores and halves the scale of a real window, compares the displayed colors within 3 of 255 after each, and closes with no layer left.
+  Evidence: Eight faults planted in the backend: seven caught; removing the layer's color space changes nothing visible on this display. Each of the four Metal headers fails the neutral consumer. Scope fixtures 142, with Metal-only paths that select the Mac alone. The whole-tree tidy found five files with blocking errors, fixed and analyzed again alone: metal-cpp's null `release()` is patched in our port (plan.md). With a window, validation needs `MTL_DEBUG_LAYER=1` in the environment, since AppKit makes the first Metal device (macos.md). Plain buffers, images, uploads and the RGBA8 readback came forward from T006 for the frame-recovery case.
+  PR: https://github.com/etherhum/aurore-engine/pull/28
 
 - [ ] T006 — Implement Metal resources, uploads and readback.
   Weight: heavy
