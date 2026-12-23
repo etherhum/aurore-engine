@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M47
 - Feature: 0048-metal-backend
-- Task: 0048:T001
+- Task: 0048:T002
 - Execution host: windows
-- Phase: publication
-- Branch: feature/0048-push-constant-layout
-- Integration base: 718bf66d1f8c4f11f97bb7e7ab88f5002f548a9a
+- Phase: implementation
+- Branch: feature/0048-reflection-slots
+- Integration base: 9f0209ba0e0dbf30131ac49ff772dbfef4b202db
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0048:T001's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-push-constant-layout`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0048:T002 (Carry the push-constant slot, the thread-group size and per-stage slots in reflection) [Host: any] on branch `feature/0048-reflection-slots`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0048:T001's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-push-constant-layout`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0048:T002 (Carry the push-constant slot, the thread-group size and per-stage slots in reflection) [Host: any] on branch `feature/0048-reflection-slots`.
