@@ -13,7 +13,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Milestone: M46
 - Feature: 0047-cross-platform
 - Task: 0047:T018
-- Execution host: mac
+- Execution host: windows
 - Phase: validation
 - Branch: feature/0047-convergence
 - Integration base: 382992ea201b3e7bccd7374bd0da6f2e072731eb
