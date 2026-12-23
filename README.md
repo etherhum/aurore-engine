@@ -1,6 +1,6 @@
 # Aurore Engine
 
-Aurore is a game engine written from scratch in C++23, with a Vulkan renderer and its own editor.
+Aurore is a game engine written from scratch in C++23, with its own renderer and editor. It runs on Vulkan, and a Metal backend is under way.
 It is a long-term personal project, developed with heavy AI assistance under a written engineering process.
 
 ![A tree on a grassy hill, rendered by Aurore](docs/images/foliage.jpg)
@@ -24,7 +24,7 @@ These are reference images from the engine's own regression suite (`tests/golden
 - Shaders written in Slang, with hot reload in Debug builds
 
 **Engine**
-- Backend-neutral rendering interface, with Vulkan as the current backend
+- Backend-neutral rendering interface, implemented on Vulkan and on Metal 4
 - Sparse-set ECS, versioned JSON scenes and persistent asset identifiers
 - Jolt physics, a character controller, a follow camera and an input action system
 - Job system and budgeted streaming of assets to the GPU
@@ -41,7 +41,7 @@ Animation, audio, clouds and spotlights are not implemented yet. The [roadmap](R
 | Platform | State |
 |---|---|
 | Windows 11 x64, Vulkan | Main platform: engine, editor, tests |
-| macOS on Apple Silicon | Second platform: the engine modules, the editor logic, the shader tools and the `aurore` tool build and pass their tests, and a sample opens a window. No rendering and no editor yet |
+| macOS on Apple Silicon | Second platform: the engine modules, the editor logic, the shader tools and the `aurore` tool build and pass their tests. The Metal backend passes the same GPU tests as Vulkan and draws a triangle in a window. No scene and no editor yet |
 
 ## Build and run on Windows
 
@@ -63,7 +63,7 @@ Open the editor on a temporary copy of the sample project:
 ```
 
 Other scenes to try are `starter_scene.json`, `fog_scene.json`, `sky_scene.json` and `terrain_scene.json`.
-On an Apple Silicon Mac, follow the [macOS guide](docs/setup/macos.md). It builds and tests everything except rendering and the editor.
+On an Apple Silicon Mac, follow the [macOS guide](docs/setup/macos.md). It builds and tests everything except scene rendering and the editor.
 
 ## Repository layout
 

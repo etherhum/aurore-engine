@@ -145,7 +145,7 @@ Status: IN_PROGRESS
   Evidence: Every source of `aurore_gpu_tests` and `aurore_ui_tests` is now common to both hosts. `platform_cases.json` keeps ten Windows entries, none of which waits for the Metal backend. The inventory fixtures pass (14); the comparison of the two real lists is the `test-inventory` check of the PR, required to merge.
   PR: https://github.com/etherhum/aurore-engine/pull/35
 
-- [ ] T011 — Converge M47 and show the triangle on both hosts.
+- [x] T011 — Converge M47 and show the triangle on both hosts.
   Weight: heavy
   Host: any
   Depends on: T001, T010
@@ -154,5 +154,11 @@ Status: IN_PROGRESS
   Read: All task evidence, ADR-0051, plan.md Human demo, docs/architecture/overview.md.
   Acceptance: R1 to R7 have evidence on their hosts. The demo is seen by the human. No claim of image parity.
   Validation: W, G, M, MG and P on the final code; the full matrix of both hosts on the final head.
-  Evidence:
-  PR:
+  Evidence: Mac, 2026-12-23, `685318c2`, Apple M2 Pro, macOS 27.3.1, SDK 27.3, API and shader validation on. In macos-debug and macos-asan: `ctest` 1480 of 1480; `aurore_gpu_tests [gpu]` 1,143 assertions in 36 cases, `aurore_tests [gpu]` 16,637 in 16, `aurore_ui_tests [gpu]` 44 in 1. The only validation message is the one a case causes on purpose. `aurore_tests [gui]` 34 in macos-debug. Formatting 700 files, scope fixtures 144, inventory fixtures 14.
+  Evidence: Review of R1 to R7 on the Mac side: no Metal, metal-cpp or Objective-C type outside `engine/rhi/metal/src`, apart from the T004 probe tool and the platform layer's AppKit dialogs; no operation of the RHI left unimplemented; the renderer, the render graph and the editor unchanged, apart from the shader records of D6. The accepted differences, five planted faults that nothing shows on this GPU, and what M48 needs are in plan.md "Convergence (T011)". Architecture page, README, macos.md and KI-0001 corrected.
+  Evidence: Mac demo, 2026-12-23: the human opened `triangle_demo` on the M2 Pro (macos-debug, validation on), resized its window and closed it. Asked whether the triangle was right, red at the top, during the resize too: "Oui, tout est correct". The log ends cleanly without a validation message. A change of display scale was not reported; `aurore_tests [gui]` covers it.
+  Evidence: Windows 11, 2026-12-23, `b1a68ba`, RX 7900 XTX (driver 2.0.416), msvc-debug, validation on. The first run of the T009 cases on Vulkan failed one: "a pass that starts over" named `Undefined` for an image just drawn, and validation reported a write after write. The case now uses a discarding barrier from the last use, as sync.hpp asks; no engine code changed. Then `aurore_gpu_tests [gpu]` 1,151 assertions in 36 cases, `aurore_tests [gpu]` 21 in 2, `aurore_ui_tests [gpu]` 44 in 1, no validation message. `dev.ps1 test` 1467 of 1467, run before that fix, which only touches a hidden case. Formatting 700 files.
+  Evidence: `aurore golden compare` on the same build, one process per scene and three at a time: nine cases, 0 changed pixels, maximum error 0. Each log: validation=true, no Vulkan message through teardown, only the known glTF extension warnings.
+  Evidence: Windows demo, 2026-12-23: the human watched `triangle_demo` on the RX 7900 XTX and resized its window. Asked whether the triangle was right, red at the top, during the resize too: "All correct". One new swapchain, no validation message, clean teardown; the window was closed by a close request, not by Escape.
+  Evidence: Mac rerun, 2026-12-23, `0e181ea4`, macos-debug and macos-asan with API and shader validation: the corrected case and every other `[gpu]` case pass, with the counts of the first Mac run; `ctest` 1480 of 1480 in both. A backend that does not wait for what a pass drew fails the corrected case. The wait from `Undefined`, which it no longer uses, is checked by `test_metal_barriers.cpp`: a planted fault fails there. The full matrix of both hosts runs on the final head before delivery and is linked in the PR.
+  PR: https://github.com/etherhum/aurore-engine/pull/36

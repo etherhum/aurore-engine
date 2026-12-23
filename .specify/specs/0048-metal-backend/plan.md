@@ -30,6 +30,7 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
 - **Barriers (T009).** Each state stands for the stages that use it: vertex, fragment, or dispatch and blit. A barrier is kept until the next command that needs
   an encoder, then encoded twice: for that encoder and for those after it. Unlike Vulkan's, two Metal barriers do not chain when nothing ran in the stage
   between them, so the second one also names what the first one waited for. What a frame leaves holds for the next one.
+  Metal has no image layout, so a transition only orders stages. Nothing tracks resources: the graph's order is trusted.
 - **Timings (T009).** A label outside a rendering writes a timestamp once all work before it has ended, and one once its own has: durations are never negative
   or counted twice. Inside a rendering a label is only a debug group, without a duration, because the GPU shades tile by tile.
 - **Residency.** One set for the device, attached to the queue and updated when resources are created and really destroyed.
@@ -41,8 +42,6 @@ Status: APPROVED (2026-12-23) — [decision batch](spec.md#decisions), [ADR-0051
   comes after it and may name the resource. A texture's slot is freed with its memory.
 - **Command buffers (T006).** Reused, except under shader validation. Its checks keep an unowned pointer to every heap resident at a command buffer's
   last submission and read it at the next one, after the heap is gone: a crash, reproduced without the engine on macOS 27.3.1.
-- **Barriers.** `ResourceState` maps to stages and visibility as `vulkan_barriers.cpp` does. Metal has no image layout, so a transition is a
-  stage barrier or nothing. Only the graph's order is trusted: resources are untracked.
 - **Clip space.** A viewport of negative height, set in one place in the backend. The front face keeps its name
   ([T004](research.md#measured-on-the-m2-pro-t004-2026-12-23)).
 - **Errors.** Validation messages reach the engine log under one backend-neutral category that the tests can read. A wrong API call stops
@@ -107,6 +106,26 @@ buffers on the GPU or the pixels of a target. The last column names faults plant
 | New | Fill of three ranges, and five refusals | Only the low byte of the value |
 | New | Mip values, 3D texels, 3D storage writes and filtering, cube directions | Shifted mip source; last slice left out; swapped faces |
 | New | Bindless table: four slots in one draw, both formats, a reused slot. Since T008 the unseen column has its own color | Neighbouring slots exchanged; the sampler clamps |
+
+## Convergence (T011)
+
+Differences between the plan and the code, accepted:
+
+- `device.hpp` gained the name of the validation log category in T003, and `triangle_demo` a neutral title in T007. The renderer, the render graph and
+  the editor did not change, apart from the shader records of D6.
+- Five faults planted in the Metal backend change nothing visible on the M2 Pro, and validation does not report them: no color space on the layer, no barrier
+  between two uploads, stale addresses in an argument table, no alias visibility, debug groups left open. The code follows Apple's documentation there.
+
+What M48 needs:
+
+- **The image metric** for two backends (FLIP, [ADR-0040](../../../docs/decisions/ADR-0040-agent-tooling.md)), decided with the first scene.
+- **The scene renderer's first run on Metal.** Its 54 built libraries create their pipelines (T008), but no frame of it has run. Metal has no draw of several
+  records, so each indirect draw is its own call: measure vegetation. Labels inside a rendering have no duration.
+- **The editor application on macOS.** `editor/main.cpp` and `imgui_platform_win32.cpp` are Windows code, `user_settings.cpp` and `view_png.cpp` have
+  Windows parts. SDL's hook for ImGui, the dialogs, the automation socket and the UI renderer are ready.
+- **The samples** `lighting_demo`, `volume_demo` and `atmosphere_check`, which build on Windows only.
+
+M49 keeps the second queue, the quality profile of the Mac and golden parity.
 
 ## Human demo
 

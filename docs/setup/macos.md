@@ -2,7 +2,8 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules, the editor logic, the shader tools, the CLI and two samples. The editor application does not build on macOS yet. The Metal backend draws with graphics pipelines so far; parameter blocks and compute come next.
+build of the engine modules, the editor logic, the shader tools, the CLI and two samples. The Metal backend implements the whole RHI and passes the GPU conformance suite (M47). The scene renderer has not run
+on it yet, and the editor application does not build on macOS: both are M48.
 
 ## Requirements
 

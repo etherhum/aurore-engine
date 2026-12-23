@@ -28,6 +28,8 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   verification. CI runs on those machines again
   ([ADR-0050](decisions/ADR-0050-hosted-ci-runners.md)); it does **not** establish automated instance/device,
   swapchain, rendering, interaction, or validation-layer coverage.
+- Hosted Macs have no Metal 4 (0048:T004), so the Metal backend has the same limit. The hidden `[gpu]` cases run by hand
+  on both machines ([toolchain](setup/toolchain.md), [macOS](setup/macos.md#metal-backend)).
 - [CI](../.github/workflows/ci.yml) build/CTest jobs alone are not evidence
   of a GPU scenario. A rendering feature still needs the real-hardware
   checks required by its spec before closure.

@@ -1,6 +1,6 @@
 add_subdirectory(triangle_demo)
 
-# The other samples wait for the parts of the Metal backend they draw with.
+# The other samples come with the scene renderer on Metal (M48).
 if (APPLE)
     add_subdirectory(mac_platform_demo)
     return()
