@@ -39,7 +39,7 @@ $rows = foreach ($test in $tests) {
     }
 }
 $suites = @('aurore_cpu_tests', 'aurore_asset_tests', 'aurore_shader_tests', 'aurore_ui_tests', 'aurore_automation_tests')
-$suites += if ($IsWindows) { 'aurore_tests' } else { 'aurore_platform_tests' }
+$suites += if ($IsWindows) { 'aurore_tests', 'aurore_gpu_tests' } else { 'aurore_platform_tests' }
 foreach ($required in $suites) {
     if (!$executables.ContainsKey($required)) { throw "Missing suite: $required" }
 }
@@ -74,7 +74,7 @@ $hidden = foreach ($target in $executables.Keys) {
         }
     }
 }
-if ($IsWindows -and !($hidden | Where-Object { $_.Labels -match '\[gpu\]' })) {
+if ($IsWindows -and !($hidden | Where-Object { $_.Target -eq 'aurore_gpu_tests' -and $_.Labels -match '\[gpu\]' })) {
     throw 'Missing hidden GPU suite'
 }
 $cases = @($rows; $hidden) | Sort-Object Kind, Name -CaseSensitive

@@ -1,7 +1,5 @@
-// Hidden: it needs a real Vulkan GPU and the validation layers, which CI does not have (KI-0001).
-// Run it with `aurore_tests "[gpu]"`.
+// The render graph on a real GPU. Hidden (gpu_bench.hpp); run it with `aurore_gpu_tests "[gpu]"`.
 
-#include <aurore/platform/window.hpp>
 #include <aurore/render_graph/graph.hpp>
 #include <aurore/rhi/device.hpp>
 
@@ -10,10 +8,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstdint>
-#include <memory>
 #include <vector>
 
-#include "log_capture.hpp"
+#include "gpu_bench.hpp"
 
 using namespace aurore;
 using namespace aurore::render_graph;
@@ -25,30 +22,18 @@ TEST_CASE("a graph's barriers, targets and transients are valid on the GPU",
         GENERATE(TransientMode::Aliased, TransientMode::Pooled, TransientMode::Clobbered);
     const bool async_compute = GENERATE(false, true);
     CAPTURE(transient_mode_name(mode), async_compute);
-    const test::LogCapture validation("VulkanValidation");
-    const test::LogCapture rhi_log("RHI");
-    platform::InputSystem input;
-    const std::unique_ptr<platform::Window> window =
-        platform::Window::create({.width = 320, .height = 180, .hidden = true}, input);
+    const test::GpuLog log;
     {
-        const std::unique_ptr<rhi::Device> device =
-            rhi::Device::create({.window = window->native_window(),
-                                 .width = window->pixel_size().width,
-                                 .height = window->pixel_size().height,
-                                 .enable_validation = true});
+        const test::GpuBench bench;
+        rhi::Device& device = bench.device();
         constexpr std::uint32_t kSize = 16;
-        const rhi::ImageHandle output = device->create_image(
-            {.width = kSize,
-             .height = kSize,
-             .format = rhi::Format::R8G8B8A8_SRGB,
-             .usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled |
-                      rhi::ImageUsage::TransferSrc});
+        const rhi::ImageHandle output = bench.target(kSize);
         State output_state = State::Undefined;
-        TransientPool pool(*device, mode, async_compute);
+        TransientPool pool(device, mode, async_compute);
 
         // Frame 0 clears the output to red; the later frames only load it.
-        for (std::uint32_t frame = 0; frame < 2 * device->frames_in_flight() + 1; ++frame) {
-            REQUIRE(device->render_frame([&](rhi::CommandList& cmd) {
+        for (std::uint32_t frame = 0; frame < 2 * device.frames_in_flight() + 1; ++frame) {
+            REQUIRE(device.render_frame([&](rhi::CommandList& cmd) {
                 pool.begin_frame();
                 RenderGraph graph(pool);
                 const GraphImageHandle target =
@@ -99,7 +84,8 @@ TEST_CASE("a graph's barriers, targets and transients are valid on the GPU",
                     {.name = "output",
                      .color = {{.image = target,
                                 .load = frame == 0 ? rhi::LoadOp::Clear : rhi::LoadOp::Load,
-                                .clear = {1.0F, 0.0F, 0.0F, 1.0F}}},
+                                // Black would show a load that cleared.
+                                .clear = {frame == 0 ? 1.0F : 0.0F, 0.0F, 0.0F, 1.0F}}},
                      .images = {{.image = hdr}}});
                 // Every second link of the chain reuses the memory of the first one, whatever its
                 // format; the buffer and the depth array fall where earlier resources ended.
@@ -136,12 +122,12 @@ TEST_CASE("a graph's barriers, targets and transients are valid on the GPU",
                 graph.compile();
                 CHECK(graph.compiled_passes().size() == 15);
                 CHECK(std::ranges::count_if(graph.compiled_passes(), &CompiledPass::async) ==
-                      (async_compute && device->capabilities().async_compute ? 2 : 0));
+                      (async_compute && device.capabilities().async_compute ? 2 : 0));
                 graph.execute(cmd);
             }));
             output_state = State::ShaderReadOnly;
             const std::vector<std::uint8_t> red{255, 0, 0, 255};
-            CHECK(device->read_image_rgba8_sync(output, 0, 0, 1, 1)
+            CHECK(device.read_image_rgba8_sync(output, 0, 0, 1, 1)
                       .value_or(std::vector<std::uint8_t>{}) == red);
         }
         pool.begin_frame();
@@ -152,10 +138,8 @@ TEST_CASE("a graph's barriers, targets and transients are valid on the GPU",
         } else {
             CHECK(memory.allocated_bytes < memory.requested_bytes);
         }
-        device->destroy_image(output);
-        device->wait_idle();
+        device.destroy_image(output);
+        device.wait_idle();
     }
-    CHECK(rhi_log.count("validation=true") == 1);
-    CHECK(validation.count("[error]") == 0);
-    CHECK(validation.count("[warning]") == 0);
+    log.check_clean();
 }

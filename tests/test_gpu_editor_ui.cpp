@@ -116,7 +116,7 @@ void fill(ImTextureData& texture, Rgba texel) {
 
 TEST_CASE("the editor's ImGui renderer draws, clips and samples on the GPU",
           "[.][gpu][editor][ui]") {
-    const test::LogCapture validation("VulkanValidation");
+    const test::LogCapture validation(rhi::kValidationLogCategory);
     const test::LogCapture rhi_log("RHI");
     const test::LogCapture ui_log("EditorUI");
     const Context context;

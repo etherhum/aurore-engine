@@ -85,7 +85,8 @@ function Get-PathPlatform([string]$Path) {
         $Path -cmatch '^engine/platform/win32/include/aurore/platform/[a-z0-9_]+\.hpp$' -or
         $Path -cmatch '^engine/rhi/vulkan/src/[a-z0-9_]+\.[ch]pp$' -or
         $Path -cmatch '^(?:editor|engine/shader_system/src|tools/aurore_cli)/[a-z0-9_]+_win32\.[ch]pp$' -or
-        $Path -cmatch '^tests/test_(?:automation_pipe|deletion_queue|gpu_timestamps|upload_service|vulkan_readback|vulkan_translation)\.cpp$') {
+        $Path -cmatch '^tests/test_(?:automation_pipe|deletion_queue|gpu_timestamps|upload_service|vulkan_readback|vulkan_translation)\.cpp$' -or
+        $Path -cmatch '^tests/vulkan_upload_bench\.hpp$') {
         return 'windows'
     }
     if ($Path -cmatch '^engine/platform/mac/src/[a-z0-9_]+\.(?:[ch]pp|mm)$' -or

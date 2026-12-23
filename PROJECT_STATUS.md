@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M47
 - Feature: 0048-metal-backend
-- Task: 0048:T002
+- Task: 0048:T003
 - Execution host: windows
 - Phase: publication
-- Branch: feature/0048-reflection-slots
-- Integration base: 9f0209ba0e0dbf30131ac49ff772dbfef4b202db
+- Branch: feature/0048-gpu-conformance
+- Integration base: 7df7fc25fbdbe9d56d9035f14a88c48c4ea1b458
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0048:T002's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0048-reflection-slots`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0048:T003's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-gpu-conformance`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0048:T002's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0048-reflection-slots`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0048:T003's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0048-gpu-conformance`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

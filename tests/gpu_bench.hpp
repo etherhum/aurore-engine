@@ -1,144 +1,157 @@
 #pragma once
 
-// The Vulkan backend's device, resources and upload service without a window, for the hidden
-// "[gpu]" tests (KI-0001: CI has no Vulkan device).
+// The device of the "[gpu]" conformance suite and what its cases share (0048:T003). Only the public
+// RHI is used, so the same cases run on every backend. The cases are hidden: they need a real GPU
+// and its validation, which CI does not have (KI-0001).
 
+#include <aurore/platform/window.hpp>
 #include <aurore/rhi/device.hpp>
+#include <aurore/shader_system/shader_compiler.hpp>
 
-#include <algorithm>
-#include <catch2/catch_test_macros.hpp>
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <functional>
+#include <map>
 #include <memory>
+#include <random>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
-#include "../engine/rhi/vulkan/src/vulkan_barriers.hpp"
-#include "../engine/rhi/vulkan/src/vulkan_device_selection.hpp"
-#include "../engine/rhi/vulkan/src/vulkan_instance.hpp"
-#include "../engine/rhi/vulkan/src/vulkan_resources.hpp"
-#include "../engine/rhi/vulkan/src/vulkan_upload_service.hpp"
 #include "log_capture.hpp"
 
 namespace aurore::test {
 
 using Bytes = std::vector<std::byte>;
+using Rgba = std::array<std::uint8_t, 4>;
 
-// The backend objects the service needs, without a window, and a ring small enough to wrap often.
-class UploadBench {
+[[nodiscard]] Bytes random_bytes(std::mt19937& random, std::size_t size);
+
+// What an R8G8B8A8_SRGB attachment stores for a linear colour.
+[[nodiscard]] Rgba srgb(const std::array<float, 4>& linear);
+// Within one step per channel: a GPU rounds the conversions its own way.
+[[nodiscard]] bool near(const Rgba& actual, const Rgba& expected);
+// The value of a finite half float.
+[[nodiscard]] float half_to_float(std::uint16_t half);
+// A checksum of `words` that depends on their order. The GPU computes the same one, so a comparison
+// does not rest on the upload of the expected data alone.
+[[nodiscard]] std::uint32_t digest(std::span<const std::uint32_t> words);
+
+// The log of one case: made before the device, checked after its destruction.
+class GpuLog {
 public:
-    static constexpr VkDeviceSize kRingBytes = 64ULL * 1024;
-
-    UploadBench()
-        : instance_(true),
-          info_(rhi::VulkanDeviceSelection::create_device(instance_.handle(), VK_NULL_HANDLE)),
-          resources_(std::make_unique<rhi::VulkanResourceManager>(
-              instance_.handle(), info_.physical_device, info_.device, 0.0F, false)),
-          uploads_(std::make_unique<rhi::VulkanUploadService>(
-              info_.device, info_.graphics_queue, info_.queue_family_index, resources_->allocator(),
-              1, kRingBytes)) {}
-    UploadBench(const UploadBench&) = delete;
-    UploadBench& operator=(const UploadBench&) = delete;
-    ~UploadBench() {
-        uploads_.reset();
-        resources_.reset();
-        vkDestroyDevice(info_.device, nullptr);
-    }
-
-    rhi::VulkanUploadService& uploads() {
-        return *uploads_;
-    }
-    rhi::VulkanResourceManager& resources() {
-        return *resources_;
-    }
-    [[nodiscard]] VkDevice device() const {
-        return info_.device;
-    }
-
-    rhi::BufferHandle create_buffer(std::size_t size) {
-        return resources_->create_buffer(
-            {.size = size, .usage = rhi::BufferUsage::TransferDst | rhi::BufferUsage::TransferSrc},
-            uploads_->submission_count());
-    }
-    void upload(rhi::BufferHandle buffer, std::size_t offset, std::span<const std::byte> data) {
-        resources_->upload_buffer_data(buffer, offset, data.data(), data.size(), *uploads_);
-    }
-
-    // Copies `size` bytes out of the GPU with `record(commands, destination)`.
-    template <typename Record> Bytes read(std::size_t size, const Record& record) {
-        const rhi::BufferHandle host =
-            resources_->create_buffer({.size = size,
-                                       .usage = rhi::BufferUsage::TransferDst,
-                                       .memory = rhi::MemoryUsage::GpuToCpu},
-                                      uploads_->submission_count());
-        const rhi::VulkanBufferRecord target = *resources_->find_buffer(host);
-        uploads_->submit_and_wait([&](VkCommandBuffer commands) {
-            record(commands, target.buffer);
-            VkMemoryBarrier2 to_host{};
-            to_host.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-            to_host.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-            to_host.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            to_host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-            to_host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-            rhi::cmd_pipeline_barrier2(commands, {}, {}, {&to_host, 1});
-        });
-        vmaInvalidateAllocation(resources_->allocator(), target.allocation, 0, VK_WHOLE_SIZE);
-        Bytes bytes(size);
-        std::memcpy(bytes.data(), target.allocation_info.pMappedData, size);
-        resources_->destroy_buffer(host);
-        return bytes;
-    }
-    Bytes read_buffer(rhi::BufferHandle buffer, std::size_t size) {
-        return read(size, [&](VkCommandBuffer commands, VkBuffer destination) {
-            const VkBufferCopy region{.srcOffset = 0, .dstOffset = 0, .size = size};
-            vkCmdCopyBuffer(commands, resources_->get_buffer(buffer), destination, 1, &region);
-        });
-    }
-    // Every level and layer, tightly packed, mip-major then layer-major. Returns the image to
-    // ShaderReadOnly.
-    Bytes read_image(rhi::ImageHandle handle, std::uint32_t texel_bytes) {
-        const rhi::VulkanImageRecord image = *resources_->find_image(handle);
-        std::vector<VkBufferImageCopy> regions;
-        VkDeviceSize size = 0;
-        for (std::uint32_t level = 0; level < image.mip_levels; ++level) {
-            for (std::uint32_t layer = 0; layer < image.array_layers; ++layer) {
-                VkBufferImageCopy region{};
-                region.bufferOffset = size;
-                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1};
-                region.imageExtent = {std::max(1U, image.width >> level),
-                                      std::max(1U, image.height >> level), 1};
-                size += static_cast<VkDeviceSize>(region.imageExtent.width) *
-                        region.imageExtent.height * texel_bytes;
-                regions.push_back(region);
-            }
-        }
-        return read(size, [&](VkCommandBuffer commands, VkBuffer destination) {
-            const auto transition = [&](rhi::ResourceState before, rhi::ResourceState after) {
-                const VkImageMemoryBarrier2 barrier =
-                    rhi::make_image_barrier(image.image, before, after, VK_IMAGE_ASPECT_COLOR_BIT,
-                                            0, image.mip_levels, 0, image.array_layers);
-                rhi::cmd_pipeline_barrier2(commands, {&barrier, 1});
-            };
-            transition(rhi::ResourceState::ShaderReadOnly, rhi::ResourceState::TransferSrc);
-            vkCmdCopyImageToBuffer(commands, image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                   destination, static_cast<std::uint32_t>(regions.size()),
-                                   regions.data());
-            transition(rhi::ResourceState::TransferSrc, rhi::ResourceState::ShaderReadOnly);
-        });
-    }
+    // Validation was on and said nothing.
+    void check_clean() const;
 
 private:
-    rhi::VulkanInstance instance_;
-    rhi::VulkanDeviceInfo info_;
-    std::unique_ptr<rhi::VulkanResourceManager> resources_;
-    std::unique_ptr<rhi::VulkanUploadService> uploads_;
+    LogCapture validation_{rhi::kValidationLogCategory};
+    LogCapture rhi_{"RHI"};
 };
 
-inline void check_clean(const LogCapture& validation, const LogCapture& rhi_log) {
-    CHECK(rhi_log.count("validation=true") == 1);
-    CHECK(validation.count("[error]") == 0);
-    CHECK(validation.count("[warning]") == 0);
-}
+// A validated device on a hidden window. Shaders are compiled for the device's own format.
+class GpuBench {
+public:
+    GpuBench();
+    ~GpuBench();
+    GpuBench(const GpuBench&) = delete;
+    GpuBench& operator=(const GpuBench&) = delete;
+    GpuBench(GpuBench&&) = delete;
+    GpuBench& operator=(GpuBench&&) = delete;
+
+    [[nodiscard]] rhi::Device& device() const {
+        return *device_;
+    }
+
+    // Slang source text, which may include "bindless.slang".
+    [[nodiscard]] shader_system::CompiledShader compile(rhi::ShaderStage stage,
+                                                        std::string_view source);
+    // A shader of the repository, by file name.
+    [[nodiscard]] shader_system::CompiledShader compile_file(rhi::ShaderStage stage,
+                                                             const std::string& name);
+    [[nodiscard]] rhi::PipelineHandle compute_pipeline(std::string_view source,
+                                                       std::uint32_t push_constant_size = 0);
+
+    // A GpuOnly storage buffer, also of `usage`. The second form holds `data`.
+    [[nodiscard]] rhi::BufferHandle buffer(std::size_t size,
+                                           rhi::BufferUsage usage = rhi::BufferUsage::None);
+    [[nodiscard]] rhi::BufferHandle buffer(std::span<const std::byte> data,
+                                           rhi::BufferUsage usage = rhi::BufferUsage::None);
+
+    // How the first bytes of `actual` differ from `expected`, or "none". The size is a multiple of
+    // 4.
+    [[nodiscard]] std::string difference(rhi::BufferHandle actual,
+                                         std::span<const std::byte> expected);
+    template <typename T>
+    [[nodiscard]] std::string difference(rhi::BufferHandle actual, const std::vector<T>& expected) {
+        return difference(actual, std::as_bytes(std::span(expected)));
+    }
+    // The same for the first `size` bytes of two buffers.
+    [[nodiscard]] std::string difference(rhi::BufferHandle actual, rhi::BufferHandle expected,
+                                         std::size_t size);
+
+    // The number of levels of a texture of the bindless table, then the texels of `levels` levels
+    // from the first, one R8G8B8A8 word each.
+    [[nodiscard]] rhi::BufferHandle texels(rhi::Texture texture, std::uint32_t width,
+                                           std::uint32_t height, std::uint32_t levels);
+    // Every texel of an image of create_sampled_image in ShaderReadOnly, as four floats, in the
+    // order of its initial data.
+    [[nodiscard]] rhi::BufferHandle texels(rhi::ImageHandle image,
+                                           const rhi::SampledImageDesc& desc);
+
+    // An R8G8B8A8_SRGB image a pass draws and read_image_rgba8_sync reads.
+    [[nodiscard]] rhi::ImageHandle target(std::uint32_t size) const;
+    // One frame that calls `record` inside the rendering `desc`, whose images hold nothing to keep.
+    // `before` runs ahead of it. The colour image is left in ShaderReadOnly.
+    [[nodiscard]] bool draw_into(const rhi::OffscreenRenderingDesc& desc,
+                                 const std::function<void(rhi::CommandList&)>& record,
+                                 const std::function<void(rhi::CommandList&)>& before = {}) const;
+    // The pixels of a square image that are not near `expected(x, y)`: how many and the first few,
+    // or "none".
+    [[nodiscard]] std::string
+    mismatches(rhi::ImageHandle image, std::uint32_t size,
+               const std::function<Rgba(std::uint32_t, std::uint32_t)>& expected) const;
+
+private:
+    struct Comparison {
+        std::string difference;
+        std::uint32_t digest = 0; // of the first buffer
+    };
+    [[nodiscard]] Comparison compare(rhi::BufferHandle actual, rhi::BufferHandle expected,
+                                     std::size_t size);
+    // The pipeline of `source`, kept until the bench ends.
+    [[nodiscard]] rhi::PipelineHandle cached(const char* source, std::uint32_t push_constant_size);
+    [[nodiscard]] rhi::PipelineHandle report_pipeline();
+
+    platform::InputSystem input_;
+    std::unique_ptr<platform::Window> window_;
+    std::unique_ptr<rhi::Device> device_;
+    std::map<const char*, rhi::PipelineHandle> pipelines_;
+    rhi::PipelineHandle report_pipeline_;
+    rhi::ImageHandle report_color_;
+    rhi::ImageHandle report_words_;
+    int shaders_ = 0;
+};
+
+// One vertex of the drawing cases: a position in Vulkan clip space, where +y points down, and a
+// linear colour.
+struct ColorVertex {
+    std::array<float, 3> position{};
+    std::array<float, 4> color{};
+};
+using ColorQuad = std::array<ColorVertex, 4>;
+// The two triangles of a quad, for bind_index_buffer.
+inline constexpr std::array<std::uint32_t, 6> kQuadIndices{0, 1, 2, 2, 1, 3};
+
+// The rectangle between two corners in one colour: its vertices run left to right, then down.
+[[nodiscard]] ColorQuad color_quad(float left, float top, float right, float bottom,
+                                   const std::array<float, 4>& color, float depth = 0.0F);
+// A pipeline of the two stages: ColorVertex input into an R8G8B8A8_SRGB target.
+[[nodiscard]] rhi::GraphicsPipelineDesc
+color_pipeline(const shader_system::CompiledShader& vertex,
+               const shader_system::CompiledShader& fragment);
+extern const char* const kColorVertexShader;
+extern const char* const kColorFragmentShader;
 
 } // namespace aurore::test

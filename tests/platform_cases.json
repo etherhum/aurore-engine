@@ -53,7 +53,7 @@
     {
         "host": "windows",
         "source": "test_upload_service.cpp",
-        "reason": "Private to the Vulkan backend. Its hidden [gpu] cases need a Vulkan device.",
+        "reason": "Private to the Vulkan backend. Its hidden [gpu] cases need a Vulkan device. test_gpu_uploads.cpp covers the public contract.",
         "check": "aurore_tests in msvc-debug and clang-asan, and the local [gpu] run"
     },
     {
@@ -70,32 +70,56 @@
     },
     {
         "host": "windows",
+        "source": "test_gpu_bench.cpp",
+        "reason": "The CPU checks of the conformance suite's bench, built with the suite. The suite waits for the Metal backend (0048:T005).",
+        "check": "aurore_gpu_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
         "source": "test_gpu_bind_group.cpp",
-        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "reason": "The conformance suite of the public RHI, which waits for the Metal backend (0048:T005 to T009).",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {
         "host": "windows",
-        "source": "test_gpu_editor_ui.cpp",
-        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "source": "test_gpu_drawing.cpp",
+        "reason": "The conformance suite of the public RHI, which waits for the Metal backend (0048:T005 to T009).",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {
         "host": "windows",
         "source": "test_gpu_frame_recovery.cpp",
-        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "reason": "The conformance suite of the public RHI, which waits for the Metal backend (0048:T005 to T009).",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {
         "host": "windows",
         "source": "test_gpu_render_graph.cpp",
-        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "reason": "The conformance suite of the public RHI, which waits for the Metal backend (0048:T005 to T009).",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_textures.cpp",
+        "reason": "The conformance suite of the public RHI, which waits for the Metal backend (0048:T005 to T009).",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {
         "host": "windows",
         "source": "test_gpu_ui_draws.cpp",
-        "reason": "Draws or reads back on a real device, and the Vulkan backend is the only one before M47.",
+        "reason": "The conformance suite of the public RHI, which waits for the Metal backend (0048:T005 to T009).",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_uploads.cpp",
+        "reason": "The conformance suite of the public RHI, which waits for the Metal backend (0048:T005 to T009).",
+        "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
+    },
+    {
+        "host": "windows",
+        "source": "test_gpu_editor_ui.cpp",
+        "reason": "Draws the editor UI on a real device, and waits for the Metal backend (0048:T010).",
         "check": "The hidden [gpu] run on a Windows PC (docs/setup/toolchain.md); CI has no GPU"
     },
     {

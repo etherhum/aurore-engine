@@ -1,5 +1,7 @@
 #include "vulkan_instance.hpp"
 
+#include <aurore/rhi/device.hpp>
+
 #include <cstring>
 #include <vector>
 
@@ -26,13 +28,13 @@ VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
     VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT /*type*/,
     const VkDebugUtilsMessengerCallbackDataEXT* callback_data, void* /*user_data*/) {
     if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
-        AURORE_LOG_ERROR("VulkanValidation", "{}", callback_data->pMessage);
+        AURORE_LOG_ERROR(kValidationLogCategory, "{}", callback_data->pMessage);
     } else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
-        AURORE_LOG_WARN("VulkanValidation", "{}", callback_data->pMessage);
+        AURORE_LOG_WARN(kValidationLogCategory, "{}", callback_data->pMessage);
     } else if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) {
-        AURORE_LOG_INFO("VulkanValidation", "{}", callback_data->pMessage);
+        AURORE_LOG_INFO(kValidationLogCategory, "{}", callback_data->pMessage);
     } else {
-        AURORE_LOG_TRACE("VulkanValidation", "{}", callback_data->pMessage);
+        AURORE_LOG_TRACE(kValidationLogCategory, "{}", callback_data->pMessage);
     }
     return VK_FALSE;
 }
