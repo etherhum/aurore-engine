@@ -93,7 +93,8 @@ function Assert-StateFixture(
         if ($RequireReady) { $arguments += '-RequireReady' }
         $output = @(& $pwsh @arguments 2>&1)
         $actualExit = $LASTEXITCODE
-        $state = ($output -join "`n") | ConvertFrom-Json
+        $state = try { ($output -join "`n") | ConvertFrom-Json } catch { $null }
+        if ($null -eq $state) { throw "exit $actualExit, output is not JSON:`n$($output -join "`n")" }
         if ($actualExit -ne $ExitCode) { throw "exit $actualExit, expected $ExitCode; $($output -join ' ')" }
         if ($state.consistent -isnot [bool] -or $state.ready -isnot [bool]) { throw 'JSON state/readiness must be booleans.' }
         if ($state.consistent -ne $Consistent -or $state.ready -ne $Ready) {
