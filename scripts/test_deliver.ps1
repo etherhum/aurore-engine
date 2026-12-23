@@ -19,6 +19,8 @@ $statePath = $env:AURORE_FAKE_STATE
 $origin = $env:AURORE_FAKE_ORIGIN
 $s = Get-Content -Raw $statePath | ConvertFrom-Json -AsHashtable
 $s.calls += ,($args -join ' ')
+# The real gh writes its notices and errors to stderr.
+if ($s.notice) { [Console]::Error.WriteLine('A new release of gh is available') }
 function Save { $s | ConvertTo-Json -Depth 6 | Set-Content -NoNewline $statePath }
 function OriginHead([string]$b) { (git --git-dir $origin rev-parse "refs/heads/$b" 2>$null) }
 $cmd = "$($args[0]) $($args[1])"
@@ -29,6 +31,7 @@ switch -Regex ($cmd) {
   }
   '^pr create' { $s.pr = @{ number = 7; isDraft = ($args -contains '--draft'); state = 'OPEN'; branch = $s.branch; mergeCommit = $null }; Save; 'https://github.com/o/r/pull/7' }
   '^pr view' {
+    if ($s.finalViewFails -and $s.pr.state -eq 'MERGED') { Save; [Console]::Error.WriteLine('HTTP 502: Bad Gateway'); exit 1 }
     $fields = $args[$args.IndexOf('--json') + 1]
     if ($fields -like '*headRefOid*') { Save; (@{ headRefOid = (OriginHead $s.pr.branch); state = $s.pr.state } | ConvertTo-Json) }
     else { Save; (@{ state = $s.pr.state; mergeCommit = @{ oid = $s.pr.mergeCommit } } | ConvertTo-Json) }
@@ -48,6 +51,7 @@ switch -Regex ($cmd) {
     Save; (@{ check_runs = $runs } | ConvertTo-Json -Depth 4)
   }
   '^run list' {
+    if ($s.runListFails) { $s.runListFails = $false; Save; [Console]::Error.WriteLine('HTTP 502: Bad Gateway'); exit 1 }
     if ($s.pr -and $s.pr.isDraft -and -not ($s.calls | Where-Object { $_ -like 'run list*' } | Select-Object -Skip 1)) { Save; '[]' }
     else { Save; '[{"databaseId":41,"conclusion":"cancelled"}]' }
   }
@@ -65,7 +69,7 @@ switch -Regex ($cmd) {
       git -C $late -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m 'late'
       git -C $late push --quiet origin $s.pr.branch 2>&1 | Out-Null
     }
-    if ((OriginHead $s.pr.branch) -ne $want) { Save; 'head mismatch'; exit 1 }
+    if ((OriginHead $s.pr.branch) -ne $want) { Save; [Console]::Error.WriteLine('head mismatch'); exit 1 }
     $work = Join-Path (Split-Path $origin) ('merge-' + [guid]::NewGuid().ToString('N'))
     git clone --quiet $origin $work 2>&1 | Out-Null
     git -C $work -c user.name=t -c user.email=t@t merge --quiet --no-ff "origin/$($s.pr.branch)" -m "Merge PR" 2>&1 | Out-Null
@@ -98,7 +102,7 @@ function New-Fixture([string]$Name, [string]$Gate, [hashtable]$Pr) {
         $Pr.branch = 'feature/9999-task'; $Pr.state = 'OPEN'; $Pr.mergeCommit = $null
     }
     $state = Join-Path $dir 'state.json'
-    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @(); others = @(); moveOn = $false; lateCommit = $false } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
+    (@{ gate = $Gate; branch = 'feature/9999-task'; pr = $Pr; calls = @(); others = @(); moveOn = $false; lateCommit = $false; notice = $false; runListFails = $false; finalViewFails = $false } | ConvertTo-Json -Depth 6) | Set-Content -NoNewline $state
     $gh = Join-Path $dir 'gh.ps1'
     Set-Content $gh $fakeGh
     Set-Content (Join-Path $dir 'body.md') 'body'
@@ -189,6 +193,31 @@ try {
         $f = New-Fixture 'cancelled2' 'cancelled' $null
         $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
         if ($r.Code -ne 2) { throw "expected exit 2, got $($r.Code): $($r.Text)" }
+    }
+    Assert-Case 'a failed run list for a cancelled gate is asked again' {
+        $f = New-Fixture 'run-list-fails' 'cancelled-then-success' $null
+        Edit-State $f @{ runListFails = $true }
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "exit $($r.Code): $($r.Text)" }
+        $calls = (Get-Content -Raw $f.State | ConvertFrom-Json).calls
+        if (@($calls | Where-Object { $_ -like 'run list*' }).Count -ne 2) { throw 'run list was not asked exactly twice' }
+        if (@($calls | Where-Object { $_ -eq 'run rerun 41' }).Count -ne 1) { throw 'cancelled run was not rerun exactly once' }
+    }
+    Assert-Case 'stderr of successful gh calls is not parsed' {
+        # Prepare, draft, cancelled gate, rerun and merge: every gh call of the script.
+        $f = New-Fixture 'notice' 'cancelled-then-success' $null
+        Edit-State $f @{ notice = $true }
+        $r = Invoke-Deliver $f @('-Prepare', '-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 0) { throw "prepare exit $($r.Code): $($r.Text)" }
+        $r = Invoke-Deliver $f @()
+        if ($r.Code -ne 0) { throw "deliver exit $($r.Code): $($r.Text)" }
+        if (-not ($r.Text | ConvertFrom-Json).delivered) { throw "bad result: $($r.Text)" }
+    }
+    Assert-Case 'a failed read after the merge stops with its stderr' {
+        $f = New-Fixture 'final-view' 'success' $null
+        Edit-State $f @{ finalViewFails = $true }
+        $r = Invoke-Deliver $f @('-Title', 't', '-BodyFile', $f.Body)
+        if ($r.Code -ne 1 -or $r.Text -notmatch 'gh pr merge succeeded for PR #7, but gh pr view failed: HTTP 502') { throw "unexpected: $($r.Code) $($r.Text)" }
     }
     Assert-Case 'refuses to deliver from main' {
         $f = New-Fixture 'onmain' 'success' $null

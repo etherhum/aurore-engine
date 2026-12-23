@@ -64,7 +64,11 @@ Last updated: 2026-01-01
 
 function Invoke-Generator([string]$Dir, [string[]]$Extra) {
     $out = & pwsh -NoProfile -File $generator -Root $Dir -Today 2026-02-02 -Json @Extra 2>&1
-    [pscustomobject]@{ Code = $LASTEXITCODE; Result = ((@($out) -join "`n") | ConvertFrom-Json) }
+    $code = $LASTEXITCODE
+    $text = @($out) -join "`n"
+    $result = try { $text | ConvertFrom-Json } catch { $null }
+    if ($null -eq $result) { throw "exit $code, output is not JSON:`n$text" }
+    [pscustomobject]@{ Code = $code; Result = $result }
 }
 function Read-File([string]$Dir, [string]$Relative) { [System.IO.File]::ReadAllText((Join-Path $Dir $Relative)) }
 function Assert-Case([string]$Name, [scriptblock]$Body) {

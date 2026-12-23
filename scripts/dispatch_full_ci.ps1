@@ -40,9 +40,16 @@ function Write-Log([string]$Text) {
         Add-Content -LiteralPath $logPath -Value $line
     } catch { }
 }
+# Text is stdout alone, safe to parse: gh also writes notices to stderr on success.
+# All adds stderr, for error messages.
 function Invoke-Gh {
     $output = if ($ghCommand -like '*.ps1') { & pwsh -NoProfile -File $ghCommand @args 2>&1 } else { & $ghCommand @args 2>&1 }
-    [pscustomobject]@{ Code = $LASTEXITCODE; Text = (@($output | ForEach-Object { "$_" }) -join "`n") }
+    $code = $LASTEXITCODE
+    [pscustomobject]@{
+        Code = $code
+        Text = (@($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n")
+        All  = (@($output | ForEach-Object { "$_" }) -join "`n")
+    }
 }
 
 $head = $null
@@ -70,5 +77,5 @@ if ($onHead.Count -gt 0) { Write-Log "main $head already has successful full run
 if ($recent.Count -gt 0) { Write-Log "successful full run $($recent[0].databaseId) is under $MaxAgeHours h old; no dispatch"; exit 0 }
 if ($DryRun) { Write-Log "would dispatch the full CI matrix on main $head (dry run)"; exit 0 }
 $dispatch = Invoke-Gh workflow run CI --ref main
-if ($dispatch.Code -ne 0) { Write-Log "dispatch failed: $($dispatch.Text)"; exit 1 }
+if ($dispatch.Code -ne 0) { Write-Log "dispatch failed: $($dispatch.All)"; exit 1 }
 Write-Log "dispatched the full CI matrix on main $head"
