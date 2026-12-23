@@ -13,7 +13,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Milestone: M47
 - Feature: 0048-metal-backend
 - Task: 0048:T011
-- Execution host: mac
+- Execution host: windows
 - Phase: implementation
 - Branch: feature/0048-converge
 - Integration base: ecb09ac49fcd66cbaa65f796fa0c4cc8cade5e54
