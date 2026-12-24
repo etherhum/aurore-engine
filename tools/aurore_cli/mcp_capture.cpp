@@ -1,23 +1,64 @@
 #include "mcp_capture.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <nlohmann/json.hpp>
+#include <span>
 #include <stdexcept>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 
-#include <algorithm>
-#include <array>
-#include <cstddef>
-#include <cstdint>
 #include <format>
 #include <random>
-#include <span>
-#include <vector>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace aurore::cli {
+namespace {
+
+constexpr std::uint32_t kMaxBytes = 32 * 1024 * 1024;
+
+std::string base64(std::span<const std::uint8_t> bytes) {
+    constexpr std::string_view alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string text;
+    text.reserve((bytes.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const auto remaining = bytes.size() - i;
+        const unsigned a = bytes[i];
+        const unsigned b = remaining > 1 ? bytes[i + 1] : 0U;
+        const unsigned c = remaining > 2 ? bytes[i + 2] : 0U;
+        text.push_back(alphabet[a >> 2]);
+        text.push_back(alphabet[((a & 3U) << 4) | (b >> 4)]);
+        text.push_back(remaining > 1 ? alphabet[((b & 15U) << 2) | (c >> 6)] : '=');
+        text.push_back(remaining > 2 ? alphabet[c & 63U] : '=');
+    }
+    return text;
+}
+
+nlohmann::json content(std::span<const std::uint8_t> png) {
+    constexpr std::array<std::uint8_t, 8> signature{137, 80, 78, 71, 13, 10, 26, 10};
+    constexpr std::array<std::uint8_t, 12> end{0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130};
+    if (png.size() < signature.size() + end.size() || !std::ranges::starts_with(png, signature) ||
+        !std::ranges::ends_with(png, end)) {
+        throw std::runtime_error("Missing or incomplete PNG capture");
+    }
+    return {{"type", "image"}, {"mimeType", "image/png"}, {"data", base64(png)}};
+}
+
+} // namespace
+
+#ifdef _WIN32
 namespace {
 
 void create_private_directory(const std::filesystem::path& path) {
@@ -50,24 +91,6 @@ void create_private_directory(const std::filesystem::path& path) {
         !CreateDirectoryW(path.c_str(), &security)) {
         throw std::runtime_error("Cannot create a private capture directory");
     }
-}
-
-std::string base64(std::span<const std::uint8_t> bytes) {
-    constexpr std::string_view alphabet =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string text;
-    text.reserve((bytes.size() + 2) / 3 * 4);
-    for (std::size_t i = 0; i < bytes.size(); i += 3) {
-        const auto remaining = bytes.size() - i;
-        const unsigned a = bytes[i];
-        const unsigned b = remaining > 1 ? bytes[i + 1] : 0U;
-        const unsigned c = remaining > 2 ? bytes[i + 2] : 0U;
-        text.push_back(alphabet[a >> 2]);
-        text.push_back(alphabet[((a & 3U) << 4) | (b >> 4)]);
-        text.push_back(remaining > 1 ? alphabet[((b & 15U) << 2) | (c >> 6)] : '=');
-        text.push_back(remaining > 2 ? alphabet[c & 63U] : '=');
-    }
-    return text;
 }
 
 } // namespace
@@ -115,34 +138,80 @@ nlohmann::json McpCapture::image() const {
     }
     const std::unique_ptr<void, Close> file(raw);
     BY_HANDLE_FILE_INFORMATION info{};
-    constexpr DWORD kMaxBytes = 32 * 1024 * 1024;
     if (!GetFileInformationByHandle(file.get(), &info) ||
         (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
         info.nNumberOfLinks != 1 || info.nFileSizeHigh != 0 || info.nFileSizeLow > kMaxBytes) {
         throw std::runtime_error("Expected a single regular capture file of at most 32 MiB");
     }
     std::vector<std::uint8_t> bytes(info.nFileSizeLow);
-    constexpr std::array<std::uint8_t, 8> signature{137, 80, 78, 71, 13, 10, 26, 10};
-    constexpr std::array<std::uint8_t, 12> end{0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130};
     DWORD count = 0;
-    if (bytes.size() < signature.size() + end.size() ||
-        !ReadFile(file.get(), bytes.data(), info.nFileSizeLow, &count, nullptr) ||
-        count != info.nFileSizeLow || !std::ranges::starts_with(bytes, signature) ||
-        !std::ranges::ends_with(bytes, end)) {
+    if (!ReadFile(file.get(), bytes.data(), info.nFileSizeLow, &count, nullptr) ||
+        count != info.nFileSizeLow) {
         throw std::runtime_error("Missing or incomplete PNG capture");
     }
-    return {{"type", "image"}, {"mimeType", "image/png"}, {"data", base64(bytes)}};
+    return content(bytes);
 }
 
 #else
-namespace aurore::cli {
-void McpCapture::Close::operator()(void*) const noexcept {}
-McpCapture::McpCapture() {
-    throw std::runtime_error("MCP capture requires the Windows editor");
+namespace {
+constexpr const char* kFile = "viewport.png";
 }
-McpCapture::~McpCapture() = default;
+
+McpCapture::McpCapture() {
+    // Only the current user can enter it: mkdtemp makes it with mode 0700.
+    std::string name =
+        (std::filesystem::absolute(std::filesystem::temp_directory_path()) / "aurore-mcp-XXXXXX")
+            .native();
+    if (mkdtemp(name.data()) == nullptr) {
+        throw std::runtime_error("Cannot create a private capture directory");
+    }
+    directory_ = name;
+    file_ = directory_ / kFile;
+    // Read from the directory itself, wherever its path leads later.
+    pin_ = open(directory_.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (pin_ < 0) {
+        rmdir(directory_.c_str());
+        throw std::runtime_error("Cannot open the temporary capture directory");
+    }
+}
+
+McpCapture::~McpCapture() {
+    unlinkat(pin_, kFile, 0);
+    close(pin_);
+    rmdir(directory_.c_str());
+}
+
 nlohmann::json McpCapture::image() const {
-    throw std::runtime_error("MCP capture requires the Windows editor");
+    // As on Windows: check and read the same open file, and never follow a link. O_NONBLOCK, so
+    // that a FIFO cannot hold the bridge.
+    struct File {
+        int fd;
+        ~File() {
+            if (fd >= 0) {
+                close(fd);
+            }
+        }
+    };
+    const File file{openat(pin_, kFile, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)};
+    if (file.fd < 0) {
+        throw std::runtime_error("Cannot open the captured PNG");
+    }
+    struct stat info{};
+    if (fstat(file.fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1 ||
+        info.st_uid != geteuid() || info.st_size > static_cast<off_t>(kMaxBytes)) {
+        throw std::runtime_error("Expected a single regular capture file of at most 32 MiB");
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(info.st_size));
+    std::size_t size = 0;
+    while (size < bytes.size()) {
+        const auto count = read(file.fd, bytes.data() + size, bytes.size() - size);
+        if (count > 0) {
+            size += static_cast<std::size_t>(count);
+        } else if (count == 0 || errno != EINTR) {
+            throw std::runtime_error("Missing or incomplete PNG capture");
+        }
+    }
+    return content(bytes);
 }
 #endif
 

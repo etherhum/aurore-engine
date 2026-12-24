@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cli.hpp"
@@ -103,6 +104,46 @@ void capture(const fs::path& project, const fs::path& out, const Json& fixture,
     }
 }
 
+void write_map(const fs::path& path, const PixelDiff& diff, Json& result, const char* key) {
+    const auto map = utf8(path);
+    if (diff.map.size() != kPixels * 3 ||
+        !stbi_write_png(map.c_str(), kWidth, kHeight, 3, diff.map.data(), kWidth * 3)) {
+        throw std::runtime_error("cannot write " + map);
+    }
+    result[key] = map;
+}
+
+// Every pixel against the set of this host, and what is visible against the Windows set. On
+// Windows they are one set and the pixels decide. Elsewhere both do (ADR-0052 Decision 2).
+Json compare(const std::string& name, const fs::path& out, const GoldenSet& set, int count,
+             int peak) {
+    const auto actual = read_png(out / "frame-00008.png");
+    const auto windows = read_png(kSuite / (name + ".png"));
+    const bool own_set = !set.folder.empty();
+    Json result = {{"passed", true}};
+    if (set.not_exact.empty()) {
+        const auto diff = compare_rgb(
+            own_set ? read_png(kSuite / set.folder / (name + ".png")) : windows, actual);
+        result["changed"] = diff.changed;
+        result["max_error"] = diff.peak;
+        result["mean_error"] = diff.mean;
+        if (!diff.passes(static_cast<std::size_t>(count), peak)) {
+            result["passed"] = false;
+            write_map(out / "difference.png", diff, result, "map");
+        }
+    }
+    const auto flip = flip_rgb(windows, actual, kWidth, kHeight);
+    result["flip_mean"] = flip.mean;
+    result["flip_worst_tile"] = {
+        {"value", flip.worst_tile}, {"x", flip.tile_x}, {"y", flip.tile_y}};
+    if (own_set && !flip.passes(kMaxFlipTile)) {
+        result["passed"] = false;
+        write_map(out / "difference-windows.png", compare_rgb(windows, actual), result,
+                  "windows_map");
+    }
+    return result;
+}
+
 } // namespace
 
 fs::path create_run_folder(const fs::path& parent, std::int64_t stamp) {
@@ -122,6 +163,10 @@ int golden(std::span<const std::string> args, std::ostream& output) {
         const GoldenRequest request = parse_golden(args);
         const bool update = request.update;
         const std::optional<std::string>& scene = request.scene;
+        const GoldenSet set = golden_set();
+        if (update && !set.not_exact.empty()) {
+            throw std::runtime_error("cannot update the references: " + set.not_exact);
+        }
         static_cast<void>(editor_program()); // before any copy of the project
         const auto suite = Json::parse(std::ifstream(kSuite / "suite.json"));
         if (!suite.is_object() || suite.size() < 8 || suite.size() > 12) {
@@ -134,6 +179,12 @@ int golden(std::span<const std::string> args, std::ostream& output) {
         const auto work =
             create_run_folder("build", std::chrono::system_clock::now().time_since_epoch().count());
         report["output"] = generic_utf8(work);
+        if (!set.folder.empty()) {
+            report["max_flip_tile"] = kMaxFlipTile;
+        }
+        if (!set.not_exact.empty()) {
+            report["exact"] = "not compared: " + set.not_exact;
+        }
         const auto project = work / "Sandbox";
         fs::copy("projects/Sandbox", project, fs::copy_options::recursive);
         bool passed = true;
@@ -142,44 +193,32 @@ int golden(std::span<const std::string> args, std::ostream& output) {
                 continue;
             }
             check_name(name);
-            const int count = limit(fixture.at("max_changed"), kPixels);
-            const int peak = limit(fixture.at("max_error"), 255);
+            // A case may have limits of its own for the set of a host (KI-0029).
+            const auto host = utf8(set.folder);
+            const Json& limits =
+                !host.empty() && fixture.contains(host) ? fixture.at(host) : fixture;
+            const int count = limit(limits.at("max_changed"), kPixels);
+            const int peak = limit(limits.at("max_error"), 255);
             const auto out = work / name;
             std::cerr << "Rendering " << name << '\n';
             capture(project, out, fixture, request);
-            const auto actual = read_png(out / "frame-00008.png");
             if (update) {
+                static_cast<void>(read_png(out / "frame-00008.png"));
                 continue;
             }
-            const auto reference = read_png(kSuite / (name + ".png"));
-            const auto diff = compare_rgb(reference, actual);
-            const auto flip = flip_rgb(reference, actual, kWidth, kHeight);
-            const bool ok = diff.passes(static_cast<std::size_t>(count), peak);
-            report["scenes"][name] = {
-                {"passed", ok},
-                {"changed", diff.changed},
-                {"max_error", diff.peak},
-                {"mean_error", diff.mean},
-                {"flip_mean", flip.mean},
-                {"flip_worst_tile",
-                 {{"value", flip.worst_tile}, {"x", flip.tile_x}, {"y", flip.tile_y}}}};
-            if (!ok) {
-                passed = false;
-                const auto map = utf8(out / "difference.png");
-                if (diff.map.size() != kPixels * 3 ||
-                    !stbi_write_png(map.c_str(), kWidth, kHeight, 3, diff.map.data(), kWidth * 3)) {
-                    throw std::runtime_error("cannot write " + map);
-                }
-                report["scenes"][name]["map"] = map;
-            }
+            auto result = compare(name, out, set, count, peak);
+            passed = passed && result.at("passed").get<bool>();
+            report["scenes"][name] = std::move(result);
         }
         // Only the fresh copy created in this run. Keep the captures, logs and scripts.
         fs::remove_all(project);
         // Never start replacing references until every replay and decode succeeded.
         if (update) {
+            const auto references = kSuite / set.folder;
+            fs::create_directories(references);
             for (const auto& item : suite.items()) {
                 const auto& name = item.key();
-                fs::copy_file(work / name / "frame-00008.png", kSuite / (name + ".png"),
+                fs::copy_file(work / name / "frame-00008.png", references / (name + ".png"),
                               fs::copy_options::overwrite_existing);
                 report["updated"].push_back(name);
             }

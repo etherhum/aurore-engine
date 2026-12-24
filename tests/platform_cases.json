@@ -79,9 +79,11 @@
         "source": "test_automation_cli.cpp",
         "cases": [
             "A killed process leaves an endpoint that is reported as unavailable",
-            "Scenarios and golden images say that macOS has no editor"
+            "Scenarios launch the editor beside the tool and never take a crash for a pass",
+            "Golden images on a Mac match their own set and look like the Windows set",
+            "A golden update on a Mac writes its own set only"
         ],
-        "reason": "No editor runs on macOS yet, and only a socket file outlives its process.",
+        "reason": "Only a socket file outlives its process. The stand-in for the editor is a shell script, and only a Mac has two reference sets.",
         "check": "aurore_automation_tests in macos-debug"
     },
     {

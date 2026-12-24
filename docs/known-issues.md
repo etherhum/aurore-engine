@@ -28,6 +28,8 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   verification. CI runs on those machines again
   ([ADR-0050](decisions/ADR-0050-hosted-ci-runners.md)); it does **not** establish automated instance/device,
   swapchain, rendering, interaction, or validation-layer coverage.
+- **On a Mac (0049:T004):** the same nine views run on the M2 Pro, exactly against a Mac set (KI-0029 names two exceptions) and with the FLIP limit against
+  the Windows set. The hosted Macs have no GPU with Metal 4 either, so this stays a local check.
 - Hosted Macs have no Metal 4 (0048:T004), so the Metal backend has the same limit. The hidden `[gpu]` cases run by hand
   on both machines ([toolchain](setup/toolchain.md), [macOS](setup/macos.md#metal-backend)).
 - [CI](../.github/workflows/ci.yml) build/CTest jobs alone are not evidence
@@ -563,3 +565,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Effect:** clang-tidy analyzed most units again on unchanged code, which made pull requests slow. On a second push, a finding that came from a changed header could also stay unseen: its units were not selected, or an older result was reused. The daily and manual runs analyze every unit and were not affected; run 51201741277 passed on the whole tree. In a local build, Ninja would not rebuild after a header change.
 - **Workaround:** the Windows analysis jobs set `SCCACHE_DIRECT=false`. The same reproduction then gives 734 identical lists, and the cached build still takes about a minute (run 51214323126). `verify_quality.ps1` always analyzes a unit without recorded headers, and `test_verify_quality.ps1` covers it. The macOS build uses dependency files and is not affected.
 - **Exit:** an sccache release that keeps the include lines in direct mode, proven by the reproduction above.
+
+## KI-0029 — Two vegetation scenes do not repeat every pixel on a Mac
+
+- **Status:** open, low, accepted with a limit by the human on 2026-12-24. Found by [0049:T004](../.specify/specs/0049-mac-editor/tasks.md) on the M2 Pro, macOS 27.3.1.
+- **Effect:** `grass` and `foliage` differ from run to run, usually in 1 to 10 of 2 million pixels by 1 to 3 levels. Four of 80 foliage frames had some 65 pixels off by up to 8 levels, on the leaves of the same tree. Nothing is visible. The seven other cases repeat every byte, and so did `grass_low` in 40 frames.
+- **Cause in `grass`:** the culling passes append blades and plants in the order in which the GPU's threads finish, and overlapping surfaces are then drawn in that order. With fixed slots, six runs were identical.
+- **Not explained in `foliage`:** fixed slots did not remove its variation. It also stays when every pass waits for all earlier ones, when the CPU waits for each frame, and with pooled transient memory. Metal's validation reports nothing.
+- **Limit:** on the Mac only, these two cases allow 200 pixels, each by 16 levels ([suite.json](../tests/golden/suite.json), `metal`). Subtle filtering faults planted there changed over 100,000 pixels, and a few missing blades exceeded 16 levels.
+- **Exit:** a cause and a fix in `foliage`, or a reproducible order of the instances. Investigate again if a run exceeds the limit. Never raise it to make a run pass.

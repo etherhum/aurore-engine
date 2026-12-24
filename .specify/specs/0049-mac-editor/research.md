@@ -12,7 +12,7 @@ Machine: M2 Pro (19 GPU cores, 16 GB), macOS 27.3.1, `macos-debug`. The renderer
 - All nine golden scenes rendered. API and shader validation were on and reported nothing.
 - `volume_demo --frames 60` exits 0. `atmosphere_check` prints PASSED: its GPU lookups and fog volume match the CPU reference.
 - The visible editor starts, answers the CLI, sets the camera, captures and quits with exit code 0.
-- `terrain`, `grass` and `clusters` rendered twice give the same bytes. The other scenes were not repeated.
+- `terrain`, `grass` and `clusters` rendered twice give the same bytes. The other scenes were not repeated. (T004: two runs were too few to see that `grass` varies.)
 
 So the split of ADR-0051 Decision 1 (scene in M48; sky, fog, terrain and vegetation in M49) no longer matches the work: M49's scenes already draw. The human then joined both milestones (D1).
 
@@ -59,7 +59,7 @@ shadow or light.
 - **No mean over the whole image is enough.** The dark square scores lower than every healthy scene, with FLIP too.
 - **The worst tile separates them.** With FLIP the worst healthy scene is 0.049 and the mildest fault 0.108, a factor of 2.2. With the plain error it is
   3.82 against 5.00, a factor of 1.3.
-- **An exact Mac reference is possible**, because the Mac repeats its own images. It would show changes of one pixel, which the FLIP limit hides.
+- **An exact Mac reference is possible** for seven scenes, because the Mac repeats them. T004 found that `grass` and `foliage` vary in a few pixels ([KI-0029](../../../docs/known-issues.md)). It would show changes of one pixel, which the FLIP limit hides.
 - **Shader validation changes the image** (T001). The table was made with it. Without it `noon` differs from Windows in 616,553 pixels instead of 616,518 and
   `grass_low` in 776,280 instead of 775,400. Each mode repeats its own bytes, API validation alone changes nothing, and the worst tile is the same to six decimals.
 

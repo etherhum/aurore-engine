@@ -360,7 +360,8 @@ endif()
 add_dependencies(aurore_automation_tests aurore aurore_automation_fixture)
 target_compile_definitions(aurore_automation_tests PRIVATE
     AURORE_CLI="$<TARGET_FILE:aurore>"
-    AURORE_AUTOMATION_FIXTURE="$<TARGET_FILE:aurore_automation_fixture>")
+    AURORE_AUTOMATION_FIXTURE="$<TARGET_FILE:aurore_automation_fixture>"
+    AURORE_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tests/golden")
 # Private header: the process layer of the host.
 target_include_directories(aurore_automation_tests PRIVATE "${CMAKE_SOURCE_DIR}/engine/shader_system/src")
 target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_editor_pipe aurore_shader_tools

@@ -23,6 +23,8 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0052
 - **References (D2).** The Windows set stays in `tests/golden/`, the Mac set goes to `tests/golden/metal/`. The case list stays one file.
   On the Mac each case needs zero changes against its own set and passes the FLIP limit against the Windows set. `update` writes the set of the host only.
   The Mac set is made and compared without shader validation, which alters some pixels (T001). A run with it checks the messages and the FLIP limit only.
+  T004 found that `grass` and `foliage` do not repeat every pixel. The human approved a Mac limit for these two on 2026-12-24 ("Set the limit"): 200 pixels,
+  16 levels, in the suite under `metal` ([KI-0029](../../../docs/known-issues.md)). FLIP alone let 12 of 20 images with a planted fault pass, so the Mac set stays necessary.
 - **Metric (D3).** Both the mean and the worst 40x40 tile are reported. The limit applies to the worst tile. Proposed: 0.075, between 0.049 (worst scene) and
   0.108 (mildest fault). T001 confirms the values with NVIDIA's code, T004 with faults planted in the renderer. One limit for every scene unless evidence says otherwise.
 - **Default quality (D5).** `default_quality_level` keeps its form, from capabilities and memory, with no separate Mac profile. Only its limit for shared memory moves.

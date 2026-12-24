@@ -41,7 +41,7 @@ Animation, audio, clouds and spotlights are not implemented yet. The [roadmap](R
 | Platform | State |
 |---|---|
 | Windows 11 x64, Vulkan | Main platform: engine, editor, tests |
-| macOS on Apple Silicon | Second platform: the engine modules, the editor, the shader tools and the `aurore` tool build and pass their tests. The Metal backend passes the same GPU tests as Vulkan, and the editor opens and plays the sample scenes. Image comparison with Windows is in progress |
+| macOS on Apple Silicon | Second platform: the engine modules, the editor, the shader tools and the `aurore` tool build and pass their tests. The Metal backend passes the same GPU tests as Vulkan, and the editor opens and plays the sample scenes. The nine reference scenes are compared with Windows |
 
 ## Build and run on Windows
 
