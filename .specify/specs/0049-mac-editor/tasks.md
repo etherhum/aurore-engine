@@ -26,7 +26,7 @@ Status: IN_PROGRESS
   Evidence: Found: Metal's shader validation changes a few pixels, and each mode repeats its own bytes (research.md). T004 and plan.md now keep the exact Mac set out of it. With MSVC in Debug a differing image takes seconds, not measured there.
   PR: https://github.com/etherhum/aurore-engine/pull/38
 
-- [ ] T002 — Build and start the editor on macOS.
+- [~] T002 — Build and start the editor on macOS.
   Weight: heavy
   Host: mac
   Depends on: none

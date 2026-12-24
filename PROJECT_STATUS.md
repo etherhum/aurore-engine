@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M48
 - Feature: 0049-mac-editor
-- Task: 0049:T001
+- Task: 0049:T002
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0049-t001-flip
-- Integration base: 92ce6a52f917bfec4f2138d689be1868df68842c
+- Phase: implementation
+- Branch: feature/0049-t002-mac-editor
+- Integration base: 641571890130269e4569f3e2cd4ab5f02e791cdc
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0049:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0049-t001-flip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0049:T002 (Build and start the editor on macOS) [Host: mac] on branch `feature/0049-t002-mac-editor`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0049:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0049-t001-flip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0049:T002 (Build and start the editor on macOS) [Host: mac] on branch `feature/0049-t002-mac-editor`.
