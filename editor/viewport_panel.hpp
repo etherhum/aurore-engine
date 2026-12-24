@@ -103,6 +103,12 @@ public:
                     const core::Mat4& projection, EditHistory& history, bool show_all_colliders,
                     EditorMode mode, const TerrainToolView& terrain_tool);
 
+    // Half of the display's pixels in each direction, from the next draw_panel() on (0049 D4). An
+    // explicit render size ignores it.
+    void set_half_resolution(bool half) noexcept {
+        half_resolution_ = half;
+    }
+
     // Hands this frame's admitted click to Main exactly once. Call right after
     // draw_panel(), before Hierarchy/Inspector and the frame's render; an
     // unconsumed request never survives into a later frame.
@@ -206,6 +212,7 @@ private:
     ui::ImageRegistry& images_;
     ViewMode mode_;
     std::optional<RenderSize> render_size_;
+    bool half_resolution_ = false;
 
     rhi::ImageHandle color_image_{};
     rhi::ImageHandle id_image_{};

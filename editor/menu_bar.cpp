@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 26> kMenuCommands = {
+constexpr std::array<MenuCommand, 27> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -33,6 +33,7 @@ constexpr std::array<MenuCommand, 26> kMenuCommands = {
     MenuCommand::CreateVegetation,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleShowAllColliders,
+    MenuCommand::ToggleHalfResolution,
     MenuCommand::QualityLow,
     MenuCommand::QualityMedium,
     MenuCommand::QualityHigh,
@@ -119,6 +120,8 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.toggle_assets_panel();
     case MenuCommand::ToggleShowAllColliders:
         return ops.toggle_show_all_colliders();
+    case MenuCommand::ToggleHalfResolution:
+        return ops.toggle_half_resolution();
     case MenuCommand::QualityLow:
     case MenuCommand::QualityMedium:
     case MenuCommand::QualityHigh:
@@ -176,6 +179,8 @@ const char* command_name(MenuCommand command) noexcept {
         return "view.toggle_assets_panel";
     case MenuCommand::ToggleShowAllColliders:
         return "view.toggle_show_all_colliders";
+    case MenuCommand::ToggleHalfResolution:
+        return "view.toggle_half_resolution";
     case MenuCommand::QualityLow:
         return "view.quality_low";
     case MenuCommand::QualityMedium:
@@ -241,6 +246,7 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
     case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
+    case MenuCommand::ToggleHalfResolution:
     case MenuCommand::QualityLow:
     case MenuCommand::QualityMedium:
     case MenuCommand::QualityHigh:
@@ -314,6 +320,9 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Shows or hides the Assets window.";
     case MenuCommand::ToggleShowAllColliders:
         return "Shows or hides the collider outlines of every entity.";
+    case MenuCommand::ToggleHalfResolution:
+        return "Renders the views at half of the display's pixels in each direction, or at all of "
+               "them, also at the next starts on this machine. A fixed render size ignores it.";
     case MenuCommand::QualityLow:
     case MenuCommand::QualityMedium:
     case MenuCommand::QualityHigh:
@@ -403,6 +412,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Assets";
     case MenuCommand::ToggleShowAllColliders:
         return "Show All Colliders";
+    case MenuCommand::ToggleHalfResolution:
+        return "Half Resolution";
     case MenuCommand::QualityLow:
         return "Low";
     case MenuCommand::QualityMedium:
@@ -459,6 +470,7 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleShowAllColliders:
+    case MenuCommand::ToggleHalfResolution:
     case MenuCommand::QualityLow:
     case MenuCommand::QualityMedium:
     case MenuCommand::QualityHigh:

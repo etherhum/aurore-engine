@@ -12,20 +12,32 @@ bool finite(ViewportPoint point) noexcept {
 }
 } // namespace
 
-std::optional<ViewportLayout> viewport_layout(ViewportPoint available,
-                                              std::optional<RenderSize> fixed) noexcept {
+float viewport_density(float framebuffer_scale, bool half_resolution) noexcept {
+    const float scale =
+        std::isfinite(framebuffer_scale) && framebuffer_scale > 0.0F ? framebuffer_scale : 1.0F;
+    return half_resolution ? scale * 0.5F : scale;
+}
+
+std::optional<ViewportLayout>
+viewport_layout(ViewportPoint available, std::optional<RenderSize> fixed, float density) noexcept {
     constexpr double kMaxDimension = std::numeric_limits<int>::max();
     if (!finite(available) || available.x < 1.0F || available.y < 1.0F ||
         available.x > kMaxDimension || available.y > kMaxDimension) {
         return std::nullopt;
     }
     if (!fixed) {
-        // Interactive mode retains the original whole-pixel, one-to-one item.
-        const RenderSize size{static_cast<int>(available.x), static_cast<int>(available.y)};
+        // Whole pixels, and an item of exactly their size: one texel is one pixel of the display
+        // at full density.
+        const double width = std::floor(static_cast<double>(available.x) * density);
+        const double height = std::floor(static_cast<double>(available.y) * density);
+        if (!(width >= 1.0) || !(height >= 1.0) || width > kMaxDimension ||
+            height > kMaxDimension) {
+            return std::nullopt;
+        }
         return ViewportLayout{
-            .render = size,
+            .render = {static_cast<int>(width), static_cast<int>(height)},
             .offset = {},
-            .display = {static_cast<float>(size.width), static_cast<float>(size.height)}};
+            .display = {static_cast<float>(width / density), static_cast<float>(height / density)}};
     }
     if (fixed->width <= 0 || fixed->height <= 0 || fixed->width > kMaxRenderDimension ||
         fixed->height > kMaxRenderDimension) {

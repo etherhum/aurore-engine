@@ -260,7 +260,10 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
                                                     : ImGuiHoveredFlags_None);
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const auto layout = viewport_layout({avail.x, avail.y}, render_size_);
+    // Read each frame: a window that moves to another display gets targets of the new density.
+    const float density =
+        viewport_density(ImGui::GetIO().DisplayFramebufferScale.x, half_resolution_);
+    const auto layout = viewport_layout({avail.x, avail.y}, render_size_, density);
     if (!layout) {
         is_hovered_ = false;
         terrain_drag_ = false;

@@ -14,6 +14,8 @@ namespace aurore::editor {
 struct UserSettings {
     // Not set until the user picks one: the device's default applies.
     std::optional<scene_renderer::QualityLevel> quality;
+    // View > Half Resolution (0049 D4).
+    bool half_resolution = false;
 };
 
 // %LOCALAPPDATA%\Aurore\editor_settings.json on Windows and ~/Library/Application

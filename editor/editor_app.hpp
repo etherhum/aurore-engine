@@ -50,6 +50,7 @@
 #include "terrain_feed.hpp"
 #include "terrain_sculpt.hpp"
 #include "ui/ui_renderer.hpp"
+#include "user_settings.hpp"
 #include "vegetation_authoring.hpp"
 #include "vegetation_feed.hpp"
 #include "viewport_panel.hpp"
@@ -102,9 +103,12 @@ private:
     std::optional<core::AssetId> find_demo_sphere();
     void build_demo_scene();
     MenuOperations make_menu_operations();
-    // This machine's quality, or the device's default; a scenario keeps High, which the golden
-    // images are made with, and neither reads nor writes the user's settings.
-    void apply_startup_quality();
+    // This machine's settings: the resolution of the views, and the quality or the device's
+    // default. A scenario keeps High, which the golden images are made with, and neither reads nor
+    // writes the user's settings.
+    void apply_user_settings();
+    void apply_half_resolution();
+    void keep_user_settings();
     // Gives the quality level's asset budget to the residency manager.
     void apply_asset_budget();
     void log_loaded_scene();
@@ -228,6 +232,7 @@ private:
     bool show_all_colliders_ = false;
     scene_renderer::QualityLevel quality_ = scene_renderer::QualityLevel::High;
     std::optional<std::filesystem::path> user_settings_path_; // none: nothing is kept
+    UserSettings user_settings_;                              // as kept, or to be kept
     std::unique_ptr<AssetPreview> asset_preview_;
     // The editor's commands (built last: they call into everything above).
     CommandRegistry commands_;

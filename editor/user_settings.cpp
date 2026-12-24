@@ -58,6 +58,7 @@ UserSettings load_user_settings(const std::filesystem::path& path) {
                                 quality->dump());
             }
         }
+        settings.half_resolution = json.value("half_resolution", false);
     } catch (const std::exception& error) {
         AURORE_LOG_WARN("Editor", "User settings ignored: {}: {}", core::to_utf8(path),
                         error.what());
@@ -71,6 +72,9 @@ std::optional<std::string> save_user_settings(const std::filesystem::path& path,
     nlohmann::json json{{"version", 1}};
     if (settings.quality.has_value()) {
         json["quality"] = scene_renderer::quality_level_name(*settings.quality);
+    }
+    if (settings.half_resolution) {
+        json["half_resolution"] = true;
     }
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);

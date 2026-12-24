@@ -3,7 +3,7 @@
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
 build of the engine modules, the [editor](#editor), the shader tools, the CLI and two samples. The Metal backend implements the whole RHI and passes the GPU conformance suite (M47).
-M48 is in progress: the editor runs, but it renders a Retina display at half resolution, and scenarios and golden images still need Windows.
+M48 is in progress: the editor runs, but scenarios and golden images still need Windows.
 
 ## Requirements
 
@@ -108,7 +108,9 @@ MTL_SHADER_VALIDATION=1 scripts/dev.sh editor
 ```
 
 - **Shortcuts:** Cmd takes the place of Ctrl, and the menus show it. The letters follow the keyboard layout, the movement keys of Play do not.
-- **Settings:** the quality is in `~/Library/Application Support/Aurore/editor_settings.json`. The layout is in `imgui.ini`, in the folder the
+- **Resolution:** the views render every pixel of a Retina display. View > Half Resolution renders half of them in each direction, for speed.
+  It is an option on Windows too. A fixed `--render-size` ignores both, so its images do not depend on the display.
+- **Settings:** the quality and the resolution are in `~/Library/Application Support/Aurore/editor_settings.json`. The layout is in `imgui.ini`, in the folder the
   editor was started from, as on Windows.
 
 ### Metal backend

@@ -57,6 +57,9 @@ public:
     // its state.
     void select_pane(const std::optional<PreviewKey>& key);
 
+    // The pane must be drawn again (its image changed size): back to pending.
+    void redraw_pane() noexcept;
+
     // The preview to render this frame: nothing after a frame that was not submitted (a load
     // would have no frame to draw it and the device frees no slot while it skips frames),
     // otherwise the pane while it is pending, else the oldest pending visible thumbnail.

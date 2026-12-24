@@ -20,16 +20,24 @@ struct ViewportPoint {
     float y = 0.0F;
 };
 
-// Color and ID targets share a render extent. An explicit extent is fitted
-// into the panel without stretching, leaving margins outside the image item.
+// Color and ID targets share a render extent, in pixels. The offset and the displayed size are in
+// ImGui units, which hold more than one pixel on a Retina display.
 struct ViewportLayout {
     RenderSize render;
     ViewportPoint offset;
     ViewportPoint display;
 };
 
+// The pixels to render per ImGui unit (0049 D4): all those of the display, or half of them in each
+// direction. `framebuffer_scale` is ImGui's; one that is not a positive number counts as 1.
+[[nodiscard]] float viewport_density(float framebuffer_scale, bool half_resolution) noexcept;
+
+// Without a fixed extent the image takes the whole pixels of the panel at `density`. An explicit
+// extent ignores the density: it is fitted into the panel without stretching, leaving margins
+// outside the image item.
 [[nodiscard]] std::optional<ViewportLayout>
-viewport_layout(ViewportPoint available, std::optional<RenderSize> fixed = std::nullopt) noexcept;
+viewport_layout(ViewportPoint available, std::optional<RenderSize> fixed = std::nullopt,
+                float density = 1.0F) noexcept;
 
 // Value observation of the displayed image item and the rendered extent behind it.
 struct ViewportImageRegion {

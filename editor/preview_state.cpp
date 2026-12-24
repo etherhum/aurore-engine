@@ -35,6 +35,10 @@ void PreviewState::select_pane(const std::optional<PreviewKey>& key) {
     }
 }
 
+void PreviewState::redraw_pane() noexcept {
+    pane_.state = ThumbnailState::Pending;
+}
+
 std::optional<NextPreview> PreviewState::next_preview() const {
     if (!last_frame_submitted_) {
         return std::nullopt;

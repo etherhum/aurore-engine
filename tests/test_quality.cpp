@@ -355,6 +355,17 @@ TEST_CASE("the user's quality is kept between starts", "[editor][quality]") {
         std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
         CHECK_FALSE(editor::load_user_settings(file).quality.has_value());
     }
+    // The resolution of the views is kept beside the quality, and one without the other.
+    CHECK_FALSE(editor::load_user_settings(file).half_resolution);
+    CHECK_FALSE(
+        editor::save_user_settings(file, {.quality = QualityLevel::Low, .half_resolution = true})
+            .has_value());
+    CHECK(editor::load_user_settings(file).half_resolution);
+    CHECK(editor::load_user_settings(file).quality == QualityLevel::Low);
+    CHECK_FALSE(editor::save_user_settings(file, {.quality = std::nullopt, .half_resolution = true})
+                    .has_value());
+    CHECK(editor::load_user_settings(file).half_resolution);
+    CHECK_FALSE(editor::load_user_settings(file).quality.has_value());
     // A folder that cannot be made.
     CHECK(editor::save_user_settings(file / "below" / "a_file.json", {}).has_value());
     std::filesystem::remove_all(folder);

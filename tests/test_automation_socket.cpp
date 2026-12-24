@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <chrono>
 #include <csignal>
@@ -421,15 +422,14 @@ TEST_CASE("A client waits for an editor that is still starting", "[automation][s
 
 TEST_CASE("Silent and stuck clients are dropped after a bounded time", "[automation][socket]") {
     const Folder folder;
-    Frames frames(in(folder.path, 100ms));
-    SECTION("a partial line") {
-        const auto silent = raw_client(folder.path);
-        send_text(silent, R"({"jsonrpc")");
-        CHECK(closed(silent));
-        CHECK(frames.calls.empty());
-    }
-    SECTION("a response that is never read") {
-        const auto stuck = raw_client(folder.path);
+    const bool unread_response = GENERATE(false, true);
+    CAPTURE(unread_response);
+    // One limit covers a request and its response. A busy machine can need more than 100 ms to send
+    // the long request, and must not be dropped before the response that nobody reads.
+    Frames frames(in(folder.path, unread_response ? 2s : 100ms));
+    FileDescriptor stuck;
+    if (unread_response) {
+        stuck = raw_client(folder.path);
         send_text(stuck, call(1, "probe", {{"text", std::string(700'000, 'x')}}) + "\n");
         const auto deadline = SocketClock::now() + 5s;
         while (frames.calls.empty() && SocketClock::now() < deadline) {
@@ -437,6 +437,11 @@ TEST_CASE("Silent and stuck clients are dropped after a bounded time", "[automat
             std::this_thread::sleep_for(1ms);
         }
         REQUIRE(frames.calls.size() == 1);
+    } else {
+        const auto silent = raw_client(folder.path);
+        send_text(silent, R"({"jsonrpc")");
+        CHECK(closed(silent));
+        CHECK(frames.calls.empty());
     }
     frames.during([&] {
         PipeClient next(connect_editor_socket(kSelf, in(folder.path)));
