@@ -129,7 +129,7 @@ Status: IN_PROGRESS
   Evidence: `grass_low`, `grass` and `foliage` miss D5 at 28 to 47 ms ([frame times](../../../docs/performance/mac-frame-times.md)). Not run: the golden cases with shader validation, since no rendering code changed, and the RX 7900 XTX, whose rule is unchanged and covered by the test.
   PR: https://github.com/etherhum/aurore-engine/pull/45
 
-- [ ] T011 — Prove the Windows editor unchanged.
+- [~] T011 — Prove the Windows editor unchanged.
   Weight: light
   Host: windows
   Depends on: T006, T008
@@ -138,6 +138,9 @@ Status: IN_PROGRESS
   Read: plan.md "Risks", .agents/procedures/live-editor-check.md.
   Acceptance: Nine cases with zero changed pixels. The hidden [gpu] cases pass. The live session shows no difference. The FLIP values of the Mac set against the Windows set equal those computed on the Mac.
   Validation: G complete, the hidden [gpu] cases on the RX 7900 XTX, P.
+  Evidence: 2026-12-24, sources of `d5083086`, RX 7900 XTX, Windows 11, msvc-debug: `golden compare` on the nine cases, zero changed pixels, validation on, only the known import warnings in the logs. CTest 1474/1474. The hidden [gpu] cases pass: 36 in `aurore_gpu_tests`, 2 in `aurore_tests`, 1 in `aurore_ui_tests`. Their logged errors are the faults the cases inject.
+  Evidence: FLIP of `tests/golden/metal` against the Windows set, computed here with the CLI's code: the nine worst tiles equal research.md to its three decimals, highest 0.04907 in `grass_low`. `noon` and `grass_low` change 616,553 and 776,280 pixels, the counts recorded on the Mac. The means of `grass`, `grass_low` and `foliage` are 0.0001 above the table, which was made with shader validation. The fixture scores of NVIDIA's tool pass in CTest.
+  Evidence: Live, with the real mouse and keyboard, project, scene, log and settings in paths with accents, spaces and an apostrophe: picking in the Viewport and, at half resolution, in the Renderer view, gizmo, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, Ctrl+D, F, the menus, Save As with an accented name, a canceled Load, Play with capture, walking, Escape, and Ctrl+P while captured, which restores the scene. Quality and half resolution persist after a restart. No validation message; clean exits.
 
 - [ ] T012 — Converge M48.
   Weight: heavy

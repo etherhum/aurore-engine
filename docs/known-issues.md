@@ -581,6 +581,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 - **Status:** open, medium. Found by [0049:T006](../.specify/specs/0049-mac-editor/tasks.md) on 2026-12-24. The code is shared, so Windows does the same.
 - **Effect:** the close button, Cmd+Q, Quit and Escape close the editor at once. An unsaved material leaves a warning in the log, an unsaved scene leaves nothing.
+- **Easier to trigger with a menu (0049:T011, Windows):** Escape does not close an open menu, because ImGui's keyboard navigation is off. It is ignored while the menu is open. Once the menu is closed, the next Escape quits. M48 did not change this.
 - **Cause:** the editor has no exit prompt ([ADR-0021](decisions/ADR-0021-textured-pbr-material-assets.md) section 9) and does not record whether the scene changed since it was saved.
 - **Workaround:** save before closing.
 - **Owner:** the human, who decides whether the editor asks. It is a change of behavior on both systems, outside 0049.
