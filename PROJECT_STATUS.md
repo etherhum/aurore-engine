@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T001
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t001-window-capture
 - Integration base: 8ae5353c65ba5867881430e95e3bbde166c6b1a7
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T001 (Save the whole editor window as an image) [Host: mac] on branch `feature/0051-t001-window-capture`.
+- Resume: Run `/next`: deliver 0051:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t001-window-capture`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T001 (Save the whole editor window as an image) [Host: mac] on branch `feature/0051-t001-window-capture`.
+**Only allowed action:** `/next` — deliver 0051:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t001-window-capture`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
