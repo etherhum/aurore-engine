@@ -38,7 +38,7 @@ Status: APPROVED
   In the real editor, window captures show sharp text at densities 1 and 2 (1 forced by a temporary switch), "é", "ü" and "ł", an open menu with its shadow, and clean logs. With both font files moved away, the built-in font and two warnings. The human compared five styles and chose true black behind raised panels (#0B0B0B) with an orange accent on 2026-12-24; the others are removed. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/51
 
-- [ ] T003 — Draw every panel with our own widgets.
+- [~] T003 — Draw every panel with our own widgets.
   Weight: heavy
   Host: mac
   Depends on: T002
