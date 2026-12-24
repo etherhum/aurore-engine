@@ -20,7 +20,7 @@ Status: APPROVED
   Read: editor/session_commands.cpp, editor/view_png.hpp, editor/ui/ui_renderer.hpp, plan.md "Design".
   Acceptance: The file shows every panel at the density of the display, also when the window is hidden in a scenario. A path that cannot be written is reported.
   Validation: M with the automation tests, one capture of the present interface kept outside Git for comparison, P.
-  Evidence: 2026-12-24, M2 Pro, 94482e6b. 692 `editor` tests pass. The hidden UI test passes with Metal API and shader validation: the capture equals the drawn frame byte for byte. All nine golden cases pass.
+  Evidence: 2026-12-24, M2 Pro. On 18bc74b4, where the render graph places the capture's barriers (CI found them placed by hand), all 1494 tests and the hidden UI test pass. On 94482e6b, before that: 692 `editor` tests pass. The hidden UI test passes with Metal API and shader validation: the capture equals the drawn frame byte for byte. All nine golden cases pass.
   A hidden scenario (`capture_window`), `aurore capture --window` and the MCP tool `editor_capture` each saved the window at 3200x1800, with every panel and clean logs. An existing file and a missing folder were reported and the editor went on. The present interface is kept in `build/m49-before/`, outside Git.
   A scenario with `capture_window` takes the default layout; without it the panels covered each other. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/50

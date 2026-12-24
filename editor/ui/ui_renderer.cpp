@@ -1,6 +1,7 @@
 #include "ui_renderer.hpp"
 
 #include <aurore/core/logging.hpp>
+#include <aurore/render_graph/graph.hpp>
 #include <aurore/shader_system/shader_library.hpp>
 
 #include <algorithm>
@@ -357,18 +358,19 @@ std::optional<UiCapture> UiRenderer::capture(ImDrawData& data,
         return std::nullopt;
     }
     const bool submitted = device_.render_frame([&](rhi::CommandList& commands) {
-        commands.transition_image(target.image, rhi::ResourceState::Undefined,
-                                  rhi::ResourceState::ColorAttachmentWrite);
-        commands.begin_offscreen_rendering(
-            {.color_image = target.image, .clear_color = clear_color});
-        draw(commands, capture_pipelines_);
-        commands.end_rendering();
-        commands.transition_image(target.image, rhi::ResourceState::ColorAttachmentWrite,
-                                  rhi::ResourceState::ShaderReadOnly);
+        render_graph::TransientPool transients(device_);
+        render_graph::RenderGraph graph(transients);
+        graph.add_pass(
+            {.name = "Window capture",
+             .color = {{.image = graph.import_image("window capture", {.image = target.image}),
+                        .clear = clear_color}},
+             .execute = [&](rhi::CommandList& pass) { draw(pass, capture_pipelines_); }});
         // The window shows this frame too.
-        commands.begin_rendering(clear_color.data());
-        record(commands);
-        commands.end_rendering();
+        graph.add_pass({.name = "Window",
+                        .color = {{.image = graph.import_swapchain_image(), .clear = clear_color}},
+                        .execute = [&](rhi::CommandList& pass) { record(pass); }});
+        graph.compile();
+        graph.execute(commands);
     });
     if (!submitted) {
         return std::nullopt;
