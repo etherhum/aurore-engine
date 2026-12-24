@@ -17,6 +17,9 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0052
 - **Density (D4).** The layout takes the scale of the framebuffer: render size in pixels, display size in units. A fixed `--render-size` ignores it,
   so golden images do not depend on the display.
   T002 already converts the rectangle of a captured mouse to pixels and the camera drag to units, because Play and the camera were wrong on a Retina display.
+  T003: half resolution means half of the display's pixels in each direction on any display, so it also works at 100%. It is off by default and kept in
+  `editor_settings.json` as the optional key `half_resolution`, since R1 keeps the settings between runs. The preview pane follows the display, not this
+  option. Thumbnails keep 128 pixels: a row shows 96 at 200%.
 - **References (D2).** The Windows set stays in `tests/golden/`, the Mac set goes to `tests/golden/metal/`. The case list stays one file.
   On the Mac each case needs zero changes against its own set and passes the FLIP limit against the Windows set. `update` writes the set of the host only.
   The Mac set is made and compared without shader validation, which alters some pixels (T001). A run with it checks the messages and the FLIP limit only.

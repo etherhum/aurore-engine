@@ -57,10 +57,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 147 | 23620 | 294k |
+| `editor/` | 147 | 23729 | 296k |
 | `tools/` | 38 | 3925 | 45k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 207 | 64548 | 822k |
+| `tests/` | 207 | 64652 | 824k |
 | `shaders/` | 64 | 4651 | 61k |
 
 ### Most-included project headers
@@ -88,7 +88,7 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2014 |
+| `editor/editor_app.cpp` | 2040 |
 | `editor/inspector_panel.cpp` | 1538 |
 | `editor/edit_history.cpp` | 1280 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |

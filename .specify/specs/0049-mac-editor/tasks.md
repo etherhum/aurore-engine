@@ -41,7 +41,7 @@ Status: IN_PROGRESS
   Evidence: Found: on a Retina display the capture rectangle and the camera drag used the wrong unit; fixed here, a factor of 1 on Windows. Characters outside the editor's font show as `?`, the text is intact. The physical Cmd key is the new `Key::Command`.
   PR: https://github.com/etherhum/aurore-engine/pull/39
 
-- [ ] T003 — Render the viewport at the density of the display.
+- [~] T003 — Render the viewport at the density of the display.
   Weight: heavy
   Host: mac
   Depends on: T002
