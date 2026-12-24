@@ -1,0 +1,50 @@
+# Plan: 0050 - Simplified plants for distance and shadows
+
+Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0053](../../../docs/decisions/ADR-0053-plant-levels-of-detail.md)
+
+## Design
+
+- **Versions.** Up to four per part of a plant: the original, then about 1/4, 1/16 and 1/64 of its triangles. A part stops earlier when a step no longer helps. T001 may move the steps with images as evidence.
+- **Making them.** In `assets`, on the CPU, without the RHI. Surfaces go through `meshopt_simplifyWithAttributes`. When a part has many separate pieces and the simplifier stops short,
+  a stable share of the pieces goes and the others grow by √(1/λ) around their own centre. Each version records its error in metres. The result is the same bytes for the same input on one host.
+- **Buffers.** Simplified surfaces reuse the original vertices; enlarged leaves add their own. All versions of a mesh share its three buffers. `first_index`, which scenes store, does not change.
+- **Cache.** `~/Library/Caches/Aurore/` on macOS, `%LOCALAPPDATA%\Aurore\Cache\` on Windows. The name of a file holds the content hash of the source, the algorithm version and the settings. Written to a temporary file, then renamed.
+  A file that is missing, short, damaged or of another version is made again. A plant draws its original version until the others are ready.
+- **Choosing.** In `vegetation_cull.comp.slang` and its C++ twin. Main view: the coarsest version whose error stays under a limit in pixels. A cascade: the same with the size of its texels. The limits belong to `VegetationQuality`.
+- **Changing.** In the main view a plant near a limit is drawn in two versions with opposite dither patterns, in the fragment stage that already dithers the distance fade.
+  In the shadows the version changes directly, because the filter hides more; T003 checks this and uses the dither there too if a jump shows.
+- **Memory.** The culling output grows by at most two slots per plant and part in the main view, and one in a cascade. If this needs a first instance other than zero in an indirect draw, both backends must support it on the target GPUs; otherwise T003 stops and asks.
+
+The scene format, the import sidecar, the render graph and the RHI interface do not change.
+
+## Order
+
+1. T001 makes the versions and T002 keeps them. T003 draws them: from here the gain is visible.
+2. T004 sets the limits with measurements and the human's eye, on the Mac.
+3. T005 on the Windows PC. 0049:T011 ends with M48, before this milestone starts (D4).
+4. T006 converges.
+
+## Risks
+
+- **Thin foliage or a changed outline.** T001 renders each version beside the original at the distance where it is used.
+- **Slow generation.** The five models hold about 2.7 million triangles in all. It runs on workers and once per machine.
+- **References.** The image of three scenes changes. Until T005 the Windows references of these scenes are out of date, and the Mac compares them with its own set only.
+
+## Validation
+
+- **M.** One `macos-debug` build, the affected tests once and the changed path once. CI proves the rest.
+- **MG.** `aurore golden compare` on the M2 Pro. The six scenes without plants change no pixel; the three others are compared with the approved Mac references once T004 made them.
+- **G.** The nine cases on Windows ([live-editor-check](../../../.agents/procedures/live-editor-check.md)).
+- **P.** State checks.
+
+## Human demo
+
+On the Mac, a Release editor on the vegetation scene. In the Renderer tab, move towards and away from the trees: the frame rate stays near that of the display and no plant jumps.
+
+```bash
+scripts/dev.sh build --preset macos-release
+```
+
+```bash
+scripts/dev.sh editor --preset macos-release --scene Assets/Scenes/vegetation_scene.json
+```

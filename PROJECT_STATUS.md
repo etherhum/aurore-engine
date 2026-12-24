@@ -24,7 +24,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 ## Program and pending decisions
 
 - **Program:** the agentic and cross-platform foundation (phase 0b):
-  - [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) holds the order: M39 workflow v2, M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M48 Metal (M48 includes M49), M50 UI;
+  - [ADR-0038](docs/decisions/ADR-0038-agentic-foundation-program.md) holds the order: M39 workflow v2, M40-M41 tooling, M42-M45 architecture, M46 cross-platform, M47-M48 Metal, M49 UI (M50 before the renumbering of 2026-12-24);
   - [ADR-0039](docs/decisions/ADR-0039-workflow-v2.md) holds the protocol;
   - the [audit](docs/audit/2026-12-codebase-audit.md) is the evidence base.
 - **Deferred engine stages:** M36 clouds, M37 particles, M25 reference scene, M23 spotlights, Phase 14 animation. They resume when the human chooses.

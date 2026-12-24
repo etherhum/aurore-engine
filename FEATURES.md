@@ -829,3 +829,9 @@ Bundle (APPROVED 2026-12-23, [ADR-0051](docs/decisions/ADR-0051-metal-backend.md
       full Retina density and measured frame times.
 
 Bundle (APPROVED 2026-12-24, [ADR-0052](docs/decisions/ADR-0052-mac-editor-and-image-parity.md)): [0049-mac-editor](.specify/specs/0049-mac-editor/spec.md) with R1-R8 and tasks T001-T012.
+
+- [ ] F5001 — M50 simplified plants: automatic versions of each plant, cached on the
+      machine, chosen on the GPU for each view and shadow cascade, with a dithered
+      cross-fade.
+
+Bundle (APPROVED 2026-12-24, [ADR-0053](docs/decisions/ADR-0053-plant-levels-of-detail.md)): [0050-vegetation-lod](.specify/specs/0050-vegetation-lod/spec.md) with R1-R7 and tasks T001-T006.

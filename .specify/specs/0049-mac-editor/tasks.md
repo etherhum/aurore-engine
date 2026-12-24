@@ -144,7 +144,7 @@ Status: IN_PROGRESS
   Host: mac
   Depends on: T005, T011
   Requirements: spec.md R1 to R8
-  Scope: Code versus spec, plan, ADR and tasks. Update the architecture page, code map, macos.md, features, known issues and debt. State what M50 needs. Run the demo.
+  Scope: Code versus spec, plan, ADR and tasks. Update the architecture page, code map, macos.md, features, known issues and debt. State what the editor UI (M49) needs. Correct the comment on the second queue in metal_device.cpp. Run the demo.
   Read: spec.md, plan.md, ADR-0052, docs/architecture/overview.md.
   Acceptance: Every requirement has evidence, accepted differences are listed, and the human demo of plan.md runs from its commands.
   Validation: MG complete on the final code, the full CI matrix, P.

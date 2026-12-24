@@ -150,4 +150,6 @@ Unchanged: Decisions 2-6. The protocol principles stay delegated to Claude (Deci
 
 ### Amendment of 2026-12-24
 
-At `/objective M48` the human joined M49 to M48: "M48 and M49 together" ([ADR-0052](ADR-0052-mac-editor-and-image-parity.md)). M48 completes native Metal, the number M49 is not reused, and M50 stays the editor UI.
+At `/objective M48` the human joined M49 to M48: "M48 and M49 together" ([ADR-0052](ADR-0052-mac-editor-and-image-parity.md)). M48 completes native Metal.
+
+The same day the human closed the gap in the numbers ("vu que M49 existe plus c'est logique de la remplacer par M50"): the editor UI is M49 and the simplified plants of [ADR-0053](ADR-0053-plant-levels-of-detail.md) are M50. In older texts, M49 is a part of Metal and M50 the editor UI.

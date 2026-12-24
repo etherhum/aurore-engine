@@ -9,7 +9,7 @@ Status: APPROVED (2026-12-24)
   what Windows draws, and its speed is measured, tuned and recorded. M49 is part of it (D1).
 - **Research:** [research.md](research.md), with a working prototype; planner slices: none.
 - **Out of scope:** a separate quality profile for the Mac (ADR-0044 Decision 4), an `.app` bundle, signing and distribution,
-  the editor's new UI (M50), a GPU job in CI, Metal ray tracing.
+  the editor's new UI (M49, formerly M50), a GPU job in CI, Metal ray tracing.
 
 ### Decisions
 
@@ -24,7 +24,7 @@ Status: APPROVED (2026-12-24)
 ### Bundle
 
 - **ADR:** [0052](../../../docs/decisions/ADR-0052-mac-editor-and-image-parity.md) (ACCEPTED 2026-12-24).
-- **Milestone:** M48 after M47, one feature 0049-mac-editor (F4901). M49 is absorbed and its number is not reused; M50 keeps its own. [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
+- **Milestone:** M48 after M47, one feature 0049-mac-editor (F4901). The former M49 is absorbed. Its number goes to the editor UI, planned as M50 before 2026-12-24. [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
 - **First task for `/next`:** 0049:T001 (any host).
 - **Still needs the human:** file dialogs and a look at the Mac editor in T006, the Windows PC for T011.
 
