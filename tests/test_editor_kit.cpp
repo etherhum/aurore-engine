@@ -60,7 +60,7 @@ public:
         io.AddMousePosEvent(pointer.x, pointer.y);
         io.AddMouseButtonEvent(0, down);
         ImGui::NewFrame();
-        ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+        ImGui::SetNextWindowPos(ImVec2(0.0F, 40.0F)); // below a menu bar
         ImGui::SetNextWindowSize(ImVec2(400.0F, 400.0F));
         {
             const kit::Scope window = kit::window("Panel");
@@ -427,4 +427,56 @@ TEST_CASE("a hovered button changes over a few frames, then rests", "[editor][ui
         screen.frame({700.0F, 500.0F}, false);
     }
     CHECK(same(resting, drawn));
+}
+
+TEST_CASE("a menu of the bar and a popup give the chosen item once and close", "[editor][ui]") {
+    int saved = 0;
+    int locked = 0;
+    int deleted = 0;
+    bool menu_open = false;
+    bool popup_open = false;
+    std::array<kit::Rect, 3> items;
+    kit::Rect button;
+    Screen screen([&] {
+        if (const kit::Scope bar = kit::menu_bar()) {
+            const kit::Scope file = kit::menu("File");
+            menu_open = static_cast<bool>(file);
+            if (file) {
+                saved += kit::menu_item("Save", {.shortcut = "Ctrl+S"}) ? 1 : 0;
+                items[0] = kit::item_rect();
+                locked += kit::menu_item("Locked", {.enabled = false}) ? 1 : 0;
+                items[1] = kit::item_rect();
+            }
+        }
+        if (kit::button("More")) {
+            kit::open_popup("more");
+        }
+        button = kit::item_rect();
+        const kit::Scope more = kit::popup("more");
+        popup_open = static_cast<bool>(more);
+        if (more) {
+            deleted += kit::menu_item("Delete") ? 1 : 0;
+            items[2] = kit::item_rect();
+        }
+    });
+    const auto middle = [](const kit::Rect& rect) {
+        return ImVec2((rect.min_x + rect.max_x) * 0.5F, (rect.min_y + rect.max_y) * 0.5F);
+    };
+    CHECK_FALSE(kit::popup_open());
+    screen.click({20.0F, 8.0F});
+    REQUIRE(menu_open);
+    CHECK(kit::popup_open());
+    screen.click(middle(items[1]));
+    CHECK(locked == 0);
+    CHECK(menu_open);
+    screen.click(middle(items[0]));
+    CHECK(saved == 1);
+    CHECK_FALSE(menu_open);
+
+    screen.click(middle(button));
+    REQUIRE(popup_open);
+    screen.click(middle(items[2]));
+    CHECK(deleted == 1);
+    CHECK_FALSE(popup_open);
+    CHECK_FALSE(kit::popup_open());
 }

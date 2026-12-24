@@ -1,6 +1,7 @@
 // 0051:T003: the Inspector itself, driven by a pointer. Wherever it presses and drags, the scene
-// changes by at most one undo step, and that step brings the scene back.
+// changes by at most one undo step, and that step brings the scene back. The same for the gizmo.
 
+#include <aurore/core/camera.hpp>
 #include <aurore/core/jobs/job_system.hpp>
 #include <aurore/ecs/name.hpp>
 #include <aurore/ecs/view.hpp>
@@ -8,19 +9,25 @@
 #include <aurore/world/components.hpp>
 #include <aurore/world/terrain.hpp>
 #include <aurore/world/vegetation.hpp>
+#include <aurore/world/world_transform.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <glm/ext/matrix_transform.hpp>
 #include <imgui.h>
 #include <iterator>
 #include <string>
 
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
+#include "../editor/gizmo.hpp"
 #include "../editor/inspector_panel.hpp"
+#include "../editor/kit/frame.hpp"
+#include "../editor/kit/layout.hpp"
 #include "../editor/kit/style.hpp"
 #include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
@@ -182,4 +189,61 @@ TEST_CASE("every drag on the vegetation in the Inspector is at most one undo ste
     Session session;
     REQUIRE(session.scene.load(kScenes / "vegetation_scene.json"));
     CHECK(session.drag_over_panel(first_with<world::Vegetation>(session.scene)) >= 20);
+}
+
+TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo step",
+          "[editor][ui]") {
+    Session session;
+    aurore::ecs::Registry& registry = session.scene.registry();
+    const Entity entity = editor::create_entity(session.scene, aurore::ecs::kNullEntity);
+    registry.emplace<world::WorldTransform>(entity);
+    session.selection.select(registry, entity);
+    const aurore::core::Camera camera{
+        .position = {0.0F, 0.0F, 10.0F}, .target = {0.0F, 0.0F, 0.0F}, .aspect = 1.0F};
+    const aurore::core::Mat4 projection = aurore::core::perspective(
+        camera.fov_radians, camera.aspect, camera.near_plane, camera.far_plane);
+    const std::string before = session.saved();
+    constexpr float kMiddle = 300.0F;
+    bool owns_pointer = false;
+    const auto frame = [&](float x, float y, bool down) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMousePosEvent(x, y);
+        io.AddMouseButtonEvent(0, down);
+        editor::kit::begin_frame();
+        ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+        ImGui::SetNextWindowSize(ImVec2(2.0F * kMiddle, 2.0F * kMiddle));
+        {
+            const editor::kit::Scope window = editor::kit::window("View");
+            owns_pointer = editor::draw_viewport_gizmo(
+                session.scene, entity, camera.view(), projection,
+                {.min_x = 0.0F, .min_y = 0.0F, .max_x = 2.0F * kMiddle, .max_y = 2.0F * kMiddle},
+                session.history);
+        }
+        editor::kit::end_frame();
+        registry.get<world::WorldTransform>(entity).matrix = glm::translate(
+            aurore::core::Mat4{1.0F}, registry.get<world::Transform>(entity).position);
+    };
+    frame(50.0F, 50.0F, false);
+    frame(50.0F, 50.0F, false);
+    CHECK_FALSE(owns_pointer);
+
+    // On the X axis, right of the centre.
+    constexpr float kHandle = kMiddle + 35.0F;
+    frame(kHandle, kMiddle, false);
+    frame(kHandle, kMiddle, false);
+    CHECK(owns_pointer);
+    frame(kHandle, kMiddle, true);
+    frame(kHandle + 20.0F, kMiddle, true);
+    frame(kHandle + 40.0F, kMiddle, true);
+    CHECK(session.history.undo_count() == 0);
+    frame(kHandle + 40.0F, kMiddle, false);
+    frame(50.0F, 50.0F, false);
+
+    const world::Transform moved = registry.get<world::Transform>(entity);
+    CHECK(moved.position.x > 0.1F);
+    CHECK(std::abs(moved.position.y) < 0.001F);
+    CHECK(std::abs(moved.position.z) < 0.001F);
+    CHECK(session.history.undo_count() == 1);
+    REQUIRE(session.history.undo(session.scene, session.selection));
+    CHECK(session.saved() == before);
 }

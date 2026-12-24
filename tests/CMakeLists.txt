@@ -372,7 +372,7 @@ target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_edit
 # lifetimes on the fake device, the Inspector under a pointer, and the hidden [gpu] readback on the
 # device of the host. On a Mac also its input bridge, on SDL's dummy video driver.
 add_executable(aurore_ui_tests test_editor_inspector.cpp ../editor/inspector_panel.cpp
-    test_editor_kit.cpp test_editor_ui_renderer.cpp test_gpu_editor_ui.cpp)
+    ../editor/gizmo.cpp test_editor_kit.cpp test_editor_ui_renderer.cpp test_gpu_editor_ui.cpp)
 target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_core aurore_editor_kit aurore_editor_ui
     aurore_engine aurore_compiler_options Catch2::Catch2WithMain)
 target_compile_definitions(aurore_ui_tests PRIVATE
