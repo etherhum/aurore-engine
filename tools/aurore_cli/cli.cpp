@@ -195,6 +195,10 @@ Call parse(Args args) {
             return {"play." + args[1]};
         }
     }
+    if (group == "capture" && args.size() >= 2 && args[1] == "--window" && args.size() <= 3) {
+        return {"editor.capture",
+                {{"path", absolute_path(args.size() == 3 ? args[2] : "window.png")}}};
+    }
     if (group == "capture" && args.size() <= 2) {
         return {"capture_view",
                 {{"path", absolute_path(args.size() == 2 ? args[1] : "capture.png")}}};

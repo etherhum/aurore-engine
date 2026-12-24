@@ -310,6 +310,30 @@ TEST_CASE("the editor's ImGui renderer draws, clips and samples on the GPU",
         data.DisplaySize = ImVec2(0.0F, 0.0F);
         CHECK_FALSE(renderer->prepare(data));
 
+        // A renderer of the window captures the same draws: every pixel as in the target, in
+        // framebuffer pixels, as often as asked. The view's image still rests in ShaderReadOnly.
+        data.DisplaySize = ImVec2(16.0F, 16.0F);
+        texture.Status = ImTextureStatus_WantUpdates;
+        REQUIRE(renderer->prepare(data));
+        REQUIRE(render(target));
+        const std::vector<std::uint8_t> drawn =
+            device->read_image_rgba8_sync(target, 0, 0, kSize, kSize).value_or({});
+        REQUIRE(drawn.size() == std::size_t{kSize} * kSize * 4);
+        renderer.reset();
+        renderer = std::make_unique<UiRenderer>(*device);
+        clipped.CmdBuffer[0].TexRef = user_image(renderer->images().add({.image = view}));
+        const ImageToken removed = renderer->images().add({.image = view});
+        renderer->images().remove(removed);
+        clipped.CmdBuffer[1].TexRef = user_image(removed);
+        texture.Status = ImTextureStatus_WantCreate;
+        for (int round = 0; round < 2; ++round) {
+            const auto captured = renderer->capture(data, kBlue);
+            REQUIRE(captured);
+            CHECK(captured->width == kSize);
+            CHECK(captured->height == kSize);
+            CHECK(captured->rgba == drawn);
+        }
+
         renderer.reset();
         device->destroy_image(target);
         device->destroy_image(view);

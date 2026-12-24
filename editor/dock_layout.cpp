@@ -15,7 +15,7 @@ constexpr float kSceneHeightFraction = 0.52F;
 constexpr float kAssetsHeightFraction = 0.28F;
 } // namespace
 
-bool apply_fresh_dock_layout(ImGuiID dockspace_id) {
+bool apply_fresh_dock_layout(ImGuiID dockspace_id, bool renderer_in_front) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     if (dockspace_id == 0 || viewport == nullptr || !(viewport->WorkSize.x >= 1.0F) ||
         !(viewport->WorkSize.y >= 1.0F)) {
@@ -49,11 +49,16 @@ bool apply_fresh_dock_layout(ImGuiID dockspace_id) {
     ImGui::DockBuilderDockWindow("Inspector", inspector);
     ImGui::DockBuilderDockWindow("Scene", scene);
     ImGui::DockBuilderDockWindow("Assets", assets);
-    // Viewport (unlit) and Renderer (lit) are tabs of the same node, Viewport active (ADR-0020
-    // tabs amendment). ImGui selects the tab docked last (observed, not documented), so the
-    // Viewport goes second.
+    // Viewport (unlit) and Renderer (lit) are tabs of the same node, Viewport active by default
+    // (ADR-0020 tabs amendment). ImGui selects the tab docked last (observed, not documented),
+    // so the Viewport goes second.
     ImGui::DockBuilderDockWindow("Renderer", viewport_tabs);
     ImGui::DockBuilderDockWindow("Viewport", viewport_tabs);
+    if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(viewport_tabs);
+        renderer_in_front && node != nullptr) {
+        // The windows do not exist yet: the id ImGui will give this one's tab.
+        node->SelectedTabId = ImHashStr("#TAB", 0, ImHashStr("Renderer"));
+    }
     ImGui::DockBuilderFinish(dockspace_id);
     return true;
 }

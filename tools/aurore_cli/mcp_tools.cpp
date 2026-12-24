@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../../editor/automation_rpc.hpp"
 #include "mcp_capture.hpp"
 
 namespace aurore::cli {
@@ -21,7 +22,6 @@ json no_arguments() {
 }
 
 constexpr std::string_view kWait = "wait_frames";
-constexpr std::string_view kCapture = "capture_view";
 
 } // namespace
 
@@ -49,7 +49,7 @@ json McpTools::list(const Exchange& exchange) {
         if (!schema.is_object() || schema.value("type", "") != "object") {
             throw std::runtime_error("Invalid editor argument schema");
         }
-        if (method == kCapture) {
+        if (editor::is_capture_command(method)) {
             schema = no_arguments();
         }
         tools.push_back({{"name", name},
@@ -101,7 +101,7 @@ json McpTools::handle(std::string_view method, const json& params, const Exchang
             }
             wait = args.at("count").get<std::uint32_t>();
             args.clear();
-        } else if (found->second == kCapture) {
+        } else if (editor::is_capture_command(found->second)) {
             if (!args.empty()) {
                 throw std::invalid_argument("The bridge supplies the capture path");
             }

@@ -232,6 +232,8 @@ TEST_CASE("Scene and capture paths resolve on the client including spaces and UT
     check({"scene", "save", scene}, "file.save_scene_as", scene);
     check({"capture"}, "capture_view", "capture.png");
     check({"capture", "My capture.png"}, "capture_view", "My capture.png");
+    check({"capture", "--window"}, "editor.capture", "window.png");
+    check({"capture", "--window", "My window.png"}, "editor.capture", "My window.png");
 }
 
 TEST_CASE("CLI parameters preserve GUID strings, JSON types and an explicit editor PID",

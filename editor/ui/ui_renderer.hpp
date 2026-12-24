@@ -9,10 +9,12 @@
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/device.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <imgui.h>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -54,6 +56,13 @@ struct UiRenderState {
     rhi::PipelineHandle pipeline{};
 };
 
+// The interface as an image: tightly packed sRGB RGBA8 rows, the top one first.
+struct UiCapture {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<std::uint8_t> rgba;
+};
+
 class UiRenderer {
 public:
     // Becomes the renderer backend of the current ImGui context, which must have none and must
@@ -88,6 +97,15 @@ public:
     // Records nothing when prepare() returned false. Call it at most once per prepare().
     void record(rhi::CommandList& commands);
 
+    // Draws `data` once more, into an image of the framebuffer's size, and reads it back. Presents
+    // one frame with the same interface (so record() must draw to the swapchain: no color_format
+    // in the desc). Call it between frames: after the render_frame that
+    // drew `data` and before the next ImGui::NewFrame. Blocks until the GPU has finished. Returns
+    // nothing when there is nothing to draw, the frame was skipped or the image is beyond the
+    // device's readback limit (64 MiB). Throws what image and pipeline creation throw.
+    [[nodiscard]] std::optional<UiCapture> capture(ImDrawData& data,
+                                                   const std::array<float, 4>& clear_color);
+
     [[nodiscard]] const UiRenderStats& stats() const noexcept {
         return stats_;
     }
@@ -110,12 +128,18 @@ private:
     void update_texture(ImTextureData& texture);
     void destroy_texture(ImTextureData& texture);
     [[nodiscard]] bool reserve(std::size_t vertex_bytes, std::size_t index_bytes);
-    void bind_state(rhi::CommandList& commands, const SlotBuffers& buffers) const;
+    [[nodiscard]] rhi::PipelineHandle create_pipeline(rhi::Format color_format) const;
+    void draw(rhi::CommandList& commands, rhi::PipelineHandle pipeline);
+    void bind_state(rhi::CommandList& commands, rhi::PipelineHandle pipeline,
+                    const SlotBuffers& buffers) const;
 
     rhi::Device& device_;
     ImGuiIO* io_ = nullptr;
     ImGuiPlatformIO* platform_ = nullptr;
+    std::filesystem::path shader_directory_;
     rhi::PipelineHandle pipeline_{};
+    // For the readback's format, created by the first capture().
+    rhi::PipelineHandle capture_pipeline_{};
     ImageRegistry images_;
     std::unordered_map<const ImTextureData*, Texture> textures_;
     // Textures whose creation failed, logged once until it succeeds.
