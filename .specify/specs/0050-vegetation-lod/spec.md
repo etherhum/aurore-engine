@@ -1,4 +1,4 @@
-# Spec: 0050 - Simplified plants for distance and shadows (M51 / Phase 17d-lod)
+# Spec: 0050 - Simplified plants for distance and shadows (M50 / Phase 17d-lod)
 
 Status: APPROVED (2026-12-24)
 
@@ -18,13 +18,13 @@ The questions were asked in French; the options are summarized here.
 | D1 | How are simplified versions made? | (a) Automatically, for plants: meshoptimizer (MIT, a new dependency) for trunks and stems, fewer but larger leaves for foliage; (b) the same for every model; (c) automatically without a library; (d) by hand | (a): scenes without plants already hold 120 frames per second | "Auto, plantes (Recommended)" (2026-12-24) |
 | D2 | Where are they kept? | (a) In a cache on the machine, outside the project and Git, which can be deleted; it is a small internal file format; (b) computed at each opening; (c) in the project | (a): computed once, and no format to keep compatible | "Cache sur la machine (Recommended)" (2026-12-24) |
 | D3 | How does a plant change version? | (a) A dithered cross-fade over a short distance; (b) a direct change | (a): the change is hardly visible | "Fondu tramé (Recommended)" (2026-12-24) |
-| D4 | Order with M48, which waits for the Windows PC? | (a) Vegetation first, then one session on the PC for both; (b) the PC first | (a): the Mac work does not wait, and 0049:T011 can run on the revision before M51 | "on va continuer de bosser dans l'ordre, je termine m48 sur le pc windows et ensuite on fera m49 etc" (2026-12-24): milestones run in the order of their numbers |
+| D4 | Order with M48, which waits for the Windows PC? | (a) Vegetation first, then one session on the PC for both; (b) the PC first | (a): the Mac work does not wait, and 0049:T011 can run on the revision before this milestone | "on va continuer de bosser dans l'ordre, je termine m48 sur le pc windows et ensuite on fera m49 etc" (2026-12-24): milestones run in the order of their numbers. Then "vu que M49 existe plus c'est logique de la remplacer par M50" (2026-12-24): the editor UI is M49 and this milestone M50 |
 
 ### Bundle
 
 - **ADR:** [0053](../../../docs/decisions/ADR-0053-plant-levels-of-detail.md) (ACCEPTED 2026-12-24).
-- **Milestone:** M51, one feature 0050-vegetation-lod (F5001). [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
-- **First task for `/next`:** 0050:T001, after M48 and M50 (D4). M49 is part of M48. Until then its row in the execution index is DRAFT, so that nothing starts it.
+- **Milestone:** M50, one feature 0050-vegetation-lod (F5001). [Plan and demo](plan.md#human-demo), [tasks](tasks.md).
+- **First task for `/next`:** 0050:T001, after M48 and M49 (D4). Until then its row in the execution index is DRAFT, so that nothing starts it.
 - **Still needs the human:** a look at the plants in T003 and T004, the Windows PC and the approval of the new reference images in T005.
 
 ### Execution rule

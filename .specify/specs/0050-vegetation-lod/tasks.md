@@ -1,6 +1,6 @@
 # Tasks: 0050 - Simplified plants for distance and shadows
 
-Milestone: M51
+Milestone: M50
 Feature-ID: F5001
 Status: APPROVED
 
@@ -56,12 +56,12 @@ Status: APPROVED
   Host: windows
   Depends on: T004
   Requirements: spec.md R7
-  Scope: The nine cases and one live session on the RX 7900 XTX, new Windows references of the three scenes, their FLIP values against the Mac set, the frame times before and after. Fixes for what M51 broke.
+  Scope: The nine cases and one live session on the RX 7900 XTX, new Windows references of the three scenes, their FLIP values against the Mac set, the frame times before and after. Fixes for what M50 broke.
   Read: .agents/procedures/live-editor-check.md, tests/golden/suite.json, plan.md "Order".
   Acceptance: The six other scenes change no pixel. The human approves the three new images. The Mac set passes the FLIP limit against the new Windows set.
   Validation: G, P.
 
-- [ ] T006 — Converge M51.
+- [ ] T006 — Converge M50.
   Weight: light
   Host: mac
   Depends on: T005

@@ -29,7 +29,7 @@ What should M48 contain, and how is a Mac image judged, when up to 54% of its pi
 ## Decision
 
 1. **Content.** M48 takes over M49. It delivers the Mac editor, its automation, the samples, the nine golden scenes, the performance work and the table of
-   features by backend. The number M49 is not reused.
+   features by backend. The number M49 goes to the editor UI (human, 2026-12-24, [ADR-0038](ADR-0038-agentic-foundation-program.md)).
 2. **Two comparisons on the Mac.** Zero changed pixels against a Mac set in `tests/golden/metal/`, and a perceptual limit against the Windows set. Windows stays exact against its own set.
    *Amended 2026-12-24 (0049:T004, approved by the human):* `grass` and `foliage` do not repeat every pixel on the Mac, so against the Mac set they may
    change 200 pixels by 16 levels ([KI-0029](../known-issues.md)). The other seven stay at zero.
