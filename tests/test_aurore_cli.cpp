@@ -1,7 +1,10 @@
 #include <array>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stb_image.h>
@@ -85,6 +88,50 @@ TEST_CASE("Golden comparison counts pixels once and enforces both limits", "[cli
     CHECK(compare_rgb(b, a).map == diff.map);
     CHECK_THROWS(compare_rgb(a, {}));
     CHECK_THROWS(compare_rgb({}, {}));
+}
+
+TEST_CASE("The FLIP scores are those of NVIDIA's tool", "[cli][golden]") {
+    using aurore::cli::flip_rgb;
+    using aurore::cli::kMaxFlipTile;
+    constexpr int kWidth = 120;
+    constexpr int kHeight = 100;
+    const auto load = [](const char* name) {
+        const std::string path = std::string(AURORE_FLIP_FIXTURES_DIR) + "/" + name;
+        int width = 0;
+        int height = 0;
+        int channels = 0;
+        const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> rgb(
+            stbi_load(path.c_str(), &width, &height, &channels, 3), stbi_image_free);
+        REQUIRE(rgb);
+        REQUIRE(width == kWidth);
+        REQUIRE(height == kHeight);
+        return std::vector<std::uint8_t>(rgb.get(), rgb.get() + (kWidth * kHeight * 3));
+    };
+    const auto reference = load("reference.png");
+
+    // Two backends that draw the same picture.
+    const auto healthy = flip_rgb(reference, load("metal.png"), kWidth, kHeight);
+    CHECK(healthy.mean == Catch::Approx(0.014771).margin(2e-6));
+    CHECK(healthy.worst_tile == Catch::Approx(0.0377).margin(0.002));
+    CHECK(healthy.tile_x == 40);
+    CHECK(healthy.tile_y == 80);
+    CHECK(healthy.passes(kMaxFlipTile));
+
+    // A small fault: the mean stays below the limit, its tile does not.
+    const auto fault = flip_rgb(reference, load("patch.png"), kWidth, kHeight);
+    CHECK(fault.mean == Catch::Approx(0.022504).margin(2e-6));
+    CHECK(fault.mean < kMaxFlipTile);
+    CHECK(fault.worst_tile == Catch::Approx(0.3333).margin(0.002));
+    CHECK(fault.tile_x == 80);
+    CHECK(fault.tile_y == 80);
+    CHECK_FALSE(fault.passes(kMaxFlipTile));
+
+    const auto same = flip_rgb(reference, reference, kWidth, kHeight);
+    CHECK(same.mean == 0);
+    CHECK(same.passes(0));
+    CHECK_THROWS(flip_rgb(reference, reference, kHeight, kHeight));
+    CHECK_THROWS(flip_rgb(reference, {}, kWidth, kHeight));
+    CHECK_THROWS(flip_rgb({}, {}, 0, 0));
 }
 
 namespace {

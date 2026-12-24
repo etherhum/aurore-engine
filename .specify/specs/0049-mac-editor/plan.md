@@ -18,6 +18,7 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0052
   so golden images do not depend on the display.
 - **References (D2).** The Windows set stays in `tests/golden/`, the Mac set goes to `tests/golden/metal/`. The case list stays one file.
   On the Mac each case needs zero changes against its own set and passes the FLIP limit against the Windows set. `update` writes the set of the host only.
+  The Mac set is made and compared without shader validation, which alters some pixels (T001). A run with it checks the messages and the FLIP limit only.
 - **Metric (D3).** Both the mean and the worst 40x40 tile are reported. The limit applies to the worst tile. Proposed: 0.075, between 0.049 (worst scene) and
   0.108 (mildest fault). T001 confirms the values with NVIDIA's code, T004 with faults planted in the renderer. One limit for every scene unless evidence says otherwise.
 - **Default quality (D5).** `default_quality_level` keeps its form, from capabilities and memory, with no separate Mac profile. Only its limit for shared memory moves.
@@ -39,7 +40,7 @@ Everything but T011 runs on the Mac.
 ## Validation
 
 - **M.** `scripts/dev.sh configure`, `build`, `test` and `tidy` with `macos-debug`, and `macos-asan` for lifetime work.
-- **MG.** The golden cases on the M2 Pro with `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` and `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`: no message.
+- **MG.** The golden cases on the M2 Pro twice: without shader validation against both sets, then against the Windows set only with `MTL_DEBUG_LAYER=1`, `MTL_SHADER_VALIDATION=1` and `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`: no message.
 - **G.** The nine cases on Windows, zero changed pixels, logs read through teardown ([live-editor-check](../../../.agents/procedures/live-editor-check.md)).
 - **P.** State checks, and the scope and inventory fixtures when paths or cases move.
 

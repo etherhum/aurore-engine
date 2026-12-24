@@ -1,9 +1,15 @@
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Stb REQUIRED)
+find_path(NVIDIA_FLIP_INCLUDE_DIR nvidia-flip/FLIP.h REQUIRED)
 
 # Keep the client and the fixture tests independent of the renderer and editor process.
-add_library(aurore_cli_core STATIC golden_diff.cpp cli.cpp mcp_stdio.cpp mcp_tools.cpp mcp_capture.cpp)
+add_library(aurore_cli_core STATIC golden_diff.cpp flip_score.cpp cli.cpp mcp_stdio.cpp mcp_tools.cpp mcp_capture.cpp)
 target_link_libraries(aurore_cli_core PUBLIC nlohmann_json::nlohmann_json PRIVATE aurore_compiler_options)
+# FLIP takes 8 s for a 1080p image without optimization and 0.5 s with it. MSVC's /RTC1 excludes /O2.
+if (NOT MSVC)
+    set_source_files_properties(flip_score.cpp PROPERTIES COMPILE_OPTIONS -O2)
+endif()
+target_include_directories(aurore_cli_core SYSTEM PRIVATE ${NVIDIA_FLIP_INCLUDE_DIR})
 if (WIN32)
     target_link_libraries(aurore_cli_core PRIVATE advapi32)
 endif()

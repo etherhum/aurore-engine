@@ -59,7 +59,7 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M45 | 0b-architecture | 0046-jobs-and-scale | COMPLETE | M44 |
 | M46 | 0b-crossplatform | 0047-cross-platform | COMPLETE | M45 |
 | M47 | 0b-metal | 0048-metal-backend | COMPLETE | M46 |
-| M48 | 0b-metal | 0049-mac-editor | PLANNED | M47 |
+| M48 | 0b-metal | 0049-mac-editor | IN_PROGRESS | M47 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
 | MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |
 | MAINT-0028 | maintenance | 0028-environment-import | COMPLETE | M22 |

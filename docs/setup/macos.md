@@ -291,7 +291,7 @@ Windows, input, GPU work and performance are checked on a real Mac (ADR-0048 ame
 
 `vcpkg.json` restricts Vulkan, VMA, GameInput and the Win32 and Vulkan ImGui bindings to
 Windows, and SDL3 and metal-cpp to macOS. Both platforms share the registry baseline and the
-overlays for tinygltf and Jolt; metal-cpp has its own, whose pin moves with the SDK of Xcode. The Jolt overlay moved 5.6.0 to 5.7.0 on 2026-12-22 and
+overlays for tinygltf, Jolt and NVIDIA FLIP; metal-cpp has its own, whose pin moves with the SDK of Xcode. The Jolt overlay moved 5.6.0 to 5.7.0 on 2026-12-22 and
 the probe passed again; the table below records the earlier run. On macOS Jolt is built with its
 `rtti` feature, which the engine's job adapter needs. macOS uses the stock `arm64-osx` triplet: static libraries, built
 for the macOS version of the build machine.

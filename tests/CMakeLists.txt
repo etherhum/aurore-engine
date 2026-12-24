@@ -215,6 +215,7 @@ target_compile_definitions(aurore_cpu_tests
         AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
         AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"
         AURORE_IMAGE_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/images"
+        AURORE_FLIP_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/flip"
         AURORE_SHADER_SYSTEM_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/engine/shader_system/tests/fixtures"
         AURORE_SHADERS_DIR="${CMAKE_SOURCE_DIR}/shaders"
 )

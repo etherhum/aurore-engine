@@ -12,7 +12,7 @@ Status: IN_PROGRESS
 
 ## Atomic tasks
 
-- [ ] T001 — Compare golden images with FLIP and its worst tile.
+- [x] T001 — Compare golden images with FLIP and its worst tile.
   Weight: heavy
   Host: any
   Depends on: none
@@ -21,6 +21,10 @@ Status: IN_PROGRESS
   Read: research.md "Metal against the Windows references" and "FLIP", tools/aurore_cli/golden.cpp, golden_diff.cpp, tests of the golden command, vcpkg-overlays/metal-cpp.
   Acceptance: The values equal those of NVIDIA's own tool on a committed pair of small images. The research table is confirmed or corrected with NVIDIA's code. The three edited images of the research fail the limit and the nine Metal captures pass. Two runs started together never share a folder.
   Validation: M; CPU tests on both hosts through CI; P.
+  Evidence: 2026-12-24 at `f7df125`, M2 Pro, macOS 27.3.1, macos-debug: CTest 1482/1482. The scores of 14 pairs (nine Metal captures, three edited images, the two fixtures) equal those of NVIDIA's `flip-tool` 1.7, built from the pinned commit, to its six digits, and the worst tiles are at the same place. The table of research.md is confirmed. Limit 0.075: the captures pass (worst 0.049), the edited images fail (mildest 0.108).
+  Evidence: clang-tidy has no error on the changed sources. Five planted faults each fail a test: no conversion to linear, exchanged channels, a partial tile divided by a full one, the lowest tile, a folder checked before it is created. ASan and UBSan are clean on the scoring. In a throwaway prototype of the Mac editor, four `golden compare` started together used four folders and reported their scores, and an identical image passed with 0.
+  Evidence: Found: Metal's shader validation changes a few pixels, and each mode repeats its own bytes (research.md). T004 and plan.md now keep the exact Mac set out of it. With MSVC in Debug a differing image takes seconds, not measured there.
+  PR: https://github.com/etherhum/aurore-engine/pull/38
 
 - [ ] T002 — Build and start the editor on macOS.
   Weight: heavy
@@ -49,7 +53,7 @@ Status: IN_PROGRESS
   Requirements: spec.md R3, R4; D2
   Scope: The launcher of `host_mac.cpp`, signals and exit codes, the MCP capture image, the reference sets and `update` per host, the MCP registration on a Mac, live-editor-check.md for both hosts, KI-0001.
   Read: tools/aurore_cli/host_win32.cpp, host_mac.cpp, mcp_capture.cpp, golden.cpp, tests/golden/suite.json, tests/test_automation_cli.cpp, .agents/procedures/live-editor-check.md.
-  Acceptance: Nine cases pass on the M2 Pro and repeat byte for byte in three runs. At least four faults planted in the renderer or the Metal backend, one of them small and local, fail a case. An editor that crashes gives an error, never a pass. Paths with spaces and accents work.
+  Acceptance: Nine cases pass on the M2 Pro and repeat byte for byte in three runs without shader validation. With it, the command says that the exact comparison does not apply and still checks the FLIP limit. At least four faults planted in the renderer or the Metal backend, one of them small and local, fail a case. An editor that crashes gives an error, never a pass. Paths with spaces and accents work.
   Validation: M, MG complete, P with the inventory of both hosts.
 
 - [ ] T005 — Build the renderer's samples on the Mac.

@@ -8,6 +8,7 @@
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <stop_token>
@@ -18,6 +19,7 @@
 
 #include "../editor/automation_rpc.hpp"
 #include "../tools/aurore_cli/dispatch.hpp"
+#include "../tools/aurore_cli/golden.hpp"
 #include "../tools/aurore_cli/pipe_client.hpp"
 #include "host_process.hpp"
 #include "mcp_png.hpp"
@@ -164,6 +166,33 @@ TEST_CASE("The aurore tool reports what the other process cannot do and never a 
     CHECK(aurore_tool({"--pid", fixture.pid, "scene"}).code == 2);
     CHECK(aurore_tool({"scenario", "run"}).code == 2);
     CHECK(aurore_tool({"golden", "compare", "--scene"}).code == 2);
+}
+
+TEST_CASE("Golden runs started together never share a folder", "[cli][golden]") {
+    const fs::path parent = aurore::test::process_scratch_root() / "golden runs";
+    constexpr std::size_t kRuns = 8;
+    constexpr std::size_t kFolders = 25;
+    std::vector<std::future<std::vector<fs::path>>> runs;
+    runs.reserve(kRuns);
+    for (std::size_t run = 0; run < kRuns; ++run) {
+        runs.push_back(std::async(std::launch::async, [&parent] {
+            std::vector<fs::path> mine;
+            mine.reserve(kFolders);
+            for (std::size_t i = 0; i < kFolders; ++i) {
+                mine.push_back(aurore::cli::create_run_folder(parent, 1000)); // the same instant
+            }
+            return mine;
+        }));
+    }
+    std::set<fs::path> all;
+    for (auto& run : runs) {
+        for (const auto& folder : run.get()) {
+            CHECK(fs::is_directory(folder));
+            all.insert(folder);
+        }
+    }
+    CHECK(all.size() == kRuns * kFolders);
+    CHECK(all.contains(parent / "golden-1000"));
 }
 
 TEST_CASE("Two endpoints serve their own clients at the same time", "[cli][automation]") {

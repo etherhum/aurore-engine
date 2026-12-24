@@ -10,16 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M47
-- Feature: 0048-metal-backend
-- Task: 0048:T011
-- Execution host: windows
+- Milestone: M48
+- Feature: 0049-mac-editor
+- Task: 0049:T001
+- Execution host: mac
 - Phase: publication
-- Branch: feature/0048-converge
-- Integration base: ecb09ac49fcd66cbaa65f796fa0c4cc8cade5e54
+- Branch: feature/0049-t001-flip
+- Integration base: 92ce6a52f917bfec4f2138d689be1868df68842c
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0048:T011's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0048-converge`); once it is MERGED, M48 opens with 0049:T001 (Compare golden images with FLIP and its worst tile).
+- Resume: Run `/next`: deliver 0049:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0049-t001-flip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0048:T011's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0048-converge`); once it is MERGED, M48 opens with 0049:T001 (Compare golden images with FLIP and its worst tile).
+**Only allowed action:** `/next` — deliver 0049:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0049-t001-flip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

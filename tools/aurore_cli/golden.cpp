@@ -105,6 +105,17 @@ void capture(const fs::path& project, const fs::path& out, const Json& fixture,
 
 } // namespace
 
+fs::path create_run_folder(const fs::path& parent, std::int64_t stamp) {
+    fs::create_directories(parent);
+    for (;; ++stamp) {
+        fs::path folder = parent / ("golden-" + std::to_string(stamp));
+        // False when it exists, so only one run gets each name.
+        if (fs::create_directory(folder)) {
+            return folder;
+        }
+    }
+}
+
 int golden(std::span<const std::string> args, std::ostream& output) {
     Json report = Json::object();
     try {
@@ -121,12 +132,7 @@ int golden(std::span<const std::string> args, std::ostream& output) {
             throw std::invalid_argument("unknown golden scene: " + *scene);
         }
         const auto work =
-            fs::path("build") /
-            ("golden-" +
-             std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
-        if (!fs::create_directories(work)) {
-            throw std::runtime_error("golden output already exists");
-        }
+            create_run_folder("build", std::chrono::system_clock::now().time_since_epoch().count());
         report["output"] = generic_utf8(work);
         const auto project = work / "Sandbox";
         fs::copy("projects/Sandbox", project, fs::copy_options::recursive);
@@ -145,12 +151,18 @@ int golden(std::span<const std::string> args, std::ostream& output) {
             if (update) {
                 continue;
             }
-            const auto diff = compare_rgb(read_png(kSuite / (name + ".png")), actual);
+            const auto reference = read_png(kSuite / (name + ".png"));
+            const auto diff = compare_rgb(reference, actual);
+            const auto flip = flip_rgb(reference, actual, kWidth, kHeight);
             const bool ok = diff.passes(static_cast<std::size_t>(count), peak);
-            report["scenes"][name] = {{"passed", ok},
-                                      {"changed", diff.changed},
-                                      {"max_error", diff.peak},
-                                      {"mean_error", diff.mean}};
+            report["scenes"][name] = {
+                {"passed", ok},
+                {"changed", diff.changed},
+                {"max_error", diff.peak},
+                {"mean_error", diff.mean},
+                {"flip_mean", flip.mean},
+                {"flip_worst_tile",
+                 {{"value", flip.worst_tile}, {"x", flip.tile_x}, {"y", flip.tile_y}}}};
             if (!ok) {
                 passed = false;
                 const auto map = utf8(out / "difference.png");

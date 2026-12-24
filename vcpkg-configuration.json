@@ -7,6 +7,7 @@
   "overlay-ports": [
     "./vcpkg-overlays/joltphysics",
     "./vcpkg-overlays/metal-cpp",
+    "./vcpkg-overlays/nvidia-flip",
     "./vcpkg-overlays/tinygltf"
   ]
 }
