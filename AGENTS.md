@@ -238,7 +238,7 @@ pwsh -NoProfile -File scripts/verify_project_state.ps1 -Json
 
 `scripts/dev.ps1` enters the x64 Visual Studio developer environment and sets
 `VCPKG_ROOT` itself, from any PowerShell. On a Mac, `scripts/dev.sh configure`, `build`, `test`,
-`format` and `tidy` do the same for the portable code ([macos.md](docs/setup/macos.md)). Sanitizer presets are `clang-asan`,
+`format`, `tidy` and `editor` do the same ([macos.md](docs/setup/macos.md)). Sanitizer presets are `clang-asan`,
 `clang-ubsan` and `macos-asan`; Tidy uses `clang-analysis` or `macos-analysis`. Use a temp copy of `projects/Sandbox`
 for live runs: imports write into the project.
 

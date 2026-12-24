@@ -2,8 +2,8 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules, the editor logic, the shader tools, the CLI and two samples. The Metal backend implements the whole RHI and passes the GPU conformance suite (M47). The scene renderer has not run
-on it yet, and the editor application does not build on macOS: both are M48.
+build of the engine modules, the [editor](#editor), the shader tools, the CLI and two samples. The Metal backend implements the whole RHI and passes the GPU conformance suite (M47).
+M48 is in progress: the editor runs, but it renders a Retina display at half resolution, and scenarios and golden images still need Windows.
 
 ## Requirements
 
@@ -86,11 +86,30 @@ the Metal toolchain and the pinned vcpkg and Slang itself. It shares built depen
 
 The build contains every engine module except the Vulkan backend, the SPIR-V shaders and their
 Metal libraries (`.metallib`, the `metallib` format of each `manifest.json`), the C++ layouts
-generated from them, the shader tools with Debug hot reload, the editor logic and the ImGui renderer over the
-RHI. Every portable test runs, on the CPU: the renderer and the UI use a fake device, so this proves nothing about a GPU.
+generated from them, the shader tools with Debug hot reload, and the editor. Every portable test runs, on the CPU: the renderer and the UI use a fake device, so this proves nothing about a GPU.
 
 `-ffp-contract=off` keeps `a * b + c` as two roundings, as on x64. Without it arm64 fuses them, and a scene
 generated from the same seed differs from the Windows one in its last bits.
+
+### Editor
+
+The editor needs a GPU with Metal 4. This command opens it on a fresh temporary copy of the Sandbox project, prints the folder, the log and the
+process number, and at the end the exit code and the number of errors in the log:
+
+```bash
+scripts/dev.sh editor --scene Assets/Scenes/vegetation_scene.json
+```
+
+`--fixed-step`, `--render-size` and `--log-level` are those of the [Windows command](toolchain.md#editor-cli). `--detach` returns at once.
+A Debug build turns Metal's API validation on. Shader validation is slower and needs the variable:
+
+```bash
+MTL_SHADER_VALIDATION=1 scripts/dev.sh editor
+```
+
+- **Shortcuts:** Cmd takes the place of Ctrl, and the menus show it. The letters follow the keyboard layout, the movement keys of Play do not.
+- **Settings:** the quality is in `~/Library/Application Support/Aurore/editor_settings.json`. The layout is in `imgui.ini`, in the folder the
+  editor was started from, as on Windows.
 
 ### Metal backend
 
@@ -202,7 +221,7 @@ the system's pointer acceleration ([KI-0027](../known-issues.md)).
 ## Local automation
 
 The [`aurore` tool](toolchain.md#editor-cli) talks to a process of the same user through a Unix socket (ADR-0047 Decision 5).
-Until an editor runs on macOS, a test fixture stands in for it. It has the real endpoint, JSON-RPC, command registry and frame loop,
+Every editor command works with the [Mac editor](#editor). A test fixture stands in for it where no GPU has Metal 4. It has the real endpoint, JSON-RPC, command registry and frame loop,
 but no scene: an editor command such as `scene new` answers `Method not found` with exit code 1. Start it in one terminal and leave it running:
 
 ```bash
@@ -219,7 +238,7 @@ build/macos-debug/tools/aurore_cli/aurore run fixture.echo '{"text":"hello"}'
 build/macos-debug/tools/aurore_cli/aurore run fixture.quit
 ```
 
-`aurore mcp` works the same way. `scenario`, `golden` and the image of the MCP `capture_view` tool need the Windows editor and say so.
+`aurore mcp` works the same way. `scenario`, `golden` and the image of the MCP `capture_view` tool need the Windows editor and say so until 0049:T004.
 
 - **Endpoint:** `aurore/editor-<pid>.sock` in the user's Darwin cache folder (`getconf DARWIN_USER_CACHE_DIR`), whatever `TMPDIR` says.
   The folder must be a real one of this user with mode 0700, or both ends refuse it. There is no network listener.
@@ -290,7 +309,7 @@ Windows, input, GPU work and performance are checked on a real Mac (ADR-0048 ame
 ## Dependencies by platform
 
 `vcpkg.json` restricts Vulkan, VMA, GameInput and the Win32 and Vulkan ImGui bindings to
-Windows, and SDL3 and metal-cpp to macOS. Both platforms share the registry baseline and the
+Windows, and SDL3, its ImGui binding and metal-cpp to macOS. Both platforms share the registry baseline and the
 overlays for tinygltf, Jolt and NVIDIA FLIP; metal-cpp has its own, whose pin moves with the SDK of Xcode. The Jolt overlay moved 5.6.0 to 5.7.0 on 2026-12-22 and
 the probe passed again; the table below records the earlier run. On macOS Jolt is built with its
 `rtti` feature, which the engine's job adapter needs. macOS uses the stock `arm64-osx` triplet: static libraries, built
