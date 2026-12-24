@@ -60,6 +60,11 @@ public:
             focus_text = false;
         }
         ImGui::InputText("text", text, sizeof(text));
+        if (ImGui::Button("button")) {
+            ++clicks;
+        }
+        button_center = {(ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) / 2.0F,
+                         (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) / 2.0F};
         ImGui::End();
         shortcut = ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P, false);
         ImGui::EndFrame();
@@ -77,6 +82,8 @@ public:
     bool blocked = false;
     bool focus_text = false;
     bool shortcut = false;
+    int clicks = 0;
+    ImVec2 button_center;
     char text[32] = {};
 
 private:
@@ -178,6 +185,20 @@ TEST_CASE("The Mac bridge gives ImGui the mouse, the keys and the text", "[edito
 
     ImGui::SetClipboardText("copi\u00E9");
     CHECK(std::string_view(ImGui::GetClipboardText()) == "copi\u00E9");
+}
+
+TEST_CASE("A quick click on a Mac lands where the mouse was, not where it went next",
+          "[editor][ui]") {
+    Editor editor;
+    editor.frames();
+    // All between two frames, as with a slow frame.
+    push_motion(editor.button_center.x, editor.button_center.y);
+    push_button(true);
+    push_button(false);
+    push_motion(300.0F, 300.0F);
+    editor.frames();
+    CHECK(editor.clicks == 1);
+    CHECK(ImGui::GetIO().MousePos.x == 300.0F);
 }
 
 TEST_CASE("The Mac bridge keeps input from ImGui while the mouse is captured", "[editor][ui]") {

@@ -19,6 +19,11 @@ namespace aurore::platform::mac {
 // An empty name or extension changes nothing.
 [[nodiscard]] std::string with_default_extension(std::string_view name, std::string_view extension);
 
+// `path` with each accent and its letter as one character, the form that keyboards and other
+// systems give: a save panel separates them. Unchanged when only the separated form exists, on a
+// volume that tells the two apart.
+[[nodiscard]] std::filesystem::path composed_path(const std::filesystem::path& path);
+
 // Asks whether to replace `file`, over `parent`; blocks like the dialogs themselves.
 [[nodiscard]] bool confirm_replace(const Window& parent, const std::filesystem::path& file);
 
