@@ -62,9 +62,14 @@ struct Style {
     float spacing_x;
     float spacing_y;
     float shadow_size;
+
+    float transition; // seconds for a widget to take another look: hovered, on
 };
 
 [[nodiscard]] const Style& style();
+
+// `share` of the way from `from` to `to`.
+[[nodiscard]] Color mix(Color from, Color to, float share);
 
 // Gives the style to the current ImGui context. Once, after its creation.
 void apply_style();
