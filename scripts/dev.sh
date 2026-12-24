@@ -74,6 +74,8 @@ if [ "$command" = editor ]; then
     echo "work=$work"
     echo "log=$log"
     cd "$work"
+    # Metal reads this when the process starts: the editor's own request comes after its window.
+    if [ "$preset" != macos-release ]; then export MTL_DEBUG_LAYER="${MTL_DEBUG_LAYER:-1}"; fi
     # Apart from this shell's own streams, so that a caller which reads them is not held open.
     nohup "$editor" --project "$work/Sandbox" --log-file "$log" ${arguments[@]+"${arguments[@]}"} \
         </dev/null >stdout.log 2>stderr.log &
