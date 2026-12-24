@@ -301,7 +301,8 @@ verify another one with `bootstrap_mac.sh probe`, then change the version and th
 | Missing tools | sccache, the pinned vcpkg and Slang |
 | Free disk | 41 GB before the build |
 | Job time with empty caches | `macos-debug` 20 minutes, `macos-release` 17, `macos-asan` 16. `macos-quality` 27 minutes, of which 16 analyze all 326 units |
-| Job time with full caches | `macos-debug` about 5 minutes |
+| Job time with full caches | `macos-debug` about 5 minutes, before the editor was part of it |
+| Editor | About 3% of the compile time of a Debug build (2026-12-24) |
 | Peak memory of a full build | Debug 1.4 GB, Release 1.6 GB, ASan 2.2 GB |
 
 Windows, input, GPU work and performance are checked on a real Mac (ADR-0048 amendment).
