@@ -87,7 +87,8 @@ inline constexpr std::array<QualityLevel, 4> kQualityLevels = {
 [[nodiscard]] QualityProfile quality_profile(QualityLevel level) noexcept;
 
 // The level for a device nobody has chosen one for, from its memory budget; a GPU that shares its
-// memory with the CPU counts half of it. Never Ultra, and Medium when the budget is unknown.
+// memory with the CPU counts half of it, and needs a little less for High. Never Ultra, and Medium
+// when the budget is unknown.
 [[nodiscard]] QualityLevel default_quality_level(const rhi::DeviceCapabilities& capabilities,
                                                  const rhi::MemoryBudget& budget) noexcept;
 

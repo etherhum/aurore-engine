@@ -72,13 +72,15 @@ QualityLevel default_quality_level(const rhi::DeviceCapabilities& capabilities,
                                    const rhi::MemoryBudget& budget) noexcept {
     constexpr std::uint64_t kGibibyte = std::uint64_t{1} << 30U;
     constexpr std::uint64_t kHighBytes = 6 * kGibibyte;
+    // Less than the discrete limit, so that a 16 GB Mac (a budget of 11.8 GiB) starts at High.
+    constexpr std::uint64_t kSharedHighBytes = 5 * kGibibyte;
     constexpr std::uint64_t kMediumBytes = 3 * kGibibyte;
     if (budget.budget_bytes == 0) {
         return QualityLevel::Medium;
     }
     const std::uint64_t bytes =
         capabilities.unified_memory ? budget.budget_bytes / 2 : budget.budget_bytes;
-    if (bytes >= kHighBytes) {
+    if (bytes >= (capabilities.unified_memory ? kSharedHighBytes : kHighBytes)) {
         return QualityLevel::High;
     }
     return bytes >= kMediumBytes ? QualityLevel::Medium : QualityLevel::Low;
