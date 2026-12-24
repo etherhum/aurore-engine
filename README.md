@@ -1,6 +1,6 @@
 # Aurore Engine
 
-Aurore is a game engine written from scratch in C++23, with its own renderer and editor. It runs on Vulkan, and a Metal backend is under way.
+Aurore is a game engine written from scratch in C++23, with its own renderer and editor. It runs on Vulkan on Windows and on Metal on a Mac.
 It is a long-term personal project, developed with heavy AI assistance under a written engineering process.
 
 ![A tree on a grassy hill, rendered by Aurore](docs/images/foliage.jpg)

@@ -3,7 +3,7 @@
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
 build of the engine modules, the [editor](#editor), the shader tools, the CLI and the [samples](#samples). The Metal backend implements the whole RHI and passes the GPU conformance suite (M47).
-M48 is in progress: the editor, scenarios, golden images and samples run on the Mac. The performance work remains.
+Since M48 the editor, scenarios, golden images and samples run on the Mac too. Its [frame times](../performance/mac-frame-times.md) are recorded: the three vegetation scenes stay far from 120 frames per second.
 
 ## Requirements
 
@@ -99,6 +99,8 @@ process number, and at the end the exit code and the number of errors in the log
 ```bash
 scripts/dev.sh editor --scene Assets/Scenes/vegetation_scene.json
 ```
+
+The plain Viewport tab opens first. The Renderer tab beside it adds light, shadows, trees and grass.
 
 `--fixed-step`, `--render-size` and `--log-level` are those of the [Windows command](toolchain.md#editor-cli). `--detach` returns at once.
 For a Debug or ASan build this command turns Metal's API validation on; the editor alone cannot, since its window comes first. Shader validation is slower and needs the variable:

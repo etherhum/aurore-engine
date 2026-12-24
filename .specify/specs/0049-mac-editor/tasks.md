@@ -2,7 +2,7 @@
 
 Milestone: M48
 Feature-ID: F4901
-Status: IN_PROGRESS
+Status: COMPLETE
 
 ## Shared task contract
 
@@ -144,7 +144,7 @@ Status: IN_PROGRESS
   Evidence: `look` with a real mouse, by the human in the open editor: the camera turns normally, and asked about the speed against the Mac they answered "Oui, tout est normal" (2026-12-24, conversation). The log shows the capture, the release by Escape, 2021 ticks of Play and a clean exit. KI-0027 is accepted on that answer; no angle was measured. Not run: a real gamepad, a second display scale.
   PR: https://github.com/etherhum/aurore-engine/pull/47
 
-- [ ] T012 — Converge M48.
+- [x] T012 — Converge M48.
   Weight: heavy
   Host: mac
   Depends on: T005, T011
@@ -153,3 +153,7 @@ Status: IN_PROGRESS
   Read: spec.md, plan.md, ADR-0052, docs/architecture/overview.md.
   Acceptance: Every requirement has evidence, accepted differences are listed, and the human demo of plan.md runs from its commands.
   Validation: MG complete on the final code, the full CI matrix, P.
+  Evidence: 2026-12-24, sources of `167eee5f`, M2 Pro, macOS 27.3.1, macos-debug: CTest 1493/1493 on `385bbcb7`; since then one comment changed, and it builds. `golden compare` with and without shader validation: nine of nine each time, highest tile 0.0491. Seven cases change no pixel, `foliage` 3 and `grass` 4, by 1 level. Every log says `validation=true` and holds only the known import warnings. The hidden [gpu] cases pass with both validations: 36, 16 and 1.
+  Evidence: R1 to R6 have evidence in T001 to T011; R7 and R8 are deferred by the human. The review, the accepted limits and what M49 needs are in plan.md "Convergence (T012)". Corrected: the demo's first tab shows no plants, and the architecture page, macos.md and the README described a Mac without the editor.
+  Evidence: Demo, driven through the CLI on `dev.sh editor --scene Assets/Scenes/vegetation_scene.json`: framing, moving the player, undo, Play and Stop, two captures of 2462x1184, exit clean, no validation message. `atmosphere_check` prints PASSED and `volume_demo --frames 60` exits 0. Windows (demo step 3) is T011; no renderer code changed since. Not done here: the mouse and the Renderer tab by hand, which T006 and T007 cover. The full matrix runs on the final head and is linked in the PR.
+  PR: https://github.com/etherhum/aurore-engine/pull/48
