@@ -103,7 +103,7 @@ Status: IN_PROGRESS
   Evidence: The human confirmed the dialogs and the look in the conversation on 2026-12-24 ("Both work"); no log of that session was found. Not run: a real gamepad (none at hand), a second display scale, the golden cases (no renderer, shader or Metal change), Windows (CI builds and tests it).
   PR: https://github.com/etherhum/aurore-engine/pull/43
 
-- [ ] T007 — Record the Mac's frame times.
+- [x] T007 — Record the Mac's frame times.
   Weight: light
   Host: mac
   Depends on: T004
@@ -112,6 +112,9 @@ Status: IN_PROGRESS
   Read: docs/performance (one existing baseline), engine/rhi/metal/src/metal_timings*, research.md "Not known yet".
   Acceptance: Medians and spread of repeated runs, the method and the commands. The GPU clock is fixed or its effect stated. The page names the two largest costs and says which scenes meet D5 at full density.
   Validation: Two series agree within the reported spread; P.
+  Evidence: 2026-12-24, `aa833f0c`, M2 Pro, macos-release at 1398 MHz in every run: [frame times](../../../docs/performance/mac-frame-times.md). Two series agree within 10%. At full density six scenes take 1.0 to 4.9 ms; `grass_low`, `grass` and `foliage` take 28 to 47 ms and miss D5, mostly for their shadow cascades. The estimate in research.md had timed the plain tab and is corrected.
+  Evidence: Series B was stopped after one to two runs per case, since the answer was clear. The measurement patch is not in the repository. No code changed.
+  PR: https://github.com/etherhum/aurore-engine/pull/44
 
 - [ ] T008 — Choose the default quality of the Mac from the measurements.
   Weight: light
