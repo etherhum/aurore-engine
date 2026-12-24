@@ -54,6 +54,7 @@ Status: IN_PROGRESS
   Evidence: Captures of `character_course`, compared by bytes with the editor from before the task. The 100% runs use an app bundle without high resolution. At 100% old and new are equal, also in `fog_scene`. At 200% the view is 2462x1184 for 1231x592 units. `--render-size 1280x720` gives the same bytes at 100% and 200%. Half resolution at 200% equals the old image, and a restart keeps it.
   Evidence: Live at 200% with API and shader validation, real pointer: pairs of clicks 12 to 14 texels apart, one on each side of an edge of a crate and a pillar, select what is drawn there, at full resolution (six picks) and at half (four, 6 and 7 texels apart). A material dropped on the crate's edge lands on it, the gizmo drags the pillar, the preview pane is sharp. No validation message, exit 0.
   Evidence: Not run: picks through the UI at 100% (the layout and texel tests cover them, and the captures are equal to the old ones), and a move between displays of different scales, for which T006 has the session. The cost of full density is T007.
+  Evidence: CI at `c567fab2`: macos-asan failed in "Silent and stuck clients are dropped after a bounded time", a test this task does not touch. Its 100 ms limit also covered sending a 700 KB request. The old test fails 13 of 320 runs with 40 at a time on the M2 Pro, the corrected one 0 of 480.
   PR: https://github.com/etherhum/aurore-engine/pull/40
 
 - [ ] T004 — Run scenarios and golden images on the Mac.
