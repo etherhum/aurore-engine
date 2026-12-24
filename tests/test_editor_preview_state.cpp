@@ -113,6 +113,26 @@ TEST_CASE("a preview shows only after a submitted frame completes it", "[editor]
     CHECK(state.cache().touch(key).state == ThumbnailState::Ready);
 }
 
+TEST_CASE("a pane whose image changed size is drawn again", "[editor][preview][state]") {
+    PreviewState state;
+    const PreviewKey key = key_of(AssetId::generate());
+    state.begin_frame(1, keep_all, {});
+    state.select_pane(key);
+    state.complete(*state.next_preview());
+    CHECK_FALSE(state.next_preview().has_value());
+
+    state.redraw_pane();
+    const std::optional<NextPreview> again = state.next_preview();
+    REQUIRE(again.has_value());
+    CHECK(again->is_pane);
+    CHECK(again->key == key);
+
+    // Nothing selected: nothing to draw.
+    state.select_pane(std::nullopt);
+    state.redraw_pane();
+    CHECK_FALSE(state.next_preview().has_value());
+}
+
 TEST_CASE("a new pane key starts pending and the same key keeps its state",
           "[editor][preview][state]") {
     PreviewState state;

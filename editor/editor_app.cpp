@@ -421,7 +421,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
                    plant_tool_.stroke.has_value();
         },
         [this] { return play_session_.playing(); });
-    apply_startup_quality();
+    apply_user_settings();
     register_session_commands(commands_, *device_, *transients_);
     register_quality_command(commands_, [this] {
         const ViewportPanel& panel =
@@ -1130,21 +1130,23 @@ MenuState EditorApp::current_menu_state() {
                                  selection_.selected(editor_scene_->registry()) != ecs::kNullEntity,
                              .assets_panel_open = assets_panel_open_,
                              .show_all_colliders = show_all_colliders_,
+                             .half_resolution = user_settings_.half_resolution,
                              .quality = quality_,
                              .gizmo_active = ImGuizmo::IsUsing(),
                              .playing = play_session_.playing(),
                              .paused = play_session_.paused()};
 }
 
-void EditorApp::apply_startup_quality() {
+void EditorApp::apply_user_settings() {
     if (scenario_) {
         return;
     }
     user_settings_path_ = editor::user_settings_path();
-    std::optional<scene_renderer::QualityLevel> chosen;
     if (user_settings_path_.has_value()) {
-        chosen = editor::load_user_settings(*user_settings_path_).quality;
+        user_settings_ = editor::load_user_settings(*user_settings_path_);
     }
+    apply_half_resolution();
+    const std::optional<scene_renderer::QualityLevel> chosen = user_settings_.quality;
     const scene_renderer::QualityLevel level = chosen.value_or(
         scene_renderer::default_quality_level(device_->capabilities(), device_->memory_budget()));
     const char* name = scene_renderer::quality_level_name(level);
@@ -1157,6 +1159,24 @@ void EditorApp::apply_startup_quality() {
     apply_asset_budget();
     AURORE_LOG_INFO("Editor", "Quality: {} ({})", name,
                     chosen.has_value() ? "chosen on this machine" : "default for this device");
+}
+
+void EditorApp::apply_half_resolution() {
+    for (const auto& panel : view_panels_) {
+        panel->set_half_resolution(user_settings_.half_resolution);
+    }
+    if (user_settings_.half_resolution) {
+        AURORE_LOG_INFO("Editor", "The views render at half resolution");
+    }
+}
+
+void EditorApp::keep_user_settings() {
+    if (!user_settings_path_.has_value()) {
+        return;
+    }
+    if (const auto error = editor::save_user_settings(*user_settings_path_, user_settings_)) {
+        AURORE_LOG_WARN("Editor", "The settings are not kept for the next start: {}", *error);
+    }
 }
 
 void EditorApp::apply_asset_budget() {
@@ -1192,12 +1212,8 @@ CommandResult EditorApp::set_quality_action(scene_renderer::QualityLevel level) 
     quality_ = level;
     apply_asset_budget();
     AURORE_LOG_INFO("Editor", "Quality: {}", name);
-    if (user_settings_path_.has_value()) {
-        if (const auto error =
-                editor::save_user_settings(*user_settings_path_, {.quality = level})) {
-            AURORE_LOG_WARN("Editor", "The quality is not kept for the next start: {}", *error);
-        }
-    }
+    user_settings_.quality = level;
+    keep_user_settings();
     return CommandResult::success(std::format("Quality: {}", name),
                                   nlohmann::json{{"level", name}});
 }
@@ -1263,6 +1279,16 @@ MenuOperations EditorApp::make_menu_operations() {
                                                   ? "Showing every collider"
                                                   : "Showing the selection's collider",
                                               nlohmann::json{{"on", show_all_colliders_}});
+            },
+        .toggle_half_resolution =
+            [this] {
+                user_settings_.half_resolution = !user_settings_.half_resolution;
+                apply_half_resolution();
+                keep_user_settings();
+                return CommandResult::success(
+                    user_settings_.half_resolution ? "Rendering at half resolution"
+                                                   : "Rendering at full resolution",
+                    nlohmann::json{{"on", user_settings_.half_resolution}});
             },
         .set_quality =
             [this](scene_renderer::QualityLevel level) { return set_quality_action(level); },

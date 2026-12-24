@@ -17,6 +17,7 @@ using aurore::editor::apply_viewport_pick;
 using aurore::editor::RenderSize;
 using aurore::editor::same_viewport_image;
 using aurore::editor::SelectionState;
+using aurore::editor::viewport_density;
 using aurore::editor::viewport_image_available;
 using aurore::editor::viewport_layout;
 using aurore::editor::viewport_texel_at;
@@ -79,12 +80,77 @@ TEST_CASE("Viewport display follows the panel while an explicit render size stay
     CHECK(large->offset.y == 0);
 }
 
+TEST_CASE("The viewport renders every pixel of the display, or half of them",
+          "[editor][viewport_pick]") {
+    CHECK(viewport_density(1.0F, false) == 1.0F);
+    CHECK(viewport_density(2.0F, false) == 2.0F);
+    CHECK(viewport_density(2.0F, true) == 1.0F);
+    CHECK(viewport_density(1.0F, true) == 0.5F);
+    for (const float none : {0.0F, -2.0F, std::numeric_limits<float>::quiet_NaN(),
+                             std::numeric_limits<float>::infinity()}) {
+        CHECK(viewport_density(none, false) == 1.0F);
+    }
+
+    // At 200% a half unit is a pixel, which the image keeps.
+    const auto retina = viewport_layout({800.75F, 600.5F}, std::nullopt, 2.0F);
+    REQUIRE(retina);
+    CHECK(retina->render == RenderSize{1601, 1201});
+    CHECK(retina->display.x == 800.5F);
+    CHECK(retina->display.y == 600.5F);
+    CHECK(retina->offset.x == 0);
+    CHECK(retina->offset.y == 0);
+
+    const auto half = viewport_layout({801, 600}, std::nullopt, 0.5F);
+    REQUIRE(half);
+    CHECK(half->render == RenderSize{400, 300});
+    CHECK(half->display.x == 800);
+    CHECK(half->display.y == 600);
+
+    // A fixed extent does not know the display.
+    constexpr RenderSize fixed{1920, 1080};
+    for (const float density : {0.5F, 1.0F, 2.0F}) {
+        const auto layout = viewport_layout({800, 600}, fixed, density);
+        REQUIRE(layout);
+        CHECK(layout->render == fixed);
+        CHECK(layout->display.x == 800);
+        CHECK(layout->display.y == 450);
+        CHECK(layout->offset.y == 75);
+    }
+}
+
+TEST_CASE("A click selects the pixel under the pointer at any density", "[editor][viewport_pick]") {
+    for (const float density : {0.5F, 1.0F, 2.0F}) {
+        CAPTURE(density);
+        const auto layout = viewport_layout({300, 200}, std::nullopt, density);
+        REQUIRE(layout);
+        const ViewportPoint min{.x = 40, .y = 60};
+        const ViewportImageRegion image{
+            .min = min,
+            .max = {.x = min.x + layout->display.x, .y = min.y + layout->display.y},
+            .width = static_cast<std::uint32_t>(layout->render.width),
+            .height = static_cast<std::uint32_t>(layout->render.height),
+            .visible = true};
+        // The two sides of an edge drawn between the texels 99 and 100.
+        const float edge = min.x + 100.0F / density;
+        const auto before = viewport_texel_at(image, {.x = edge - 0.25F / density, .y = 100});
+        const auto after = viewport_texel_at(image, {.x = edge + 0.25F / density, .y = 100});
+        REQUIRE(before);
+        REQUIRE(after);
+        CHECK(before->x == 99);
+        CHECK(after->x == 100);
+        CHECK(after->y == static_cast<std::uint32_t>(40.0F * density));
+    }
+}
+
 TEST_CASE("Invalid panel or render dimensions do not request viewport targets",
           "[editor][viewport_pick]") {
     CHECK_FALSE(viewport_layout({0.5F, 100}));
     CHECK_FALSE(viewport_layout({100, 0}, RenderSize{320, 240}));
     CHECK_FALSE(viewport_layout({100, std::numeric_limits<float>::quiet_NaN()}));
     CHECK_FALSE(viewport_layout({std::numeric_limits<float>::max(), 100}));
+    CHECK_FALSE(viewport_layout({1.5F, 100}, std::nullopt, 0.5F)); // less than a pixel
+    CHECK_FALSE(viewport_layout({2.0e9F, 100}, std::nullopt, 2.0F));
+    CHECK_FALSE(viewport_layout({100, 100}, std::nullopt, std::numeric_limits<float>::quiet_NaN()));
     CHECK_FALSE(viewport_layout({100, 100}, RenderSize{-1, 200}));
     CHECK_FALSE(viewport_layout({100, 100}, RenderSize{320, 0}));
     CHECK_FALSE(

@@ -77,6 +77,9 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         if (command_item(MenuCommand::ToggleShowAllColliders, state, state.show_all_colliders)) {
             activated = MenuCommand::ToggleShowAllColliders;
         }
+        if (command_item(MenuCommand::ToggleHalfResolution, state, state.half_resolution)) {
+            activated = MenuCommand::ToggleHalfResolution;
+        }
         if (ImGui::BeginMenu("Quality")) {
             for (const MenuCommand command :
                  {MenuCommand::QualityLow, MenuCommand::QualityMedium, MenuCommand::QualityHigh,

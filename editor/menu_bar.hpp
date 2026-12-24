@@ -50,6 +50,9 @@ enum class MenuCommand : std::uint8_t {
     // View > Show All Colliders: session-only toggle of the collider outlines of every entity
     // (0026:T003a, ADR-0025 section 8); the selected entity's outline is always drawn.
     ToggleShowAllColliders,
+    // View > Half Resolution: the views render half of the display's pixels in each direction
+    // (0049:T003, ADR-0052 Decision 4), kept for this machine.
+    ToggleHalfResolution,
     // View > Quality (0045:T007): the renderer's quality profile, kept for this machine.
     QualityLow,
     QualityMedium,
@@ -80,6 +83,8 @@ struct MenuState {
     bool assets_panel_open = false;
     // "Show All Colliders" is on (the View check mark).
     bool show_all_colliders = false;
+    // The views render at half resolution (the View check mark).
+    bool half_resolution = false;
     // The renderer's level (the View > Quality check mark).
     scene_renderer::QualityLevel quality = scene_renderer::QualityLevel::High;
     // A gizmo drag owns the pointer and an edit interaction is open: nothing that replaces,
@@ -162,6 +167,8 @@ struct MenuOperations {
     std::function<CommandResult()> toggle_assets_panel;
     // View > Show All Colliders: flips the session-only flag (never persisted).
     std::function<CommandResult()> toggle_show_all_colliders;
+    // View > Half Resolution: from the next frame on.
+    std::function<CommandResult()> toggle_half_resolution;
     // View > Quality: from the next frame on; a level the device refuses changes nothing.
     std::function<CommandResult(scene_renderer::QualityLevel)> set_quality;
     // The Play controls: the editor's PlaySession (start or resume, pause, one tick, stop).

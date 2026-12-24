@@ -234,7 +234,8 @@ void AssetBrowserPanel::draw(const assets::AssetCatalog& catalog,
         if (selected_entry != nullptr) {
             selected_key = PreviewKey{.id = selected_entry->id, .kind = selected_entry->kind};
         }
-        const PreviewImage pane = previews.pane(selected_key);
+        const PreviewImage pane =
+            previews.pane(selected_key, ImGui::GetIO().DisplayFramebufferScale.x);
 
         const float pane_width = selected_entry != nullptr ? kPaneColumnWidth : 0.0F;
         ImGui::BeginChild("##asset_list", ImVec2(-pane_width, 0.0F));

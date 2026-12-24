@@ -15,6 +15,7 @@
 #include "builtin_assets.hpp"
 #include "frame_selection.hpp"
 #include "model_preview.hpp"
+#include "viewport_pick.hpp"
 
 namespace aurore::editor {
 
@@ -141,8 +142,15 @@ PreviewImage AssetPreview::thumbnail(const PreviewKey& key) {
     return image_of(thumbnails_[*lookup.slot], lookup.state);
 }
 
-PreviewImage AssetPreview::pane(const std::optional<PreviewKey>& key) {
+PreviewImage AssetPreview::pane(const std::optional<PreviewKey>& key, float framebuffer_scale) {
     state_.select_pane(key);
+    const auto extent = static_cast<std::uint32_t>(
+        std::lround(static_cast<float>(kPaneSize) * viewport_density(framebuffer_scale, false)));
+    if (extent != pane_extent_) {
+        pane_extent_ = extent;
+        retire(pane_target_);
+        state_.redraw_pane();
+    }
     if (!state_.pane().key) {
         return {};
     }
@@ -290,7 +298,7 @@ void AssetPreview::prepare_frame() {
         job = Job{.key = next->key,
                   .is_pane = true,
                   .target = &pane_target_,
-                  .extent = kPaneSize,
+                  .extent = pane_extent_,
                   .recorded = false};
     } else {
         job = Job{.key = next->key,
