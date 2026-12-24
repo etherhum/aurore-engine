@@ -4,6 +4,7 @@
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 
+#include <cstdlib>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <system_error>
@@ -29,6 +30,12 @@ std::optional<std::filesystem::path> user_settings_path() {
         if (!folder.empty()) {
             return std::filesystem::path(folder) / "Aurore" / "editor_settings.json";
         }
+    }
+#elif defined(__APPLE__)
+    const char* const home = std::getenv("HOME");
+    if (home != nullptr && *home == '/') {
+        return std::filesystem::path(home) / "Library" / "Application Support" / "Aurore" /
+               "editor_settings.json";
     }
 #endif
     return std::nullopt;

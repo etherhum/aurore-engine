@@ -109,6 +109,7 @@ TEST_CASE("The Mac window routes one pump's events in order", "[platform][sdl]")
     TestWindow test;
     CHECK(test.window->geometry().logical == Extent{640, 480});
     CHECK(test.window->has_focus());
+    CHECK(sdl::sdl_window(*test.window) == TestWindow::native());
 
     push_key(SDL_SCANCODE_SPACE, true);
     push_key(SDL_SCANCODE_SPACE, false);

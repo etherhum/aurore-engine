@@ -1,9 +1,13 @@
 // The editor's entry point: the arguments and the project, then the editor application
 // (editor_app.hpp, 0041:T002), which owns the window, the device, the scene and the frame loop.
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+// After windows.h, which it needs.
+#include <shellapi.h>
+#endif
 
 #include <aurore/assets/project.hpp>
 #include <aurore/core/jobs/job_system.hpp>
@@ -13,7 +17,6 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
-#include <shellapi.h>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -29,10 +32,12 @@ namespace editor = aurore::editor;
 
 namespace {
 
-// The process arguments after the program name, as UTF-8 (the wide command line is the lossless
-// source on Windows; argv would be ANSI).
-std::vector<std::string> command_line_arguments() {
+// The process arguments after the program name, as UTF-8. On Windows the wide command line is the
+// lossless source, since argv is ANSI there.
+std::vector<std::string> command_line_arguments([[maybe_unused]] int argc,
+                                                [[maybe_unused]] char** argv) {
     std::vector<std::string> args;
+#ifdef _WIN32
     int count = 0;
     wchar_t** wide = CommandLineToArgvW(GetCommandLineW(), &count);
     if (wide == nullptr) {
@@ -44,17 +49,22 @@ std::vector<std::string> command_line_arguments() {
         args.push_back(aurore::core::to_utf8(std::filesystem::path(wide[i])));
     }
     LocalFree(wide);
+#else
+    for (int i = 1; i < argc; ++i) {
+        args.emplace_back(argv[i]);
+    }
+#endif
     return args;
 }
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     aurore::core::Log::init();
     // The arguments first (0041:T004): `--log-file` must be in place before the first line.
     editor::EditorArgs parsed;
     try {
-        parsed = editor::parse_editor_args(command_line_arguments());
+        parsed = editor::parse_editor_args(command_line_arguments(argc, argv));
     } catch (const std::invalid_argument& ex) {
         AURORE_LOG_ERROR("Editor", "{}; {}", ex.what(), editor::editor_usage());
         return 2;

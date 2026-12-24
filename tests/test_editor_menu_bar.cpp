@@ -837,3 +837,25 @@ TEST_CASE("A menu command returns its operation's result", "[editor][menu][comma
     CHECK(created.ok());
     CHECK(created.data["entity"]["index"] == 4);
 }
+
+TEST_CASE("Menu shortcuts name the keys of this system", "[editor][menu]") {
+    using aurore::editor::menu_shortcut;
+    const auto text = [](MenuCommand command) { return std::string(menu_shortcut(command)); };
+#ifdef __APPLE__
+    CHECK(text(MenuCommand::Quit) == "Cmd+Q / Esc");
+    CHECK(text(MenuCommand::Undo) == "Cmd+Z");
+    CHECK(text(MenuCommand::Redo) == "Cmd+Shift+Z");
+    CHECK(text(MenuCommand::Duplicate) == "Cmd+D");
+    CHECK(text(MenuCommand::Play) == "Cmd+P");
+    CHECK(text(MenuCommand::Stop) == "Cmd+P / Esc");
+#else
+    CHECK(text(MenuCommand::Quit) == "Esc");
+    CHECK(text(MenuCommand::Undo) == "Ctrl+Z");
+    CHECK(text(MenuCommand::Redo) == "Ctrl+Y");
+    CHECK(text(MenuCommand::Duplicate) == "Ctrl+D");
+    CHECK(text(MenuCommand::Play) == "Ctrl+P");
+    CHECK(text(MenuCommand::Stop) == "Ctrl+P / Esc");
+#endif
+    CHECK(text(MenuCommand::FrameSelected) == "F");
+    CHECK(text(MenuCommand::SaveScene).empty());
+}

@@ -76,8 +76,8 @@ ActionRouting route_actions(bool captured, bool playing, bool paused,
                          .gamepad = running && !text_field_focused};
 }
 
-bool captured_ctrl_p(const platform::InputState& input) noexcept {
-    return input.was_pressed(platform::Key::P) && input.is_down(platform::Key::Control);
+bool captured_play_shortcut(const platform::InputState& input) noexcept {
+    return input.was_pressed(platform::Key::P) && input.is_down(kShortcutKey);
 }
 
 FrameActions resolve_frame_actions(const platform::InputState& input, const ActionRouting& routing,

@@ -1333,9 +1333,10 @@ bool EditorApp::replay_frame(std::size_t index) {
 
 bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const auto& input = app_.input().state();
-    // Ctrl+P while the mouse is captured: ImGui gets no keys then, so it is read here from the
-    // platform keys (ADR-0027 section 6); it stops Play like the shortcut, which releases.
-    if (play_capture_.captured() && editor::captured_ctrl_p(input)) {
+    // Ctrl+P (Cmd+P on a Mac) while the mouse is captured: ImGui gets no keys then, so it is read
+    // here from the platform keys (ADR-0027 section 6); it stops Play like the shortcut, which
+    // releases.
+    if (play_capture_.captured() && editor::captured_play_shortcut(input)) {
         static_cast<void>(
             run_command(editor::command_name(editor::play_toggle_command(current_menu_state()))));
     }
@@ -1451,8 +1452,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // large spurious jump from stale deltas.
     const float mouse_x = input.mouse_x();
     const float mouse_y = input.mouse_y();
-    const float mouse_dx = mouse_x - last_mouse_x_;
-    const float mouse_dy = mouse_y - last_mouse_y_;
+    // In window units: the same hand motion turns the camera as much on a Retina display.
+    const float mouse_scale = app_.window().geometry().pixel_scale();
+    const float mouse_dx = (mouse_x - last_mouse_x_) / mouse_scale;
+    const float mouse_dy = (mouse_y - last_mouse_y_) / mouse_scale;
     last_mouse_x_ = mouse_x;
     last_mouse_y_ = mouse_y;
 
@@ -1576,10 +1579,12 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         if (texel.has_value() && play_session_.playing() && !play_session_.paused()) {
             if (play_capture_.click_in_view(capture_frame)) {
                 const editor::ViewportImageRegion& image = panel->image_region();
-                app_.window().capture_cursor(static_cast<int>(image.min.x),
-                                             static_cast<int>(image.min.y),
-                                             static_cast<int>(image.max.x - image.min.x),
-                                             static_cast<int>(image.max.y - image.min.y));
+                // ImGui's units are not pixels on a Retina display.
+                const float scale = app_.window().geometry().pixel_scale();
+                app_.window().capture_cursor(static_cast<int>(image.min.x * scale),
+                                             static_cast<int>(image.min.y * scale),
+                                             static_cast<int>((image.max.x - image.min.x) * scale),
+                                             static_cast<int>((image.max.y - image.min.y) * scale));
                 if (app_.window().cursor_captured()) {
                     block_imgui_input(true);
                     AURORE_LOG_INFO("Editor", "Mouse captured in {} (Escape releases)",
@@ -1795,6 +1800,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     const bool duplicate_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
                                !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_D, false);
+    // ImGui reports Cmd as KeyCtrl on a Mac, so these are Cmd+D, Cmd+Z... there (menu_shortcut).
     // Undo/redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo (same gating as every shortcut).
     const bool undo_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
                           !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false);

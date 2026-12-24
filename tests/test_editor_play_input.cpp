@@ -18,6 +18,7 @@ using aurore::editor::CaptureRelease;
 using aurore::editor::CaptureUpdate;
 using aurore::editor::FrameActions;
 using aurore::editor::InputPanelModel;
+using aurore::editor::kShortcutKey;
 using aurore::editor::PlayMouseCapture;
 using aurore::platform::GamepadAxis;
 using aurore::platform::GamepadButton;
@@ -199,24 +200,31 @@ TEST_CASE("Routed frame actions ignore unrouted devices", "[editor][play_input]"
     REQUIRE_FALSE(none.combined.jump.held);
 }
 
-TEST_CASE("Ctrl+P is read from the platform keys while captured", "[editor][play_input]") {
+TEST_CASE("Play's shortcut is read from the platform keys while captured", "[editor][play_input]") {
     InputSystem input;
     input.begin_frame();
     input.on_key_event(Key::P, true);
-    REQUIRE_FALSE(aurore::editor::captured_ctrl_p(input.state())); // P alone
+    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(input.state())); // P alone
 
     input.begin_frame();
     input.on_key_event(Key::P, false);
-    input.on_key_event(Key::Control, true);
-    REQUIRE_FALSE(aurore::editor::captured_ctrl_p(input.state())); // Ctrl alone
+    input.on_key_event(kShortcutKey, true);
+    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(input.state())); // Ctrl or Cmd alone
 
     input.begin_frame();
     input.on_key_event(Key::P, true);
-    REQUIRE(aurore::editor::captured_ctrl_p(input.state()));
+    REQUIRE(aurore::editor::captured_play_shortcut(input.state()));
 
     // Held, not pressed again: once.
     input.begin_frame();
-    REQUIRE_FALSE(aurore::editor::captured_ctrl_p(input.state()));
+    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(input.state()));
+
+    // The modifier of the other system does nothing.
+    InputSystem other;
+    other.begin_frame();
+    other.on_key_event(kShortcutKey == Key::Command ? Key::Control : Key::Command, true);
+    other.on_key_event(Key::P, true);
+    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(other.state()));
 }
 
 TEST_CASE("Input panel model keeps the last device and jump edges", "[editor][play_input]") {

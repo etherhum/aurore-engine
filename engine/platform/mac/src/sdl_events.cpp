@@ -60,6 +60,9 @@ Key key_from_scancode(SDL_Scancode scancode) noexcept {
     case SDL_SCANCODE_LCTRL:
     case SDL_SCANCODE_RCTRL:
         return Key::Control;
+    case SDL_SCANCODE_LGUI:
+    case SDL_SCANCODE_RGUI:
+        return Key::Command;
     default:
         return Key::Unknown;
     }

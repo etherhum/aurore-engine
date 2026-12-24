@@ -96,7 +96,6 @@ find_package(imguizmo CONFIG REQUIRED)
 add_executable(aurore_editor
     main.cpp
     editor_app.cpp
-    imgui_platform_win32.cpp
     viewport_panel.cpp
     hierarchy_panel.cpp
     scene_io_panel.cpp
@@ -123,8 +122,15 @@ target_link_libraries(aurore_editor
         aurore_compiler_options
         imgui::imgui
         imguizmo::imguizmo
-        shell32
 )
+if (APPLE)
+    find_package(SDL3 CONFIG REQUIRED)
+    target_sources(aurore_editor PRIVATE imgui_platform_mac.cpp)
+    target_link_libraries(aurore_editor PRIVATE SDL3::SDL3)
+else()
+    target_sources(aurore_editor PRIVATE imgui_platform_win32.cpp)
+    target_link_libraries(aurore_editor PRIVATE shell32)
+endif()
 
 target_compile_definitions(aurore_editor
     PRIVATE

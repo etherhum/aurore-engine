@@ -27,6 +27,7 @@ enum class Key {
     Right,
     P,       // spec 0030 T003 - Ctrl+P stops Play while the mouse is captured (ImGui gets no keys).
     Control, // spec 0030 T003 - either Ctrl key, for Ctrl+P above.
+    Command, // spec 0049 T002 - either Cmd key, for Cmd+P on a Mac. Never down on Windows.
     Count,
 };
 

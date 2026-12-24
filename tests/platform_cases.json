@@ -104,6 +104,12 @@
     },
     {
         "host": "mac",
+        "source": "test_imgui_platform.cpp",
+        "reason": "The bridge from SDL to ImGui. The Win32 one needs a real window and is checked in the editor.",
+        "check": "aurore_ui_tests in macos-debug and macos-asan"
+    },
+    {
+        "host": "mac",
         "source": "test_mac_file_dialog.cpp",
         "reason": "AppKit dialogs. test_file_dialog_args.cpp covers the shared rules, and the Windows dialog is checked in the editor.",
         "check": "aurore_platform_tests in macos-debug, and the hidden [gui] run on a Mac"

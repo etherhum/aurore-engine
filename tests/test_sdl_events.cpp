@@ -48,6 +48,8 @@ TEST_CASE("SDL key events carry the physical key", "[platform][sdl]") {
 
     CHECK(sdl::key_from_scancode(SDL_SCANCODE_LCTRL) == Key::Control);
     CHECK(sdl::key_from_scancode(SDL_SCANCODE_RCTRL) == Key::Control);
+    CHECK(sdl::key_from_scancode(SDL_SCANCODE_LGUI) == Key::Command);
+    CHECK(sdl::key_from_scancode(SDL_SCANCODE_RGUI) == Key::Command);
     CHECK(sdl::key_from_scancode(SDL_SCANCODE_ESCAPE) == Key::Escape);
     CHECK(sdl::key_from_scancode(SDL_SCANCODE_F1) == Key::Unknown);
 }
