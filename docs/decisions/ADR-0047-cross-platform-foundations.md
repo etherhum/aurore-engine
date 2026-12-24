@@ -2,6 +2,8 @@
 
 Status: ACCEPTED (2026-12-21)
 
+[ADR-0054](ADR-0054-editor-interface.md) extends Decision 3 on 2026-12-24: the UI renderer also draws the shapes of our own widgets.
+
 Human decision (2026-12-21, verbatim) “ok je valide”. Option A throughout [0047](../../.specify/specs/0047-cross-platform/spec.md#decisions).
 Scope in [0047](../../.specify/specs/0047-cross-platform/spec.md#objective-and-decision-batch), D1–D4.
 [Research and primary sources](../../.specify/specs/0047-cross-platform/research.md).

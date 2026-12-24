@@ -830,6 +830,13 @@ Bundle (APPROVED 2026-12-23, [ADR-0051](docs/decisions/ADR-0051-metal-backend.md
 
 Bundle (APPROVED 2026-12-24, [ADR-0052](docs/decisions/ADR-0052-mac-editor-and-image-parity.md)): [0049-mac-editor](.specify/specs/0049-mac-editor/spec.md) with R1-R8 and tasks T001-T012.
 
+- [ ] F5101 — M49 the editor's interface: our own widgets, style, font and icons,
+      one view and a new arrangement, one table of keys, tools with local axes and
+      snapping, a question before unsaved work is lost, several entities, described
+      fields, a command palette.
+
+Bundle (APPROVED 2026-12-24, [ADR-0054](docs/decisions/ADR-0054-editor-interface.md)): [0051-editor-ui](.specify/specs/0051-editor-ui/spec.md) with R1-R11 and tasks T001-T013.
+
 - [ ] F5001 — M50 simplified plants: automatic versions of each plant, cached on the
       machine, chosen on the GPU for each view and shadow cascade, with a dithered
       cross-fade.

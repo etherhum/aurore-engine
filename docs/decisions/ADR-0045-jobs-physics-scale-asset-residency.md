@@ -2,6 +2,8 @@
 
 Status: ACCEPTED (2026-12-17)
 
+[ADR-0054](ADR-0054-editor-interface.md) settles Decision 6 on 2026-12-24: a table of fields for the inspector in M49; the scheduler and data-driven actions stay deferred.
+
 - **Approval evidence:** the human's decision batch of 2026-12-17 (`/objective` "architecture and cleanup (M42-M45)"), recorded verbatim in [0043 spec](../../.specify/specs/0043-architecture-layering/spec.md#objective-and-decision-batch). Answer: D4 "enkiTS + residency (Recommended)".
 - **Research:** [0046 research](../../.specify/specs/0046-jobs-and-scale/research.md); audit findings CORE-2, CORE-3, CORE-4, CORE-6, CORE-13 ([audit](../audit/2026-12-codebase-audit.md)); KI-0010, TD-0004.
 - **Amends:** [ADR-0013](ADR-0013-physics-foundation-integration.md) Decision 1 (Jolt's private worker pool), [ADR-0037](ADR-0037-vegetation-gpu-driven-foliage.md) section 6 (one static body per tree), [ADR-0021](ADR-0021-textured-pbr-material-assets.md) and [ADR-0022](ADR-0022-asset-browser-placement.md) where they bind assets to `AssetManager`.

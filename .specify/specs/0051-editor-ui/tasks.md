@@ -1,0 +1,142 @@
+# Tasks: 0051 - Editor interface
+
+Milestone: M49
+Feature-ID: F5101
+Status: APPROVED
+
+## Shared task contract
+
+- Read: the [spec and decisions](spec.md), [plan](plan.md), [research](research.md) and [ADR-0054](../../../docs/decisions/ADR-0054-editor-interface.md) apply throughout.
+- M, U, MG, G and P refer to [validation](plan.md#validation). Keep each evidence line under 800 characters.
+
+## Atomic tasks
+
+- [ ] T001 — Save the whole editor window as an image.
+  Weight: light
+  Host: mac
+  Depends on: none
+  Requirements: spec.md R9
+  Scope: The command `editor.capture` and its CLI form, on the existing readback. No RHI change.
+  Read: editor/session_commands.cpp, editor/view_png.hpp, editor/ui/ui_renderer.hpp, plan.md "Design".
+  Acceptance: The file shows every panel at the density of the display, also when the window is hidden in a scenario. A path that cannot be written is reported.
+  Validation: M with the automation tests, one capture of the present interface kept outside Git for comparison, P.
+
+- [ ] T002 — Create the look: fonts, icons, shapes and a style.
+  Weight: heavy
+  Host: mac
+  Depends on: T001
+  Requirements: spec.md R1, R11; D1
+  Scope: The library `editor/kit` with its style values, Inter and Lucide with their licences and notices, and shapes of our own (smooth corners, borders, soft shadows) drawn by a pipeline of the UI renderer. Two or three styles on the real editor.
+  Read: editor/ui/ui_renderer.cpp, editor/ui/draw_translation.hpp, shaders/ui.frag.slang, editor/editor_app.cpp (initialize_imgui), plan.md "Design".
+  Acceptance: Text is sharp at densities 1 and 2, and "é", "ü" and "ł" show. A missing font file falls back to the built-in font with a warning. Shapes have clean edges on both densities and clean API validation. The human picks the style from captures of the whole window; the others are removed.
+  Validation: M with the UI renderer tests, U, P.
+
+- [ ] T003 — Draw every panel with our own widgets.
+  Weight: heavy
+  Host: mac
+  Depends on: T002
+  Requirements: spec.md R1, R10, R11; D1
+  Scope: The widgets that the panels use (buttons, fields, sliders, lists, trees, tables, menus, tooltips, sections), short transitions, and the move of all panels to them without a new arrangement. A check that only the kit, the UI renderer and the platform bridges include ImGui or ImGuizmo.
+  Read: editor/inspector_panel.cpp, editor/asset_browser_panel.cpp, editor/menu_bar_draw.cpp, editor/gizmo.cpp, tests/layering.cmake.
+  Acceptance: No panel names an ImGui type or function, and the check fails when one does. Kit headers expose no ImGui type. Every control works as before, with one undo step per edit. Hidden tabs and idle frames cost no more than before.
+  Validation: M with -L editor, U, P.
+
+- [ ] T004 — Arrange the editor around one view.
+  Weight: heavy
+  Host: mac
+  Depends on: T003
+  Requirements: spec.md R2, R3, R10; D2
+  Scope: One view with a lit or unlit switch, its toolbar, the new default layout and Reset Layout, scene settings in the Inspector, the Log tab, the status line, the end of the Scene window. The saved layout is replaced once and kept as `imgui.ini.bak`.
+  Read: editor/dock_layout.cpp, editor/viewport_panel.hpp, editor/scene_draws.hpp, editor/scene_io_panel.cpp, editor/sky_panel.cpp, editor/environment_panel.cpp.
+  Acceptance: Every control of the old windows has one place in the new ones. Picking, drops and Play work in both modes of the view. Labels are not cut at 1600 x 900. Scenarios and their images do not change. The human accepts the layout.
+  Validation: M with -L editor, U, MG, P.
+
+- [ ] T005 — Read every key from one table.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R4; D4
+  Scope: The keymap, its contexts, the menu texts, keys for Save, Save As, Open, New, Delete and Rename, closing a menu with Escape. The hand-written keys of editor_app.cpp and gizmo.cpp go away.
+  Read: editor/editor_app.cpp (shortcuts), editor/menu_bar.cpp, editor/gizmo.cpp, ADR-0018 section 3, ADR-0027 section 6.
+  Acceptance: A test proves that no chord is used twice in one context and that every command in the table exists. No key acts while text is typed, during a gizmo drag or while Play holds the mouse. The texts say Cmd on a Mac and Ctrl on Windows.
+  Validation: M with -L editor, U, P.
+
+- [ ] T006 — Add local axes, snapping and visible tools.
+  Weight: light
+  Host: mac
+  Depends on: T005
+  Requirements: spec.md R2, R4; D4
+  Scope: Commands and toolbar buttons for select, move, rotate, scale, axes and snap; snap steps kept for the machine; the fly camera with the right mouse button and W, A, S, D.
+  Read: editor/gizmo.cpp, editor/editor_app.cpp (orbit camera), editor/user_settings.hpp.
+  Acceptance: Local axes work on a rotated child of a scaled parent. Snapping works held and switched on. Flying never triggers a tool, and orbit and zoom work as before.
+  Validation: M with the selection and camera tests, U, P.
+
+- [ ] T007 — Ask before unsaved work is lost.
+  Weight: heavy
+  Host: mac
+  Depends on: T005
+  Requirements: spec.md R5; D3
+  Scope: The saved position in the history, the mark in the title, the question for Close, Quit, New and Load, Escape, the `discard` argument for automation. KI-0030. The amendments of ADR-0018 and ADR-0026 on Escape.
+  Read: editor/edit_history.hpp, editor/editor_app.cpp (load, save, quit), engine/platform/include/aurore/platform/window.hpp, KI-0030.
+  Acceptance: Undo back to the saved state removes the mark. A failed save keeps the editor open. The question appears once per attempt, also for the close button and Cmd+Q. Play and scenarios never ask. No command waits for a dialog through automation.
+  Validation: M with -L editor, U, P.
+
+- [ ] T008 — Draw simple components from a description of their fields.
+  Weight: heavy
+  Host: mac
+  Depends on: T004
+  Requirements: spec.md R7; D6
+  Scope: The description in `world`, the sections of Transform, Light, Rigid Body, Character Controller, Camera, sky, fog, wind and exposure, one `OpenEdit<T>` in the history, the Inspector split into files. ED-8 and the part of CORE-13 that D6 keeps.
+  Read: editor/inspector_panel.cpp, editor/edit_history.hpp, engine/scene_io/src/component_serialization.cpp, engine/world/include/aurore/world/components.hpp.
+  Acceptance: A test compares each description with the serializer's keys and limits. The history tests pass unchanged in meaning. A drag or a typed value is still one undo step, also from the colour picker. Saved scenes are byte-identical.
+  Validation: M with -L editor and -L scene_io, U, P.
+
+- [ ] T009 — Select several entities.
+  Weight: heavy
+  Host: mac
+  Depends on: T007, T008
+  Requirements: spec.md R6; D5
+  Scope: The ordered set in SelectionState, Cmd and Shift clicks in the Hierarchy, Cmd click in the view, Select All, the outline and frame of a group, the selection in Play and after undo.
+  Read: editor/selection_state.hpp, editor/hierarchy_panel.cpp, editor/viewport_pick.hpp, ADR-0017.
+  Acceptance: A Shift range follows the visible rows. Deleted entities leave the selection. A stale pick changes nothing. The tests of single selection pass.
+  Validation: M with -L editor, U, P.
+
+- [ ] T010 — Edit several entities in one step.
+  Weight: heavy
+  Host: mac
+  Depends on: T009
+  Requirements: spec.md R6; D5
+  Scope: Group entries in the history; move, rotate and scale around one pivot; duplicate, delete and reparent; common fields in the Inspector, with a mark when values differ.
+  Read: editor/gizmo.cpp, editor/entity_ops.cpp, editor/edit_history.cpp, plan.md "Design".
+  Acceptance: Each action is one undo step and restores every value exactly. A child of a selected parent moves once. A changed field is written to all the selected entities that have it, the others keep theirs.
+  Validation: M with -L editor, U, P.
+
+- [ ] T011 — Find and run commands from a palette.
+  Weight: light
+  Host: mac
+  Depends on: T005
+  Requirements: spec.md R8
+  Scope: The palette over CommandRegistry, its filter and its key. A search field in the Hierarchy with the same filter.
+  Read: editor/command_registry.hpp, editor/asset_browser.cpp (search).
+  Acceptance: The keyboard alone opens it, filters, runs and closes. A disabled command shows its reason. Commands that need an argument are not listed.
+  Validation: M with -L editor, U, P.
+
+- [ ] T012 — Prove the interface on Windows.
+  Weight: light
+  Host: windows
+  Depends on: T006, T010, T011
+  Requirements: spec.md R10
+  Scope: The nine cases and the demo on the RX 7900 XTX, keys and texts with Ctrl, density 1 and a scaled display, the cost of the interface against TD-0013. Fixes for what M49 broke.
+  Read: .agents/procedures/live-editor-check.md, docs/performance/editor-ui-baseline.md, TD-0013.
+  Acceptance: No golden case changes a pixel. The human accepts the interface. The CPU and GPU cost of the interface is recorded in Debug and Release, and TD-0013 gets its next owner or its end.
+  Validation: G, P.
+
+- [ ] T013 — Converge M49.
+  Weight: light
+  Host: mac
+  Depends on: T012
+  Requirements: spec.md R1 to R10
+  Scope: Code versus spec, plan, ADR and tasks. The architecture page, code map, README images, features, known issues and debt where the milestone made them false. Run the demo.
+  Read: spec.md, plan.md, ADR-0054, docs/architecture/overview.md.
+  Acceptance: Every requirement has evidence, KI-0030, ED-8 and ED-12 are closed, and the human demo of plan.md runs from its commands.
+  Validation: MG on the final code, the full CI matrix, P.

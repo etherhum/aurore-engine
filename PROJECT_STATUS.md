@@ -19,7 +19,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Integration base: 385bbcb74e61b46025e685ab13e27e2979a45e64
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0049:T012's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t012-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+- Resume: Run `/next`: deliver 0049:T012's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t012-converge`); once it is MERGED, M49 opens with 0051:T001 (Save the whole editor window as an image).
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0049:T012's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t012-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
+**Only allowed action:** `/next` — deliver 0049:T012's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t012-converge`); once it is MERGED, M49 opens with 0051:T001 (Save the whole editor window as an image).
