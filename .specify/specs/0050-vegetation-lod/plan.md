@@ -21,7 +21,7 @@ The scene format, the import sidecar, the render graph and the RHI interface do 
 
 1. T001 makes the versions and T002 keeps them. T003 draws them: from here the gain is visible.
 2. T004 sets the limits with measurements and the human's eye, on the Mac.
-3. T005 on the Windows PC, in the same session as 0049:T011, which runs first on the revision before M51.
+3. T005 on the Windows PC. 0049:T011 ends with M48, before this milestone starts (D4).
 4. T006 converges.
 
 ## Risks
