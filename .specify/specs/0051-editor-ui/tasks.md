@@ -25,7 +25,7 @@ Status: APPROVED
   A scenario with `capture_window` takes the default layout; without it the panels covered each other. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/50
 
-- [~] T002 — Create the look: fonts, icons, shapes and a style.
+- [x] T002 — Create the look: fonts, icons, shapes and a style.
   Weight: heavy
   Host: mac
   Depends on: T001
@@ -34,6 +34,9 @@ Status: APPROVED
   Read: editor/ui/ui_renderer.cpp, editor/ui/draw_translation.hpp, shaders/ui.frag.slang, editor/editor_app.cpp (initialize_imgui), plan.md "Design".
   Acceptance: Text is sharp at densities 1 and 2, and "é", "ü" and "ł" show. A missing font file falls back to the built-in font with a warning. Shapes have clean edges on both densities and clean API validation. The human picks the style from captures of the whole window; the others are removed.
   Validation: M with the UI renderer tests, U, P.
+  Evidence: 2026-12-24, M2 Pro, 7f435a85. All 1498 tests pass, then the 15 UI tests with one more for the colour picker (one drag is one edit). The hidden GPU tests pass with Metal API and shader validation: shapes have whole-pixel edges, round corners, clip and order at densities 1 and 2. clang-tidy and format pass. The nine golden cases passed on eed160a6; no view code changed after it.
+  In the real editor, window captures show sharp text at densities 1 and 2 (1 forced by a temporary switch), "é", "ü" and "ł", an open menu with its shadow, and clean logs. With both font files moved away, the built-in font and two warnings. The human compared five styles and chose true black behind raised panels (#0B0B0B) with an orange accent on 2026-12-24; the others are removed. Not run on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/51
 
 - [ ] T003 — Draw every panel with our own widgets.
   Weight: heavy

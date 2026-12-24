@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T002
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t002-look
-- Integration base: caf58ca731779ef90f2401a4d7e5548a38c67cf7
+- Integration base: adf51616dbf230dc57f8d9b5cd5dd3085e9b49ae
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T002 (Create the look: fonts, icons, shapes and a style) [Host: mac] on branch `feature/0051-t002-look`.
+- Resume: Run `/next`: deliver 0051:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t002-look`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T002 (Create the look: fonts, icons, shapes and a style) [Host: mac] on branch `feature/0051-t002-look`.
+**Only allowed action:** `/next` — deliver 0051:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t002-look`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
