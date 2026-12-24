@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0049-mac-editor
 - Task: 0049:T006
 - Execution host: mac
-- Phase: validation
+- Phase: publication
 - Branch: feature/0049-t006-mac-workflows
 - Integration base: 86ec2de65c13ba1377c24bb15c458bc0ae7d0d3f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0049:T006 (Exercise every editor workflow on the Mac) [Host: mac] on branch `feature/0049-t006-mac-workflows`.
+- Resume: Run `/next`: deliver 0049:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t006-mac-workflows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0049:T006 (Exercise every editor workflow on the Mac) [Host: mac] on branch `feature/0049-t006-mac-workflows`.
+**Only allowed action:** `/next` — deliver 0049:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t006-mac-workflows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
