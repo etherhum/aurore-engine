@@ -55,18 +55,21 @@ TEST_CASE("Golden fixtures have full resolution LFS images and Sandbox scenes", 
         CAPTURE(name);
         const auto scene = fixture.at("scene").get<std::string>();
         CHECK(fs::is_regular_file(sandbox / "Assets/Scenes" / (scene + ".json")));
-        const auto png = folder / (name + ".png");
-        std::ifstream file(png, std::ios::binary);
-        std::array<unsigned char, 64> bytes{};
-        REQUIRE(file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()));
-        int width = 0;
-        int height = 0;
-        int channels = 0;
-        REQUIRE(stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height,
-                                      &channels));
-        CHECK(width == 1920);
-        CHECK(height == 1080);
-        CHECK(channels == 4);
+        // The Windows set, then the Mac set (ADR-0052 Decision 2).
+        for (const auto& png : {folder / (name + ".png"), folder / "metal" / (name + ".png")}) {
+            CAPTURE(png);
+            std::ifstream file(png, std::ios::binary);
+            std::array<unsigned char, 64> bytes{};
+            REQUIRE(file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()));
+            int width = 0;
+            int height = 0;
+            int channels = 0;
+            REQUIRE(stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width,
+                                          &height, &channels));
+            CHECK(width == 1920);
+            CHECK(height == 1080);
+            CHECK(channels == 4);
+        }
     }
 }
 

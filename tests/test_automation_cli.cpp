@@ -249,25 +249,157 @@ TEST_CASE("The MCP bridge lists and calls the commands of another process", "[cl
     CHECK(echoed.at("content").at(0).at("text").get<std::string>().contains("through MCP"));
     CHECK_FALSE(replies[3].at("result").at("isError"));
     const auto& captured = replies[4].at("result");
-#ifdef _WIN32
     CHECK_FALSE(captured.at("isError"));
     CHECK(captured.at("content").at(1).at("data").get<std::string>() == mcp_test::kPngBase64);
-#else
-    // No editor renders on macOS yet.
-    CHECK(captured.at("isError"));
-    CHECK(captured.at("content").at(0).at("text").get<std::string>().contains("Windows editor"));
-#endif
 }
 
 #ifndef _WIN32
-TEST_CASE("Scenarios and golden images say that macOS has no editor", "[cli][automation]") {
-    const auto scenario = aurore_tool({"scenario", "run", "replay.json"});
-    CHECK(scenario.code == 2);
-    CHECK(scenario.reply.at("error").get<std::string>().contains("Windows editor"));
-    const auto golden = aurore_tool({"golden", "compare", "--scene", "grass"});
-    CHECK(golden.code == 2);
-    CHECK(golden.reply.at("passed") == false);
+// A copy of the tool with a shell script for an editor, in a repository of its own.
+class FakeRepository {
+public:
+    FakeRepository() {
+        fs::remove_all(root);
+        fs::create_directories(root / "tests/golden/metal");
+        fs::create_directories(root / "projects/Sandbox/Assets/Scenes");
+        fs::copy_file(golden / "suite.json", root / "tests/golden/suite.json");
+        fs::copy_file(AURORE_CLI, root / "aurore");
+        const auto editor = root / "aurore_editor";
+        std::ofstream(editor) << R"(#!/bin/sh
+echo "a line that must not reach the JSON"
+[ -n "$FAKE_SIGNAL" ] && kill -"$FAKE_SIGNAL" $$
+printf '%s\n' "$@" > arguments.txt
+while [ $# -gt 0 ]; do
+    [ "$1" = --out ] && [ -n "$FAKE_IMAGE" ] && cp "$FAKE_IMAGE" "$2/frame-00008.png"
+    shift
+done
+exit "${FAKE_EXIT:-0}"
+)";
+        fs::permissions(editor, fs::perms::owner_all);
+    }
+
+    // The two references of the case `noon`.
+    void references(const std::string& windows, const std::string& mac) const {
+        constexpr auto kOverwrite = fs::copy_options::overwrite_existing;
+        fs::copy_file(image(windows), root / "tests/golden/noon.png", kOverwrite);
+        fs::copy_file(image(mac), root / "tests/golden/metal/noon.png", kOverwrite);
+    }
+
+    // The tool in this repository with more variables, then its arguments.
+    Outcome run(const std::vector<std::string>& variables,
+                const std::vector<std::string>& arguments) const {
+        std::vector<std::string> line{"/bin/sh",  "-c", R"(cd "$0" && exec env "$@")",
+                                      utf8(root), "-u", "MTL_SHADER_VALIDATION"};
+        line.insert(line.end(), variables.begin(), variables.end());
+        line.push_back(utf8(root / "aurore"));
+        line.insert(line.end(), arguments.begin(), arguments.end());
+        const auto log = scratch("fake.log");
+        const auto code = run_process(line, log, {});
+        const auto text = content(log);
+        const auto last = text.rfind('\n', text.size() - 2);
+        return {code, json::parse(last == std::string::npos ? text : text.substr(last + 1))};
+    }
+
+    Outcome noon(const std::string& rendered, const std::string& variable = "A=1") const {
+        return run({"FAKE_IMAGE=" + utf8(image(rendered)), variable},
+                   {"golden", "compare", "--scene", "noon"});
+    }
+
+    static fs::path image(const std::string& name) {
+        return golden / (name + ".png");
+    }
+
+    static inline const fs::path golden = AURORE_GOLDEN_DIR;
+    const fs::path root = scratch("d\xC3\xA9p\xC3\xB4t \"a\" $b");
+};
+
+TEST_CASE("Scenarios launch the editor beside the tool and never take a crash for a pass",
+          "[cli][automation]") {
+    const FakeRepository repository;
+    const std::string file = "sc\xC3\xA8ne 'x' $HOME.json";
+    const auto passed = repository.run({"A=1"}, {"scenario", "run", file});
+    CHECK(passed.code == 0);
+    CHECK(passed.reply.at("exit_code") == 0);
+    CHECK(content(repository.root / "arguments.txt") ==
+          "--scenario\n" + file + "\n--out\n" + file + ".out\n");
+
+    const auto failed = repository.run({"FAKE_EXIT=7"}, {"scenario", "run", file});
+    CHECK(failed.code == 1);
+    CHECK(failed.reply.at("exit_code") == 7);
+    const auto crashed = repository.run({"FAKE_SIGNAL=SEGV"}, {"scenario", "run", file});
+    CHECK(crashed.code == 2);
+    CHECK(crashed.reply.at("error").get<std::string>().contains("Segmentation fault"));
+
+    fs::remove(repository.root / "aurore_editor");
+    const auto missing = repository.run({"A=1"}, {"scenario", "run", file});
+    CHECK(missing.code == 2);
+    CHECK(missing.reply.at("error").get<std::string>().contains("cannot find aurore_editor"));
     CHECK(aurore_tool({"run", "caf\xE9"}).code == 2);
+}
+
+TEST_CASE("Golden images on a Mac match their own set and look like the Windows set",
+          "[cli][golden]") {
+    const FakeRepository repository;
+    const auto noon = [](const Outcome& outcome) { return outcome.reply.at("scenes").at("noon"); };
+    repository.references("noon", "noon");
+    const auto same = repository.noon("noon");
+    CHECK(same.code == 0);
+    CHECK(noon(same).at("changed") == 0);
+    CHECK_FALSE(same.reply.contains("exact"));
+
+    const auto different = repository.noon("sunset");
+    CHECK(different.code == 1);
+    CHECK(fs::is_regular_file(repository.root / noon(different).at("map").get<std::string>()));
+    CHECK(noon(different).contains("windows_map"));
+
+    // Its own reference followed a fault that is visible against Windows.
+    repository.references("sunset", "noon");
+    const auto drifted = repository.noon("noon");
+    CHECK(drifted.code == 1);
+    CHECK(noon(drifted).at("changed") == 0);
+    CHECK(noon(drifted).at("flip_worst_tile").at("value") > drifted.reply.at("max_flip_tile"));
+
+    // Shader validation changes pixels, so only what is visible counts.
+    repository.references("noon", "sunset");
+    CHECK(repository.noon("noon").code == 1);
+    const auto validated = repository.noon("noon", "MTL_SHADER_VALIDATION=1");
+    CHECK(validated.code == 0);
+    CHECK(validated.reply.at("exact").get<std::string>().contains("not compared"));
+    CHECK_FALSE(noon(validated).contains("changed"));
+    CHECK(repository.noon("sunset", "MTL_SHADER_VALIDATION=1").code == 1);
+
+    // A case may allow its Mac set more than the Windows set (KI-0029).
+    const auto file = repository.root / "tests/golden/suite.json";
+    auto suite = json::parse(content(file));
+    suite["noon"]["metal"] = {{"max_changed", 1920 * 1080}, {"max_error", 255}};
+    std::ofstream(file) << suite.dump();
+    const auto allowed = repository.noon("noon");
+    CHECK(allowed.code == 0);
+    CHECK(noon(allowed).at("changed") > 0);
+    suite["noon"]["metal"]["max_changed"] = 0;
+    std::ofstream(file) << suite.dump();
+    CHECK(repository.noon("noon").code == 1);
+
+    const auto crashed = repository.noon("noon", "FAKE_SIGNAL=ABRT");
+    CHECK(crashed.code == 2);
+    CHECK(crashed.reply.at("passed") == false);
+}
+
+TEST_CASE("A golden update on a Mac writes its own set only", "[cli][golden]") {
+    const FakeRepository repository;
+    repository.references("sunset", "sunset");
+    const auto image = "FAKE_IMAGE=" + utf8(FakeRepository::image("noon"));
+    const auto golden = repository.root / "tests/golden";
+    const auto refused = repository.run({image, "MTL_SHADER_VALIDATION=1"}, {"golden", "update"});
+    CHECK(refused.code == 2);
+    CHECK(content(golden / "metal/noon.png") == content(FakeRepository::image("sunset")));
+
+    const auto updated = repository.run({image}, {"golden", "update"});
+    CHECK(updated.code == 0);
+    CHECK(updated.reply.at("updated").size() == 9);
+    CHECK(content(golden / "metal/noon.png") == content(FakeRepository::image("noon")));
+    CHECK(content(golden / "metal/fog.png") == content(FakeRepository::image("noon")));
+    CHECK(content(golden / "noon.png") == content(FakeRepository::image("sunset")));
+    CHECK_FALSE(fs::exists(golden / "fog.png"));
 }
 
 TEST_CASE("A killed process leaves an endpoint that is reported as unavailable",

@@ -260,11 +260,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: .git/lfs
-          key: lfs-${{ hashFiles('tests/golden/*.png') }}
+          key: lfs-${{ hashFiles('tests/golden/**/*.png') }}
       - name: Materialize golden images
         shell: pwsh
         run: |
-          git lfs pull --include "tests/golden/*.png"
+          git lfs pull --include "tests/golden/**"
           if ($LASTEXITCODE -ne 0) { throw "git lfs pull failed: $LASTEXITCODE" }
       - name: Set up the Windows toolchain
         uses: ./.github/actions/setup-windows
@@ -397,11 +397,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, verified official tag
         with:
           path: .git/lfs
-          key: lfs-${{ hashFiles('tests/golden/*.png') }}
+          key: lfs-${{ hashFiles('tests/golden/**/*.png') }}
       - name: Materialize golden images
         run: |
           git lfs install --local
-          git lfs pull --include "tests/golden/*.png"
+          git lfs pull --include "tests/golden/**"
       - name: Set up the macOS toolchain
         uses: ./.github/actions/setup-macos
       - name: Restore dependency and compiler caches

@@ -71,6 +71,10 @@ std::uint32_t launch_editor(std::span<const std::string> args) {
     return code;
 }
 
+GoldenSet golden_set() {
+    return {};
+}
+
 bool binary_stdio() {
     return _setmode(_fileno(stdin), _O_BINARY) != -1 && _setmode(_fileno(stdout), _O_BINARY) != -1;
 }
