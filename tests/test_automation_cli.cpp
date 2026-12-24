@@ -173,9 +173,11 @@ TEST_CASE("Golden runs started together never share a folder", "[cli][golden]") 
     constexpr std::size_t kRuns = 8;
     constexpr std::size_t kFolders = 25;
     std::vector<std::future<std::vector<fs::path>>> runs;
+    runs.reserve(kRuns);
     for (std::size_t run = 0; run < kRuns; ++run) {
         runs.push_back(std::async(std::launch::async, [&parent] {
             std::vector<fs::path> mine;
+            mine.reserve(kFolders);
             for (std::size_t i = 0; i < kFolders; ++i) {
                 mine.push_back(aurore::cli::create_run_folder(parent, 1000)); // the same instant
             }
