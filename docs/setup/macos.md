@@ -2,8 +2,8 @@
 
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
-build of the engine modules, the [editor](#editor), the shader tools, the CLI and two samples. The Metal backend implements the whole RHI and passes the GPU conformance suite (M47).
-M48 is in progress: the editor, scenarios and golden images run on the Mac. The other samples and the performance work remain.
+build of the engine modules, the [editor](#editor), the shader tools, the CLI and the [samples](#samples). The Metal backend implements the whole RHI and passes the GPU conformance suite (M47).
+M48 is in progress: the editor, scenarios, golden images and samples run on the Mac. The performance work remains.
 
 ## Requirements
 
@@ -125,6 +125,25 @@ build/macos-debug/tools/aurore_cli/aurore golden compare
   `grass` and `foliage` allow a few pixels ([KI-0029](../known-issues.md#ki-0029--two-vegetation-scenes-do-not-repeat-every-pixel-on-a-mac)).
 - **Validation:** a Debug build turns Metal's API validation on. With `MTL_SHADER_VALIDATION=1` as well, only the FLIP limit applies, because shader validation changes some pixels. The report says so.
 - **Update:** `aurore golden update` writes the Mac set only, and refuses to run with shader validation.
+
+### Samples
+
+The samples are those of Windows, plus `mac_platform_demo`. Each is in `build/macos-debug/samples/<name>/<name>`; start them from the root of the repository.
+This one shows nine lit spheres with moving lights and shadows. H shows the lights of each cluster, G turns the shadows off and on, Escape quits:
+
+```bash
+MTL_DEBUG_LAYER=1 build/macos-debug/samples/lighting_demo/lighting_demo
+```
+
+These two end by themselves with exit code 0. The first compares the GPU's sky and fog with the CPU reference and prints `PASSED`:
+
+```bash
+MTL_DEBUG_LAYER=1 build/macos-debug/samples/atmosphere_check/atmosphere_check
+```
+
+```bash
+MTL_DEBUG_LAYER=1 build/macos-debug/samples/volume_demo/volume_demo --frames 60
+```
 
 ### Metal backend
 

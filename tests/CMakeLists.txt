@@ -261,7 +261,7 @@ endif()
 set(_aurore_shader_dirs "\"${CMAKE_BINARY_DIR}/engine/scene_renderer/shaders\"")
 # Shaders that no other target of this configuration builds, compiled here for that walk only.
 set(_aurore_layout_shaders "")
-if (AURORE_BUILD_SAMPLES AND NOT APPLE)
+if (AURORE_BUILD_SAMPLES)
     foreach (_aurore_sample IN ITEMS atmosphere_check volume_demo)
         string(APPEND _aurore_shader_dirs ", \"${CMAKE_BINARY_DIR}/samples/${_aurore_sample}/shaders\"")
         add_dependencies(aurore_shader_tests ${_aurore_sample}_shaders)

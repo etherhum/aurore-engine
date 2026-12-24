@@ -173,7 +173,7 @@
     {
         "host": "mac",
         "source": "mac_platform_demo",
-        "reason": "The Mac window sample, run hidden. The Windows samples need a GPU.",
+        "reason": "The Mac window sample, run hidden. The other samples need a GPU or stay open.",
         "check": "CTest mac_platform_demo in macos-debug"
     }
 ]
