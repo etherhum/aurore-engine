@@ -25,7 +25,6 @@
 #include <aurore/scene_renderer/scene_renderer.hpp>
 
 #include <cstdint>
-#include <imgui.h>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -38,10 +37,10 @@
 
 namespace aurore::editor {
 
-// What the UI can show for one preview: an ImGui texture once the preview was rendered, else the
+// What the UI can show for one preview: an image once the preview was rendered, else the
 // state that selects the placeholder.
 struct PreviewImage {
-    ImTextureID texture = 0;
+    ui::ImageToken texture = ui::kNoImage;
     ThumbnailState state = ThumbnailState::Pending;
 };
 
@@ -49,7 +48,7 @@ class AssetPreview {
 public:
     // In pixels: enough for a row of the list at 200%, where it shows 96.
     static constexpr std::uint32_t kThumbnailSize = 128;
-    // In ImGui units: the pane's image has that many times the display's scale in pixels.
+    // In display units: the pane's image has that many times the display's scale in pixels.
     static constexpr std::uint32_t kPaneSize = 256;
     // `plain_material` shades meshes and textures (the editor's default material slot and white
     // texture). `images` names the images for the UI and must outlive this object. Throws when the
@@ -75,7 +74,7 @@ public:
     [[nodiscard]] PreviewImage thumbnail(const PreviewKey& key);
     // The preview pane for `key` (nullopt: nothing selected). A changed key shows the
     // placeholder until the new preview is rendered. The pane is rendered before any thumbnail.
-    // `framebuffer_scale` is ImGui's; another one than last frame's draws the pane again.
+    // `framebuffer_scale` is the display's; another one than last frame's draws the pane again.
     [[nodiscard]] PreviewImage pane(const std::optional<PreviewKey>& key, float framebuffer_scale);
 
     // ---- Around Device::render_frame ----

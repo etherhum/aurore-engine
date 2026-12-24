@@ -40,6 +40,8 @@ ImGuiPlatform::ImGuiPlatform(platform::Window& window, const bool& input_blocked
             return result != 0;
         });
     ImGui_ImplWin32_Init(native.window);
+    // The editor has one system window.
+    ImGui::GetIO().BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
 }
 
 ImGuiPlatform::~ImGuiPlatform() {

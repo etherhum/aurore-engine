@@ -12,7 +12,7 @@ namespace aurore::editor {
 // combo over the project's environments plus None, the intensity, the yaw in degrees about +Y and
 // the show-as-background flag, and a status line. Every edit goes through environment_authoring
 // (one undo step each; a drag or a typed value is one step). Call once per frame after
-// draw_scene_io_panel, between ImGui::NewFrame() and ImGui::Render(); it appends to the same
+// draw_scene_io_panel, between kit::begin_frame() and kit::end_frame(); it appends to the same
 // window.
 void draw_environment_section(scene_io::Scene& scene, EditHistory& history,
                               const assets::AssetCatalog& catalog, const EnvironmentStatus& status);

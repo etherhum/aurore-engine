@@ -128,7 +128,7 @@ void AssetPreview::begin_frame(const assets::AssetCatalog& catalog) {
 
 PreviewImage AssetPreview::image_of(const Target& target, ThumbnailState state) const {
     if (state == ThumbnailState::Ready && target.token != ui::kNoImage) {
-        return {.texture = static_cast<ImTextureID>(target.token), .state = ThumbnailState::Ready};
+        return {.texture = target.token, .state = ThumbnailState::Ready};
     }
     return {.texture = 0,
             .state = state == ThumbnailState::Ready ? ThumbnailState::Pending : state};

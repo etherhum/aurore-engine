@@ -189,7 +189,7 @@ void register_menu_commands(CommandRegistry& registry, std::function<MenuState()
 
 // Draws the main menu bar (File, Edit, Create, View, Play, then the Play/Pause/Step/Stop controls
 // and the mode label on the bar itself) and returns the command the user activated
-// this frame. Call once per frame after ImGui::NewFrame() and before the dockspace, so the dock
+// this frame. Call once per frame after kit::begin_frame() and before the dockspace, so the dock
 // layout's work area already excludes the bar. Items are disabled per `command_enabled`.
 [[nodiscard]] std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state);
 

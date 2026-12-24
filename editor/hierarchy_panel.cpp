@@ -4,13 +4,15 @@
 #include <aurore/world/components.hpp>
 #include <aurore/world/hierarchy_components.hpp>
 
-#include <imgui.h>
 #include <string>
 #include <vector>
 
 #include "edit_history.hpp"
 #include "entity_name.hpp"
+#include "kit/drag_drop.hpp"
 #include "kit/icons.hpp"
+#include "kit/input.hpp"
+#include "kit/menus.hpp"
 #include "kit/widgets.hpp"
 #include "selection_state.hpp"
 
@@ -20,7 +22,7 @@ namespace {
 
 // Drag-and-drop payload identifier (spec 0013 T005, R5) - carries the
 // dragged entity's raw handle, not a pointer/index into anything that
-// could dangle (ImGui itself copies the payload buffer verbatim).
+// could dangle (the interface keeps a copy).
 constexpr const char* kEntityDragDropPayloadType = "AURORE_HIERARCHY_ENTITY";
 
 void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::Entity& to_delete,
@@ -28,76 +30,54 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
                       HierarchyActions& actions) {
     ecs::Registry& registry = current_scene.registry();
 
-    ImGui::PushID(static_cast<int>(entity.index));
+    const kit::Scope id = kit::ids(static_cast<int>(entity.index));
 
     const bool has_children = registry.has<world::Children>(entity) &&
                               !registry.get<world::Children>(entity).children.empty();
 
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth |
-                               ImGuiTreeNodeFlags_DefaultOpen;
-    if (!has_children) {
-        flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-    }
-    const bool selected = entity == frame_selected;
-    if (selected) {
-        flags |= ImGuiTreeNodeFlags_Selected;
-        kit::begin_selected_row();
-    }
-
-    // Verbatim text via the format overload: a name containing "##"/"###" is shown
-    // as typed instead of being parsed as an ImGui ID suffix. The enclosing PushID
-    // keeps rows unique even when names repeat.
     const std::string label = entity_label(registry, entity);
-    const bool node_open = ImGui::TreeNodeEx("entity", flags, "%s", label.c_str());
-    if (selected) {
-        kit::end_selected_row();
-    }
-    if (ImGui::IsItemClicked()) {
+    const kit::Scope children_open = kit::tree_row(
+        "entity", label, {.selected = entity == frame_selected, .leaf = !has_children});
+    if (kit::item_clicked()) {
         selection.select(registry, entity);
         frame_selected = entity;
     }
 
     // Drag-and-drop reparenting (R5) - source: any node can be dragged.
-    if (ImGui::BeginDragDropSource()) {
-        ImGui::SetDragDropPayload(kEntityDragDropPayloadType, &entity, sizeof(ecs::Entity));
-        ImGui::TextUnformatted(label.c_str());
-        ImGui::EndDragDropSource();
+    if (const kit::Scope source = kit::drag_source(kEntityDragDropPayloadType, entity)) {
+        kit::text(label);
     }
     // Target: dropping onto a node reparents the dragged entity under it as one undoable
     // edit. The history refuses a drop onto the entity itself or onto one of its descendants
     // (it would build a Parent cycle, KI-0016): nothing changes and nothing is recorded.
-    if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload =
-                ImGui::AcceptDragDropPayload(kEntityDragDropPayloadType)) {
-            const ecs::Entity dragged = *static_cast<const ecs::Entity*>(payload->Data);
-            static_cast<void>(history.reparent(current_scene, dragged, entity));
+    if (const kit::Scope target = kit::drop_target();
+        target && kit::drop(kEntityDragDropPayloadType) == kit::Drop::Released) {
+        if (const auto dragged = kit::dragged<ecs::Entity>(kEntityDragDropPayloadType)) {
+            static_cast<void>(history.reparent(current_scene, *dragged, entity));
         }
-        ImGui::EndDragDropTarget();
     }
 
-    if (ImGui::BeginPopupContextItem()) {
-        kit::popup_background();
-        if (ImGui::MenuItem("Create Child Entity")) {
+    if (const kit::Scope menu = kit::context_menu()) {
+        if (kit::menu_item("Create Child Entity")) {
             frame_selected = history.create(current_scene, selection, entity);
         }
-        if (ImGui::MenuItem("Duplicate")) {
+        if (kit::menu_item("Duplicate")) {
             const ecs::Entity copy = history.duplicate(current_scene, selection, entity);
             if (copy != ecs::kNullEntity) {
                 frame_selected = copy;
             }
         }
-        if (ImGui::MenuItem("Frame Selected")) {
+        if (kit::menu_item("Frame Selected")) {
             selection.select(registry, entity);
             frame_selected = entity;
             actions.frame_selected = true;
         }
-        if (ImGui::MenuItem("Delete")) {
+        if (kit::menu_item("Delete")) {
             to_delete = entity;
         }
-        ImGui::EndPopup();
     }
 
-    if (has_children && node_open) {
+    if (children_open) {
         // A copy - deletion/reparenting below can mutate this entity's
         // own Children list mid-iteration (a child dragged onto a
         // sibling, or deleted via its own context menu this same
@@ -107,10 +87,7 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
             draw_entity_node(current_scene, child, to_delete, selection, history, frame_selected,
                              actions);
         }
-        ImGui::TreePop();
     }
-
-    ImGui::PopID();
 }
 
 } // namespace
@@ -118,7 +95,10 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
 HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionState& selection,
                                       EditHistory& history) {
     HierarchyActions actions;
-    ImGui::Begin("Hierarchy");
+    const kit::Scope window = kit::window("Hierarchy");
+    if (!window) {
+        return actions;
+    }
 
     ecs::Registry& registry = current_scene.registry();
 
@@ -128,12 +108,12 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
                     {.icon = kit::icon::kUndo, .tooltip = "Undo", .enabled = history.can_undo()})) {
         actions.command = MenuCommand::Undo;
     }
-    ImGui::SameLine();
+    kit::same_line();
     if (kit::button("##redo",
                     {.icon = kit::icon::kRedo, .tooltip = "Redo", .enabled = history.can_redo()})) {
         actions.command = MenuCommand::Redo;
     }
-    ImGui::SameLine();
+    kit::same_line();
 
     // Cache only this draw's validated value; SelectionState remains the authority.
     ecs::Entity frame_selected = selection.selected(registry);
@@ -143,12 +123,12 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
     }
     // Lights are created like an entity: a child of the selection (or a root), one undoable
     // entry, selected on creation (ADR-0020 section 7).
-    ImGui::SameLine();
+    kit::same_line();
     if (kit::button("##directional",
                     {.icon = kit::icon::kSun, .tooltip = "Create a directional light"})) {
         actions.command = MenuCommand::CreateDirectionalLight;
     }
-    ImGui::SameLine();
+    kit::same_line();
     if (kit::button("##point", {.icon = kit::icon::kLight, .tooltip = "Create a point light"})) {
         actions.command = MenuCommand::CreatePointLight;
     }
@@ -176,21 +156,18 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
 
     // A blank area below the tree also accepts drops, to reparent an
     // entity back to being a root (drop anywhere not on another node).
-    ImGui::Dummy(ImGui::GetContentRegionAvail());
-    if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload =
-                ImGui::AcceptDragDropPayload(kEntityDragDropPayloadType)) {
-            const ecs::Entity dragged = *static_cast<const ecs::Entity*>(payload->Data);
-            static_cast<void>(history.reparent(current_scene, dragged, ecs::kNullEntity));
+    kit::space(kit::available());
+    if (const kit::Scope target = kit::drop_target();
+        target && kit::drop(kEntityDragDropPayloadType) == kit::Drop::Released) {
+        if (const auto dragged = kit::dragged<ecs::Entity>(kEntityDragDropPayloadType)) {
+            static_cast<void>(history.reparent(current_scene, *dragged, ecs::kNullEntity));
         }
-        ImGui::EndDragDropTarget();
     }
 
     if (to_delete != ecs::kNullEntity) {
         static_cast<void>(history.erase(current_scene, selection, to_delete));
     }
 
-    ImGui::End();
     return actions;
 }
 

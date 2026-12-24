@@ -37,6 +37,8 @@ ImGuiPlatform::ImGuiPlatform(platform::Window& window, const bool& input_blocked
     if (!ImGui_ImplSDL3_InitForMetal(platform::sdl::sdl_window(window))) {
         throw std::runtime_error("ImGuiPlatform: the SDL3 backend did not start");
     }
+    // The editor has one system window.
+    ImGui::GetIO().BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
     platform::sdl::set_ui_event_hook(window, [&input_blocked](const SDL_Event& event) {
         if (!input_blocked || !is_blocked_input(event.type)) {
             ImGui_ImplSDL3_ProcessEvent(&event);

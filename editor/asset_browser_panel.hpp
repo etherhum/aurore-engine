@@ -22,7 +22,7 @@ namespace aurore::editor {
 class AssetBrowserPanel {
 public:
     // Draws the window while `open`; the close button clears it. Call once per frame between
-    // ImGui::NewFrame() and ImGui::Render(), after AssetPreview::begin_frame.
+    // kit::begin_frame() and kit::end_frame(), after AssetPreview::begin_frame.
     void draw(const assets::AssetCatalog& catalog, const residency::ResidencyManager& residency,
               const std::function<assets::RescanResult()>& rescan_project, AssetPreview& previews,
               bool& open);

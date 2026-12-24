@@ -22,16 +22,6 @@
 #include <aurore/world/vegetation.hpp>
 #include <aurore/world/world_transform.hpp>
 
-#include "scene_assets.hpp"
-
-// ImGuizmo.h requires imgui.h's types (ImDrawList, ImVec2, etc.) to
-// already be visible - clang-format's include-sorting would otherwise
-// alphabetize ImGuizmo.h before imgui.h and break the build.
-// clang-format off
-#include <imgui.h>
-#include <ImGuizmo.h>
-// clang-format on
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -74,7 +64,10 @@
 #include "imgui_platform.hpp"
 #include "input_panel.hpp"
 #include "inspector_panel.hpp"
-#include "kit/fonts.hpp"
+#include "kit/frame.hpp"
+#include "kit/gizmo.hpp"
+#include "kit/input.hpp"
+#include "kit/menus.hpp"
 #include "kit/style.hpp"
 #include "light_feed.hpp"
 #include "light_marker.hpp"
@@ -85,6 +78,7 @@
 #include "play_session.hpp"
 #include "preview_geometry.hpp"
 #include "project_files.hpp"
+#include "scene_assets.hpp"
 #include "scene_draws.hpp"
 #include "scene_io_panel.hpp"
 #include "selection_state.hpp"
@@ -438,10 +432,7 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         return view_panels_[static_cast<std::size_t>(*rendered_view_)]->capture_view();
     });
     register_window_capture_command(commands_, [this]() -> std::optional<CapturedView> {
-        ImDrawData* const data = ImGui::GetDrawData(); // of the frame just drawn
-        auto image = data != nullptr
-                         ? ui_renderer_->capture(*data, kit::linear(kit::style().window))
-                         : std::nullopt;
+        auto image = ui_renderer_->capture(kit::linear(kit::style().window));
         if (!image) {
             return std::nullopt;
         }
@@ -477,31 +468,20 @@ bool EditorApp::open_project() {
 }
 
 bool EditorApp::initialize_imgui() {
-
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    if (scenario_) {
-        io.IniFilename = nullptr;
-    }
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-    // Image/gizmo drags edit scene content; title bars and tabs still move panels.
-    io.ConfigWindowsMoveFromTitleBarOnly = true;
-    kit::apply_style();
-    static_cast<void>(kit::load_fonts(AURORE_EDITOR_FONTS_DIR)); // logs a missing file
+    // A scenario has no settings file.
+    constexpr const char* kLayoutFile = "imgui.ini";
+    kit::create_context(scenario_ ? nullptr : kLayoutFile, AURORE_EDITOR_FONTS_DIR);
     // Only a genuinely fresh settings state gets the initial dock arrangement; any
     // existing imgui.ini (even a floating-only one) is a user layout, left untouched.
-    // A scenario has no settings file: it gets the arrangement when it captures the window.
+    // A scenario gets the arrangement when it captures the window.
     apply_initial_layout_ =
-        scenario_
-            ? std::ranges::any_of(scenario_->frames, &ScenarioFrame::capture_window)
-            : editor::dock_settings_are_fresh(io.IniFilename != nullptr ? io.IniFilename : "");
+        scenario_ ? std::ranges::any_of(scenario_->frames, &ScenarioFrame::capture_window)
+                  : editor::dock_settings_are_fresh(kLayoutFile);
 
-    // While the mouse is captured in Play, ImGui gets no mouse or keyboard message (ADR-0027
-    // section 6); the platform still records them for the actions, Escape and Ctrl+P.
-    // The private bridge (ADR-0047 Decision 2) is the only path of native UI events to ImGui.
+    // While the mouse is captured in Play, the interface gets no mouse or keyboard message
+    // (ADR-0027 section 6); the platform still records them for the actions, Escape and Ctrl+P. The
+    // private bridge (ADR-0047 Decision 2) is the only path of native UI events to ImGui.
     imgui_platform_ = std::make_unique<editor::ImGuiPlatform>(app_.window(), imgui_input_blocked_);
-    io.BackendFlags &= ~ImGuiBackendFlags_PlatformHasViewports;
 
     // The renderer over the RHI (ADR-0047 Decision 3): ImGui's textures, the views' and the
     // previews' image tokens, and the draws recorded into the swapchain's rendering.
@@ -649,20 +629,9 @@ EditHistory& EditorApp::active_history() {
 }
 
 void EditorApp::block_imgui_input(bool blocked) {
-    constexpr ImGuiConfigFlags kCapturedFlags = ImGuiConfigFlags_NoMouse |
-                                                ImGuiConfigFlags_NoKeyboard |
-                                                ImGuiConfigFlags_NoMouseCursorChange;
     imgui_input_blocked_ = blocked;
-    // The capturing click's button-up never reaches ImGui while blocked: no button stays held.
-    ImGuiIO& io = ImGui::GetIO();
-    for (int button = 0; button < ImGuiMouseButton_COUNT; ++button) {
-        io.AddMouseButtonEvent(button, false);
-    }
-    if (blocked) {
-        ImGui::GetIO().ConfigFlags |= kCapturedFlags;
-    } else {
-        ImGui::GetIO().ConfigFlags &= ~kCapturedFlags;
-    }
+    // The capturing click's button-up never arrives while blocked: no button stays held.
+    kit::block_input(blocked);
 }
 
 void EditorApp::release_capture(CaptureRelease reason) {
@@ -1149,7 +1118,7 @@ MenuState EditorApp::current_menu_state() {
                              .show_all_colliders = show_all_colliders_,
                              .half_resolution = user_settings_.half_resolution,
                              .quality = quality_,
-                             .gizmo_active = ImGuizmo::IsUsing(),
+                             .gizmo_active = kit::gizmo_active(),
                              .playing = play_session_.playing(),
                              .paused = play_session_.paused()};
 }
@@ -1388,8 +1357,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // captured only releases; Pause, Stop, focus loss, minimizing and the window's own
     // release always release.
     const bool escape_pressed =
-        input.was_pressed(Key::Escape) && !ImGui::GetIO().WantTextInput &&
-        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        input.was_pressed(Key::Escape) && !kit::wants_text() && !kit::popup_open();
     const editor::CaptureFrame capture_frame{.playing = play_session_.playing(),
                                              .paused = play_session_.paused(),
                                              .focused = app_.window().has_focus(),
@@ -1452,7 +1420,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     if (play_session_.playing()) {
         const editor::ActionRouting routing =
             editor::route_actions(play_capture_.captured(), play_session_.playing(),
-                                  play_session_.paused(), ImGui::GetIO().WantTextInput);
+                                  play_session_.paused(), kit::wants_text());
         const editor::FrameActions frame_actions =
             step ? FrameActions{.keyboard_mouse = {}, .gamepad = {}, .combined = step->actions}
                  : editor::resolve_frame_actions(input, routing, delta_seconds);
@@ -1564,16 +1532,14 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         view_camera.fov_radians, view_camera.aspect, view_camera.near_plane, view_camera.far_plane);
 
     imgui_platform_->new_frame();
-    ImGui::NewFrame();
-    ImGuizmo::BeginFrame();
+    kit::begin_frame();
     // Before the dockspace, so the fresh dock layout's work area already excludes the bar.
     const std::optional<editor::MenuCommand> menu_command =
         editor::draw_main_menu_bar(current_menu_state());
 
-    const ImGuiID dockspace_id =
-        ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+    const kit::DockNode dock_space = kit::dock_space();
     if (apply_initial_layout_ &&
-        editor::apply_fresh_dock_layout(dockspace_id, scenario_.has_value())) {
+        editor::apply_fresh_dock_layout(dock_space, scenario_.has_value())) {
         apply_initial_layout_ = false;
     }
     // The terrain tool (0037:T003a) is on while its switch is, the selection is the drawn
@@ -1624,7 +1590,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         if (texel.has_value() && play_session_.playing() && !play_session_.paused()) {
             if (play_capture_.click_in_view(capture_frame)) {
                 const editor::ViewportImageRegion& image = panel->image_region();
-                // ImGui's units are not pixels on a Retina display.
+                // The interface's units are not pixels on a Retina display.
                 const float scale = app_.window().geometry().pixel_scale();
                 app_.window().capture_cursor(static_cast<int>(image.min.x * scale),
                                              static_cast<int>(image.min.y * scale),
@@ -1842,19 +1808,18 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // Evaluated after every widget above so the active-item/popup state is this frame's;
     // a key never acts while a text field, any active item, an open popup or a gizmo drag
     // owns the input (ADR-0018 section 3).
-    const ImGuiIO& frame_io = ImGui::GetIO();
+    const kit::Modifiers keys = kit::modifiers();
     const bool shortcuts_open =
-        !frame_io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
-        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-    const bool duplicate_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
-                               !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_D, false);
-    // ImGui reports Cmd as KeyCtrl on a Mac, so these are Cmd+D, Cmd+Z... there (menu_shortcut).
+        !kit::wants_text() && !kit::any_item_active() && !kit::gizmo_active() && !kit::popup_open();
+    const bool duplicate_key =
+        shortcuts_open && keys.command && !keys.alt && !keys.shift && kit::letter_pressed('D');
+    // The command key is Cmd on a Mac, so these are Cmd+D, Cmd+Z... there (menu_shortcut).
     // Undo/redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo (same gating as every shortcut).
-    const bool undo_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
-                          !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false);
-    const bool redo_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
-                          ((!frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Y, false)) ||
-                           (frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, false)));
+    const bool undo_key =
+        shortcuts_open && keys.command && !keys.alt && !keys.shift && kit::letter_pressed('Z');
+    const bool redo_key =
+        shortcuts_open && keys.command && !keys.alt &&
+        ((!keys.shift && kit::letter_pressed('Y')) || (keys.shift && kit::letter_pressed('Z')));
     if (undo_key) {
         static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Undo)));
     } else if (redo_key) {
@@ -1864,16 +1829,15 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Duplicate)));
     }
     // Ctrl+P toggles Play and Stop (ADR-0026 section 5), after the panels like the menu.
-    const bool play_key = shortcuts_open && frame_io.KeyCtrl && !frame_io.KeyAlt &&
-                          !frame_io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_P, false);
+    const bool play_key =
+        shortcuts_open && keys.command && !keys.alt && !keys.shift && kit::letter_pressed('P');
     if (play_key) {
         static_cast<void>(
             run_command(editor::command_name(editor::play_toggle_command(current_menu_state()))));
     }
 
     // Frame Selected: the F key (no Ctrl/Alt) or the Hierarchy context entry.
-    const bool frame_key = shortcuts_open && !frame_io.KeyCtrl && !frame_io.KeyAlt &&
-                           ImGui::IsKeyPressed(ImGuiKey_F, false);
+    const bool frame_key = shortcuts_open && !keys.command && !keys.alt && kit::letter_pressed('F');
     if (hierarchy_actions.frame_selected || frame_key) {
         static_cast<void>(run_command(editor::command_name(editor::MenuCommand::FrameSelected)));
     }
@@ -1883,7 +1847,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             return run_command(name, arguments);
         });
     }
-    ImGui::Render();
+    kit::end_frame();
 
     // The rendered view's CPU frame stage (draw list, camera at the extent actually rendered,
     // lights), before the GPU frame. The renderer owns the single lighting-pass state, so no
@@ -1990,7 +1954,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     asset_preview_->prepare_frame();
     // ImGui's texture requests and the translated draws, before the frame records (a texture
     // creation must not run inside render_frame).
-    ui_renderer_->prepare(*ImGui::GetDrawData());
+    ui_renderer_->prepare();
     const bool submitted = device_->render_frame([&](rhi::CommandList& cmd) {
         transients_->begin_frame();
         // The preview image (at most one) before the views' passes; its renderer has its own frame
@@ -2053,7 +2017,7 @@ void EditorApp::shutdown() {
     // ImGui's textures, the UI buffers and pipeline (deferred by the device), before the context.
     ui_renderer_.reset();
     imgui_platform_.reset();
-    ImGui::DestroyContext();
+    kit::destroy_context();
 
     AURORE_LOG_INFO("Editor", "Editor exiting cleanly.");
 }

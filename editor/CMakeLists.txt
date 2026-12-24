@@ -85,14 +85,13 @@ target_link_libraries(aurore_editor_core
 # The ImGui renderer over the RHI (0047:T012): the only ImGui-linked library besides the editor.
 # Its tests need no editor executable either.
 find_package(imgui CONFIG REQUIRED)
+find_package(imguizmo CONFIG REQUIRED)
 add_subdirectory(ui)
 add_subdirectory(kit)
 
 if (NOT AURORE_BUILD_EDITOR)
     return()
 endif()
-
-find_package(imguizmo CONFIG REQUIRED)
 
 add_executable(aurore_editor
     main.cpp
@@ -122,8 +121,6 @@ target_link_libraries(aurore_editor
         aurore_editor_ui
         aurore_engine
         aurore_compiler_options
-        imgui::imgui
-        imguizmo::imguizmo
 )
 if (APPLE)
     find_package(SDL3 CONFIG REQUIRED)

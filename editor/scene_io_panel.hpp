@@ -16,12 +16,12 @@ struct SceneIoAction {
     bool load_clicked = false;
 };
 
-// Draws the docked "Scene" ImGui panel (spec 0012-editor-shell T005,
+// Draws the docked "Scene" panel (spec 0012-editor-shell T005,
 // R4/R8): a text input for the file path (`path_buffer`, caller-owned
 // so it persists across frames and the caller controls its initial
 // default value - spec.md's "Open questions" recommendation of a
 // simple fixed-working-file default) plus "Save"/"Load" buttons. Call
-// once per frame, between ImGui::NewFrame() and ImGui::Render(). Does
+// once per frame, between kit::begin_frame() and kit::end_frame(). Does
 // not itself call Scene::save/load - only reports which button was
 // clicked, so the caller (which owns the live Scene) performs the
 // actual I/O and handles errors (AURORE_LOG_FATAL, this project's

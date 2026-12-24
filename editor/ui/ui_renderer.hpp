@@ -93,6 +93,9 @@ public:
     // an empty display, no command, or buffers that could not grow (logged; nothing is drawn).
     bool prepare(ImDrawData& data);
 
+    // The same for the frame the current context ended last.
+    bool prepare();
+
     // Inside the rendering the UI covers (normally the swapchain's, whose extent is the
     // framebuffer prepare() saw): writes this frame slot's buffers and records the draws and
     // callbacks of the last prepare(), then restores the whole render area as the scissor.
@@ -107,6 +110,8 @@ public:
     // device's readback limit (64 MiB). Throws what image and pipeline creation throw.
     [[nodiscard]] std::optional<UiCapture> capture(ImDrawData& data,
                                                    const std::array<float, 4>& clear_color);
+    // The same for the frame the current context ended last; nothing before the first one.
+    [[nodiscard]] std::optional<UiCapture> capture(const std::array<float, 4>& clear_color);
 
     [[nodiscard]] const UiRenderStats& stats() const noexcept {
         return stats_;

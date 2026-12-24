@@ -24,13 +24,13 @@ class EditHistory;
 struct MaterialInspectorContext;
 
 // A has function reports whether an entity currently has this
-// component; a draw function renders that component's editable ImGui
+// component; a draw function renders that component's editable
 // widgets and returns true if any value changed this frame. Both are
 // small, explicit std::function adapters - not a reflection/
 // introspection system (spec 0013 R1, research.md Question 2).
 // Structurally parallel to but a separate type from
 // engine/scene_io/component_serialization.hpp's ComponentTypeEntry - one
-// renders JSON, this one renders ImGui widgets, and not every
+// renders JSON, this one draws widgets, and not every
 // serializable component necessarily wants the same UI treatment (or
 // vice versa).
 using ComponentInspectorHasFn = std::function<bool(const ecs::Registry&, ecs::Entity)>;
@@ -112,7 +112,7 @@ struct MaterialInspectorContext {
     }
 };
 
-// Draws the docked "Inspector" ImGui panel (spec 0013-editor-inspector-
+// Draws the docked "Inspector" panel (spec 0013-editor-inspector-
 // gizmos T003, R1): shows every registered component `selected` has,
 // with editable widgets for each. Shows a placeholder message if
 // `selected` is `ecs::kNullEntity`/invalid (nothing selected in the
@@ -121,7 +121,7 @@ struct MaterialInspectorContext {
 // recorded in `history`: one entry per name commit, one per transform widget interaction
 // (activation to deactivation) and the material edits of `materials` (one entry per assignment,
 // per slot change and per value interaction), never one per frame. Call once per frame, between
-// `ImGui::NewFrame()` and `ImGui::Render()`.
+// `kit::begin_frame()` and `kit::end_frame()`.
 void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                           std::uint64_t scene_epoch, EditHistory& history,
                           MaterialInspectorContext& materials);

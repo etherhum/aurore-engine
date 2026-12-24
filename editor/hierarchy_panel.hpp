@@ -21,11 +21,11 @@ struct HierarchyActions {
     std::optional<MenuCommand> command;
 };
 
-// Draws the docked "Hierarchy" ImGui panel (spec 0012-editor-shell T004,
+// Draws the docked "Hierarchy" panel (spec 0012-editor-shell T004,
 // R3; extended by spec 0013-editor-inspector-gizmos T005, R3/R4/R5):
 // walks `current_scene`'s root entities (those with no `Parent`
 // component - M11's `world::Parent`/`world::Children`) and recursively
-// renders each entity's `Children` as `ImGui::TreeNode`s, with
+// renders each entity's `Children` as rows of a tree, with
 // selection/highlight, a "Create Entity" button (root, or child of the
 // current selection) plus a per-node right-click "Create Child Entity"/
 // "Duplicate"/"Frame Selected"/"Delete" context menu (the latter reparenting the deleted
@@ -33,7 +33,7 @@ struct HierarchyActions {
 // drag-and-drop reparenting via `Scene::set_parent()`/`clear_parent()`.
 // Every structural edit made here (create, create child, duplicate, delete, reparent) goes
 // through `history`, and a header row offers Undo/Redo (disabled when unavailable).
-// Call once per frame, between `ImGui::NewFrame()` and `ImGui::Render()`.
+// Call once per frame, between `kit::begin_frame()` and `kit::end_frame()`.
 HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionState& selection,
                                       EditHistory& history);
 
