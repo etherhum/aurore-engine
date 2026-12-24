@@ -17,6 +17,12 @@ output). The `AssetId` is unchanged.
 its source-tree path (`AURORE_EDITOR_WHITE_TEXTURE`) as the bindless fallback texture of its
 default material, so `DemoColor` alone sets the albedo; it is not copied next to the samples.
 
+`fonts/` (0051:T002) holds the editor's text and icon fonts, unmodified, each with its licence:
+`Inter-Regular.ttf` (Inter 4.1, SIL Open Font License 1.1) and `Lucide.ttf` (Lucide 1.96.0, ISC;
+the icons that come from Feather are MIT). The editor loads them by their source-tree path
+(`AURORE_EDITOR_FONTS_DIR`). Sources and checksums:
+[third-party notices](../docs/setup/third-party-notices.md).
+
 ## glTF test fixtures
 
 The glTF fixtures under [`tests/fixtures/gltf/`](../tests/fixtures/gltf/README.md) (0020:T002)

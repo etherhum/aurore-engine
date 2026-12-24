@@ -1,98 +1,33 @@
 #include "style.hpp"
 
 #include <cmath>
-#include <cstdlib>
 #include <imgui.h>
-#include <string_view>
 
 namespace aurore::editor::kit {
 
 namespace {
 
-// Neutral greys with a blue accent, medium density.
-constexpr Style kGraphite{
-    .window = rgb(0x17181B),
-    .panel = rgb(0x212327),
-    .popup = rgb(0x292B30),
-    .field = rgb(0x15161A),
-    .field_hovered = rgb(0x1B1D22),
-    .field_active = rgb(0x101114),
-    .control = rgb(0x31343A),
-    .control_hovered = rgb(0x3D4149),
-    .control_active = rgb(0x292C31),
-    .border = rgb(0x3A3D44),
-    .shadow = rgb(0x000000).with_alpha(150),
-    .text = rgb(0xE4E6EA),
-    .text_muted = rgb(0x979CA6),
-    .accent = rgb(0x3F7DEB),
-    .accent_hovered = rgb(0x5B93F5),
-    .on_accent = rgb(0xFFFFFF),
-    .good = rgb(0x57C27A),
-    .warning = rgb(0xF0B24A),
-    .bad = rgb(0xF0695E),
-    .font_size = 16.0F,
-    .radius = 5.0F,
-    .panel_radius = 7.0F,
-    .padding = 10.0F,
-    .control_padding_x = 9.0F,
-    .control_padding_y = 4.0F,
-    .spacing_x = 8.0F,
-    .spacing_y = 6.0F,
-    .shadow_size = 18.0F,
-};
-
-// Night blue with a teal accent, round and roomy.
-constexpr Style kAurora{
-    .window = rgb(0x0B1018),
-    .panel = rgb(0x131A25),
-    .popup = rgb(0x1A2331),
-    .field = rgb(0x0C121B),
-    .field_hovered = rgb(0x111A26),
-    .field_active = rgb(0x080D14),
-    .control = rgb(0x212C3D),
-    .control_hovered = rgb(0x2C3A50),
-    .control_active = rgb(0x1B2432),
-    .border = rgb(0x2A374A),
-    .shadow = rgb(0x000308).with_alpha(190),
-    .text = rgb(0xE3EBF5),
-    .text_muted = rgb(0x8797AD),
-    .accent = rgb(0x2CC9B0),
-    .accent_hovered = rgb(0x52DEC8),
-    .on_accent = rgb(0x06201C),
-    .good = rgb(0x5CD18B),
-    .warning = rgb(0xF2BD5B),
-    .bad = rgb(0xF4736F),
-    .font_size = 17.0F,
-    .radius = 8.0F,
-    .panel_radius = 12.0F,
-    .padding = 13.0F,
-    .control_padding_x = 11.0F,
-    .control_padding_y = 5.0F,
-    .spacing_x = 9.0F,
-    .spacing_y = 8.0F,
-    .shadow_size = 28.0F,
-};
-
-// Near black without a tint, an orange accent, square and dense.
-constexpr Style kCarbon{
-    .window = rgb(0x0E0E0E),
-    .panel = rgb(0x1A1A1A),
-    .popup = rgb(0x222222),
-    .field = rgb(0x0F0F0F),
-    .field_hovered = rgb(0x161616),
-    .field_active = rgb(0x0A0A0A),
-    .control = rgb(0x2B2B2B),
-    .control_hovered = rgb(0x383838),
-    .control_active = rgb(0x222222),
-    .border = rgb(0x363636),
-    .shadow = rgb(0x000000).with_alpha(170),
-    .text = rgb(0xDADADA),
-    .text_muted = rgb(0x8E8E8E),
+// Chosen by the human on 2026-12-24 from captures of the editor (0051:T002): true black behind
+// panels that are barely raised, for OLED displays, with an orange accent, square and dense.
+constexpr Style kStyle{
+    .window = rgb(0x000000),
+    .panel = rgb(0x0B0B0B),
+    .popup = rgb(0x141414),
+    .field = rgb(0x000000),
+    .field_hovered = rgb(0x101010),
+    .field_active = rgb(0x000000),
+    .control = rgb(0x1F1F1F),
+    .control_hovered = rgb(0x2D2D2D),
+    .control_active = rgb(0x161616),
+    .border = rgb(0x2A2A2A),
+    .shadow = rgb(0x000000).with_alpha(200),
+    .text = rgb(0xDCDCDC),
+    .text_muted = rgb(0x8C8C8C),
     .accent = rgb(0xF08A24),
     .accent_hovered = rgb(0xFFA145),
     .on_accent = rgb(0x1A0E02),
     .good = rgb(0x6CC070),
-    .warning = rgb(0xE9C04F),
+    .warning = rgb(0xF2D44A),
     .bad = rgb(0xEA5F55),
     .font_size = 15.0F,
     .radius = 2.0F,
@@ -111,14 +46,8 @@ ImVec4 vec(Color color) {
 
 } // namespace
 
-// The styles the human chooses from; only the chosen one stays.
 const Style& style() {
-    static const Style& chosen = [] -> const Style& {
-        const char* name = std::getenv("AURORE_EDITOR_STYLE");
-        const std::string_view wanted = name != nullptr ? name : "";
-        return wanted == "aurora" ? kAurora : wanted == "carbon" ? kCarbon : kGraphite;
-    }();
-    return chosen;
+    return kStyle;
 }
 
 void apply_style() {
@@ -179,7 +108,7 @@ void apply_style() {
     set(ImGuiCol_Header, from.control);
     set(ImGuiCol_HeaderHovered, from.control_hovered);
     set(ImGuiCol_HeaderActive, from.control_active);
-    set(ImGuiCol_Separator, from.window);
+    set(ImGuiCol_Separator, from.border);
     set(ImGuiCol_SeparatorHovered, from.accent);
     set(ImGuiCol_SeparatorActive, from.accent_hovered);
     set(ImGuiCol_ResizeGrip, none);
@@ -188,10 +117,10 @@ void apply_style() {
     set(ImGuiCol_InputTextCursor, from.accent_hovered);
     set(ImGuiCol_TabHovered, from.control_hovered);
     set(ImGuiCol_Tab, from.window);
-    set(ImGuiCol_TabSelected, from.panel);
+    set(ImGuiCol_TabSelected, from.control);
     set(ImGuiCol_TabSelectedOverline, from.accent);
     set(ImGuiCol_TabDimmed, from.window);
-    set(ImGuiCol_TabDimmedSelected, from.panel);
+    set(ImGuiCol_TabDimmedSelected, from.control);
     set(ImGuiCol_TabDimmedSelectedOverline, from.border);
     set(ImGuiCol_DockingPreview, from.accent.with_alpha(110));
     set(ImGuiCol_DockingEmptyBg, from.window);
@@ -203,7 +132,7 @@ void apply_style() {
     set(ImGuiCol_TableBorderStrong, from.border);
     set(ImGuiCol_TableBorderLight, from.border.with_alpha(110));
     set(ImGuiCol_TableRowBg, none);
-    set(ImGuiCol_TableRowBgAlt, from.text.with_alpha(6));
+    set(ImGuiCol_TableRowBgAlt, from.popup);
     set(ImGuiCol_TextLink, from.accent_hovered);
     set(ImGuiCol_TextSelectedBg, from.accent.with_alpha(110));
     set(ImGuiCol_TreeLines, from.border);

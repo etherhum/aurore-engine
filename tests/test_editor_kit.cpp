@@ -8,6 +8,7 @@
 #include "../editor/kit/fonts.hpp"
 #include "../editor/kit/icons.hpp"
 #include "../editor/kit/style.hpp"
+#include "../editor/kit/widgets.hpp"
 #include "log_capture.hpp"
 
 using namespace aurore;
@@ -80,4 +81,68 @@ TEST_CASE("a colour of the style clears an attachment to itself", "[editor][ui]"
     CHECK(color[2] > 0.2155F);
     CHECK(color[2] < 0.2163F);
     CHECK(color[3] == 0.2F);
+}
+
+TEST_CASE("one drag in the picker of a linear colour is one edit of the widget", "[editor][ui]") {
+    const Context context;
+    kit::apply_style();
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(800.0F, 600.0F);
+    io.DeltaTime = 1.0F / 60.0F;
+
+    std::array<float, 3> color{0.25F, 0.5F, 0.5F};
+    const std::array<float, 3> start = color;
+    ImVec2 swatch;
+    int activated = 0;
+    int deactivated = 0;
+    bool active = false;
+    const auto frame = [&](ImVec2 mouse, bool down) {
+        io.AddMousePosEvent(mouse.x, mouse.y);
+        io.AddMouseButtonEvent(0, down);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+        ImGui::SetNextWindowSize(ImVec2(400.0F, 200.0F));
+        ImGui::Begin("Panel");
+        const float swatch_side = ImGui::GetFrameHeight();
+        const ImVec2 from = ImGui::GetCursorScreenPos();
+        const float width = ImGui::CalcItemWidth();
+        const bool changed = kit::color_edit("##color", color, kit::ColorNumbers::Hdr, true);
+        activated += ImGui::IsItemActivated() ? 1 : 0;
+        deactivated += ImGui::IsItemDeactivated() ? 1 : 0;
+        active = ImGui::IsItemActive();
+        swatch = ImVec2(from.x + width - (swatch_side * 0.5F), from.y + (swatch_side * 0.5F));
+        ImGui::End();
+        ImGui::Render();
+        return changed;
+    };
+
+    const ImVec2 away(700.0F, 500.0F);
+    frame(away, false);
+    frame(away, false);
+    const ImVec2 button = swatch;
+    // A click on the swatch opens the picker and changes nothing.
+    frame(button, false);
+    frame(button, true);
+    frame(button, false);
+    frame(button, false);
+    frame(button, false);
+    CHECK(color == start);
+    activated = 0;
+    deactivated = 0;
+
+    // The picker opens at the mouse; its square of saturation and value starts after the padding.
+    const float inside = kit::style().padding + 20.0F;
+    const ImVec2 first(button.x + inside, button.y + inside);
+    const ImVec2 second(first.x + 30.0F, first.y + 10.0F);
+    frame(first, false);
+    CHECK(frame(first, true));
+    CHECK(active);
+    CHECK(frame(second, true));
+    CHECK(active);
+    frame(second, false);
+    frame(second, false);
+    CHECK_FALSE(active);
+    CHECK(activated == 1);
+    CHECK(deactivated == 1);
+    CHECK(color != start);
 }
