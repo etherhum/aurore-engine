@@ -476,8 +476,8 @@ runs on `main` daily, on manual dispatch and before a milestone converges:
 
 A failed daily full run blocks the next `/next`, which selects or adds its fix
 first (ADR-0039; the `/next` check arrives with 0040:T004).
-An explicit non-executable documentation/evidence-only
-allowlist runs current mandatory scope/state/fixture checks without compiling
+An explicit non-executable allowlist of documentation, evidence and agent
+instructions (`AGENTS.md`, `CLAUDE.md`, `.agents/**/*.md`) runs current mandatory scope/state/fixture checks without compiling
 the engine; skipped checks are not claimed as passing tests.
 `scripts/ci_change_scope.ps1` names the platforms that a change needs (`none`, `windows`, `mac` or `both`), from a short
 list of files that only one host compiles. `ci.yml` starts the jobs of those platforms, and `scripts/ci_quality_gate.ps1`

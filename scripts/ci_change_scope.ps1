@@ -65,7 +65,11 @@ function Resolve-ScopeCommit([string]$Ref) {
 }
 
 function Test-DocumentationPath([string]$Path) {
-    # Keep policy/instructions full even if nested below an allowlisted tree.
+    # The agents' instructions change no build (ADR-0039, amendment of 2026-12-24).
+    if ($Path -cmatch '^(?:AGENTS|CLAUDE)\.md$' -or $Path -cmatch '^\.agents/(?:[^/]+/)*[^/]+\.md$') {
+        return $Path -cnotmatch '[\x00-\x1f\x7f\\]' -and $Path -cnotmatch '(?:^|/)\.{1,2}(?:/|$)'
+    }
+    # Instructions nested anywhere else stay full, even below an allowlisted tree.
     if ($Path -match '(?:^|/)(?:AGENTS|OMP|CLAUDE|GEMINI)\.md$') { return $false }
     if ($Path -match '[\x00-\x1f\x7f\\]' -or $Path -match '(?:^|/)\.{1,2}(?:/|$)') { return $false }
     return (
