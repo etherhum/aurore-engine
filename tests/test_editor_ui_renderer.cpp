@@ -6,6 +6,7 @@
 #include <aurore/gpu_layouts/ui.hpp>
 #include <aurore/rhi/device.hpp>
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -34,6 +35,8 @@ using editor::ui::UiFrame;
 using editor::ui::UiRenderer;
 using editor::ui::UiRenderState;
 using editor::ui::UiResetState;
+using editor::ui::UiShape;
+using editor::ui::UiShapes;
 using rhi::ScissorRect;
 
 namespace {
@@ -223,6 +226,83 @@ TEST_CASE("ImGui draw data becomes absolute 32-bit indices and framebuffer sciss
         CHECK(frame.indices[12 + i] == 4 + kVertices - 4 + kQuad[i]);
     }
     CHECK(frame.indices[12] > std::numeric_limits<std::uint16_t>::max());
+}
+
+TEST_CASE("shapes keep their place in the draw order and join when they follow each other",
+          "[editor][ui]") {
+    const Context context;
+    test::CountingDevice device;
+    device.enable_frames(true);
+    UiRenderer renderer(device);
+    const ImageToken view =
+        renderer.images().add({.image = device.create_image({.width = 8,
+                                                             .height = 8,
+                                                             .format = rhi::Format::R8G8B8A8_SRGB,
+                                                             .usage = rhi::ImageUsage::Sampled})});
+
+    ImDrawList list(ImGui::GetDrawListSharedData());
+    const auto add = [&list](ImVec4 clip, float left) {
+        UiShape shape{.rect = {left, 0.0F, left + 4.0F, 4.0F}};
+        ImDrawCmd stored = callback_command(editor::ui::shape_callback);
+        stored.ClipRect = clip;
+        stored.UserCallbackData = &shape;
+        stored.UserCallbackDataSize = sizeof(shape);
+        // As ImGui stores it: the bytes live in the list.
+        stored.UserCallbackDataOffset = list._CallbacksDataBuf.Size;
+        list._CallbacksDataBuf.resize(list._CallbacksDataBuf.Size + int{sizeof(shape)});
+        std::memcpy(list._CallbacksDataBuf.Data + stored.UserCallbackDataOffset, &shape,
+                    sizeof(shape));
+        list.CmdBuffer.push_back(stored);
+    };
+    const ImVec4 whole(0.0F, 0.0F, 16.0F, 16.0F);
+    const ImVec4 half(0.0F, 0.0F, 8.0F, 16.0F);
+    add_quad(list, whole, 0);
+    add(whole, 1.0F);
+    add(whole, 2.0F);
+    add(half, 3.0F);
+    add(ImVec4(20.0F, 0.0F, 30.0F, 16.0F), 4.0F); // outside
+    list.CmdBuffer.push_back(command(whole, view, 0, 6));
+    add(half, 5.0F);
+    for (ImDrawCmd& stored : list.CmdBuffer) {
+        if (stored.UserCallback == editor::ui::shape_callback) {
+            stored.UserCallbackData = list._CallbacksDataBuf.Data + stored.UserCallbackDataOffset;
+        }
+    }
+    ImDrawData data =
+        draw_data(ImVec2(0.0F, 0.0F), ImVec2(16.0F, 16.0F), ImVec2(1.0F, 1.0F), {&list});
+
+    UiFrame frame;
+    editor::ui::translate_draw_data(data, reset_identifier, frame);
+    CHECK(frame.clipped == 1);
+    CHECK(frame.invalid == 0);
+    REQUIRE(frame.shapes.size() == 4);
+    CHECK(frame.shapes[3].rect.x == 5.0F);
+    REQUIRE(frame.commands.size() == 4);
+    const auto& joined = std::get<UiShapes>(frame.commands[0]);
+    CHECK(joined.first == 0);
+    CHECK(joined.count == 2);
+    CHECK(std::get<UiShapes>(frame.commands[1]).scissor == ScissorRect{0, 0, 8, 16});
+    CHECK(std::holds_alternative<UiDraw>(frame.commands[2]));
+    CHECK(std::get<UiShapes>(frame.commands[3]).first == 3);
+    // The corners of a shape follow the indices of the lists.
+    REQUIRE(frame.shape_indices == 6);
+    REQUIRE(frame.indices.size() == 12);
+    CHECK(std::equal(kQuad.begin(), kQuad.end(), frame.indices.begin() + 6));
+
+    REQUIRE(renderer.prepare(data));
+    REQUIRE(device.render_frame([&](rhi::CommandList& cmd) { renderer.record(cmd); }));
+    CHECK(renderer.stats().shapes == 4);
+    CHECK(renderer.stats().draws == 1);
+    const auto& draws = device.last_frame().indexed_draws;
+    REQUIRE(draws.size() == 4);
+    CHECK(draws[0].first_index == 6);
+    CHECK(draws[0].instance_count == 2);
+    CHECK(draws[1].first_instance == 2);
+    CHECK(draws[2].first_index == 0);
+    CHECK(draws[3].first_instance == 3);
+    // The draw after shapes has its own pipeline and image again.
+    CHECK(device.last_frame().bound_pipelines.size() == 7);
+    CHECK(device.last_frame().group_binds.size() == 1);
 }
 
 TEST_CASE("an empty or corrupt display translates to nothing", "[editor][ui]") {

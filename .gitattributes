@@ -10,4 +10,5 @@
 *.r16 binary
 *.splat binary
 *.veg binary
+*.ttf binary
 tests/golden/**/*.png filter=lfs diff=lfs merge=lfs -text

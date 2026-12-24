@@ -1,0 +1,26 @@
+#pragma once
+
+// The icons of the editor, by meaning, as text of the interface's font: Lucide 1.96.0
+// (assets/fonts/, codepoints.json of its release). A test checks that the font has each of them.
+
+#include <array>
+
+namespace aurore::editor::kit::icon {
+
+inline constexpr const char* kUndo = "\uE2A1";    // undo-2
+inline constexpr const char* kRedo = "\uE2A0";    // redo-2
+inline constexpr const char* kAdd = "\uE13D";     // plus
+inline constexpr const char* kSun = "\uE178";     // sun
+inline constexpr const char* kLight = "\uE1C2";   // lightbulb
+inline constexpr const char* kPlay = "\uE13C";    // play
+inline constexpr const char* kPause = "\uE12E";   // pause
+inline constexpr const char* kStep = "\uE3EA";    // step-forward
+inline constexpr const char* kStop = "\uE167";    // square
+inline constexpr const char* kSave = "\uE14D";    // save
+inline constexpr const char* kOpen = "\uE247";    // folder-open
+inline constexpr const char* kRefresh = "\uE145"; // refresh-cw
+
+inline constexpr std::array kAll{kUndo,  kRedo, kAdd,  kSun,  kLight, kPlay,
+                                 kPause, kStep, kStop, kSave, kOpen,  kRefresh};
+
+} // namespace aurore::editor::kit::icon

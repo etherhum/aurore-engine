@@ -370,9 +370,12 @@ target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_edit
 # The editor's ImGui renderer (0047:T012), the only tests that link ImGui: draw translation and
 # lifetimes on the fake device, and the hidden [gpu] readback on the device of the host. On a Mac
 # also its input bridge, on SDL's dummy video driver.
-add_executable(aurore_ui_tests test_editor_ui_renderer.cpp test_gpu_editor_ui.cpp)
-target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_ui aurore_engine aurore_compiler_options
-    Catch2::Catch2WithMain)
+add_executable(aurore_ui_tests test_editor_kit.cpp test_editor_ui_renderer.cpp
+    test_gpu_editor_ui.cpp)
+target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_kit aurore_editor_ui aurore_engine
+    aurore_compiler_options Catch2::Catch2WithMain)
+target_compile_definitions(aurore_ui_tests PRIVATE
+    AURORE_EDITOR_FONTS_DIR="${CMAKE_SOURCE_DIR}/assets/fonts")
 if (APPLE)
     find_package(SDL3 CONFIG REQUIRED)
     target_sources(aurore_ui_tests PRIVATE test_imgui_platform.cpp ../editor/imgui_platform_mac.cpp)

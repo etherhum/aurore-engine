@@ -22,6 +22,8 @@ aurore_compile_shaders(aurore_editor_ui
     SOURCES
         "${CMAKE_SOURCE_DIR}/shaders/ui.vert.slang"
         "${CMAKE_SOURCE_DIR}/shaders/ui.frag.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/ui_shape.vert.slang"
+        "${CMAKE_SOURCE_DIR}/shaders/ui_shape.frag.slang"
 )
 
 target_compile_definitions(aurore_editor_ui

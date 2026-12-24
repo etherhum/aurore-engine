@@ -25,7 +25,7 @@ Status: APPROVED
   A scenario with `capture_window` takes the default layout; without it the panels covered each other. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/50
 
-- [ ] T002 — Create the look: fonts, icons, shapes and a style.
+- [~] T002 — Create the look: fonts, icons, shapes and a style.
   Weight: heavy
   Host: mac
   Depends on: T001

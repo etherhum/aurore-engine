@@ -26,6 +26,7 @@
 #include "edit_history.hpp"
 #include "entity_name.hpp"
 #include "fog_authoring.hpp"
+#include "kit/widgets.hpp"
 #include "light_feed.hpp"
 #include "material_authoring.hpp"
 #include "physics_authoring.hpp"
@@ -126,8 +127,7 @@ bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHisto
                         light.type == world::LightType::Point ? "Point" : "Directional");
 
     world::Light before = light;
-    const bool color_edited = ImGui::ColorEdit3(
-        "Color", light.color.data(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
+    const bool color_edited = kit::color_edit("Color", light.color, kit::ColorNumbers::Hdr, true);
     if (color_edited) {
         clamp_light_values(light);
     }
@@ -347,7 +347,8 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
         const assets::MaterialAsset before = resident->asset;
         assets::MaterialAsset values = before;
 
-        bool edited = ImGui::ColorEdit4("Base Color Factor", values.base_color_factor.data());
+        bool edited = kit::color_edit("Base Color Factor", values.base_color_factor,
+                                      kit::ColorNumbers::Bytes, true);
         finish_material_widget(context, history, registry, assigned, kMaterialColorWidget, edited,
                                true, before, values);
         changed |= edited;

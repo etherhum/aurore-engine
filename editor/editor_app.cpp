@@ -74,6 +74,8 @@
 #include "imgui_platform.hpp"
 #include "input_panel.hpp"
 #include "inspector_panel.hpp"
+#include "kit/fonts.hpp"
+#include "kit/style.hpp"
 #include "light_feed.hpp"
 #include "light_marker.hpp"
 #include "material_authoring.hpp"
@@ -113,8 +115,6 @@ namespace scene_renderer = aurore::scene_renderer;
 namespace aurore::editor {
 
 namespace {
-
-constexpr std::array<float, 4> kWindowClearColor{0.08F, 0.08F, 0.10F, 1.0F};
 
 // Zoom limits, shared by the scroll-wheel zoom and by Frame Selected so a framing result never
 // leaves the range the existing controls allow.
@@ -439,8 +439,9 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     });
     register_window_capture_command(commands_, [this]() -> std::optional<CapturedView> {
         ImDrawData* const data = ImGui::GetDrawData(); // of the frame just drawn
-        auto image =
-            data != nullptr ? ui_renderer_->capture(*data, kWindowClearColor) : std::nullopt;
+        auto image = data != nullptr
+                         ? ui_renderer_->capture(*data, kit::linear(kit::style().window))
+                         : std::nullopt;
         if (!image) {
             return std::nullopt;
         }
@@ -486,7 +487,8 @@ bool EditorApp::initialize_imgui() {
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     // Image/gizmo drags edit scene content; title bars and tabs still move panels.
     io.ConfigWindowsMoveFromTitleBarOnly = true;
-    ImGui::StyleColorsDark();
+    kit::apply_style();
+    static_cast<void>(kit::load_fonts(AURORE_EDITOR_FONTS_DIR)); // logs a missing file
     // Only a genuinely fresh settings state gets the initial dock arrangement; any
     // existing imgui.ini (even a floating-only one) is a user layout, left untouched.
     // A scenario has no settings file: it gets the arrangement when it captures the window.
@@ -2000,7 +2002,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                           render_projection, selection_.scene_epoch(), view_distance);
         }
 
-        cmd.begin_rendering(kWindowClearColor.data());
+        cmd.begin_rendering(kit::linear(kit::style().window).data());
         ui_renderer_->record(cmd);
         cmd.end_rendering();
     });

@@ -81,7 +81,7 @@ UiRenderer::UiRenderer(rhi::Device& device, const UiRendererDesc& desc)
         throw std::logic_error("UiRenderer: the ImGui context already has a renderer backend");
     }
 
-    pipeline_ = create_pipeline(desc.color_format);
+    pipelines_ = create_pipelines(desc.color_format);
     slots_.resize(std::max(device.frames_in_flight(), 1U));
 
     io_->BackendRendererUserData = this;
@@ -95,7 +95,7 @@ UiRenderer::UiRenderer(rhi::Device& device, const UiRendererDesc& desc)
     platform_->DrawCallback_ResetRenderState = reset_render_state;
 }
 
-rhi::PipelineHandle UiRenderer::create_pipeline(rhi::Format color_format) const {
+UiRenderer::Pipelines UiRenderer::create_pipelines(rhi::Format color_format) const {
     shader_system::ShaderLibrary library(shader_directory_, device_.capabilities().shader_format);
     rhi::GraphicsPipelineDesc pipeline{};
     pipeline.vertex_shader = library.load("ui.vert");
@@ -113,7 +113,43 @@ rhi::PipelineHandle UiRenderer::create_pipeline(rhi::Format color_format) const 
     pipeline.color_attachment_format = color_format;
     pipeline.blend = rhi::BlendMode::StraightAlpha;
     pipeline.push_constant_size = sizeof(gpu_layouts::UiPushConstants);
-    return device_.create_graphics_pipeline(pipeline);
+    Pipelines created;
+    created.draws = device_.create_graphics_pipeline(pipeline);
+
+    pipeline.vertex_shader = library.load("ui_shape.vert");
+    pipeline.fragment_shader = library.load("ui_shape.frag");
+    pipeline.vertex_input = {.bindings = {{.binding = 0,
+                                           .stride = sizeof(UiShape),
+                                           .input_rate = rhi::VertexInputRate::Instance}},
+                             .attributes = {}};
+    const auto attribute = [&](rhi::Format format, std::size_t offset) {
+        pipeline.vertex_input.attributes.push_back(
+            {.location = static_cast<std::uint32_t>(pipeline.vertex_input.attributes.size()),
+             .format = format,
+             .offset = static_cast<std::uint32_t>(offset)});
+    };
+    attribute(rhi::Format::R32G32B32A32_SFLOAT, offsetof(UiShape, rect));
+    attribute(rhi::Format::R32G32B32A32_SFLOAT, offsetof(UiShape, radii));
+    attribute(rhi::Format::R32G32B32A32_SFLOAT, offsetof(UiShape, border_width));
+    attribute(rhi::Format::R8G8B8A8_UNORM, offsetof(UiShape, fill_top));
+    attribute(rhi::Format::R8G8B8A8_UNORM, offsetof(UiShape, fill_bottom));
+    attribute(rhi::Format::R8G8B8A8_UNORM, offsetof(UiShape, border));
+    attribute(rhi::Format::R8G8B8A8_UNORM, offsetof(UiShape, shadow));
+    try {
+        created.shapes = device_.create_graphics_pipeline(pipeline);
+    } catch (...) {
+        device_.destroy_pipeline(created.draws);
+        throw;
+    }
+    return created;
+}
+
+void UiRenderer::destroy_pipelines(const Pipelines& pipelines) {
+    for (const rhi::PipelineHandle pipeline : {pipelines.draws, pipelines.shapes}) {
+        if (pipeline.valid()) {
+            device_.destroy_pipeline(pipeline);
+        }
+    }
 }
 
 UiRenderer::~UiRenderer() {
@@ -133,17 +169,14 @@ UiRenderer::~UiRenderer() {
         device_.destroy_texture(texture.texture);
     }
     for (const SlotBuffers& slot : slots_) {
-        if (slot.vertices.valid()) {
-            device_.destroy_buffer(slot.vertices);
-        }
-        if (slot.indices.valid()) {
-            device_.destroy_buffer(slot.indices);
+        for (const rhi::BufferHandle buffer : {slot.vertices, slot.indices, slot.shapes}) {
+            if (buffer.valid()) {
+                device_.destroy_buffer(buffer);
+            }
         }
     }
-    if (capture_pipeline_.valid()) {
-        device_.destroy_pipeline(capture_pipeline_);
-    }
-    device_.destroy_pipeline(pipeline_);
+    destroy_pipelines(capture_pipelines_);
+    destroy_pipelines(pipelines_);
 }
 
 void UiRenderer::destroy_texture(ImTextureData& texture) {
@@ -196,7 +229,8 @@ void UiRenderer::update_texture(ImTextureData& texture) {
     texture.SetStatus(ImTextureStatus_OK);
 }
 
-bool UiRenderer::reserve(std::size_t vertex_bytes, std::size_t index_bytes) {
+bool UiRenderer::reserve(std::size_t vertex_bytes, std::size_t index_bytes,
+                         std::size_t shape_bytes) {
     // A buffer always exists, even for a frame of callbacks only.
     vertex_bytes = std::max<std::size_t>(vertex_bytes, 1);
     index_bytes = std::max<std::size_t>(index_bytes, 1);
@@ -220,20 +254,23 @@ bool UiRenderer::reserve(std::size_t vertex_bytes, std::size_t index_bytes) {
         for (SlotBuffers& slot : slots_) {
             grow(slot.vertices, slot.vertex_capacity, vertex_bytes, rhi::BufferUsage::VertexBuffer);
             grow(slot.indices, slot.index_capacity, index_bytes, rhi::BufferUsage::IndexBuffer);
+            // Only once there are shapes: 0 bytes need no buffer.
+            grow(slot.shapes, slot.shape_capacity, shape_bytes, rhi::BufferUsage::VertexBuffer);
         }
     } catch (const std::exception& error) {
         if (!std::exchange(growth_failed_, true)) {
-            AURORE_LOG_ERROR("EditorUI",
-                             "The UI buffers could not grow to {} vertex and {} index bytes ({}); "
-                             "the UI is not drawn until they can.",
-                             vertex_bytes, index_bytes, error.what());
+            AURORE_LOG_ERROR(
+                "EditorUI",
+                "The UI buffers could not grow to {} vertex, {} index and {} shape bytes ({}); "
+                "the UI is not drawn until they can.",
+                vertex_bytes, index_bytes, shape_bytes, error.what());
         }
         return false;
     }
     growth_failed_ = false;
     stats_.buffer_bytes = 0;
     for (const SlotBuffers& slot : slots_) {
-        stats_.buffer_bytes += slot.vertex_capacity + slot.index_capacity;
+        stats_.buffer_bytes += slot.vertex_capacity + slot.index_capacity + slot.shape_capacity;
     }
     return true;
 }
@@ -251,6 +288,7 @@ bool UiRenderer::prepare(ImDrawData& data) {
         }
     }
     translate_draw_data(data, reset_render_state, frame_);
+    stats_.shapes = static_cast<std::uint32_t>(frame_.shapes.size());
     stats_.clipped = frame_.clipped;
     stats_.invalid = frame_.invalid;
     stats_.vertices = frame_.vertices.size();
@@ -259,7 +297,8 @@ bool UiRenderer::prepare(ImDrawData& data) {
         return false;
     }
     if (!reserve(frame_.vertices.size() * sizeof(ImDrawVert),
-                 frame_.indices.size() * sizeof(std::uint32_t))) {
+                 frame_.indices.size() * sizeof(std::uint32_t),
+                 frame_.shapes.size() * sizeof(UiShape))) {
         return false;
     }
     ready_ = true;
@@ -280,7 +319,7 @@ void UiRenderer::record(rhi::CommandList& commands) {
     stats_.missing_images = 0;
     stats_.callbacks = 0;
     if (std::exchange(ready_, false)) {
-        draw(commands, pipeline_);
+        draw(commands, pipelines_);
     }
 }
 
@@ -290,8 +329,8 @@ std::optional<UiCapture> UiRenderer::capture(ImDrawData& data,
         return std::nullopt;
     }
     constexpr rhi::Format kFormat = rhi::Format::R8G8B8A8_SRGB; // what the readback takes
-    if (!capture_pipeline_.valid()) {
-        capture_pipeline_ = create_pipeline(kFormat);
+    if (!capture_pipelines_.draws.valid()) {
+        capture_pipelines_ = create_pipelines(kFormat);
     }
     struct Target {
         rhi::Device& device;
@@ -322,7 +361,7 @@ std::optional<UiCapture> UiRenderer::capture(ImDrawData& data,
                                   rhi::ResourceState::ColorAttachmentWrite);
         commands.begin_offscreen_rendering(
             {.color_image = target.image, .clear_color = clear_color});
-        draw(commands, capture_pipeline_);
+        draw(commands, capture_pipelines_);
         commands.end_rendering();
         commands.transition_image(target.image, rhi::ResourceState::ColorAttachmentWrite,
                                   rhi::ResourceState::ShaderReadOnly);
@@ -342,13 +381,28 @@ std::optional<UiCapture> UiRenderer::capture(ImDrawData& data,
     return result;
 }
 
-void UiRenderer::draw(rhi::CommandList& commands, rhi::PipelineHandle pipeline) {
+void UiRenderer::draw_shapes(rhi::CommandList& commands, rhi::PipelineHandle pipeline,
+                             const SlotBuffers& buffers, const UiShapes& shapes) const {
+    commands.bind_pipeline(pipeline);
+    commands.push_constants(pipeline, &frame_.constants, sizeof(frame_.constants));
+    const std::uint64_t offset = 0;
+    commands.bind_vertex_buffers(0, {&buffers.shapes, 1}, {&offset, 1});
+    commands.set_scissor(shapes.scissor);
+    commands.draw_indexed(6, frame_.shape_indices, shapes.count, shapes.first);
+}
+
+void UiRenderer::draw(rhi::CommandList& commands, const Pipelines& pipelines) {
+    const rhi::PipelineHandle pipeline = pipelines.draws;
     // The slot's previous frame has completed, so nothing on the GPU reads these buffers.
     const SlotBuffers& buffers = slots_.at(commands.frame_slot());
     device_.upload_buffer_data(buffers.vertices, 0, frame_.vertices.data(),
                                frame_.vertices.size() * sizeof(ImDrawVert));
     device_.upload_buffer_data(buffers.indices, 0, frame_.indices.data(),
                                frame_.indices.size() * sizeof(std::uint32_t));
+    if (!frame_.shapes.empty()) {
+        device_.upload_buffer_data(buffers.shapes, 0, frame_.shapes.data(),
+                                   frame_.shapes.size() * sizeof(UiShape));
+    }
 
     UiRenderState state{.commands = &commands, .pipeline = pipeline};
     struct StateScope {
@@ -390,6 +444,10 @@ void UiRenderer::draw(rhi::CommandList& commands, rhi::PipelineHandle pipeline) 
             commands.set_scissor(draw->scissor);
             commands.draw_indexed(draw->index_count, draw->first_index);
             ++stats_.draws;
+        } else if (const auto* shapes = std::get_if<UiShapes>(&command)) {
+            draw_shapes(commands, pipelines.shapes, buffers, *shapes);
+            bind_state(commands, pipeline, buffers);
+            bound = kNoImage;
         } else if (const auto* callback = std::get_if<UiCallback>(&command)) {
             callback->command->UserCallback(callback->list, callback->command);
             ++stats_.callbacks;
