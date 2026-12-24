@@ -40,13 +40,13 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
-| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2429 | 25k |
+| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2466 | 25k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
 | `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
 | `rhi` | core, platform_common | 77 | 12130 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7076 | 95k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7079 | 95k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -60,7 +60,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `editor/` | 147 | 23729 | 296k |
 | `tools/` | 38 | 4131 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 207 | 64792 | 826k |
+| `tests/` | 207 | 64834 | 826k |
 | `shaders/` | 64 | 4651 | 61k |
 
 ### Most-included project headers

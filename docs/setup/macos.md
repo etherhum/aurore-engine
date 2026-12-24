@@ -100,6 +100,8 @@ process number, and at the end the exit code and the number of errors in the log
 scripts/dev.sh editor --scene Assets/Scenes/vegetation_scene.json
 ```
 
+The plain Viewport tab opens first. The Renderer tab beside it adds light, shadows, trees and grass.
+
 `--fixed-step`, `--render-size` and `--log-level` are those of the [Windows command](toolchain.md#editor-cli). `--detach` returns at once.
 For a Debug or ASan build this command turns Metal's API validation on; the editor alone cannot, since its window comes first. Shader validation is slower and needs the variable:
 

@@ -91,6 +91,9 @@ The code of M48 was read against R1 to R8, this plan and ADR-0052. Differences a
 - **Mouse speed** (KI-0027): accepted at T011. No angle was measured.
 - **Not tried on either host:** a real gamepad, and a move between displays of different scales.
 
+Corrected here: step 1 of the demo promised trees and grass in the tab that opens first, which draws neither. The architecture page, macos.md and the README still
+described a Mac without scenes or editor. No requirement lacks evidence, and no code changed except one comment.
+
 What the editor UI (M49) needs from here:
 
 - **One set of code for both hosts.** Only the ImGui bridge, the dialogs and the settings path differ. Shortcut texts come from `menu_shortcut`, and the keys are read by hand in
@@ -112,7 +115,8 @@ What the editor UI (M49) needs from here:
 ## Human demo
 
 1. On the M2 Pro, `scripts/dev.sh build`, then `scripts/dev.sh editor --scene Assets/Scenes/vegetation_scene.json`: the editor opens on a copy of the
-   Sandbox project with terrain, trees and grass, sharp on the Retina display. Move the camera, select and move an object, Cmd+Z, press Play.
+   Sandbox project, sharp on the Retina display. It starts on the plain Viewport tab, which shows the terrain only: click the Renderer tab for light, shadows,
+   trees and grass. Move the camera, select and move an object, Cmd+Z, press Play.
 2. `build/macos-debug/tools/aurore_cli/aurore golden compare`: nine cases pass, with their FLIP values.
 3. On Windows, the same command: nine cases, zero changed pixels.
 
