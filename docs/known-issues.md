@@ -584,5 +584,5 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Easier to trigger with a menu (0049:T011, Windows):** Escape does not close an open menu, because ImGui's keyboard navigation is off. It is ignored while the menu is open. Once the menu is closed, the next Escape quits. M48 did not change this.
 - **Cause:** the editor has no exit prompt ([ADR-0021](decisions/ADR-0021-textured-pbr-material-assets.md) section 9) and does not record whether the scene changed since it was saved.
 - **Workaround:** save before closing.
-- **Owner:** the human, who decides whether the editor asks. It is a change of behavior on both systems, outside 0049.
+- **Owner:** [0051:T007](../.specify/specs/0051-editor-ui/tasks.md). The human decided on 2026-12-24 that the editor asks and that Escape never quits (ADR-0054).
 - **Exit:** a question before unsaved work is lost, or a decision to keep the present behavior.

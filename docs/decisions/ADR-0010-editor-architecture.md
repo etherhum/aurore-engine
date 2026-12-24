@@ -1,6 +1,7 @@
 # ADR-0010: Separate ImGui editor and explicit inspector registry
 
 Status: ACCEPTED (original decisions: 2026-09-11 and 2026-09-14)
+Amended: 2026-12-24 — [ADR-0054](ADR-0054-editor-interface.md): an interface framework of our own in stages, one view, a table of fields for the inspector, several selected entities.
 Recorded: 2026-10-06 — retrospective indexing authorized by the current
 architectural-audit maintenance request; no reapproval or new editor scope.
 Approval evidence: [0012 spec](../../.specify/specs/0012-editor-shell/spec.md#architecture-decisions-requiring-human-approval)

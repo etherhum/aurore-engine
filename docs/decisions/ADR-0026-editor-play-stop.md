@@ -1,6 +1,7 @@
 # ADR-0026: Editor Play/Stop (M26)
 
 Status: ACCEPTED (2026-12-03) — architecture of feature 0029 only. Implementation, acceptance and delivery belong to the [0029 task ledger](../../.specify/specs/0029-editor-play-stop/tasks.md); nothing here is observed behaviour.
+Amended 2026-12-24 by [ADR-0054](ADR-0054-editor-interface.md): section 5, Escape no longer closes the editor outside Play, from 0051:T007.
 Approval evidence: the human's answers to the two 0029:T000 decision forms on 2026-12-03, recorded exactly in the 0029 T000 receipt: restore "Runtime copy (Recommended)"; editing in Play "Edits discarded at Stop"; controls "Play/Pause/Step/Stop (Recommended)"; module "New 'simulation' module (Recommended)"; materials in Play "Refused in Play (Recommended)"; file operations in Play "Refuse file ops (Recommended)"; body limit "Refuse Play (Recommended)"; measurement "One line per session (Recommended)".
 Amends: nothing. Builds on [ADR-0013](ADR-0013-physics-foundation-integration.md) (Jolt-free backend, its fixed step, no runtime body id in components, serialization or history), [ADR-0025](ADR-0025-collision-authoring.md) (one `Collider`, `scene::classify_physics_body`; its section 9 Play-mode link is resolved here), [ADR-0018](ADR-0018-editor-authoring-essentials.md) (snapshots, history, shortcuts; the Escape rule gains a Play exception), [ADR-0009](ADR-0009-scene-serialization-hierarchy.md) (no format change), [ADR-0024](ADR-0024-playable-character-priority.md) (M26 is the second stage of the playable-character block).
 
