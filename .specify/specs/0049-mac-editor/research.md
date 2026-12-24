@@ -18,6 +18,9 @@ So the split of ADR-0051 Decision 1 (scene in M48; sky, fog, terrain and vegetat
 
 ## Frame times
 
+**Corrected on 2026-12-24 (T007):** these times are those of the plain Viewport tab, without shadows, grass, plants, sky or fog. The full image of the foliage
+view takes about 40 ms, not 3: see [the measurements](../../../docs/performance/mac-frame-times.md).
+
 Same prototype, a visible editor in `macos-debug` with validation off, medians of 100 frames (90th percentile in brackets), one run each. Presentation
 waits for the 120 Hz display, so the GPU lowers its clock when it can: these times are upper bounds and do not rank the quality levels.
 

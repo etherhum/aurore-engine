@@ -103,7 +103,7 @@ Status: IN_PROGRESS
   Evidence: The human confirmed the dialogs and the look in the conversation on 2026-12-24 ("Both work"); no log of that session was found. Not run: a real gamepad (none at hand), a second display scale, the golden cases (no renderer, shader or Metal change), Windows (CI builds and tests it).
   PR: https://github.com/etherhum/aurore-engine/pull/43
 
-- [ ] T007 — Record the Mac's frame times.
+- [x] T007 — Record the Mac's frame times.
   Weight: light
   Host: mac
   Depends on: T004
@@ -112,6 +112,9 @@ Status: IN_PROGRESS
   Read: docs/performance (one existing baseline), engine/rhi/metal/src/metal_timings*, research.md "Not known yet".
   Acceptance: Medians and spread of repeated runs, the method and the commands. The GPU clock is fixed or its effect stated. The page names the two largest costs and says which scenes meet D5 at full density.
   Validation: Two series agree within the reported spread; P.
+  Evidence: 2026-12-24, `aa833f0c`, M2 Pro, macos-release at 1398 MHz in every run: [frame times](../../../docs/performance/mac-frame-times.md). Two series agree within 10%. At full density six scenes take 1.0 to 4.9 ms; `grass_low`, `grass` and `foliage` take 28 to 47 ms and miss D5, mostly for their shadow cascades. The estimate in research.md had timed the plain tab and is corrected.
+  Evidence: Series B was stopped after one to two runs per case, since the answer was clear. The measurement patch is not in the repository. No code changed.
+  PR: https://github.com/etherhum/aurore-engine/pull/44
 
 - [ ] T008 — Choose the default quality of the Mac from the measurements.
   Weight: light
@@ -123,32 +126,12 @@ Status: IN_PROGRESS
   Acceptance: A Mac without a saved choice starts at the level D5 names, and a saved choice still wins. A Mac with 8 GB does not get High. The RX 7900 XTX keeps High. The nine cases do not change.
   Validation: M with -L scene_renderer and editor, MG complete, P.
 
-- [ ] T009 — Measure a second Metal queue, and keep it only if it is faster.
-  Weight: heavy
-  Host: mac
-  Depends on: T007
-  Requirements: spec.md R7; ADR-0044 Decision 1
-  Scope: A second queue in the Metal backend behind `async_compute`, its events, allocators, residency and deferred destruction, and the conformance cases of asynchronous compute. Then the measurement of plan.md. ADR-0051 Decision 4 gets the result either way.
-  Read: plan.md "Design", engine/rhi/metal/src/metal_queue*, metal_barriers*, engine/rhi/vulkan/src/vulkan_frame_commands.cpp, engine/rhi/include/aurore/rhi/command_list.hpp, tests/test_gpu_render_graph.cpp.
-  Acceptance: On and off give the same bytes for the nine cases with clean validation. The GPU frame of each scene is reported for both, with spreads. With a gain, only the passes that gain are asynchronous. Without one, the PR holds the numbers and no queue code.
-  Validation: MG complete in both modes, the hidden [gpu] cases, macos-asan, P.
-
-- [ ] T010 — Generate the table of features by backend.
-  Weight: light
-  Host: any
-  Depends on: T004, T009
-  Requirements: spec.md R8; ADR-0038 Decision 4
-  Scope: A script that builds docs/architecture/backend-parity.md from the case lists, the golden suite, `platform_cases.json` and a results file per host. A CI check that the page is current. Known gaps name their task.
-  Read: tests/platform_cases.json, scripts/test_inventory.ps1, scripts/compare_inventories.ps1, tests/golden/suite.json.
-  Acceptance: Each feature of the renderer and the RHI has a state on Vulkan and Metal with the case that proves it. Removing a case or a result makes the check fail.
-  Validation: The script's fixtures on both hosts through CI, P.
-
 - [ ] T011 — Prove the Windows editor unchanged.
   Weight: light
   Host: windows
-  Depends on: T006, T008, T009, T010
+  Depends on: T006, T008
   Requirements: spec.md R4
-  Scope: The full golden suite and a live session of the editor: arguments with accents, settings, shortcuts, picking, dialogs, Play capture. The Windows results of the parity table. Fixes for what M48 broke.
+  Scope: The full golden suite and a live session of the editor: arguments with accents, settings, shortcuts, picking, dialogs, Play capture. Fixes for what M48 broke.
   Read: plan.md "Risks", .agents/procedures/live-editor-check.md.
   Acceptance: Nine cases with zero changed pixels. The hidden [gpu] cases pass. The live session shows no difference. The FLIP values of the Mac set against the Windows set equal those computed on the Mac.
   Validation: G complete, the hidden [gpu] cases on the RX 7900 XTX, P.

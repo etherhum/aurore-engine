@@ -36,7 +36,7 @@ Which Metal API, language binding, queue model, shared contract and proof let th
    No Metal 3 path. A need for one returns to the human.
 3. **metal-cpp**, private to `engine/rhi/metal/src`: Apple's maintained C++ interface, Apache-2.0, a macOS-only overlay port pinned by commit.
    `NS::SharedPtr` owns objects and each frame has an autorelease pool. One Objective-C++ file attaches the layer to the window. No Apple type in a public header.
-4. **One queue.** `async_compute` is false until M49 measures a second queue on the real frame. ADR-0044's second queue stays planned.
+4. **One queue.** `async_compute` is false until a second queue is measured on the real frame (deferred by the human on 2026-12-24, 0049 R7). ADR-0044's second queue stays planned.
 5. **One conformance suite** on the public `rhi::Device`, with the same expected values on both backends. Backend tests cover only what is private.
    It runs on real machines: CI proves the build, not the GPU (KI-0001).
 6. **One shared contract.** `float3` in push-constant records is packed in the Slang source with explicit pads, which keeps the C++ offsets. `ShaderBindings`
