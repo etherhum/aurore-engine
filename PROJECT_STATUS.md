@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0049-mac-editor
 - Task: 0049:T004
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0049-t004-mac-golden
 - Integration base: a28dbeb062f8a652ef48d66abcac3e9a0e5333e3
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0049:T004 (Run scenarios and golden images on the Mac) [Host: mac] on branch `feature/0049-t004-mac-golden`.
+- Resume: Run `/next`: deliver 0049:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t004-mac-golden`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0049:T004 (Run scenarios and golden images on the Mac) [Host: mac] on branch `feature/0049-t004-mac-golden`.
+**Only allowed action:** `/next` — deliver 0049:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t004-mac-golden`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

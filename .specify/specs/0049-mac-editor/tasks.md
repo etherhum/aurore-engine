@@ -57,7 +57,7 @@ Status: IN_PROGRESS
   Evidence: CI at `c567fab2`: macos-asan failed in "Silent and stuck clients are dropped after a bounded time", a test this task does not touch. Its 100 ms limit also covered sending a 700 KB request. The old test fails 13 of 320 runs with 40 at a time on the M2 Pro, the corrected one 0 of 480.
   PR: https://github.com/etherhum/aurore-engine/pull/40
 
-- [~] T004 — Run scenarios and golden images on the Mac.
+- [x] T004 — Run scenarios and golden images on the Mac.
   Weight: heavy
   Host: mac
   Depends on: T001, T002
@@ -66,6 +66,13 @@ Status: IN_PROGRESS
   Read: tools/aurore_cli/host_win32.cpp, host_mac.cpp, mcp_capture.cpp, golden.cpp, tests/golden/suite.json, tests/test_automation_cli.cpp, .agents/procedures/live-editor-check.md.
   Acceptance: Nine cases pass on the M2 Pro and repeat byte for byte in three runs without shader validation. With it, the command says that the exact comparison does not apply and still checks the FLIP limit. At least four faults planted in the renderer or the Metal backend, one of them small and local, fail a case. An editor that crashes gives an error, never a pass. Paths with spaces and accents work.
   Validation: M, MG complete, P with the inventory of both hosts.
+  Evidence: 2026-12-24 at `4e09424c`, M2 Pro, macOS 27.3.1, macos-debug: CTest 1491/1491, then after a one-line path change -L editor 690/690. Clang-tidy has no error on 377 files, format, scope, inventory and state checks pass. New cases, with a script in place of the editor: arguments with accents, quotes and `$`, a failing, crashing and missing editor, both sets, their limits, `update`.
+  Evidence: MG: `golden compare` three times without shader validation, nine of nine each time. Seven cases change no pixel. `foliage` changes 3 to 5 and `grass` 2 to 4, by 1 level. With shader validation nine pass the FLIP limit, highest tile 0.0491, and the report says that the exact comparison does not apply. Every log has validation on and no message.
+  Evidence: Deviation from the acceptance, approved by the human on 2026-12-24 ("Set the limit"): `grass` and `foliage` do not repeat byte for byte, so they get a Mac limit of 200 pixels and 16 levels. KI-0029 has the measurements, the cause in `grass` and what was ruled out in `foliage`.
+  Evidence: Planted faults, in a separate worktree. Metal: anisotropy off, nearest mip, unfiltered shadows, no barriers. Shaders: one light missing in one tile, a sun disc 5% wider, about one grass blade in 4096 missing. Each fails a case. The mildest results are 10 pixels in `sunset` and 23 in `grass`, by up to 191 and 70 levels. FLIP alone passes 12 of the 20 changed images.
+  Evidence: Live with the real editor: a scenario in folders with spaces, accents and an apostrophe exits 0 with its two images. An editor killed by SIGSEGV during `golden compare` gives exit 2 and the signal. MCP `capture_view` returns the 2462x1184 image and leaves no folder. `claude mcp add --scope local` connects, tried in a separate configuration.
+  Evidence: Not run: Windows, which CI builds and tests; T011 compares its nine cases. A Mac limit can hide a fault under 200 pixels and 16 levels in these two cases.
+  PR: https://github.com/etherhum/aurore-engine/pull/41
 
 - [ ] T005 — Build the renderer's samples on the Mac.
   Weight: light
