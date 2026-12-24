@@ -10,16 +10,16 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Execution checkpoint
 
-- Milestone: M48
-- Feature: 0049-mac-editor
-- Task: 0049:T012
+- Milestone: M49
+- Feature: 0051-editor-ui
+- Task: 0051:T001
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0049-t012-converge
-- Integration base: 385bbcb74e61b46025e685ab13e27e2979a45e64
+- Phase: implementation
+- Branch: feature/0051-t001-window-capture
+- Integration base: 8ae5353c65ba5867881430e95e3bbde166c6b1a7
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0049:T012's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t012-converge`); once it is MERGED, M49 opens with 0051:T001 (Save the whole editor window as an image).
+- Resume: Run `/next`: continue 0051:T001 (Save the whole editor window as an image) [Host: mac] on branch `feature/0051-t001-window-capture`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0049:T012's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t012-converge`); once it is MERGED, M49 opens with 0051:T001 (Save the whole editor window as an image).
+**Only allowed action:** `/next` — continue 0051:T001 (Save the whole editor window as an image) [Host: mac] on branch `feature/0051-t001-window-capture`.

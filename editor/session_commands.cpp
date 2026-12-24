@@ -130,18 +130,21 @@ void register_quality_command(CommandRegistry& commands, std::function<QualitySt
     });
 }
 
-void register_capture_command(CommandRegistry& commands, CaptureView capture) {
+namespace {
+
+void add_capture(CommandRegistry& commands, std::string name, std::string label,
+                 std::string description, std::string unavailable, CaptureView capture) {
     commands.add(Command{
-        .spec = {.name = "capture_view",
-                 .label = "Capture viewport",
-                 .description = "Capture the rendered viewport at target resolution as a PNG.",
+        .spec = {.name = std::move(name),
+                 .label = std::move(label),
+                 .description = std::move(description),
                  .arguments = {{.name = "path",
                                 .type = ArgumentType::Path,
                                 .required = true,
                                 .description = "New PNG file in an existing directory."}}},
         .disabled_reason = {},
         .execute =
-            [capture = std::move(capture)](const json& args) {
+            [capture = std::move(capture), unavailable = std::move(unavailable)](const json& args) {
                 const auto& text = args.at("path").get_ref<const std::string&>();
                 const auto path = core::path_from_utf8(text);
                 if (!valid_view_png_path(path)) {
@@ -149,8 +152,7 @@ void register_capture_command(CommandRegistry& commands, CaptureView capture) {
                 }
                 const auto view = capture();
                 if (!view) {
-                    return CommandResult::failed(
-                        "No submitted viewport image available for readback");
+                    return CommandResult::failed(unavailable);
                 }
                 const auto [width, height] = view->size;
                 write_view_png(path, width, height, view->rgba);
@@ -158,6 +160,21 @@ void register_capture_command(CommandRegistry& commands, CaptureView capture) {
                     {}, {{"path", text}, {"width", width}, {"height", height}});
             },
     });
+}
+
+} // namespace
+
+void register_capture_command(CommandRegistry& commands, CaptureView capture) {
+    add_capture(commands, "capture_view", "Capture viewport",
+                "Capture the rendered viewport at target resolution as a PNG.",
+                "No submitted viewport image available for readback", std::move(capture));
+}
+
+void register_window_capture_command(CommandRegistry& commands, CaptureView capture) {
+    add_capture(commands, "editor.capture", "Capture window",
+                "Capture the whole editor window, with every panel, in display pixels as a PNG.",
+                "The window's image is not available: nothing was drawn, or it exceeds 64 MiB",
+                std::move(capture));
 }
 
 } // namespace aurore::editor

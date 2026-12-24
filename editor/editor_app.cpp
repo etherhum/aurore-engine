@@ -114,6 +114,8 @@ namespace aurore::editor {
 
 namespace {
 
+constexpr std::array<float, 4> kWindowClearColor{0.08F, 0.08F, 0.10F, 1.0F};
+
 // Zoom limits, shared by the scroll-wheel zoom and by Frame Selected so a framing result never
 // leaves the range the existing controls allow.
 constexpr float kMinOrbitDistance = kOrbitMinDistance;
@@ -435,6 +437,16 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         }
         return view_panels_[static_cast<std::size_t>(*rendered_view_)]->capture_view();
     });
+    register_window_capture_command(commands_, [this]() -> std::optional<CapturedView> {
+        ImDrawData* const data = ImGui::GetDrawData(); // of the frame just drawn
+        auto image =
+            data != nullptr ? ui_renderer_->capture(*data, kWindowClearColor) : std::nullopt;
+        if (!image) {
+            return std::nullopt;
+        }
+        return CapturedView{{static_cast<int>(image->width), static_cast<int>(image->height)},
+                            std::move(image->rgba)};
+    });
     add_list_command(commands_);
     if (options.automation) {
         try {
@@ -477,8 +489,11 @@ bool EditorApp::initialize_imgui() {
     ImGui::StyleColorsDark();
     // Only a genuinely fresh settings state gets the initial dock arrangement; any
     // existing imgui.ini (even a floating-only one) is a user layout, left untouched.
+    // A scenario has no settings file: it gets the arrangement when it captures the window.
     apply_initial_layout_ =
-        editor::dock_settings_are_fresh(io.IniFilename != nullptr ? io.IniFilename : "");
+        scenario_
+            ? std::ranges::any_of(scenario_->frames, &ScenarioFrame::capture_window)
+            : editor::dock_settings_are_fresh(io.IniFilename != nullptr ? io.IniFilename : "");
 
     // While the mouse is captured in Play, ImGui gets no mouse or keyboard message (ADR-0027
     // section 6); the platform still records them for the actions, Escape and Ctrl+P.
@@ -1350,11 +1365,12 @@ bool EditorApp::replay_frame(std::size_t index) {
         AURORE_LOG_ERROR("Scenario", "Frame {} failed", index);
         return false;
     }
-    if (!step.capture) {
-        return true;
-    }
-    const auto path = scenario_->out / std::format("frame-{:05}.png", index);
-    return execute("capture_view", {{"path", core::to_utf8(path)}});
+    const auto save = [&](std::string_view name, std::string_view prefix) {
+        const auto path = scenario_->out / std::format("{}-{:05}.png", prefix, index);
+        return execute(name, {{"path", core::to_utf8(path)}});
+    };
+    return (!step.capture || save("capture_view", "frame")) &&
+           (!step.capture_window || save("editor.capture", "window"));
 }
 
 bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
@@ -1554,7 +1570,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
     const ImGuiID dockspace_id =
         ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
-    if (apply_initial_layout_ && editor::apply_fresh_dock_layout(dockspace_id)) {
+    if (apply_initial_layout_ &&
+        editor::apply_fresh_dock_layout(dockspace_id, scenario_.has_value())) {
         apply_initial_layout_ = false;
     }
     // The terrain tool (0037:T003a) is on while its switch is, the selection is the drawn
@@ -1691,8 +1708,11 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         view_states[i] = {.visible = view_panels_[i]->is_visible(),
                           .hovered = view_panels_[i]->is_hovered()};
     }
-    rendered_view_ =
-        scenario_ ? ViewMode::Lit : editor::choose_rendered_view(view_states, rendered_view_);
+    if (!scenario_) {
+        rendered_view_ = editor::choose_rendered_view(view_states, rendered_view_);
+    } else if (view_panels_[static_cast<std::size_t>(ViewMode::Lit)]->width() > 0) {
+        rendered_view_ = ViewMode::Lit; // a docked panel has no image in the first frame
+    }
     const editor::HierarchyActions hierarchy_actions =
         editor::draw_hierarchy_panel(*editor_scene_, selection_, active_history());
     material_context_.edit_refusal =
@@ -1980,8 +2000,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                           render_projection, selection_.scene_epoch(), view_distance);
         }
 
-        const float clear_color[4] = {0.08F, 0.08F, 0.10F, 1.0F};
-        cmd.begin_rendering(clear_color);
+        cmd.begin_rendering(kWindowClearColor.data());
         ui_renderer_->record(cmd);
         cmd.end_rendering();
     });

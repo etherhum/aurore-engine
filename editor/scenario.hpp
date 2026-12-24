@@ -16,6 +16,7 @@ struct ScenarioFrame {
     std::vector<ScenarioCommand> commands;
     input::ActionState actions;
     bool capture = false;
+    bool capture_window = false;
     bool heatmap = false;
 };
 

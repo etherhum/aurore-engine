@@ -155,7 +155,8 @@ TEST_CASE("The pipe dispatches on frame drain and defers captures until frame co
     CHECK(capture.at("id") == "shot");
     CHECK(capture.at("frame") == frames.dispatched);
 
-    send_line(next.get(), R"({"jsonrpc":"2.0","id":10,"method":"capture_view"})"
+    // The whole window waits for the frame like the view, and fails when the frame was skipped.
+    send_line(next.get(), R"({"jsonrpc":"2.0","id":10,"method":"editor.capture"})"
                           "\n");
     const auto skipped = frames.receive(next.get(), false);
     CHECK(skipped.at("result").at("status") == "failed");

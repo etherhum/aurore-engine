@@ -86,7 +86,7 @@ Select-String -LiteralPath (Join-Path $work 'editor.log') -Pattern 'VUID|Validat
 
 On a Mac, `scripts/dev.sh editor --scene <file> --detach` prints the same `work=`, `log=` and `pid=` lines, and the CLI takes the same commands.
 
-Check each reply and exit status before proceeding. Only close the editor started for this check. Use actual UI interaction when required. The capture excludes UI overlays. Inspect the complete log after shutdown as above. Leave the temporary run for inspection.
+Check each reply and exit status before proceeding. Only close the editor started for this check. Use actual UI interaction when required. `capture` excludes the interface; `capture --window` saves the whole window with its panels. Inspect the complete log after shutdown as above. Leave the temporary run for inspection.
 
 ## Record evidence
 

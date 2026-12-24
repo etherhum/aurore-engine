@@ -144,7 +144,7 @@ void AutomationPipe::drain(const Run& run) {
     }
     // The worker cannot take pending back until publish signals ready.
     const auto& request = *server.pending;
-    if (request.method == "capture_view") {
+    if (is_capture_command(request.method)) {
         capture_ = run;
         return;
     }

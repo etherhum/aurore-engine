@@ -68,7 +68,10 @@ constexpr std::byte kFullChannel{0xFF};
 
 } // namespace
 
-UiRenderer::UiRenderer(rhi::Device& device, const UiRendererDesc& desc) : device_(device) {
+UiRenderer::UiRenderer(rhi::Device& device, const UiRendererDesc& desc)
+    : device_(device), shader_directory_(desc.shader_directory.empty()
+                                             ? std::filesystem::path(AURORE_EDITOR_UI_SHADERS_DIR)
+                                             : desc.shader_directory) {
     if (ImGui::GetCurrentContext() == nullptr) {
         throw std::logic_error("UiRenderer: no current ImGui context");
     }
@@ -78,10 +81,22 @@ UiRenderer::UiRenderer(rhi::Device& device, const UiRendererDesc& desc) : device
         throw std::logic_error("UiRenderer: the ImGui context already has a renderer backend");
     }
 
-    shader_system::ShaderLibrary library(desc.shader_directory.empty()
-                                             ? std::filesystem::path(AURORE_EDITOR_UI_SHADERS_DIR)
-                                             : desc.shader_directory,
-                                         device.capabilities().shader_format);
+    pipeline_ = create_pipeline(desc.color_format);
+    slots_.resize(std::max(device.frames_in_flight(), 1U));
+
+    io_->BackendRendererUserData = this;
+    io_->BackendRendererName = "aurore_ui_rhi";
+    // Draws address vertices beyond 65535 through ImDrawCmd::VtxOffset, and the textures ImGui
+    // creates and grows (the font atlas) come here.
+    io_->BackendFlags |=
+        ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
+    platform_->Renderer_TextureMaxWidth = static_cast<int>(rhi::kMaxTextureExtent);
+    platform_->Renderer_TextureMaxHeight = static_cast<int>(rhi::kMaxTextureExtent);
+    platform_->DrawCallback_ResetRenderState = reset_render_state;
+}
+
+rhi::PipelineHandle UiRenderer::create_pipeline(rhi::Format color_format) const {
+    shader_system::ShaderLibrary library(shader_directory_, device_.capabilities().shader_format);
     rhi::GraphicsPipelineDesc pipeline{};
     pipeline.vertex_shader = library.load("ui.vert");
     pipeline.fragment_shader = library.load("ui.frag");
@@ -95,21 +110,10 @@ UiRenderer::UiRenderer(rhi::Device& device, const UiRendererDesc& desc) : device
                                             {.location = 2,
                                              .format = rhi::Format::R8G8B8A8_UNORM,
                                              .offset = offsetof(ImDrawVert, col)}}};
-    pipeline.color_attachment_format = desc.color_format;
+    pipeline.color_attachment_format = color_format;
     pipeline.blend = rhi::BlendMode::StraightAlpha;
     pipeline.push_constant_size = sizeof(gpu_layouts::UiPushConstants);
-    pipeline_ = device.create_graphics_pipeline(pipeline);
-    slots_.resize(std::max(device.frames_in_flight(), 1U));
-
-    io_->BackendRendererUserData = this;
-    io_->BackendRendererName = "aurore_ui_rhi";
-    // Draws address vertices beyond 65535 through ImDrawCmd::VtxOffset, and the textures ImGui
-    // creates and grows (the font atlas) come here.
-    io_->BackendFlags |=
-        ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
-    platform_->Renderer_TextureMaxWidth = static_cast<int>(rhi::kMaxTextureExtent);
-    platform_->Renderer_TextureMaxHeight = static_cast<int>(rhi::kMaxTextureExtent);
-    platform_->DrawCallback_ResetRenderState = reset_render_state;
+    return device_.create_graphics_pipeline(pipeline);
 }
 
 UiRenderer::~UiRenderer() {
@@ -135,6 +139,9 @@ UiRenderer::~UiRenderer() {
         if (slot.indices.valid()) {
             device_.destroy_buffer(slot.indices);
         }
+    }
+    if (capture_pipeline_.valid()) {
+        device_.destroy_pipeline(capture_pipeline_);
     }
     device_.destroy_pipeline(pipeline_);
 }
@@ -259,9 +266,10 @@ bool UiRenderer::prepare(ImDrawData& data) {
     return true;
 }
 
-void UiRenderer::bind_state(rhi::CommandList& commands, const SlotBuffers& buffers) const {
-    commands.bind_pipeline(pipeline_);
-    commands.push_constants(pipeline_, &frame_.constants, sizeof(frame_.constants));
+void UiRenderer::bind_state(rhi::CommandList& commands, rhi::PipelineHandle pipeline,
+                            const SlotBuffers& buffers) const {
+    commands.bind_pipeline(pipeline);
+    commands.push_constants(pipeline, &frame_.constants, sizeof(frame_.constants));
     const std::uint64_t offset = 0;
     commands.bind_vertex_buffers(0, {&buffers.vertices, 1}, {&offset, 1});
     commands.bind_index_buffer(buffers.indices);
@@ -271,9 +279,70 @@ void UiRenderer::record(rhi::CommandList& commands) {
     stats_.draws = 0;
     stats_.missing_images = 0;
     stats_.callbacks = 0;
-    if (!std::exchange(ready_, false)) {
-        return;
+    if (std::exchange(ready_, false)) {
+        draw(commands, pipeline_);
     }
+}
+
+std::optional<UiCapture> UiRenderer::capture(ImDrawData& data,
+                                             const std::array<float, 4>& clear_color) {
+    if (!prepare(data)) {
+        return std::nullopt;
+    }
+    constexpr rhi::Format kFormat = rhi::Format::R8G8B8A8_SRGB; // what the readback takes
+    if (!capture_pipeline_.valid()) {
+        capture_pipeline_ = create_pipeline(kFormat);
+    }
+    struct Target {
+        rhi::Device& device;
+        rhi::ImageHandle image;
+        Target(rhi::Device& owner, rhi::ImageHandle created) : device(owner), image(created) {}
+        Target(const Target&) = delete;
+        Target& operator=(const Target&) = delete;
+        Target(Target&&) = delete;
+        Target& operator=(Target&&) = delete;
+        ~Target() {
+            if (image.valid()) {
+                device.destroy_image(image);
+            }
+        }
+    };
+    UiCapture result{.width = frame_.width, .height = frame_.height, .rgba = {}};
+    const Target target(device_, device_.create_image({.width = result.width,
+                                                       .height = result.height,
+                                                       .format = kFormat,
+                                                       .usage = rhi::ImageUsage::ColorAttachment |
+                                                                rhi::ImageUsage::Sampled |
+                                                                rhi::ImageUsage::TransferSrc}));
+    if (!target.image.valid()) {
+        return std::nullopt;
+    }
+    const bool submitted = device_.render_frame([&](rhi::CommandList& commands) {
+        commands.transition_image(target.image, rhi::ResourceState::Undefined,
+                                  rhi::ResourceState::ColorAttachmentWrite);
+        commands.begin_offscreen_rendering(
+            {.color_image = target.image, .clear_color = clear_color});
+        draw(commands, capture_pipeline_);
+        commands.end_rendering();
+        commands.transition_image(target.image, rhi::ResourceState::ColorAttachmentWrite,
+                                  rhi::ResourceState::ShaderReadOnly);
+        // The window shows this frame too.
+        commands.begin_rendering(clear_color.data());
+        record(commands);
+        commands.end_rendering();
+    });
+    if (!submitted) {
+        return std::nullopt;
+    }
+    auto rgba = device_.read_image_rgba8_sync(target.image, 0, 0, result.width, result.height);
+    if (!rgba) {
+        return std::nullopt;
+    }
+    result.rgba = std::move(*rgba);
+    return result;
+}
+
+void UiRenderer::draw(rhi::CommandList& commands, rhi::PipelineHandle pipeline) {
     // The slot's previous frame has completed, so nothing on the GPU reads these buffers.
     const SlotBuffers& buffers = slots_.at(commands.frame_slot());
     device_.upload_buffer_data(buffers.vertices, 0, frame_.vertices.data(),
@@ -281,7 +350,7 @@ void UiRenderer::record(rhi::CommandList& commands) {
     device_.upload_buffer_data(buffers.indices, 0, frame_.indices.data(),
                                frame_.indices.size() * sizeof(std::uint32_t));
 
-    UiRenderState state{.commands = &commands, .pipeline = pipeline_};
+    UiRenderState state{.commands = &commands, .pipeline = pipeline};
     struct StateScope {
         ImGuiPlatformIO& platform;
         explicit StateScope(ImGuiPlatformIO& io) : platform(io) {}
@@ -295,7 +364,7 @@ void UiRenderer::record(rhi::CommandList& commands) {
     } scope{*platform_};
     platform_->Renderer_RenderState = &state;
 
-    bind_state(commands, buffers);
+    bind_state(commands, pipeline, buffers);
     ImageToken bound = kNoImage;
     for (const UiCommand& command : frame_.commands) {
         if (const auto* draw = std::get_if<UiDraw>(&command)) {
@@ -307,7 +376,7 @@ void UiRenderer::record(rhi::CommandList& commands) {
             if (draw->image != bound) {
                 try {
                     commands.bind_group(
-                        pipeline_, kImageGroup,
+                        pipeline, kImageGroup,
                         {{.name = "image", .value = *view},
                          {.name = "linear_clamp", .value = rhi::StaticSampler::LinearClamp}});
                 } catch (const std::invalid_argument&) {
@@ -325,7 +394,7 @@ void UiRenderer::record(rhi::CommandList& commands) {
             callback->command->UserCallback(callback->list, callback->command);
             ++stats_.callbacks;
         } else {
-            bind_state(commands, buffers);
+            bind_state(commands, pipeline, buffers);
             bound = kNoImage;
         }
     }

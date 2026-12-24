@@ -28,6 +28,7 @@ struct QualityState {
 // "view.quality": the level, and what the shadow map and the fog of every level take.
 void register_quality_command(CommandRegistry& commands, std::function<QualityState()> state);
 
+// Top-down sRGB rows.
 struct CapturedView {
     RenderSize size;
     std::vector<std::uint8_t> rgba;
@@ -36,5 +37,7 @@ struct CapturedView {
 // Reads the submitted post-pass target on demand, after panel finish_frame.
 using CaptureView = std::function<std::optional<CapturedView>()>;
 void register_capture_command(CommandRegistry& commands, CaptureView capture);
+// "editor.capture": the whole window, every panel included, with the same rules.
+void register_window_capture_command(CommandRegistry& commands, CaptureView capture);
 
 } // namespace aurore::editor

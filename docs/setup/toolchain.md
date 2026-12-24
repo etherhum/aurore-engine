@@ -177,6 +177,7 @@ Use `aurore [--pid PID] COMMAND`. Without a PID exactly one `aurore_editor.exe` 
 | `camera frame [GUID]`, `camera set JSON` | Frame the selected entity or select and frame a GUID. Update orbit fields with e.g. `camera set '{"target":[0,1,0],"distance":6,"yaw":0,"pitch":0.3}'`. Distance 0.5–1000, angles in radians, pitch −1.5 to 1.5. Changes appear next frame. |
 | `play start`, `play pause`, `play step`, `play stop` | Start or resume, pause, advance one paused tick, or restore the authored scene. |
 | `capture [PATH]` | Save the rendered view to a new PNG (default `capture.png` in the client's working directory). The reply includes `result.data.path`, `width` and `height`. |
+| `capture --window [PATH]` | Save the whole editor window, with every panel, in display pixels (default `window.png`). |
 | `logs` | Read the last 256 lines. Continue with `run editor.logs '{"after":123,"limit":32}'` using the previous `result.data.cursor`. |
 | `run editor.frame` | Read `result.data.frames_in_flight`, `capabilities` and `memory_budget` alongside the frame number. Usage and budget are device-local bytes. When `capabilities.memory_budget` is false, VMA estimates both. Bindless limits are hardware ceilings per descriptor type, independent of the current table size. |
 | `wait-frames N` | Wait for at least N frame advances (1–1000000) from an initial probe. Print only the final reply. |
@@ -210,7 +211,7 @@ Ask the agent to list the Aurore tools, call `create_empty_entity`, pass its `re
 
 - The bridge negotiates [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) for 2025-11-25 or 2025-06-18. It reads one UTF-8 JSON object per line (1 MiB maximum, depth 64) and writes only [stdio protocol messages](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). EOF ends the session.
 - [Tool discovery and calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) use the editor's argument schemas. Dots become underscores, so `entity.get` becomes `entity_get`. Tool text contains the editor reply including its frame. Execution failures set `isError`. Calls run serially. The additional `wait_frames` tool takes an integer `count` and stops issuing probes after 15 seconds. An in-flight exchange can take another 15 seconds.
-- Call `capture_view` without arguments. The bridge supplies a private temporary path, returns the PNG as base64 MCP image content (up to 32 MiB before base64 encoding), then removes its temporary file. Use the CLI to keep a local file.
+- Call `capture_view` (the 3D view) or `editor_capture` (the whole window) without arguments. The bridge supplies a private temporary path, returns the PNG as base64 MCP image content (up to 32 MiB before base64 encoding), then removes its temporary file. Use the CLI to keep a local file.
 
 ## Exact quality commands
 

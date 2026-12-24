@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "automation_rpc.hpp"
+
 namespace aurore::editor {
 namespace {
 using Json = nlohmann::json;
@@ -37,7 +39,7 @@ ScenarioCommand parse_command(const Json& entry) {
     ScenarioCommand command{entry.at("name").get<std::string>(),
                             entry.value("args", Json::object())};
     const auto& name = command.name;
-    if (!command.args.is_object() || name == "capture_view" || name == "file.quit") {
+    if (!command.args.is_object() || is_capture_command(name) || name == "file.quit") {
         throw std::invalid_argument("invalid scenario command: " + name);
     }
     if ((name == "file.load_scene" || name == "file.save_scene_as" || name == "file.import_mesh" ||
@@ -65,7 +67,7 @@ Scenario load_scenario(const std::filesystem::path& file, const std::filesystem:
     }
     Scenario scenario{out, {}};
     for (const auto& entry : entries) {
-        fields(entry, {"frame", "commands", "input", "capture", "heatmap"});
+        fields(entry, {"frame", "commands", "input", "capture", "capture_window", "heatmap"});
         const auto& index = entry.at("frame");
         if (!index.is_number_unsigned() || index >= 36000 || index < scenario.frames.size()) {
             throw std::invalid_argument("frame numbers must increase within [0,35999]");
@@ -73,6 +75,7 @@ Scenario load_scenario(const std::filesystem::path& file, const std::filesystem:
         scenario.frames.resize(index.get<std::size_t>() + 1);
         auto& frame = scenario.frames.back();
         frame.capture = entry.value("capture", false);
+        frame.capture_window = entry.value("capture_window", false);
         frame.heatmap = entry.value("heatmap", false);
         if (entry.contains("commands")) {
             const auto& commands = entry.at("commands");

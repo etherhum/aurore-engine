@@ -14,6 +14,11 @@ struct CommandResult;
 // One UTF-8 JSON-RPC call per line. The delimiter is handled by the transport.
 inline constexpr std::size_t kAutomationLimit = 1024 * 1024;
 
+// Commands that read the images of a submitted frame: they run after it, never before.
+[[nodiscard]] constexpr bool is_capture_command(std::string_view name) noexcept {
+    return name == "capture_view" || name == "editor.capture";
+}
+
 struct AutomationRequest {
     nlohmann::json id;
     std::string method;

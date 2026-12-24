@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Save the whole editor window as an image.
+- [~] T001 — Save the whole editor window as an image.
   Weight: light
   Host: mac
   Depends on: none

@@ -336,6 +336,27 @@ TEST_CASE("the UI renderer creates, rebuilds and destroys ImGui's textures", "[e
     CHECK(device.invalid_destroys() == 0);
 }
 
+TEST_CASE("a capture without an image releases its target", "[editor][ui]") {
+    const Context context;
+    test::CountingDevice device;
+    UiRenderer renderer(device);
+    constexpr std::array<float, 4> kBlack{0.0F, 0.0F, 0.0F, 1.0F};
+    ImDrawData empty = draw_data(ImVec2(0.0F, 0.0F), ImVec2(0.0F, 0.0F), ImVec2(1.0F, 1.0F), {});
+    CHECK_FALSE(renderer.capture(empty, kBlack));
+    CHECK(device.images_created() == 0);
+
+    ImDrawList list(ImGui::GetDrawListSharedData());
+    add_quad(list, ImVec4(0.0F, 0.0F, 8.0F, 8.0F), 0);
+    list.CmdBuffer.push_back(command(ImVec4(0.0F, 0.0F, 8.0F, 8.0F), 1, 0, 6));
+    ImDrawData data =
+        draw_data(ImVec2(0.0F, 0.0F), ImVec2(8.0F, 8.0F), ImVec2(2.0F, 2.0F), {&list});
+    CHECK_FALSE(renderer.capture(data, kBlack)); // the device skips the frame
+    device.enable_frames(true);
+    CHECK_FALSE(renderer.capture(data, kBlack)); // no readback
+    CHECK(device.images_created() == 2);
+    CHECK(device.live_images() == 0);
+}
+
 TEST_CASE("the UI renderer writes the frame slot's buffers and records its draws in order",
           "[editor][ui]") {
     const Context context;

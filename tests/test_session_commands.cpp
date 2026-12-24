@@ -2,6 +2,8 @@
 #include <aurore/core/utf8.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <string>
 
 #include "../editor/command_registry.hpp"
 #include "../editor/menu_bar.hpp"
@@ -9,35 +11,43 @@
 #include "fake_rhi.hpp"
 #include "project_test_support.hpp"
 
-TEST_CASE("capture_view only publishes a successfully written submitted image",
+TEST_CASE("The capture commands only publish a successfully written submitted image",
           "[editor][commands][capture]") {
     using namespace aurore::editor;
     aurore::test::TempDir dir{"aurore_capture_"};
     const auto path = dir.root / "view.png";
     const nlohmann::json args = {{"path", aurore::core::to_utf8(path)}};
     CommandRegistry commands;
+    const std::string name = GENERATE("capture_view", "editor.capture");
     int reads = 0;
     std::optional<CapturedView> frame;
-    register_capture_command(commands, [&] {
+    const auto capture = [&] {
         ++reads;
         return frame;
-    });
-    CHECK(commands.run("capture_view").status == CommandStatus::InvalidArguments);
-    CHECK_FALSE(commands.run("capture_view", {{"path", 1}}).ok());
-    CHECK_FALSE(commands.run("capture_view", {{"path", ""}}).ok());
-    CHECK_FALSE(commands.run("capture_view", {{"path", "file.txt"}}).ok());
-    CHECK_FALSE(commands.run("capture_view", {{"path", std::string("x\0.png", 6)}}).ok());
+    };
+    register_capture_command(commands, capture);
+    register_window_capture_command(commands, capture);
+    CHECK(commands.run(name).status == CommandStatus::InvalidArguments);
+    CHECK_FALSE(commands.run(name, {{"path", 1}}).ok());
+    CHECK_FALSE(commands.run(name, {{"path", ""}}).ok());
+    CHECK_FALSE(commands.run(name, {{"path", "file.txt"}}).ok());
+    CHECK_FALSE(commands.run(name, {{"path", std::string("x\0.png", 6)}}).ok());
     CHECK(reads == 0);
-    CHECK(commands.run("capture_view", args).status == CommandStatus::Failed);
+    CHECK(commands.run(name, args).status == CommandStatus::Failed);
     CHECK_FALSE(std::filesystem::exists(path));
     frame = CapturedView{{2, 1}, {255, 0, 0, 255, 0, 0, 255, 255}};
-    const auto result = commands.run("capture_view", args);
+    const auto result = commands.run(name, args);
     REQUIRE(result.ok());
     CHECK(result.data.at("path") == args.at("path"));
     CHECK(result.data.at("width") == 2);
     CHECK(result.data.at("height") == 1);
     CHECK(std::filesystem::file_size(path) > 0);
-    CHECK(commands.run("capture_view", args).status == CommandStatus::Failed);
+    // An existing file is kept, and a folder that does not exist is reported.
+    CHECK(commands.run(name, args).status == CommandStatus::Failed);
+    const auto missing =
+        commands.run(name, {{"path", aurore::core::to_utf8(dir.root / "missing" / "view.png")}});
+    CHECK(missing.status == CommandStatus::Failed);
+    CHECK(missing.message.contains("existing directory"));
 }
 
 TEST_CASE("Session commands probe a frame and page through the editor log", "[editor][commands]") {
