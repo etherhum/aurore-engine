@@ -44,9 +44,8 @@ failed diagnosis-and-fix cycles.
   The Windows comparison stays exact, at zero changed pixels.
 - **R5. Samples.** `lighting_demo`, `volume_demo` and `atmosphere_check` build and run on the Mac.
 - **R6. Measured speed.** The frame times of the nine scenes on the M2 Pro are recorded, with the cost of indirect draws, and D5 holds or its misses are named.
-- **R7. The second queue is settled.** Asynchronous compute on Metal is measured on the real frame. It ships only if the GPU frame gets faster
-  (ADR-0044 Decision 1); otherwise the numbers close the question.
-- **R8. Parity is visible.** A generated table lists each feature by backend from the conformance suite and the golden cases (ADR-0038 Decision 4).
+- **R7. The second queue.** Deferred by the human on 2026-12-24, with its task T009. A second queue cannot fix what T007 found: shadows take most of the frame.
+- **R8. The table of features by backend.** Deferred by the human on 2026-12-24, with its task T010. The conformance suite and the golden cases still prove parity.
 
 ## Acceptance
 

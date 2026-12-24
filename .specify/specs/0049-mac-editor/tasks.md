@@ -123,32 +123,12 @@ Status: IN_PROGRESS
   Acceptance: A Mac without a saved choice starts at the level D5 names, and a saved choice still wins. A Mac with 8 GB does not get High. The RX 7900 XTX keeps High. The nine cases do not change.
   Validation: M with -L scene_renderer and editor, MG complete, P.
 
-- [ ] T009 — Measure a second Metal queue, and keep it only if it is faster.
-  Weight: heavy
-  Host: mac
-  Depends on: T007
-  Requirements: spec.md R7; ADR-0044 Decision 1
-  Scope: A second queue in the Metal backend behind `async_compute`, its events, allocators, residency and deferred destruction, and the conformance cases of asynchronous compute. Then the measurement of plan.md. ADR-0051 Decision 4 gets the result either way.
-  Read: plan.md "Design", engine/rhi/metal/src/metal_queue*, metal_barriers*, engine/rhi/vulkan/src/vulkan_frame_commands.cpp, engine/rhi/include/aurore/rhi/command_list.hpp, tests/test_gpu_render_graph.cpp.
-  Acceptance: On and off give the same bytes for the nine cases with clean validation. The GPU frame of each scene is reported for both, with spreads. With a gain, only the passes that gain are asynchronous. Without one, the PR holds the numbers and no queue code.
-  Validation: MG complete in both modes, the hidden [gpu] cases, macos-asan, P.
-
-- [ ] T010 — Generate the table of features by backend.
-  Weight: light
-  Host: any
-  Depends on: T004, T009
-  Requirements: spec.md R8; ADR-0038 Decision 4
-  Scope: A script that builds docs/architecture/backend-parity.md from the case lists, the golden suite, `platform_cases.json` and a results file per host. A CI check that the page is current. Known gaps name their task.
-  Read: tests/platform_cases.json, scripts/test_inventory.ps1, scripts/compare_inventories.ps1, tests/golden/suite.json.
-  Acceptance: Each feature of the renderer and the RHI has a state on Vulkan and Metal with the case that proves it. Removing a case or a result makes the check fail.
-  Validation: The script's fixtures on both hosts through CI, P.
-
 - [ ] T011 — Prove the Windows editor unchanged.
   Weight: light
   Host: windows
-  Depends on: T006, T008, T009, T010
+  Depends on: T006, T008
   Requirements: spec.md R4
-  Scope: The full golden suite and a live session of the editor: arguments with accents, settings, shortcuts, picking, dialogs, Play capture. The Windows results of the parity table. Fixes for what M48 broke.
+  Scope: The full golden suite and a live session of the editor: arguments with accents, settings, shortcuts, picking, dialogs, Play capture. Fixes for what M48 broke.
   Read: plan.md "Risks", .agents/procedures/live-editor-check.md.
   Acceptance: Nine cases with zero changed pixels. The hidden [gpu] cases pass. The live session shows no difference. The FLIP values of the Mac set against the Windows set equal those computed on the Mac.
   Validation: G complete, the hidden [gpu] cases on the RX 7900 XTX, P.

@@ -19,7 +19,7 @@ Arguments: whatever the user gave with the request.
 - For tagged ledgers run `./scripts/update_state.ps1 -Preview` on this machine. Add `-AfterMerge` only for a publication checkpoint confirmed MERGED on GitHub, or while its delivery waits for CI. Report the task ID and Host. A reason means resume, report a blocker or switch hosts before selecting. Never use a simulated host to accept work.
 - Only independent, incompatible pending rows can be passed (ADR-0048). Stop at an earlier compatible row, active work, blocked task or pending approval. Untagged ledgers keep strict first-incomplete order.
 - **Light batch:** the selected task plus up to four immediately following light tasks may share one PR. A task is light when it is declared `Weight: light`, or when it has no approval, GPU/UI acceptance, public API, data-model, format, threading, renderer or dependency change. When in doubt, it is heavy.
-- Batch only contiguous eligible tasks on this host. When the milestone is complete, continue with the next milestone that `/objective` registered. If there is none, report and stop.
+- Take the whole batch by default: one light task per PR only when no other is eligible. Batch only contiguous eligible tasks on this host. When the milestone is complete, continue with the next milestone that `/objective` registered. If there is none, report and stop.
 
 ## 3. Context and contract
 - Read the spec, the selected task(s) and their `Read:` set, and the ADRs they name. Find with grep and read in ranges, never whole large files (`docs/architecture/code-map.md` locates modules).
@@ -35,14 +35,14 @@ Arguments: whatever the user gave with the request.
 - Delegate (subagents, parallel sessions) only for independent slices. Main owns integration, state and delivery.
 
 ## 5. Validate
-- One Debug preset, then build, then `ctest -L <affected modules>`, then exercise the changed path.
+- One Debug preset, then build, then `ctest -L <affected modules>` once, then exercise the changed path once. CI runs the rest (AGENTS.md section 2bis): do not repeat it locally.
 - Before opening the PR, follow [live-editor-check](../procedures/live-editor-check.md) for GPU/UI work and changes with visual impact. Run affected golden cases locally, exercise uncovered behavior in the real editor and review Vulkan validation logs. Record coverage and evidence. Run the full suite for shared rendering paths, uncertain visual scope and at every milestone convergence. CI does not run the GPU suite.
 - Never suppress a failure or claim an unrun check. After two failed diagnosis-and-fix cycles, record the blocker as `[!]`, then stop.
 
 ## 6. Complete in the same PR
 - Get the PR number first: `pwsh -NoProfile -File scripts/deliver.ps1 -Prepare -Title "<conventional title>" -BodyFile <pr-body.md>` pushes and opens a draft PR (no CI run).
 - Before delivery, in the same branch:
-  - mark the task `[x]` with concise evidence (at most 800 characters per line: command, result, pointer) and `PR:`;
+  - mark the task `[x]` with one to three lines of evidence (at most 800 characters each) and `PR:`;
   - run `scripts/update_state.ps1 -Phase publication` (with the same `-Task`, `-Branch`, `-Base`), then `verify_project_state.ps1 -CheckTracked`; after a code change, also `scripts/update_code_map.ps1`;
   - at milestone end, record convergence (code vs spec vs plan vs tasks) and the human demo, and require a passing full-matrix run on this head (`gh workflow run CI --ref <branch>`).
 - Stage explicit paths only, review the staged diff, and commit (Conventional Commits).

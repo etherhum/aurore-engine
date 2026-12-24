@@ -21,6 +21,7 @@ the approval classes of AGENTS.md section 7 are unchanged.
 - Write `research.md` in the first new feature folder: findings with sources, measurements, constraints from existing ADRs, risks.
 
 ## 3. Draft the bundle
+- Prefer work whose result can be seen or played. Infrastructure needs a named feature that it unblocks (ADR-0039, amendment of 2026-12-24).
 - Shape milestones and features (`new-feature-spec` skill), each with `spec.md`, `plan.md`, `research.md` and `tasks.md`:
   - tasks follow `.specify/templates/task-template.md`: `Weight`, `Depends on`, `Requirements`, `Scope`, `Read`, `Acceptance`, `Validation`;
   - every milestone ends with a convergence task that states the human demo.

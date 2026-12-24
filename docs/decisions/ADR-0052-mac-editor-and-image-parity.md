@@ -38,13 +38,15 @@ What should M48 contain, and how is a Mac image judged, when up to 54% of its pi
 4. **Full density.** The viewport renders every pixel of the display, with a View option for half resolution. A fixed render size ignores the display.
 5. **Speed.** High is the default on the M2 Pro, through the rule of ADR-0044 Decision 4 with another limit for shared memory. The goal is 120 frames per second at
    full density in the nine scenes. A scene that misses it is named with its cost.
+   *2026-12-24 (0049:T007):* three scenes miss it by far, `grass`, `grass_low` and `foliage` ([frame times](../performance/mac-frame-times.md)).
 6. **Second queue.** ADR-0044 Decision 1 applies: it is built, measured on the real frame and merged only if the GPU frame gets faster.
+   *Deferred by the human on 2026-12-24*, with the table of features by backend.
 
 ## Consequences
 
 - A change of the renderer that alters images updates two sets, one on each host: about 21 MB more in Git LFS each time.
 - A macOS update may change the exact Mac images. The perceptual limit then says whether it matters.
-- The default viewport of a Retina Mac shades four times the pixels of today's. The foliage view held 120 frames per second there in the prototype.
+- The default viewport of a Retina Mac shades four times the pixels of today's. The 120 frames per second of the foliage view in the prototype were those of the plain Viewport tab; the Renderer tab reaches 22 (0049:T007).
 - A pull request also builds the editor on the hosted Macs.
 
 ## Rejected alternatives

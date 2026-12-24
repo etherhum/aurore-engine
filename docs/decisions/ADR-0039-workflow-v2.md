@@ -164,3 +164,14 @@ The last 24 code pull requests took 6 to 20 minutes, 12 at the median, during wh
 - If that gate fails, the earlier pull request is fixed and delivered first, then merged into the new branch.
 - A branch that contains another open pull request, or lacks the current `main`, cannot be delivered: `deliver.ps1` refuses it.
 - Nothing else changes: the same checks, the exact-head merge, no force-push, no copied statuses.
+
+## Amendment (2026-12-24): effort in proportion to the risk
+
+The human found that most of the time goes to repeated tests and documentation, and too little to the engine. The record agrees: the last eleven
+milestones are infrastructure, and a small fix (0049:T006) ran twice locally the suite that CI repeats. Offered to lighten the verification
+rules and to defer 0049:T009 and T010, they answered "Oui prépare-la" and asked to speed up the concrete work.
+
+- Local checks cover the change, once. CI keeps every check it has and proves the rest. AGENTS.md section 2bis holds the rule.
+- The full batch of light tasks is the default (Decision 7), and evidence takes one to three lines (Decision 4).
+- `/objective` prefers work whose result can be seen or played. Infrastructure needs a named feature that it unblocks.
+- Unchanged: the checks of CI, the golden cases for rendering changes, the full matrix before a milestone converges, the human gates.

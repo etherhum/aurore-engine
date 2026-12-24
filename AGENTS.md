@@ -68,19 +68,23 @@ Each task has a stable ID (cross-feature `0014:T011`; keep suffixes such as
 (`.specify/templates/task-template.md`). States: `[ ]` pending, `[~]` in progress,
 `[!]` blocked, `[x]` complete.
 
-Evidence records the command or scenario, revision and environment, the observed
-result and a durable reference, at most 800 characters per line (ledgers 0040 and
-later; the checker enforces it). A build is not a GUI/GPU scenario; a serializer
+Evidence is one to three lines: what was checked, on which revision, the result and
+what was not run (at most 800 characters per line, which the checker enforces). A build is not a GUI/GPU scenario; a serializer
 test is not an editor round-trip; a screenshot is not clean-validation proof.
 Missing evidence stays pending. Task completion is not feature closure.
 
 ## 2bis. Focused validation and CI
 
-Routine source work (human-approved 2026-10-14, 0017:T007): configure and build
-one relevant Debug preset (normally msvc-debug), run the affected tests
-(`ctest -L <module>`), and exercise the changed CLI/editor/GPU path. Broaden local
-checks for a compiler, Release, memory/UB, dependency, diagnostic or performance
-risk, and record why. Documentation-only work uses state, link and contract checks.
+Match the effort to the risk ([ADR-0039](docs/decisions/ADR-0039-workflow-v2.md), amendment of 2026-12-24):
+- **Locally:** build one Debug preset, run the affected tests once (`ctest -L <module>`)
+  and exercise the changed path once. Leave the whole suite, clang-tidy and the
+  sanitizers to CI, unless the change touches memory lifetime or threading.
+- **Editor:** one short session, only when the interface or the image changes.
+- **Measurements:** stop when the answer is clear. Repeat only if a decision depends
+  on the difference. Do not investigate the tools or re-prove a fixed defect.
+- **Documentation:** change only what the task makes false or a reader needs. No page,
+  table or issue to show that work was done.
+- Documentation-only work uses the state and link checks.
 
 For visual impact, follow [live-editor-check](.agents/procedures/live-editor-check.md)
 before opening the PR. Run the affected golden cases locally and record the results.

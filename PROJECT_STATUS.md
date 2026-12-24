@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M48
 - Feature: 0049-mac-editor
-- Task: 0049:T006
+- Task: 0049:T007
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0049-t006-mac-workflows
-- Integration base: 86ec2de65c13ba1377c24bb15c458bc0ae7d0d3f
+- Phase: implementation
+- Branch: feature/0049-t007-mac-frame-times
+- Integration base: aa833f0c063501b1a0829677e2a0956e54c573dd
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0049:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t006-mac-workflows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0049:T007 (Record the Mac's frame times) [Host: mac] on branch `feature/0049-t007-mac-frame-times`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0049:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t006-mac-workflows`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0049:T007 (Record the Mac's frame times) [Host: mac] on branch `feature/0049-t007-mac-frame-times`.
