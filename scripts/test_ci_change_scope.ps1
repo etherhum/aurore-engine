@@ -185,14 +185,15 @@ try {
         '.specify/specs/0017-ci-task-delivery/validation-evidence-2026-10-12.zip',
         '.specify/specs/0017-ci-task-delivery/validation-evidence-t001-2026-10-12.zip',
         'docs/performance/renderdoc/triangle_demo_frame1257.rdc',
-        'docs/performance/renderdoc/scene_demo_hierarchy_screenshot.png'
+        'docs/performance/renderdoc/scene_demo_hierarchy_screenshot.png',
+        'AGENTS.md', 'CLAUDE.md', '.agents/README.md', '.agents/protocols/next.md'
     )
     Add-PathFixtures 'documentation' $documentationPaths 'documentation' 'none'
     $fullPaths = @(
         'engine/core/source.cpp', 'tests/core/test.cpp', 'CMakeLists.txt', 'CMakePresets.json',
         'cmake/options.cmake', 'vcpkg.json', 'vcpkg-configuration.json',
-        '.github/workflows/ci.yml', 'scripts/check.ps1', 'AGENTS.md',
-        '.agents/protocols/next.md', '.claude/commands/next.md', '.claude/agents/vulkan.md', '.claude/settings.json', '.specify/memory/constitution.md',
+        '.github/workflows/ci.yml', 'scripts/check.ps1', 'agents.md', '.agents/run.ps1',
+        '.claude/commands/next.md', '.claude/agents/vulkan.md', '.claude/settings.json', '.specify/memory/constitution.md',
         '.specify/templates/task-template.md', 'docs/AGENTS.md',
         'docs/agents.md',
         '.clang-tidy', 'unknown.md', 'docs/config.json',
@@ -238,7 +239,7 @@ try {
         @{ Name = 'mac-with-shared-header'; Platforms = 'both'; Paths = @($macFile, 'engine/platform/include/aurore/platform/window.hpp') },
         @{ Name = 'mac-with-build-rules'; Platforms = 'both'; Paths = @($macFile, 'engine/platform/CMakeLists.txt') },
         @{ Name = 'mac-with-manifest'; Platforms = 'both'; Paths = @($macFile, 'vcpkg.json') },
-        @{ Name = 'mac-with-policy'; Platforms = 'both'; Paths = @($macFile, 'AGENTS.md') },
+        @{ Name = 'mac-with-policy'; Platforms = 'both'; Paths = @($macFile, '.specify/memory/constitution.md') },
         @{ Name = 'mac-with-classifier'; Platforms = 'both'; Paths = @($macFile, 'scripts/ci_change_scope.ps1') },
         @{ Name = 'windows-with-workflow'; Platforms = 'both'; Paths = @($windowsFile, '.github/workflows/ci.yml') },
         @{ Name = 'windows-with-unknown'; Platforms = 'both'; Paths = @($windowsFile, 'unknown.bin') }

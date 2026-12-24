@@ -116,7 +116,7 @@ Status: IN_PROGRESS
   Evidence: Series B was stopped after one to two runs per case, since the answer was clear. The measurement patch is not in the repository. No code changed.
   PR: https://github.com/etherhum/aurore-engine/pull/44
 
-- [ ] T008 — Choose the default quality of the Mac from the measurements.
+- [x] T008 — Choose the default quality of the Mac from the measurements.
   Weight: light
   Host: mac
   Depends on: T007
@@ -125,6 +125,9 @@ Status: IN_PROGRESS
   Read: engine/scene_renderer/include/aurore/scene_renderer/quality.hpp, engine/scene_renderer/src/quality.cpp, their tests, ADR-0044 Decision 4, the page of T007.
   Acceptance: A Mac without a saved choice starts at the level D5 names, and a saved choice still wins. A Mac with 8 GB does not get High. The RX 7900 XTX keeps High. The nine cases do not change.
   Validation: M with -L scene_renderer and editor, MG complete, P.
+  Evidence: 2026-12-24, `7a9337cf`, M2 Pro, macos-debug: `-L scene_renderer` and `-L editor` pass, with the limit checked at 9, 10 and 11 GiB of shared budget and an 8 GB Mac at Low. The editor starts at High without a saved choice and at Medium with Medium saved, Metal validation on and no message. Nine golden cases pass; `foliage` changes 3 pixels and `grass` 2, by 1 level, as in T004.
+  Evidence: `grass_low`, `grass` and `foliage` miss D5 at 28 to 47 ms ([frame times](../../../docs/performance/mac-frame-times.md)). Not run: the golden cases with shader validation, since no rendering code changed, and the RX 7900 XTX, whose rule is unchanged and covered by the test.
+  PR: https://github.com/etherhum/aurore-engine/pull/45
 
 - [ ] T011 — Prove the Windows editor unchanged.
   Weight: light

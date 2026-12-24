@@ -174,4 +174,6 @@ rules and to defer 0049:T009 and T010, they answered "Oui prépare-la" and asked
 - Local checks cover the change, once. CI keeps every check it has and proves the rest. AGENTS.md section 2bis holds the rule.
 - The full batch of light tasks is the default (Decision 7), and evidence takes one to three lines (Decision 4).
 - `/objective` prefers work whose result can be seen or played. Infrastructure needs a named feature that it unblocks.
-- Unchanged: the checks of CI, the golden cases for rendering changes, the full matrix before a milestone converges, the human gates.
+- A PR that changes only documentation and agent instructions (`AGENTS.md`, `CLAUDE.md`, `.agents/**/*.md`) runs the documentation checks. The human
+  agreed on 2026-12-24. `.claude/`, the constitution, scripts and workflows still run every check.
+- Unchanged: the checks of code PRs, the golden cases for rendering changes, the full matrix before a milestone converges, the human gates.

@@ -132,11 +132,13 @@ TEST_CASE("the default level follows the memory budget", "[scene_renderer][quali
     };
     CHECK(level(discrete, 24) == QualityLevel::High);
     CHECK(level(discrete, 6) == QualityLevel::High);
-    CHECK(level(discrete, 4) == QualityLevel::Medium);
+    CHECK(level(discrete, 5) == QualityLevel::Medium);
     CHECK(level(discrete, 2) == QualityLevel::Low);
     CHECK(level(unified, 24) == QualityLevel::High);
-    CHECK(level(unified, 10) == QualityLevel::Medium);
-    CHECK(level(unified, 4) == QualityLevel::Low);
+    CHECK(level(unified, 11) == QualityLevel::High); // a Mac with 16 GB
+    CHECK(level(unified, 10) == QualityLevel::High);
+    CHECK(level(unified, 9) == QualityLevel::Medium);
+    CHECK(level(unified, 5) == QualityLevel::Low);     // a Mac with 8 GB
     CHECK(level(discrete, 0) == QualityLevel::Medium); // unknown
 }
 
