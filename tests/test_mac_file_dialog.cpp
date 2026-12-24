@@ -47,6 +47,25 @@ TEST_CASE("A saved name gets the default extension only when it has none",
     CHECK(mac::with_default_extension("", "json").empty());
 }
 
+TEST_CASE("A saved path keeps each accent with its letter", "[platform][file_dialog]") {
+    namespace fs = std::filesystem;
+    const auto path = [](const char* text) { return aurore::core::path_from_utf8(text); };
+    const fs::path& root = aurore::test::process_scratch_root();
+    const fs::path folder = root / path("sc\u00E8nes d'\u00E9t\u00E9");
+    fs::create_directories(folder);
+
+    // What the panel returns: a letter, then its accent.
+    const fs::path panel = root / path("sce\u0300nes d'e\u0301te\u0301");
+    CHECK(mac::composed_path(panel / path("fore\u0302t.json")) == folder / path("for\u00EAt.json"));
+    std::ofstream(folder / path("for\u00EAt.json")) << "{}";
+    CHECK(mac::composed_path(panel / path("fore\u0302t.json")) == folder / path("for\u00EAt.json"));
+    CHECK(mac::composed_path(folder / "\u65E5\u672C.json") == folder / "\u65E5\u672C.json");
+
+    // A folder that cannot be reached that way: nothing is changed.
+    const fs::path missing = root / path("absente\u0301") / "a.json";
+    CHECK(mac::composed_path(missing) == missing);
+}
+
 TEST_CASE("Without a native window a file dialog returns nothing", "[platform][file_dialog]") {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
     InputSystem input;

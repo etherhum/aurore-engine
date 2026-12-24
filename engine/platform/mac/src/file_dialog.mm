@@ -129,8 +129,9 @@ std::optional<std::filesystem::path> run(NSSavePanel* panel, AuroreFileDialogDel
     if (response != NSModalResponseOK) {
         return std::nullopt;
     }
-    // Not fileSystemRepresentation: it decomposes accents, and the result would differ from the
-    // name a directory listing gives.
+    // Not fileSystemRepresentation: it separates accents from their letters, and the result would
+    // differ from the name a directory listing gives. A save panel does it here too (see
+    // mac::composed_path).
     const char* chosen = panel.URL.path.UTF8String;
     if (chosen == nullptr) {
         AURORE_LOG_ERROR("Platform", "File dialog: no file-system path for the selection");
@@ -224,6 +225,7 @@ std::optional<std::filesystem::path> save_file_dialog(const Window& parent, std:
         if (!chosen) {
             return std::nullopt;
         }
+        chosen = mac::composed_path(*chosen);
         // AppKit ignores a name completed by the panel's delegate, so its overwrite question is
         // about the name as typed. The completed name needs its own.
         name = mac::with_default_extension(core::to_utf8(chosen->filename()), extension);

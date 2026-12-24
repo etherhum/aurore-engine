@@ -88,7 +88,7 @@ Status: IN_PROGRESS
   Evidence: `platform_demo` starts and stays open; it was ended by a signal. Not tried on the Mac: the keys of `platform_demo` (Escape, input log) and of `lighting_demo` (H, G, Escape). Not run: Windows, where only the order of the samples in CMake changes; CI builds it.
   PR: https://github.com/etherhum/aurore-engine/pull/42
 
-- [ ] T006 — Exercise every editor workflow on the Mac.
+- [x] T006 — Exercise every editor workflow on the Mac.
   Weight: heavy
   Host: mac
   Depends on: T003, T004
@@ -97,6 +97,11 @@ Status: IN_PROGRESS
   Read: docs/setup/toolchain.md "Editor CLI", engine/platform/mac/src, docs/known-issues.md KI-0027.
   Acceptance: A table in plan.md gives each workflow with its result. No validation message and no leak of Metal objects at exit. A defect is fixed or has a known issue with an owner. The human confirms the dialogs and the look.
   Validation: MG for affected cases, macos-asan for the session, the human for file dialogs, P.
+  Evidence: 2026-12-24, sources of `93818d6d`, M2 Pro, macOS 27.3.1: the table in plan.md "Workflows on the Mac". Two live sessions of `macos-asan` with Metal's API validation, one with shader validation too, closed cleanly with no ASan or validation message. CTest 1493/1493 on macos-debug; the platform and UI tests pass with ASan, with the real windows and dialogs. Clang-tidy, format, scope, inventory-comparison and state checks pass.
+  Evidence: Metal objects at exit: `leaks` finds 0 after 12 rounds of four scenes and Play. The heap keeps 4 buffers and 3 depth states, as does a control program that releases everything; four buffers leaked there on purpose raise the count from 4 to 8.
+  Evidence: Fixed: accented names from the Save panel. In the real panel, `forêt d'été` and its three sidecars now have composed names, and the scene reloads. `dev.sh editor` now runs with API validation: `validation=true`, no message. Recorded: KI-0030 (closing with unsaved work), KI-0027 (mouse speed, left to T011).
+  Evidence: The human confirmed the dialogs and the look in the conversation on 2026-12-24 ("Both work"); no log of that session was found. Not run: a real gamepad (none at hand), a second display scale, the golden cases (no renderer, shader or Metal change), Windows (CI builds and tests it).
+  PR: https://github.com/etherhum/aurore-engine/pull/43
 
 - [ ] T007 — Record the Mac's frame times.
   Weight: light
