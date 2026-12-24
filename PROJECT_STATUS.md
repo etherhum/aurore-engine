@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0049-mac-editor
 - Task: 0049:T005
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0049-t005-mac-samples
 - Integration base: 43015186d6da3837443388765016318cd2d2fa63
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0049:T005 (Build the renderer's samples on the Mac) [Host: mac] on branch `feature/0049-t005-mac-samples`.
+- Resume: Run `/next`: deliver 0049:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t005-mac-samples`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0049:T005 (Build the renderer's samples on the Mac) [Host: mac] on branch `feature/0049-t005-mac-samples`.
+**Only allowed action:** `/next` — deliver 0049:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t005-mac-samples`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

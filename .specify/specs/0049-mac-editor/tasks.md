@@ -74,7 +74,7 @@ Status: IN_PROGRESS
   Evidence: Not run: Windows, which CI builds and tests; T011 compares its nine cases. A Mac limit can hide a fault under 200 pixels and 16 levels in these two cases.
   PR: https://github.com/etherhum/aurore-engine/pull/41
 
-- [~] T005 — Build the renderer's samples on the Mac.
+- [x] T005 — Build the renderer's samples on the Mac.
   Weight: light
   Host: mac
   Depends on: none
@@ -83,6 +83,10 @@ Status: IN_PROGRESS
   Read: samples/CMakeLists.txt, tests/CMakeLists.txt (shader directories), tests/platform_cases.json.
   Acceptance: `atmosphere_check` passes, `volume_demo --frames 60` exits 0 and `lighting_demo` shows its lit scene, all without a validation message.
   Validation: M with -L shader_system, the three samples live, P.
+  Evidence: 2026-12-24, sources of `25bc1dfc`, M2 Pro, macOS 27.3.1, macos-debug: every sample builds with no source change and no warning. CTest 1491/1491, -L shader_system 133/133, which now walks the shaders that the samples build. Clang-tidy has no error on 381 files; format, scope, inventory and state checks pass.
+  Evidence: Live with API and shader validation, and no message in the three logs: `atmosphere_check` prints PASSED and exits 0. `volume_demo --frames 60` exits 0. `lighting_demo` shows nine textured spheres on the ground with colored lights that move between two captures and with shadows, then exits cleanly when its window is closed.
+  Evidence: `platform_demo` starts and stays open; it was ended by a signal. Not tried on the Mac: the keys of `platform_demo` (Escape, input log) and of `lighting_demo` (H, G, Escape). Not run: Windows, where only the order of the samples in CMake changes; CI builds it.
+  PR: https://github.com/etherhum/aurore-engine/pull/42
 
 - [ ] T006 — Exercise every editor workflow on the Mac.
   Weight: heavy
