@@ -101,7 +101,7 @@ scripts/dev.sh editor --scene Assets/Scenes/vegetation_scene.json
 ```
 
 `--fixed-step`, `--render-size` and `--log-level` are those of the [Windows command](toolchain.md#editor-cli). `--detach` returns at once.
-A Debug build turns Metal's API validation on. Shader validation is slower and needs the variable:
+For a Debug or ASan build this command turns Metal's API validation on; the editor alone cannot, since its window comes first. Shader validation is slower and needs the variable:
 
 ```bash
 MTL_SHADER_VALIDATION=1 scripts/dev.sh editor
@@ -239,7 +239,7 @@ Click to capture the mouse, press Escape to release it and Escape again to quit.
 dialogs on a temporary folder; the sample logs the choice and writes nothing. The log also names the display and gives its scale and the window's
 place on the desktop, again after each move, change of display or change of resolution. Two checks need no user. CTest
 runs the first one. The second opens real windows and file dialogs for a few seconds and takes the focus, so CTest leaves it out.
-AppKit lets no program accept a file dialog: choosing a file and the overwrite question are checked by hand.
+AppKit lets no program accept a file dialog in the background: choosing a file and the overwrite question are checked by hand.
 
 ```bash
 build/macos-debug/samples/mac_platform_demo/mac_platform_demo --hidden --frames 5

@@ -50,6 +50,37 @@ Everything but T011 runs on the Mac.
 - **G.** The nine cases on Windows, zero changed pixels, logs read through teardown ([live-editor-check](../../../.agents/procedures/live-editor-check.md)).
 - **P.** State checks, and the scope and inventory fixtures when paths or cases move.
 
+## Workflows on the Mac (T006)
+
+M2 Pro, macOS 27.3.1, built-in display at 2x, 2026-12-24. A `macos-asan` build with Metal's API validation ran two sessions, the first with shader validation too.
+The files, the project folder and the scenes had accented names. "Real" means the mouse and the keyboard, "command" the editor's command line.
+
+| Workflow | How | Result |
+| --- | --- | --- |
+| Open a scene | real | Works. The dialog starts in the scenes, and other files are gray. Cancel changes nothing |
+| Save As | real | Works. macOS asks before it replaces a file. **Fixed:** the name was written with separated accents |
+| Import a mesh, a glTF folder, an environment | command | Works. A missing file is refused with a message |
+| Import a height map and a texture | real | Works, and undo restores the terrain |
+| Assets | real | Search, and dropping a mesh into the view, work |
+| Materials | real | Works. A name with an accent or an apostrophe is refused with a message, by the rule shared with Windows |
+| Move with the gizmo, frame, pick | real | Works |
+| Sculpt, paint, add and erase plants | real | Works. One undo entry for each stroke |
+| Undo and redo | both | Works, with Cmd+Z and Cmd+Shift+Z |
+| Play with a captured mouse | real | Walk, look, jump, Escape and Cmd+P work, and the scene is restored. The speed of `look` is KI-0027 |
+| Play with a gamepad | tests | Not tried with a real gamepad: none at hand. Tests use a virtual one |
+| Shader hot reload | tests | The editor has no such workflow. `aurore_shader_tests` covers the watcher |
+| Resize, zoom, splitters | real | Works, also during Play |
+| Minimize and restore | real | Works. The mouse is released, and the editor uses 1.2% of a core |
+| Quality and half resolution | command | Works |
+| Another display scale | | Not run here: one display only. T003 covers 1x and 2x with tests |
+| Close with unsaved work | real | Closes without a question, as on Windows: KI-0030 |
+
+- **Validation:** no message from ASan or Metal in either session, through teardown.
+- **Metal objects at exit:** none of Aurore's. `leaks` finds 0 after 12 rounds of four scenes, and memory returns to the same level. The heap still holds 4 buffers and 3
+  depth states, and so does a small program that releases everything: the driver keeps them. Four buffers leaked on purpose in that program are counted.
+- **Fixed:** `scripts/dev.sh editor` ran without Metal's API validation, because the editor asks for it after its window exists. The script now sets it.
+- **A quick click:** two clicks made by the test tool landed where the pointer went next. A test sends such a click in one frame, and it lands correctly.
+
 ## Risks
 
 - Shared editor code changes on a Mac without a Windows GPU at hand. CI builds and tests it there; T011 runs it before the milestone closes.

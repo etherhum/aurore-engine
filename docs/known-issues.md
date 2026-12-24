@@ -552,10 +552,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0027 — Relative mouse motion is accelerated on a Mac
 
-- **Status:** open. It has an effect since the editor runs on a Mac (0049:T002, 2026-12-24); 0049:T006 compares both systems. Found by [0047:T009](../.specify/specs/0047-cross-platform/tasks.md) on 2026-12-22, SDL 3.4.12.
+- **Status:** open. It has an effect since the editor runs on a Mac (0049:T002, 2026-12-24); Found by [0047:T009](../.specify/specs/0047-cross-platform/tasks.md) on 2026-12-22, SDL 3.4.12.
 - **Cause:** in relative mode SDL reads AppKit's event deltas, which include the pointer acceleration of the system settings. Windows gives raw device counts (Raw Input, [ADR-0027](decisions/ADR-0027-input-actions.md) section 1).
 - **Effect:** the same `sensitivity` turns the camera by another angle on each system, and on a Mac the angle also depends on the speed of the hand.
-- **Exit:** when Play runs on a Mac, compare `look` on both systems. If the difference matters, read the motion from Apple's GameController framework (`GCMouse`) in the Mac backend.
+- **On a Mac (0049:T006):** `look` turns the camera and releases the mouse correctly. The angle was not compared with Windows: that needs the same hand and mouse on both machines.
+- **Owner:** 0049:T011, which runs the editor on Windows. It compares `look` there with the Mac.
+- **Exit:** the comparison above. If the difference matters, read the motion from Apple's GameController framework (`GCMouse`) in the Mac backend.
 
 ## KI-0028 — sccache loses the headers of a cached Windows compile
 
@@ -574,3 +576,12 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Not explained in `foliage`:** fixed slots did not remove its variation. It also stays when every pass waits for all earlier ones, when the CPU waits for each frame, and with pooled transient memory. Metal's validation reports nothing.
 - **Limit:** on the Mac only, these two cases allow 200 pixels, each by 16 levels ([suite.json](../tests/golden/suite.json), `metal`). Subtle filtering faults planted there changed over 100,000 pixels, and a few missing blades exceeded 16 levels.
 - **Exit:** a cause and a fix in `foliage`, or a reproducible order of the instances. Investigate again if a run exceeds the limit. Never raise it to make a run pass.
+
+## KI-0030 — Closing the editor loses unsaved work without a question
+
+- **Status:** open, medium. Found by [0049:T006](../.specify/specs/0049-mac-editor/tasks.md) on 2026-12-24. The code is shared, so Windows does the same.
+- **Effect:** the close button, Cmd+Q, Quit and Escape close the editor at once. An unsaved material leaves a warning in the log, an unsaved scene leaves nothing.
+- **Cause:** the editor has no exit prompt ([ADR-0021](decisions/ADR-0021-textured-pbr-material-assets.md) section 9) and does not record whether the scene changed since it was saved.
+- **Workaround:** save before closing.
+- **Owner:** the human, who decides whether the editor asks. It is a change of behavior on both systems, outside 0049.
+- **Exit:** a question before unsaved work is lost, or a decision to keep the present behavior.

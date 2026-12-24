@@ -88,7 +88,7 @@ Status: IN_PROGRESS
   Evidence: `platform_demo` starts and stays open; it was ended by a signal. Not tried on the Mac: the keys of `platform_demo` (Escape, input log) and of `lighting_demo` (H, G, Escape). Not run: Windows, where only the order of the samples in CMake changes; CI builds it.
   PR: https://github.com/etherhum/aurore-engine/pull/42
 
-- [ ] T006 — Exercise every editor workflow on the Mac.
+- [~] T006 — Exercise every editor workflow on the Mac.
   Weight: heavy
   Host: mac
   Depends on: T003, T004
