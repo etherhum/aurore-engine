@@ -16,6 +16,7 @@
 #include "edit_history.hpp"
 #include "gizmo.hpp"
 #include "gpu_timing.hpp"
+#include "kit/widgets.hpp"
 #include "physics_authoring.hpp"
 #include "play_mode_style.hpp"
 
@@ -98,17 +99,16 @@ void draw_gpu_timings(ImDrawList& draw, const ViewportImageRegion& image,
     const float left = right - ImGui::CalcTextSize("Multiple scattering    000.000").x;
     float y = image.min.y + 2.0F * pad;
     const float bottom = y + line * (static_cast<float>(rows) + 1.0F);
-    draw.AddRectFilled({left - pad, y - pad}, {right + pad, bottom + pad},
-                       IM_COL32(12, 16, 23, 212), ImGui::GetStyle().FrameRounding);
+    kit::card({.min_x = left - pad, .min_y = y - pad, .max_x = right + pad, .max_y = bottom + pad});
     const auto row = [&](const char* name, const char* value, ImU32 color) {
         draw.AddText({left, y}, color, name);
         draw.AddText({right - ImGui::CalcTextSize(value).x, y}, color, value);
         y += line;
     };
-    row("GPU pass", "ms", IM_COL32(124, 208, 245, 255));
+    row("GPU pass", "ms", ImGui::GetColorU32(ImGuiCol_TextDisabled));
     for (const auto& pass : passes) {
         if (show_gpu_pass(pass)) {
-            row(pass.name.c_str(), gpu_duration(pass).c_str(), IM_COL32_WHITE);
+            row(pass.name.c_str(), gpu_duration(pass).c_str(), ImGui::GetColorU32(ImGuiCol_Text));
         }
     }
 }

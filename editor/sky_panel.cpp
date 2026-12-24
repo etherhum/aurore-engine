@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "fog_authoring.hpp"
+#include "kit/widgets.hpp"
 #include "sky_authoring.hpp"
 
 namespace aurore::editor {
@@ -73,8 +74,7 @@ void draw_sky_section(scene_io::Scene& scene, EditHistory& history) {
             float albedo[3] = {edited.ground_albedo[0], edited.ground_albedo[1],
                                edited.ground_albedo[2]};
             const bool albedo_changed =
-                ImGui::ColorEdit3("Ground albedo##sky", albedo,
-                                  ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker);
+                kit::color_edit("Ground albedo##sky", albedo, kit::ColorNumbers::Unit, false);
             drag_edit(scene, history, albedo_changed, [&] {
                 edited.ground_albedo = {albedo[0], albedo[1], albedo[2]};
                 set_scene_sky(scene, history, edited);
@@ -129,8 +129,7 @@ void draw_fog_section(scene_io::Scene& scene, EditHistory& history) {
                  "How fast the fog thins above the base height (0: the same everywhere).");
 
             const bool albedo_changed =
-                ImGui::ColorEdit3("Albedo##fog", edited.albedo.data(),
-                                  ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker);
+                kit::color_edit("Albedo##fog", edited.albedo, kit::ColorNumbers::Unit, false);
             drag_edit(scene, history, albedo_changed,
                       [&] { set_scene_fog(scene, history, edited); });
 

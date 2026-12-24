@@ -98,4 +98,5 @@ of the private repository where the work took place, so those references do not 
 
 The code is under the [MIT License](LICENSE). The sample assets come from Poly Haven, ambientCG and Khronos under CC0,
 and their sources are listed in the [asset notes](projects/Sandbox/Assets/README.md).
+The editor's fonts are Inter (SIL Open Font License) and Lucide (ISC).
 Dependencies keep their own licenses ([notices](docs/setup/third-party-notices.md)).

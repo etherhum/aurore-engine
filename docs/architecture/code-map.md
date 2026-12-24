@@ -57,11 +57,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 147 | 23876 | 298k |
+| `editor/` | 155 | 24656 | 306k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 207 | 64895 | 827k |
-| `shaders/` | 64 | 4651 | 61k |
+| `tests/` | 208 | 65227 | 831k |
+| `shaders/` | 67 | 4761 | 63k |
 
 ### Most-included project headers
 
@@ -71,8 +71,8 @@ Changing one needs a grep of its includers.
 |---|---|
 | `aurore/world/components.hpp` | 87 |
 | `aurore/scene_io/scene.hpp` | 69 |
-| `aurore/core/logging.hpp` | 60 |
-| `aurore/core/utf8.hpp` | 57 |
+| `aurore/core/logging.hpp` | 61 |
+| `aurore/core/utf8.hpp` | 58 |
 | `aurore/core/asset_id.hpp` | 56 |
 | `aurore/rhi/device.hpp` | 55 |
 | `aurore/ecs/registry.hpp` | 53 |
@@ -88,8 +88,8 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 2059 |
-| `editor/inspector_panel.cpp` | 1538 |
+| `editor/editor_app.cpp` | 2061 |
+| `editor/inspector_panel.cpp` | 1539 |
 | `editor/edit_history.cpp` | 1280 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 961 |
@@ -164,11 +164,13 @@ Read these in ranges.
   `tests/gpu_bench.hpp`. Clip space has +y down, and `FrontFace` is the winding seen on the screen. A case that needs a
   private backend class belongs in `aurore_tests`. Validation messages have the category `rhi::kValidationLogCategory`.
 - Editor UI renderer (0047:T012): `editor/ui` draws ImGui over the RHI (`ui.vert`/`ui.frag.slang`,
-  `layouts/ui.slang`). `aurore_editor_ui` and the editor are the only ImGui links
+  `layouts/ui.slang`). `aurore_editor_ui`, `aurore_editor_kit` and the editor are the only ImGui links
   (`tests/layering.cmake`); `image_registry.cpp` is ImGui-free and lives in editor core. Call
   `prepare()` after `ImGui::Render()` and before `render_frame`, and `record()` inside the
   rendering. An `ImTextureID` is an `ImageToken`: remove it before destroying its image. An atlas
   update rebuilds the whole texture under the same token. Tests: `aurore_ui_tests`.
+- Editor look (0051:T002, ADR-0054): `editor/kit` holds the style (`style.cpp`, every colour and size), fonts, icons and own
+  widgets; its headers show no ImGui type. Shapes: `editor/ui/shape.hpp`, `ui_shape.*.slang`. Interface colours are sRGB.
 - Scene v6 stores a persistent `guid` alongside the file-local `id`. Versions 1-5
   migrate on load (ADR-0040). The scene keeps terrain data
   in `.r16`/`.splat` and vegetation instances in `.veg` sidecar files, and the fog

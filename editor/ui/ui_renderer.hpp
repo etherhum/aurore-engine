@@ -1,10 +1,11 @@
 #pragma once
 
 // The editor's ImGui renderer over the RHI (ADR-0047 Decision 3, 0047:T012): Slang shaders, one
-// straight-alpha pipeline, ImGui's textures (the font atlas, rebuilt whole when glyphs are added)
-// and the images the panels register, each named by an ImageToken. Per frame, prepare() then
-// record(): the vertices and indices go to buffers of the frame's slot (CommandList::frame_slot),
-// so a frame never writes what a frame still on the GPU reads.
+// straight-alpha pipeline for its draws and one for our own shapes (shape.hpp), ImGui's textures
+// (the font atlas, rebuilt whole when glyphs are added) and the images the panels register, each
+// named by an ImageToken. Per frame, prepare() then record(): the vertices and indices go to
+// buffers of the frame's slot (CommandList::frame_slot), so a frame never writes what a frame still
+// on the GPU reads.
 
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/rhi/device.hpp>
@@ -34,6 +35,7 @@ struct UiRendererDesc {
 // What the last prepare() and record() did, and the totals since creation.
 struct UiRenderStats {
     std::uint32_t draws = 0;
+    std::uint32_t shapes = 0;
     // Draws skipped: no image, a token that is not live, or an image the device refused to bind.
     std::uint32_t missing_images = 0;
     std::uint32_t clipped = 0;
@@ -41,7 +43,7 @@ struct UiRenderStats {
     std::uint32_t callbacks = 0;
     std::size_t vertices = 0;
     std::size_t indices = 0;
-    // Vertex and index buffer bytes over every frame slot.
+    // Vertex, index and shape buffer bytes over every frame slot.
     std::size_t buffer_bytes = 0;
     // Since creation: ImGui textures created or rebuilt, and creations the device refused.
     std::uint32_t texture_uploads = 0;
@@ -110,7 +112,7 @@ public:
         return stats_;
     }
     [[nodiscard]] rhi::PipelineHandle pipeline() const noexcept {
-        return pipeline_;
+        return pipelines_.draws;
     }
 
 private:
@@ -118,18 +120,29 @@ private:
         rhi::Texture texture;
         ImageToken token = kNoImage;
     };
+    // The two pipelines of one attachment format.
+    struct Pipelines {
+        rhi::PipelineHandle draws{};
+        rhi::PipelineHandle shapes{};
+    };
     struct SlotBuffers {
         rhi::BufferHandle vertices{};
         rhi::BufferHandle indices{};
+        rhi::BufferHandle shapes{};
         std::size_t vertex_capacity = 0;
         std::size_t index_capacity = 0;
+        std::size_t shape_capacity = 0;
     };
 
     void update_texture(ImTextureData& texture);
     void destroy_texture(ImTextureData& texture);
-    [[nodiscard]] bool reserve(std::size_t vertex_bytes, std::size_t index_bytes);
-    [[nodiscard]] rhi::PipelineHandle create_pipeline(rhi::Format color_format) const;
-    void draw(rhi::CommandList& commands, rhi::PipelineHandle pipeline);
+    [[nodiscard]] bool reserve(std::size_t vertex_bytes, std::size_t index_bytes,
+                               std::size_t shape_bytes);
+    [[nodiscard]] Pipelines create_pipelines(rhi::Format color_format) const;
+    void destroy_pipelines(const Pipelines& pipelines);
+    void draw(rhi::CommandList& commands, const Pipelines& pipelines);
+    void draw_shapes(rhi::CommandList& commands, rhi::PipelineHandle pipeline,
+                     const SlotBuffers& buffers, const UiShapes& shapes) const;
     void bind_state(rhi::CommandList& commands, rhi::PipelineHandle pipeline,
                     const SlotBuffers& buffers) const;
 
@@ -137,9 +150,9 @@ private:
     ImGuiIO* io_ = nullptr;
     ImGuiPlatformIO* platform_ = nullptr;
     std::filesystem::path shader_directory_;
-    rhi::PipelineHandle pipeline_{};
+    Pipelines pipelines_;
     // For the readback's format, created by the first capture().
-    rhi::PipelineHandle capture_pipeline_{};
+    Pipelines capture_pipelines_;
     ImageRegistry images_;
     std::unordered_map<const ImTextureData*, Texture> textures_;
     // Textures whose creation failed, logged once until it succeeds.

@@ -2,6 +2,9 @@
 
 #include <imgui.h>
 
+#include "kit/icons.hpp"
+#include "kit/widgets.hpp"
+
 namespace aurore::editor {
 
 SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_size,
@@ -17,11 +20,11 @@ SceneIoAction draw_scene_io_panel(char* path_buffer, std::size_t path_buffer_siz
     ImGui::SetNextItemWidth(-1.0F);
     ImGui::InputText("##scene_path", path_buffer, path_buffer_size);
 
-    if (ImGui::Button("Save")) {
+    if (kit::button("Save", {.icon = kit::icon::kSave})) {
         action.save_clicked = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Load")) {
+    if (kit::button("Load", {.icon = kit::icon::kOpen})) {
         action.load_clicked = true;
     }
 

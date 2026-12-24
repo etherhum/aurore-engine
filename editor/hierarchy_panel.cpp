@@ -10,6 +10,8 @@
 
 #include "edit_history.hpp"
 #include "entity_name.hpp"
+#include "kit/icons.hpp"
+#include "kit/widgets.hpp"
 #include "selection_state.hpp"
 
 namespace aurore::editor {
@@ -36,8 +38,10 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
     if (!has_children) {
         flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     }
-    if (entity == frame_selected) {
+    const bool selected = entity == frame_selected;
+    if (selected) {
         flags |= ImGuiTreeNodeFlags_Selected;
+        kit::begin_selected_row();
     }
 
     // Verbatim text via the format overload: a name containing "##"/"###" is shown
@@ -45,6 +49,9 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
     // keeps rows unique even when names repeat.
     const std::string label = entity_label(registry, entity);
     const bool node_open = ImGui::TreeNodeEx("entity", flags, "%s", label.c_str());
+    if (selected) {
+        kit::end_selected_row();
+    }
     if (ImGui::IsItemClicked()) {
         selection.select(registry, entity);
         frame_selected = entity;
@@ -69,6 +76,7 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
     }
 
     if (ImGui::BeginPopupContextItem()) {
+        kit::popup_background();
         if (ImGui::MenuItem("Create Child Entity")) {
             frame_selected = history.create(current_scene, selection, entity);
         }
@@ -116,32 +124,32 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
 
     // The header buttons run the registry's commands (0041:T003): the editor runs the one
     // clicked after the panels, like a menu item, so the tree shows its result next frame.
-    ImGui::BeginDisabled(!history.can_undo());
-    if (ImGui::Button("Undo")) {
+    if (kit::button("##undo",
+                    {.icon = kit::icon::kUndo, .tooltip = "Undo", .enabled = history.can_undo()})) {
         actions.command = MenuCommand::Undo;
     }
-    ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(!history.can_redo());
-    if (ImGui::Button("Redo")) {
+    if (kit::button("##redo",
+                    {.icon = kit::icon::kRedo, .tooltip = "Redo", .enabled = history.can_redo()})) {
         actions.command = MenuCommand::Redo;
     }
-    ImGui::EndDisabled();
     ImGui::SameLine();
 
     // Cache only this draw's validated value; SelectionState remains the authority.
     ecs::Entity frame_selected = selection.selected(registry);
 
-    if (ImGui::Button("Create Entity")) {
+    if (kit::button("Entity", {.icon = kit::icon::kAdd, .tooltip = "Create an entity"})) {
         actions.command = MenuCommand::CreateEmptyEntity;
     }
     // Lights are created like an entity: a child of the selection (or a root), one undoable
     // entry, selected on creation (ADR-0020 section 7).
-    if (ImGui::Button("Create Directional Light")) {
+    ImGui::SameLine();
+    if (kit::button("##directional",
+                    {.icon = kit::icon::kSun, .tooltip = "Create a directional light"})) {
         actions.command = MenuCommand::CreateDirectionalLight;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Create Point Light")) {
+    if (kit::button("##point", {.icon = kit::icon::kLight, .tooltip = "Create a point light"})) {
         actions.command = MenuCommand::CreatePointLight;
     }
 

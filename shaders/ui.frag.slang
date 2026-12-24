@@ -1,6 +1,8 @@
 // ui.frag.slang - the editor's ImGui renderer (editor/ui, ADR-0047 Decision 3, 0047:T012): the
-// vertex colour times the draw's image, blended straight-alpha by the pipeline. Like ImGui's own
-// renderers, no colour conversion: the image and the colour are written as they are.
+// vertex colour, which is sRGB, times the draw's image, blended straight-alpha by the pipeline.
+// Converted here and not per vertex, so gradients between vertices stay the ones ImGui means.
+
+import ui_color;
 
 struct UiImage {
     Texture2D<float4> image;
@@ -16,5 +18,6 @@ struct FragmentInput {
 };
 
 [shader("fragment")] float4 main(FragmentInput input) : SV_Target {
-    return input.color * ui_image.image.Sample(ui_image.linear_clamp, input.uv);
+    return float4(ui_linear(input.color.rgb), input.color.a) *
+           ui_image.image.Sample(ui_image.linear_clamp, input.uv);
 }

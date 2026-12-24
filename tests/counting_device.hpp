@@ -791,6 +791,8 @@ public:
         struct IndexedDraw {
             std::uint32_t index_count = 0;
             std::uint32_t first_index = 0;
+            std::uint32_t instance_count = 0;
+            std::uint32_t first_instance = 0;
         };
         std::vector<IndexedDraw> indexed_draws;
         std::vector<rhi::BufferHandle> vertex_buffers;
@@ -899,9 +901,12 @@ public:
             ++draws;
             events.push_back(FrameEvent::Draw);
         }
-        void draw_indexed(std::uint32_t index_count, std::uint32_t first_index, std::uint32_t,
-                          std::uint32_t) override {
-            indexed_draws.push_back({.index_count = index_count, .first_index = first_index});
+        void draw_indexed(std::uint32_t index_count, std::uint32_t first_index,
+                          std::uint32_t instance_count, std::uint32_t first_instance) override {
+            indexed_draws.push_back({.index_count = index_count,
+                                     .first_index = first_index,
+                                     .instance_count = instance_count,
+                                     .first_instance = first_instance});
             events.push_back(FrameEvent::DrawIndexed);
         }
         void bind_vertex_buffers(std::uint32_t, std::span<const rhi::BufferHandle> buffers,

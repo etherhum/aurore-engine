@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -109,7 +110,39 @@ void add_draw(const ImDrawList& list, const ImDrawCmd& command, std::size_t base
                                        .index_count = command.ElemCount});
 }
 
+// A shape of add_shape, joined to the shapes just before it when the clip is the same.
+void add_shape_command(const ImDrawCmd& command, const ImDrawData& data, UiFrame& frame) {
+    if (command.UserCallbackData == nullptr || command.UserCallbackDataSize != sizeof(UiShape)) {
+        ++frame.invalid;
+        return;
+    }
+    const std::optional<rhi::ScissorRect> scissor = scissor_of(
+        command.ClipRect, data, static_cast<float>(frame.width), static_cast<float>(frame.height));
+    if (!scissor) {
+        ++frame.clipped;
+        return;
+    }
+    UiShape shape;
+    std::memcpy(&shape, command.UserCallbackData, sizeof(shape));
+    const auto index = static_cast<std::uint32_t>(frame.shapes.size());
+    frame.shapes.push_back(shape);
+    if (!frame.commands.empty()) {
+        if (auto* last = std::get_if<UiShapes>(&frame.commands.back());
+            last != nullptr && last->scissor == *scissor) {
+            ++last->count;
+            return;
+        }
+    }
+    frame.commands.emplace_back(UiShapes{.scissor = *scissor, .first = index, .count = 1});
+}
+
 } // namespace
+
+void add_shape(ImDrawList& list, const UiShape& shape) {
+    list.AddCallback(shape_callback, const_cast<UiShape*>(&shape), sizeof(shape)); // copied
+}
+
+void shape_callback(const ImDrawList* /*list*/, const ImDrawCmd* /*command*/) {}
 
 void translate_draw_data(const ImDrawData& data, ImDrawCallback reset, UiFrame& frame) {
     frame.width = 0;
@@ -117,6 +150,8 @@ void translate_draw_data(const ImDrawData& data, ImDrawCallback reset, UiFrame& 
     frame.constants = {};
     frame.vertices.clear();
     frame.indices.clear();
+    frame.shapes.clear();
+    frame.shape_indices = 0;
     frame.commands.clear();
     frame.clipped = 0;
     frame.invalid = 0;
@@ -144,10 +179,16 @@ void translate_draw_data(const ImDrawData& data, ImDrawCallback reset, UiFrame& 
                 add_draw(*list, command, base, data, frame);
             } else if (is_reset(command.UserCallback, reset)) {
                 frame.commands.emplace_back(UiResetState{});
+            } else if (command.UserCallback == shape_callback) {
+                add_shape_command(command, data, frame);
             } else {
                 frame.commands.emplace_back(UiCallback{.list = list, .command = &command});
             }
         }
+    }
+    if (!frame.shapes.empty()) {
+        frame.shape_indices = static_cast<std::uint32_t>(frame.indices.size());
+        frame.indices.insert(frame.indices.end(), {0U, 1U, 2U, 2U, 1U, 3U});
     }
 }
 

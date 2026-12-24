@@ -86,6 +86,7 @@ target_link_libraries(aurore_editor_core
 # Its tests need no editor executable either.
 find_package(imgui CONFIG REQUIRED)
 add_subdirectory(ui)
+add_subdirectory(kit)
 
 if (NOT AURORE_BUILD_EDITOR)
     return()
@@ -116,6 +117,7 @@ aurore_stage_jobs_runtime(aurore_editor)
 target_link_libraries(aurore_editor
     PRIVATE
         aurore_editor_core
+        aurore_editor_kit
         aurore_editor_pipe
         aurore_editor_ui
         aurore_engine
@@ -134,6 +136,7 @@ endif()
 
 target_compile_definitions(aurore_editor
     PRIVATE
+        AURORE_EDITOR_FONTS_DIR="${CMAKE_SOURCE_DIR}/assets/fonts"
         AURORE_EDITOR_WHITE_TEXTURE="${CMAKE_SOURCE_DIR}/assets/textures/white_1x1.png"
         AURORE_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/Sandbox"
 )

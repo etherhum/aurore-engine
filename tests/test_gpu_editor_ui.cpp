@@ -282,8 +282,8 @@ TEST_CASE("the editor's ImGui renderer draws, clips and samples on the GPU",
             REQUIRE(render(images.back()));
         }
         for (std::size_t frame = 0; frame < kFrames; ++frame) {
-            // An 8-bit vertex colour is linear in the shader, then encoded by the attachment.
-            const Rgba red = srgb(static_cast<float>(shade(frame)) / 255.0F, 0.0F, 0.0F, 1.0F);
+            // A vertex colour is sRGB: an opaque one is stored as written.
+            const Rgba red{shade(frame), 0, 0, 255};
             CAPTURE(frame);
             CHECK(mismatches(images[frame], expected(red, yellow)).empty());
             device->destroy_image(images[frame]);
@@ -340,6 +340,105 @@ TEST_CASE("the editor's ImGui renderer draws, clips and samples on the GPU",
         device->wait_idle();
     }
     CHECK(rhi_log.count("validation=true") == 1);
+    CHECK(validation.count("[error]") == 0);
+    CHECK(validation.count("[warning]") == 0);
+    CHECK(ui_log.count("[error]") == 0);
+}
+
+TEST_CASE("shapes have clean edges at densities 1 and 2", "[.][gpu][editor][ui]") {
+    const test::LogCapture validation(rhi::kValidationLogCategory);
+    const test::LogCapture ui_log("EditorUI");
+    const Context context;
+    platform::InputSystem input;
+    const std::unique_ptr<platform::Window> window =
+        platform::Window::create({.width = 320, .height = 180, .hidden = true}, input);
+    {
+        const std::unique_ptr<rhi::Device> device =
+            rhi::Device::create({.window = window->native_window(),
+                                 .width = window->pixel_size().width,
+                                 .height = window->pixel_size().height,
+                                 .enable_validation = true});
+        UiRenderer renderer(*device);
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(64.0F, 64.0F);
+        io.DeltaTime = 1.0F / 60.0F;
+
+        const Rgba fill{63, 125, 235, 255};
+        const Rgba border{228, 230, 234, 255};
+        const Rgba lower{20, 60, 90, 255};
+        const Rgba white{255, 255, 255, 255};
+        for (const std::uint32_t density : {1U, 2U}) {
+            CAPTURE(density);
+            io.DisplayFramebufferScale =
+                ImVec2(static_cast<float>(density), static_cast<float>(density));
+            ImGui::NewFrame();
+            ImDrawList& list = *ImGui::GetBackgroundDrawList();
+            // A border of one point and round corners, on whole points.
+            editor::ui::add_shape(list, {.rect = {8.0F, 8.0F, 40.0F, 24.0F},
+                                         .radii = {6.0F, 6.0F, 6.0F, 0.0F},
+                                         .border_width = 1.0F,
+                                         .fill_top = IM_COL32(63, 125, 235, 255),
+                                         .fill_bottom = IM_COL32(63, 125, 235, 255),
+                                         .border = IM_COL32(228, 230, 234, 255)});
+            // A gradient with a shadow below.
+            editor::ui::add_shape(list, {.rect = {8.0F, 36.0F, 40.0F, 48.0F},
+                                         .shadow_size = 6.0F,
+                                         .shadow_offset = 2.0F,
+                                         .fill_top = IM_COL32(63, 125, 235, 255),
+                                         .fill_bottom = IM_COL32(20, 60, 90, 255),
+                                         .shadow = IM_COL32(0, 0, 0, 255)});
+            // Clipped to its left half, and covered by a rectangle of ImGui's added after it.
+            list.PushClipRect(ImVec2(48.0F, 8.0F), ImVec2(52.0F, 40.0F));
+            editor::ui::add_shape(list, {.rect = {48.0F, 8.0F, 56.0F, 24.0F},
+                                         .fill_top = IM_COL32(63, 125, 235, 255),
+                                         .fill_bottom = IM_COL32(63, 125, 235, 255)});
+            list.AddRectFilled(ImVec2(48.0F, 16.0F), ImVec2(56.0F, 24.0F),
+                               IM_COL32(20, 60, 90, 255));
+            list.PopClipRect();
+            ImGui::Render();
+
+            const auto image = renderer.capture(*ImGui::GetDrawData(), {1.0F, 1.0F, 1.0F, 1.0F});
+            REQUIRE(image);
+            REQUIRE(image->width == 64 * density);
+            // The first (or last) pixel of the point at (x, y).
+            const auto pixel = [&](std::uint32_t x, std::uint32_t y, bool last = false) {
+                const std::uint32_t inner = last ? density - 1 : 0;
+                const std::size_t at =
+                    (((std::size_t{y} * density) + inner) * image->width + (x * density) + inner) *
+                    4;
+                return Rgba{image->rgba[at], image->rgba[at + 1], image->rgba[at + 2],
+                            image->rgba[at + 3]};
+            };
+            // Straight edges fall on whole pixels: nothing outside, the whole border, the fill.
+            CHECK(near(pixel(7, 16, true), white));
+            CHECK(near(pixel(8, 16), border));
+            CHECK(near(pixel(8, 16, true), border));
+            CHECK(near(pixel(9, 16), fill));
+            CHECK(near(pixel(38, 16, true), fill));
+            CHECK(near(pixel(39, 16), border));
+            CHECK(near(pixel(40, 16), white));
+            CHECK(near(pixel(24, 7, true), white));
+            CHECK(near(pixel(24, 8), border));
+            // Three round corners, and the square one at the bottom left.
+            CHECK(near(pixel(8, 8), white));
+            CHECK(near(pixel(39, 8, true), white));
+            CHECK(near(pixel(39, 23, true), white));
+            CHECK(near(pixel(8, 23, true), border));
+
+            CHECK(pixel(24, 37)[2] > pixel(24, 46)[2]);
+            CHECK(std::abs(int{pixel(24, 47, true)[2]} - int{lower[2]}) < 12);
+            // The shadow fades with the distance, reaches further below than above, and ends.
+            CHECK(pixel(24, 48)[0] < pixel(24, 50)[0]);
+            CHECK(pixel(24, 50)[0] < pixel(24, 53)[0]);
+            CHECK(pixel(24, 49)[0] < pixel(24, 34)[0]);
+            CHECK(near(pixel(24, 57), white));
+
+            CHECK(near(pixel(51, 10, true), fill));
+            CHECK(near(pixel(52, 10), white));
+            CHECK(near(pixel(50, 20), lower));
+        }
+        device->wait_idle();
+    }
     CHECK(validation.count("[error]") == 0);
     CHECK(validation.count("[warning]") == 0);
     CHECK(ui_log.count("[error]") == 0);

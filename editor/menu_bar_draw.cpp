@@ -2,6 +2,8 @@
 #include <imgui.h>
 #include <optional>
 
+#include "kit/icons.hpp"
+#include "kit/widgets.hpp"
 #include "menu_bar.hpp"
 #include "play_mode_style.hpp"
 
@@ -14,6 +16,19 @@ namespace {
 bool command_item(MenuCommand command, const MenuState& state, bool checked = false) {
     return ImGui::MenuItem(menu_label(command), menu_shortcut(command), checked,
                            command_enabled(command, state));
+}
+
+const char* play_icon(MenuCommand command) {
+    switch (command) {
+    case MenuCommand::Play:
+        return kit::icon::kPlay;
+    case MenuCommand::Pause:
+        return kit::icon::kPause;
+    case MenuCommand::Step:
+        return kit::icon::kStep;
+    default:
+        return kit::icon::kStop;
+    }
 }
 
 } // namespace
@@ -41,6 +56,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         MenuCommand::CreatePointLight, MenuCommand::CreateTerrain, MenuCommand::CreateVegetation};
 
     if (ImGui::BeginMenu("File")) {
+        kit::popup_background();
         for (const MenuCommand command : kFileCommands) {
             if (command == MenuCommand::NewScene || command == MenuCommand::Quit) {
                 ImGui::Separator();
@@ -52,6 +68,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
+        kit::popup_background();
         for (const MenuCommand command : kEditCommands) {
             if (command == MenuCommand::Duplicate) {
                 ImGui::Separator();
@@ -63,6 +80,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Create")) {
+        kit::popup_background();
         for (const MenuCommand command : kCreateCommands) {
             if (command_item(command, state)) {
                 activated = command;
@@ -71,6 +89,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
+        kit::popup_background();
         if (command_item(MenuCommand::ToggleAssetsPanel, state, state.assets_panel_open)) {
             activated = MenuCommand::ToggleAssetsPanel;
         }
@@ -81,6 +100,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
             activated = MenuCommand::ToggleHalfResolution;
         }
         if (ImGui::BeginMenu("Quality")) {
+            kit::popup_background();
             for (const MenuCommand command :
                  {MenuCommand::QualityLow, MenuCommand::QualityMedium, MenuCommand::QualityHigh,
                   MenuCommand::QualityUltra}) {
@@ -95,6 +115,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
     constexpr std::array<MenuCommand, 4> kPlayCommands = {MenuCommand::Play, MenuCommand::Pause,
                                                           MenuCommand::Step, MenuCommand::Stop};
     if (ImGui::BeginMenu("Play")) {
+        kit::popup_background();
         for (const MenuCommand command : kPlayCommands) {
             if (command_item(command, state)) {
                 activated = command;
@@ -108,7 +129,13 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
     // A distinct ID scope: the same labels already name the Play menu and its items.
     ImGui::PushID("PlayControls");
     for (const MenuCommand command : kPlayCommands) {
-        if (ImGui::MenuItem(menu_label(command), nullptr, false, command_enabled(command, state))) {
+        const bool running = editor_mode(state) == EditorMode::Playing;
+        const bool paused = editor_mode(state) == EditorMode::Paused;
+        if (kit::button(menu_label(command), {.icon = play_icon(command),
+                                              .enabled = command_enabled(command, state),
+                                              .active = (command == MenuCommand::Play && running) ||
+                                                        (command == MenuCommand::Pause && paused),
+                                              .flat = true})) {
             activated = command;
         }
     }
