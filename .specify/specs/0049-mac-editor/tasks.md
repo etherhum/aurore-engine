@@ -74,7 +74,7 @@ Status: IN_PROGRESS
   Evidence: Not run: Windows, which CI builds and tests; T011 compares its nine cases. A Mac limit can hide a fault under 200 pixels and 16 levels in these two cases.
   PR: https://github.com/etherhum/aurore-engine/pull/41
 
-- [ ] T005 — Build the renderer's samples on the Mac.
+- [~] T005 — Build the renderer's samples on the Mac.
   Weight: light
   Host: mac
   Depends on: none
