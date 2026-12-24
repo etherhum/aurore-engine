@@ -57,7 +57,7 @@ Status: IN_PROGRESS
   Evidence: CI at `c567fab2`: macos-asan failed in "Silent and stuck clients are dropped after a bounded time", a test this task does not touch. Its 100 ms limit also covered sending a 700 KB request. The old test fails 13 of 320 runs with 40 at a time on the M2 Pro, the corrected one 0 of 480.
   PR: https://github.com/etherhum/aurore-engine/pull/40
 
-- [ ] T004 — Run scenarios and golden images on the Mac.
+- [~] T004 — Run scenarios and golden images on the Mac.
   Weight: heavy
   Host: mac
   Depends on: T001, T002

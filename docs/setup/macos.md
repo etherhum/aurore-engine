@@ -3,7 +3,7 @@
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
 build of the engine modules, the [editor](#editor), the shader tools, the CLI and two samples. The Metal backend implements the whole RHI and passes the GPU conformance suite (M47).
-M48 is in progress: the editor runs, but scenarios and golden images still need Windows.
+M48 is in progress: the editor, scenarios and golden images run on the Mac. The other samples and the performance work remain.
 
 ## Requirements
 
@@ -112,6 +112,19 @@ MTL_SHADER_VALIDATION=1 scripts/dev.sh editor
   It is an option on Windows too. A fixed `--render-size` ignores both, so its images do not depend on the display.
 - **Settings:** the quality and the resolution are in `~/Library/Application Support/Aurore/editor_settings.json`. The layout is in `imgui.ini`, in the folder the
   editor was started from, as on Windows.
+
+### Scenarios and golden images
+
+Both work as [on Windows](../../tools/aurore_cli/README.md), from the root of the repository, and need a GPU with Metal 4 and a user session. All nine cases take about a minute and a half:
+
+```bash
+build/macos-debug/tools/aurore_cli/aurore golden compare
+```
+
+- **Two sets:** every pixel has to match the Mac set in `tests/golden/metal/`, and the worst tile has to stay under the FLIP limit against the Windows set.
+  `grass` and `foliage` allow a few pixels ([KI-0029](../known-issues.md#ki-0029--two-vegetation-scenes-do-not-repeat-every-pixel-on-a-mac)).
+- **Validation:** a Debug build turns Metal's API validation on. With `MTL_SHADER_VALIDATION=1` as well, only the FLIP limit applies, because shader validation changes some pixels. The report says so.
+- **Update:** `aurore golden update` writes the Mac set only, and refuses to run with shader validation.
 
 ### Metal backend
 
@@ -240,7 +253,11 @@ build/macos-debug/tools/aurore_cli/aurore run fixture.echo '{"text":"hello"}'
 build/macos-debug/tools/aurore_cli/aurore run fixture.quit
 ```
 
-`aurore mcp` works the same way. `scenario`, `golden` and the image of the MCP `capture_view` tool need the Windows editor and say so until 0049:T004.
+`aurore mcp` works the same way. The project's `.mcp.json` names the Windows build, so a Mac needs an entry of its own. For Claude Code, a local entry with the same name replaces it:
+
+```bash
+claude mcp add --scope local aurore -- "$PWD/build/macos-debug/tools/aurore_cli/aurore" mcp
+```
 
 - **Endpoint:** `aurore/editor-<pid>.sock` in the user's Darwin cache folder (`getconf DARWIN_USER_CACHE_DIR`), whatever `TMPDIR` says.
   The folder must be a real one of this user with mode 0700, or both ends refuse it. There is no network listener.

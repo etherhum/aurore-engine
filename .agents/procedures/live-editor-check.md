@@ -1,7 +1,7 @@
 # Live editor check (Aurore)
 
-Run locally on a real Vulkan GPU from the repository root. CI checks the files and CPU behavior. GPU service execution is deferred ([KI-0001](../../docs/known-issues.md#ki-0001--local-gpu-coverage-and-ci-limits)).
-Build with `./scripts/dev.ps1 build` and use a temporary project. Both golden commands and `dev.ps1 editor` copy Sandbox. Never launch the editor directly on the committed project.
+Run locally on a real GPU from the repository root: Vulkan on Windows, Metal 4 on a Mac. CI checks the files and CPU behavior. GPU service execution is deferred ([KI-0001](../../docs/known-issues.md#ki-0001--local-gpu-coverage-and-ci-limits)).
+Build with `./scripts/dev.ps1 build` (`scripts/dev.sh build` on a Mac) and use a temporary project. The golden commands and `dev.ps1 editor` or `dev.sh editor` copy Sandbox. Never launch the editor directly on the committed project.
 
 ## Decide coverage before opening the PR
 
@@ -34,7 +34,23 @@ foreach ($name in $result.scenes.PSObject.Properties.Name) {
 }
 ```
 
-For `engine/rhi/vulkan` changes also run the hidden GPU tests, which CTest skips:
+On a Mac, run the cases twice. The first run compares with both sets, the second one reads the shaders' accesses and compares with the Windows set only:
+
+```bash
+cli=build/macos-debug/tools/aurore_cli/aurore
+$cli golden compare                            # or: --scene grass
+MTL_SHADER_VALIDATION=1 $cli golden compare
+```
+
+Both must exit 0. For each `output` folder in the reports, this must print nothing but the known import warnings, and every log must say `validation=true`:
+
+```bash
+grep -E '\[(warning|error|critical)\]|Validation' <output>/*/editor.log
+```
+
+A change that alters images needs a new set from each host: `golden update` writes only its own. [KI-0029](../../docs/known-issues.md) lists the two cases with a Mac limit above zero.
+
+For `engine/rhi/metal` changes also run the hidden GPU tests ([macos.md](../../docs/setup/macos.md#metal-backend)). For `engine/rhi/vulkan` changes also run the hidden GPU tests, which CTest skips:
 
 ```powershell
 foreach ($suite in 'aurore_gpu_tests', 'aurore_tests', 'aurore_ui_tests') {
@@ -43,7 +59,7 @@ foreach ($suite in 'aurore_gpu_tests', 'aurore_tests', 'aurore_ui_tests') {
 }
 ```
 
-Check the case names against the intended scope. Review each log through teardown. Require `validation=true`, no Vulkan validation diagnostics and no unexplained errors or warnings. Inspect failing cases and their `difference.png` before fixing and rerunning. Never update references automatically or loosen thresholds to clear a failure.
+Check the case names against the intended scope. Review each log through teardown. Require `validation=true`, no validation diagnostics and no unexplained errors or warnings. Inspect failing cases and their `difference.png` before fixing and rerunning. Never update references automatically or loosen thresholds to clear a failure.
 
 ## Exercise interactive behavior
 
@@ -67,6 +83,8 @@ if ($LASTEXITCODE) { throw 'Editor quit failed' }
 Get-Process -Id $editorId -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction Stop
 Select-String -LiteralPath (Join-Path $work 'editor.log') -Pattern 'VUID|Validation|error|warn'
 ```
+
+On a Mac, `scripts/dev.sh editor --scene <file> --detach` prints the same `work=`, `log=` and `pid=` lines, and the CLI takes the same commands.
 
 Check each reply and exit status before proceeding. Only close the editor started for this check. Use actual UI interaction when required. The capture excludes UI overlays. Inspect the complete log after shutdown as above. Leave the temporary run for inspection.
 
