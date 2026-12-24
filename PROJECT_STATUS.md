@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T003
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t003-widgets
 - Integration base: 5190fd40c01b75309a4fbbc078cff61c1d892f72
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T003 (Draw every panel with our own widgets) [Host: mac] on branch `feature/0051-t003-widgets`.
+- Resume: Run `/next`: deliver 0051:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t003-widgets`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T003 (Draw every panel with our own widgets) [Host: mac] on branch `feature/0051-t003-widgets`.
+**Only allowed action:** `/next` — deliver 0051:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t003-widgets`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

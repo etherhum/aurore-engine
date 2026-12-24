@@ -38,7 +38,7 @@ Status: APPROVED
   In the real editor, window captures show sharp text at densities 1 and 2 (1 forced by a temporary switch), "é", "ü" and "ł", an open menu with its shadow, and clean logs. With both font files moved away, the built-in font and two warnings. The human compared five styles and chose true black behind raised panels (#0B0B0B) with an orange accent on 2026-12-24; the others are removed. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/51
 
-- [~] T003 — Draw every panel with our own widgets.
+- [x] T003 — Draw every panel with our own widgets.
   Weight: heavy
   Host: mac
   Depends on: T002
@@ -47,6 +47,9 @@ Status: APPROVED
   Read: editor/inspector_panel.cpp, editor/asset_browser_panel.cpp, editor/menu_bar_draw.cpp, editor/gizmo.cpp, tests/layering.cmake.
   Acceptance: No panel names an ImGui type or function, and the check fails when one does. Kit headers expose no ImGui type. Every control works as before, with one undo step per edit. Hidden tabs and idle frames cost no more than before.
   Validation: M with -L editor, U, P.
+  Evidence: 2026-12-24, M2 Pro, 14540439. All 1513 tests, format and clang-tidy pass; the hidden GPU UI tests (Metal validation on) and the nine golden cases passed before the last defaults, comments and tests. `test_editor_includes.cpp` allows ImGui names only below the kit; it caught one leftover include and detects 13 sample lines. A simulated pointer presses every row of the real Inspector for a light, a body, a character with a camera, the terrain and the vegetation: 220 edits, each one undo step whose undo restores the saved scene.
+  In the real editor, window captures of the starter, terrain and vegetation scenes show the panels in their old places, with clean logs. Over 600 Debug frames with the terrain selected, three runs each: wall time 8.46 s against 8.47 s before, CPU time 4.90 s against 4.82 s, inside the 0.2 s spread of the runs. A hidden tab ends before its content, as before; it was not measured alone. The gizmo, menus and drag and drop are tested with the simulated pointer, not by hand in the real editor. Not run on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/52
 
 - [ ] T004 — Arrange the editor around one view.
   Weight: heavy
