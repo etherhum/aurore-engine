@@ -112,7 +112,8 @@ enum class EditorMode : std::uint8_t { Edit, Playing, Paused };
                                                   const MenuState& state) noexcept;
 [[nodiscard]] bool command_enabled(MenuCommand command, const MenuState& state) noexcept;
 
-// Item label and shortcut hint (the hint is display only; the shortcut handlers stay in Main).
+// Item label and shortcut hint, with the keys of this system (the hint is display only; the
+// shortcut handlers stay in Main).
 // Empty string: no hint.
 [[nodiscard]] const char* menu_label(MenuCommand command) noexcept;
 [[nodiscard]] const char* menu_shortcut(MenuCommand command) noexcept;

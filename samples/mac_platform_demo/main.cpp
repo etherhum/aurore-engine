@@ -34,10 +34,23 @@ using namespace aurore::platform;
 namespace {
 
 constexpr std::pair<Key, const char*> kKeys[] = {
-    {Key::W, "W"},       {Key::A, "A"},         {Key::S, "S"},           {Key::D, "D"},
-    {Key::G, "G"},       {Key::H, "H"},         {Key::J, "J"},           {Key::K, "K"},
-    {Key::P, "P"},       {Key::Space, "Space"}, {Key::Up, "Up"},         {Key::Down, "Down"},
-    {Key::Left, "Left"}, {Key::Right, "Right"}, {Key::Escape, "Escape"}, {Key::Control, "Control"},
+    {Key::W, "W"},
+    {Key::A, "A"},
+    {Key::S, "S"},
+    {Key::D, "D"},
+    {Key::G, "G"},
+    {Key::H, "H"},
+    {Key::J, "J"},
+    {Key::K, "K"},
+    {Key::P, "P"},
+    {Key::Space, "Space"},
+    {Key::Up, "Up"},
+    {Key::Down, "Down"},
+    {Key::Left, "Left"},
+    {Key::Right, "Right"},
+    {Key::Escape, "Escape"},
+    {Key::Control, "Control"},
+    {Key::Command, "Command"},
 };
 constexpr std::pair<MouseButton, const char*> kButtons[] = {
     {MouseButton::Left, "left"}, {MouseButton::Right, "right"}, {MouseButton::Middle, "middle"}};

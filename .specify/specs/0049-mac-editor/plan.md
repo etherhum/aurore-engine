@@ -11,11 +11,12 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0052
 ## Design
 
 - **ImGui platform.** `imgui_platform_mac.cpp` feeds ImGui's SDL3 backend through the private hook of ADR-0047 Decision 2. `imgui[sdl3-binding]` is on for macOS only.
-  The bridge must get its SDL window from the platform layer, not by listing SDL's windows as the prototype did.
+  The same private header lends it the SDL window (`sdl_window`, T002). While the mouse is captured, ImGui gets no input except released buttons.
 - **Settings.** `~/Library/Application Support/Aurore/editor_settings.json`, the Mac's usual place.
-- **Shortcuts.** One function gives the text of a shortcut for the host. A captured mouse listens to Cmd+P on the Mac.
+- **Shortcuts.** One function gives the text of a shortcut for the host. A captured mouse listens to Cmd+P on the Mac, through the new `platform::Key::Command`.
 - **Density (D4).** The layout takes the scale of the framebuffer: render size in pixels, display size in units. A fixed `--render-size` ignores it,
   so golden images do not depend on the display.
+  T002 already converts the rectangle of a captured mouse to pixels and the camera drag to units, because Play and the camera were wrong on a Retina display.
 - **References (D2).** The Windows set stays in `tests/golden/`, the Mac set goes to `tests/golden/metal/`. The case list stays one file.
   On the Mac each case needs zero changes against its own set and passes the FLIP limit against the Windows set. `update` writes the set of the host only.
   The Mac set is made and compared without shader validation, which alters some pixels (T001). A run with it checks the messages and the FLIP limit only.

@@ -424,21 +424,26 @@ const char* menu_label(MenuCommand command) noexcept {
 }
 
 const char* menu_shortcut(MenuCommand command) noexcept {
+#ifdef __APPLE__
+    constexpr bool kMac = true;
+#else
+    constexpr bool kMac = false;
+#endif
     switch (command) {
     case MenuCommand::Quit:
-        return "Esc";
+        return kMac ? "Cmd+Q / Esc" : "Esc";
     case MenuCommand::Undo:
-        return "Ctrl+Z";
+        return kMac ? "Cmd+Z" : "Ctrl+Z";
     case MenuCommand::Redo:
-        return "Ctrl+Y";
+        return kMac ? "Cmd+Shift+Z" : "Ctrl+Y";
     case MenuCommand::Duplicate:
-        return "Ctrl+D";
+        return kMac ? "Cmd+D" : "Ctrl+D";
     case MenuCommand::FrameSelected:
         return "F";
     case MenuCommand::Play:
-        return "Ctrl+P";
+        return kMac ? "Cmd+P" : "Ctrl+P";
     case MenuCommand::Stop:
-        return "Ctrl+P / Esc";
+        return kMac ? "Cmd+P / Esc" : "Ctrl+P / Esc";
     case MenuCommand::Pause:
     case MenuCommand::Step:
     case MenuCommand::ImportMesh:

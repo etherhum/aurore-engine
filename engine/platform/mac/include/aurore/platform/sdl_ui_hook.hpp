@@ -9,8 +9,9 @@
 
 #include <functional>
 
-// SDL's own type, declared here so this header does not include SDL.
+// SDL's own types, declared here so this header does not include SDL.
 union SDL_Event;
+struct SDL_Window;
 
 namespace aurore::platform::sdl {
 
@@ -24,5 +25,9 @@ using UiEventHook = std::function<bool(const SDL_Event& event)>;
 // one; an empty hook removes it. Remove it before whatever it calls into is destroyed, and
 // never from inside the hook. Throws std::invalid_argument for a window from another backend.
 void set_ui_event_hook(Window& window, UiEventHook hook);
+
+// The SDL window behind a Window, for the UI library to initialize with. Borrowed: it lives as
+// long as the Window. Throws std::invalid_argument for a window from another backend.
+[[nodiscard]] SDL_Window* sdl_window(Window& window);
 
 } // namespace aurore::platform::sdl

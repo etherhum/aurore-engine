@@ -16,7 +16,8 @@ struct UserSettings {
     std::optional<scene_renderer::QualityLevel> quality;
 };
 
-// %LOCALAPPDATA%\Aurore\editor_settings.json; nullopt where there is no such folder, and the
+// %LOCALAPPDATA%\Aurore\editor_settings.json on Windows and ~/Library/Application
+// Support/Aurore/editor_settings.json on a Mac; nullopt where there is no such folder, and the
 // settings are then neither read nor kept.
 [[nodiscard]] std::optional<std::filesystem::path> user_settings_path();
 

@@ -6,6 +6,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -324,6 +325,19 @@ TEST_CASE("the plants' draw distance follows the quality", "[scene_renderer][qua
     CHECK(visible({}));
     CHECK_FALSE(visible({.distance_scale = 0.6F}));
     CHECK(visible({.distance_scale = 1.5F}));
+}
+
+TEST_CASE("the user's settings have a place on this system", "[editor][quality]") {
+    const auto path = editor::user_settings_path();
+    REQUIRE(path.has_value());
+    CHECK(path->is_absolute());
+#ifdef __APPLE__
+    const std::filesystem::path place = "Library/Application Support/Aurore/editor_settings.json";
+    CHECK(*path == std::filesystem::path(std::getenv("HOME")) / place);
+#else
+    CHECK(path->filename() == "editor_settings.json");
+    CHECK(path->parent_path().filename() == "Aurore");
+#endif
 }
 
 TEST_CASE("the user's quality is kept between starts", "[editor][quality]") {

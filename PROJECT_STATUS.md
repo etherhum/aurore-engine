@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M48
 - Feature: 0049-mac-editor
-- Task: 0049:T001
+- Task: 0049:T002
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0049-t001-flip
-- Integration base: 92ce6a52f917bfec4f2138d689be1868df68842c
+- Branch: feature/0049-t002-mac-editor
+- Integration base: 1b4f467aee9e722bb0467e85f217bc263a976e76
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0049:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0049-t001-flip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0049:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t002-mac-editor`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0049:T001's open PR [Host: any] with `scripts/deliver.ps1` (branch `feature/0049-t001-flip`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0049:T002's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0049-t002-mac-editor`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

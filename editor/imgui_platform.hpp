@@ -7,7 +7,9 @@ namespace aurore::editor {
 // The editor's private bridge between the platform window and Dear ImGui's platform backend
 // (ADR-0047 Decision 2): the only place the window's native UI events reach ImGui. Windows
 // forwards the raw messages through the Win32 backend's private hook to ImGui's Win32
-// backend (imgui_platform_win32.cpp). The engine's own events are unaffected.
+// backend (imgui_platform_win32.cpp). macOS forwards the SDL events to its SDL3 backend
+// (imgui_platform_mac.cpp). The engine's own events are unaffected, but on macOS ImGui turns
+// text input off when a text field closes, so InputState::text() is then empty.
 //
 // Create it once the ImGui context exists; destroy it before the context and the window. The
 // destructor removes the hook first, so no message reaches ImGui or the editor afterwards.

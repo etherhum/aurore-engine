@@ -80,10 +80,6 @@ if (APPLE)
         message(FATAL_ERROR "macOS needs a native arm64 AppleClang build (ADR-0047), not "
             "${CMAKE_CXX_COMPILER_ID} for ${CMAKE_SYSTEM_PROCESSOR}. See docs/setup/macos.md.")
     endif()
-    if (AURORE_BUILD_EDITOR)
-        message(FATAL_ERROR "The editor does not build on macOS yet. Use the macos-debug or "
-            "macos-release preset.")
-    endif()
 endif()
 
 # Sanitizers are opt-in Debug gates: ASan or UBSan with Windows x64 clang-cl, ASan on macOS.

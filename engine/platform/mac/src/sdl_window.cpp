@@ -176,6 +176,10 @@ public:
         return NativeWindow{.kind = NativeWindowKind::Cocoa, .window = window};
     }
 
+    [[nodiscard]] SDL_Window* handle() noexcept {
+        return window_.get();
+    }
+
     void set_ui_hook(sdl::UiEventHook hook) {
         ui_hook_ = std::move(hook);
     }
@@ -312,6 +316,14 @@ void set_ui_event_hook(Window& window, UiEventHook hook) {
         throw std::invalid_argument("set_ui_event_hook: not a Mac window");
     }
     native->set_ui_hook(std::move(hook));
+}
+
+SDL_Window* sdl_window(Window& window) {
+    auto* native = dynamic_cast<SdlWindow*>(&window);
+    if (native == nullptr) {
+        throw std::invalid_argument("sdl_window: not a Mac window");
+    }
+    return native->handle();
 }
 
 DisplayInfo display_info(const Window& window) {

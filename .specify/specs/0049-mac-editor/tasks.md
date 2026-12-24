@@ -26,7 +26,7 @@ Status: IN_PROGRESS
   Evidence: Found: Metal's shader validation changes a few pixels, and each mode repeats its own bytes (research.md). T004 and plan.md now keep the exact Mac set out of it. With MSVC in Debug a differing image takes seconds, not measured there.
   PR: https://github.com/etherhum/aurore-engine/pull/38
 
-- [ ] T002 — Build and start the editor on macOS.
+- [x] T002 — Build and start the editor on macOS.
   Weight: heavy
   Host: mac
   Depends on: none
@@ -35,6 +35,11 @@ Status: IN_PROGRESS
   Read: plan.md "Design", editor/main.cpp, editor/imgui_platform.hpp, imgui_platform_win32.cpp, user_settings.cpp, menu_bar.cpp, play_input.cpp, engine/platform/mac/include, scripts/dev.ps1, scripts/path_platform.ps1.
   Acceptance: The editor opens the Sandbox, takes mouse, keys, text and the clipboard, keeps its quality and layout after a restart and exits cleanly. Menus show the Mac shortcuts and they work. The Windows arguments keep their Unicode behavior. The added time of a Mac CI job is recorded.
   Validation: M, macos-asan for one start and stop, a live run with validation, P. Windows builds and tests through CI.
+  Evidence: 2026-12-24 at `3b8529f3`, M2 Pro, macOS 27.3.1: macos-debug builds, CTest 1486/1486, clang-tidy has no error on 377 files, format, scope (146) and inventory fixtures pass. Live editor on copies of Sandbox, API and shader validation on, French keyboard: selecting, typed accents, copy and paste, Cmd+Z, Cmd+Shift+Z, Cmd+D, F, Cmd+P to play and to stop under capture, Escape, Quit from the Mac menu. No validation message in any log, exit 0.
+  Evidence: Quality, selected tab and panel sizes are back after a restart; the quality was also checked in a folder with a space and an accent. `dev.sh editor` attached and detached: exit 0, 0 problems. macos-asan: the editor starts and stops clean, and so are the UI and platform tests. One of these starts received a native close event after half a second, sender unknown, exit clean; 11 more starts did not repeat it.
+  Evidence: Added CI time: the editor is 16 of about 1270 build outputs and 3% of the compile time (33 of 1196 s summed, macos-debug on the M2 Pro). Hosted build step: macos-debug 446 s on this branch (run 51472590008) and 324 s on main without the editor (51546759612), macos-asan 380 s and 366 s. The day before it took 50 s on main, so the compiler cache decides most of it and these runs do not isolate the editor. Its time with full caches is not measured. That branch run is the full matrix: every Windows and Mac job passed.
+  Evidence: Found: on a Retina display the capture rectangle and the camera drag used the wrong unit; fixed here, a factor of 1 on Windows. Characters outside the editor's font show as `?`, the text is intact. The physical Cmd key is the new `Key::Command`.
+  PR: https://github.com/etherhum/aurore-engine/pull/39
 
 - [ ] T003 — Render the viewport at the density of the display.
   Weight: heavy

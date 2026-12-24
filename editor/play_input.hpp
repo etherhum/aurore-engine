@@ -82,10 +82,19 @@ struct ActionRouting {
 [[nodiscard]] ActionRouting route_actions(bool captured, bool playing, bool paused,
                                           bool text_field_focused) noexcept;
 
-// While captured, ImGui gets no mouse or keyboard input and only Escape and Ctrl+P act on the
-// editor; Ctrl+P is then read from the platform keys (Alt is not tracked there, so Ctrl+Alt+P
-// also counts). Outside capture the ImGui shortcuts keep their own gate (ADR-0018 section 3).
-[[nodiscard]] bool captured_ctrl_p(const platform::InputState& input) noexcept;
+// The modifier of the editor's shortcuts. ImGui makes the same choice for its own (io.KeyCtrl is
+// Cmd on a Mac).
+#ifdef __APPLE__
+inline constexpr platform::Key kShortcutKey = platform::Key::Command;
+#else
+inline constexpr platform::Key kShortcutKey = platform::Key::Control;
+#endif
+
+// While captured, ImGui gets no mouse or keyboard input and only Escape and Ctrl+P (Cmd+P on a
+// Mac) act on the editor; Ctrl+P is then read from the platform keys (Alt is not tracked there, so
+// Ctrl+Alt+P also counts). Outside capture the ImGui shortcuts keep their own gate (ADR-0018
+// section 3).
+[[nodiscard]] bool captured_play_shortcut(const platform::InputState& input) noexcept;
 
 // This frame's actions from the routed devices: the keyboard/mouse and gamepad bindings combined.
 struct FrameActions {

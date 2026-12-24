@@ -15,7 +15,8 @@
       "name": "imgui",
       "features": [
         "docking-experimental",
-        { "name": "win32-binding", "platform": "windows" }
+        { "name": "win32-binding", "platform": "windows" },
+        { "name": "sdl3-binding", "platform": "osx" }
       ]
     },
     "imguizmo",
