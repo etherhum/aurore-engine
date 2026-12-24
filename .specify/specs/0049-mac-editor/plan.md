@@ -81,6 +81,27 @@ The files, the project folder and the scenes had accented names. "Real" means th
 - **Fixed:** `scripts/dev.sh editor` ran without Metal's API validation, because the editor asks for it after its window exists. The script now sets it.
 - **A quick click:** two clicks made by the test tool landed where the pointer went next. A test sends such a click in one frame, and it lands correctly.
 
+## Convergence (T012)
+
+The code of M48 was read against R1 to R8, this plan and ADR-0052. Differences and limits, accepted:
+
+- **Second queue and table of features by backend** (R7, R8): deferred by the human on 2026-12-24. `async_compute` stays false on Metal.
+- **Speed** (R6, D5): six scenes hold 120 frames per second at full density. `grass`, `grass_low` and `foliage` take 28 to 47 ms, mostly in their shadow cascades. M50 is planned for them.
+- **Exact Mac images** (R4): `grass` and `foliage` have a limit of 200 pixels and 16 levels (KI-0029), and a fault below it is hidden from the exact comparison.
+- **Mouse speed** (KI-0027): accepted at T011. No angle was measured.
+- **Not tried on either host:** a real gamepad, and a move between displays of different scales.
+
+What the editor UI (M49) needs from here:
+
+- **One set of code for both hosts.** Only the ImGui bridge, the dialogs and the settings path differ. Shortcut texts come from `menu_shortcut`, and the keys are read by hand in
+  `editor_app.cpp`: a keymap would hold both, with Cmd on a Mac.
+- **Sizes in ImGui units.** Images are rendered at `viewport_density`, while the platform gives and takes mouse positions in pixels. A new panel that shows an image has to convert both.
+- **A font.** The present one has few characters: others show as `?`, although the text itself is intact.
+- **Unsaved work** (KI-0030): the editor does not record whether the scene changed, and closing does not ask. The human decides on the behavior.
+- **Menus and Escape:** Escape does not close a menu, since ImGui's keyboard navigation is off.
+- **From the [audit](../../../docs/audit/2026-12-codebase-audit.md):** ED-8 and ED-12. ADR-0045 Decision 6 puts reflection (CORE-13) before this milestone, so its `/objective` has to settle that first.
+- **A check of the panels.** The golden images cover the view, not the interface around it.
+
 ## Risks
 
 - Shared editor code changes on a Mac without a Windows GPU at hand. CI builds and tests it there; T011 runs it before the milestone closes.

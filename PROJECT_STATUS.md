@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M48
 - Feature: 0049-mac-editor
-- Task: 0049:T011
-- Execution host: windows
-- Phase: publication
-- Branch: feature/0049-t011-windows-editor
-- Integration base: d50830865848e5c0521b74e6fac7c60d9b7877cf
+- Task: 0049:T012
+- Execution host: mac
+- Phase: implementation
+- Branch: feature/0049-t012-converge
+- Integration base: 385bbcb74e61b46025e685ab13e27e2979a45e64
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0049:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0049-t011-windows-editor`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0049:T012 (Converge M48) [Host: mac] on branch `feature/0049-t012-converge`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0049:T011's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0049-t011-windows-editor`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0049:T012 (Converge M48) [Host: mac] on branch `feature/0049-t012-converge`.

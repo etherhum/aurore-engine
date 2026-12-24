@@ -45,7 +45,7 @@ DeviceCapabilities capabilities_of(MTL::Device& device) {
             .multi_draw_indirect = false,
             .indirect_count = false,
             .timestamps = true,
-            .async_compute = false, // one queue until M49 (ADR-0051 Decision 4)
+            .async_compute = false, // one queue, a second is deferred (ADR-0051 Decision 4)
             .unified_memory = device.hasUnifiedMemory(),
             .memory_budget = true,
             .hardware_ray_tracing = device.supportsFamily(MTL::GPUFamilyApple9)};

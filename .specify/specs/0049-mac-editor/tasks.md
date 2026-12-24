@@ -144,7 +144,7 @@ Status: IN_PROGRESS
   Evidence: `look` with a real mouse, by the human in the open editor: the camera turns normally, and asked about the speed against the Mac they answered "Oui, tout est normal" (2026-12-24, conversation). The log shows the capture, the release by Escape, 2021 ticks of Play and a clean exit. KI-0027 is accepted on that answer; no angle was measured. Not run: a real gamepad, a second display scale.
   PR: https://github.com/etherhum/aurore-engine/pull/47
 
-- [ ] T012 — Converge M48.
+- [~] T012 — Converge M48.
   Weight: heavy
   Host: mac
   Depends on: T005, T011
