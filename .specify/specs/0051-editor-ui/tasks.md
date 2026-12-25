@@ -141,7 +141,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error or warning in the log), on the starter scene: Select All (38 entities), its window capture, the frame of the group, Play, Stop, a delete and its undo. Not run: a Cmd click in the view with a real mouse (its logic is tested), and the editor on Windows (T012). Until T010 the actions on a group act on its main entity.
   PR: https://github.com/etherhum/aurore-engine/pull/59
 
-- [ ] T010 — Edit several entities in one step.
+- [~] T010 — Edit several entities in one step.
   Weight: heavy
   Host: mac
   Depends on: T009

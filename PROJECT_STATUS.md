@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M49
 - Feature: 0051-editor-ui
-- Task: 0051:T009
+- Task: 0051:T010
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0051-t009-multi-select
-- Integration base: ea11072b7777d5dd96032f2bc0933a2e678a96fe
+- Phase: implementation
+- Branch: feature/0051-t010-group-edit
+- Integration base: 88bb3bf1d8131ca26c1d3a3a9194a83adc03bcdd
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0051:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t009-multi-select`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0051:T010 (Edit several entities in one step) [Host: mac] on branch `feature/0051-t010-group-edit`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0051:T009's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t009-multi-select`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0051:T010 (Edit several entities in one step) [Host: mac] on branch `feature/0051-t010-group-edit`.
