@@ -48,6 +48,7 @@ TEST_CASE("every command of the key table exists and its menu shows its keys", "
         }
     }
     CHECK(menu_shortcut(MenuCommand::ResetLayout).empty());
+    CHECK(menu_shortcut(MenuCommand::ToggleSnap).empty()); // the held key is not one of the table
     CHECK(with_shortcut("Reset", MenuCommand::ResetLayout) == "Reset");
 }
 
@@ -69,9 +70,11 @@ TEST_CASE("the menus say Cmd on a Mac and Ctrl on Windows", "[editor][keymap]") 
                              {Delete, "Delete", "Delete"},
                              {Rename, "F2", "Return"},
                              {FrameSelected, "F", "F"},
+                             {ToolSelect, "Q", "Q"},
                              {ToolMove, "W", "W"},
                              {ToolRotate, "E", "E"},
                              {ToolScale, "R", "R"},
+                             {ToggleLocalAxes, "X", "X"},
                              {Play, "Ctrl+P", "Cmd+P"},
                              {Stop, "Ctrl+P", "Cmd+P"}}) {
         CHECK(menu_shortcut(text.command, KeySystem::Windows) == text.windows);

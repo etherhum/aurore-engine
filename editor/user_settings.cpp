@@ -21,6 +21,21 @@
 
 namespace aurore::editor {
 
+namespace {
+
+// The step under `name`; one outside its limits keeps the default.
+void read_step(const nlohmann::json& steps, const char* name, SnapLimits limits, float& step) {
+    const float value = steps.value(name, step);
+    if (value >= limits.min && value <= limits.max) {
+        step = value;
+    } else {
+        AURORE_LOG_WARN("Editor", "Snap step {} {} ignored: it is not from {} to {}", name, value,
+                        limits.min, limits.max);
+    }
+}
+
+} // namespace
+
 std::optional<std::filesystem::path> user_settings_path() {
 #ifdef _WIN32
     const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
@@ -60,6 +75,11 @@ UserSettings load_user_settings(const std::filesystem::path& path) {
         }
         settings.half_resolution = json.value("half_resolution", false);
         settings.layout_version = json.value("layout_version", 0);
+        if (const auto steps = json.find("snap"); steps != json.end()) {
+            read_step(*steps, "move", kMoveStepLimits, settings.snap.move);
+            read_step(*steps, "angle", kAngleStepLimits, settings.snap.angle);
+            read_step(*steps, "scale", kScaleStepLimits, settings.snap.scale);
+        }
     } catch (const std::exception& error) {
         AURORE_LOG_WARN("Editor", "User settings ignored: {}: {}", core::to_utf8(path),
                         error.what());
@@ -79,6 +99,11 @@ std::optional<std::string> save_user_settings(const std::filesystem::path& path,
     }
     if (settings.layout_version != 0) {
         json["layout_version"] = settings.layout_version;
+    }
+    if (settings.snap != SnapSteps{}) {
+        json["snap"] = {{"move", settings.snap.move},
+                        {"angle", settings.snap.angle},
+                        {"scale", settings.snap.scale}};
     }
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);

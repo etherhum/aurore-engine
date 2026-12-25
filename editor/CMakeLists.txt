@@ -68,6 +68,7 @@ add_library(aurore_editor_core STATIC
     user_settings.cpp
     vegetation_authoring.cpp
     vegetation_feed.cpp
+    view_camera.cpp
     view_png.cpp
     viewport_pick.cpp
     ui/image_registry.cpp

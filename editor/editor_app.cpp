@@ -1100,7 +1100,9 @@ MenuState EditorApp::current_menu_state() {
                              .show_all_colliders = show_all_colliders_,
                              .half_resolution = user_settings_.half_resolution,
                              .quality = quality_,
-                             .tool = tool_,
+                             .tool = tools_.tool,
+                             .local_axes = tools_.local_axes,
+                             .snap = tools_.snap,
                              .gizmo_active = kit::gizmo_active(),
                              .playing = play_session_.playing(),
                              .paused = play_session_.paused()};
@@ -1113,6 +1115,7 @@ void EditorApp::apply_user_settings() {
     user_settings_path_ = editor::user_settings_path();
     if (user_settings_path_.has_value()) {
         user_settings_ = editor::load_user_settings(*user_settings_path_);
+        tools_.steps = user_settings_.snap;
     }
     replace_older_layout();
     apply_half_resolution();
@@ -1252,8 +1255,10 @@ MenuOperations EditorApp::make_menu_operations() {
         .frame_selected = [this] { return frame_action(); },
         .set_tool =
             [this](kit::GizmoTool tool) {
-                tool_ = tool;
+                tools_.tool = tool;
                 switch (tool) {
+                case kit::GizmoTool::None:
+                    return CommandResult::success("A click only selects");
                 case kit::GizmoTool::Move:
                     return CommandResult::success("The handles move");
                 case kit::GizmoTool::Rotate:
@@ -1262,6 +1267,21 @@ MenuOperations EditorApp::make_menu_operations() {
                     break;
                 }
                 return CommandResult::success("The handles scale");
+            },
+        .toggle_local_axes =
+            [this] {
+                tools_.local_axes = !tools_.local_axes;
+                return CommandResult::success(tools_.local_axes
+                                                  ? "The handles follow the entity's axes"
+                                                  : "The handles follow the world's axes",
+                                              nlohmann::json{{"on", tools_.local_axes}});
+            },
+        .toggle_snap =
+            [this] {
+                tools_.snap = !tools_.snap;
+                return CommandResult::success(tools_.snap ? "The handles go in steps"
+                                                          : "The handles move freely",
+                                              nlohmann::json{{"on", tools_.snap}});
             },
         .create_empty_entity = [this] { return create_empty_action(); },
         .create_directional_light =
@@ -1490,30 +1510,20 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
     // Suspended while the mouse is captured (ADR-0027 section 6): the hover flag is a frame
     // old.
-    if (!play_capture_.captured() && view_panel_->is_hovered()) {
-        constexpr float kOrbitSpeed = 0.005F;
-        constexpr float kPanSpeed = 0.0015F;
-
-        if (input.is_mouse_down(platform::MouseButton::Right)) {
-            // Inverted (matches Blender/Maya-style "grab the world"
-            // orbit, human feedback 2026-09-15): dragging up orbits
-            // the camera down (not up), dragging left orbits it
-            // right (not left).
-            orbit_state_.yaw += mouse_dx * kOrbitSpeed;
-            orbit_state_.pitch = std::clamp(orbit_state_.pitch + mouse_dy * kOrbitSpeed,
-                                            kOrbitMinPitch, kOrbitMaxPitch);
-        }
-        if (input.is_mouse_down(platform::MouseButton::Middle)) {
-            const core::Vec3 forward = glm::normalize(orbit_state_.target - camera_.position);
-            const core::Vec3 right =
-                glm::normalize(glm::cross(forward, core::Vec3{0.0F, 1.0F, 0.0F}));
-            const core::Vec3 cam_up = glm::cross(right, forward);
-            orbit_state_.target +=
-                (-right * mouse_dx + cam_up * mouse_dy) * kPanSpeed * orbit_state_.distance;
-        }
-        orbit_state_.distance =
-            editor::orbit_zoom(orbit_state_.distance, input.mouse_scroll_delta());
-    }
+    const auto pressed = [&input](Key key) { return input.is_down(key) ? 1.0F : 0.0F; };
+    const bool typing = kit::wants_text();
+    view_control_.update(orbit_state_,
+                         {.in_view = !play_capture_.captured() && view_panel_->is_hovered(),
+                          .right_down = !play_capture_.captured() &&
+                                        input.is_mouse_down(platform::MouseButton::Right),
+                          .middle_down = input.is_mouse_down(platform::MouseButton::Middle),
+                          .mouse_dx = mouse_dx,
+                          .mouse_dy = mouse_dy,
+                          .wheel = input.mouse_scroll_delta(),
+                          .right = typing ? 0.0F : pressed(Key::D) - pressed(Key::A),
+                          .forward = typing ? 0.0F : pressed(Key::W) - pressed(Key::S),
+                          .fast = kit::modifiers().shift,
+                          .seconds = wall_delta});
 
     camera_.target = orbit_state_.target;
     camera_.position = orbit_state_.position();
@@ -1590,7 +1600,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     if (!terrain_tool_on && !plant_tool_on) {
         terrain_brush_ring_.clear();
     }
-    if (const auto clicked = editor::draw_view_toolbar(current_menu_state())) {
+    if (const auto clicked = editor::draw_view_toolbar(current_menu_state(), tools_.steps)) {
         menu_command = clicked;
     }
     view_panel_->draw_panel(*editor_scene_, selection_.selected(editor_scene_->registry()),
@@ -1598,7 +1608,11 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                             editor::editor_mode(current_menu_state()),
                             editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
                                                     .brush_ring = terrain_brush_ring_},
-                            tool_);
+                            editor::gizmo_options(tools_, kit::modifiers().command));
+    if (tools_.steps != user_settings_.snap && !kit::any_item_active()) {
+        user_settings_.snap = tools_.steps;
+        keep_user_settings();
+    }
     const std::optional<editor::TerrainToolPointer> terrain_pointer =
         view_panel_->take_terrain_pointer();
     // Applied before Hierarchy/Inspector and this frame's render so both show

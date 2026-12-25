@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 36> kMenuCommands = {
+constexpr std::array<MenuCommand, 39> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -28,9 +28,12 @@ constexpr std::array<MenuCommand, 36> kMenuCommands = {
     MenuCommand::Delete,
     MenuCommand::Rename,
     MenuCommand::FrameSelected,
+    MenuCommand::ToolSelect,
     MenuCommand::ToolMove,
     MenuCommand::ToolRotate,
     MenuCommand::ToolScale,
+    MenuCommand::ToggleLocalAxes,
+    MenuCommand::ToggleSnap,
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
@@ -119,12 +122,18 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.rename();
     case MenuCommand::FrameSelected:
         return ops.frame_selected();
+    case MenuCommand::ToolSelect:
+        return ops.set_tool(kit::GizmoTool::None);
     case MenuCommand::ToolMove:
         return ops.set_tool(kit::GizmoTool::Move);
     case MenuCommand::ToolRotate:
         return ops.set_tool(kit::GizmoTool::Rotate);
     case MenuCommand::ToolScale:
         return ops.set_tool(kit::GizmoTool::Scale);
+    case MenuCommand::ToggleLocalAxes:
+        return ops.toggle_local_axes();
+    case MenuCommand::ToggleSnap:
+        return ops.toggle_snap();
     case MenuCommand::CreateEmptyEntity:
         return ops.create_empty_entity();
     case MenuCommand::CreateDirectionalLight:
@@ -196,12 +205,18 @@ const char* command_name(MenuCommand command) noexcept {
         return "edit.rename";
     case MenuCommand::FrameSelected:
         return "edit.frame_selected";
+    case MenuCommand::ToolSelect:
+        return "tool.select";
     case MenuCommand::ToolMove:
         return "tool.move";
     case MenuCommand::ToolRotate:
         return "tool.rotate";
     case MenuCommand::ToolScale:
         return "tool.scale";
+    case MenuCommand::ToggleLocalAxes:
+        return "tool.toggle_local_axes";
+    case MenuCommand::ToggleSnap:
+        return "tool.toggle_snap";
     case MenuCommand::CreateEmptyEntity:
         return "create.empty_entity";
     case MenuCommand::CreateDirectionalLight:
@@ -286,9 +301,12 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
         return state.paused ? nullptr : "Step runs only while Play is paused";
     case MenuCommand::Stop:
         return state.playing ? nullptr : "not playing";
+    case MenuCommand::ToolSelect:
     case MenuCommand::ToolMove:
     case MenuCommand::ToolRotate:
     case MenuCommand::ToolScale:
+    case MenuCommand::ToggleLocalAxes:
+    case MenuCommand::ToggleSnap:
     case MenuCommand::CreateEmptyEntity:
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
@@ -364,12 +382,18 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Puts the keyboard in the Name field of the selected entity.";
     case MenuCommand::FrameSelected:
         return "Moves the editor camera to frame the selected entity.";
+    case MenuCommand::ToolSelect:
+        return "The selected entity has no handles: a click only selects.";
     case MenuCommand::ToolMove:
         return "The handles on the selected entity move it.";
     case MenuCommand::ToolRotate:
         return "The handles on the selected entity rotate it.";
     case MenuCommand::ToolScale:
         return "The handles on the selected entity scale it.";
+    case MenuCommand::ToggleLocalAxes:
+        return "The handles follow the axes of the entity, or of the world.";
+    case MenuCommand::ToggleSnap:
+        return "Drags of the handles go in steps, or freely.";
     case MenuCommand::CreateEmptyEntity:
         return "Creates an entity under the selection, or a root.";
     case MenuCommand::CreateDirectionalLight:
@@ -474,12 +498,18 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Rename";
     case MenuCommand::FrameSelected:
         return "Frame Selected";
+    case MenuCommand::ToolSelect:
+        return "Select";
     case MenuCommand::ToolMove:
         return "Move";
     case MenuCommand::ToolRotate:
         return "Rotate";
     case MenuCommand::ToolScale:
         return "Scale";
+    case MenuCommand::ToggleLocalAxes:
+        return "Local Axes";
+    case MenuCommand::ToggleSnap:
+        return "Snap";
     case MenuCommand::CreateEmptyEntity:
         return "Empty Entity";
     case MenuCommand::CreateDirectionalLight:

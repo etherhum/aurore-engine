@@ -37,8 +37,9 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
     constexpr std::array<MenuCommand, 6> kEditCommands = {
         MenuCommand::Undo,   MenuCommand::Redo,   MenuCommand::Duplicate,
         MenuCommand::Delete, MenuCommand::Rename, MenuCommand::FrameSelected};
-    constexpr std::array<std::pair<MenuCommand, kit::GizmoTool>, 3> kTools = {
-        {{MenuCommand::ToolMove, kit::GizmoTool::Move},
+    constexpr std::array<std::pair<MenuCommand, kit::GizmoTool>, 4> kTools = {
+        {{MenuCommand::ToolSelect, kit::GizmoTool::None},
+         {MenuCommand::ToolMove, kit::GizmoTool::Move},
          {MenuCommand::ToolRotate, kit::GizmoTool::Rotate},
          {MenuCommand::ToolScale, kit::GizmoTool::Scale}}};
     constexpr std::array<MenuCommand, 5> kCreateCommands = {
@@ -69,6 +70,13 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
             if (command_item(command, state, state.tool == tool)) {
                 activated = command;
             }
+        }
+        kit::separator();
+        if (command_item(MenuCommand::ToggleLocalAxes, state, state.local_axes)) {
+            activated = MenuCommand::ToggleLocalAxes;
+        }
+        if (command_item(MenuCommand::ToggleSnap, state, state.snap)) {
+            activated = MenuCommand::ToggleSnap;
         }
     }
     if (const kit::Scope menu = kit::menu("Create")) {

@@ -53,9 +53,11 @@ constexpr std::array kSharedKeys = {
     KeyBinding{.chord = plain(Key::Delete), .command = Delete, .context = KeyContext::View},
     KeyBinding{.chord = plain(Key::F2), .command = Rename, .context = KeyContext::View},
     KeyBinding{.chord = plain(Key::F), .command = FrameSelected},
+    KeyBinding{.chord = plain(Key::Q), .command = ToolSelect},
     KeyBinding{.chord = plain(Key::W), .command = ToolMove},
     KeyBinding{.chord = plain(Key::E), .command = ToolRotate},
     KeyBinding{.chord = plain(Key::R), .command = ToolScale},
+    KeyBinding{.chord = plain(Key::X), .command = ToggleLocalAxes},
     KeyBinding{.chord = command(Key::P), .command = Play, .mode = KeyMode::Editing},
     KeyBinding{.chord = command(Key::P),
                .command = Stop,
@@ -111,10 +113,14 @@ bool binding_applies(const KeyBinding& binding, KeyContext focus, bool playing) 
            (binding.mode == KeyMode::Always || (binding.mode == KeyMode::Playing) == playing);
 }
 
+std::string modifier_text(KeySystem system) {
+    return system == KeySystem::Mac ? "Cmd" : "Ctrl";
+}
+
 std::string chord_text(const Chord& chord, KeySystem system) {
     std::string text;
     if (chord.modifiers.command) {
-        text += system == KeySystem::Mac ? "Cmd+" : "Ctrl+";
+        text += modifier_text(system) + "+";
     }
     if (chord.modifiers.alt) {
         text += system == KeySystem::Mac ? "Option+" : "Alt+";

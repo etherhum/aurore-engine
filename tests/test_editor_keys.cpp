@@ -42,6 +42,7 @@ struct Desk {
     std::array<char, 32> text{};
     float number = 1.0F;
     bool playing = false;
+    editor::SnapSteps steps;
     bool menu_open = false;
     bool submenu_open = false;
     kit::Rect field;
@@ -83,7 +84,7 @@ struct Desk {
             }
         }
         place(0.0F);
-        static_cast<void>(editor::draw_view_toolbar({.playing = playing}));
+        static_cast<void>(editor::draw_view_toolbar({.playing = playing}, steps));
         ImGui::SetWindowSize(editor::kViewWindow, ImVec2(400.0F, 500.0F)); // not its first size
         place(400.0F);
         static_cast<void>(editor::draw_hierarchy_panel(scene, selection, history));
@@ -157,7 +158,9 @@ TEST_CASE("each key gives its command where it belongs", "[editor][ui][keymap]")
     Desk desk;
     using enum MenuCommand;
     desk.click(kInView);
+    CHECK(desk.press(ImGuiKey_Q) == ToolSelect);
     CHECK(desk.press(ImGuiKey_W) == ToolMove);
+    CHECK(desk.press(ImGuiKey_X) == ToggleLocalAxes);
     CHECK(desk.press(ImGuiKey_E) == ToolRotate);
     CHECK(desk.press(ImGuiKey_R) == ToolScale);
     CHECK(desk.press(ImGuiKey_F) == FrameSelected);
@@ -220,6 +223,27 @@ TEST_CASE("no key acts while text is typed or a value is dragged", "[editor][ui]
     REQUIRE(kit::any_item_active());
     CHECK_FALSE(desk.press(ImGuiKey_W, ImGuiMod_None, true));
     CHECK_FALSE(desk.press(ImGuiKey_Z, kCommand, true));
+}
+
+TEST_CASE("no tool is chosen while the right button flies the camera", "[editor][ui][keymap]") {
+    Desk desk;
+    desk.click(kInView);
+    ImGui::GetIO().AddMouseButtonEvent(1, true);
+    desk.frame();
+    for (const ImGuiKey key : {ImGuiKey_W, ImGuiKey_A, ImGuiKey_S, ImGuiKey_D, ImGuiKey_Q}) {
+        CHECK_FALSE(desk.press(key));
+    }
+    // A key that is still down when the button goes up does nothing either.
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_W, true);
+    desk.frame();
+    ImGui::GetIO().AddMouseButtonEvent(1, false);
+    for (int i = 0; i < 30; ++i) {
+        desk.frame();
+        CHECK_FALSE(desk.command.has_value());
+    }
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_W, false);
+    desk.frame();
+    CHECK(desk.press(ImGuiKey_W) == MenuCommand::ToolMove);
 }
 
 TEST_CASE("Escape closes the open menu and does nothing else", "[editor][ui][keymap]") {

@@ -55,6 +55,8 @@ struct KeyBinding {
 [[nodiscard]] bool binding_applies(const KeyBinding& binding, KeyContext focus,
                                    bool playing) noexcept;
 
+// "Cmd" or "Ctrl": held, it also makes the handles snap.
+[[nodiscard]] std::string modifier_text(KeySystem system = kKeySystem);
 // "Cmd+Shift+Z", "Ctrl+Y", "F2".
 [[nodiscard]] std::string chord_text(const Chord& chord, KeySystem system = kKeySystem);
 // The keys of `command` for its menu item; empty when it has none.

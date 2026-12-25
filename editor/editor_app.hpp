@@ -50,10 +50,12 @@
 #include "terrain_authoring.hpp"
 #include "terrain_feed.hpp"
 #include "terrain_sculpt.hpp"
+#include "tool_state.hpp"
 #include "ui/ui_renderer.hpp"
 #include "user_settings.hpp"
 #include "vegetation_authoring.hpp"
 #include "vegetation_feed.hpp"
+#include "view_camera.hpp"
 #include "viewport_panel.hpp"
 
 namespace aurore::editor {
@@ -205,7 +207,7 @@ private:
     TerrainToolState terrain_tool_;
     std::vector<core::Vec3> terrain_brush_ring_;
     PlantToolState plant_tool_;
-    kit::GizmoTool tool_ = kit::GizmoTool::Move;
+    ToolState tools_;
     EnvironmentState environment_state_;
     PlaySession play_session_;
     bool reset_fog_history_ = true;
@@ -225,6 +227,7 @@ private:
     TerrainTextureResolver terrain_textures_;
     core::Camera camera_{};
     OrbitCameraState orbit_state_{};
+    ViewCamera view_control_;
     // The file Save Scene writes, and the status line's outcome of the last command.
     std::filesystem::path scene_path_;
     std::string status_;

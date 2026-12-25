@@ -10,7 +10,8 @@
 namespace aurore::editor {
 
 std::optional<MenuCommand> pressed_command(bool playing) {
-    if (kit::wants_text() || kit::any_item_active() || kit::gizmo_active() || kit::popup_open()) {
+    if (kit::wants_text() || kit::any_item_active() || kit::gizmo_active() || kit::popup_open() ||
+        kit::mouse().right_down) {
         return std::nullopt;
     }
     KeyContext focus = KeyContext::Anywhere;
