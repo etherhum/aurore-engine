@@ -19,6 +19,7 @@ add_library(aurore_assets STATIC
     src/project.cpp
     src/gltf_mesh_importer.cpp
     src/tangent_generation.cpp
+    src/plant_version_cache.cpp
     src/plant_versions.cpp
     src/texture_asset.cpp
     src/environment_asset.cpp

@@ -76,6 +76,20 @@ A mesh simplifier merges neighbouring triangles of one surface. It suits the tru
 
 ![Each version beside its original, at the distance where its error is about one pixel](plant-versions.jpg)
 
+## The cache (T002)
+
+2026-12-25, M2 Pro, `vegetation_scene.json` with its five plant models, from the start of the editor:
+
+| | First opening | Second opening |
+| --- | --- | --- |
+| Scene loaded, Release | 4.8 s | 4.2 s |
+| Versions ready, Release | 11.1 s | with the scene |
+| Scene loaded, Debug | 19.4 s, two editors at once | 18.1 s |
+| Versions ready, Debug | 48.5 s, two editors at once | with the scene |
+
+The five files take 63 MB on the disk, and the versions 60 MiB of the asset budget. For the Small Tree, the hash, the file and the copy
+add 50 ms to an import of 2.3 s in Release, and 0.4 s to 6.2 s in Debug.
+
 ## Not known yet
 
 - Whether a direct change of version shows in the shadows: T003.

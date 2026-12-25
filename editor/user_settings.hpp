@@ -42,6 +42,10 @@ struct UserSettings {
 // settings are then neither read nor kept.
 [[nodiscard]] std::optional<std::filesystem::path> user_settings_path();
 
+// Where the editor keeps what it can make again: %LOCALAPPDATA%\Aurore\Cache on Windows and
+// ~/Library/Caches/Aurore on a Mac; nullopt where there is no such folder.
+[[nodiscard]] std::optional<std::filesystem::path> user_cache_path();
+
 // The settings in `path`. A missing file gives the defaults; so does one that cannot be read or
 // understood, with a warning, since the editor must still start.
 [[nodiscard]] UserSettings load_user_settings(const std::filesystem::path& path);

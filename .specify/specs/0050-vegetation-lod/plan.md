@@ -9,8 +9,9 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0053
   a stable share of the pieces goes and the others grow by √(1/λ) around their own centre. Pieces more than four times as large as the typical one, such as the twigs of the fir, go last and keep their size (T001).
   A part has no version whose area differs by more than 10%. Each version records its error in metres. The result is the same bytes for the same input on one host.
 - **Buffers.** Simplified surfaces reuse the original vertices; enlarged leaves add their own. All versions of a mesh share its three buffers. `first_index`, which scenes store, does not change.
-- **Cache.** `~/Library/Caches/Aurore/` on macOS, `%LOCALAPPDATA%\Aurore\Cache\` on Windows. The name of a file holds the content hash of the source, the algorithm version and the settings. Written to a temporary file, then renamed.
+- **Cache.** `~/Library/Caches/Aurore/plants/` on macOS, `%LOCALAPPDATA%\Aurore\Cache\plants\` on Windows. The name of a file is one hash of the imported mesh, the algorithm version and the settings. Written to a temporary file, then renamed.
   A file that is missing, short, damaged or of another version is made again. A plant draws its original version until the others are ready.
+  Kept versions load with the mesh. The others start once the scene is loaded and read the model again, so that no model waits in memory; then the three buffers are replaced (T002).
 - **Choosing.** In `vegetation_cull.comp.slang` and its C++ twin. Main view: the coarsest version whose error stays under a limit in pixels. A cascade: the same with the size of its texels. The limits belong to `VegetationQuality`.
 - **Changing.** In the main view a plant near a limit is drawn in two versions with opposite dither patterns, in the fragment stage that already dithers the distance fade.
   In the shadows the version changes directly, because the filter hides more; T003 checks this and uses the dither there too if a jump shows.

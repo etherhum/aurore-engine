@@ -1,9 +1,12 @@
 #include "aurore/residency/residency_manager.hpp"
 
+#include <aurore/assets/plant_version_cache.hpp>
+#include <aurore/assets/plant_versions.hpp>
 #include <aurore/core/logging.hpp>
 #include <aurore/core/utf8.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <exception>
 #include <limits>
 #include <span>
@@ -102,6 +105,12 @@ ResolveResult import_failed(std::string detail) {
     return {.status = ResolveStatus::ImportFailed, .detail = std::move(detail)};
 }
 
+// On a worker: the simplified versions of `mesh` from this machine's cache.
+std::optional<assets::PlantVersions> kept_versions(const std::filesystem::path& cache,
+                                                   std::uint64_t key) {
+    return cache.empty() ? std::nullopt : assets::load_plant_versions(cache, key);
+}
+
 } // namespace
 
 std::uint64_t Resource::next_release() noexcept {
@@ -120,6 +129,10 @@ ResidentMaterial::ResidentMaterial(materials::MaterialTable& table,
 struct ResidencyManager::Decode {
     std::variant<ResolveResult, assets::DecodedImage, assets::ImportedModel, assets::MaterialAsset>
         result;
+    // Of a mesh: its simplified versions were looked for and are in the result.
+    bool versions = false;
+    // Set by the main thread when nobody waits for the versions any more.
+    std::atomic<bool> cancelled = false;
 
     template <typename T> void store(assets::LoadResult<T> loaded) {
         if (loaded) {
@@ -149,16 +162,37 @@ struct ResidencyManager::Pending {
     }
 };
 
+// The simplified versions of a mesh that is already resident. Its file is read again: holding the
+// data of every plant until its turn would cost far more memory than this costs time, once per
+// machine.
+struct ResidencyManager::VersionLoad {
+    std::shared_ptr<MeshResource> resource;
+    std::filesystem::path source;
+    std::shared_ptr<Decode> decode; // once started
+    core::jobs::Pool::Handle task;  // until joined
+    assets::MeshAsset mesh;         // the new buffers, while they are filled
+    std::uint64_t bytes = 0;
+    std::uint64_t uploaded = 0;
+};
+
 ResidencyManager::ResidencyManager(rhi::Device& device, assets::AssetDatabase& database,
                                    core::jobs::Pool& pool)
     : device_(device), database_(database), pool_(pool) {}
 
 ResidencyManager::~ResidencyManager() {
+    for (const VersionLoad& load : version_loads_) {
+        if (load.decode != nullptr) {
+            load.decode->cancelled = true;
+        }
+    }
     // The jobs read project files: none may run on after the project's owner is gone.
     for (const Pending& pending : pending_) {
         if (pending.task != nullptr) {
             pool_.wait(pending.task);
         }
+    }
+    for (VersionLoad& load : version_loads_) {
+        drop_versions(load);
     }
     const ResolveResult gone = import_failed("the asset's manager was destroyed");
     const auto end = [&](auto& map) {
@@ -186,7 +220,12 @@ Stats ResidencyManager::stats() const noexcept {
     stats.meshes = static_cast<std::uint32_t>(meshes_.size());
     stats.materials = static_cast<std::uint32_t>(materials_.size());
     stats.loading = static_cast<std::uint32_t>(pending_.size());
+    stats.simplifying = static_cast<std::uint32_t>(version_loads_.size());
     return stats;
+}
+
+void ResidencyManager::set_plant_cache(std::filesystem::path folder) {
+    plant_cache_ = std::move(folder);
 }
 
 // ---- Requests ----
@@ -328,10 +367,21 @@ void ResidencyManager::raise(const Resource& resource) noexcept {
 
 void ResidencyManager::start(Pending& pending) {
     auto decode = std::make_shared<Decode>();
+    const auto* mesh = std::get_if<std::shared_ptr<MeshResource>>(&pending.resource);
+    const bool plant = mesh != nullptr && (*mesh)->simplified == Simplified::Wanted;
     pending.task = pool_.submit(
-        [decode, work = pending.work] {
+        [decode, work = pending.work, cache = plant ? plant_cache_ : std::filesystem::path{}] {
             try {
                 work(*decode);
+                auto* model = std::get_if<assets::ImportedModel>(&decode->result);
+                if (cache.empty() || model == nullptr) {
+                    return;
+                }
+                if (const auto kept =
+                        kept_versions(cache, assets::plant_versions_key(model->mesh))) {
+                    assets::add_plant_versions(model->mesh, *kept);
+                    decode->versions = true;
+                }
             } catch (...) {
                 decode->result = ResolveResult{.status = ResolveStatus::ImportFailed, .detail = {}};
             }
@@ -387,6 +437,7 @@ void ResidencyManager::update() {
         }
         pending_.erase(next);
     }
+    update_versions(budget);
     stats_.uploaded_bytes = budget_.upload_bytes_per_frame - budget;
     stats_.peak_uploaded_bytes = std::max(stats_.peak_uploaded_bytes, stats_.uploaded_bytes);
 
@@ -399,6 +450,17 @@ void ResidencyManager::update() {
                 start(pending);
                 ++in_flight;
             }
+        }
+    }
+    // The versions last: a scene opens as fast without them.
+    const bool opening = std::ranges::any_of(
+        pending_, [](const Pending& pending) { return pending.priority == Priority::Scene; });
+    in_flight += static_cast<std::size_t>(std::ranges::count_if(
+        version_loads_, [](const VersionLoad& load) { return load.decode != nullptr; }));
+    for (VersionLoad& load : version_loads_) {
+        if (!opening && in_flight < kMaxLoadsInFlight && load.decode == nullptr) {
+            start(load);
+            ++in_flight;
         }
     }
 
@@ -433,7 +495,16 @@ ResidencyManager::Progress ResidencyManager::advance(Pending& pending, std::uint
             if constexpr (std::is_same_v<T, TextureResource>) {
                 return advance_texture(pending, *resource, budget, may_wait);
             } else if constexpr (std::is_same_v<T, MeshResource>) {
-                return advance_mesh(pending, *resource, budget);
+                const Progress progress = advance_mesh(pending, *resource, budget);
+                if (resource->state == State::Resident &&
+                    resource->simplified == Simplified::Wanted) {
+                    if (pending.decode->versions) {
+                        resource->simplified = Simplified::Ready;
+                    } else {
+                        queue_versions(resource);
+                    }
+                }
+                return progress;
             } else {
                 return create_material(pending, resource);
             }
@@ -562,6 +633,157 @@ ResidencyManager::Progress ResidencyManager::advance_mesh(Pending& pending, Mesh
     return Progress::Done;
 }
 
+// ---- Simplified versions ----
+
+void ResidencyManager::request_versions(const MeshHandle& mesh) {
+    MeshResource& resource = *mesh.resource_;
+    if (resource.simplified != Simplified::Unwanted) {
+        return;
+    }
+    resource.simplified = Simplified::Wanted;
+    if (resource.state == State::Resident) {
+        queue_versions(mesh.resource_);
+    }
+}
+
+void ResidencyManager::queue_versions(const std::shared_ptr<MeshResource>& mesh) {
+    assets::LoadResult<std::filesystem::path> source =
+        database_.locate(mesh->id, assets::AssetKind::Mesh);
+    if (!mesh->owned || !source) {
+        mesh->simplified = Simplified::Ready; // made without a file
+        return;
+    }
+    VersionLoad& load = version_loads_.emplace_back();
+    load.resource = mesh;
+    load.source = std::move(*source);
+}
+
+void ResidencyManager::start(VersionLoad& load) {
+    auto decode = std::make_shared<Decode>();
+    load.task = pool_.submit(
+        [decode, source = load.source, cache = plant_cache_] {
+            try {
+                assets::LoadResult<assets::ImportedModel> model = assets::read_mesh(source);
+                if (model && !decode->cancelled) {
+                    const std::uint64_t key = assets::plant_versions_key(model->mesh);
+                    std::optional<assets::PlantVersions> made = kept_versions(cache, key);
+                    if (!made) {
+                        made = assets::make_plant_versions(model->mesh, &decode->cancelled);
+                        if (decode->cancelled) {
+                            return;
+                        }
+                        if (!cache.empty()) {
+                            if (const auto kept = assets::store_plant_versions(cache, key, *made);
+                                !kept) {
+                                AURORE_LOG_WARN("Assets",
+                                                "The simplified versions of {} are not kept: {}",
+                                                core::to_utf8(source), kept.error().message);
+                            }
+                        }
+                    }
+                    assets::add_plant_versions(model->mesh, *made);
+                }
+                decode->store(std::move(model));
+            } catch (...) {
+                decode->result = ResolveResult{.status = ResolveStatus::ImportFailed, .detail = {}};
+            }
+        },
+        core::jobs::Affinity::background);
+    load.decode = std::move(decode);
+}
+
+void ResidencyManager::update_versions(std::uint64_t& budget) {
+    for (auto it = version_loads_.begin(); it != version_loads_.end();) {
+        if (it->resource->references == 0 && it->decode != nullptr) {
+            it->decode->cancelled = true;
+        }
+        const bool ended = it->task == nullptr || core::jobs::Pool::finished(it->task);
+        const bool cancelled =
+            it->decode != nullptr ? it->decode->cancelled.load() : it->resource->references == 0;
+        if (ended && cancelled) {
+            drop_versions(*it);
+        } else if (!ended || it->decode == nullptr ||
+                   advance_versions(*it, budget) != Progress::Done) {
+            ++it;
+            continue;
+        }
+        it = version_loads_.erase(it);
+    }
+}
+
+void ResidencyManager::drop_versions(VersionLoad& load) noexcept {
+    if (load.task != nullptr) {
+        pool_.wait(load.task);
+        load.task.reset();
+    }
+    assets::destroy_mesh_buffers(device_, load.mesh);
+    stats_.resident_bytes -= std::exchange(load.bytes, 0);
+    load.resource->simplified = Simplified::Unwanted; // asked for again, they start over
+}
+
+ResidencyManager::Progress ResidencyManager::advance_versions(VersionLoad& load,
+                                                              std::uint64_t& budget) {
+    if (load.task != nullptr) {
+        pool_.wait(load.task);
+        load.task.reset();
+    }
+    MeshResource& resource = *load.resource;
+    const auto give_up = [&](std::string_view cause) {
+        AURORE_LOG_WARN("Assets", "The plant {} keeps its full detail: {}",
+                        core::to_utf8(load.source), cause);
+        drop_versions(load);
+        resource.simplified = Simplified::Ready;
+        return Progress::Done;
+    };
+    if (const auto* failure = std::get_if<ResolveResult>(&load.decode->result)) {
+        return give_up(failure->detail.empty() ? "reading it failed" : failure->detail);
+    }
+    const assets::MeshData& mesh = std::get<assets::ImportedModel>(load.decode->result).mesh;
+    const auto same_part = [](const assets::SubMesh& a, const assets::SubMesh& b) {
+        return a.first_index == b.first_index && a.index_count == b.index_count;
+    };
+    if (!std::ranges::equal(mesh.sub_meshes, resource.mesh.sub_meshes, same_part)) {
+        return give_up("its file changed since it was loaded");
+    }
+    if (mesh.versions.empty()) {
+        resource.simplified = Simplified::Ready;
+        return Progress::Done;
+    }
+    const std::uint64_t bytes = assets::mesh_bytes(mesh);
+    const std::uint64_t limit = budget / 4 * 4;
+    if (limit == 0) {
+        return Progress::OutOfBudget;
+    }
+    std::string problem;
+    try {
+        if (load.bytes == 0) {
+            static_cast<void>(make_room(bytes, 0));
+            load.mesh = assets::create_mesh_buffers(device_, mesh);
+            load.bytes = bytes;
+            stats_.resident_bytes += bytes;
+        }
+        const std::uint64_t copied =
+            assets::upload_mesh_bytes(device_, load.mesh, mesh, load.uploaded, limit);
+        load.uploaded += copied;
+        budget -= copied;
+    } catch (const std::exception& e) {
+        problem = std::string("the upload failed: ") + e.what();
+    }
+    if (!problem.empty()) {
+        return give_up(problem);
+    }
+    if (load.uploaded < bytes) {
+        return Progress::OutOfBudget;
+    }
+    release(resource);
+    resource.mesh = std::exchange(load.mesh, {});
+    resource.bytes = std::exchange(load.bytes, 0);
+    resource.simplified = Simplified::Ready;
+    AURORE_LOG_INFO("Assets", "{}: {} simplified versions ready", core::to_utf8(load.source),
+                    resource.mesh.versions.size());
+    return Progress::Done;
+}
+
 ResidencyManager::Progress
 ResidencyManager::create_material(const Pending& pending,
                                   const std::shared_ptr<MaterialResource>& material) {
@@ -662,6 +884,23 @@ void ResidencyManager::finish(const TextureHandle& texture) {
 
 void ResidencyManager::finish(const MeshHandle& mesh) {
     settle(*mesh.resource_, kNoLimit);
+}
+
+void ResidencyManager::finish_versions(const MeshHandle& mesh) {
+    finish(mesh);
+    const auto load = std::ranges::find(version_loads_, mesh.resource_, &VersionLoad::resource);
+    if (load == version_loads_.end()) {
+        return;
+    }
+    if (load->decode == nullptr || load->decode->cancelled) {
+        if (load->task != nullptr) {
+            pool_.wait(load->task);
+        }
+        start(*load);
+    }
+    std::uint64_t budget = kNoLimit;
+    static_cast<void>(advance_versions(*load, budget));
+    version_loads_.erase(load);
 }
 
 void ResidencyManager::finish(const MaterialHandle& material) {

@@ -15,36 +15,45 @@ namespace aurore::editor {
 
 namespace {
 
-// Distinct non-null mesh ids in first-seen (View) order.
-std::vector<core::AssetId> distinct_mesh_ids(ecs::Registry& registry) {
+// Distinct non-null mesh ids: those of plants first, then the others, each in first-seen (View)
+// order. A mesh that is both is loaded as a plant.
+struct MeshIds {
     std::vector<core::AssetId> ids;
+    std::size_t plants = 0; // how many of them, from the start
+};
+
+MeshIds distinct_mesh_ids(ecs::Registry& registry) {
+    MeshIds found;
     std::unordered_set<core::AssetId> seen;
-    for (const auto& [entity, renderer] : ecs::View<world::MeshRenderer>(registry)) {
-        static_cast<void>(entity);
-        if (!renderer.mesh.is_null() && seen.insert(renderer.mesh).second) {
-            ids.push_back(renderer.mesh);
-        }
-    }
     // The plant types' models (0038:T003): a stored plant draws its type's mesh.
     for (const auto& [entity, vegetation] : ecs::View<world::Vegetation>(registry)) {
         static_cast<void>(entity);
         for (const world::PlantType& type : vegetation.plant_types) {
             if (!type.mesh.is_null() && seen.insert(type.mesh).second) {
-                ids.push_back(type.mesh);
+                found.ids.push_back(type.mesh);
             }
         }
     }
-    return ids;
+    found.plants = found.ids.size();
+    for (const auto& [entity, renderer] : ecs::View<world::MeshRenderer>(registry)) {
+        static_cast<void>(entity);
+        if (!renderer.mesh.is_null() && seen.insert(renderer.mesh).second) {
+            found.ids.push_back(renderer.mesh);
+        }
+    }
+    return found;
 }
 
 } // namespace
 
 MeshResolution resolve_mesh_references(ecs::Registry& registry, editor::SceneAssets& assets) {
     MeshResolution resolution;
-    const std::vector<core::AssetId> ids = distinct_mesh_ids(registry);
-    resolution.distinct_ids = ids.size();
-    for (const core::AssetId id : ids) {
-        assets::ResolveResult result = assets.stream(id);
+    const MeshIds found = distinct_mesh_ids(registry);
+    resolution.distinct_ids = found.ids.size();
+    for (std::size_t i = 0; i < found.ids.size(); ++i) {
+        const core::AssetId id = found.ids[i];
+        assets::ResolveResult result =
+            i < found.plants ? assets.stream_plant(id) : assets.stream(id);
         if (result.ok()) {
             continue;
         }
@@ -56,6 +65,15 @@ MeshResolution resolve_mesh_references(ecs::Registry& registry, editor::SceneAss
             UnresolvedMesh{.id = id, .status = result.status, .detail = std::move(result.detail)});
     }
     return resolution;
+}
+
+void simplify_plants(ecs::Registry& registry, editor::SceneAssets& assets) {
+    for (const auto& [entity, vegetation] : ecs::View<world::Vegetation>(registry)) {
+        static_cast<void>(entity);
+        for (const world::PlantType& type : vegetation.plant_types) {
+            assets.simplify(type.mesh);
+        }
+    }
 }
 
 std::size_t count_unresolved_meshes(ecs::Registry& registry, const editor::SceneAssets& assets) {

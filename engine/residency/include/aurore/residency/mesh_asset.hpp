@@ -21,6 +21,8 @@ namespace aurore::assets {
 // `attribute_buffer` (MeshAttributeVertex per vertex, the same vertex order) and the sub-mesh
 // table and bounds of its MeshData. A procedural/built-in mesh leaves the attribute buffer and the
 // table empty: its draw range is `index_count` from the entity's first_index (see find_sub_mesh).
+// `versions` are the simplified versions of a plant (MeshData::versions); their indices follow the
+// `index_count` ones of the mesh itself in the same buffer.
 struct MeshAsset {
     rhi::BufferHandle vertex_buffer;
     rhi::BufferHandle index_buffer;
@@ -28,6 +30,7 @@ struct MeshAsset {
     MeshBounds bounds{};
     rhi::BufferHandle attribute_buffer{};
     std::vector<SubMesh> sub_meshes{};
+    std::vector<MeshVersion> versions{};
 };
 
 // The range an entity with `first_index` draws, or nullopt when it draws

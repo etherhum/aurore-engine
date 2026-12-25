@@ -34,26 +34,46 @@ void read_step(const nlohmann::json& steps, const char* name, SnapLimits limits,
     }
 }
 
-} // namespace
-
-std::optional<std::filesystem::path> user_settings_path() {
+// The folder of the user under which programs keep their data: %LOCALAPPDATA% or ~/Library.
+std::optional<std::filesystem::path> user_data_folder() {
 #ifdef _WIN32
     const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
     if (size > 1) {
         std::wstring folder(size, L'\0');
         folder.resize(GetEnvironmentVariableW(L"LOCALAPPDATA", folder.data(), size));
         if (!folder.empty()) {
-            return std::filesystem::path(folder) / "Aurore" / "editor_settings.json";
+            return std::filesystem::path(folder);
         }
     }
 #elif defined(__APPLE__)
     const char* const home = std::getenv("HOME");
     if (home != nullptr && *home == '/') {
-        return std::filesystem::path(home) / "Library" / "Application Support" / "Aurore" /
-               "editor_settings.json";
+        return std::filesystem::path(home) / "Library";
     }
 #endif
     return std::nullopt;
+}
+
+} // namespace
+
+std::optional<std::filesystem::path> user_settings_path() {
+    return user_data_folder().transform([](const std::filesystem::path& folder) {
+#ifdef _WIN32
+        return folder / "Aurore" / "editor_settings.json";
+#else
+        return folder / "Application Support" / "Aurore" / "editor_settings.json";
+#endif
+    });
+}
+
+std::optional<std::filesystem::path> user_cache_path() {
+    return user_data_folder().transform([](const std::filesystem::path& folder) {
+#ifdef _WIN32
+        return folder / "Aurore" / "Cache";
+#else
+        return folder / "Caches" / "Aurore";
+#endif
+    });
 }
 
 UserSettings load_user_settings(const std::filesystem::path& path) {

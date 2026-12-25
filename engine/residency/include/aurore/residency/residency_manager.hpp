@@ -134,12 +134,20 @@ struct TextureResource : Resource {
 };
 using TextureHandle = Handle<TextureResource>;
 
+// The simplified versions of a plant's mesh (ADR-0053).
+enum class Simplified : std::uint8_t {
+    Unwanted,
+    Wanted, // the original draws until they arrive
+    Ready,  // `mesh.versions` has them; it is empty when there are none to make
+};
+
 struct MeshResource : Resource {
     assets::MeshAsset mesh;
     // Empty for a mesh without a source file.
     std::vector<assets::ModelNode> nodes;
     bool has_nodes = false;
     bool owned = true; // false for adopt_mesh
+    Simplified simplified = Simplified::Unwanted;
 };
 using MeshHandle = Handle<MeshResource>;
 
@@ -177,7 +185,8 @@ struct Stats {
     std::uint32_t textures = 0; // bindless slots in use by assets, loading ones included
     std::uint32_t meshes = 0;
     std::uint32_t materials = 0;
-    std::uint32_t loading = 0; // assets requested but not finished
+    std::uint32_t loading = 0;     // assets requested but not finished
+    std::uint32_t simplifying = 0; // resident plants whose simplified versions are on their way
     std::uint64_t evictions = 0;
     std::uint64_t uploaded_bytes = 0;      // by the last update()
     std::uint64_t peak_uploaded_bytes = 0; // the most by any update() since set_budget
@@ -202,6 +211,10 @@ public:
     }
     [[nodiscard]] Stats stats() const noexcept;
 
+    // Where the simplified versions of plants are kept between sessions, before the first request.
+    // Empty, the default: they are made again each time.
+    void set_plant_cache(std::filesystem::path folder);
+
     // ---- Requests ----
     // Each returns the asset's existing handle or starts a load. A scene request raises the
     // priority of a load a preview started. An id that cannot be located is Failed at once.
@@ -214,6 +227,12 @@ public:
     [[nodiscard]] MeshHandle request_mesh(core::AssetId id, Priority priority = Priority::Scene);
     [[nodiscard]] MaterialHandle request_material(core::AssetId id,
                                                   Priority priority = Priority::Scene);
+
+    // Asks for the simplified versions of a mesh too (a plant). Cheap to repeat. Versions that this
+    // machine has kept arrive with the mesh when this is called right after request_mesh. The
+    // others are made on the pool once the scene is loaded; then the mesh's buffers are replaced,
+    // in an update(). A failure leaves the original.
+    void request_versions(const MeshHandle& mesh);
 
     // What is resident now, an empty handle otherwise. Never loads or logs.
     [[nodiscard]] TextureHandle find_texture(core::AssetId id, assets::TextureRole role) const;
@@ -230,6 +249,8 @@ public:
     void finish(const TextureHandle& texture);
     void finish(const MeshHandle& mesh);
     void finish(const MaterialHandle& material);
+    // Completes a mesh and the simplified versions asked for.
+    void finish_versions(const MeshHandle& mesh);
     // Waits until the file is read, so a missing or bad one is Failed now; the upload, and the
     // textures of a material, still go through update() and its budget.
     void wait_decoded(const MeshHandle& mesh);
@@ -273,6 +294,7 @@ public:
 private:
     struct Decode;
     struct Pending;
+    struct VersionLoad;
     struct TextureKey {
         core::AssetId id;
         assets::TextureRole role = assets::TextureRole::Color;
@@ -307,6 +329,15 @@ private:
     Progress advance_texture(Pending& pending, TextureResource& texture, std::uint64_t& budget,
                              bool may_wait);
     Progress advance_mesh(Pending& pending, MeshResource& mesh, std::uint64_t& budget);
+    // Queues what a resident mesh still misses of request_versions.
+    void queue_versions(const std::shared_ptr<MeshResource>& mesh);
+    void start(VersionLoad& load);
+    // Goes on with the version loads, with what is left of the frame's budget.
+    void update_versions(std::uint64_t& budget);
+    // Once made: uploads at most `budget` bytes, then replaces the buffers of the mesh.
+    Progress advance_versions(VersionLoad& load, std::uint64_t& budget);
+    // Ends a load without its result.
+    void drop_versions(VersionLoad& load) noexcept;
     Progress create_material(const Pending& pending,
                              const std::shared_ptr<MaterialResource>& material);
 
@@ -341,6 +372,8 @@ private:
     std::unordered_map<core::AssetId, std::shared_ptr<MeshResource>> meshes_;
     std::unordered_map<core::AssetId, std::shared_ptr<MaterialResource>> materials_;
     PendingList pending_; // in request order
+    std::list<VersionLoad> version_loads_;
+    std::filesystem::path plant_cache_;
     std::uint32_t texture_slots_ = 0;
     // Resident materials some of whose textures are still loading.
     std::vector<std::shared_ptr<MaterialResource>> incomplete_;
