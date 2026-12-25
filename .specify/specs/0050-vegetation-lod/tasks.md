@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Make simplified versions of a plant.
+- [~] T001 — Make simplified versions of a plant.
   Weight: heavy
   Host: mac
   Depends on: none

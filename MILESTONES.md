@@ -61,7 +61,7 @@ required tasks; missing acceptance stays VALIDATION_PENDING.
 | M47 | 0b-metal | 0048-metal-backend | COMPLETE | M46 |
 | M48 | 0b-metal | 0049-mac-editor | COMPLETE | M47 |
 | M49 | 0b-editor-ui | 0051-editor-ui | COMPLETE | M48 |
-| M50 | 17d-lod | 0050-vegetation-lod | DRAFT | M49 |
+| M50 | 17d-lod | 0050-vegetation-lod | IN_PROGRESS | M49 |
 | MAINT-0016 | maintenance | 0016-development-protocol | COMPLETE | none |
 | MAINT-0017 | maintenance | 0017-ci-task-delivery | COMPLETE | MAINT-0016 |
 | MAINT-0028 | maintenance | 0028-environment-import | COMPLETE | M22 |
