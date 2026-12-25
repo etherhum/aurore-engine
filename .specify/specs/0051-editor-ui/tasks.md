@@ -64,7 +64,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the logs), window captures at 1600 x 900 show the lit view, the unlit view, Play in both, Reset Layout, the Log tab, the scene settings and whole labels for the terrain and the vegetation. An old `imgui.ini` moved to `imgui.ini.bak` at the first start and not at the second. Save, Load and the scene path are now in the File menu and the status line, the wind only in the scene settings. The human accepted the layout from the captures on 2026-12-25. Picks, drops and mouse capture were not tried by hand in the real editor. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/53
 
-- [~] T005 — Read every key from one table.
+- [x] T005 — Read every key from one table.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -73,6 +73,9 @@ Status: APPROVED
   Read: editor/editor_app.cpp (shortcuts), editor/menu_bar.cpp, editor/gizmo.cpp, ADR-0018 section 3, ADR-0027 section 6.
   Acceptance: A test proves that no chord is used twice in one context and that every command in the table exists. No key acts while text is typed, during a gizmo drag or while Play holds the mouse. The texts say Cmd on a Mac and Ctrl on Windows.
   Validation: M with -L editor, U, P.
+  Evidence: 2026-12-25, M2 Pro, 01878262. All 1524 tests, format and clang-tidy on the changed files pass. Tests check the tables of both systems: no chord twice in one place, every command registered, Cmd and Ctrl texts. Simulated keys go through the real reader over the view, the Hierarchy, a text field, a dragged number, the dragged gizmo and open menus: each command comes once and only where it belongs. SDL key events, one of them from a French layout, reach the reader. Tests of a Play that holds the mouse accept only its own shortcut.
+  In the real editor (Metal validation on, no error in the log), run as commands: rotate, scale, rename (the Inspector's Name field takes the keyboard), delete and undo, Play. Their keys were not pressed by hand there. Escape in edit mode still quits, and Cmd+N does not ask, until T007 (KI-0030). Not run on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/54
 
 - [ ] T006 — Add local axes, snapping and visible tools.
   Weight: light

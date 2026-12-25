@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T005
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t005-keymap
-- Integration base: 488c31db5f760c6c37edd853f5cbeffc011c53c4
+- Integration base: ea879a5d2e5ea5b82326816e046d8373b2c50888
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T005 (Read every key from one table) [Host: mac] on branch `feature/0051-t005-keymap`.
+- Resume: Run `/next`: deliver 0051:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t005-keymap`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T005 (Read every key from one table) [Host: mac] on branch `feature/0051-t005-keymap`.
+**Only allowed action:** `/next` — deliver 0051:T005's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t005-keymap`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
