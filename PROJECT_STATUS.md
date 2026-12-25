@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T013
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-converge
 - Integration base: 8e44234f2af2d58d18cf2d77d95ff56ad99c2c97
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T013 (Converge M49) [Host: mac] on branch `feature/0051-converge`.
+- Resume: Run `/next`: deliver 0051:T013's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T013 (Converge M49) [Host: mac] on branch `feature/0051-converge`.
+**Only allowed action:** `/next` — deliver 0051:T013's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-converge`); once it is MERGED, the next milestone registered by `/objective`, or report the boundary and stop.
