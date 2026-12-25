@@ -25,7 +25,7 @@ Status: APPROVED
   Not run locally: Windows and the sanitizers (CI of the PR). Internal choice: large pieces go last and keep their size (plan.md, "Making them").
   PR: https://github.com/etherhum/aurore-engine/pull/64
 
-- [ ] T002 — Load the versions in the background and cache them.
+- [~] T002 — Load the versions in the background and cache them.
   Weight: heavy
   Host: mac
   Depends on: T001

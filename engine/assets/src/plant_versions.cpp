@@ -1,5 +1,7 @@
 #include "aurore/assets/plant_versions.hpp"
 
+#include <aurore/core/hash.hpp>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -18,6 +20,9 @@ namespace {
 
 using Position = std::array<float, 3>;
 
+// Raise it with every change of the code that changes a result. The constants below and the version
+// of meshoptimizer are in plant_versions_key by themselves.
+constexpr std::uint32_t kAlgorithm = 1;
 constexpr std::array<std::size_t, 3> kDivisors{4, 16, 64};
 // Below this a version saves nothing worth a draw call.
 constexpr std::size_t kLeastTriangles = 16;
@@ -301,7 +306,12 @@ float mean_move(const std::span<const std::uint32_t> indices, const std::vector<
     return static_cast<float>(sum / static_cast<double>(indices.size()));
 }
 
-void make_part_versions(const MeshData& mesh, const std::uint32_t number, PlantVersions& made) {
+bool is_set(const std::atomic<bool>* flag) noexcept {
+    return flag != nullptr && flag->load(std::memory_order_relaxed);
+}
+
+void make_part_versions(const MeshData& mesh, const std::uint32_t number, PlantVersions& made,
+                        const std::atomic<bool>* cancelled) {
     const SubMesh& sub_mesh = mesh.sub_meshes[number];
     if (sub_mesh.index_count / 3 / 4 < kLeastTriangles) {
         return;
@@ -318,7 +328,7 @@ void make_part_versions(const MeshData& mesh, const std::uint32_t number, PlantV
 
     for (const std::size_t divisor : kDivisors) {
         const std::size_t target = full_triangles / divisor;
-        if (target < kLeastTriangles) {
+        if (target < kLeastTriangles || is_set(cancelled)) {
             return;
         }
         Candidate next = simplify_surfaces(part, target);
@@ -376,12 +386,35 @@ void make_part_versions(const MeshData& mesh, const std::uint32_t number, PlantV
 
 } // namespace
 
-PlantVersions make_plant_versions(const MeshData& mesh) {
+PlantVersions make_plant_versions(const MeshData& mesh, const std::atomic<bool>* cancelled) {
     PlantVersions made;
     for (std::uint32_t number = 0; number < mesh.sub_meshes.size(); ++number) {
-        make_part_versions(mesh, number, made);
+        if (is_set(cancelled)) {
+            break;
+        }
+        make_part_versions(mesh, number, made, cancelled);
     }
     return made;
+}
+
+std::uint64_t plant_versions_key(const MeshData& mesh) {
+    std::uint64_t key = core::kFnv1a64Basis;
+    const auto add = [&key](const auto& values) {
+        key = core::hash_block(std::as_bytes(std::span(values)), key);
+    };
+    add(kDivisors);
+    add(std::array{kAlgorithm, std::uint32_t{MESHOPTIMIZER_VERSION}});
+    add(std::array{kLeastTriangles});
+    add(std::array{kWorthwhile, kTolerance, kAreaTolerance, kLargestAreaChange});
+    add(std::array{kLargePiece, kUvWeight});
+    add(mesh.positions);
+    add(mesh.attributes);
+    add(mesh.indices);
+    for (const SubMesh& part : mesh.sub_meshes) { // field by field: the struct has padding
+        add(std::array{part.first_index, part.index_count, std::uint32_t{part.bounds.valid}});
+        add(std::array{part.bounds.min, part.bounds.max});
+    }
+    return key;
 }
 
 void add_plant_versions(MeshData& mesh, const PlantVersions& made) {

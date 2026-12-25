@@ -44,6 +44,11 @@ public:
     // The outcome of reading the file. The mesh is found, and the material's textures are used,
     // once they are uploaded.
     [[nodiscard]] assets::ResolveResult stream(core::AssetId id);
+    // The same for the model of a plant, whose simplified versions follow later or, when this
+    // machine has kept them, with the mesh.
+    [[nodiscard]] assets::ResolveResult stream_plant(core::AssetId id);
+    // Asks for the simplified versions of a mesh that is already held; nothing for another.
+    void simplify(core::AssetId id);
     [[nodiscard]] assets::ResolveResult stream_material(core::AssetId id);
     // The bindless index of the texture, or rhi::kInvalidBindlessIndex while it loads and when it
     // cannot be used (logged once). Ask every frame that draws it.

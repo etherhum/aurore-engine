@@ -340,6 +340,14 @@ TEST_CASE("the user's settings have a place on this system", "[editor][quality]"
     CHECK(path->filename() == "editor_settings.json");
     CHECK(path->parent_path().filename() == "Aurore");
 #endif
+    const auto cache = editor::user_cache_path();
+    REQUIRE(cache.has_value());
+#ifdef __APPLE__
+    CHECK(*cache == std::filesystem::path(std::getenv("HOME")) / "Library/Caches/Aurore");
+#else
+    CHECK(cache->filename() == "Cache");
+    CHECK(cache->parent_path() == path->parent_path());
+#endif
 }
 
 TEST_CASE("the user's quality is kept between starts", "[editor][quality]") {

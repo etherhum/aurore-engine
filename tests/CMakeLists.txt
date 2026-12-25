@@ -410,7 +410,8 @@ endif()
 
 # The asset database's tests link aurore_assets alone, so its importers and decoders provably run
 # without the RHI (ADR-0045 Decision 4); Catch2 and the fixtures are the only other inputs.
-add_executable(aurore_asset_tests test_asset_database.cpp test_plant_versions.cpp)
+add_executable(aurore_asset_tests test_asset_database.cpp test_plant_version_cache.cpp
+    test_plant_versions.cpp)
 target_compile_definitions(aurore_asset_tests
     PRIVATE
         AURORE_GLTF_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/gltf"

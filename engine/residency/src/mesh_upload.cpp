@@ -27,7 +27,9 @@ MeshAsset create_mesh_buffers(rhi::Device& device, const MeshData& mesh) {
     asset.attribute_buffer =
         create(std::span(mesh.attributes).size_bytes(), rhi::BufferUsage::VertexBuffer);
     asset.sub_meshes = mesh.sub_meshes;
-    asset.index_count = static_cast<std::uint32_t>(mesh.indices.size());
+    asset.versions = mesh.versions;
+    asset.index_count = mesh.versions.empty() ? static_cast<std::uint32_t>(mesh.indices.size())
+                                              : mesh.versions.front().first_index;
     asset.bounds = mesh.bounds;
     guard.release();
     return asset;

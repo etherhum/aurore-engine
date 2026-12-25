@@ -1,5 +1,8 @@
 #include <aurore/assets/asset_metadata.hpp>
+#include <aurore/assets/gltf_mesh_importer.hpp>
 #include <aurore/assets/material_asset.hpp>
+#include <aurore/assets/plant_versions.hpp>
+#include <aurore/core/fs.hpp>
 #include <aurore/core/jobs/job_system.hpp>
 #include <aurore/residency/residency_manager.hpp>
 
@@ -42,6 +45,7 @@ using aurore::residency::MaterialHandle;
 using aurore::residency::MeshHandle;
 using aurore::residency::Priority;
 using aurore::residency::ResidencyManager;
+using aurore::residency::Simplified;
 using aurore::residency::State;
 using aurore::residency::TextureHandle;
 using aurore::rhi::kInvalidBindlessIndex;
@@ -304,6 +308,220 @@ TEST_CASE("a mesh is uploaded in slices with its nodes", "[residency][mesh]") {
     mesh = {};
     manager.evict_unreferenced();
     CHECK(bench.device.live_buffers() == 0);
+}
+
+namespace {
+
+// A project with the Sandbox's fern and a folder for its simplified versions.
+struct PlantBench : Bench {
+    std::filesystem::path cache = dir.root / "cache";
+    AssetId plant = add_fern();
+    // What the buffers hold with the versions.
+    aurore::assets::MeshData simplified =
+        aurore::assets::import_gltf_mesh(path("fern_02_1k.gltf")).mesh;
+
+    PlantBench() {
+        aurore::assets::add_plant_versions(simplified,
+                                           aurore::assets::make_plant_versions(simplified));
+        REQUIRE_FALSE(simplified.versions.empty());
+        manager->set_plant_cache(cache);
+    }
+
+    AssetId add_fern() {
+        const std::filesystem::path fern =
+            std::filesystem::path(AURORE_DEFAULT_PROJECT_DIR) / "Assets" / "Vegetation" / "fern_02";
+        for (const char* const file :
+             {"fern_02_1k.gltf", "fern_02_1k.gltf.meta.json", "fern_02.bin",
+              "textures/fern_02_diff_1k.jpg", "textures/fern_02_nor_gl_1k.jpg",
+              "textures/fern_02_arm_1k.jpg"}) {
+            std::filesystem::copy_file(fern / file, path(file));
+        }
+        return AssetId::from_string("7e8f659d-27a2-4364-bff8-7a9ba781c76b");
+    }
+    MeshHandle request() {
+        MeshHandle mesh = manager->request_mesh(plant);
+        manager->request_versions(mesh);
+        return mesh;
+    }
+    void simplify() {
+        for (int frames = 0; manager->stats().loading + manager->stats().simplifying != 0;) {
+            update();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            REQUIRE(++frames < 20000);
+        }
+    }
+    void check_simplified(const MeshHandle& mesh) const {
+        REQUIRE(mesh.get() != nullptr);
+        CHECK(mesh.get()->simplified == Simplified::Ready);
+        const aurore::assets::MeshAsset& asset = mesh.get()->mesh;
+        CHECK(asset.versions.size() == simplified.versions.size());
+        CHECK(asset.index_count == simplified.versions.front().first_index);
+        CHECK(device.read_as<std::uint32_t>(asset.index_buffer) == simplified.indices);
+        CHECK(device.bytes(asset.vertex_buffer).size() == simplified.positions.size() * 12);
+        CHECK(device.bytes(asset.attribute_buffer).size() == simplified.attributes.size() * 36);
+        CHECK(manager->stats().resident_bytes == aurore::assets::mesh_bytes(simplified));
+        CHECK(device.live_buffers() == 3);
+        CHECK(device.invalid_destroys() == 0);
+    }
+    [[nodiscard]] std::filesystem::path cache_file() const {
+        return std::filesystem::directory_iterator(cache)->path();
+    }
+};
+
+} // namespace
+
+TEST_CASE("a plant draws its original until its versions are made", "[residency][plants]") {
+    PlantBench bench;
+    ResidencyManager& manager = bench.open({.upload_bytes_per_frame = kMinUploadBytes});
+    const MeshHandle mesh = bench.request();
+    bench.settle();
+    REQUIRE(mesh.get() != nullptr);
+    CHECK(mesh.get()->simplified == Simplified::Wanted);
+    CHECK(mesh.get()->mesh.versions.empty());
+    CHECK(manager.stats().simplifying == 1);
+    const std::uint32_t index_count = mesh.get()->mesh.index_count;
+
+    manager.request_versions(mesh); // asked every frame
+    bench.simplify();
+    bench.check_simplified(mesh);
+    CHECK(mesh.get()->mesh.index_count == index_count);
+    CHECK_FALSE(mesh.get()->nodes.empty());
+    CHECK(std::filesystem::exists(bench.cache_file()));
+}
+
+TEST_CASE("kept versions arrive with the plant", "[residency][plants]") {
+    PlantBench bench;
+    bench.open();
+    {
+        const MeshHandle first = bench.request();
+        bench.simplify();
+    }
+    bench.manager->evict_unreferenced();
+    const std::size_t created = bench.device.buffers_created();
+    const aurore::core::fs::WriteFaultScope writes(0);
+    const LogCapture log("Assets");
+
+    const MeshHandle again = bench.request();
+    bench.settle();
+    CHECK(bench.manager->stats().simplifying == 0);
+    bench.check_simplified(again);
+    CHECK(bench.device.buffers_created() == created + 3);
+    CHECK(writes.attempts() == 0);
+    CHECK(log.count("simplified") == 0);
+}
+
+TEST_CASE("a damaged file is made again without a warning", "[residency][plants]") {
+    PlantBench bench;
+    bench.open();
+    {
+        const MeshHandle first = bench.request();
+        bench.simplify();
+    }
+    bench.manager->evict_unreferenced();
+    const std::filesystem::path file = bench.cache_file();
+    const std::vector<std::uint8_t> whole = aurore::core::fs::read_file(file).value();
+    std::filesystem::resize_file(file, whole.size() / 2);
+
+    const LogCapture log("Assets");
+    const MeshHandle again = bench.request();
+    bench.simplify();
+    bench.check_simplified(again);
+    CHECK(log.count("not kept") == 0);
+    CHECK(log.count("full detail") == 0);
+    CHECK(aurore::core::fs::read_file(file).value() == whole);
+}
+
+TEST_CASE("versions that cannot be kept are used all the same", "[residency][plants]") {
+    PlantBench bench;
+    write_text_file(bench.cache, "a file where the folder should be");
+    bench.open();
+    const LogCapture log("Assets");
+    const MeshHandle mesh = bench.request();
+    bench.simplify();
+    bench.check_simplified(mesh);
+    CHECK(log.count("not kept") == 1);
+}
+
+TEST_CASE("a mesh that becomes a plant later gets its versions", "[residency][plants]") {
+    PlantBench bench;
+    ResidencyManager& manager = bench.open();
+    const MeshHandle mesh = manager.request_mesh(bench.plant);
+    bench.settle();
+    CHECK(mesh.get()->simplified == Simplified::Unwanted);
+    CHECK(manager.stats().simplifying == 0);
+    manager.request_versions(mesh);
+    manager.finish_versions(mesh);
+    bench.check_simplified(mesh);
+
+    // Without a file there is nothing to simplify.
+    const MeshHandle builtin = manager.adopt_mesh(AssetId::generate(), {});
+    manager.request_versions(builtin);
+    CHECK(builtin.get()->simplified == Simplified::Ready);
+    CHECK(manager.stats().simplifying == 0);
+}
+
+TEST_CASE("a failure while a plant is replaced keeps its original", "[residency][plants]") {
+    for (std::size_t step = 4; step <= 6; ++step) {
+        for (const bool at_upload : {false, true}) {
+            CAPTURE(step, at_upload);
+            PlantBench bench;
+            ResidencyManager& manager = bench.open();
+            at_upload ? bench.device.fail_upload_at(step) : bench.device.fail_creation_at(step);
+            const LogCapture log("Assets");
+            const MeshHandle mesh = bench.request();
+            // Not bench.update(): a failed upload is not in the frame's count.
+            for (int frames = 0; manager.stats().loading + manager.stats().simplifying != 0;) {
+                manager.update();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                REQUIRE(++frames < 20000);
+            }
+            REQUIRE(mesh.get() != nullptr);
+            CHECK(mesh.get()->mesh.versions.empty());
+            CHECK(bench.device.live_buffers() == 3);
+            CHECK(manager.stats().resident_bytes == mesh.get()->bytes);
+            CHECK(log.count("full detail") == 1);
+            manager.request_versions(mesh);
+            CHECK(manager.stats().simplifying == 0); // not tried every frame
+        }
+    }
+}
+
+TEST_CASE("a plant that goes while its versions are made leaves nothing", "[residency][plants]") {
+    PlantBench bench;
+    ResidencyManager& manager = bench.open({.upload_bytes_per_frame = kMinUploadBytes});
+    MeshHandle mesh = bench.request();
+    bench.settle(); // the last update started the job
+    mesh = {};
+    bench.simplify();
+    manager.evict_unreferenced();
+    CHECK(bench.device.live_buffers() == 0);
+    CHECK(manager.stats().resident_bytes == 0);
+
+    // Wanted again at once, it starts over.
+    std::filesystem::remove_all(bench.cache);
+    mesh = bench.request();
+    bench.settle();
+    mesh = {};
+    bench.update();
+    mesh = bench.request();
+    for (int frames = 0;
+         mesh.state() != State::Resident || mesh.get()->simplified != Simplified::Ready; ++frames) {
+        REQUIRE(frames < 20000);
+        manager.request_versions(mesh);
+        bench.update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    bench.check_simplified(mesh);
+
+    // The manager may end at any moment.
+    std::filesystem::remove_all(bench.cache);
+    mesh = {};
+    manager.evict_unreferenced();
+    mesh = bench.request();
+    bench.settle();
+    bench.manager.reset();
+    CHECK(bench.device.live_buffers() == 0);
+    CHECK(mesh.get() == nullptr);
 }
 
 TEST_CASE("finish completes one asset at once", "[residency][finish]") {

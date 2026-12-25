@@ -11,6 +11,7 @@
 #include <aurore/assets/mesh_data.hpp>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -30,8 +31,13 @@ struct PlantVersions {
 // stops earlier when a step no longer removes much, would leave too few triangles or would change
 // the area by more than a tenth. The vertices stay inside the part's bounds, so culling with those
 // bounds stays right. The same mesh gives the same bytes on one host. A CPU job without shared
-// state: any thread may run it.
-[[nodiscard]] PlantVersions make_plant_versions(const MeshData& mesh);
+// state: any thread may run it. Once `cancelled` is true it returns soon, with a result to drop.
+[[nodiscard]] PlantVersions make_plant_versions(const MeshData& mesh,
+                                                const std::atomic<bool>* cancelled = nullptr);
+
+// Names the result of make_plant_versions for `mesh` without making it: another mesh, setting or
+// algorithm has another key. For this machine only.
+[[nodiscard]] std::uint64_t plant_versions_key(const MeshData& mesh);
 
 // Appends `made`, the result of make_plant_versions for this same mesh, to its streams.
 void add_plant_versions(MeshData& mesh, const PlantVersions& made);

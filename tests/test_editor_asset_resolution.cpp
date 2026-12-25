@@ -139,6 +139,34 @@ TEST_CASE("Scene references resolve through the catalog without any preloading",
     CHECK(session.device.buffers_created() == 3);
 }
 
+TEST_CASE("Only the models of plants are simplified", "[editor][resolution]") {
+    using aurore::residency::Simplified;
+    const SphereProject project;
+    Session session(project.dir.root);
+    Scene scene;
+    add_renderer(scene, kSphereId); // also a plant below: loaded once, as a plant
+    const Entity meadow = scene.registry().create();
+    aurore::world::PlantType type;
+    type.mesh = kSphereId;
+    scene.registry().emplace<aurore::world::Vegetation>(meadow).plant_types.push_back(type);
+    const auto simplified = [&] {
+        return session.manager.residency.find_mesh(kSphereId).get()->simplified;
+    };
+
+    CHECK(resolve_mesh_references(scene.registry(), session.manager).distinct_ids == 1);
+    session.finish_loads();
+    CHECK(simplified() == Simplified::Wanted);
+    CHECK(session.device.buffers_created() == 3);
+
+    // A model that becomes a plant by an edit.
+    Session other(project.dir.root);
+    REQUIRE(other.manager.resolve(kSphereId).ok());
+    CHECK(other.manager.residency.stats().simplifying == 0);
+    simplify_plants(scene.registry(), other.manager);
+    simplify_plants(scene.registry(), other.manager);
+    CHECK(other.manager.residency.stats().simplifying == 1);
+}
+
 TEST_CASE("An unresolvable reference keeps its entity and reference and is reported once per id",
           "[editor][resolution]") {
     const SphereProject project;

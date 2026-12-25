@@ -106,6 +106,28 @@ ResolveResult SceneAssets::stream(core::AssetId id) {
         [&](const residency::MeshHandle& mesh) { residency.wait_decoded(mesh); });
 }
 
+ResolveResult SceneAssets::stream_plant(core::AssetId id) {
+    return hold(
+        meshes_, id, [&] { return residency.request_mesh(id); },
+        [&](const residency::MeshHandle& mesh) {
+            residency.request_versions(mesh);
+            if (blocking_) {
+                residency.finish_versions(mesh);
+            } else {
+                residency.wait_decoded(mesh);
+            }
+        });
+}
+
+void SceneAssets::simplify(core::AssetId id) {
+    if (const auto it = meshes_.find(id); it != meshes_.end()) {
+        residency.request_versions(it->second.handle);
+        if (blocking_) {
+            residency.finish_versions(it->second.handle);
+        }
+    }
+}
+
 ProjectImport SceneAssets::import_project_mesh(const std::filesystem::path& source) {
     PendingImport pending = database.begin_project_mesh_import(source);
     ProjectImport result{.id = pending.id(), .warnings = {}};

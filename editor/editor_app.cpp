@@ -335,6 +335,9 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     // is complete, so a failure still tears everything down.
     startup_scene_ = std::move(options.scene);
     scene_assets_.set_blocking(scenario_.has_value());
+    if (const auto cache = editor::user_cache_path()) {
+        residency_.set_plant_cache(*cache / "plants");
+    }
     if (!startup_scene_.has_value()) {
         build_demo_scene();
     }
@@ -1563,6 +1566,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     }
 
     // What finished loading is used by everything this frame draws.
+    editor::simplify_plants(editor_scene_->registry(), scene_assets_);
     residency_.update();
     log_loaded_scene();
 

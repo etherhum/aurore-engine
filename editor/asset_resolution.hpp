@@ -32,12 +32,17 @@ struct MeshResolution {
     std::vector<UnresolvedMesh> unresolved;
 };
 
-// Calls SceneAssets::stream once per distinct non-null MeshRenderer id and plant type mesh id
-// (a Vegetation's types, 0038:T003; a null id references nothing). Logs each unresolved id once,
+// Calls SceneAssets::stream_plant once per distinct non-null plant type mesh id (a Vegetation's
+// types, 0038:T003), then SceneAssets::stream once per other MeshRenderer id; a null id references
+// nothing. Logs each unresolved id once,
 // with its cause. Never throws for an asset problem (the outcome is returned); an unexpected
 // failure such as an exhausted allocation still propagates.
 [[nodiscard]] MeshResolution resolve_mesh_references(ecs::Registry& registry,
                                                      editor::SceneAssets& assets);
+
+// Asks for the simplified versions (ADR-0053) of every plant type's model. Called each frame, so
+// that a model that became a plant by an edit or an undo has them too; cheap once asked.
+void simplify_plants(ecs::Registry& registry, editor::SceneAssets& assets);
 
 // The number of distinct non-null MeshRenderer ids that are not loaded right now, those still
 // being uploaded included. Pure query for
