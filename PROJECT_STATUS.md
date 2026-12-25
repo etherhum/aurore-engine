@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M49
 - Feature: 0051-editor-ui
-- Task: 0051:T006
+- Task: 0051:T006a
 - Execution host: mac
 - Phase: publication
-- Branch: feature/0051-t006-tools
-- Integration base: b18df281e8fa390a2a8103db50898de65fea52b0
+- Branch: fix/ui-shapes-release
+- Integration base: 50995d01d0606edb2da3d5e607a4c45f7f7759e3
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0051:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t006-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0051:T006a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `fix/ui-shapes-release`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0051:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t006-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0051:T006a's open PR [Host: mac] with `scripts/deliver.ps1` (branch `fix/ui-shapes-release`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

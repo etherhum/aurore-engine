@@ -57,7 +57,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 182 | 26857 | 326k |
+| `editor/` | 182 | 26864 | 326k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
 | `tests/` | 216 | 66997 | 851k |
@@ -71,7 +71,7 @@ Changing one needs a grep of its includers.
 |---|---|
 | `aurore/world/components.hpp` | 90 |
 | `aurore/scene_io/scene.hpp` | 73 |
-| `aurore/core/logging.hpp` | 62 |
+| `aurore/core/logging.hpp` | 63 |
 | `aurore/core/utf8.hpp` | 58 |
 | `aurore/core/asset_id.hpp` | 56 |
 | `aurore/rhi/device.hpp` | 55 |
