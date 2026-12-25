@@ -51,11 +51,11 @@ struct Modifiers {
 // clang-format off
 enum class Key : std::uint8_t {
     A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
-    Enter, Escape, Backspace, Delete, F2, F4,
+    Enter, Escape, Backspace, Delete, F2, F4, Up, Down,
 };
 // clang-format on
-// It went down this frame; a key that is held counts once.
-[[nodiscard]] bool key_pressed(Key key);
+// It went down this frame. A key that is held counts once, or with `repeat` again and again.
+[[nodiscard]] bool key_pressed(Key key, bool repeat = false);
 // A text field has the keyboard.
 [[nodiscard]] bool wants_text();
 

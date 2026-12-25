@@ -29,9 +29,11 @@ inline constexpr const char* kScale = "\uE2EC";    // scaling
 inline constexpr const char* kWorld = "\uE0E8";    // globe
 inline constexpr const char* kLocal = "\uE061";    // box
 inline constexpr const char* kSnap = "\uE2B5";     // magnet
+inline constexpr const char* kClear = "\uE1B2";    // x
 
-inline constexpr std::array kAll{
-    kUndo,    kRedo,  kAdd,    kSun,      kLight,  kPlay, kPause,  kStep,  kStop,  kSave,  kOpen,
-    kRefresh, kCheck, kExpand, kCollapse, kSelect, kMove, kRotate, kScale, kWorld, kLocal, kSnap};
+inline constexpr std::array kAll{kUndo,  kRedo,   kAdd,      kSun,    kLight, kPlay,
+                                 kPause, kStep,   kStop,     kSave,   kOpen,  kRefresh,
+                                 kCheck, kExpand, kCollapse, kSelect, kMove,  kRotate,
+                                 kScale, kWorld,  kLocal,    kSnap,   kClear};
 
 } // namespace aurore::editor::kit::icon

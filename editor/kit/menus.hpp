@@ -27,6 +27,9 @@ Scope popup(const char* id);
 void close_popup();
 // A question in the middle of the window, opened by open_popup(): nothing behind it reacts.
 Scope modal(const char* id);
+// Opened by open_popup() in the upper middle of the window, over everything. A click beside it
+// closes it.
+Scope overlay(const char* id);
 // A menu that a right click on the last widget opens.
 Scope context_menu();
 

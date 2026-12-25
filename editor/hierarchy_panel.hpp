@@ -36,7 +36,8 @@ struct HierarchyActions {
 // drag-and-drop reparenting via `Scene::set_parent()`/`clear_parent()`.
 // A click selects one entity; with Cmd (Ctrl on Windows) it adds it or takes it out, and with Shift
 // it selects the visible rows from the last one clicked. A drag that starts on a row of a group
-// takes the whole group.
+// takes the whole group. While the search field holds words, the entities whose names match them
+// show as a flat list instead of the tree.
 // Every structural edit made here (create, create child, duplicate, delete, reparent) goes
 // through `history`, and a header row offers Undo/Redo (disabled when unavailable).
 // Call once per frame, between `kit::begin_frame()` and `kit::end_frame()`.

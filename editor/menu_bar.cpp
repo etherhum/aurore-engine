@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 40> kMenuCommands = {
+constexpr std::array<MenuCommand, 41> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -40,6 +40,7 @@ constexpr std::array<MenuCommand, 40> kMenuCommands = {
     MenuCommand::CreatePointLight,
     MenuCommand::CreateTerrain,
     MenuCommand::CreateVegetation,
+    MenuCommand::CommandPalette,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleLogPanel,
     MenuCommand::ViewLit,
@@ -166,6 +167,8 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.create_terrain();
     case MenuCommand::CreateVegetation:
         return ops.create_vegetation();
+    case MenuCommand::CommandPalette:
+        return ops.open_palette();
     case MenuCommand::ToggleAssetsPanel:
         return ops.toggle_assets_panel();
     case MenuCommand::ToggleLogPanel:
@@ -251,6 +254,8 @@ const char* command_name(MenuCommand command) noexcept {
         return "create.terrain";
     case MenuCommand::CreateVegetation:
         return "create.vegetation";
+    case MenuCommand::CommandPalette:
+        return "view.command_palette";
     case MenuCommand::ToggleAssetsPanel:
         return "view.toggle_assets_panel";
     case MenuCommand::ToggleLogPanel:
@@ -336,6 +341,7 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
     case MenuCommand::CreatePointLight:
     case MenuCommand::CreateTerrain:
     case MenuCommand::CreateVegetation:
+    case MenuCommand::CommandPalette:
     case MenuCommand::ToggleAssetsPanel:
     case MenuCommand::ToggleLogPanel:
     case MenuCommand::ViewLit:
@@ -431,6 +437,8 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Creates the scene's terrain (one per scene).";
     case MenuCommand::CreateVegetation:
         return "Creates the scene's vegetation (one per scene).";
+    case MenuCommand::CommandPalette:
+        return "Finds a command by its words and runs it.";
     case MenuCommand::ToggleAssetsPanel:
         return "Shows or hides the Assets window.";
     case MenuCommand::ToggleLogPanel:
@@ -556,6 +564,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Terrain";
     case MenuCommand::CreateVegetation:
         return "Vegetation";
+    case MenuCommand::CommandPalette:
+        return "Command Palette...";
     case MenuCommand::ToggleAssetsPanel:
         return "Assets";
     case MenuCommand::ToggleLogPanel:

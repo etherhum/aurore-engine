@@ -27,6 +27,7 @@
 #include "asset_browser_panel.hpp"
 #include "asset_preview.hpp"
 #include "automation_commands.hpp"
+#include "command_palette.hpp"
 #include "command_registry.hpp"
 #include "display_world.hpp"
 #include "edit_history.hpp"
@@ -234,6 +235,7 @@ private:
     TerrainTextureResolver terrain_textures_;
     core::Camera camera_{};
     OrbitCameraState orbit_state_{};
+    CommandPalette palette_;
     UnsavedPrompt unsaved_prompt_;
     std::string title_;
     bool scene_has_file_ = false; // scene_path_ was loaded or saved

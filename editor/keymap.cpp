@@ -59,6 +59,7 @@ constexpr std::array kSharedKeys = {
     KeyBinding{.chord = plain(Key::E), .command = ToolRotate},
     KeyBinding{.chord = plain(Key::R), .command = ToolScale},
     KeyBinding{.chord = plain(Key::X), .command = ToggleLocalAxes},
+    KeyBinding{.chord = command_shift(Key::P), .command = CommandPalette},
     KeyBinding{.chord = command(Key::P), .command = Play, .mode = KeyMode::Editing},
     KeyBinding{.chord = command(Key::P),
                .command = Stop,
@@ -88,6 +89,10 @@ std::string key_text(Key key, KeySystem system) {
         return "F2";
     case Key::F4:
         return "F4";
+    case Key::Up:
+        return "Up";
+    case Key::Down:
+        return "Down";
     default:
         return {static_cast<char>('A' + std::to_underlying(key))};
     }

@@ -437,6 +437,36 @@ bool option(std::string_view text, bool selected) {
     return chosen;
 }
 
+bool result_row(const char* id, std::string_view text, const ResultRowOptions& options) {
+    const Style& look = style();
+    const ImVec2 from = ImGui::GetCursorScreenPos();
+    push_invisible({ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive});
+    ImGui::PushID(id);
+    const bool clicked =
+        ImGui::Selectable("##row", options.current, ImGuiSelectableFlags_NoAutoClosePopups,
+                          ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize()));
+    ImGui::PopID();
+    ImGui::PopStyleColor(3);
+    if (options.reveal) {
+        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
+    }
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    if (options.current) {
+        constexpr float kStrength = 0.35F; // of the accent, so that the muted text stays readable
+        list.AddRectFilled(min, max, ink(mix(look.popup, look.accent, kStrength)), look.radius);
+    } else if (options.enabled && ImGui::IsItemHovered()) {
+        list.AddRectFilled(min, max, ink(look.control_hovered), look.radius);
+    }
+    const float inset = look.control_padding_x;
+    put_text({from.x + inset, from.y}, text, options.enabled ? look.text : look.text_muted);
+    const float room = from.x + inset + text_size(text).x + look.spacing_x;
+    put_text({std::max(room, max.x - inset - text_size(options.right).x), from.y}, options.right,
+             look.text_muted);
+    return clicked && options.enabled;
+}
+
 bool color_edit(const char* label, std::span<float> channels, ColorNumbers numbers, bool picker,
                 bool mixed) {
     const bool has_alpha = channels.size() == 4;

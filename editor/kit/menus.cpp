@@ -78,6 +78,14 @@ Scope modal(const char* id) {
                            &ImGui::EndPopup);
 }
 
+Scope overlay(const char* id) {
+    constexpr float kFromTop = 0.14F; // of the window's height
+    const ImGuiViewport& screen = *ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(screen.GetCenter().x, screen.Pos.y + (screen.Size.y * kFromTop)),
+                            ImGuiCond_Always, ImVec2(0.5F, 0.0F));
+    return with_background(ImGui::BeginPopup(id), &ImGui::EndPopup);
+}
+
 Scope context_menu() {
     return with_background(ImGui::BeginPopupContextItem(), &ImGui::EndPopup);
 }

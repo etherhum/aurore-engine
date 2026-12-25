@@ -75,6 +75,7 @@ TEST_CASE("the menus say Cmd on a Mac and Ctrl on Windows", "[editor][keymap]") 
                              {ToolRotate, "E", "E"},
                              {ToolScale, "R", "R"},
                              {ToggleLocalAxes, "X", "X"},
+                             {CommandPalette, "Ctrl+Shift+P", "Cmd+Shift+P"},
                              {Play, "Ctrl+P", "Cmd+P"},
                              {Stop, "Ctrl+P", "Cmd+P"}}) {
         CHECK(menu_shortcut(text.command, KeySystem::Windows) == text.windows);
