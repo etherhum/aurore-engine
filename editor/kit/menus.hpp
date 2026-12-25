@@ -23,6 +23,10 @@ bool menu_item(const char* label, const MenuItemOptions& options = {});
 // A menu at the pointer, opened by open_popup() with the same id in the same id scope.
 void open_popup(const char* id);
 Scope popup(const char* id);
+// Closes the popup whose content is being drawn.
+void close_popup();
+// A question in the middle of the window, opened by open_popup(): nothing behind it reacts.
+Scope modal(const char* id);
 // A menu that a right click on the last widget opens.
 Scope context_menu();
 

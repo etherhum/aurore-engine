@@ -62,6 +62,12 @@ bool takes_path(MenuCommand command) noexcept {
            command == MenuCommand::LoadScene || command == MenuCommand::SaveSceneAs;
 }
 
+// The commands that end the present scene.
+bool drops_work(MenuCommand command) noexcept {
+    return command == MenuCommand::Quit || command == MenuCommand::NewScene ||
+           command == MenuCommand::LoadScene;
+}
+
 // A file chosen by the "path" argument when given, otherwise by the dialog.
 std::optional<std::filesystem::path>
 chosen_path(const nlohmann::json& arguments,
@@ -82,6 +88,19 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         if (std::optional<std::string> refusal = ops.refusal(command)) {
             return CommandResult::refused(std::move(*refusal));
         }
+    }
+    const bool interactive = !ops.interactive || ops.interactive();
+    if (!interactive && takes_path(command) && !arguments.contains("path")) {
+        return CommandResult::refused("give a \"path\": no file dialog opens for automation");
+    }
+    if (drops_work(command) && !(arguments.is_object() && arguments.value("discard", false)) &&
+        ops.unsaved && ops.unsaved()) {
+        if (!interactive) {
+            return CommandResult::refused(
+                "unsaved changes: save first, or drop them with \"discard\": true");
+        }
+        ops.ask_unsaved(command, arguments);
+        return CommandResult::cancelled("the user is asked about unsaved changes");
     }
     switch (command) {
     case MenuCommand::ImportMesh: {
@@ -452,6 +471,13 @@ void register_menu_commands(CommandRegistry& registry, std::function<MenuState()
                 .type = ArgumentType::Path,
                 .required = false,
                 .description = "The file (UTF-8); omitted, the OS dialog asks for it."});
+        }
+        if (drops_work(command)) {
+            spec.arguments.push_back(
+                CommandArgument{.name = "discard",
+                                .type = ArgumentType::Boolean,
+                                .required = false,
+                                .description = "True drops unsaved changes instead of asking."});
         }
         registry.add(Command{
             .spec = std::move(spec),

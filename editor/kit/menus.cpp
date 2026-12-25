@@ -28,7 +28,7 @@ void popup_background() {
 
 namespace {
 
-int closed_in_frame = -1; // by Escape
+bool closed_by_escape = false; // this frame
 
 Scope with_background(bool open, void (*end)()) {
     if (open) {
@@ -64,11 +64,26 @@ Scope popup(const char* id) {
     return with_background(ImGui::BeginPopup(id), &ImGui::EndPopup);
 }
 
+void close_popup() {
+    ImGui::CloseCurrentPopup();
+}
+
+Scope modal(const char* id) {
+    const ImVec2 middle = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(middle, ImGuiCond_Always, ImVec2(0.5F, 0.5F));
+    return with_background(ImGui::BeginPopupModal(id, nullptr,
+                                                  ImGuiWindowFlags_AlwaysAutoResize |
+                                                      ImGuiWindowFlags_NoTitleBar |
+                                                      ImGuiWindowFlags_NoSavedSettings),
+                           &ImGui::EndPopup);
+}
+
 Scope context_menu() {
     return with_background(ImGui::BeginPopupContextItem(), &ImGui::EndPopup);
 }
 
 void close_popup_on_escape() {
+    closed_by_escape = false;
     // A text field in the popup takes Escape first.
     if (GImGui->OpenPopupStack.empty() || ImGui::GetIO().WantTextInput ||
         !ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
@@ -83,11 +98,11 @@ void close_popup_on_escape() {
         --last;
     }
     ImGui::ClosePopupToLevel(last, true);
-    closed_in_frame = ImGui::GetFrameCount();
+    closed_by_escape = true;
 }
 
 bool popup_open() {
-    return closed_in_frame == ImGui::GetFrameCount() ||
+    return closed_by_escape ||
            ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
 

@@ -157,8 +157,9 @@ struct ResidentMaterial {
     // texture the user newly picks that cannot be used.
     std::vector<core::AssetId> unresolved_textures;
     materials::MaterialInstance instance;
-    // Changed since the file was read or last saved. A dirty material is never evicted.
+    // Differs from its file. A dirty material is never evicted.
     bool dirty = false;
+    assets::MaterialAsset saved; // what the file holds, while dirty
 };
 
 // Resident as soon as its file is read: it draws with neutral values until its textures arrive.
@@ -249,7 +250,8 @@ public:
 
     // ---- Material edits (ADR-0021 section 9) ----
 
-    // Replaces a resident material's values and textures in its table slot and marks it dirty.
+    // Replaces a resident material's values and textures in its table slot. It is dirty then,
+    // unless the values are those of its file again (an undo).
     // Atomic: an invalid value or a changed texture that cannot be loaded returns the cause and
     // leaves the material untouched. Changed textures are finished before it returns.
     // NotInCatalog when `id` is not resident.

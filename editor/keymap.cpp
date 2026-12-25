@@ -64,8 +64,6 @@ constexpr std::array kSharedKeys = {
                .mode = KeyMode::Playing,
                .while_captured = true},
     KeyBinding{.chord = plain(Key::Escape), .command = Stop, .mode = KeyMode::Playing},
-    // Until the editor asks about unsaved work, when Escape stops closing it (0051:T007).
-    KeyBinding{.chord = plain(Key::Escape), .command = Quit, .mode = KeyMode::Editing},
 };
 
 std::vector<KeyBinding> joined(std::span<const KeyBinding> own) {

@@ -194,6 +194,7 @@ TEST_CASE("each key gives its command where it belongs", "[editor][ui][keymap]")
     CHECK_FALSE(desk.press(ImGuiKey_F2));
     CHECK(desk.press(ImGuiKey_W) == ToolMove);
 
+    CHECK_FALSE(desk.press(ImGuiKey_Escape)); // never quits (0051:T007)
     desk.playing = true;
     CHECK(desk.press(ImGuiKey_P, kCommand) == Stop);
     CHECK(desk.press(ImGuiKey_Escape) == Stop);

@@ -98,6 +98,9 @@ struct Recorder {
     MenuOperations ops() {
         return MenuOperations{
             .refusal = {},
+            .unsaved = {},
+            .ask_unsaved = {},
+            .interactive = {},
             .choose_mesh_to_import =
                 [this] {
                     calls.emplace_back("choose_mesh");
@@ -795,6 +798,10 @@ TEST_CASE("The menu registers every command with its label and arguments",
         if (takes_path) {
             CHECK(schema["properties"]["path"]["format"] == "path");
         }
+        const bool drops_work = kAllCommands[i] == MenuCommand::Quit ||
+                                kAllCommands[i] == MenuCommand::NewScene ||
+                                kAllCommands[i] == MenuCommand::LoadScene;
+        CHECK(schema["properties"].contains("discard") == drops_work);
     }
     CHECK(recorder.calls.empty());
 }
@@ -840,6 +847,60 @@ TEST_CASE("A path argument replaces the dialog", "[editor][menu][commands]") {
     CHECK(recorder.calls == std::vector<std::string>{"load:levels/one.json", "save:levels/two.json",
                                                      "import:models/rock.glb",
                                                      "import_environment:skies/dawn.hdr"});
+}
+
+TEST_CASE("Quit, New and Load ask before unsaved work is lost", "[editor][menu][commands]") {
+    Recorder recorder;
+    MenuOperations ops = recorder.ops();
+    bool unsaved = true;
+    bool interactive = true;
+    std::vector<std::string> asked;
+    ops.unsaved = [&unsaved] { return unsaved; };
+    ops.interactive = [&interactive] { return interactive; };
+    ops.ask_unsaved = [&asked](MenuCommand command, const nlohmann::json& arguments) {
+        asked.push_back(std::string(command_name(command)) + arguments.dump());
+    };
+    CommandRegistry registry;
+    register_menu_commands(registry, [] { return everything_available(); }, ops);
+    const nlohmann::json path = {{"path", "levels/one.json"}};
+
+    // Nothing runs, not even the file dialog of Load.
+    CHECK(registry.run("file.quit").status == CommandStatus::Cancelled);
+    CHECK(registry.run("file.new_scene", nullptr).status == CommandStatus::Cancelled);
+    CHECK(registry.run("file.load_scene").status == CommandStatus::Cancelled);
+    CHECK(registry.run("file.load_scene", path).status == CommandStatus::Cancelled);
+    CHECK(asked == std::vector<std::string>{"file.quit{}", "file.new_scene{}", "file.load_scene{}",
+                                            R"(file.load_scene{"path":"levels/one.json"})"});
+    CHECK(recorder.calls.empty());
+    CHECK(registry.run("file.save_scene_as", path).ok());
+
+    // Without a user it is a refusal, and no file dialog opens either.
+    asked.clear();
+    recorder.calls.clear();
+    interactive = false;
+    for (const char* name : {"file.quit", "file.new_scene"}) {
+        const CommandResult refused = registry.run(name);
+        CHECK(refused.status == CommandStatus::Refused);
+        CHECK(refused.message ==
+              R"(unsaved changes: save first, or drop them with "discard": true)");
+    }
+    CHECK(registry.run("file.load_scene", path).status == CommandStatus::Refused);
+    unsaved = false;
+    for (const char* name :
+         {"file.load_scene", "file.save_scene_as", "file.import_mesh", "file.import_environment"}) {
+        const CommandResult refused = registry.run(name);
+        CHECK(refused.status == CommandStatus::Refused);
+        CHECK(refused.message == R"(give a "path": no file dialog opens for automation)");
+    }
+    CHECK(recorder.calls.empty());
+    CHECK(registry.run("file.load_scene", path).ok());
+
+    unsaved = true;
+    CHECK(registry.run("file.quit", {{"discard", false}}).status == CommandStatus::Refused);
+    CHECK(registry.run("file.quit", {{"discard", true}}).ok());
+    CHECK(registry.run("file.new_scene", {{"discard", true}}).ok());
+    CHECK(asked.empty());
+    CHECK(recorder.calls == std::vector<std::string>{"load:levels/one.json", "quit", "new_scene"});
 }
 
 TEST_CASE("A closed dialog is Cancelled and bad arguments run nothing",

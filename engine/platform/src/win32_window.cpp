@@ -136,6 +136,15 @@ public:
     void request_close() override {
         events_.request_close();
     }
+    void cancel_close() override {
+        events_.cancel_close();
+        if (IsIconic(hwnd_) != FALSE) {
+            ShowWindow(hwnd_, SW_RESTORE);
+        }
+    }
+    void set_title(const std::string& title) override {
+        SetWindowTextW(hwnd_, core::utf8_to_wide(title).c_str());
+    }
 
     [[nodiscard]] WindowGeometry geometry() const override {
         return events_.geometry();

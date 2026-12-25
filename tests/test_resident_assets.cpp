@@ -429,6 +429,16 @@ TEST_CASE("update_material reuses the table slot, marks the material dirty and i
               manager.find_texture(other, TextureRole::Data)->bindless_index);
         CHECK(manager.material_dirty(id));
         CHECK(manager.dirty_materials() == std::vector<AssetId>{id});
+
+        SECTION("the values of the file again leave nothing to save") {
+            CHECK(manager.residency.update_material(id, file).status == ResolveStatus::Loaded);
+            CHECK_FALSE(manager.material_dirty(id));
+            CHECK(manager.residency.update_material(id, edited).status == ResolveStatus::Loaded);
+            REQUIRE(manager.save_material(id).saved);
+            CHECK_FALSE(manager.material_dirty(id));
+            CHECK(manager.residency.update_material(id, file).status == ResolveStatus::Loaded);
+            CHECK(manager.material_dirty(id)); // the file holds the edit now
+        }
         // The previous base colour texture stays resident (no unload, KI-0010).
         CHECK(manager.find_texture(color, TextureRole::Color) != nullptr);
 

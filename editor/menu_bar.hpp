@@ -153,6 +153,13 @@ struct MenuOperations {
     // and terrain or vegetation creation, ADR-0026 section 3); nullopt when it does not. Asked
     // before any dialog opens. Empty: never refused.
     std::function<std::optional<std::string>(MenuCommand)> refusal;
+    // Whether Quit, New Scene or Load Scene would lose work now. Empty: never.
+    std::function<bool()> unsaved;
+    // Asks the user; the command runs again, with `discard` or after a save, on the answer.
+    std::function<void(MenuCommand, const nlohmann::json& arguments)> ask_unsaved;
+    // Whether a user is there to answer: false for a command that automation or a scenario runs,
+    // which then never waits for a question or a file dialog. Empty: true.
+    std::function<bool()> interactive;
     std::function<std::optional<std::filesystem::path>()> choose_mesh_to_import;
     std::function<CommandResult(const std::filesystem::path&)> import_mesh;
     std::function<std::optional<std::filesystem::path>()> choose_environment_to_import;
@@ -207,7 +214,9 @@ struct MenuOperations {
 // exactly when command_enabled() says; a disabled command returns Refused with
 // command_disabled_reason() and runs nothing, not even a dialog. Import Mesh, Import
 // Environment, Load Scene and Save Scene As take an optional "path" argument (UTF-8): given, it
-// replaces the dialog; omitted, the dialog asks and a closed dialog returns Cancelled.
+// replaces the dialog; omitted, the dialog asks and a closed dialog returns Cancelled. Quit, New
+// Scene and Load Scene take an optional "discard" argument: true drops unsaved work. Without it
+// the user is asked, and a command without a user is Refused.
 void register_menu_commands(CommandRegistry& registry, std::function<MenuState()> state,
                             MenuOperations ops);
 

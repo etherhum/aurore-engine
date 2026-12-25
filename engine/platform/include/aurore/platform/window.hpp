@@ -45,6 +45,12 @@ public:
     // Programmatically requests the application loop to stop.
     virtual void request_close() = 0;
 
+    // Takes a request back, before the loop reads should_close() again: the program asks the user
+    // first. A minimized window is restored, so that the question can be seen.
+    virtual void cancel_close() = 0;
+
+    virtual void set_title(const std::string& title) = 0; // UTF-8
+
     // The client area's logical and pixel sizes, as of the last pump. Both
     // are empty while the window is minimized.
     [[nodiscard]] virtual WindowGeometry geometry() const = 0;

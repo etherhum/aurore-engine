@@ -162,6 +162,15 @@ public:
     void request_close() override {
         events_.request_close();
     }
+    void cancel_close() override {
+        events_.cancel_close();
+        if ((SDL_GetWindowFlags(window_.get()) & SDL_WINDOW_MINIMIZED) != 0) {
+            SDL_RestoreWindow(window_.get());
+        }
+    }
+    void set_title(const std::string& title) override {
+        SDL_SetWindowTitle(window_.get(), title.c_str());
+    }
 
     [[nodiscard]] WindowGeometry geometry() const override {
         return events_.geometry();

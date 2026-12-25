@@ -923,8 +923,11 @@ ResolveResult ResidencyManager::update_material(core::AssetId id,
 
     material.textures = std::move(textures);
     material.priority = Priority::Scene;
+    if (!resident.dirty) {
+        resident.saved = resident.asset;
+    }
     resident.asset = edited;
-    resident.dirty = true;
+    resident.dirty = edited != resident.saved;
     refresh(handle.resource_);
     if (std::ranges::find(updated_materials_, id) == updated_materials_.end()) {
         updated_materials_.push_back(id);
