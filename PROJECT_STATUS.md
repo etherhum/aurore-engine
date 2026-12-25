@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T011
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t011-command-palette
 - Integration base: 9f7b2c4af5f01b5af24ead2982cb3ba9c5b5d244
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T011 (Find and run commands from a palette) [Host: mac] on branch `feature/0051-t011-command-palette`.
+- Resume: Run `/next`: deliver 0051:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t011-command-palette`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T011 (Find and run commands from a palette) [Host: mac] on branch `feature/0051-t011-command-palette`.
+**Only allowed action:** `/next` — deliver 0051:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t011-command-palette`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

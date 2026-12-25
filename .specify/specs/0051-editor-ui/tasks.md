@@ -154,7 +154,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), on the starter scene: Select All (38 entities) with dashes in the Inspector, duplicate, delete, undo and redo, with window captures. Not run: a drag of a group with a real mouse (tested with a simulated pointer), and the editor on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/60
 
-- [~] T011 — Find and run commands from a palette.
+- [x] T011 — Find and run commands from a palette.
   Weight: light
   Host: mac
   Depends on: T005
@@ -163,6 +163,9 @@ Status: APPROVED
   Read: editor/command_registry.hpp, editor/asset_browser.cpp (search).
   Acceptance: The keyboard alone opens it, filters, runs and closes. A disabled command shows its reason. Commands that need an argument are not listed.
   Validation: M with -L editor, U, P.
+  Evidence: 2026-12-25, M2 Pro, f24a2b88. All 1570 tests and the format pass; clang-tidy on the changed files too, after the setup of the new test was rewritten and its cases run again. New cases, with simulated keys and pointer: open, filter, the arrows, Enter, Escape (Play goes on), a click on a row and beside the palette, a disabled command, the search of the Hierarchy.
+  In the real editor (Metal validation on, no error or warning in the log), on the starter scene: the palette opened by its command, with a window capture of its rows, keys and reasons. Not run: the chord on a real keyboard, and the editor on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/61
 
 - [ ] T012 — Prove the interface on Windows.
   Weight: light
