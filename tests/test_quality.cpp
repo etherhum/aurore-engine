@@ -111,6 +111,9 @@ TEST_CASE("the quality levels have names and grow from low to ultra", "[scene_re
                   fog_volume_bytes(lower.fog, 3840, 2160));
             CHECK(profile.sky.view_width > lower.sky.view_width);
             CHECK(profile.vegetation.distance_scale > lower.vegetation.distance_scale);
+            CHECK(profile.vegetation.version_error_pixels < lower.vegetation.version_error_pixels);
+            CHECK(profile.vegetation.shadow_version_error_texels <=
+                  lower.vegetation.shadow_version_error_texels);
             CHECK(profile.grass.distance_scale > lower.grass.distance_scale);
             CHECK(profile.residency.memory_bytes > lower.residency.memory_bytes);
             CHECK(profile.residency.texture_slots > lower.residency.texture_slots);

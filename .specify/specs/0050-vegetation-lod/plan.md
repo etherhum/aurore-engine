@@ -12,7 +12,7 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0053
 - **Cache.** `~/Library/Caches/Aurore/plants/` on macOS, `%LOCALAPPDATA%\Aurore\Cache\plants\` on Windows. The name of a file is one hash of the imported mesh, the algorithm version and the settings. Written to a temporary file, then renamed.
   A file that is missing, short, damaged or of another version is made again. A plant draws its original version until the others are ready.
   Kept versions load with the mesh. The others start once the scene is loaded and read the model again, so that no model waits in memory; then the three buffers are replaced (T002).
-- **Choosing.** In `vegetation_cull.comp.slang` and its C++ twin. Main view: the coarsest version whose error stays under a limit in pixels. A cascade: the same with the size of its texels. The limits belong to `VegetationQuality`.
+- **Choosing.** In `vegetation_cull.comp.slang` and its C++ twin. Main view: the coarsest version whose error stays under a limit in pixels. A cascade: the same with the size of its texels. The limits belong to `VegetationQuality`: 2, 1.5, 1 and 0.5 pixels from Low to Ultra, and 1.5 texels (Ultra: 1) (T004).
 - **Changing.** In the main view a plant near a limit is drawn in two versions with opposite dither patterns, in the fragment stage that already dithers the distance fade.
   Parts with an opaque material use the stage that discards too, so they now also fade out at the end of the draw distance.
   In the shadows the version changes directly: within a cascade it never does (T003).
