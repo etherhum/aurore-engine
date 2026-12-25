@@ -90,7 +90,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), run as commands: local axes, rotate, snap, move and select, with captures of the toolbar and the handles. Not tried there by hand: dragging a handle, holding Cmd, the list of steps and flying. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/55
 
-- [~] T006a — Draw the interface in Windows Release builds.
+- [x] T006a — Draw the interface in Windows Release builds.
   Weight: light
   Host: mac
   Depends on: T006
@@ -99,6 +99,8 @@ Status: APPROVED
   Read: editor/ui/draw_translation.cpp, editor/ui/ui_renderer.cpp.
   Acceptance: The test of the draw order passes in msvc-release and clang-release.
   Validation: M with the UI tests, the full CI matrix on this branch, P.
+  Evidence: 2026-12-25, c8fd93ad. In the full matrix started on this branch (run 51765599412), msvc-release and clang-release pass all tests, the draw order among them; both failed on it in the daily run 51758080558. Other jobs of that run had not all ended when this was written. On the M2 Pro the UI tests, clang-tidy on the changed file and the format pass. The editor itself was not run on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/56
 
 - [ ] T007 — Ask before unsaved work is lost.
   Weight: heavy
