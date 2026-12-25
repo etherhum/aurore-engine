@@ -568,14 +568,14 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 - **Workaround:** the Windows analysis jobs set `SCCACHE_DIRECT=false`. The same reproduction then gives 734 identical lists, and the cached build still takes about a minute (run 51214323126). `verify_quality.ps1` always analyzes a unit without recorded headers, and `test_verify_quality.ps1` covers it. The macOS build uses dependency files and is not affected.
 - **Exit:** an sccache release that keeps the include lines in direct mode, proven by the reproduction above.
 
-## KI-0029 — Two vegetation scenes do not repeat every pixel on a Mac
+## KI-0029 — Three vegetation scenes do not repeat every pixel on a Mac
 
-- **Status:** open, low, accepted with a limit by the human on 2026-12-24. Found by [0049:T004](../.specify/specs/0049-mac-editor/tasks.md) on the M2 Pro, macOS 27.3.1.
+- **Status:** open, low, accepted with a limit by the human on 2026-12-24, with wider ones on 2026-12-26. Found by [0049:T004](../.specify/specs/0049-mac-editor/tasks.md) on the M2 Pro, macOS 27.3.1.
 - **Effect:** `grass` and `foliage` differ from run to run, usually in 1 to 10 of 2 million pixels by 1 to 3 levels. Four of 80 foliage frames had some 65 pixels off by up to 8 levels, on the leaves of the same tree. Nothing is visible. The seven other cases repeat every byte, and so did `grass_low` in 40 frames.
 - **Cause in `grass`:** the culling passes append blades and plants in the order in which the GPU's threads finish, and overlapping surfaces are then drawn in that order. With fixed slots, six runs were identical.
 - **Not explained in `foliage`:** fixed slots did not remove its variation. It also stays when every pass waits for all earlier ones, when the CPU waits for each frame, and with pooled transient memory. Metal's validation reports nothing.
 - **Since the plant versions (0050:T004, 2026-12-26):** the variation is wider and `grass_low` has it too. In 12 runs each, frame 8 takes two images: `grass_low` differs in 0 or 122 pixels (by up to 19 levels), `foliage` in 0 or about 245 (up to 14), `grass` in at most 4 (up to 2). For `grass_low`, 115 of the 122 are ground pixels next to a blade of grass; no blade or plant is misplaced. The next 39 frames were identical in 4 runs of `grass_low`. It needs both the grass and the plants in the main view, and stays without the shadows of either. A split of the frame by the GPU, which depends on the amount of geometry, would explain it; this is not proven.
-- **Limit:** on the Mac only, these two cases allow 200 pixels, each by 16 levels ([suite.json](../tests/golden/suite.json), `metal`). Subtle filtering faults planted there changed over 100,000 pixels, and a few missing blades exceeded 16 levels.
+- **Limit:** on the Mac only ([suite.json](../tests/golden/suite.json), `metal`), `grass` allows 200 pixels, each by 16 levels, and `grass_low` and `foliage` 500 pixels by 32 levels. Faults planted on 2026-12-26 went past the wider limit: grass drawn 1% less far changed over 12,000 pixels by up to 82 levels or more, and a plant limit moved by 5% reached 132 levels or more (in `grass_low` in 259 pixels only).
 - **Exit:** a cause and a fix in `foliage`, or a reproducible order of the instances. Investigate again if a run exceeds the limit. Never raise it to make a run pass.
 
 ## KI-0030 — Closing the editor loses unsaved work without a question

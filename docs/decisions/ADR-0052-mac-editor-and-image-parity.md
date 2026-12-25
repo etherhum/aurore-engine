@@ -33,6 +33,7 @@ What should M48 contain, and how is a Mac image judged, when up to 54% of its pi
 2. **Two comparisons on the Mac.** Zero changed pixels against a Mac set in `tests/golden/metal/`, and a perceptual limit against the Windows set. Windows stays exact against its own set.
    *Amended 2026-12-24 (0049:T004, approved by the human):* `grass` and `foliage` do not repeat every pixel on the Mac, so against the Mac set they may
    change 200 pixels by 16 levels ([KI-0029](../known-issues.md)). The other seven stay at zero.
+   Amended on 2026-12-26, accepted by the human: `foliage` and `grass_low` may change 500 pixels by 32 levels; the other six stay at zero.
 3. **FLIP, by its worst tile.** NVIDIA's header, pinned by commit in an overlay port and private to the CLI. The limit applies to the highest mean over 40x40 tiles,
    because a mean over the image misses a small fault.
 4. **Full density.** The viewport renders every pixel of the display, with a View option for half resolution. A fixed render size ignores the display.

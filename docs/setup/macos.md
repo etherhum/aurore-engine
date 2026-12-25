@@ -125,7 +125,7 @@ build/macos-debug/tools/aurore_cli/aurore golden compare
 ```
 
 - **Two sets:** every pixel has to match the Mac set in `tests/golden/metal/`, and the worst tile has to stay under the FLIP limit against the Windows set.
-  `grass` and `foliage` allow a few pixels ([KI-0029](../known-issues.md#ki-0029--two-vegetation-scenes-do-not-repeat-every-pixel-on-a-mac)).
+  `grass`, `grass_low` and `foliage` allow a few pixels ([KI-0029](../known-issues.md#ki-0029--three-vegetation-scenes-do-not-repeat-every-pixel-on-a-mac)).
 - **Validation:** a Debug build turns Metal's API validation on. With `MTL_SHADER_VALIDATION=1` as well, only the FLIP limit applies, because shader validation changes some pixels. The report says so.
 - **Update:** `aurore golden update` writes the Mac set only, and refuses to run with shader validation.
 

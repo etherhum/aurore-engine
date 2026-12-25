@@ -53,7 +53,7 @@ Status: APPROVED
   Not run: Windows (T005). Picking was checked through the entity that each instance carries, and the wind through its unchanged vertex stages, not by hand.
   PR: https://github.com/etherhum/aurore-engine/pull/66
 
-- [~] T004 — Set the limits for 120 frames per second.
+- [x] T004 — Set the limits for 120 frames per second.
   Weight: light
   Host: mac
   Depends on: T003
@@ -62,6 +62,10 @@ Status: APPROVED
   Read: docs/performance/mac-frame-times.md, engine/scene_renderer/src/quality.cpp, tests/golden/suite.json, KI-0029.
   Acceptance: The three scenes meet R5, or the miss is named with its cost. The human accepts the image against the old one, side by side and in motion.
   Validation: One series of the three scenes in Release, MG, P.
+  Evidence: 2026-12-26, M2 Pro, Release, three runs per size: at 2462x1184 `grass_low` takes 3.31 ms, `grass` 5.83 and `foliage` 7.53 (medians; worst 7.60), so R5 is met. The frames were drawn without waiting for the display, by a temporary patch that is removed. Medium and Ultra were not timed. CTest 1593/1593 on macos-debug with origin/main merged; format is clean.
+  The human was shown the old and new images side by side, was asked to watch the shadows in motion, and accepted both ("J'accepte, livre T004"). Three new Mac references; the six other scenes change no pixel. `grass_low` and `foliage` vary between runs beyond the old limits of KI-0029: the human accepted 500 pixels by 32 levels for these two (2026-12-26).
+  `golden compare` passes for all nine scenes against the Mac set, but still ends in failure: `foliage` (0.145) and `grass_low` (0.096) exceed the FLIP limit of 0.075 against the Windows images, which predate the versions. T005 renews those and must check this again. Not run: Windows.
+  PR: https://github.com/etherhum/aurore-engine/pull/67
 
 - [ ] T005 — Prove it on Windows and renew the references.
   Weight: light
