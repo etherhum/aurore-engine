@@ -1,5 +1,7 @@
 #include "draw_translation.hpp"
 
+#include <aurore/core/logging.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -142,7 +144,12 @@ void add_shape(ImDrawList& list, const UiShape& shape) {
     list.AddCallback(shape_callback, const_cast<UiShape*>(&shape), sizeof(shape)); // copied
 }
 
-void shape_callback(const ImDrawList* /*list*/, const ImDrawCmd* /*command*/) {}
+// Its address is what marks a shape. An empty body would be the same code as the renderer's reset
+// marker, and the Release linkers on Windows give functions with the same code one address: every
+// shape was then taken for a reset and not drawn (0051:T006a).
+void shape_callback(const ImDrawList* /*list*/, const ImDrawCmd* /*command*/) {
+    AURORE_LOG_ERROR("EditorUI", "A shape was called instead of drawn");
+}
 
 void translate_draw_data(const ImDrawData& data, ImDrawCallback reset, UiFrame& frame) {
     frame.width = 0;
