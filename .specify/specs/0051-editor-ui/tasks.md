@@ -102,7 +102,7 @@ Status: APPROVED
   Evidence: 2026-12-25, c8fd93ad. In the full matrix started on this branch (run 51765599412), msvc-release and clang-release pass all tests, the draw order among them; both failed on it in the daily run 51758080558. Other jobs of that run had not all ended when this was written. On the M2 Pro the UI tests, clang-tidy on the changed file and the format pass. The editor itself was not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/56
 
-- [~] T007 — Ask before unsaved work is lost.
+- [x] T007 — Ask before unsaved work is lost.
   Weight: heavy
   Host: mac
   Depends on: T005, T006a
@@ -111,6 +111,9 @@ Status: APPROVED
   Read: editor/edit_history.hpp, editor/editor_app.cpp (load, save, quit), engine/platform/include/aurore/platform/window.hpp, KI-0030.
   Acceptance: Undo back to the saved state removes the mark. A failed save keeps the editor open. The question appears once per attempt, also for the close button and Cmd+Q. Play and scenarios never ask. No command waits for a dialog through automation.
   Validation: M with -L editor, U, P.
+  Evidence: 2026-12-25, M2 Pro, 9aeb01a0. All 1541 tests passed; after a last edit of two tests, the editor tests passed again. Format and clang-tidy on the changed files pass. Tests cover: undo and redo to the saved state, its eviction, a save during a drag, a material set back to its file, the question under simulated clicks, Enter and Escape, one question per attempt, a failed save, Play, a scene without a file, and the refusals without a user.
+  In the real editor (Metal validation on, no error in the log), with macOS's own Quit request: with an unsaved entity it stayed open twice and showed the question (window capture); after undo it closed without one. Automation was refused, then closed with `discard`. Not done by hand: a click on the three buttons, the close button. The Windows part is compiled by the CI of this PR only and not run (T012). KI-0030 is resolved but for signing out of Windows.
+  PR: https://github.com/etherhum/aurore-engine/pull/57
 
 - [ ] T008 — Draw simple components from a description of their fields.
   Weight: heavy

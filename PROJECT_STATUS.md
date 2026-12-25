@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T007
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t007-unsaved
-- Integration base: 50995d01d0606edb2da3d5e607a4c45f7f7759e3
+- Integration base: 6ad98a5965bae01785e7415da090f3798cb0755b
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T007 (Ask before unsaved work is lost) [Host: mac] on branch `feature/0051-t007-unsaved`.
+- Resume: Run `/next`: deliver 0051:T007's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t007-unsaved`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T007 (Ask before unsaved work is lost) [Host: mac] on branch `feature/0051-t007-unsaved`.
+**Only allowed action:** `/next` — deliver 0051:T007's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t007-unsaved`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

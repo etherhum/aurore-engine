@@ -40,10 +40,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `lighting` | core, gpu_layouts, rhi, render_graph | 9 | 2068 | 30k |
 | `materials` | core, gpu_layouts, rhi, shader_system, render_graph | 4 | 169 | 2k |
 | `physics` | core, physics_types; private: Jolt | 12 | 1493 | 18k |
-| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2466 | 25k |
+| `platform` | platform_common; private: SDL3, "-framework, AppKit", user32, gdi32, ole32, shell32, GameInput | 23 | 2493 | 26k |
 | `procedural` | world | 4 | 622 | 8k |
 | `render_graph` | rhi | 7 | 1861 | 22k |
-| `residency` | core, assets, rhi, materials | 4 | 1473 | 17k |
+| `residency` | core, assets, rhi, materials | 4 | 1478 | 17k |
 | `rhi` | core, platform_common | 77 | 12130 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
 | `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7079 | 95k |
@@ -57,10 +57,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 182 | 26864 | 326k |
+| `editor/` | 185 | 27187 | 329k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 216 | 66997 | 851k |
+| `tests/` | 217 | 67351 | 855k |
 | `shaders/` | 67 | 4761 | 63k |
 
 ### Most-included project headers
@@ -88,12 +88,12 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 1992 |
+| `editor/editor_app.cpp` | 2052 |
 | `editor/inspector_panel.cpp` | 1534 |
-| `editor/edit_history.cpp` | 1280 |
+| `editor/edit_history.cpp` | 1283 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 961 |
-| `engine/residency/src/residency_manager.cpp` | 955 |
+| `engine/residency/src/residency_manager.cpp` | 958 |
 | `engine/render_graph/src/render_graph.cpp` | 877 |
 | `engine/physics/jolt/src/jolt_physics_backend.cpp` | 794 |
 | `samples/atmosphere_check/main.cpp` | 776 |
