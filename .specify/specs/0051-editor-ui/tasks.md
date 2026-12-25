@@ -77,7 +77,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), run as commands: rotate, scale, rename (the Inspector's Name field takes the keyboard), delete and undo, Play. Their keys were not pressed by hand there. Escape in edit mode still quits, and Cmd+N does not ask, until T007 (KI-0030). Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/54
 
-- [ ] T006 — Add local axes, snapping and visible tools.
+- [~] T006 — Add local axes, snapping and visible tools.
   Weight: light
   Host: mac
   Depends on: T005
