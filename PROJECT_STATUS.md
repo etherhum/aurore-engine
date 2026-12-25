@@ -14,7 +14,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0050-vegetation-lod
 - Task: 0050:T003
 - Execution host: mac
-- Phase: awaiting_verification
+- Phase: validation
 - Branch: feature/0050-t003-plant-lod
 - Integration base: ad59731f4c63c2e9921362ccc96dd2e310af0e4f
 - Checkpoint: HEAD
