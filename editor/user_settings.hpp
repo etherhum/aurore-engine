@@ -11,6 +11,22 @@
 
 namespace aurore::editor {
 
+// How far one step of a snapped drag goes.
+struct SnapSteps {
+    float move = 0.5F;   // metres
+    float angle = 15.0F; // degrees
+    float scale = 0.1F;  // of the size when the drag began
+
+    friend bool operator==(const SnapSteps&, const SnapSteps&) = default;
+};
+struct SnapLimits {
+    float min;
+    float max;
+};
+inline constexpr SnapLimits kMoveStepLimits{.min = 0.001F, .max = 1000.0F};
+inline constexpr SnapLimits kAngleStepLimits{.min = 0.1F, .max = 180.0F};
+inline constexpr SnapLimits kScaleStepLimits{.min = 0.001F, .max = 10.0F};
+
 struct UserSettings {
     // Not set until the user picks one: the device's default applies.
     std::optional<scene_renderer::QualityLevel> quality;
@@ -18,6 +34,7 @@ struct UserSettings {
     bool half_resolution = false;
     // The kDockLayoutVersion of the last arrangement applied on this machine; 0 before the first.
     int layout_version = 0;
+    SnapSteps snap{};
 };
 
 // %LOCALAPPDATA%\Aurore\editor_settings.json on Windows and ~/Library/Application

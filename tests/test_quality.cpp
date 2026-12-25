@@ -373,6 +373,18 @@ TEST_CASE("the user's quality is kept between starts", "[editor][quality]") {
     CHECK_FALSE(editor::save_user_settings(file, {.quality = std::nullopt, .layout_version = 3})
                     .has_value());
     CHECK(editor::load_user_settings(file).layout_version == 3);
+    // The steps of snapping; one that makes no sense keeps the default.
+    CHECK(editor::load_user_settings(file).snap == editor::SnapSteps{});
+    const editor::SnapSteps steps{.move = 2.0F, .angle = 45.0F, .scale = 0.25F};
+    CHECK_FALSE(
+        editor::save_user_settings(file, {.quality = std::nullopt, .snap = steps}).has_value());
+    CHECK(editor::load_user_settings(file).snap == steps);
+    {
+        std::ofstream odd(file, std::ios::binary | std::ios::trunc);
+        odd << R"({"version": 1, "layout_version": 3, "snap": {"move": -1, "angle": 30}})";
+    }
+    CHECK(editor::load_user_settings(file).snap == editor::SnapSteps{.angle = 30.0F});
+    CHECK(editor::load_user_settings(file).layout_version == 3);
     // A folder that cannot be made.
     CHECK(editor::save_user_settings(file / "below" / "a_file.json", {}).has_value());
     std::filesystem::remove_all(folder);

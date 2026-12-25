@@ -43,10 +43,14 @@ enum class MenuCommand : std::uint8_t {
     // Edit > Rename: the Inspector's Name field takes the keyboard.
     Rename,
     FrameSelected,
-    // What the handles on the selected entity do.
+    // What the handles on the selected entity do; Select shows none.
+    ToolSelect,
     ToolMove,
     ToolRotate,
     ToolScale,
+    // The handles follow the entity's own axes, or the world's; drags go in steps.
+    ToggleLocalAxes,
+    ToggleSnap,
     CreateEmptyEntity,
     CreateDirectionalLight,
     CreatePointLight,
@@ -107,6 +111,8 @@ struct MenuState {
     // The renderer's level (the View > Quality check mark).
     scene_renderer::QualityLevel quality = scene_renderer::QualityLevel::High;
     kit::GizmoTool tool = kit::GizmoTool::Move;
+    bool local_axes = false;
+    bool snap = false;
     // A gizmo drag owns the pointer and an edit interaction is open: nothing that replaces,
     // saves or replays the scene may run until it ends (the shortcuts are gated the same way,
     // ADR-0018 section 3). Quit is always available.
@@ -165,6 +171,8 @@ struct MenuOperations {
     std::function<CommandResult()> rename;
     std::function<CommandResult()> frame_selected;
     std::function<CommandResult(kit::GizmoTool)> set_tool;
+    std::function<CommandResult()> toggle_local_axes;
+    std::function<CommandResult()> toggle_snap;
     // Create > Empty Entity / Directional Light / Point Light: the same operations as the
     // Hierarchy panel's buttons (a child of the selection, or a root; one undoable entry).
     std::function<CommandResult()> create_empty_entity;

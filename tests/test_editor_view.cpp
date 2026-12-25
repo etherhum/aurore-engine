@@ -15,6 +15,7 @@
 #include "../editor/edit_history.hpp"
 #include "../editor/kit/drag_drop.hpp"
 #include "../editor/kit/frame.hpp"
+#include "../editor/kit/menus.hpp"
 #include "../editor/kit/widgets.hpp"
 #include "../editor/ui/image_registry.hpp"
 #include "../editor/view_toolbar.hpp"
@@ -38,6 +39,9 @@ struct View {
     aurore::scene_io::Scene scene;
     editor::EditHistory history;
     std::optional<MenuCommand> command;
+    editor::SnapSteps steps;
+    float width = kWidth;
+    int popups = 0;
     std::optional<editor::ViewportTexel> pick;
     std::optional<editor::AssetDropRequest> drop;
 
@@ -62,13 +66,16 @@ struct View {
         io.AddMouseButtonEvent(0, down);
         editor::kit::begin_frame();
         ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
-        command = editor::draw_view_toolbar(state);
+        if (width != kWidth) {
+            ImGui::SetWindowSize(editor::kViewWindow, ImVec2(width, 768.0F));
+        }
+        command = editor::draw_view_toolbar(state, steps);
         const aurore::core::Camera camera{
             .position = {0.0F, 0.0F, 5.0F}, .target = {0.0F, 0.0F, 0.0F}, .aspect = 1.4F};
         panel.draw_panel(scene, aurore::ecs::kNullEntity, camera.view(),
                          aurore::core::perspective(camera.fov_radians, camera.aspect,
                                                    camera.near_plane, camera.far_plane),
-                         history, false, editor::editor_mode(state), {}, state.tool);
+                         history, false, editor::editor_mode(state), {}, {.tool = state.tool});
         pick = panel.take_pick_request();
         drop = panel.take_drop_request();
         ImGui::SetNextWindowPos(ImVec2(kWidth + 20.0F, 0.0F));
@@ -87,7 +94,7 @@ struct View {
     // The commands of the enabled buttons, from left to right.
     std::vector<MenuCommand> toolbar(const MenuState& state) {
         std::vector<MenuCommand> found;
-        for (int step = 0; step < 90; ++step) {
+        for (int step = 0; step < 130; ++step) {
             const float x = 10.0F + (static_cast<float>(step) * 6.0F);
             constexpr float kToolbar = 45.0F;
             frame(x, kToolbar, false, state);
@@ -96,6 +103,13 @@ struct View {
             frame(x, kToolbar, false, state);
             if (command && (found.empty() || found.back() != *command)) {
                 found.push_back(*command);
+            }
+            if (editor::kit::popup_open()) { // the steps of Snap: over the buttons on its right
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+                frame(x, kToolbar, false, state);
+                ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+                frame(x, kToolbar, false, state);
+                ++popups;
             }
         }
         return found;
@@ -107,11 +121,21 @@ struct View {
 TEST_CASE("the view's toolbar gives the command of the button under the pointer", "[editor][ui]") {
     View view;
     using enum MenuCommand;
-    CHECK(view.toolbar({}) == std::vector{ViewUnlit, Play});
-    CHECK(view.toolbar({.lit = false}) == std::vector{ViewLit, Play});
-    CHECK(view.toolbar({.playing = true}) == std::vector{ViewUnlit, Pause, Stop});
+    // Below this the names of the Play buttons do not fit: their icons stay.
+    view.width = GENERATE(kWidth, 460.0F);
+    const auto expected = [](MenuCommand mode, const std::vector<MenuCommand>& play) {
+        std::vector all{mode,      ToolSelect,      ToolMove,  ToolRotate,
+                        ToolScale, ToggleLocalAxes, ToggleSnap};
+        all.insert(all.end(), play.begin(), play.end());
+        return all;
+    };
+    CHECK(view.toolbar({}) == expected(ViewUnlit, {Play}));
+    CHECK(view.toolbar({.lit = false, .local_axes = true}) == expected(ViewLit, {Play}));
+    CHECK(view.toolbar({.playing = true}) == expected(ViewUnlit, {Pause, Stop}));
     CHECK(view.toolbar({.playing = true, .paused = true}) ==
-          std::vector{ViewUnlit, Play, Step, Stop});
+          expected(ViewUnlit, {Play, Step, Stop}));
+    CHECK(view.popups > 0);
+    CHECK(view.steps == editor::SnapSteps{});
 }
 
 TEST_CASE("the view takes clicks and dropped assets, lit and unlit", "[editor][ui]") {

@@ -288,7 +288,7 @@ TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo ste
             owns_pointer = editor::draw_viewport_gizmo(
                 session.scene, entity, camera.view(), projection,
                 {.min_x = 0.0F, .min_y = 0.0F, .max_x = 2.0F * kMiddle, .max_y = 2.0F * kMiddle},
-                editor::kit::GizmoTool::Move, session.history);
+                {}, session.history);
         }
         command = editor::pressed_command(false);
         editor::kit::end_frame();

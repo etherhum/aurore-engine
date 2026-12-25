@@ -43,7 +43,7 @@ using aurore::world::Transform;
 
 namespace {
 
-constexpr std::array<MenuCommand, 36> kAllCommands = {
+constexpr std::array<MenuCommand, 39> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -57,9 +57,12 @@ constexpr std::array<MenuCommand, 36> kAllCommands = {
     MenuCommand::Delete,
     MenuCommand::Rename,
     MenuCommand::FrameSelected,
+    MenuCommand::ToolSelect,
     MenuCommand::ToolMove,
     MenuCommand::ToolRotate,
     MenuCommand::ToolScale,
+    MenuCommand::ToggleLocalAxes,
+    MenuCommand::ToggleSnap,
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
@@ -179,6 +182,16 @@ struct Recorder {
             .set_tool =
                 [this](aurore::editor::kit::GizmoTool tool) {
                     calls.push_back("tool:" + std::to_string(static_cast<int>(tool)));
+                    return CommandResult::success();
+                },
+            .toggle_local_axes =
+                [this] {
+                    calls.emplace_back("toggle_local_axes");
+                    return CommandResult::success();
+                },
+            .toggle_snap =
+                [this] {
+                    calls.emplace_back("toggle_snap");
                     return CommandResult::success();
                 },
             .create_empty_entity =
@@ -322,7 +335,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 27> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 30> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
@@ -331,9 +344,12 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::Delete, "delete"},
             {MenuCommand::Rename, "rename"},
             {MenuCommand::FrameSelected, "frame"},
-            {MenuCommand::ToolMove, "tool:0"},
-            {MenuCommand::ToolRotate, "tool:1"},
-            {MenuCommand::ToolScale, "tool:2"},
+            {MenuCommand::ToolSelect, "tool:0"},
+            {MenuCommand::ToolMove, "tool:1"},
+            {MenuCommand::ToolRotate, "tool:2"},
+            {MenuCommand::ToolScale, "tool:3"},
+            {MenuCommand::ToggleLocalAxes, "toggle_local_axes"},
+            {MenuCommand::ToggleSnap, "toggle_snap"},
             {MenuCommand::CreateEmptyEntity, "create_empty"},
             {MenuCommand::CreateDirectionalLight, "create_directional"},
             {MenuCommand::CreatePointLight, "create_point"},

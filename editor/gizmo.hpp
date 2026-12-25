@@ -18,11 +18,9 @@ class EditHistory;
 // this as the detail to get right). No-op if `selected` is invalid or
 // lacks a `Transform`/`WorldTransform` (nothing to manipulate; returns false).
 //
-// On a detected change (`kit::gizmo_active()`), converts the gizmo's
-// resulting *world* matrix back into `selected`'s parent-relative
-// *local* `Transform` (`local = inverse(parent_world) * new_world` if
-// `selected` has a `Parent`, otherwise `local = new_world` directly -
-// research.md Question 4) and writes it back.
+// A drag changes only what the tool is for: the position, the rotation or the scale of its
+// `Transform`, in the space of its parent. The handles have the rotation of the entity, or of the
+// world, and never the skew that a parent with unequal scales gives.
 //
 // Must be called while the viewport panel's own window is still
 // the current one: the gizmo is drawn into it.
@@ -32,7 +30,7 @@ class EditHistory;
 // (hovering a handle or manipulating), so viewport picking can exclude it.
 [[nodiscard]] bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
                                        const core::Mat4& view, const core::Mat4& projection,
-                                       const kit::Rect& area, kit::GizmoTool tool,
+                                       const kit::Rect& area, const kit::GizmoOptions& options,
                                        EditHistory& history);
 
 } // namespace aurore::editor

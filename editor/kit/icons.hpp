@@ -22,8 +22,16 @@ inline constexpr const char* kRefresh = "\uE145";  // refresh-cw
 inline constexpr const char* kCheck = "\uE06C";    // check
 inline constexpr const char* kExpand = "\uE06F";   // chevron-right
 inline constexpr const char* kCollapse = "\uE06D"; // chevron-down
+inline constexpr const char* kSelect = "\uE1C3";   // mouse-pointer-2
+inline constexpr const char* kMove = "\uE121";     // move
+inline constexpr const char* kRotate = "\uE2EA";   // rotate-3d
+inline constexpr const char* kScale = "\uE2EC";    // scaling
+inline constexpr const char* kWorld = "\uE0E8";    // globe
+inline constexpr const char* kLocal = "\uE061";    // box
+inline constexpr const char* kSnap = "\uE2B5";     // magnet
 
-inline constexpr std::array kAll{kUndo, kRedo, kAdd,  kSun,     kLight, kPlay,   kPause,   kStep,
-                                 kStop, kSave, kOpen, kRefresh, kCheck, kExpand, kCollapse};
+inline constexpr std::array kAll{
+    kUndo,    kRedo,  kAdd,    kSun,      kLight,  kPlay, kPause,  kStep,  kStop,  kSave,  kOpen,
+    kRefresh, kCheck, kExpand, kCollapse, kSelect, kMove, kRotate, kScale, kWorld, kLocal, kSnap};
 
 } // namespace aurore::editor::kit::icon
