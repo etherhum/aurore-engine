@@ -16,7 +16,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Execution host: mac
 - Phase: implementation
 - Branch: feature/0050-t004-plant-limits
-- Integration base: 0a36ad3c50dd97c06f44981a56e77be5a39348aa
+- Integration base: dae7ee768710aeba06d419fc8e701d2f68ff89af
 - Checkpoint: HEAD
 - Blocked by: none
 - Resume: Run `/next`: continue 0050:T004 (Set the limits for 120 frames per second) [Host: mac] on branch `feature/0050-t004-plant-limits`.
