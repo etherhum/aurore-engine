@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0050-vegetation-lod
 - Task: 0050:T003
 - Execution host: mac
-- Phase: validation
+- Phase: publication
 - Branch: feature/0050-t003-plant-lod
 - Integration base: ad59731f4c63c2e9921362ccc96dd2e310af0e4f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0050:T003 (Draw each plant with the version it needs) [Host: mac] on branch `feature/0050-t003-plant-lod`.
+- Resume: Run `/next`: deliver 0050:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t003-plant-lod`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0050:T003 (Draw each plant with the version it needs) [Host: mac] on branch `feature/0050-t003-plant-lod`.
+**Only allowed action:** `/next` — deliver 0050:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t003-plant-lod`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

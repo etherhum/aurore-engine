@@ -39,7 +39,7 @@ Status: APPROVED
   Not run locally: Windows and the other golden cases, since nothing draws the versions yet.
   PR: https://github.com/etherhum/aurore-engine/pull/65
 
-- [~] T003 — Draw each plant with the version it needs.
+- [x] T003 — Draw each plant with the version it needs.
   Weight: heavy
   Host: mac
   Depends on: T002
@@ -48,6 +48,10 @@ Status: APPROVED
   Read: engine/scene_renderer/src/features/vegetation_feature.cpp, engine/scene_renderer/include/aurore/scene_renderer/vegetation_logic.hpp, shaders/vegetation_cull.comp.slang, shaders/layouts/vegetation.slang, shaders/shadow_alpha.vert.slang, plan.md "Design".
   Acceptance: The C++ twin and the shader choose the same version in the tests. Picking and the wind work on every version. A camera that moves away and back shows no jump in the plants or their shadows. 50,000 plants stay under the memory cap. Clean API and shader validation. The six scenes without plants change no pixel.
   Validation: M with -L scene_renderer, MG, one short editor session that the human watches, P.
+  Evidence: 2026-12-26, code of cab6ac03, M2 Pro: CTest 1593/1593 on macos-debug; after that run two test files changed (clang-tidy findings) and the 62 `[vegetation]` cases passed again. On the GPU with API and shader validation, the shader and its C++ twin choose the same versions for 6,000 plants in five views, and a camera path in the editor gives no message. 50,000 plants of three parts take under a fifth of the memory cap. Format is clean; clang-tidy too, except an SDK header error that unchanged GPU tests also have.
+  `golden compare`: the six scenes without plants change no pixel; `grass`, `grass_low` and `foliage` differ, as planned until T004. In Release `grass` goes from about 35 to 6 ms of GPU time and `foliage` from 37 to 7 ms. 60 steps from 5 to 45 m show no jump. The human was asked to watch the plants and their shadows in motion in the editor, and accepted them and the delivery (2026-12-26, "Oui, livre la PR").
+  Not run: Windows (T005). Picking was checked through the entity that each instance carries, and the wind through its unchanged vertex stages, not by hand.
+  PR: https://github.com/etherhum/aurore-engine/pull/66
 
 - [ ] T004 — Set the limits for 120 frames per second.
   Weight: light
