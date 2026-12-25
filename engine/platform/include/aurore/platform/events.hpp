@@ -114,6 +114,9 @@ public:
     void request_close() noexcept {
         close_requested_ = true;
     }
+    void cancel_close() noexcept {
+        close_requested_ = false;
+    }
 
 private:
     InputSystem& input_;

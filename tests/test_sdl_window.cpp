@@ -178,6 +178,22 @@ TEST_CASE("The Mac window reports a close request once asked", "[platform][sdl]"
     CHECK_FALSE(test.window->should_close());
     test.pump();
     CHECK(test.window->should_close());
+    // The program asks first: the request is forgotten, and the next one counts again.
+    test.window->cancel_close();
+    test.pump();
+    CHECK_FALSE(test.window->should_close());
+    test.window->request_close();
+    CHECK(test.window->should_close());
+}
+
+TEST_CASE("The Mac window shows the title it is given", "[platform][sdl]") {
+    TestWindow test;
+    test.window->set_title("sc\xC3\xA8ne.json* - Aurore");
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    REQUIRE(count == 1);
+    CHECK(std::string_view(SDL_GetWindowTitle(windows[0])) == "sc\xC3\xA8ne.json* - Aurore");
+    SDL_free(static_cast<void*>(windows));
 }
 
 TEST_CASE("The Mac UI hook sees every event first and can consume it", "[platform][sdl]") {
@@ -320,6 +336,8 @@ TEST_CASE("The Mac hook refuses a window of another backend", "[platform][sdl]")
             return false;
         }
         void request_close() override {}
+        void cancel_close() override {}
+        void set_title(const std::string& /*title*/) override {}
         WindowGeometry geometry() const override {
             return {};
         }

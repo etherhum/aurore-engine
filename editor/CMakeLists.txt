@@ -50,6 +50,7 @@ add_library(aurore_editor_core STATIC
     log_view.cpp
     material_authoring.cpp
     menu_bar.cpp
+    unsaved_work.cpp
     model_preview.cpp
     physics_authoring.cpp
     placement.cpp
@@ -108,6 +109,7 @@ add_executable(aurore_editor
     keys.cpp
     log_panel.cpp
     status_line.cpp
+    unsaved_prompt.cpp
     view_toolbar.cpp
     menu_bar_draw.cpp
     asset_browser_panel.cpp

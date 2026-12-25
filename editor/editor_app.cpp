@@ -709,12 +709,16 @@ CommandResult EditorApp::save_scene_to(const std::filesystem::path& path) {
                                  "Saved " + std::to_string(saved_materials.saved) + " material(s)");
     }
     const std::string text = core::to_utf8(path);
+    finish_stroke();
+    edit_history_.finish_interactions(editor_scene_->registry());
     try {
         editor::ensure_default_scene_folder(project_, path);
         if (auto saved = editor_scene_->save(path); !saved) {
             return logged_failure("Scene save failed: " + saved.error().message);
         }
+        edit_history_.mark_saved();
         scene_path_ = path;
+        scene_has_file_ = true;
         AURORE_LOG_INFO("Editor", "Scene saved to {}", text);
         return CommandResult::success("Scene saved to " + text, nlohmann::json{{"path", text}});
     } catch (const std::exception& ex) {
@@ -786,6 +790,7 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
         environment_state_.scene_replaced();
         reset_fog_history_ = true;
         scene_path_ = path;
+        scene_has_file_ = true;
         AURORE_LOG_INFO("Editor", "Scene reloaded from {}", text);
         return CommandResult::success("Scene loaded from " + text, nlohmann::json{{"path", text}});
     } catch (const std::exception& ex) {
@@ -807,6 +812,7 @@ CommandResult EditorApp::new_scene_action() {
     environment_state_.scene_replaced();
     reset_fog_history_ = true;
     scene_path_ = editor::default_scene_folder(project_) / "untitled.json";
+    scene_has_file_ = false;
     const std::string text = core::to_utf8(scene_path_);
     AURORE_LOG_INFO("Editor", "New empty scene; Save writes {}", text);
     return CommandResult::success("New empty scene", nlohmann::json{{"path", text}});
@@ -1213,6 +1219,20 @@ CommandResult EditorApp::set_quality_action(scene_renderer::QualityLevel level) 
 MenuOperations EditorApp::make_menu_operations() {
     return editor::MenuOperations{
         .refusal = [this](MenuCommand command) { return play_refusal_for(command); },
+        .unsaved =
+            [this] {
+                if (scenario_) {
+                    return false;
+                }
+                finish_stroke();
+                active_history().finish_interactions(editor_scene_->registry());
+                return unsaved_work();
+            },
+        .ask_unsaved =
+            [this](MenuCommand command, const nlohmann::json& arguments) {
+                unsaved_prompt_.ask({.command = command, .arguments = arguments});
+            },
+        .interactive = [this] { return !automated_ && !scenario_; },
         .choose_mesh_to_import =
             [this] {
                 return platform::open_file_dialog(app_.window(), "Import Mesh", mesh_file_filters,
@@ -1243,6 +1263,7 @@ MenuOperations EditorApp::make_menu_operations() {
         .save_scene = [this](const std::filesystem::path& path) { return save_scene_to(path); },
         .quit =
             [this] {
+                quitting_ = true;
                 AURORE_LOG_INFO("Editor", "Quit: closing the editor.");
                 app_.window().request_close();
                 return CommandResult::success("Closing the editor");
@@ -1362,6 +1383,7 @@ int EditorApp::run() {
     std::size_t completed = 0;
     app_.run([this, &completed](float delta_seconds) {
         if (!scenario_) {
+            handle_close_request();
             frame(delta_seconds);
             return;
         }
@@ -1373,6 +1395,40 @@ int EditorApp::run() {
     });
     shutdown();
     return scenario_ && completed != scenario_->frames.size() ? 1 : 0;
+}
+
+void EditorApp::handle_close_request() {
+    if (!app_.window().should_close() || quitting_) {
+        return;
+    }
+    static_cast<void>(run_command(editor::command_name(MenuCommand::Quit)));
+    if (!quitting_) {
+        app_.window().cancel_close();
+    }
+}
+
+bool EditorApp::unsaved_work() const {
+    return edit_history_.modified() || !scene_assets_.dirty_materials().empty();
+}
+
+void EditorApp::show_unsaved_work() {
+    const std::string scene = core::to_utf8(scene_path_.filename());
+    const bool unsaved = unsaved_work();
+    if (std::string title = editor::window_title(scene, unsaved); title != title_) {
+        title_ = std::move(title);
+        app_.window().set_title(title_);
+    }
+    if (const auto answered =
+            unsaved_prompt_.draw(scene, scene_assets_.dirty_materials().size(), unsaved)) {
+        editor::answer_unsaved(answered->waiting, answered->answer,
+                               {.run =
+                                    [this](std::string_view name, const nlohmann::json& arguments) {
+                                        return run_command(name, arguments);
+                                    },
+                                .unsaved = [this] { return unsaved_work(); },
+                                .playing = play_session_.playing(),
+                                .has_file = scene_has_file_});
+    }
 }
 
 bool EditorApp::replay_frame(std::size_t index) {
@@ -1564,7 +1620,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const editor::LightSummary light_summary = make_light_summary();
     const std::string light_status = editor::light_count_text(light_summary);
     const std::string light_warning = editor::light_warning_text(light_summary);
-    const std::string scene_name = core::to_utf8(scene_path_.filename());
+    const std::string scene_name =
+        core::to_utf8(scene_path_.filename()) + (unsaved_work() ? "*" : "");
     const std::string scene_path = core::to_utf8(scene_path_);
     editor::draw_status_line({.scene = scene_name,
                               .scene_path = scene_path,
@@ -1816,11 +1873,14 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             static_cast<void>(run_command(editor::command_name(*command)));
         }
     }
+    show_unsaved_work();
 
     if (automation_) {
+        automated_ = true;
         automation_->drain([this](std::string_view name, const nlohmann::json& arguments) {
             return run_command(name, arguments);
         });
+        automated_ = false;
     }
     kit::end_frame();
 
@@ -1958,8 +2018,8 @@ void EditorApp::shutdown() {
     // Quitting while playing stops first: the authored scene is restored (ADR-0026 section 6).
     static_cast<void>(play_session_.stop(editor_scene_, selection_));
 
-    // ADR-0021 section 9: edited materials are written by File > Save; one that was not is
-    // reported here (the editor has no exit prompt).
+    // Edited materials are written by File > Save (ADR-0021 section 9); one that the user or a
+    // command dropped is reported here.
     if (const std::vector<std::string> unsaved = editor::dirty_material_labels(scene_assets_);
         !unsaved.empty()) {
         for (const std::string& label : unsaved) {

@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -165,6 +166,75 @@ TEST_CASE("Exact transform edits preserve changes smaller than gizmo noise", "[e
     CHECK(world.x(entity) == 0.0F);
     REQUIRE(world.redo());
     CHECK(world.x(entity) == after.position.x);
+}
+
+TEST_CASE("The scene is modified away from its saved state only", "[editor][history]") {
+    World world(EditHistoryLimits{.max_entries = 3, .max_bytes = 1U << 30U});
+    const Entity entity = world.make("a");
+    const auto move = [&world, entity](float x) {
+        Transform& transform = world.registry().get<Transform>(entity);
+        const Transform before = transform;
+        transform.position.x = x;
+        world.history.record_transform(entity, before, transform);
+    };
+    CHECK_FALSE(world.history.modified());
+    move(1.0F);
+    CHECK(world.history.modified());
+    REQUIRE(world.undo());
+    CHECK_FALSE(world.history.modified());
+    REQUIRE(world.redo());
+    CHECK(world.history.modified());
+
+    world.history.mark_saved();
+    CHECK_FALSE(world.history.modified());
+    REQUIRE(world.undo());
+    CHECK(world.history.modified());
+    REQUIRE(world.redo());
+    CHECK_FALSE(world.history.modified());
+
+    // Another edit in the place of the undone one is another state.
+    REQUIRE(world.undo());
+    move(1.0F);
+    CHECK(world.history.modified());
+
+    // The saved state leaves the history: no undo reaches it any more.
+    world.history.mark_saved();
+    for (int i = 2; i < 7; ++i) {
+        move(static_cast<float>(i));
+    }
+    while (world.undo()) {
+        CHECK(world.history.modified());
+    }
+    CHECK(world.history.modified());
+
+    // Saved at the oldest state that is left.
+    world.history.mark_saved();
+    REQUIRE(world.redo());
+    REQUIRE(world.undo());
+    CHECK_FALSE(world.history.modified());
+
+    world.history.clear();
+    CHECK(world.history.modified()); // a failed replay lost the way back
+    auto scene = std::make_unique<Scene>();
+    aurore::editor::replace_with_empty_scene(scene, world.selection, world.history);
+    CHECK_FALSE(world.history.modified());
+}
+
+TEST_CASE("A save in the middle of an environment drag keeps the later part unsaved",
+          "[editor][history]") {
+    World world;
+    using aurore::world::WindSettings;
+    WindSettings calm;
+    WindSettings breeze = calm;
+    breeze.velocity[0] += 1.0F;
+    WindSettings storm = calm;
+    storm.velocity[0] += 2.0F;
+    world.history.begin_environment_edit(world.registry());
+    world.history.record_wind(calm, breeze);
+    world.history.mark_saved();
+    world.history.record_wind(breeze, storm);
+    CHECK(world.history.undo_count() == 1);
+    CHECK(world.history.modified());
 }
 
 TEST_CASE("The entry count bound evicts the oldest first and keeps the newest",

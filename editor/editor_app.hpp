@@ -52,6 +52,7 @@
 #include "terrain_sculpt.hpp"
 #include "tool_state.hpp"
 #include "ui/ui_renderer.hpp"
+#include "unsaved_work.hpp"
 #include "user_settings.hpp"
 #include "vegetation_authoring.hpp"
 #include "vegetation_feed.hpp"
@@ -122,6 +123,11 @@ private:
     bool frame(float wall_delta, const ScenarioFrame* step = nullptr);
     bool replay_frame(std::size_t index);
     void shutdown();
+    // The user asked the window to close: Quit runs, which may ask first.
+    void handle_close_request();
+    // The title of the window, and the question while one is open.
+    void show_unsaved_work();
+    [[nodiscard]] bool unsaved_work() const;
 
     // The command layer (0041:T003): every menu item, shortcut and panel button runs a registry
     // command; its result reaches the one status line.
@@ -227,6 +233,11 @@ private:
     TerrainTextureResolver terrain_textures_;
     core::Camera camera_{};
     OrbitCameraState orbit_state_{};
+    UnsavedPrompt unsaved_prompt_;
+    std::string title_;
+    bool scene_has_file_ = false; // scene_path_ was loaded or saved
+    bool automated_ = false;      // the running command has no user to ask
+    bool quitting_ = false;
     ViewCamera view_control_;
     // The file Save Scene writes, and the status line's outcome of the last command.
     std::filesystem::path scene_path_;

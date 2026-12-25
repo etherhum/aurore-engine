@@ -140,6 +140,8 @@ TEST_CASE("Window events release the capture on focus loss, move, resize and clo
     CHECK_FALSE(router.close_requested());
     CHECK(router.dispatch(CloseEvent{}));
     CHECK(router.close_requested());
+    router.cancel_close();
+    CHECK_FALSE(router.close_requested());
 }
 
 TEST_CASE("Window geometry follows resizes, minimize and scale in pixels", "[platform][events]") {

@@ -642,6 +642,7 @@ void EditHistory::record_scene_setting(const Value& before, const Value& after) 
         auto* entry = std::get_if<Edit>(&undo_stack_.back().entry);
         if (entry != nullptr) {
             entry->after = after;
+            undo_stack_.back().state = ++last_state_;
             if (entry->before == entry->after) {
                 // A drag that came back to where it started leaves nothing to undo.
                 undo_bytes_ -= undo_stack_.back().bytes;
@@ -832,13 +833,14 @@ void EditHistory::clear() noexcept {
     open_material_edit_.reset();
     environment_open_ = false;
     environment_entry_live_ = false;
+    base_ = ++last_state_;
 }
 
 void EditHistory::push(Entry entry) {
     ++pushes_;
     redo_stack_.clear();             // a new edit after an undo starts a new branch
     environment_entry_live_ = false; // the newest entry is not the open interaction's any more
-    Stored stored{.entry = std::move(entry), .bytes = sizeof(Stored)};
+    Stored stored{.entry = std::move(entry), .bytes = sizeof(Stored), .state = ++last_state_};
     stored.bytes += std::visit(
         Overloaded{
             [](const TransformEdit&) -> std::size_t { return 0; },
@@ -887,6 +889,7 @@ void EditHistory::push(Entry entry) {
     while (undo_stack_.size() > 1 &&
            (undo_stack_.size() > limits_.max_entries || undo_bytes_ > limits_.max_bytes)) {
         undo_bytes_ -= undo_stack_.front().bytes;
+        base_ = undo_stack_.front().state;
         undo_stack_.pop_front();
     }
 }

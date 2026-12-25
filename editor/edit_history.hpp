@@ -332,7 +332,19 @@ public:
     bool undo(scene_io::Scene& current_scene, SelectionState& selection);
     bool redo(scene_io::Scene& current_scene, SelectionState& selection);
 
+    // Drops every entry. The scene then counts as changed until mark_saved(): a failed replay ends
+    // here too.
     void clear() noexcept;
+
+    // The scene is now what its file holds (saved, loaded or new). Undoing or redoing back to this
+    // point makes it unmodified again, unless its entry was evicted. End open interactions first
+    // (finish_interactions): what they changed is not in an entry yet.
+    void mark_saved() noexcept {
+        saved_ = position();
+    }
+    [[nodiscard]] bool modified() const noexcept {
+        return position() != saved_;
+    }
 
     [[nodiscard]] bool can_undo() const noexcept {
         return !undo_stack_.empty();
@@ -498,7 +510,13 @@ private:
     struct Stored {
         Entry entry;
         std::size_t bytes = 0;
+        std::uint64_t state = 0; // names the scene right after this entry
     };
+
+    // Names the present state of the scene; no two states share a name.
+    [[nodiscard]] std::uint64_t position() const noexcept {
+        return undo_stack_.empty() ? base_ : undo_stack_.back().state;
+    }
 
     void push(Entry entry);
     // Records one scene-level setting change (environment, exposure, sky or fog), merging into the
@@ -513,6 +531,9 @@ private:
     std::vector<Stored> redo_stack_; // newest (next redo) last
     std::size_t undo_bytes_ = 0;
     std::uint64_t pushes_ = 0;
+    std::uint64_t last_state_ = 0;
+    std::uint64_t base_ = 0; // the state before the oldest entry
+    std::uint64_t saved_ = 0;
 
     struct OpenTransformEdit {
         ecs::Entity entity;

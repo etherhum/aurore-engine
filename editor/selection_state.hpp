@@ -77,6 +77,7 @@ load_scene_preserving_selection(std::unique_ptr<scene_io::Scene>& current_scene,
     current_scene = std::move(candidate);
     selection.scene_replaced();
     history.clear();
+    history.mark_saved();
     return {};
 }
 
@@ -87,6 +88,7 @@ inline void replace_with_empty_scene(std::unique_ptr<scene_io::Scene>& current_s
     current_scene = std::make_unique<scene_io::Scene>();
     selection.scene_replaced();
     history.clear();
+    history.mark_saved();
 }
 
 } // namespace aurore::editor

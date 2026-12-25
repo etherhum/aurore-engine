@@ -579,11 +579,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
 
 ## KI-0030 — Closing the editor loses unsaved work without a question
 
-- **Status:** open, medium. Found by [0049:T006](../.specify/specs/0049-mac-editor/tasks.md) on 2026-12-24. The code is shared, so Windows does the same.
-- **Effect:** the close button, Cmd+Q, Quit and Escape close the editor at once. An unsaved material leaves a warning in the log, an unsaved scene leaves nothing.
-- **No longer from a menu (0051:T005):** Escape now closes an open menu and does nothing else. Before, it was ignored there and the next one quit.
-- **Also by a key (0051:T005):** Cmd+N or Ctrl+N replaces the scene at once, as File > New Scene does.
-- **Cause:** the editor has no exit prompt ([ADR-0021](decisions/ADR-0021-textured-pbr-material-assets.md) section 9) and does not record whether the scene changed since it was saved.
-- **Workaround:** save before closing.
-- **Owner:** [0051:T007](../.specify/specs/0051-editor-ui/tasks.md). The human decided on 2026-12-24 that the editor asks and that Escape never quits (ADR-0054).
-- **Exit:** a question before unsaved work is lost, or a decision to keep the present behavior.
+- **Status:** resolved by [0051:T007](../.specify/specs/0051-editor-ui/tasks.md) (2026-12-25), low for what is left. Found by [0049:T006](../.specify/specs/0049-mac-editor/tasks.md) on 2026-12-24.
+- **Was:** the close button, Cmd+Q, Quit and Escape closed the editor at once, and New and Load replaced the scene. An unsaved scene left no trace.
+- **Now:** the title and the status line mark unsaved work with `*`. Close, Quit, New and Load ask: Save, Don't Save, Cancel. Escape never quits. Automation gets a refusal unless it passes `discard`.
+- **Left:** signing out of Windows ends the editor without the question (`WM_QUERYENDSESSION` is not handled). A crash loses what was not saved.
