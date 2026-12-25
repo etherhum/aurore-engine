@@ -90,10 +90,20 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), run as commands: local axes, rotate, snap, move and select, with captures of the toolbar and the handles. Not tried there by hand: dragging a handle, holding Cmd, the list of steps and flying. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/55
 
+- [~] T006a — Draw the interface in Windows Release builds.
+  Weight: light
+  Host: mac
+  Depends on: T006
+  Requirements: spec.md R1; the failed daily CI run of 2026-12-25
+  Scope: A shape of the interface is not taken for a reset of the renderer when the linker joins functions with the same code.
+  Read: editor/ui/draw_translation.cpp, editor/ui/ui_renderer.cpp.
+  Acceptance: The test of the draw order passes in msvc-release and clang-release.
+  Validation: M with the UI tests, the full CI matrix on this branch, P.
+
 - [ ] T007 — Ask before unsaved work is lost.
   Weight: heavy
   Host: mac
-  Depends on: T005
+  Depends on: T005, T006a
   Requirements: spec.md R5; D3
   Scope: The saved position in the history, the mark in the title, the question for Close, Quit, New and Load, Escape, the `discard` argument for automation. KI-0030. The amendments of ADR-0018 and ADR-0026 on Escape.
   Read: editor/edit_history.hpp, editor/editor_app.cpp (load, save, quit), engine/platform/include/aurore/platform/window.hpp, KI-0030.
