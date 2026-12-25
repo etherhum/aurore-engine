@@ -56,8 +56,27 @@ A mesh simplifier merges neighbouring triangles of one surface. It suits the tru
 - Meshes are decoded from their source at each load on a worker; no decoded data is cached. The sidecar records a content hash, which can name a cache entry.
 - [ADR-0037](../../../docs/decisions/ADR-0037-vegetation-gpu-driven-foliage.md) already names simplified meshes as the answer when the frame time misses its target.
 
+## The versions (T001)
+
+2026-12-25, M2 Pro. Triangles of each part's versions, and the error that chooses them:
+
+| Part | Original | About 1/4 | About 1/16 | About 1/64 | Time, Release / Debug |
+| --- | --- | --- | --- | --- | --- |
+| Small Tree, leaves | 1,939,380 | 482,661 (4 mm) | 121,211 (23 mm) | 30,302 (46 mm) | 2.4 s / 6.8 s, whole model |
+| Small Tree, branches | 94,814 | 22,578 (9 mm) | 5,706 (56 mm) | 1,385 (156 mm) | |
+| Small Tree, trunk | 28,293 | 7,072 (5 mm) | 1,767 (13 mm) | none: area | |
+| Fir Sapling A, twigs | 156,856 | 39,082 (3 mm) | 9,597 (13 mm) | 2,197 (32 mm) | 0.3 s / 1.4 s, the three firs |
+| Shrub | 156,012 | 38,904 (0.7 mm) | 9,603 (2 mm) | 2,422 (6 mm) | 0.1 s / 0.4 s |
+| Dandelion A | 23,542 | 5,827 (0.8 mm) | 1,471 (3 mm) | none: area | under 0.2 s, the five |
+| Fern B | 2,384 | 596 (11 mm) | 149 (62 mm) | 47 (389 mm) | under 0.1 s, the four |
+
+- **They stop early** when the area would change by more than 10% (trunk, dandelions, the wood of the firs) or when fewer than 16 triangles would remain (small ferns).
+- **At the distance where the error is one pixel** the pairs are hard to tell apart (original on the left, 1892x1082, 60 degrees). The number of foliage pixels stays within 20% of the original's. Fir twigs are about 10% darker from 1/16.
+- **Twigs and needles need different care.** When all pieces grew alike, the twigs of the fir stuck out of its outline.
+
+![Each version beside its original, at the distance where its error is one pixel](plant-versions.jpg)
+
 ## Not known yet
 
-- How long the simplification takes in Release and Debug, and what the smallest versions look like: T001.
 - Whether a direct change of version shows in the shadows: T003.
 - The frame times on the RX 7900 XTX: T005.

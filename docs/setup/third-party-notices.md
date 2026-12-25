@@ -59,3 +59,13 @@ dependency (AGENTS.md section 7).
 - **Licence:** ISC, copyright Lucide Icons and Contributors; the icons that come from Feather are MIT, copyright Cole Bemis:
   [Lucide-LICENSE.txt](../../assets/fonts/Lucide-LICENSE.txt) travels with the font.
 - **Alterations:** none.
+
+## meshoptimizer (added by 0050:T001, approved in ADR-0053, 2026-12-24)
+
+- **Use:** the simplified versions of plants (`engine/assets/src/plant_versions.cpp`); linked privately into `aurore_assets`.
+  No header of it is exposed by an Aurore header.
+- **Source:** the vcpkg port `meshoptimizer` 1.2 at the pinned baseline, which builds
+  [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer). Its `gltfpack` tool is not built.
+- **Licence:** MIT, copyright (c) 2016-2026 Arseny Kapoulkine. The port installs the text as its `copyright` file. A copy of
+  the library must come with it.
+- **Alterations:** none; the port patches only the build of `gltfpack`.
