@@ -46,7 +46,7 @@ bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
     if (!registry.valid(selected) || !registry.has<world::Transform>(selected) ||
         !registry.has<world::WorldTransform>(selected)) {
         if (g_dragged_scale) { // the target vanished mid-drag: close the interaction
-            history.end_transform_edit(registry);
+            history.end_edit<world::Transform>(registry);
             g_dragged_scale.reset();
         }
         return false;
@@ -65,14 +65,14 @@ bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
     const bool owns_pointer = active || (handles && kit::gizmo_hovered());
     if (!active) {
         if (g_dragged_scale) { // drag ended: one entry for the whole drag
-            history.end_transform_edit(registry);
+            history.end_edit<world::Transform>(registry);
             g_dragged_scale.reset();
         }
         return owns_pointer;
     }
     world::Transform& transform = registry.get<world::Transform>(selected);
     if (!g_dragged_scale) { // drag started: the Transform is still the pre-drag value here
-        history.begin_transform_edit(registry, selected);
+        history.begin_edit<world::Transform>(registry, selected);
         g_dragged_scale = transform.scale;
     }
 

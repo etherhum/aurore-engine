@@ -1,5 +1,7 @@
 #include "fog_authoring.hpp"
 
+#include <aurore/world/fields.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -20,11 +22,13 @@ bool clamp_finite(float& value, float low, float high) {
 // Brings `fog` into the range the scene loader accepts; false when a value is not finite.
 bool clamp_fog(world::FogSettings& fog) {
     bool finite =
-        clamp_finite(fog.density, 0.0F, kMaxAuthoredFogDensity) && std::isfinite(fog.base_height) &&
-        clamp_finite(fog.height_falloff, 0.0F, kMaxAuthoredFogHeightFalloff) &&
+        clamp_finite(fog.density, 0.0F, world::kMaxAuthoredFogDensity) &&
+        std::isfinite(fog.base_height) &&
+        clamp_finite(fog.height_falloff, 0.0F, world::kMaxAuthoredFogHeightFalloff) &&
         clamp_finite(fog.anisotropy, -world::kFogMaxAnisotropy, world::kFogMaxAnisotropy) &&
         clamp_finite(fog.noise_strength, 0.0F, 1.0F) &&
-        clamp_finite(fog.noise_scale, kMinAuthoredFogNoiseScale, kMaxAuthoredFogNoiseScale) &&
+        clamp_finite(fog.noise_scale, world::kMinAuthoredFogNoiseScale,
+                     world::kMaxAuthoredFogNoiseScale) &&
         clamp_finite(fog.volumetric_distance, world::kFogMinVolumetricDistance,
                      world::kFogMaxVolumetricDistance);
     for (float& channel : fog.albedo) {

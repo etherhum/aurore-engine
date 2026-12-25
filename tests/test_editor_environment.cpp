@@ -175,15 +175,15 @@ TEST_CASE("another edit, another interaction or an undo ends the environment int
 
     // Beginning another interaction ends this one, and so does an undo.
     history.begin_environment_edit(scene.registry());
-    history.begin_transform_edit(scene.registry(), entity);
+    history.begin_edit<aurore::world::Transform>(scene.registry(), entity);
     CHECK_FALSE(history.environment_edit_open());
-    history.cancel_transform_edit();
+    history.cancel_edit();
     history.begin_environment_edit(scene.registry());
     REQUIRE(history.undo(scene, selection));
     CHECK_FALSE(history.environment_edit_open());
     history.begin_environment_edit(scene.registry());
     scene.registry().emplace<world::Light>(entity, world::Light{});
-    history.begin_light_edit(scene.registry(), entity);
+    history.begin_edit<aurore::world::Light>(scene.registry(), entity);
     CHECK_FALSE(history.environment_edit_open());
 }
 

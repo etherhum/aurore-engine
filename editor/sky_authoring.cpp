@@ -1,6 +1,7 @@
 #include "sky_authoring.hpp"
 
 #include <aurore/core/light_units.hpp>
+#include <aurore/world/fields.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +31,7 @@ void set_scene_sky(scene_io::Scene& scene, EditHistory& history,
             return;
         }
         clamped->aerosol_density =
-            std::clamp(clamped->aerosol_density, 0.0F, kMaxAuthoredAerosolDensity);
+            std::clamp(clamped->aerosol_density, 0.0F, world::kMaxAuthoredAerosolDensity);
         for (float& channel : clamped->ground_albedo) {
             if (!std::isfinite(channel)) {
                 return;

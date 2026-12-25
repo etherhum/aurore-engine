@@ -2,8 +2,6 @@
 
 #include <aurore/world/camera_eligibility.hpp>
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <format>
 
@@ -12,10 +10,6 @@
 namespace aurore::editor {
 
 namespace {
-
-[[nodiscard]] float clamp_finite(float value, float fallback, float low, float high) noexcept {
-    return std::clamp(std::isfinite(value) ? value : fallback, low, high);
-}
 
 // Applies `after` to the entity's physics and Play components and records it as one entry.
 bool apply_and_record(ecs::Registry& registry, EditHistory& history, ecs::Entity entity,
@@ -29,35 +23,6 @@ bool apply_and_record(ecs::Registry& registry, EditHistory& history, ecs::Entity
 }
 
 } // namespace
-
-void clamp_camera(world::Camera& camera) noexcept {
-    const world::Camera defaults{};
-    camera.fov_degrees = clamp_finite(camera.fov_degrees, defaults.fov_degrees,
-                                      world::kMinCameraFovDegrees, world::kMaxCameraFovDegrees);
-    camera.near_plane = clamp_finite(camera.near_plane, defaults.near_plane, kMinCameraNearPlane,
-                                     kMaxCameraNearPlane);
-    camera.far_plane = std::max(
-        clamp_finite(camera.far_plane, defaults.far_plane, kMinCameraNearPlane, kMaxCameraFarPlane),
-        camera.near_plane + kMinCameraPlaneGap);
-    camera.distance = clamp_finite(camera.distance, defaults.distance, world::kMinCameraDistance,
-                                   world::kMaxCameraDistance);
-    camera.pivot_height = clamp_finite(camera.pivot_height, defaults.pivot_height, 0.0F,
-                                       world::kMaxCameraPivotHeight);
-    camera.min_pitch_degrees = clamp_finite(
-        camera.min_pitch_degrees, defaults.min_pitch_degrees, -world::kMaxCameraPitchDegrees,
-        world::kMaxCameraPitchDegrees - kMinCameraPitchGapDegrees);
-    camera.max_pitch_degrees =
-        std::max(clamp_finite(camera.max_pitch_degrees, defaults.max_pitch_degrees,
-                              -world::kMaxCameraPitchDegrees, world::kMaxCameraPitchDegrees),
-                 camera.min_pitch_degrees + kMinCameraPitchGapDegrees);
-    camera.sensitivity = clamp_finite(camera.sensitivity, defaults.sensitivity,
-                                      kMinCameraSensitivity, world::kMaxCameraSensitivity);
-    camera.follow_damping = clamp_finite(camera.follow_damping, defaults.follow_damping, 0.0F,
-                                         world::kMaxCameraFollowDamping);
-    camera.collision_radius =
-        clamp_finite(camera.collision_radius, defaults.collision_radius, kMinCameraCollisionRadius,
-                     world::kMaxCameraCollisionRadius);
-}
 
 bool add_camera(ecs::Registry& registry, EditHistory& history, ecs::Entity entity) {
     if (!registry.valid(entity) || registry.has<world::Camera>(entity)) {

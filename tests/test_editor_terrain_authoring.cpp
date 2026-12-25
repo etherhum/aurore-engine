@@ -176,18 +176,18 @@ TEST_CASE("settings interactions are one undo step that keeps the terrain's data
     const Terrain original = terrain_of(scene, entity);
 
     // One drag: several frames of changes, one entry.
-    history.begin_terrain_edit(scene.registry(), entity, terrain_of(scene, entity));
+    history.begin_edit<aurore::world::Terrain>(scene.registry(), entity, terrain_of(scene, entity));
     terrain_of(scene, entity).spacing = 1.5F;
     terrain_of(scene, entity).spacing = 2.0F;
     terrain_of(scene, entity).layers[2].tiling_meters = 9.0F;
-    history.end_terrain_edit(scene.registry());
+    history.end_edit<aurore::world::Terrain>(scene.registry());
     CHECK(history.undo_count() == 1);
     // A settings entry holds no heights or weights.
     CHECK(history.undo_bytes() < original.heights.size());
 
     // A drag that changes nothing records nothing.
-    history.begin_terrain_edit(scene.registry(), entity, terrain_of(scene, entity));
-    history.end_terrain_edit(scene.registry());
+    history.begin_edit<aurore::world::Terrain>(scene.registry(), entity, terrain_of(scene, entity));
+    history.end_edit<aurore::world::Terrain>(scene.registry());
     CHECK(history.undo_count() == 1);
 
     REQUIRE(history.undo(scene, selection));

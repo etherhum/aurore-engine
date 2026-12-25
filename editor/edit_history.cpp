@@ -75,6 +75,33 @@ void write_optional(ecs::Registry& registry, ecs::Entity entity,
     }
 }
 
+// What an interaction with a value captures: a terrain and a vegetation without their data.
+template <typename T> [[nodiscard]] const T& edited_part(const T& value) {
+    return value;
+}
+[[nodiscard]] world::Terrain edited_part(const world::Terrain& terrain) {
+    return terrain_settings(terrain);
+}
+[[nodiscard]] world::Vegetation edited_part(const world::Vegetation& vegetation) {
+    return vegetation_settings(vegetation);
+}
+
+void write_setting(scene_io::Scene& scene, const std::optional<world::EnvironmentSettings>& value) {
+    scene.set_environment(value);
+}
+void write_setting(scene_io::Scene& scene, const world::ExposureSettings& value) {
+    scene.set_exposure(value);
+}
+void write_setting(scene_io::Scene& scene, const std::optional<world::SkySettings>& value) {
+    scene.set_sky(value);
+}
+void write_setting(scene_io::Scene& scene, const std::optional<world::FogSettings>& value) {
+    scene.set_fog(value);
+}
+void write_setting(scene_io::Scene& scene, const world::WindSettings& value) {
+    scene.set_wind(value);
+}
+
 [[nodiscard]] bool valid_or_null(const ecs::Registry& registry, ecs::Entity entity) noexcept {
     return entity == ecs::kNullEntity || registry.valid(entity);
 }
@@ -234,14 +261,92 @@ void apply_terrain_settings(world::Terrain& target, const world::Terrain& settin
 EditHistory::EditHistory(EditHistoryLimits limits) : limits_(limits) {}
 
 void EditHistory::finish_interactions(const ecs::Registry& registry) {
-    end_transform_edit(registry);
-    end_light_edit(registry);
-    end_physics_edit(registry);
-    end_terrain_edit(registry);
-    end_vegetation_edit(registry);
-    end_material_edit();
+    end_edit<world::Transform>(registry);
+    end_edit<world::Light>(registry);
+    end_edit<PhysicsState>(registry);
+    end_edit<world::Terrain>(registry);
+    end_edit<world::Vegetation>(registry);
+    end_edit<assets::MaterialAsset>(registry);
     end_environment_edit();
 }
+
+template <typename T>
+std::optional<T> EditHistory::current(const ecs::Registry& registry,
+                                      const EditTarget<T>& target) const {
+    if constexpr (std::is_same_v<T, assets::MaterialAsset>) {
+        return material_applier_ != nullptr ? material_applier_->current(target) : std::nullopt;
+    } else if (!registry.valid(target)) {
+        return std::nullopt;
+    } else if constexpr (std::is_same_v<T, PhysicsState>) {
+        return capture_physics(registry, target);
+    } else if (!registry.has<T>(target)) {
+        return std::nullopt;
+    } else {
+        return edited_part(registry.get<T>(target));
+    }
+}
+
+template <typename T>
+void EditHistory::begin_edit(const ecs::Registry& registry, const EditTarget<T>& target) {
+    if (const std::optional<T> value = current<T>(registry, target)) {
+        begin_edit<T>(registry, target, *value);
+    } else {
+        end_edit<T>(registry);
+    }
+}
+
+template <typename T>
+void EditHistory::begin_edit(const ecs::Registry& registry, const EditTarget<T>& target,
+                             const T& before) {
+    finish_interactions(registry);
+    if (current<T>(registry, target).has_value()) {
+        open_edit_ = OpenEdit<T>{.target = target, .before = edited_part(before)};
+    }
+}
+
+template <typename T> void EditHistory::end_edit(const ecs::Registry& registry) {
+    auto* const open = std::get_if<OpenEdit<T>>(&open_edit_);
+    if (open == nullptr) {
+        return;
+    }
+    const OpenEdit<T> edit = std::move(*open);
+    open_edit_ = std::monostate{};
+    const std::optional<T> now = current<T>(registry, edit.target);
+    if (!now.has_value()) {
+        return;
+    }
+    if constexpr (std::is_same_v<T, world::Transform>) {
+        record_transform(edit.target, edit.before, *now);
+    } else if constexpr (std::is_same_v<T, world::Light>) {
+        record_light(edit.target, edit.before, *now);
+    } else if constexpr (std::is_same_v<T, PhysicsState>) {
+        record_physics(edit.target, edit.before, *now);
+    } else if constexpr (std::is_same_v<T, world::Terrain>) {
+        record_terrain_settings(edit.target, edit.before, *now);
+    } else if constexpr (std::is_same_v<T, world::Vegetation>) {
+        record_vegetation_settings(edit.target, edit.before, *now);
+    } else {
+        static_assert(std::is_same_v<T, assets::MaterialAsset>);
+        record_material(edit.target, edit.before, *now);
+    }
+}
+
+void EditHistory::cancel_edit() noexcept {
+    open_edit_ = std::monostate{};
+}
+
+#define AURORE_EDITED_VALUE(T)                                                                     \
+    template void EditHistory::begin_edit<T>(const ecs::Registry&, const EditTarget<T>&);          \
+    template void EditHistory::begin_edit<T>(const ecs::Registry&, const EditTarget<T>&,           \
+                                             const T&);                                            \
+    template void EditHistory::end_edit<T>(const ecs::Registry&)
+AURORE_EDITED_VALUE(world::Transform);
+AURORE_EDITED_VALUE(world::Light);
+AURORE_EDITED_VALUE(PhysicsState);
+AURORE_EDITED_VALUE(world::Terrain);
+AURORE_EDITED_VALUE(world::Vegetation);
+AURORE_EDITED_VALUE(assets::MaterialAsset);
+#undef AURORE_EDITED_VALUE
 
 void EditHistory::record_transform(ecs::Entity entity, const world::Transform& before,
                                    const world::Transform& after) {
@@ -257,7 +362,7 @@ void EditHistory::record_exact_transform(ecs::Entity entity, const world::Transf
         before.scale == after.scale) {
         return;
     }
-    push(TransformEdit{.entity = entity, .before = before, .after = after});
+    push(ComponentEdit<world::Transform>{.entity = entity, .before = before, .after = after});
 }
 
 void EditHistory::record_mesh_renderer(ecs::Entity entity, const world::MeshRenderer& before,
@@ -265,7 +370,7 @@ void EditHistory::record_mesh_renderer(ecs::Entity entity, const world::MeshRend
     if (before.mesh == after.mesh && before.first_index == after.first_index) {
         return;
     }
-    push(MeshRendererEdit{.entity = entity, .before = before, .after = after});
+    push(ComponentEdit<world::MeshRenderer>{.entity = entity, .before = before, .after = after});
 }
 
 void EditHistory::record_name(ecs::Entity entity, std::optional<std::string> before,
@@ -284,82 +389,12 @@ void EditHistory::record_reparent(ecs::Entity entity, const ParentSlot& before,
     push(ReparentEdit{.entity = entity, .before = before, .after = after});
 }
 
-void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity) {
-    if (registry.valid(entity) && registry.has<world::Transform>(entity)) {
-        begin_transform_edit(registry, entity, registry.get<world::Transform>(entity));
-    } else {
-        end_transform_edit(registry);
-    }
-}
-
-void EditHistory::begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity,
-                                       const world::Transform& before) {
-    finish_interactions(registry);
-    if (registry.valid(entity) && registry.has<world::Transform>(entity)) {
-        open_edit_ = OpenTransformEdit{.entity = entity, .before = before};
-    }
-}
-
-void EditHistory::end_transform_edit(const ecs::Registry& registry) {
-    if (!open_edit_.has_value()) {
-        return;
-    }
-    const OpenTransformEdit open = *open_edit_;
-    open_edit_.reset();
-    if (registry.valid(open.entity) && registry.has<world::Transform>(open.entity)) {
-        record_transform(open.entity, open.before, registry.get<world::Transform>(open.entity));
-    }
-}
-
-void EditHistory::cancel_transform_edit() noexcept {
-    open_edit_.reset();
-}
-
-bool EditHistory::transform_edit_open() const noexcept {
-    return open_edit_.has_value();
-}
-
 void EditHistory::record_light(ecs::Entity entity, const world::Light& before,
                                const world::Light& after) {
     if (same_light(before, after)) {
         return;
     }
-    push(LightEdit{.entity = entity, .before = before, .after = after});
-}
-
-void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity entity) {
-    if (registry.valid(entity) && registry.has<world::Light>(entity)) {
-        begin_light_edit(registry, entity, registry.get<world::Light>(entity));
-    } else {
-        end_light_edit(registry);
-    }
-}
-
-void EditHistory::begin_light_edit(const ecs::Registry& registry, ecs::Entity entity,
-                                   const world::Light& before) {
-    finish_interactions(registry);
-    if (registry.valid(entity) && registry.has<world::Light>(entity)) {
-        open_light_edit_ = OpenLightEdit{.entity = entity, .before = before};
-    }
-}
-
-void EditHistory::end_light_edit(const ecs::Registry& registry) {
-    if (!open_light_edit_.has_value()) {
-        return;
-    }
-    const OpenLightEdit open = *open_light_edit_;
-    open_light_edit_.reset();
-    if (registry.valid(open.entity) && registry.has<world::Light>(open.entity)) {
-        record_light(open.entity, open.before, registry.get<world::Light>(open.entity));
-    }
-}
-
-void EditHistory::cancel_light_edit() noexcept {
-    open_light_edit_.reset();
-}
-
-bool EditHistory::light_edit_open() const noexcept {
-    return open_light_edit_.has_value();
+    push(ComponentEdit<world::Light>{.entity = entity, .before = before, .after = after});
 }
 
 void EditHistory::record_physics(ecs::Entity entity, const PhysicsState& before,
@@ -368,41 +403,6 @@ void EditHistory::record_physics(ecs::Entity entity, const PhysicsState& before,
         return;
     }
     push(PhysicsEdit{.entity = entity, .before = before, .after = after});
-}
-
-void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity) {
-    if (registry.valid(entity)) {
-        begin_physics_edit(registry, entity, capture_physics(registry, entity));
-    } else {
-        end_physics_edit(registry);
-    }
-}
-
-void EditHistory::begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity,
-                                     const PhysicsState& before) {
-    finish_interactions(registry);
-    if (registry.valid(entity)) {
-        open_physics_edit_ = OpenPhysicsEdit{.entity = entity, .before = before};
-    }
-}
-
-void EditHistory::end_physics_edit(const ecs::Registry& registry) {
-    if (!open_physics_edit_.has_value()) {
-        return;
-    }
-    const OpenPhysicsEdit open = *open_physics_edit_;
-    open_physics_edit_.reset();
-    if (registry.valid(open.entity)) {
-        record_physics(open.entity, open.before, capture_physics(registry, open.entity));
-    }
-}
-
-void EditHistory::cancel_physics_edit() noexcept {
-    open_physics_edit_.reset();
-}
-
-bool EditHistory::physics_edit_open() const noexcept {
-    return open_physics_edit_.has_value();
 }
 
 void EditHistory::record_terrain(ecs::Entity entity, std::optional<world::Terrain> before,
@@ -458,34 +458,6 @@ void EditHistory::record_terrain_settings(ecs::Entity entity, const world::Terra
                      .after = std::move(settings_after),
                      .settings_only = true,
                      .plants = {}});
-}
-
-void EditHistory::begin_terrain_edit(const ecs::Registry& registry, ecs::Entity entity,
-                                     const world::Terrain& before) {
-    finish_interactions(registry);
-    if (registry.valid(entity) && registry.has<world::Terrain>(entity)) {
-        open_terrain_edit_ = OpenTerrainEdit{.entity = entity, .before = terrain_settings(before)};
-    }
-}
-
-void EditHistory::end_terrain_edit(const ecs::Registry& registry) {
-    if (!open_terrain_edit_.has_value()) {
-        return;
-    }
-    const OpenTerrainEdit open = std::move(*open_terrain_edit_);
-    open_terrain_edit_.reset();
-    if (registry.valid(open.entity) && registry.has<world::Terrain>(open.entity)) {
-        record_terrain_settings(open.entity, open.before,
-                                registry.get<world::Terrain>(open.entity));
-    }
-}
-
-void EditHistory::cancel_terrain_edit() noexcept {
-    open_terrain_edit_.reset();
-}
-
-bool EditHistory::terrain_edit_open() const noexcept {
-    return open_terrain_edit_.has_value();
 }
 
 void EditHistory::attach_plant_heights(ecs::Entity vegetation,
@@ -544,35 +516,6 @@ void EditHistory::record_vegetation_settings(ecs::Entity entity, const world::Ve
                         .settings_only = true});
 }
 
-void EditHistory::begin_vegetation_edit(const ecs::Registry& registry, ecs::Entity entity,
-                                        const world::Vegetation& before) {
-    finish_interactions(registry);
-    if (registry.valid(entity) && registry.has<world::Vegetation>(entity)) {
-        open_vegetation_edit_ =
-            OpenVegetationEdit{.entity = entity, .before = vegetation_settings(before)};
-    }
-}
-
-void EditHistory::end_vegetation_edit(const ecs::Registry& registry) {
-    if (!open_vegetation_edit_.has_value()) {
-        return;
-    }
-    const OpenVegetationEdit open = std::move(*open_vegetation_edit_);
-    open_vegetation_edit_.reset();
-    if (registry.valid(open.entity) && registry.has<world::Vegetation>(open.entity)) {
-        record_vegetation_settings(open.entity, open.before,
-                                   registry.get<world::Vegetation>(open.entity));
-    }
-}
-
-void EditHistory::cancel_vegetation_edit() noexcept {
-    open_vegetation_edit_.reset();
-}
-
-bool EditHistory::vegetation_edit_open() const noexcept {
-    return open_vegetation_edit_.has_value();
-}
-
 void EditHistory::record_vegetation_instances(ecs::Entity entity,
                                               const std::vector<world::PlantInstance>& before,
                                               const std::vector<world::PlantInstance>& after) {
@@ -621,106 +564,70 @@ void EditHistory::record_material(const core::AssetId& material,
     push(MaterialEdit{.material = material, .before = before, .after = after});
 }
 
-void EditHistory::begin_material_edit(const ecs::Registry& registry,
-                                      const core::AssetId& material) {
-    const std::optional<assets::MaterialAsset> current =
-        material_applier_ != nullptr ? material_applier_->current(material) : std::nullopt;
-    if (current.has_value()) {
-        begin_material_edit(registry, material, *current);
-    } else {
-        end_material_edit();
-    }
-}
-
-template <typename Edit, typename Value>
-void EditHistory::record_scene_setting(const Value& before, const Value& after) {
+template <typename Value>
+void EditHistory::record_setting(const Value& before, const Value& after) {
     if (before == after) {
         return;
     }
-    if (environment_open_ && environment_entry_live_ && !undo_stack_.empty()) {
+    using Edit = SettingEdit<Value>;
+    auto* const open = std::get_if<OpenSettingEdit>(&open_edit_);
+    if (open != nullptr && open->entry_live && !undo_stack_.empty()) {
         // The open interaction's entry is still the newest: extend it instead of pushing.
-        auto* entry = std::get_if<Edit>(&undo_stack_.back().entry);
-        if (entry != nullptr) {
+        if (auto* entry = std::get_if<Edit>(&undo_stack_.back().entry)) {
             entry->after = after;
             undo_stack_.back().state = ++last_state_;
             if (entry->before == entry->after) {
                 // A drag that came back to where it started leaves nothing to undo.
                 undo_bytes_ -= undo_stack_.back().bytes;
                 undo_stack_.pop_back();
-                environment_entry_live_ = false;
+                open->entry_live = false;
             }
             return;
         }
     }
     push(Edit{.before = before, .after = after});
-    environment_entry_live_ = environment_open_;
+    if (open != nullptr) {
+        open->entry_live = true;
+    }
 }
 
 void EditHistory::record_environment(const std::optional<world::EnvironmentSettings>& before,
                                      const std::optional<world::EnvironmentSettings>& after) {
-    record_scene_setting<EnvironmentEdit>(before, after);
+    record_setting(before, after);
 }
 
 void EditHistory::record_exposure(const world::ExposureSettings& before,
                                   const world::ExposureSettings& after) {
-    record_scene_setting<ExposureEdit>(before, after);
+    record_setting(before, after);
 }
 
 void EditHistory::record_sky(const std::optional<world::SkySettings>& before,
                              const std::optional<world::SkySettings>& after) {
-    record_scene_setting<SkyEdit>(before, after);
+    record_setting(before, after);
 }
 
 void EditHistory::record_fog(const std::optional<world::FogSettings>& before,
                              const std::optional<world::FogSettings>& after) {
-    record_scene_setting<FogEdit>(before, after);
+    record_setting(before, after);
 }
 
 void EditHistory::record_wind(const world::WindSettings& before, const world::WindSettings& after) {
-    record_scene_setting<WindEdit>(before, after);
+    record_setting(before, after);
 }
 
 void EditHistory::begin_environment_edit(const ecs::Registry& registry) {
     finish_interactions(registry);
-    environment_open_ = true;
+    open_edit_ = OpenSettingEdit{};
 }
 
 void EditHistory::end_environment_edit() noexcept {
-    environment_open_ = false;
-    environment_entry_live_ = false;
+    if (environment_edit_open()) {
+        open_edit_ = std::monostate{};
+    }
 }
 
 bool EditHistory::environment_edit_open() const noexcept {
-    return environment_open_;
-}
-
-void EditHistory::begin_material_edit(const ecs::Registry& registry, const core::AssetId& material,
-                                      const assets::MaterialAsset& before) {
-    finish_interactions(registry);
-    open_material_edit_ = OpenMaterialEdit{.material = material, .before = before};
-}
-
-void EditHistory::end_material_edit() {
-    if (!open_material_edit_.has_value()) {
-        return;
-    }
-    const OpenMaterialEdit open = *open_material_edit_;
-    open_material_edit_.reset();
-    if (material_applier_ == nullptr) {
-        return;
-    }
-    if (const std::optional<assets::MaterialAsset> now =
-            material_applier_->current(open.material)) {
-        record_material(open.material, open.before, *now);
-    }
-}
-
-void EditHistory::cancel_material_edit() noexcept {
-    open_material_edit_.reset();
-}
-
-bool EditHistory::material_edit_open() const noexcept {
-    return open_material_edit_.has_value();
+    return std::holds_alternative<OpenSettingEdit>(open_edit_);
 }
 
 ecs::Entity EditHistory::create(scene_io::Scene& current_scene, SelectionState& selection,
@@ -825,39 +732,23 @@ void EditHistory::clear() noexcept {
     undo_stack_.clear();
     redo_stack_.clear();
     undo_bytes_ = 0;
-    open_edit_.reset();
-    open_light_edit_.reset();
-    open_physics_edit_.reset();
-    open_terrain_edit_.reset();
-    open_vegetation_edit_.reset();
-    open_material_edit_.reset();
-    environment_open_ = false;
-    environment_entry_live_ = false;
+    open_edit_ = std::monostate{};
     base_ = ++last_state_;
 }
 
 void EditHistory::push(Entry entry) {
     ++pushes_;
-    redo_stack_.clear();             // a new edit after an undo starts a new branch
-    environment_entry_live_ = false; // the newest entry is not the open interaction's any more
+    redo_stack_.clear(); // a new edit after an undo starts a new branch
+    if (auto* open = std::get_if<OpenSettingEdit>(&open_edit_)) {
+        open->entry_live = false; // the newest entry is not the open interaction's any more
+    }
     Stored stored{.entry = std::move(entry), .bytes = sizeof(Stored), .state = ++last_state_};
     stored.bytes += std::visit(
         Overloaded{
-            [](const TransformEdit&) -> std::size_t { return 0; },
-            [](const MeshRendererEdit&) -> std::size_t { return 0; },
+            [](const auto&) -> std::size_t { return 0; },
             [](const NameEdit& edit) -> std::size_t {
                 return edit.before.value_or("").size() + edit.after.value_or("").size();
             },
-            [](const ReparentEdit&) -> std::size_t { return 0; },
-            [](const LightEdit&) -> std::size_t { return 0; },
-            [](const MaterialAssignmentEdit&) -> std::size_t { return 0; },
-            [](const MaterialEdit&) -> std::size_t { return 0; },
-            [](const EnvironmentEdit&) -> std::size_t { return 0; },
-            [](const ExposureEdit&) -> std::size_t { return 0; },
-            [](const SkyEdit&) -> std::size_t { return 0; },
-            [](const FogEdit&) -> std::size_t { return 0; },
-            [](const WindEdit&) -> std::size_t { return 0; },
-            [](const PhysicsEdit&) -> std::size_t { return 0; },
             [](const TerrainEdit& edit) -> std::size_t {
                 return terrain_bytes(edit.before) + terrain_bytes(edit.after) +
                        (edit.plants.changes.size() * sizeof(PlantHeightChange));
@@ -909,19 +800,11 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
     // precondition leaves the scene untouched.
     const bool applied = std::visit(
         Overloaded{
-            [&](TransformEdit& edit) {
-                if (!registry.valid(edit.entity) || !registry.has<world::Transform>(edit.entity)) {
+            [&]<typename Component>(ComponentEdit<Component>& edit) {
+                if (!registry.valid(edit.entity) || !registry.has<Component>(edit.entity)) {
                     return false;
                 }
-                registry.get<world::Transform>(edit.entity) = undoing ? edit.before : edit.after;
-                selection.select(registry, edit.entity);
-                return true;
-            },
-            [&](MeshRendererEdit& edit) {
-                if (!registry.has<world::MeshRenderer>(edit.entity)) {
-                    return false;
-                }
-                registry.get<world::MeshRenderer>(edit.entity) = undoing ? edit.before : edit.after;
+                registry.get<Component>(edit.entity) = undoing ? edit.before : edit.after;
                 selection.select(registry, edit.entity);
                 return true;
             },
@@ -931,14 +814,6 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                 }
                 const std::optional<std::string>& value = undoing ? edit.before : edit.after;
                 static_cast<void>(set_entity_name(registry, edit.entity, value.value_or("")));
-                selection.select(registry, edit.entity);
-                return true;
-            },
-            [&](LightEdit& edit) {
-                if (!registry.valid(edit.entity) || !registry.has<world::Light>(edit.entity)) {
-                    return false;
-                }
-                registry.get<world::Light>(edit.entity) = undoing ? edit.before : edit.after;
                 selection.select(registry, edit.entity);
                 return true;
             },
@@ -1106,24 +981,8 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                 return material_applier_ != nullptr &&
                        material_applier_->apply(edit.material, undoing ? edit.before : edit.after);
             },
-            [&](EnvironmentEdit& edit) {
-                current_scene.set_environment(undoing ? edit.before : edit.after);
-                return true;
-            },
-            [&](ExposureEdit& edit) {
-                current_scene.set_exposure(undoing ? edit.before : edit.after);
-                return true;
-            },
-            [&](SkyEdit& edit) {
-                current_scene.set_sky(undoing ? edit.before : edit.after);
-                return true;
-            },
-            [&](FogEdit& edit) {
-                current_scene.set_fog(undoing ? edit.before : edit.after);
-                return true;
-            },
-            [&](WindEdit& edit) {
-                current_scene.set_wind(undoing ? edit.before : edit.after);
+            [&]<typename Value>(SettingEdit<Value>& edit) {
+                write_setting(current_scene, undoing ? edit.before : edit.after);
                 return true;
             },
             [&](ReparentEdit& edit) {
@@ -1228,29 +1087,14 @@ void EditHistory::rewrite_handles(const std::vector<HandleRemap>& remap) {
     };
     const auto fix_entry = [&](Entry& entry) {
         std::visit(Overloaded{
-                       [&](TransformEdit& edit) { fix(edit.entity); },
-                       [&](MeshRendererEdit& edit) { fix(edit.entity); },
-                       [&](NameEdit& edit) { fix(edit.entity); },
-                       [&](LightEdit& edit) { fix(edit.entity); },
-                       [&](PhysicsEdit& edit) { fix(edit.entity); },
-                       [&](TerrainEdit& edit) {
-                           fix(edit.entity);
-                           fix(edit.plants.vegetation);
+                       [&](auto& edit) {
+                           if constexpr (requires { edit.entity; }) {
+                               fix(edit.entity);
+                           }
+                           if constexpr (requires { edit.plants; }) {
+                               fix(edit.plants.vegetation);
+                           }
                        },
-                       [&](TerrainHeightsEdit& edit) {
-                           fix(edit.entity);
-                           fix(edit.plants.vegetation);
-                       },
-                       [&](TerrainWeightsEdit& edit) { fix(edit.entity); },
-                       [&](VegetationEdit& edit) { fix(edit.entity); },
-                       [&](VegetationInstancesEdit& edit) { fix(edit.entity); },
-                       [&](MaterialAssignmentEdit& edit) { fix(edit.entity); },
-                       [](MaterialEdit&) {},
-                       [](EnvironmentEdit&) {},
-                       [](ExposureEdit&) {},
-                       [](SkyEdit&) {},
-                       [](FogEdit&) {},
-                       [](WindEdit&) {},
                        [&](ReparentEdit& edit) {
                            fix(edit.entity);
                            fix(edit.before.parent);

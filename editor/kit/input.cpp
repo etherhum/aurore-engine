@@ -66,6 +66,10 @@ bool any_item_active() {
     return ImGui::IsAnyItemActive();
 }
 
+std::uint32_t item_name(const char* label) {
+    return ImGui::GetID(label);
+}
+
 bool window_hovered(bool during_drag) {
     return ImGui::IsWindowHovered(hover_flags(during_drag));
 }

@@ -1,4 +1,5 @@
 add_library(aurore_world STATIC
+    src/fields.cpp
     src/hierarchy.cpp
     src/world_transform.cpp
     src/physics_eligibility.cpp

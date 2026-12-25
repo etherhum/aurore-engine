@@ -41,14 +41,6 @@ ColliderShapeKind collider_shape_kind(const world::Collider& collider) noexcept 
                                                                         : ColliderShapeKind::Box;
 }
 
-void clamp_rigid_body(world::RigidBody& rigid_body) noexcept {
-    const world::RigidBody defaults{};
-    rigid_body.mass = clamp_finite(rigid_body.mass, defaults.mass, kMinMass, kMaxMass);
-    rigid_body.friction = clamp_finite(rigid_body.friction, defaults.friction, 0.0F, kMaxFriction);
-    rigid_body.restitution =
-        clamp_finite(rigid_body.restitution, defaults.restitution, 0.0F, kMaxRestitution);
-}
-
 void clamp_collider(world::Collider& collider) noexcept {
     for (int axis = 0; axis < 3; ++axis) {
         collider.center[axis] =
@@ -63,24 +55,6 @@ void clamp_collider(world::Collider& collider) noexcept {
         sphere->radius =
             clamp_finite(sphere->radius, kDefaultColliderSize, kMinColliderSize, kMaxColliderSize);
     }
-}
-
-void clamp_character(world::CharacterController& controller) noexcept {
-    const world::CharacterController defaults{};
-    controller.radius =
-        clamp_finite(controller.radius, defaults.radius, kMinCharacterRadius, kMaxCharacterRadius);
-    controller.height = std::max(clamp_finite(controller.height, defaults.height,
-                                              2.0F * kMinCharacterRadius, kMaxCharacterHeight),
-                                 2.0F * controller.radius);
-    controller.walk_speed = clamp_finite(controller.walk_speed, defaults.walk_speed, 0.0F,
-                                         world::kMaxCharacterWalkSpeed);
-    controller.jump_height =
-        clamp_finite(controller.jump_height, defaults.jump_height, 0.0F, kMaxCharacterJumpHeight);
-    controller.max_slope_degrees =
-        clamp_finite(controller.max_slope_degrees, defaults.max_slope_degrees,
-                     kMinCharacterSlopeDegrees, kMaxCharacterSlopeDegrees);
-    controller.step_height =
-        clamp_finite(controller.step_height, defaults.step_height, 0.0F, kMaxCharacterStepHeight);
 }
 
 std::optional<assets::MeshBounds> entity_mesh_bounds(const ecs::Registry& registry,
@@ -191,17 +165,6 @@ bool set_collider_shape(ecs::Registry& registry, EditHistory& history, ecs::Enti
     const PhysicsState before = capture_physics(registry, entity);
     PhysicsState after = before;
     after.collider = with_shape_kind(*before.collider, kind);
-    return apply_and_record(registry, history, entity, before, after);
-}
-
-bool set_motion_type(ecs::Registry& registry, EditHistory& history, ecs::Entity entity,
-                     physics::MotionType motion_type) {
-    if (!registry.valid(entity) || !registry.has<world::RigidBody>(entity)) {
-        return false;
-    }
-    const PhysicsState before = capture_physics(registry, entity);
-    PhysicsState after = before;
-    after.rigid_body->motion_type = motion_type;
     return apply_and_record(registry, history, entity, before, after);
 }
 

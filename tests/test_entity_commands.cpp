@@ -189,7 +189,7 @@ TEST_CASE("entity.set separates a light colour edit from an open Inspector inter
     auto& world = commands.world;
     auto& registry = world.scene.registry();
     const auto original = world.serialized();
-    world.history.begin_light_edit(registry, world.entity);
+    world.history.begin_edit<aurore::world::Light>(registry, world.entity);
     registry.get<world::Light>(world.entity).intensity = 128.0F;
     const auto scrubbed = world.serialized();
     REQUIRE(commands.set("Light", {{"color", {0.5, 0.75, 0.25}}}).ok());

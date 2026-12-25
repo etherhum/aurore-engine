@@ -13,6 +13,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -101,6 +102,12 @@ struct PlantHeightChange {
     bool operator==(const PlantHeightChange&) const = default;
 };
 
+// What an interaction edits: Transform, Light, PhysicsState, Terrain and Vegetation (their
+// settings) of an entity, or the values of a material asset.
+template <typename T>
+using EditTarget =
+    std::conditional_t<std::is_same_v<T, assets::MaterialAsset>, core::AssetId, ecs::Entity>;
+
 // The two bounds of the undo stack (ADR-0018 section 3): unmeasured initial constants, oldest
 // entries are evicted first and the newest entry is always kept, even if it alone exceeds
 // `max_bytes`. Tests use small values; the editor uses the defaults.
@@ -144,61 +151,39 @@ public:
     // command's changes out of the preceding drag or scrub.
     void finish_interactions(const ecs::Registry& registry);
 
-    // Interaction coalescing for transforms (one gizmo drag or Inspector scrub is one entry).
-    // begin captures the entity's Transform (or the given value, for a widget that may already
-    // have changed it this frame); end records one entry if the Transform changed since, and
-    // nothing otherwise (also when the entity is gone). A begin while another interaction is
-    // open first ends the open one. cancel drops the open interaction without recording.
-    // These take plain values, no ImGui.
-    void begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity);
-    void begin_transform_edit(const ecs::Registry& registry, ecs::Entity entity,
-                              const world::Transform& before);
-    void end_transform_edit(const ecs::Registry& registry);
-    void cancel_transform_edit() noexcept;
-    [[nodiscard]] bool transform_edit_open() const noexcept;
+    // One interaction (a drag of the gizmo or of a widget, or a typed value) is one entry, whatever
+    // it edits (T: see EditTarget). begin captures the present value (or takes the given one,
+    // for a widget that may already have changed it this frame). end records one entry if the value
+    // changed since, and nothing otherwise, also when its target is gone. At most one interaction
+    // of any kind is open: a begin first ends the open one, and so does an undo or a redo. end and
+    // edit_open speak of an interaction of T only; cancel drops the open one without recording.
+    template <typename T>
+    void begin_edit(const ecs::Registry& registry, const EditTarget<T>& target);
+    template <typename T>
+    void begin_edit(const ecs::Registry& registry, const EditTarget<T>& target, const T& before);
+    template <typename T> void end_edit(const ecs::Registry& registry);
+    void cancel_edit() noexcept;
+    template <typename T> [[nodiscard]] bool edit_open() const noexcept {
+        return std::holds_alternative<OpenEdit<T>>(open_edit_);
+    }
 
-    // The same interaction coalescing for the Light component (ADR-0020 section 7): one
-    // Inspector drag or typed value is one entry holding the Light before and after. At most one
-    // interaction of either kind is open: beginning one first ends the other, and an undo/redo
-    // ends whichever is open. Values only, no ImGui.
     void record_light(ecs::Entity entity, const world::Light& before, const world::Light& after);
-    void begin_light_edit(const ecs::Registry& registry, ecs::Entity entity);
-    void begin_light_edit(const ecs::Registry& registry, ecs::Entity entity,
-                          const world::Light& before);
-    void end_light_edit(const ecs::Registry& registry);
-    void cancel_light_edit() noexcept;
-    [[nodiscard]] bool light_edit_open() const noexcept;
 
     // Physics edits (ADR-0025 section 7, ADR-0028 section 4): one PhysicsEdit holds the entity's
     // RigidBody, Collider and CharacterController before and after an edit that was already
     // applied (add, remove, shape change, fit, motion type, or a value interaction). Replay writes
-    // the three components back, adding or removing them as the state says. The same interaction
-    // coalescing as the Light component: one drag or typed value is one entry, at most one
-    // interaction of any kind is open.
+    // the three components back, adding or removing them as the state says.
     void record_physics(ecs::Entity entity, const PhysicsState& before, const PhysicsState& after);
-    void begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity);
-    void begin_physics_edit(const ecs::Registry& registry, ecs::Entity entity,
-                            const PhysicsState& before);
-    void end_physics_edit(const ecs::Registry& registry);
-    void cancel_physics_edit() noexcept;
-    [[nodiscard]] bool physics_edit_open() const noexcept;
 
     // Terrain edits (ADR-0035 section 4, 0037:T003). A data edit holds the whole Terrain before and
     // after an edit that was already applied (nullopt: the component is absent): adding or removing
     // it, regenerating, importing, a new sample count and "apply rules"; its heights and weights
     // count against the byte bound. A settings edit holds only terrain_settings() and replays them
-    // onto the entity's existing terrain (apply_terrain_settings), keeping its data. The same
-    // interaction coalescing as the Light component: begin captures the settings, end records one
-    // settings edit if they changed; at most one interaction of any kind is open.
+    // onto the entity's existing terrain (apply_terrain_settings), keeping its data.
     void record_terrain(ecs::Entity entity, std::optional<world::Terrain> before,
                         std::optional<world::Terrain> after);
     void record_terrain_settings(ecs::Entity entity, const world::Terrain& before,
                                  const world::Terrain& after);
-    void begin_terrain_edit(const ecs::Registry& registry, ecs::Entity entity,
-                            const world::Terrain& before);
-    void end_terrain_edit(const ecs::Registry& registry);
-    void cancel_terrain_edit() noexcept;
-    [[nodiscard]] bool terrain_edit_open() const noexcept;
     // One sculpt stroke (ADR-0035 section 4, 0037:T003a): the heights of its dirty rectangle before
     // and after (row-major by z, rect.samples() each) on a terrain of `sample_count` samples per
     // side, so its cost scales with the stroke, not the terrain. Replaying writes the rectangle
@@ -225,17 +210,11 @@ public:
     // component edit holds the whole Vegetation before and after (nullopt: absent): adding or
     // removing it, removing a plant type (which removes its plants and renumbers the later types').
     // A settings edit holds only vegetation_settings() and replays them onto the existing
-    // component, keeping its instances; the same interaction coalescing as the Terrain (begin
-    // captures, end records one entry if they changed; at most one interaction of any kind open).
+    // component, keeping its instances.
     void record_vegetation(ecs::Entity entity, std::optional<world::Vegetation> before,
                            std::optional<world::Vegetation> after);
     void record_vegetation_settings(ecs::Entity entity, const world::Vegetation& before,
                                     const world::Vegetation& after);
-    void begin_vegetation_edit(const ecs::Registry& registry, ecs::Entity entity,
-                               const world::Vegetation& before);
-    void end_vegetation_edit(const ecs::Registry& registry);
-    void cancel_vegetation_edit() noexcept;
-    [[nodiscard]] bool vegetation_edit_open() const noexcept;
     // One fill or brush stroke (ADR-0037 section 4): the instances before and after it, held as the
     // removed ones (with their indices) and the appended ones, so its cost scales with what
     // changed. `after` is read as the instances of `before` that it keeps, in their order, then new
@@ -256,26 +235,13 @@ public:
     // such step). An edit whose before and after are equal records nothing.
     void record_material(const core::AssetId& material, const assets::MaterialAsset& before,
                          const assets::MaterialAsset& after);
-    // The same interaction coalescing as the Light component (one factor drag or typed value is
-    // one entry), at most one interaction of any kind open: beginning one first ends the others,
-    // and an undo/redo ends whichever is open. begin captures the applier's current values (or
-    // the given ones); end records one entry if the values changed since, and nothing otherwise
-    // (also without an applier or when the material is no longer resident).
-    void begin_material_edit(const ecs::Registry& registry, const core::AssetId& material);
-    void begin_material_edit(const ecs::Registry& registry, const core::AssetId& material,
-                             const assets::MaterialAsset& before);
-    void end_material_edit();
-    void cancel_material_edit() noexcept;
-    [[nodiscard]] bool material_edit_open() const noexcept;
-
     // Environment edits (ADR-0023 section 6): the scene-level environment (assign, clear,
     // intensity, yaw, visible) is one undo step per edit. A change that was already applied is
     // recorded with the value before and after it; a change whose values are equal records
     // nothing. A continuous interaction (an intensity or yaw drag) is bracketed by begin and end:
     // while it is open every recorded change merges into one entry, and a drag that returns to
-    // where it started leaves no entry. At most one interaction of any kind is open: beginning
-    // one first ends the others and any undo/redo ends this one; another recorded edit does not
-    // close the bracket but splits it (the next change then starts a new entry).
+    // where it started leaves no entry. Another recorded edit does not close the bracket but splits
+    // it (the next change then starts a new entry).
     void record_environment(const std::optional<world::EnvironmentSettings>& before,
                             const std::optional<world::EnvironmentSettings>& after);
     void begin_environment_edit(const ecs::Registry& registry);
@@ -369,15 +335,17 @@ public:
     }
 
 private:
-    struct TransformEdit {
+    // The value of a component that the entity keeps.
+    template <typename Component> struct ComponentEdit {
         ecs::Entity entity;
-        world::Transform before;
-        world::Transform after;
+        Component before;
+        Component after;
     };
-    struct MeshRendererEdit {
-        ecs::Entity entity;
-        world::MeshRenderer before;
-        world::MeshRenderer after;
+    // One of the scene's settings (ADR-0023 section 6 and later). No entity: replay writes the
+    // value into the Scene. The environment, the sky and the fog are optional.
+    template <typename Value> struct SettingEdit {
+        Value before;
+        Value after;
     };
     struct NameEdit {
         ecs::Entity entity;
@@ -404,11 +372,6 @@ private:
         ParentSlot slot;
         std::vector<ecs::Entity> children;
     };
-    struct LightEdit {
-        ecs::Entity entity;
-        world::Light before;
-        world::Light after;
-    };
     // The MaterialRef of an entity: a null id means the component is absent (ADR-0021 section 9).
     struct MaterialAssignmentEdit {
         ecs::Entity entity;
@@ -421,30 +384,6 @@ private:
         core::AssetId material;
         assets::MaterialAsset before;
         assets::MaterialAsset after;
-    };
-    // The scene's environment (ADR-0023 section 6): nullopt is "no environment". No entity
-    // handle and no asset reference to resolve: replay writes the value into the Scene.
-    struct EnvironmentEdit {
-        std::optional<world::EnvironmentSettings> before;
-        std::optional<world::EnvironmentSettings> after;
-    };
-    // The scene's exposure and sky (ADR-0033 section 6): written into the Scene like the
-    // environment.
-    struct ExposureEdit {
-        world::ExposureSettings before;
-        world::ExposureSettings after;
-    };
-    struct SkyEdit {
-        std::optional<world::SkySettings> before;
-        std::optional<world::SkySettings> after;
-    };
-    struct FogEdit {
-        std::optional<world::FogSettings> before;
-        std::optional<world::FogSettings> after;
-    };
-    struct WindEdit {
-        world::WindSettings before;
-        world::WindSettings after;
     };
     // The RigidBody, Collider and CharacterController of one entity (ADR-0025 section 7).
     struct PhysicsEdit {
@@ -501,11 +440,16 @@ private:
         std::vector<std::uint8_t> before;
         std::vector<std::uint8_t> after;
     };
-    using Entry = std::variant<TransformEdit, MeshRendererEdit, NameEdit, ReparentEdit, InsertEdit,
-                               DeleteEdit, LightEdit, MaterialAssignmentEdit, MaterialEdit,
-                               EnvironmentEdit, ExposureEdit, SkyEdit, FogEdit, WindEdit,
-                               PhysicsEdit, TerrainEdit, TerrainHeightsEdit, TerrainWeightsEdit,
-                               VegetationEdit, VegetationInstancesEdit>;
+    using Entry =
+        std::variant<ComponentEdit<world::Transform>, ComponentEdit<world::MeshRenderer>,
+                     ComponentEdit<world::Light>, NameEdit, ReparentEdit, InsertEdit, DeleteEdit,
+                     MaterialAssignmentEdit, MaterialEdit,
+                     SettingEdit<std::optional<world::EnvironmentSettings>>,
+                     SettingEdit<world::ExposureSettings>,
+                     SettingEdit<std::optional<world::SkySettings>>,
+                     SettingEdit<std::optional<world::FogSettings>>,
+                     SettingEdit<world::WindSettings>, PhysicsEdit, TerrainEdit, TerrainHeightsEdit,
+                     TerrainWeightsEdit, VegetationEdit, VegetationInstancesEdit>;
 
     struct Stored {
         Entry entry;
@@ -521,10 +465,24 @@ private:
     void push(Entry entry);
     // Records one scene-level setting change (environment, exposure, sky or fog), merging into the
     // open environment interaction's entry while it is the newest.
-    template <typename Edit, typename Value>
-    void record_scene_setting(const Value& before, const Value& after);
+    template <typename Value> void record_setting(const Value& before, const Value& after);
     bool replay(scene_io::Scene& current_scene, SelectionState& selection, bool undoing);
     void rewrite_handles(const std::vector<HandleRemap>& remap);
+
+    // The present value of what an interaction edits; nullopt when it is gone.
+    template <typename T>
+    [[nodiscard]] std::optional<T> current(const ecs::Registry& registry,
+                                           const EditTarget<T>& target) const;
+
+    template <typename T> struct OpenEdit {
+        EditTarget<T> target;
+        T before; // of a terrain and a vegetation, the settings only
+    };
+    // An interaction with the scene's settings: consecutive changes merge into the entry that it
+    // pushed first, while `entry_live` says that it is still the newest on the undo stack.
+    struct OpenSettingEdit {
+        bool entry_live = false;
+    };
 
     EditHistoryLimits limits_;
     std::deque<Stored> undo_stack_;  // oldest first
@@ -535,42 +493,11 @@ private:
     std::uint64_t base_ = 0; // the state before the oldest entry
     std::uint64_t saved_ = 0;
 
-    struct OpenTransformEdit {
-        ecs::Entity entity;
-        world::Transform before;
-    };
-    std::optional<OpenTransformEdit> open_edit_;
-    struct OpenLightEdit {
-        ecs::Entity entity;
-        world::Light before;
-    };
-    std::optional<OpenLightEdit> open_light_edit_;
-    struct OpenPhysicsEdit {
-        ecs::Entity entity;
-        PhysicsState before;
-    };
-    std::optional<OpenPhysicsEdit> open_physics_edit_;
-    struct OpenTerrainEdit {
-        ecs::Entity entity;
-        world::Terrain before; // settings only
-    };
-    std::optional<OpenTerrainEdit> open_terrain_edit_;
-    struct OpenVegetationEdit {
-        ecs::Entity entity;
-        world::Vegetation before; // settings only
-    };
-    std::optional<OpenVegetationEdit> open_vegetation_edit_;
-    struct OpenMaterialEdit {
-        core::AssetId material;
-        assets::MaterialAsset before;
-    };
-    std::optional<OpenMaterialEdit> open_material_edit_;
+    std::variant<std::monostate, OpenEdit<world::Transform>, OpenEdit<world::Light>,
+                 OpenEdit<PhysicsState>, OpenEdit<world::Terrain>, OpenEdit<world::Vegetation>,
+                 OpenEdit<assets::MaterialAsset>, OpenSettingEdit>
+        open_edit_;
     MaterialApplier* material_applier_ = nullptr;
-    // The environment interaction (ADR-0023 section 6): while it is open, consecutive changes
-    // merge into the one entry it pushed first; `environment_entry_live_` says that entry is
-    // still the newest on the undo stack.
-    bool environment_open_ = false;
-    bool environment_entry_live_ = false;
 };
 
 } // namespace aurore::editor

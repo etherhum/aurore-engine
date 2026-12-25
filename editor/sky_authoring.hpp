@@ -16,18 +16,14 @@ namespace aurore::editor {
 // brought into the range the scene loader accepts first, so what is authored saves and loads
 // unchanged; a value that cannot be (not a number) changes nothing.
 
-// The largest aerosol density the panel offers (the loader has no upper bound): thousands of
-// times the Earth's is enough to haze a courtyard (0035:T002a evidence).
-inline constexpr float kMaxAuthoredAerosolDensity = 10000.0F;
-
 // Writes `after` as the scene's exposure, its EV100 clamped to [core::kMinEv100,
 // core::kMaxEv100]. Nothing is recorded when it equals the current value or is not finite.
 void set_scene_exposure(scene_io::Scene& scene, EditHistory& history,
                         const world::ExposureSettings& after);
 
 // Writes `after` (nullopt: no computed sky) as the scene's sky, the aerosol density clamped to
-// [0, kMaxAuthoredAerosolDensity] and each ground albedo channel to [0, 1]. Nothing is recorded
-// when it equals the current value or a value is not finite.
+// [0, world::kMaxAuthoredAerosolDensity] and each ground albedo channel to [0, 1]. Nothing is
+// recorded when it equals the current value or a value is not finite.
 void set_scene_sky(scene_io::Scene& scene, EditHistory& history,
                    const std::optional<world::SkySettings>& after);
 

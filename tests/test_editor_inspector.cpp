@@ -19,6 +19,7 @@
 #include <fstream>
 #include <glm/ext/matrix_transform.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -48,6 +49,7 @@ constexpr float kWidth = 375.0F; // of the default layout in a window of 1600 un
 constexpr float kHeight = 1400.0F;
 constexpr float kRow = 18.0F; // less than a widget's height: none is missed
 constexpr int kRows = 76;
+constexpr float kSwatch = 185.0F;
 
 const std::filesystem::path kScenes =
     std::filesystem::path(AURORE_SOURCE_DIR) / "projects/Sandbox/Assets/Scenes";
@@ -160,6 +162,54 @@ struct Session {
     }
 };
 
+// Opens the picker of every colour that the panel shows and drags in it. Returns how many there
+// were.
+int drag_in_pickers(Session& session, Entity entity) {
+    int pickers = 0;
+    const std::string before = session.saved();
+    for (int row = 0; row < kRows; ++row) {
+        const float y = 30.0F + (static_cast<float>(row) * kRow);
+        CAPTURE(y);
+        session.selection.select(session.scene.registry(), entity);
+        session.click_outside();
+        const std::uint64_t recorded = session.history.pushes();
+        const std::size_t undoable = session.history.undo_count();
+        const auto click = [&] {
+            session.frame(kSwatch, y, false);
+            session.frame(kSwatch, y, true);
+            session.frame(kSwatch, y, false);
+            session.frame(kSwatch, y, false);
+        };
+        click(); // on the swatch, before the labels
+        const auto& open = GImGui->OpenPopupStack;
+        const ImGuiWindow* const popup = open.empty() ? nullptr : open.back().Window;
+        if (popup == nullptr) {
+            click(); // opens a section that the first one closed
+            session.click_outside();
+            while (session.history.undo_count() > undoable) { // a checkbox
+                REQUIRE(session.history.undo(session.scene, session.selection));
+            }
+            continue;
+        }
+        const ImVec2 at(popup->Pos.x + 60.0F, popup->Pos.y + 60.0F);
+        session.frame(at.x, at.y, false);
+        session.frame(at.x, at.y, true);
+        session.frame(at.x + 20.0F, at.y + 10.0F, true);
+        session.frame(at.x + 40.0F, at.y + 20.0F, true);
+        session.frame(at.x + 40.0F, at.y + 20.0F, false);
+        session.click_outside();
+        if (session.history.pushes() == recorded) {
+            continue; // a list
+        }
+        CHECK(session.history.pushes() == recorded + 1);
+        CHECK(session.saved() != before);
+        REQUIRE(session.history.undo(session.scene, session.selection));
+        CHECK(session.saved() == before);
+        ++pickers;
+    }
+    return pickers;
+}
+
 template <typename Component> Entity first_with(aurore::scene_io::Scene& scene) {
     for (auto [entity, component] : aurore::ecs::View<Component>(scene.registry())) {
         return entity;
@@ -213,6 +263,20 @@ TEST_CASE("with nothing selected, every drag on the scene's settings is at most 
     editor::enable_scene_fog(session.scene, session.history, true);
     // Sky: exposure, haze, ground. Fog: eight values and the colour. Wind: velocity, gustiness.
     CHECK(session.drag_over_panel(aurore::ecs::kNullEntity) >= 12);
+}
+
+TEST_CASE("a drag in the picker of a colour is one undo step", "[editor][ui]") {
+    Session session;
+    SECTION("a light") {
+        const Entity entity =
+            editor::create_light(session.scene, aurore::ecs::kNullEntity, world::LightType::Point);
+        CHECK(drag_in_pickers(session, entity) >= 1);
+    }
+    SECTION("the ground and the fog") {
+        editor::enable_scene_sky(session.scene, session.history, true);
+        editor::enable_scene_fog(session.scene, session.history, true);
+        CHECK(drag_in_pickers(session, aurore::ecs::kNullEntity) >= 2);
+    }
 }
 
 TEST_CASE("Rename puts the keyboard in the Name field and Enter records one step", "[editor][ui]") {
