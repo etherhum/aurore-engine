@@ -180,7 +180,7 @@ Status: APPROVED
   Scaled displays: Windows stretched the window. The human chose "Fix it in this task (Recommended)"; the editor now follows the scale of each display. Seen at 150% with a forced scale and tested with real WM_DPICHANGED messages; no real display above 100% was available. Cost of the interface: CPU 0.39-0.40 ms in Debug, 0.23-0.26 ms in Release, GPU 0.063-0.066 ms; TD-0013 is closed ([figures](../../../docs/performance/editor-ui-baseline.md#the-new-interface-m49--0051t012)). The human accepted the interface on 2026-12-25 ("Accept, deliver T012"). Not run by the agent: dragging the gizmo, the fly camera, the file dialogs.
   PR: https://github.com/etherhum/aurore-engine/pull/62
 
-- [ ] T013 — Converge M49.
+- [~] T013 — Converge M49.
   Weight: light
   Host: mac
   Depends on: T012
