@@ -128,7 +128,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error or warning in the log), window captures show the scene's settings, a light, the character and the camera; the starter scene saved again has the bytes of its file. The environment is described too, beyond the scope. The limits of the simple components moved from the editor to `world`. Not run: the editor on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/58
 
-- [ ] T009 — Select several entities.
+- [~] T009 — Select several entities.
   Weight: heavy
   Host: mac
   Depends on: T007, T008

@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M49
 - Feature: 0051-editor-ui
-- Task: 0051:T008
+- Task: 0051:T009
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0051-t008-fields
-- Integration base: f97f5624cf0474f4be7e5e616806babfdf1401cf
+- Phase: implementation
+- Branch: feature/0051-t009-multi-select
+- Integration base: 32acb5940887a5866977a1ef7ef8982d390d0645
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0051:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t008-fields`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0051:T009 (Select several entities) [Host: mac] on branch `feature/0051-t009-multi-select`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0051:T008's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t008-fields`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0051:T009 (Select several entities) [Host: mac] on branch `feature/0051-t009-multi-select`.
