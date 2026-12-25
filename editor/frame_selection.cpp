@@ -13,6 +13,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <unordered_set>
 #include <vector>
 
@@ -26,24 +27,48 @@ struct WorldBox {
     bool any = false;
 };
 
-// Adds the world-space box of the eight local corners. A single non-finite corner
-// (a corrupt transform) discards this mesh's contribution instead of poisoning the union.
-void add_mesh_bounds(WorldBox& box, const core::Mat4& world, const assets::MeshBounds& bounds) {
-    std::array<core::Vec3, 8> corners{};
+[[nodiscard]] BoxCorners corners_of(const core::Vec3& min, const core::Vec3& max) {
+    BoxCorners corners{};
     for (std::size_t i = 0; i < corners.size(); ++i) {
-        const core::Vec3 local{(i & 1U) != 0U ? bounds.max.x : bounds.min.x,
-                               (i & 2U) != 0U ? bounds.max.y : bounds.min.y,
-                               (i & 4U) != 0U ? bounds.max.z : bounds.min.z};
-        corners[i] = core::Vec3(world * glm::vec4(local, 1.0F));
-        if (!core::is_finite(corners[i])) {
-            return;
+        corners[i] = {(i & 1U) != 0U ? max.x : min.x, (i & 2U) != 0U ? max.y : min.y,
+                      (i & 4U) != 0U ? max.z : min.z};
+    }
+    return corners;
+}
+
+// The corners of the mesh that the entity draws. The bounds are those of its sub-mesh; an entity
+// whose first_index selects none, or whose asset is not loaded, has none. nullopt too when a corner
+// is not finite (a corrupt transform), so that it does not poison a union.
+[[nodiscard]] std::optional<BoxCorners> mesh_corners(const ecs::Registry& registry,
+                                                     const editor::SceneAssets& scene_assets,
+                                                     ecs::Entity entity) {
+    if (!registry.has<world::MeshRenderer>(entity)) {
+        return std::nullopt;
+    }
+    const auto& renderer = registry.get<world::MeshRenderer>(entity);
+    const assets::MeshAsset* mesh = scene_assets.find(renderer.mesh);
+    const std::optional<assets::SubMesh> sub_mesh =
+        mesh != nullptr ? assets::find_sub_mesh(*mesh, renderer.first_index) : std::nullopt;
+    if (!sub_mesh || !sub_mesh->bounds.valid) {
+        return std::nullopt;
+    }
+    const core::Mat4& world = registry.get<world::WorldTransform>(entity).matrix;
+    BoxCorners corners = corners_of(sub_mesh->bounds.min, sub_mesh->bounds.max);
+    for (core::Vec3& corner : corners) {
+        corner = core::Vec3(world * glm::vec4(corner, 1.0F));
+        if (!core::is_finite(corner)) {
+            return std::nullopt;
         }
     }
-    for (const core::Vec3& corner : corners) {
-        box.min = glm::min(box.min, corner);
-        box.max = glm::max(box.max, corner);
+    return corners;
+}
+
+void add(WorldBox& box, std::span<const core::Vec3> points) {
+    for (const core::Vec3& point : points) {
+        box.min = glm::min(box.min, point);
+        box.max = glm::max(box.max, point);
+        box.any = true;
     }
-    box.any = true;
 }
 
 [[nodiscard]] std::uint64_t entity_key(ecs::Entity entity) noexcept {
@@ -66,17 +91,8 @@ void add_mesh_bounds(WorldBox& box, const core::Mat4& world, const assets::MeshB
             !seen.insert(entity_key(entity)).second) {
             continue;
         }
-        if (registry.has<world::MeshRenderer>(entity)) {
-            const auto& renderer = registry.get<world::MeshRenderer>(entity);
-            const assets::MeshAsset* mesh = scene_assets.find(renderer.mesh);
-            // The bounds of the sub-mesh the entity draws; an entity whose first_index selects
-            // none (or whose asset is unloaded) contributes nothing, like an unmeasured mesh.
-            const std::optional<assets::SubMesh> sub_mesh =
-                mesh != nullptr ? assets::find_sub_mesh(*mesh, renderer.first_index) : std::nullopt;
-            if (sub_mesh && sub_mesh->bounds.valid) {
-                add_mesh_bounds(box, registry.get<world::WorldTransform>(entity).matrix,
-                                sub_mesh->bounds);
-            }
+        if (const auto corners = mesh_corners(registry, scene_assets, entity)) {
+            add(box, *corners);
         }
         if (registry.has<world::Children>(entity)) {
             const auto& children = registry.get<world::Children>(entity).children;
@@ -95,36 +111,87 @@ void add_mesh_bounds(WorldBox& box, const core::Mat4& world, const assets::MeshB
            camera.min_distance <= camera.max_distance;
 }
 
+struct Sphere {
+    core::Vec3 center{};
+    float radius = kFrameFallbackRadius;
+};
+
+// What framing shows of one entity.
+[[nodiscard]] Sphere entity_sphere(const ecs::Registry& registry, const WorldBox& box,
+                                   ecs::Entity entity) {
+    if (box.any) {
+        return {.center = 0.5F * (box.min + box.max),
+                .radius = 0.5F * glm::length(box.max - box.min)};
+    }
+    Sphere sphere{.center = core::Vec3(registry.get<world::WorldTransform>(entity).matrix[3])};
+    // A light has no mesh: a point light is framed by its range (the sphere it lights), a
+    // directional light (whose marker keeps a camera-relative size) by the fallback radius.
+    if (registry.has<world::Light>(entity)) {
+        const world::Light& light = registry.get<world::Light>(entity);
+        if (light.type == world::LightType::Point && std::isfinite(light.range) &&
+            light.range > 0.0F) {
+            sphere.radius = light.range;
+        }
+    }
+    return sphere;
+}
+
 } // namespace
 
 std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
                                      const editor::SceneAssets& scene_assets, ecs::Entity entity,
                                      const FrameCamera& camera) {
-    if (!usable(camera) || !registry.valid(entity) ||
-        !registry.has<world::WorldTransform>(entity)) {
+    return frame_entities(registry, scene_assets, std::span(&entity, 1), camera);
+}
+
+std::optional<FrameFit> frame_entities(const ecs::Registry& registry,
+                                       const editor::SceneAssets& scene_assets,
+                                       std::span<const ecs::Entity> entities,
+                                       const FrameCamera& camera) {
+    WorldBox all;
+    std::optional<FrameFit> fit;
+    std::size_t framed = 0;
+    for (const ecs::Entity entity : entities) {
+        if (!registry.valid(entity) || !registry.has<world::WorldTransform>(entity)) {
+            continue;
+        }
+        const WorldBox box = subtree_box(registry, scene_assets, entity);
+        const Sphere sphere = entity_sphere(registry, box, entity);
+        const std::optional<FrameFit> own = fit_sphere(sphere.center, sphere.radius, camera);
+        if (!own) {
+            continue;
+        }
+        fit = own;
+        ++framed;
+        const std::array<core::Vec3, 2> extent =
+            box.any ? std::array{box.min, box.max}
+                    : std::array{sphere.center - sphere.radius, sphere.center + sphere.radius};
+        add(all, extent);
+    }
+    if (framed > 1) {
+        return fit_sphere(0.5F * (all.min + all.max), 0.5F * glm::length(all.max - all.min),
+                          camera);
+    }
+    return fit;
+}
+
+std::optional<BoxCorners> selection_box(const ecs::Registry& registry,
+                                        const editor::SceneAssets& scene_assets,
+                                        ecs::Entity entity) {
+    if (!registry.valid(entity) || !registry.has<world::WorldTransform>(entity)) {
         return std::nullopt;
     }
-
-    core::Vec3 center{};
-    float radius = kFrameFallbackRadius;
-    const WorldBox box = subtree_box(registry, scene_assets, entity);
-    if (box.any) {
-        center = 0.5F * (box.min + box.max);
-        radius = 0.5F * glm::length(box.max - box.min);
-    } else {
-        center = core::Vec3(registry.get<world::WorldTransform>(entity).matrix[3]);
-        // A light has no mesh: a point light is framed by its range (the sphere it lights), a
-        // directional light (whose marker keeps a camera-relative size) by the fallback radius.
-        if (registry.has<world::Light>(entity)) {
-            const world::Light& light = registry.get<world::Light>(entity);
-            if (light.type == world::LightType::Point && std::isfinite(light.range) &&
-                light.range > 0.0F) {
-                radius = light.range;
-            }
-        }
+    if (const auto corners = mesh_corners(registry, scene_assets, entity)) {
+        return corners;
     }
-
-    return fit_sphere(center, radius, camera);
+    if (const WorldBox box = subtree_box(registry, scene_assets, entity); box.any) {
+        return corners_of(box.min, box.max);
+    }
+    const core::Vec3 center(registry.get<world::WorldTransform>(entity).matrix[3]);
+    if (!core::is_finite(center)) {
+        return std::nullopt;
+    }
+    return corners_of(center - kPointBoxHalfSize, center + kPointBoxHalfSize);
 }
 
 std::optional<FrameFit> fit_sphere(const core::Vec3& center, float radius,

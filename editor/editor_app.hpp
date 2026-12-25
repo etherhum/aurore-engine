@@ -152,6 +152,7 @@ private:
     CommandResult duplicate_action();
     CommandResult delete_action();
     CommandResult rename_action();
+    CommandResult select_all_action();
     CommandResult create_empty_action();
     CommandResult create_light_action(world::LightType type);
     CommandResult create_terrain_action();

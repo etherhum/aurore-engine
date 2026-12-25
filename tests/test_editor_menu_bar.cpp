@@ -43,7 +43,7 @@ using aurore::world::Transform;
 
 namespace {
 
-constexpr std::array<MenuCommand, 39> kAllCommands = {
+constexpr std::array<MenuCommand, 40> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -56,6 +56,7 @@ constexpr std::array<MenuCommand, 39> kAllCommands = {
     MenuCommand::Duplicate,
     MenuCommand::Delete,
     MenuCommand::Rename,
+    MenuCommand::SelectAll,
     MenuCommand::FrameSelected,
     MenuCommand::ToolSelect,
     MenuCommand::ToolMove,
@@ -175,6 +176,11 @@ struct Recorder {
             .rename =
                 [this] {
                     calls.emplace_back("rename");
+                    return CommandResult::success();
+                },
+            .select_all =
+                [this] {
+                    calls.emplace_back("select_all");
                     return CommandResult::success();
                 },
             .frame_selected =
@@ -338,7 +344,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 30> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 31> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
@@ -346,6 +352,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::Duplicate, "duplicate"},
             {MenuCommand::Delete, "delete"},
             {MenuCommand::Rename, "rename"},
+            {MenuCommand::SelectAll, "select_all"},
             {MenuCommand::FrameSelected, "frame"},
             {MenuCommand::ToolSelect, "tool:0"},
             {MenuCommand::ToolMove, "tool:1"},

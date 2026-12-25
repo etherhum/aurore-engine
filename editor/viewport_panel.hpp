@@ -13,6 +13,7 @@
 
 #include "asset_payload.hpp"
 #include "frame_options.hpp"
+#include "frame_selection.hpp"
 #include "menu_bar.hpp"
 #include "placement.hpp"
 #include "scene_draws.hpp"
@@ -56,6 +57,15 @@ struct TerrainToolPointer {
     bool down = false;            // the button held since such a press
 };
 
+// The selection as a view shows it.
+struct SelectionView {
+    ecs::Entity main = ecs::kNullEntity; // the handles stand on it
+    std::span<const ecs::Entity> all;
+    // Marks the entities of a group (selection_box); the last one is the main one's. Empty for a
+    // single entity: its handles mark it.
+    std::span<const BoxCorners> boxes;
+};
+
 // What the tool shows on a view: whether it is on, and the brush outline (a closed loop of world
 // points; fewer than two draw nothing).
 struct TerrainToolView {
@@ -91,13 +101,13 @@ public:
     // image and before the gizmo): while a mesh or material payload hovers it, a marker previews
     // the drop point; the release records one AssetDropRequest. A texture payload is not accepted.
     // The collider outlines (ADR-0025 section 8) and the character capsule outlines (ADR-0028
-    // section 4) are drawn on the image: the selected entity's always, every one when
-    // `show_all_colliders`. They are only drawn, so they never
-    // change picking, selection or the entity-id target. Outside edit mode, `mode` draws the Play
-    // indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
-    void draw_panel(scene_io::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
-                    const core::Mat4& projection, EditHistory& history, bool show_all_colliders,
-                    EditorMode mode, const TerrainToolView& terrain_tool,
+    // section 4) are drawn on the image: those of the selected entities always, every one when
+    // `show_all_colliders`. The boxes of `selected` are drawn too. They are only drawn, so they
+    // never change picking, selection or the entity-id target. Outside edit mode, `mode` draws the
+    // Play indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
+    void draw_panel(scene_io::Scene& current_scene, const SelectionView& selected,
+                    const core::Mat4& view, const core::Mat4& projection, EditHistory& history,
+                    bool show_all_colliders, EditorMode mode, const TerrainToolView& terrain_tool,
                     const kit::GizmoOptions& gizmo);
 
     // Lit at first. Lit mode adds the passes before the scene (shadows, light culling, sky, fog,

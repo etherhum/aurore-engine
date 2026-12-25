@@ -1,6 +1,7 @@
 #include "entity_ops.hpp"
 
 #include <aurore/ecs/name.hpp>
+#include <aurore/ecs/view.hpp>
 #include <aurore/scene_io/component_serialization.hpp>
 #include <aurore/world/components.hpp>
 #include <aurore/world/hierarchy_components.hpp>
@@ -245,6 +246,33 @@ bool delete_entity(scene_io::Scene& current_scene, ecs::Entity entity) {
     current_scene.clear_parent(entity); // detach from its own parent's Children first.
     registry.destroy(entity);
     return true;
+}
+
+std::vector<ecs::Entity> root_entities(ecs::Registry& registry) {
+    std::vector<ecs::Entity> roots;
+    for (const auto& [entity, transform] : ecs::View<world::Transform>(registry)) {
+        static_cast<void>(transform);
+        if (!registry.has<world::Parent>(entity)) {
+            roots.push_back(entity);
+        }
+    }
+    return roots;
+}
+
+std::vector<ecs::Entity> hierarchy_order(ecs::Registry& registry) {
+    std::vector<ecs::Entity> order;
+    std::vector<ecs::Entity> pending = root_entities(registry);
+    std::ranges::reverse(pending);
+    while (!pending.empty()) {
+        const ecs::Entity entity = pending.back();
+        pending.pop_back();
+        order.push_back(entity);
+        if (registry.has<world::Children>(entity)) {
+            const auto& children = registry.get<world::Children>(entity).children;
+            pending.insert(pending.end(), children.rbegin(), children.rend());
+        }
+    }
+    return order;
 }
 
 ecs::Entity duplicate_entity(scene_io::Scene& current_scene, SelectionState& selection,

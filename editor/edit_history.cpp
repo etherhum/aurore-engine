@@ -666,11 +666,8 @@ bool EditHistory::erase(scene_io::Scene& current_scene, SelectionState& selectio
     if (registry.has<world::Children>(entity)) {
         edit.children = registry.get<world::Children>(entity).children;
     }
-    const bool was_selected = selection.selected(registry) == entity;
     static_cast<void>(delete_entity(current_scene, entity));
-    if (was_selected) {
-        selection.clear();
-    }
+    static_cast<void>(selection.selected(registry)); // it leaves the selection
     push(std::move(edit));
     return true;
 }
@@ -805,7 +802,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     return false;
                 }
                 registry.get<Component>(edit.entity) = undoing ? edit.before : edit.after;
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](NameEdit& edit) {
@@ -814,7 +811,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                 }
                 const std::optional<std::string>& value = undoing ? edit.before : edit.after;
                 static_cast<void>(set_entity_name(registry, edit.entity, value.value_or("")));
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](PhysicsEdit& edit) {
@@ -822,7 +819,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     return false;
                 }
                 apply_physics(registry, edit.entity, undoing ? edit.before : edit.after);
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](TerrainEdit& edit) {
@@ -840,7 +837,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     write_optional(registry, edit.entity, target);
                 }
                 write_plant_heights(registry, edit.plants.changes, edit.plants.vegetation, undoing);
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](TerrainHeightsEdit& edit) {
@@ -865,7 +862,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                                       ((std::size_t{edit.rect.z} + row) * n) + edit.rect.x));
                 }
                 write_plant_heights(registry, edit.plants.changes, edit.plants.vegetation, undoing);
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](VegetationEdit& edit) {
@@ -882,7 +879,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                 } else {
                     write_optional(registry, edit.entity, target);
                 }
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](VegetationInstancesEdit& edit) {
@@ -928,7 +925,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     rebuilt.insert(rebuilt.end(), edit.added.begin(), edit.added.end());
                     instances = std::move(rebuilt);
                 }
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](TerrainWeightsEdit& edit) {
@@ -955,7 +952,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                             static_cast<std::ptrdiff_t>(
                                 (((std::size_t{edit.rect.z} + row) * n) + edit.rect.x) * kLayers));
                 }
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](MaterialAssignmentEdit& edit) {
@@ -973,7 +970,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     registry.emplace<world::MaterialRef>(edit.entity,
                                                          world::MaterialRef{.material = target});
                 }
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](MaterialEdit& edit) {
@@ -993,7 +990,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     return false;
                 }
                 place_child(current_scene, edit.entity, target);
-                selection.select(registry, edit.entity);
+                selection.focus(registry, edit.entity);
                 return true;
             },
             [&](InsertEdit& edit) {

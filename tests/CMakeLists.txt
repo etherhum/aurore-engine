@@ -379,7 +379,7 @@ add_executable(aurore_ui_tests test_editor_inspector.cpp ../editor/inspector_pan
     ../editor/inspector_components.cpp ../editor/inspector_fields.cpp ../editor/inspector_material.cpp
     ../editor/inspector_terrain.cpp ../editor/inspector_vegetation.cpp
     ../editor/environment_panel.cpp ../editor/sky_panel.cpp ../editor/view_toolbar.cpp
-    ../editor/gizmo.cpp ../editor/keys.cpp ../editor/hierarchy_panel.cpp test_editor_keys.cpp test_editor_gizmo.cpp ../editor/unsaved_prompt.cpp test_editor_unsaved_prompt.cpp ../editor/viewport_panel.cpp test_editor_kit.cpp test_editor_view.cpp test_editor_ui_renderer.cpp test_gpu_editor_ui.cpp)
+    ../editor/gizmo.cpp ../editor/keys.cpp ../editor/hierarchy_panel.cpp test_editor_keys.cpp test_editor_hierarchy.cpp test_editor_gizmo.cpp ../editor/unsaved_prompt.cpp test_editor_unsaved_prompt.cpp ../editor/viewport_panel.cpp test_editor_kit.cpp test_editor_view.cpp test_editor_ui_renderer.cpp test_gpu_editor_ui.cpp)
 target_link_libraries(aurore_ui_tests PRIVATE aurore_editor_core aurore_editor_kit aurore_editor_ui
     aurore_engine aurore_compiler_options Catch2::Catch2WithMain)
 target_compile_definitions(aurore_ui_tests PRIVATE

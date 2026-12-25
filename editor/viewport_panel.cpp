@@ -153,6 +153,21 @@ void draw_segment(const WorldSegment& segment, const core::Mat4& view, const cor
     }
 }
 
+constexpr std::uint8_t kOtherBoxAlpha = 150; // of the selected entities but the main one
+constexpr float kSelectionLineThickness = 1.5F;
+
+void draw_selection_box(const BoxCorners& corners, const core::Mat4& view,
+                        const core::Mat4& projection, const OutlineRect& rect, kit::Color color) {
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        for (const std::size_t side : {1U, 2U, 4U}) {
+            if ((i & side) == 0) { // each edge once
+                draw_segment({.a = corners[i], .b = corners[i | side]}, view, projection, rect,
+                             color, kSelectionLineThickness);
+            }
+        }
+    }
+}
+
 // One collider's outline on the image: green when the entity becomes a physics body, amber when
 // it does not (the Inspector says why). No depth test (ADR-0025 section 8).
 void draw_collider_outline(ecs::Registry& registry, ecs::Entity entity, const core::Mat4& view,
@@ -222,7 +237,7 @@ void ViewportPanel::handle_asset_drop() {
     }
 }
 
-void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selected,
+void ViewportPanel::draw_panel(scene_io::Scene& current_scene, const SelectionView& selected,
                                const core::Mat4& view, const core::Mat4& projection,
                                EditHistory& history, bool show_all_colliders, EditorMode mode,
                                const TerrainToolView& terrain_tool,
@@ -315,8 +330,15 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
                     draw_character_outline(registry, entity, view, projection, rect);
                 }
             } else {
-                draw_collider_outline(registry, selected, view, projection, rect);
-                draw_character_outline(registry, selected, view, projection, rect);
+                for (const ecs::Entity entity : selected.all) {
+                    draw_collider_outline(registry, entity, view, projection, rect);
+                    draw_character_outline(registry, entity, view, projection, rect);
+                }
+            }
+            for (std::size_t i = 0; i < selected.boxes.size(); ++i) {
+                const bool main = i + 1 == selected.boxes.size();
+                draw_selection_box(selected.boxes[i], view, projection, rect,
+                                   kit::style().accent.with_alpha(main ? 255 : kOtherBoxAlpha));
             }
             // The terrain brush outline (0037:T003a): drawn only, like the outlines.
             if (terrain_tool.active) {
@@ -350,7 +372,7 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
         // The gizmo is drawn into the current window, over the image and not the whole panel.
         bool gizmo_owns_pointer = false;
         if (image.visible && !terrain_tool.active) {
-            gizmo_owns_pointer = draw_viewport_gizmo(current_scene, selected, view, projection,
+            gizmo_owns_pointer = draw_viewport_gizmo(current_scene, selected.main, view, projection,
                                                      area, gizmo, history);
         }
 

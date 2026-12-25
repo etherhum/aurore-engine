@@ -10,6 +10,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <limits>
+#include <vector>
 
 #include "../editor/frame_selection.hpp"
 #include "../editor/scene_assets.hpp"
@@ -316,6 +317,66 @@ TEST_CASE("frame_entity is a no-op for an invalid selection or unusable input", 
         world.propagate();
         CHECK_FALSE(world.frame(cube).has_value());
     }
+}
+
+TEST_CASE("a group is framed whole", "[editor][frame]") {
+    World world;
+    const Entity left = world.make_cube(Transform{.position = {-4.5F, 0.0F, 0.0F}});
+    const Entity right = world.make_cube(Transform{.position = {4.5F, 0.0F, 0.0F}});
+    const Entity empty = world.make_entity(Transform{.position = {0.0F, 20.0F, 0.0F}});
+    world.propagate();
+    const auto frame = [&](std::vector<Entity> entities) {
+        return aurore::editor::frame_entities(world.scene.registry(), world.assets, entities,
+                                              make_camera());
+    };
+
+    const auto fit = frame({left, right});
+    REQUIRE(fit.has_value());
+    CHECK(fit->target.x == Approx(0.0F).margin(1.0e-5F));
+    CHECK(fit->distance == Approx(expected_distance(0.5F * std::sqrt(102.0F), 1.0F)));
+    // An entity without a mesh counts with its fallback sphere: y from -0.5 to 21.
+    const auto with_empty = frame({left, right, empty});
+    REQUIRE(with_empty.has_value());
+    CHECK(with_empty->target.y == Approx(10.25F));
+
+    // One alone, and one beside a stale handle, are framed as before.
+    const Entity gone = world.make_cube({});
+    world.scene.registry().destroy(gone);
+    const auto alone = world.frame(left);
+    const auto beside = frame({left, gone});
+    REQUIRE((alone.has_value() && beside.has_value()));
+    CHECK(beside->target == alone->target);
+    CHECK(beside->distance == alone->distance);
+    CHECK_FALSE(frame({gone}).has_value());
+    CHECK_FALSE(frame({}).has_value());
+}
+
+TEST_CASE("the box of a selected entity follows its mesh", "[editor][frame]") {
+    World world;
+    const Entity root = world.make_entity(Transform{.position = {1.0F, 0.0F, 0.0F}});
+    const Entity cube = world.make_cube(
+        Transform{.rotation = glm::angleAxis(glm::radians(45.0F), glm::vec3(0.0F, 1.0F, 0.0F))});
+    world.scene.set_parent(cube, root);
+    const Entity empty = world.make_entity(Transform{.position = {0.0F, 3.0F, 0.0F}});
+    const Entity bare = world.scene.registry().create();
+    world.propagate();
+    const auto box = [&](Entity entity) {
+        return aurore::editor::selection_box(world.scene.registry(), world.assets, entity);
+    };
+
+    const auto turned = box(cube);
+    REQUIRE(turned.has_value());
+    // Turned with the cube: its sides keep their length of 1.
+    for (const std::size_t side : {1U, 2U, 4U}) {
+        CHECK(glm::length((*turned)[side] - (*turned)[0]) == Approx(1.0F));
+    }
+    const auto around = box(root); // the box around its child, along the axes
+    REQUIRE(around.has_value());
+    CHECK((*around)[1].x - (*around)[0].x == Approx(std::sqrt(2.0F)));
+    const auto point = box(empty);
+    REQUIRE(point.has_value());
+    CHECK((*point)[7].y == Approx(3.0F + aurore::editor::kPointBoxHalfSize));
+    CHECK_FALSE(box(bare).has_value());
 }
 
 TEST_CASE("frame_entity terminates on a parent cycle", "[editor][frame]") {

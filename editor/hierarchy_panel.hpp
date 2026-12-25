@@ -34,6 +34,8 @@ struct HierarchyActions {
 // "Duplicate"/"Frame Selected"/"Delete" context menu (the latter reparenting the deleted
 // entity's own children rather than destroying them, plan.md's algorithm), and
 // drag-and-drop reparenting via `Scene::set_parent()`/`clear_parent()`.
+// A click selects one entity; with Cmd (Ctrl on Windows) it adds it or takes it out, and with Shift
+// it selects the visible rows from the last one clicked.
 // Every structural edit made here (create, create child, duplicate, delete, reparent) goes
 // through `history`, and a header row offers Undo/Redo (disabled when unavailable).
 // Call once per frame, between `kit::begin_frame()` and `kit::end_frame()`.

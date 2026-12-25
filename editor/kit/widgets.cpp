@@ -521,20 +521,23 @@ Scope tree_row(const char* id, std::string_view text, const TreeRowOptions& opti
                        (options.leaf ? ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen
                                      : ImGuiTreeNodeFlags_None));
     ImDrawList& list = *ImGui::GetWindowDrawList();
+    const bool main = options.selected && options.main;
     if (options.selected) {
-        list.AddRectFilled(min, max, ink(mix(look.accent, look.accent_hovered, head.hover)),
+        constexpr float kOthers = 0.35F; // of the accent, for the selected rows but the main one
+        const Color accent = mix(look.accent, look.accent_hovered, head.hover);
+        list.AddRectFilled(min, max, ink(main ? accent : mix(look.panel, accent, kOthers)),
                            look.radius);
     } else if (head.hover > 0.0F) {
         list.AddRectFilled(min, max,
                            ink(mix(look.control.with_alpha(0), look.control_hovered, head.hover)),
                            look.radius);
     }
-    const Color color = options.selected ? look.on_accent : look.text;
+    const Color color = main ? look.on_accent : look.text;
     // Where ImGui expects the arrow and the label.
     const float room = ImGui::GetTreeNodeToLabelSpacing();
     if (!options.leaf) {
         draw_arrow(from, room, ImGui::GetFontSize(), head.open,
-                   options.selected ? look.on_accent : look.text_muted);
+                   main ? look.on_accent : look.text_muted);
     }
     put_text({from.x + room, from.y}, text, color);
     const bool below = head.open && !options.leaf;

@@ -128,7 +128,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error or warning in the log), window captures show the scene's settings, a light, the character and the camera; the starter scene saved again has the bytes of its file. The environment is described too, beyond the scope. The limits of the simple components moved from the editor to `world`. Not run: the editor on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/58
 
-- [ ] T009 — Select several entities.
+- [x] T009 — Select several entities.
   Weight: heavy
   Host: mac
   Depends on: T007, T008
@@ -137,6 +137,9 @@ Status: APPROVED
   Read: editor/selection_state.hpp, editor/hierarchy_panel.cpp, editor/viewport_pick.hpp, ADR-0017.
   Acceptance: A Shift range follows the visible rows. Deleted entities leave the selection. A stale pick changes nothing. The tests of single selection pass.
   Validation: M with -L editor, U, P.
+  Evidence: 2026-12-25, M2 Pro, 8b5daf5c. All 1552 tests and the format pass; clang-tidy on the changed files too, after two loops of the new tests were rewritten and those tests run again. New cases: order and main entity, ranges in both directions and over closed rows with a simulated pointer, destroyed entities, stale picks, Play and Stop, undo, the frame and boxes of a group. The cases of single selection are unchanged.
+  In the real editor (Metal validation on, no error or warning in the log), on the starter scene: Select All (38 entities), its window capture, the frame of the group, Play, Stop, a delete and its undo. Not run: a Cmd click in the view with a real mouse (its logic is tested), and the editor on Windows (T012). Until T010 the actions on a group act on its main entity.
+  PR: https://github.com/etherhum/aurore-engine/pull/59
 
 - [ ] T010 — Edit several entities in one step.
   Weight: heavy

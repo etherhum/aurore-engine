@@ -4,7 +4,9 @@
 #include <aurore/ecs/entity.hpp>
 #include <aurore/ecs/registry.hpp>
 
+#include <array>
 #include <optional>
+#include <span>
 
 #include "scene_assets.hpp"
 
@@ -72,5 +74,22 @@ struct FrameFit {
 [[nodiscard]] std::optional<FrameFit> frame_entity(const ecs::Registry& registry,
                                                    const editor::SceneAssets& scene_assets,
                                                    ecs::Entity entity, const FrameCamera& camera);
+
+// Frames several entities, each as above: the sphere around all their boxes. An entity that
+// frame_entity refuses is left out; nullopt when none is left. One entity gives frame_entity's fit.
+[[nodiscard]] std::optional<FrameFit> frame_entities(const ecs::Registry& registry,
+                                                     const editor::SceneAssets& scene_assets,
+                                                     std::span<const ecs::Entity> entities,
+                                                     const FrameCamera& camera);
+
+// The box that marks a selected entity in the view, by its world-space corners: bit 0 of the index
+// is the far side on x, bit 1 on y and bit 2 on z. That of its mesh, turned with it; without a mesh
+// the box around the meshes below it, along the world's axes; else a small one at its position.
+// nullopt for an entity without a WorldTransform or with a non-finite one.
+using BoxCorners = std::array<core::Vec3, 8>;
+inline constexpr float kPointBoxHalfSize = 0.15F;
+[[nodiscard]] std::optional<BoxCorners> selection_box(const ecs::Registry& registry,
+                                                      const editor::SceneAssets& scene_assets,
+                                                      ecs::Entity entity);
 
 } // namespace aurore::editor

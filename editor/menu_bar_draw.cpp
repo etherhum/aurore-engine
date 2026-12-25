@@ -34,9 +34,9 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         MenuCommand::ImportMesh, MenuCommand::ImportEnvironment, MenuCommand::NewScene,
         MenuCommand::LoadScene,  MenuCommand::SaveScene,         MenuCommand::SaveSceneAs,
         MenuCommand::Quit};
-    constexpr std::array<MenuCommand, 6> kEditCommands = {
-        MenuCommand::Undo,   MenuCommand::Redo,   MenuCommand::Duplicate,
-        MenuCommand::Delete, MenuCommand::Rename, MenuCommand::FrameSelected};
+    constexpr std::array<MenuCommand, 7> kEditCommands = {
+        MenuCommand::Undo,   MenuCommand::Redo,      MenuCommand::Duplicate,    MenuCommand::Delete,
+        MenuCommand::Rename, MenuCommand::SelectAll, MenuCommand::FrameSelected};
     constexpr std::array<std::pair<MenuCommand, kit::GizmoTool>, 4> kTools = {
         {{MenuCommand::ToolSelect, kit::GizmoTool::None},
          {MenuCommand::ToolMove, kit::GizmoTool::Move},
