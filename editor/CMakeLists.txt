@@ -141,7 +141,8 @@ if (APPLE)
     target_sources(aurore_editor PRIVATE imgui_platform_mac.cpp)
     target_link_libraries(aurore_editor PRIVATE SDL3::SDL3)
 else()
-    target_sources(aurore_editor PRIVATE imgui_platform_win32.cpp)
+    # The manifest makes the process aware of the scale of each display.
+    target_sources(aurore_editor PRIVATE imgui_platform_win32.cpp aurore_editor.manifest)
     target_link_libraries(aurore_editor PRIVATE shell32)
 endif()
 

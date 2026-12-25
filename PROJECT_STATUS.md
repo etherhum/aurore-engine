@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M49
 - Feature: 0051-editor-ui
-- Task: 0051:T011
-- Execution host: mac
+- Task: 0051:T012
+- Execution host: windows
 - Phase: publication
-- Branch: feature/0051-t011-command-palette
-- Integration base: 9f7b2c4af5f01b5af24ead2982cb3ba9c5b5d244
+- Branch: feature/0051-t012-windows-interface
+- Integration base: 4d1015ec8ef1c536049a818fd69477d649c089b0
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0051:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t011-command-palette`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: deliver 0051:T012's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0051-t012-windows-interface`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0051:T011's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t011-command-palette`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — deliver 0051:T012's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0051-t012-windows-interface`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.

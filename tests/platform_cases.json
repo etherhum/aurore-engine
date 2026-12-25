@@ -16,6 +16,12 @@
     },
     {
         "host": "windows",
+        "source": "test_imgui_platform_win32.cpp",
+        "reason": "The ImGui bridge of Windows. test_imgui_platform.cpp covers the Mac one.",
+        "check": "aurore_ui_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
         "source": "test_mcp_capture.cpp",
         "reason": "The capture file and its access rules are Windows code until the editor runs on macOS.",
         "check": "aurore_cpu_tests in msvc-debug and clang-asan"
@@ -28,6 +34,12 @@
         ],
         "reason": "As test_mcp_capture.cpp. The other tools run on both hosts.",
         "check": "aurore_cpu_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
+        "source": "test_win32_window.cpp",
+        "reason": "Real window messages of Windows. test_sdl_window.cpp covers the Mac window.",
+        "check": "aurore_tests in msvc-debug and clang-asan"
     },
     {
         "host": "windows",

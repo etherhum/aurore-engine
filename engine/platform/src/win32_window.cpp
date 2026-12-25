@@ -65,11 +65,14 @@ Key key_from_vk(WPARAM vk) {
     }
 }
 
-// The process is not DPI aware, so Windows reports client sizes in the same units it draws:
-// the logical and the pixel sizes are equal.
-WindowGeometry geometry_from_client(int width, int height) {
-    const Extent extent{.width = width, .height = height};
-    return WindowGeometry{.logical = extent, .pixels = extent};
+// Client sizes are in pixels; `dpi` is what the window's display asks for. A process that is not
+// DPI aware always gets 96, so both sizes are equal: Windows stretches what it draws.
+WindowGeometry geometry_from_client(int width, int height, UINT dpi) {
+    const auto logical = [dpi](int pixels) {
+        return MulDiv(pixels, USER_DEFAULT_SCREEN_DPI, static_cast<int>(dpi));
+    };
+    return WindowGeometry{.logical = {.width = logical(width), .height = logical(height)},
+                          .pixels = {.width = width, .height = height}};
 }
 
 } // namespace
@@ -77,7 +80,8 @@ WindowGeometry geometry_from_client(int width, int height) {
 class Win32Window final : public Window {
 public:
     Win32Window(const WindowDesc& desc, InputSystem& input)
-        : input_(input), events_(input, geometry_from_client(desc.width, desc.height)) {
+        : input_(input),
+          events_(input, geometry_from_client(desc.width, desc.height, USER_DEFAULT_SCREEN_DPI)) {
         register_class_once();
 
         const std::wstring wide_title = core::utf8_to_wide(desc.title);
@@ -94,6 +98,16 @@ public:
 
         register_raw_mouse();
 
+        // The display is known only now; the asked size is in window units, as on a Mac.
+        dpi_ = GetDpiForWindow(hwnd_);
+        if (dpi_ != USER_DEFAULT_SCREEN_DPI) {
+            const auto pixels = [this](int units) {
+                return MulDiv(units, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI);
+            };
+            SetWindowPos(hwnd_, nullptr, 0, 0, pixels(desc.width), pixels(desc.height),
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
         if (!desc.hidden) {
             ShowWindow(hwnd_, SW_SHOW);
             UpdateWindow(hwnd_);
@@ -101,8 +115,8 @@ public:
             // A hidden window may never receive the initial WM_SIZE.
             RECT client{};
             if (GetClientRect(hwnd_, &client)) {
-                static_cast<void>(events_.dispatch(
-                    ResizeEvent{.geometry = geometry_from_client(client.right, client.bottom)}));
+                static_cast<void>(events_.dispatch(ResizeEvent{
+                    .geometry = geometry_from_client(client.right, client.bottom, dpi_)}));
             }
         }
     }
@@ -330,8 +344,25 @@ private:
         case WM_SIZE:
             // A new size or a minimize (0 x 0) also releases the capture (ADR-0027 section 3);
             // the owner notices through cursor_captured().
-            route(ResizeEvent{.geometry = geometry_from_client(LOWORD(lparam), HIWORD(lparam))});
+            route(ResizeEvent{.geometry =
+                                  geometry_from_client(LOWORD(lparam), HIWORD(lparam), dpi_)});
             return 0;
+
+        case WM_DPICHANGED: {
+            // The window moved to a display of another scale, or its scale changed. Windows
+            // suggests the rectangle that keeps its size in window units.
+            dpi_ = HIWORD(wparam);
+            const RECT& to = *reinterpret_cast<const RECT*>(lparam);
+            SetWindowPos(hwnd, nullptr, to.left, to.top, to.right - to.left, to.bottom - to.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            // The same number of pixels sends no WM_SIZE, but they are other units now.
+            RECT client{};
+            if (IsIconic(hwnd) == FALSE && GetClientRect(hwnd, &client) != FALSE) {
+                route(ResizeEvent{.geometry =
+                                      geometry_from_client(client.right, client.bottom, dpi_)});
+            }
+            return 0;
+        }
 
         case WM_MOVE:
             route(MoveEvent{});
@@ -340,6 +371,12 @@ private:
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
             route(KeyEvent{.key = key_from_vk(wparam), .down = true});
+            // The system closes a window on Alt+F4 only when it gets the keys with Alt, but then
+            // Alt alone opens the system menu. A held key asks once.
+            if (msg == WM_SYSKEYDOWN && wparam == VK_F4 &&
+                (HIWORD(lparam) & (KF_ALTDOWN | KF_REPEAT)) == KF_ALTDOWN) {
+                route(CloseEvent{});
+            }
             return 0;
 
         case WM_KEYUP:
@@ -399,6 +436,7 @@ private:
     }
 
     HWND hwnd_ = nullptr;
+    UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
     InputSystem& input_;
     WindowEventRouter events_;
     Utf16TextDecoder text_;

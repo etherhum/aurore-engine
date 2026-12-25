@@ -293,8 +293,8 @@ target_link_libraries(aurore_shader_tests PRIVATE aurore_shader_tools aurore_eng
     aurore_gpu_layout_gen_core
     aurore_compiler_options Catch2::Catch2WithMain)
 
-# The Windows pipe and what only the private classes of the Vulkan backend show, with hidden [gpu]
-# cases. Portable cases never inherit these links.
+# The Windows pipe and window, and what only the private classes of the Vulkan backend show, with
+# hidden [gpu] cases. Portable cases never inherit these links.
 if (WIN32)
     find_package(Vulkan REQUIRED)
     find_package(VulkanMemoryAllocator CONFIG REQUIRED)
@@ -305,6 +305,7 @@ if (WIN32)
         test_upload_service.cpp
         test_vulkan_readback.cpp
         test_vulkan_translation.cpp
+        test_win32_window.cpp
     )
     # The backend-specific checks include the Vulkan backend's private headers.
     target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe Vulkan::Vulkan
@@ -375,7 +376,7 @@ target_link_libraries(aurore_automation_tests PRIVATE aurore_cli_app aurore_edit
 
 # The editor's ImGui renderer (0047:T012), the only tests that link ImGui: draw translation and
 # lifetimes on the fake device, the Inspector under a pointer, and the hidden [gpu] readback on the
-# device of the host. On a Mac also its input bridge, on SDL's dummy video driver.
+# device of the host. Also the input bridge of the host (on a Mac, on SDL's dummy video driver).
 add_executable(aurore_ui_tests test_editor_inspector.cpp ../editor/inspector_panel.cpp
     ../editor/inspector_components.cpp ../editor/inspector_fields.cpp ../editor/inspector_material.cpp
     ../editor/inspector_terrain.cpp ../editor/inspector_vegetation.cpp
@@ -390,6 +391,8 @@ if (APPLE)
     find_package(SDL3 CONFIG REQUIRED)
     target_sources(aurore_ui_tests PRIVATE test_imgui_platform.cpp ../editor/imgui_platform_mac.cpp)
     target_link_libraries(aurore_ui_tests PRIVATE SDL3::SDL3)
+else()
+    target_sources(aurore_ui_tests PRIVATE test_imgui_platform_win32.cpp ../editor/imgui_platform_win32.cpp)
 endif()
 
 # The Mac window backend, on SDL's dummy video driver: no display is needed. The hidden [gui]

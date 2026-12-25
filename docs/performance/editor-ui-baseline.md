@@ -79,3 +79,22 @@ Each window of frames 241-1200: UI CPU 0.186-0.192 ms, UI pass GPU 0.058 ms, 411
 6615 indices, 22 draws, 437,964,800 B of device memory. No regression since T013;
 [TD-0013](../technical-debt.md) stays open.
 
+## The new interface (M49 / 0051:T012)
+
+Measured 2026-12-25 on `3b89aef` with a throwaway patch, never committed, kept locally as
+`build/m49-t012/ui-measure.patch` with its log. Same machine and 1584 x 861 window. The
+scenario is `[{"frame": 0, "capture_window": true}, {"frame": 1199}]`, since a replay only gets the
+default arrangement when it saves the window. Frames 241-1200, two runs each; the last row is one run.
+
+| Build | UI CPU ms | Translate | Buffer writes | Draw recording | UI pass GPU ms |
+|---|---|---|---|---|---|
+| msvc-debug, validation on | 0.387-0.399 | 0.030-0.031 | 0.008 | 0.346-0.358 | 0.063-0.066 |
+| msvc-release, validation on | 0.233-0.255 | 0.008-0.009 | 0.006 | 0.220-0.241 | 0.063-0.066 |
+| msvc-release, validation off | 0.032 | 0.007 | 0.005 | 0.019 | 0.063 |
+
+- A frame has 27 draws, 10 shapes in 10 batches, 4720 vertices, 9210 indices and 16 `bind_group`
+  calls (9 before M49: each batch of shapes makes the next draw bind its image again). The buffers
+  take 524,288 B. Device memory is 437,964,800 B, as at the M46 convergence.
+- In Debug the interface costs twice the CPU time of M46 (0.19 ms), and 0.005 to 0.008 ms more on the GPU.
+- Validation is most of the recording time in Release: without the layer, the 16 binds take 0.008 ms
+  together. The editor always turns the layer on; the last row changed that in the patch only.

@@ -24,6 +24,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
@@ -212,10 +213,8 @@ int drag_in_pickers(Session& session, Entity entity) {
 }
 
 template <typename Component> Entity first_with(aurore::scene_io::Scene& scene) {
-    for (auto [entity, component] : aurore::ecs::View<Component>(scene.registry())) {
-        return entity;
-    }
-    return aurore::ecs::kNullEntity;
+    const aurore::ecs::View<Component> found(scene.registry());
+    return found.begin() == found.end() ? aurore::ecs::kNullEntity : std::get<0>(*found.begin());
 }
 
 } // namespace
