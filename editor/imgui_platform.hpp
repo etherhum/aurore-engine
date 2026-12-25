@@ -25,10 +25,13 @@ public:
     ImGuiPlatform& operator=(const ImGuiPlatform&) = delete;
 
     // Starts ImGui's platform frame (display size, time, mouse cursor), before ImGui::NewFrame().
+    // ImGui works in window units on every host; DisplayFramebufferScale leads to pixels.
     void new_frame();
 
 private:
     platform::Window& window_;
+    // Windows only: ImGui's backend follows the pointer over the client area (1) or the frame (2).
+    [[maybe_unused]] int pointer_area_ = 0;
 };
 
 } // namespace aurore::editor

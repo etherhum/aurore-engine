@@ -1,4 +1,5 @@
-// The Win32 window with real messages (0051:T012): Alt+F4 closes it.
+// The Win32 window with real messages (0051:T012): Alt+F4 closes it, and the scale of
+// its display gives its two sizes.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -48,4 +49,34 @@ TEST_CASE("Alt+F4 asks a Win32 window to close, other keys with Alt do not", "[p
     CHECK_FALSE(window->should_close());
     press(*window, VK_F4, kAltHeld);
     CHECK(window->should_close());
+}
+
+TEST_CASE("A Win32 window follows the scale of its display", "[platform][window]") {
+    InputSystem input;
+    const std::unique_ptr<Window> window =
+        Window::create({.width = 640, .height = 480, .hidden = true}, input);
+    auto* const hwnd = static_cast<HWND>(window->native_window().window);
+    REQUIRE(hwnd != nullptr);
+    // The tests are not DPI aware: one pixel per unit on every display.
+    CHECK(window->geometry().logical == window->geometry().pixels);
+
+    // As when the window goes to a display at 150%: the system suggests the new rectangle.
+    RECT outer{};
+    REQUIRE(GetWindowRect(hwnd, &outer) != FALSE);
+    RECT suggested{outer.left, outer.top, outer.left + 960, outer.top + 720};
+    SendMessageW(hwnd, WM_DPICHANGED, MAKEWPARAM(144, 144), reinterpret_cast<LPARAM>(&suggested));
+    REQUIRE(GetWindowRect(hwnd, &outer) != FALSE);
+    CHECK(outer.right - outer.left == 960);
+    CHECK(outer.bottom - outer.top == 720);
+    RECT client{};
+    REQUIRE(GetClientRect(hwnd, &client) != FALSE);
+    CHECK(window->geometry().pixels == Extent{.width = client.right, .height = client.bottom});
+    CHECK(window->geometry().logical ==
+          Extent{.width = MulDiv(client.right, 2, 3), .height = MulDiv(client.bottom, 2, 3)});
+
+    // The scale alone changes, at the same number of pixels.
+    SendMessageW(hwnd, WM_DPICHANGED, MAKEWPARAM(192, 192), reinterpret_cast<LPARAM>(&suggested));
+    CHECK(window->geometry().pixels == Extent{.width = client.right, .height = client.bottom});
+    CHECK(window->geometry().logical ==
+          Extent{.width = MulDiv(client.right, 1, 2), .height = MulDiv(client.bottom, 1, 2)});
 }

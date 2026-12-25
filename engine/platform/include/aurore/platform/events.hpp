@@ -20,8 +20,8 @@ struct Extent {
 
 // The two sizes of a window's client area (ADR-0047 Decision 2). `logical` is the size in the
 // operating system's window coordinates; `pixels` is the drawable size that swapchains and
-// rendering use. They differ on a scaled display (a Mac Retina screen); a Windows process
-// that is not DPI aware sees them equal. Pointer positions are in pixels.
+// rendering use. They differ on a scaled display (a Mac Retina screen, or Windows at 150%); a
+// Windows process that is not DPI aware sees them equal. Pointer positions are in pixels.
 struct WindowGeometry {
     Extent logical;
     Extent pixels;
