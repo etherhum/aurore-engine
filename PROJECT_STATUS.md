@@ -19,7 +19,7 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Integration base: ad59731f4c63c2e9921362ccc96dd2e310af0e4f
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: The human watches the plants in motion in the editor; then record the evidence and deliver the draft PR of 0050:T003.
+- Resume: Run `/next`: continue 0050:T003 (Draw each plant with the version it needs) [Host: mac] on branch `feature/0050-t003-plant-lod`.
 
 ## Program and pending decisions
 
