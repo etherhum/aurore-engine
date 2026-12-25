@@ -1,0 +1,50 @@
+#pragma once
+
+// The sections of the Inspector, one per component (component_inspector_registry). Each returns
+// whether a value changed this frame and records its edits in `history`.
+
+#include <aurore/ecs/entity.hpp>
+#include <aurore/ecs/registry.hpp>
+#include <aurore/world/terrain.hpp>
+
+#include <array>
+
+#include "terrain_authoring.hpp"
+#include "vegetation_authoring.hpp"
+
+namespace aurore::editor {
+
+class EditHistory;
+struct MaterialInspectorContext;
+
+// inspector_components.cpp
+bool draw_transform_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                              MaterialInspectorContext& context);
+bool draw_light_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                          MaterialInspectorContext& context);
+bool draw_rigid_body_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                               MaterialInspectorContext& context);
+bool draw_collider_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                             MaterialInspectorContext& context);
+bool draw_character_controller_inspector(ecs::Registry& registry, ecs::Entity entity,
+                                         EditHistory& history, MaterialInspectorContext& context);
+bool draw_camera_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                           MaterialInspectorContext& context);
+
+// inspector_material.cpp
+bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                             MaterialInspectorContext& context);
+
+// inspector_terrain.cpp
+bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                            MaterialInspectorContext& context);
+void log_terrain_result(const TerrainAuthoringResult& result);
+inline constexpr std::array<const char*, world::kTerrainLayerCount> kTerrainLayerNames = {
+    "Dirt", "Grass", "Rock", "Spare"};
+
+// inspector_vegetation.cpp
+bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
+                               MaterialInspectorContext& context);
+void log_vegetation_result(const VegetationAuthoringResult& result);
+
+} // namespace aurore::editor

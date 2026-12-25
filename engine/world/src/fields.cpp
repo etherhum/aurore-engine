@@ -1,0 +1,434 @@
+#include "aurore/world/fields.hpp"
+
+namespace aurore::world {
+
+namespace {
+
+constexpr FieldRange kNotNegative{.low = 0.0F};
+constexpr FieldRange kPositive{.low = 0.0F, .low_excluded = true};
+constexpr FieldRange kZeroToOne{.low = 0.0F, .high = 1.0F};
+
+constexpr std::array<FieldChoice, 2> kLightTypes{{
+    {.name = "directional", .label = "Directional"},
+    {.name = "point", .label = "Point"},
+}};
+constexpr std::array<FieldChoice, 3> kMotionTypes{{
+    {.name = "static", .label = "Static"},
+    {.name = "kinematic", .label = "Kinematic"},
+    {.name = "dynamic", .label = "Dynamic"},
+}};
+constexpr std::array<physics::MotionType, 3> kMotionValues{
+    physics::MotionType::Static, physics::MotionType::Kinematic, physics::MotionType::Dynamic};
+
+constexpr bool is_point(const Light& light) {
+    return light.type == LightType::Point;
+}
+constexpr bool is_directional(const Light& light) {
+    return light.type == LightType::Directional;
+}
+
+} // namespace
+
+template <> std::span<const Field<Transform>> fields_of<Transform>() {
+    static constexpr std::array<Field<Transform>, 3> kFields{{
+        {.name = "position", .label = "Position", .member = &Transform::position, .step = 0.05F},
+        {.name = "rotation", .label = "Rotation", .member = &Transform::rotation, .step = 1.0F},
+        {.name = "scale", .label = "Scale", .member = &Transform::scale, .step = 0.05F},
+    }};
+    return kFields;
+}
+
+// Physical units (ADR-0033 section 5): lux for a directional light, candela for a point light.
+template <> std::span<const Field<Light>> fields_of<Light>() {
+    static constexpr FieldRange kIntensities{.low = 0.0F, .high = kMaxLightIntensity};
+    static constexpr std::array<Field<Light>, 6> kFields{{
+        {.name = "type",
+         .label = "Type",
+         .member =
+             ChoiceMember<Light>{
+                 .choices = kLightTypes,
+                 .get = [](const Light& light) { return std::size_t{is_point(light) ? 1U : 0U}; }}},
+        {.name = "color",
+         .label = "Color",
+         .member = ColorMember<Light>{&Light::color},
+         .valid = kNotNegative,
+         .offered = kNotNegative},
+        {.name = "intensity",
+         .label = "Intensity",
+         .member = &Light::intensity,
+         .unit = "lux",
+         .valid = kNotNegative,
+         .offered = kIntensities,
+         .shown = &is_directional,
+         .step = 1.0F,
+         .relative_step = 0.005F,
+         .decimals = 0},
+        {.name = "intensity",
+         .label = "Intensity",
+         .member = &Light::intensity,
+         .unit = "cd",
+         .valid = kNotNegative,
+         .offered = kIntensities,
+         .shown = &is_point,
+         .step = 1.0F,
+         .relative_step = 0.005F,
+         .decimals = 0},
+        {.name = "range",
+         .label = "Range",
+         .member = &Light::range,
+         .unit = "m",
+         .valid = kPositive,
+         .offered = {.low = kMinPointLightRange, .high = kMaxPointLightRange},
+         .shown = &is_point,
+         .step = 0.05F,
+         .decimals = 2},
+        {.name = "cast_shadows",
+         .label = "Cast Shadows",
+         .member = &Light::cast_shadows,
+         .shown = &is_directional},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<RigidBody>> fields_of<RigidBody>() {
+    static constexpr std::array<Field<RigidBody>, 4> kFields{{
+        {.name = "motion_type",
+         .label = "Motion",
+         .member = ChoiceMember<RigidBody>{
+             .choices = kMotionTypes,
+             .get =
+                 [](const RigidBody& body) {
+                     return static_cast<std::size_t>(
+                         std::ranges::find(kMotionValues, body.motion_type) -
+                         kMotionValues.begin());
+                 },
+             .set = [](RigidBody& body,
+                       std::size_t choice) { body.motion_type = kMotionValues.at(choice); }}},
+        {.name = "mass",
+         .label = "Mass",
+         .member = &RigidBody::mass,
+         .unit = "kg",
+         .valid = kPositive,
+         .offered = {.low = kMinMass, .high = kMaxMass},
+         .logarithmic = true},
+        {.name = "friction",
+         .label = "Friction",
+         .member = &RigidBody::friction,
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxFriction}},
+        {.name = "restitution",
+         .label = "Restitution",
+         .member = &RigidBody::restitution,
+         .valid = kZeroToOne,
+         .offered = kZeroToOne},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<CharacterController>> fields_of<CharacterController>() {
+    using Owner = CharacterController;
+    static constexpr std::array<Field<Owner>, 6> kFields{{
+        {.name = "radius",
+         .label = "Radius",
+         .member = &Owner::radius,
+         .unit = "m",
+         .valid = kPositive,
+         .offered = {.low = kMinCharacterRadius, .high = kMaxCharacterRadius}},
+        {.name = "height",
+         .label = "Height",
+         .member = &Owner::height,
+         .unit = "m",
+         .valid = kPositive,
+         .offered = {.low = 2.0F * kMinCharacterRadius, .high = kMaxCharacterHeight},
+         .least = [](const Owner& character) { return 2.0F * character.radius; }},
+        {.name = "walk_speed",
+         .label = "Walk Speed",
+         .member = &Owner::walk_speed,
+         .unit = "m/s",
+         .valid = {.low = 0.0F, .high = kMaxCharacterWalkSpeed},
+         .offered = {.low = 0.0F, .high = kMaxCharacterWalkSpeed},
+         .decimals = 2},
+        {.name = "jump_height",
+         .label = "Jump Height",
+         .member = &Owner::jump_height,
+         .unit = "m",
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxCharacterJumpHeight}},
+        {.name = "max_slope_degrees",
+         .label = "Max Slope",
+         .member = &Owner::max_slope_degrees,
+         .unit = "deg",
+         .valid = {.low = 0.0F, .high = 90.0F, .low_excluded = true, .high_excluded = true},
+         .offered = {.low = kMinCharacterSlopeDegrees, .high = kMaxCharacterSlopeDegrees},
+         .decimals = 1},
+        {.name = "step_height",
+         .label = "Step Height",
+         .member = &Owner::step_height,
+         .unit = "m",
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxCharacterStepHeight}},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<Camera>> fields_of<Camera>() {
+    static constexpr FieldRange kFov{.low = kMinCameraFovDegrees, .high = kMaxCameraFovDegrees};
+    static constexpr FieldRange kDistance{.low = kMinCameraDistance, .high = kMaxCameraDistance};
+    static constexpr FieldRange kPivot{.low = 0.0F, .high = kMaxCameraPivotHeight};
+    static constexpr FieldRange kDamping{.low = 0.0F, .high = kMaxCameraFollowDamping};
+    static constexpr std::array<Field<Camera>, 10> kFields{{
+        {.name = "fov_degrees",
+         .label = "Field of View",
+         .member = &Camera::fov_degrees,
+         .unit = "deg",
+         .valid = kFov,
+         .offered = kFov,
+         .step = 0.1F,
+         .decimals = 1},
+        {.name = "near",
+         .label = "Near",
+         .member = &Camera::near_plane,
+         .unit = "m",
+         .valid = kPositive,
+         .offered = {.low = kMinCameraNearPlane, .high = kMaxCameraNearPlane},
+         .step = 0.001F},
+        {.name = "far",
+         .label = "Far",
+         .member = &Camera::far_plane,
+         .unit = "m",
+         .valid = kPositive,
+         .offered = {.low = kMinCameraNearPlane, .high = kMaxCameraFarPlane},
+         .least = [](const Camera& camera) { return camera.near_plane + kMinCameraPlaneGap; },
+         .step = 0.5F,
+         .decimals = 1},
+        {.name = "distance",
+         .label = "Distance",
+         .member = &Camera::distance,
+         .unit = "m",
+         .valid = kDistance,
+         .offered = kDistance,
+         .decimals = 2},
+        {.name = "pivot_height",
+         .label = "Pivot Height",
+         .member = &Camera::pivot_height,
+         .unit = "m",
+         .valid = kPivot,
+         .offered = kPivot,
+         .decimals = 2},
+        {.name = "min_pitch_degrees",
+         .label = "Min Pitch",
+         .member = &Camera::min_pitch_degrees,
+         .unit = "deg",
+         .valid = {.low = -kMaxCameraPitchDegrees,
+                   .high = kMaxCameraPitchDegrees,
+                   .high_excluded = true},
+         .offered = {.low = -kMaxCameraPitchDegrees,
+                     .high = kMaxCameraPitchDegrees - kMinCameraPitchGapDegrees},
+         .most =
+             [](const Camera& camera) {
+                 return camera.max_pitch_degrees - kMinCameraPitchGapDegrees;
+             },
+         .step = 0.1F,
+         .decimals = 1},
+        {.name = "max_pitch_degrees",
+         .label = "Max Pitch",
+         .member = &Camera::max_pitch_degrees,
+         .unit = "deg",
+         .valid = {.low = -kMaxCameraPitchDegrees,
+                   .high = kMaxCameraPitchDegrees,
+                   .low_excluded = true},
+         .offered = {.low = kMinCameraPitchGapDegrees - kMaxCameraPitchDegrees,
+                     .high = kMaxCameraPitchDegrees},
+         .least =
+             [](const Camera& camera) {
+                 return camera.min_pitch_degrees + kMinCameraPitchGapDegrees;
+             },
+         .step = 0.1F,
+         .decimals = 1},
+        {.name = "sensitivity",
+         .label = "Sensitivity",
+         .member = &Camera::sensitivity,
+         .unit = "rad/count",
+         .valid = {.low = 0.0F, .high = kMaxCameraSensitivity, .low_excluded = true},
+         .offered = {.low = kMinCameraSensitivity, .high = kMaxCameraSensitivity},
+         .step = 0.0001F,
+         .decimals = 4},
+        {.name = "follow_damping",
+         .label = "Follow Damping",
+         .member = &Camera::follow_damping,
+         .unit = "s",
+         .valid = kDamping,
+         .offered = kDamping,
+         .decimals = 2},
+        {.name = "collision_radius",
+         .label = "Collision Radius",
+         .member = &Camera::collision_radius,
+         .unit = "m",
+         .valid = {.low = 0.0F, .high = kMaxCameraCollisionRadius, .low_excluded = true},
+         .offered = {.low = kMinCameraCollisionRadius, .high = kMaxCameraCollisionRadius},
+         .step = 0.001F},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<EnvironmentSettings>> fields_of<EnvironmentSettings>() {
+    using Owner = EnvironmentSettings;
+    static constexpr std::array<Field<Owner>, 3> kFields{{
+        {.name = "intensity",
+         .label = "Intensity",
+         .member = &Owner::intensity,
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxEnvironmentIntensity},
+         .step = 1.0F,
+         .relative_step = 0.005F,
+         .decimals = 0},
+        {.name = "yaw_degrees",
+         .label = "Yaw",
+         .member = &Owner::yaw_degrees,
+         .unit = "deg",
+         .offered = {.low = -kMaxEnvironmentYawDegrees, .high = kMaxEnvironmentYawDegrees},
+         .step = 0.5F,
+         .decimals = 1},
+        {.name = "visible",
+         .label = "Show as background",
+         .member = &Owner::visible,
+         .help = "Draws the environment behind the scene in the lit view (the unlit view keeps its "
+                 "flat background)."},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<ExposureSettings>> fields_of<ExposureSettings>() {
+    static constexpr FieldRange kRange{.low = core::kMinEv100, .high = core::kMaxEv100};
+    static constexpr std::array<Field<ExposureSettings>, 1> kFields{{
+        {.name = "ev100",
+         .label = "Exposure",
+         .member = &ExposureSettings::ev100,
+         .unit = "EV100",
+         .help = "Higher values darken the lit view (15: a sunny day, about 9: an interior).",
+         .valid = kRange,
+         .offered = kRange,
+         .step = 0.05F,
+         .decimals = 2},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<SkySettings>> fields_of<SkySettings>() {
+    static constexpr std::array<Field<SkySettings>, 2> kFields{{
+        {.name = "aerosol_density",
+         .label = "Aerosol density",
+         .member = &SkySettings::aerosol_density,
+         .help = "Haze: 1 is the Earth's; hundreds to thousands haze a courtyard.",
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxAuthoredAerosolDensity},
+         .relative_step = 0.01F,
+         .decimals = 2,
+         .logarithmic = true},
+        {.name = "ground_albedo",
+         .label = "Ground albedo",
+         .member = ColorMember<SkySettings>{&SkySettings::ground_albedo},
+         .valid = kZeroToOne,
+         .offered = kZeroToOne},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<FogSettings>> fields_of<FogSettings>() {
+    using Owner = FogSettings;
+    static constexpr FieldRange kAnisotropy{.low = -kFogMaxAnisotropy, .high = kFogMaxAnisotropy};
+    static constexpr FieldRange kVolumetric{.low = kFogMinVolumetricDistance,
+                                            .high = kFogMaxVolumetricDistance};
+    static constexpr std::array<Field<Owner>, 8> kFields{{
+        {.name = "density",
+         .label = "Density",
+         .member = &Owner::density,
+         .unit = "1/m",
+         .help = "Extinction at and below the base height: 0.01 is light haze, 0.1 thick fog.",
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxAuthoredFogDensity},
+         .step = 0.0005F,
+         .decimals = 4,
+         .logarithmic = true},
+        {.name = "base_height",
+         .label = "Base height",
+         .member = &Owner::base_height,
+         .unit = "m",
+         .help = "The fog is constant below it and thins above it.",
+         .offered = {.low = -kMaxAuthoredFogBaseHeight, .high = kMaxAuthoredFogBaseHeight},
+         .step = 0.05F,
+         .decimals = 2},
+        {.name = "height_falloff",
+         .label = "Height falloff",
+         .member = &Owner::height_falloff,
+         .unit = "1/m",
+         .help = "How fast the fog thins above the base height (0: the same everywhere).",
+         .valid = kNotNegative,
+         .offered = {.low = 0.0F, .high = kMaxAuthoredFogHeightFalloff},
+         .step = 0.005F,
+         .logarithmic = true},
+        {.name = "albedo",
+         .label = "Albedo",
+         .member = ColorMember<Owner>{&Owner::albedo},
+         .valid = kZeroToOne,
+         .offered = kZeroToOne},
+        {.name = "anisotropy",
+         .label = "Anisotropy",
+         .member = &Owner::anisotropy,
+         .help = "Forward scattering toward the light above 0 (bright halos around the sun and the "
+                 "lamps).",
+         .valid = kAnisotropy,
+         .offered = kAnisotropy,
+         .step = 0.005F},
+        {.name = "noise_strength",
+         .label = "Noise strength",
+         .member = &Owner::noise_strength,
+         .help = "How much the drifting noise breaks the fog up.",
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .step = 0.005F},
+        {.name = "noise_scale",
+         .label = "Noise scale",
+         .member = &Owner::noise_scale,
+         .unit = "m",
+         .help = "The size of the noise's features.",
+         .valid = kPositive,
+         .offered = {.low = kMinAuthoredFogNoiseScale, .high = kMaxAuthoredFogNoiseScale},
+         .step = 0.1F,
+         .decimals = 2,
+         .logarithmic = true},
+        {.name = "volumetric_distance",
+         .label = "Volumetric distance",
+         .member = &Owner::volumetric_distance,
+         .unit = "m",
+         .help = "The fog is volumetric (shafts, lamps) up to this distance and analytic beyond.",
+         .valid = kVolumetric,
+         .offered = kVolumetric,
+         .step = 0.5F,
+         .decimals = 1,
+         .logarithmic = true},
+    }};
+    return kFields;
+}
+
+template <> std::span<const Field<WindSettings>> fields_of<WindSettings>() {
+    static constexpr std::array<Field<WindSettings>, 2> kFields{{
+        {.name = "velocity",
+         .label = "Velocity",
+         .member = &WindSettings::velocity,
+         .unit = "m/s",
+         .offered = {.low = -kMaxAuthoredWindSpeed, .high = kMaxAuthoredWindSpeed},
+         .step = 0.05F,
+         .decimals = 2},
+        {.name = "gustiness",
+         .label = "Gustiness",
+         .member = &WindSettings::gustiness,
+         .valid = kZeroToOne,
+         .offered = kZeroToOne,
+         .decimals = 2,
+         .slider = true},
+    }};
+    return kFields;
+}
+
+} // namespace aurore::world

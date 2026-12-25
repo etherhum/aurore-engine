@@ -511,13 +511,13 @@ TEST_CASE("A live value drag is one history step and undoes through the resident
     const std::size_t undo_before = session.history.undo_count();
     const MaterialAsset original = session.manager.find_material(material)->asset;
 
-    session.history.begin_material_edit(session.registry(), material);
+    session.history.begin_edit<aurore::assets::MaterialAsset>(session.registry(), material);
     MaterialAsset values = original;
     for (int i = 1; i <= 30; ++i) {
         values.roughness_factor = static_cast<float>(i) / 60.0F; // ends at 0.5, not the original 1
         REQUIRE(aurore::editor::apply_material_values(session.manager, material, values).ok);
     }
-    session.history.end_material_edit();
+    session.history.end_edit<aurore::assets::MaterialAsset>(session.registry());
 
     CHECK(session.history.undo_count() == undo_before + 1);
     CHECK(session.manager.find_material(material)->asset.roughness_factor == 0.5F);
@@ -634,14 +634,14 @@ TEST_CASE("The foliage values reach the device record and undo as one step",
     CHECK(session.record_of(material).flags == 0U);
     const std::size_t undo_before = session.history.undo_count();
 
-    session.history.begin_material_edit(session.registry(), material);
+    session.history.begin_edit<aurore::assets::MaterialAsset>(session.registry(), material);
     MaterialAsset values = session.manager.find_material(material)->asset;
     values.alpha_mode = aurore::assets::AlphaMode::Mask;
     values.alpha_cutoff = 0.3F;
     values.double_sided = true;
     values.translucency = 0.5F;
     REQUIRE(aurore::editor::apply_material_values(session.manager, material, values).ok);
-    session.history.end_material_edit();
+    session.history.end_edit<aurore::assets::MaterialAsset>(session.registry());
 
     CHECK(session.history.undo_count() == undo_before + 1);
     const aurore::materials::MaterialParams record = session.record_of(material);

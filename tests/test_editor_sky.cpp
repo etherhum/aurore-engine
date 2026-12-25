@@ -4,6 +4,7 @@
 
 #include <aurore/core/light_units.hpp>
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/world/fields.hpp>
 #include <aurore/world/sky_settings.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -105,7 +106,7 @@ TEST_CASE("sky values are clamped to the loader's range and a NaN changes nothin
     CHECK(scene.sky()->aerosol_density == 0.0F);
     CHECK(scene.sky()->ground_albedo == std::array<float, 3>{0.0F, 0.5F, 1.0F});
     editor::set_scene_sky(scene, history, sky_with(1.0e9F));
-    CHECK(scene.sky()->aerosol_density == editor::kMaxAuthoredAerosolDensity);
+    CHECK(scene.sky()->aerosol_density == aurore::world::kMaxAuthoredAerosolDensity);
     CHECK(history.undo_count() == 2);
 
     const std::optional<SkySettings> kept = scene.sky();
@@ -180,7 +181,7 @@ TEST_CASE("authored sky and exposure save and load unchanged", "[editor][sky]") 
     const TempDir dir("aurore-editor-sky");
     for (const std::optional<SkySettings>& sky :
          {std::optional<SkySettings>{}, std::optional<SkySettings>{SkySettings{}},
-          std::optional<SkySettings>{sky_with(editor::kMaxAuthoredAerosolDensity, 1.0F)},
+          std::optional<SkySettings>{sky_with(aurore::world::kMaxAuthoredAerosolDensity, 1.0F)},
           std::optional<SkySettings>{
               SkySettings{.aerosol_density = 0.0F, .ground_albedo = {0.1F, 0.25F, 0.0F}}}}) {
         for (const float ev100 : {core::kMinEv100, 9.25F, core::kMaxEv100}) {

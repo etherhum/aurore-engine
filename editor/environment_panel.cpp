@@ -1,38 +1,13 @@
 #include "environment_panel.hpp"
 
-#include <aurore/core/light_units.hpp>
-
-#include <algorithm>
+#include <optional>
 #include <string>
 
 #include "environment_authoring.hpp"
-#include "kit/input.hpp"
+#include "inspector_fields.hpp"
 #include "kit/widgets.hpp"
 
 namespace aurore::editor {
-
-namespace {
-
-constexpr float kMaxIntensity =
-    100.0F * core::kRelativeIntensityScale; // cd/m2 per unit, 100 x the default
-constexpr float kMaxYawDegrees = 360.0F;
-
-// Applies one widget's result: a drag or a typed value brackets a history interaction so it is
-// one undo step; `apply` runs after the interaction was opened.
-template <typename Apply>
-void drag_edit(scene_io::Scene& scene, EditHistory& history, bool changed, Apply&& apply) {
-    if (kit::item_activated()) {
-        history.begin_environment_edit(scene.registry());
-    }
-    if (changed) {
-        apply();
-    }
-    if (kit::item_deactivated()) {
-        history.end_environment_edit();
-    }
-}
-
-} // namespace
 
 void draw_environment_section(scene_io::Scene& scene, EditHistory& history,
                               const assets::AssetCatalog& catalog,
@@ -40,10 +15,11 @@ void draw_environment_section(scene_io::Scene& scene, EditHistory& history,
     if (!kit::section("Environment")) {
         return;
     }
+    const kit::Scope id = kit::ids("environment");
     const std::optional<world::EnvironmentSettings> current = scene.environment();
     const std::string preview =
         current.has_value() ? environment_asset_label(catalog, current->asset) : "None";
-    if (const kit::Scope list = kit::combo("Asset##environment", preview)) {
+    if (const kit::Scope list = kit::combo("Asset", preview)) {
         if (kit::option("None", !current.has_value())) {
             clear_scene_environment(scene, history);
         }
@@ -55,38 +31,9 @@ void draw_environment_section(scene_io::Scene& scene, EditHistory& history,
         }
     }
 
-    if (current.has_value()) {
-        world::EnvironmentSettings edited = *current;
-
-        float intensity = edited.intensity;
-        const bool intensity_changed =
-            // Physical values are large (ADR-0033 section 5): the drag speed follows the value.
-            kit::drag("Intensity##environment", intensity,
-                      {.speed = std::max(1.0F, intensity * 0.005F),
-                       .limits = kit::Limits{0.0F, kMaxIntensity},
-                       .decimals = 0,
-                       .keep_precision = true});
-        drag_edit(scene, history, intensity_changed, [&] {
-            edited.intensity = std::max(intensity, 0.0F);
-            set_scene_environment(scene, history, edited);
-        });
-
-        float yaw = edited.yaw_degrees;
-        const bool yaw_changed = kit::drag(
-            "Yaw (degrees)##environment", yaw,
-            {.speed = 0.5F, .limits = kit::Limits{-kMaxYawDegrees, kMaxYawDegrees}, .decimals = 1});
-        drag_edit(scene, history, yaw_changed, [&] {
-            edited.yaw_degrees = yaw;
-            set_scene_environment(scene, history, edited);
-        });
-
-        bool visible = edited.visible;
-        if (kit::checkbox("Show as background##environment", visible)) {
-            edited.visible = visible;
-            set_scene_environment(scene, history, edited);
-        }
-        kit::tooltip("Draws the environment behind the scene in the lit view "
-                     "(the unlit view keeps its flat background).");
+    if (scene.environment().has_value()) {
+        draw_setting_fields<world::EnvironmentSettings>(
+            scene, history, [&] { return *scene.environment(); }, &set_scene_environment);
     }
 
     switch (status.state) {

@@ -3,6 +3,7 @@
 // scene loader accepts, and what is authored saves and loads unchanged.
 
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/world/fields.hpp>
 #include <aurore/world/fog_settings.hpp>
 
 #include <array>
@@ -86,11 +87,11 @@ TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
     const FogSettings low = *scene.fog();
     CHECK(low.density == 0.0F);
     CHECK(low.base_height == -12.5F); // kept
-    CHECK(low.height_falloff == editor::kMaxAuthoredFogHeightFalloff);
+    CHECK(low.height_falloff == aurore::world::kMaxAuthoredFogHeightFalloff);
     CHECK(low.albedo == std::array<float, 3>{0.0F, 0.5F, 1.0F});
     CHECK(low.anisotropy == world::kFogMaxAnisotropy);
     CHECK(low.noise_strength == 1.0F);
-    CHECK(low.noise_scale == editor::kMinAuthoredFogNoiseScale);
+    CHECK(low.noise_scale == aurore::world::kMinAuthoredFogNoiseScale);
     CHECK(low.volumetric_distance == world::kFogMinVolumetricDistance);
 
     editor::set_scene_fog(scene, history,
@@ -101,11 +102,11 @@ TEST_CASE("fog values are clamped to the loader's range", "[editor][fog]") {
                                       .noise_scale = 1.0e9F,
                                       .volumetric_distance = 1.0e9F});
     const FogSettings high = *scene.fog();
-    CHECK(high.density == editor::kMaxAuthoredFogDensity);
+    CHECK(high.density == aurore::world::kMaxAuthoredFogDensity);
     CHECK(high.height_falloff == 0.0F);
     CHECK(high.anisotropy == -world::kFogMaxAnisotropy);
     CHECK(high.noise_strength == 0.0F);
-    CHECK(high.noise_scale == editor::kMaxAuthoredFogNoiseScale);
+    CHECK(high.noise_scale == aurore::world::kMaxAuthoredFogNoiseScale);
     CHECK(high.volumetric_distance == world::kFogMaxVolumetricDistance);
     CHECK(history.undo_count() == 2);
 }
@@ -175,13 +176,13 @@ TEST_CASE("a drag of a fog value is one undo step and does not merge with a sky 
 
 TEST_CASE("authored fog saves and loads unchanged", "[editor][fog]") {
     const TempDir dir("aurore-editor-fog");
-    const FogSettings edge{.density = editor::kMaxAuthoredFogDensity,
+    const FogSettings edge{.density = aurore::world::kMaxAuthoredFogDensity,
                            .base_height = -3.25F,
-                           .height_falloff = editor::kMaxAuthoredFogHeightFalloff,
+                           .height_falloff = aurore::world::kMaxAuthoredFogHeightFalloff,
                            .albedo = {0.0F, 0.37F, 1.0F},
                            .anisotropy = -world::kFogMaxAnisotropy,
                            .noise_strength = 0.0F,
-                           .noise_scale = editor::kMinAuthoredFogNoiseScale,
+                           .noise_scale = aurore::world::kMinAuthoredFogNoiseScale,
                            .volumetric_distance = world::kFogMaxVolumetricDistance};
     for (const std::optional<FogSettings>& fog :
          {std::optional<FogSettings>{}, std::optional<FogSettings>{FogSettings{}},

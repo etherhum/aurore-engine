@@ -115,7 +115,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), with macOS's own Quit request: with an unsaved entity it stayed open twice and showed the question (window capture); after undo it closed without one. Automation was refused, then closed with `discard`. Not done by hand: a click on the three buttons, the close button. The Windows part is compiled by the CI of this PR only and not run (T012). KI-0030 is resolved but for signing out of Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/57
 
-- [ ] T008 — Draw simple components from a description of their fields.
+- [x] T008 — Draw simple components from a description of their fields.
   Weight: heavy
   Host: mac
   Depends on: T004
@@ -124,6 +124,9 @@ Status: APPROVED
   Read: editor/inspector_panel.cpp, editor/edit_history.hpp, engine/scene_io/src/component_serialization.cpp, engine/world/include/aurore/world/components.hpp.
   Acceptance: A test compares each description with the serializer's keys and limits. The history tests pass unchanged in meaning. A drag or a typed value is still one undo step, also from the colour picker. Saved scenes are byte-identical.
   Validation: M with -L editor and -L scene_io, U, P.
+  Evidence: 2026-12-25, M2 Pro, 9202fdfc. All 1544 tests, the format and clang-tidy on the changed files pass. `test_world_fields.cpp` compares each description with the serializer: keys, names of choices, and each limit at, below and above it. The history tests only call the new names. The Inspector under a simulated pointer: every drag is at most one undo step, and so is a drag in the picker of a light, the ground and the fog.
+  In the real editor (Metal validation on, no error or warning in the log), window captures show the scene's settings, a light, the character and the camera; the starter scene saved again has the bytes of its file. The environment is described too, beyond the scope. The limits of the simple components moved from the editor to `world`. Not run: the editor on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/58
 
 - [ ] T009 — Select several entities.
   Weight: heavy

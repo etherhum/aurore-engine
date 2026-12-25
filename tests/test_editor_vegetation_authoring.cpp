@@ -364,11 +364,11 @@ TEST_CASE("a settings interaction is one entry that keeps the instances", "[edit
     vegetation_of(scene, entity).instances.push_back(PlantInstance{});
     const Vegetation before = vegetation_of(scene, entity);
 
-    history.begin_vegetation_edit(scene.registry(), entity, before);
+    history.begin_edit<aurore::world::Vegetation>(scene.registry(), entity, before);
     vegetation_of(scene, entity).grass.height_max = 1.0F;
     vegetation_of(scene, entity).plant_types[0].stiffness = 0.9F;
-    CHECK(history.vegetation_edit_open());
-    history.end_vegetation_edit(scene.registry());
+    CHECK(history.edit_open<aurore::world::Vegetation>());
+    history.end_edit<aurore::world::Vegetation>(scene.registry());
     CHECK(history.undo_count() == 1);
     vegetation_of(scene, entity).instances.push_back(PlantInstance{.position = {9.0F, 0, 0}});
     const std::vector<PlantInstance> instances = vegetation_of(scene, entity).instances;
@@ -379,8 +379,9 @@ TEST_CASE("a settings interaction is one entry that keeps the instances", "[edit
     CHECK(vegetation_of(scene, entity).instances == instances);
 
     // An interaction that changes nothing records nothing.
-    history.begin_vegetation_edit(scene.registry(), entity, vegetation_of(scene, entity));
-    history.end_vegetation_edit(scene.registry());
+    history.begin_edit<aurore::world::Vegetation>(scene.registry(), entity,
+                                                  vegetation_of(scene, entity));
+    history.end_edit<aurore::world::Vegetation>(scene.registry());
     CHECK(history.undo_count() == 0);
 }
 
@@ -482,10 +483,10 @@ TEST_CASE("terrain height edits re-snap the plants on the same undo step", "[edi
     }
     SECTION("a height scale change") {
         const world::Terrain before = scene.registry().get<world::Terrain>(terrain);
-        history.begin_terrain_edit(scene.registry(), terrain, before);
+        history.begin_edit<aurore::world::Terrain>(scene.registry(), terrain, before);
         scene.registry().get<world::Terrain>(terrain).height_scale *= 2.0F;
         const std::uint64_t pushes = history.pushes();
-        history.end_terrain_edit(scene.registry());
+        history.end_edit<aurore::world::Terrain>(scene.registry());
         CHECK(editor::resnap_plants(scene.registry(), history, pushes) > 0);
     }
     SECTION("a Raise stroke") {

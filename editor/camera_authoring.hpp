@@ -16,26 +16,6 @@ namespace aurore::editor {
 
 class EditHistory;
 
-// The widget limits that ADR-0029 section 1 leaves open (0032:T001a; unmeasured initial
-// constants). The other limits are the component's ranges (world::kMinCameraFovDegrees and the
-// rest). Every value inside them is valid (world::valid_camera) once clamp_camera has kept the
-// far plane beyond the near plane and the pitch limits apart.
-inline constexpr float kMinCameraNearPlane = 0.01F; // meters
-inline constexpr float kMaxCameraNearPlane = 10.0F;
-inline constexpr float kMaxCameraFarPlane = 10000.0F;
-// The smallest far - near and max - min pitch gaps the clamp keeps.
-inline constexpr float kMinCameraPlaneGap = 0.01F;        // meters
-inline constexpr float kMinCameraPitchGapDegrees = 1.0F;  // degrees
-inline constexpr float kMinCameraSensitivity = 0.0001F;   // radians per `look` count
-inline constexpr float kMinCameraCollisionRadius = 0.01F; // meters
-
-// Brings the values inside the limits. A non-finite value takes the component default before
-// clamping. The near plane wins over the far plane (the far plane is raised to near +
-// kMinCameraPlaneGap) and the lower pitch limit over the upper one (the upper limit is raised to
-// min + kMinCameraPitchGapDegrees; the lower limit is at most 89 - that gap), as the character's
-// radius wins over its height.
-void clamp_camera(world::Camera& camera) noexcept;
-
 // Add Component > Camera (the component defaults) and its removal. Each records one PhysicsEdit;
 // it returns false and records nothing for an invalid entity or when the component is already
 // present (add) or absent (remove).

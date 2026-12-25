@@ -21,6 +21,8 @@ namespace aurore::editor::kit {
 [[nodiscard]] bool item_visible();
 [[nodiscard]] Rect item_rect();
 [[nodiscard]] bool any_item_active();
+// Names the widget with this label among all of them, where it is drawn: not 0.
+[[nodiscard]] std::uint32_t item_name(const char* label);
 
 [[nodiscard]] bool window_hovered(bool during_drag = false);
 

@@ -102,7 +102,12 @@ add_executable(aurore_editor
     editor_app.cpp
     viewport_panel.cpp
     hierarchy_panel.cpp
+    inspector_components.cpp
+    inspector_fields.cpp
+    inspector_material.cpp
     inspector_panel.cpp
+    inspector_terrain.cpp
+    inspector_vegetation.cpp
     gizmo.cpp
     dock_layout.cpp
     input_panel.cpp

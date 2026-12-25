@@ -17,10 +17,6 @@ namespace {
     return std::isfinite(value) && value >= 0.0F;
 }
 
-[[nodiscard]] float to_non_negative(float value) noexcept {
-    return std::isfinite(value) && value > 0.0F ? value : 0.0F;
-}
-
 struct Source {
     std::uint32_t index = 0;
     world::Light light;
@@ -105,15 +101,6 @@ void collect_light_feed(ecs::Registry& registry, LightFeed& out) {
         }
         out.lights.push_back(data);
     }
-}
-
-void clamp_light_values(world::Light& light) noexcept {
-    for (float& channel : light.color) {
-        channel = to_non_negative(channel);
-    }
-    light.intensity = to_non_negative(light.intensity);
-    const float minimum = light.type == world::LightType::Point ? kMinPointLightRange : 0.0F;
-    light.range = std::isfinite(light.range) ? std::max(light.range, minimum) : minimum;
 }
 
 std::string light_count_text(const LightSummary& summary) {

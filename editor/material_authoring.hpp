@@ -73,7 +73,7 @@ AuthoringResult create_and_assign_material(editor::SceneAssets& manager, ecs::Re
                                            std::string_view name);
 
 // Applies edited values to a resident material live (a slider drag) WITHOUT recording history:
-// the Inspector brackets a drag with EditHistory::begin_material_edit/end_material_edit. Atomic
+// the Inspector brackets a drag with EditHistory::begin_edit and end_edit. Atomic
 // (ResidencyManager::update_material): a refused edit leaves the material unchanged.
 AuthoringResult apply_material_values(editor::SceneAssets& manager, const core::AssetId& material,
                                       const assets::MaterialAsset& values);

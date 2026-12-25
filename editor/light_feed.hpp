@@ -35,15 +35,6 @@ struct LightFeed {
 // world::propagate_world_transforms().
 void collect_light_feed(ecs::Registry& registry, LightFeed& out);
 
-// The smallest point-light range the editor stores (the scene loader rejects a non-positive one).
-inline constexpr float kMinPointLightRange = 0.01F;
-
-// Brings `light` back inside the values the scene format loads (ADR-0020 section 5): color and
-// intensity finite and non-negative, a point light's range finite and at least
-// kMinPointLightRange, a directional light's range finite and non-negative. Every Inspector edit
-// passes through this, so a saved scene never holds a value its own loader would reject.
-void clamp_light_values(world::Light& light) noexcept;
-
 // What the status line says about the lights: the counts, with the renderer's own limits
 // (one sun, kMaxLights in all) reported as ignored lights.
 struct LightSummary {

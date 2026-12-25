@@ -14,15 +14,16 @@
 
 #include "../editor/demo_scene.hpp"
 #include "../editor/light_feed.hpp"
+#include "world_fields_support.hpp"
 
 using aurore::ecs::Entity;
-using aurore::editor::clamp_light_values;
 using aurore::editor::collect_light_feed;
 using aurore::editor::light_count_text;
 using aurore::editor::light_warning_text;
 using aurore::editor::LightFeed;
 using aurore::editor::LightSummary;
 using aurore::scene_io::Scene;
+using aurore::test::settle_fields;
 using aurore::world::Light;
 using aurore::world::LightType;
 using aurore::world::Transform;
@@ -220,32 +221,27 @@ TEST_CASE("The demo scene's Sun is a named directional light that points downwar
     CHECK(std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) == Approx(1.0F));
 }
 
-TEST_CASE("clamp_light_values brings every field into the range the scene loader accepts",
+TEST_CASE("an edit of a light keeps every field in the range the scene loader accepts",
           "[editor][lights]") {
     Light light = aurore::world::default_light(LightType::Point);
     light.color = {-0.5F, std::numeric_limits<float>::quiet_NaN(), 2.5F};
     light.intensity = -3.0F;
     light.range = 0.0F;
-    clamp_light_values(light);
+    settle_fields(light);
     CHECK(light.color[0] == 0.0F);
-    CHECK(light.color[1] == 0.0F);
+    CHECK(light.color[1] == Light{}.color[1]);
     CHECK(light.color[2] == 2.5F); // HDR colors above 1 are legitimate
     CHECK(light.intensity == 0.0F);
-    CHECK(light.range == aurore::editor::kMinPointLightRange);
+    CHECK(light.range == aurore::world::kMinPointLightRange);
 
-    // A range that is already fine is untouched.
+    // A range that is already fine is untouched, and so is one that no edit of a sun shows.
     light.range = 12.0F;
-    clamp_light_values(light);
+    settle_fields(light);
     CHECK(light.range == 12.0F);
-
-    // A directional light's range is ignored by the renderer but must stay finite.
     Light sun = aurore::world::default_light(LightType::Directional);
-    sun.range = std::numeric_limits<float>::infinity();
-    clamp_light_values(sun);
-    CHECK(sun.range == 0.0F);
-    sun.range = -2.0F;
-    clamp_light_values(sun);
-    CHECK(sun.range == 0.0F);
+    sun.range = 5000.0F;
+    settle_fields(sun);
+    CHECK(sun.range == 5000.0F);
 }
 
 TEST_CASE("The status line says so when there is no light and counts the lights otherwise",

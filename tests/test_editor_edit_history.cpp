@@ -287,22 +287,22 @@ TEST_CASE("One interaction is one entry and an unchanged interaction is none",
     const Entity a = world.make("A");
     world.set_x(a, 1.0F);
 
-    world.history.begin_transform_edit(world.registry(), a);
-    REQUIRE(world.history.transform_edit_open());
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
+    REQUIRE(world.history.edit_open<aurore::world::Transform>());
     for (int i = 2; i <= 40; ++i) { // a drag: many frames, one logical edit
         world.set_x(a, static_cast<float>(i));
     }
-    world.history.end_transform_edit(world.registry());
-    CHECK_FALSE(world.history.transform_edit_open());
+    world.history.end_edit<aurore::world::Transform>(world.registry());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
     REQUIRE(world.history.undo_count() == 1);
 
-    world.history.begin_transform_edit(world.registry(), a);
-    world.history.end_transform_edit(world.registry()); // a click without a change
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
+    world.history.end_edit<aurore::world::Transform>(world.registry()); // a click without a change
     CHECK(world.history.undo_count() == 1);
 
-    world.history.begin_transform_edit(world.registry(), a);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
     world.set_x(a, 99.0F);
-    world.history.cancel_transform_edit(); // dropped interaction records nothing
+    world.history.cancel_edit(); // dropped interaction records nothing
     CHECK(world.history.undo_count() == 1);
 
     REQUIRE(world.undo());
@@ -317,16 +317,16 @@ TEST_CASE("Starting an interaction ends the open one, and a deleted target recor
     const Entity a = world.make("A");
     const Entity b = world.make("B");
 
-    world.history.begin_transform_edit(world.registry(), a);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
     world.set_x(a, 4.0F);
-    world.history.begin_transform_edit(world.registry(), b);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), b);
     CHECK(world.history.undo_count() == 1); // a's edit was ended by b's begin
     world.set_x(b, 6.0F);
     world.registry().destroy(b);
-    world.history.end_transform_edit(world.registry());
+    world.history.end_edit<aurore::world::Transform>(world.registry());
 
     CHECK(world.history.undo_count() == 1);
-    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
 }
 
 TEST_CASE("Name edits undo to the previous text or to unnamed", "[editor][history]") {
@@ -451,10 +451,10 @@ TEST_CASE("Finishing a scrub before a command keeps their undo steps separate",
           "[editor][history]") {
     World world;
     const Entity entity = world.make("Scrub");
-    world.history.begin_transform_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), entity);
     world.set_x(entity, 5.0F);
     world.history.finish_interactions(world.registry());
-    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
     world.edit_x(entity, 9.0F);
     REQUIRE(world.history.undo_count() == 2);
     REQUIRE(world.undo());
@@ -676,13 +676,13 @@ TEST_CASE("Erasing an invalid entity records nothing", "[editor][history]") {
 TEST_CASE("Undo with an open interaction ends it first", "[editor][history]") {
     World world;
     const Entity a = world.make("A");
-    world.history.begin_transform_edit(world.registry(), a);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
     world.set_x(a, 3.0F);
 
     REQUIRE(world.undo());
 
     CHECK(world.x(a) == 0.0F);
-    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
     CHECK(world.history.redo_count() == 1);
 }
 
@@ -838,13 +838,13 @@ TEST_CASE("A redo with a changed open interaction ends the redo branch and does 
     const Entity a = world.make("A");
     world.edit_x(a, 1.0F);
     REQUIRE(world.undo());
-    world.history.begin_transform_edit(world.registry(), a);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
     world.set_x(a, 7.0F);
 
     CHECK_FALSE(world.redo());
 
     CHECK(world.x(a) == 7.0F);
-    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
     CHECK(world.history.undo_count() == 1); // the interaction became the newest edit
 }
 
@@ -911,9 +911,9 @@ TEST_CASE("A Transform interaction opened with a given before-value records from
     const Transform widget_start = world.registry().get<Transform>(a);
     world.set_x(a, 2.0F); // the widget already changed it in the frame it was activated
 
-    world.history.begin_transform_edit(world.registry(), a, widget_start);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a, widget_start);
     world.set_x(a, 5.0F);
-    world.history.end_transform_edit(world.registry());
+    world.history.end_edit<aurore::world::Transform>(world.registry());
 
     REQUIRE(world.history.undo_count() == 1);
     REQUIRE(world.undo());
@@ -1077,25 +1077,25 @@ TEST_CASE("One Light interaction is one entry and an unchanged one is none",
     const float original = light_of(world, lamp).intensity;
 
     // A drag: many frames of change, one entry holding the value from before the first frame.
-    world.history.begin_light_edit(world.registry(), lamp);
-    CHECK(world.history.light_edit_open());
+    world.history.begin_edit<aurore::world::Light>(world.registry(), lamp);
+    CHECK(world.history.edit_open<aurore::world::Light>());
     for (const float value : {1.0F, 2.0F, 3.0F, 4.0F}) {
         light_of(world, lamp).intensity = value;
     }
-    world.history.end_light_edit(world.registry());
-    CHECK_FALSE(world.history.light_edit_open());
+    world.history.end_edit<aurore::world::Light>(world.registry());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Light>());
     REQUIRE(world.history.undo_count() == base + 1);
 
     // A press without a change records nothing.
-    world.history.begin_light_edit(world.registry(), lamp);
-    world.history.end_light_edit(world.registry());
+    world.history.begin_edit<aurore::world::Light>(world.registry(), lamp);
+    world.history.end_edit<aurore::world::Light>(world.registry());
     CHECK(world.history.undo_count() == base + 1);
 
     // A cancelled interaction records nothing either.
-    world.history.begin_light_edit(world.registry(), lamp);
+    world.history.begin_edit<aurore::world::Light>(world.registry(), lamp);
     light_of(world, lamp).intensity = 50.0F;
-    world.history.cancel_light_edit();
-    world.history.end_light_edit(world.registry());
+    world.history.cancel_edit();
+    world.history.end_edit<aurore::world::Light>(world.registry());
     CHECK(world.history.undo_count() == base + 1);
     light_of(world, lamp).intensity = 4.0F;
 
@@ -1115,8 +1115,8 @@ TEST_CASE("A Light interaction opened with a given before-value records from tha
     Light changed = original;
     changed.cast_shadows = !original.cast_shadows;
     light_of(world, lamp) = changed;
-    world.history.begin_light_edit(world.registry(), lamp, original);
-    world.history.end_light_edit(world.registry());
+    world.history.begin_edit<aurore::world::Light>(world.registry(), lamp, original);
+    world.history.end_edit<aurore::world::Light>(world.registry());
 
     REQUIRE(world.undo());
     CHECK(light_of(world, lamp).cast_shadows == original.cast_shadows);
@@ -1129,18 +1129,20 @@ TEST_CASE("Beginning a Light or a Transform interaction ends the open one of the
     const std::size_t base = world.history.undo_count();
     const float start_x = world.x(lamp);
 
-    world.history.begin_transform_edit(world.registry(), lamp);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), lamp);
     world.set_x(lamp, 3.0F);
-    world.history.begin_light_edit(world.registry(), lamp); // ends the transform interaction
-    CHECK_FALSE(world.history.transform_edit_open());
-    CHECK(world.history.light_edit_open());
+    world.history.begin_edit<aurore::world::Light>(world.registry(),
+                                                   lamp); // ends the transform interaction
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
+    CHECK(world.history.edit_open<aurore::world::Light>());
     CHECK(world.history.undo_count() == base + 1);
     light_of(world, lamp).intensity = 8.0F;
 
-    world.history.begin_transform_edit(world.registry(), lamp); // ends the light interaction
-    CHECK_FALSE(world.history.light_edit_open());
+    world.history.begin_edit<aurore::world::Transform>(world.registry(),
+                                                       lamp); // ends the light interaction
+    CHECK_FALSE(world.history.edit_open<aurore::world::Light>());
     CHECK(world.history.undo_count() == base + 2);
-    world.history.end_transform_edit(world.registry());
+    world.history.end_edit<aurore::world::Transform>(world.registry());
 
     REQUIRE(world.undo());
     CHECK(light_of(world, lamp).intensity ==
@@ -1156,18 +1158,18 @@ TEST_CASE("Undo ends an open Light interaction first and a deleted target record
     const Entity lamp = make_light(world);
     const Entity other = make_light(world);
 
-    world.history.begin_light_edit(world.registry(), lamp);
+    world.history.begin_edit<aurore::world::Light>(world.registry(), lamp);
     light_of(world, lamp).intensity = 5.0F;
     REQUIRE(world.undo()); // the open drag becomes the newest entry and is undone
-    CHECK_FALSE(world.history.light_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Light>());
     CHECK(light_of(world, lamp).intensity ==
           aurore::world::default_light(LightType::Point).intensity);
 
-    world.history.begin_light_edit(world.registry(), other);
+    world.history.begin_edit<aurore::world::Light>(world.registry(), other);
     light_of(world, other).intensity = 5.0F;
     const std::size_t entries = world.history.undo_count();
     world.registry().destroy(other);
-    world.history.end_light_edit(world.registry());
+    world.history.end_edit<aurore::world::Light>(world.registry());
     CHECK(world.history.undo_count() == entries);
 }
 
@@ -1343,22 +1345,23 @@ TEST_CASE("One material interaction is one entry and an unchanged one is none",
     MaterialWorld world;
     world.store.values[world.rock] = with_roughness(0.1F);
 
-    world.history.begin_material_edit(world.registry(), world.rock);
-    REQUIRE(world.history.material_edit_open());
+    world.history.begin_edit<aurore::assets::MaterialAsset>(world.registry(), world.rock);
+    REQUIRE(world.history.edit_open<aurore::assets::MaterialAsset>());
     for (int i = 1; i <= 40; ++i) { // a slider drag: many frames, one logical edit
         world.store.values[world.rock] = with_roughness(0.1F + 0.01F * static_cast<float>(i));
     }
-    world.history.end_material_edit();
-    CHECK_FALSE(world.history.material_edit_open());
+    world.history.end_edit<aurore::assets::MaterialAsset>(world.registry());
+    CHECK_FALSE(world.history.edit_open<aurore::assets::MaterialAsset>());
     REQUIRE(world.history.undo_count() == 1);
 
-    world.history.begin_material_edit(world.registry(), world.rock);
-    world.history.end_material_edit(); // a click without a change
+    world.history.begin_edit<aurore::assets::MaterialAsset>(world.registry(), world.rock);
+    world.history.end_edit<aurore::assets::MaterialAsset>(
+        world.registry()); // a click without a change
     CHECK(world.history.undo_count() == 1);
 
-    world.history.begin_material_edit(world.registry(), world.rock);
+    world.history.begin_edit<aurore::assets::MaterialAsset>(world.registry(), world.rock);
     world.store.values[world.rock] = with_roughness(0.99F);
-    world.history.cancel_material_edit(); // a dropped interaction records nothing
+    world.history.cancel_edit(); // a dropped interaction records nothing
     CHECK(world.history.undo_count() == 1);
 
     world.store.values[world.rock] = with_roughness(0.5F); // restore the drag's end value
@@ -1374,8 +1377,9 @@ TEST_CASE("A material interaction opened with a given before-value records from 
     MaterialWorld world;
     // The widget already changed the material this frame before the interaction opened.
     world.store.values[world.rock] = with_roughness(0.6F);
-    world.history.begin_material_edit(world.registry(), world.rock, with_roughness(0.25F));
-    world.history.end_material_edit();
+    world.history.begin_edit<aurore::assets::MaterialAsset>(world.registry(), world.rock,
+                                                            with_roughness(0.25F));
+    world.history.end_edit<aurore::assets::MaterialAsset>(world.registry());
 
     REQUIRE(world.history.undo_count() == 1);
     REQUIRE(world.undo());
@@ -1387,36 +1391,36 @@ TEST_CASE("Beginning a material, Light or Transform interaction ends the open on
     MaterialWorld world;
     const Entity a = world.make("A");
 
-    world.history.begin_transform_edit(world.registry(), a);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
     world.set_x(a, 3.0F);
-    world.history.begin_material_edit(world.registry(), world.rock);
+    world.history.begin_edit<aurore::assets::MaterialAsset>(world.registry(), world.rock);
     CHECK(world.history.undo_count() == 1); // the transform interaction ended
-    CHECK_FALSE(world.history.transform_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
 
     world.store.values[world.rock] = with_roughness(0.9F);
-    world.history.begin_transform_edit(world.registry(), a);
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), a);
     CHECK(world.history.undo_count() == 2); // the material interaction ended
-    CHECK_FALSE(world.history.material_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::assets::MaterialAsset>());
 
     world.registry().emplace<aurore::world::Light>(a, aurore::world::Light{});
     world.store.values[world.rock] = with_roughness(0.4F);
-    world.history.begin_material_edit(world.registry(), world.rock);
+    world.history.begin_edit<aurore::assets::MaterialAsset>(world.registry(), world.rock);
     world.store.values[world.rock] = with_roughness(0.45F);
-    world.history.begin_light_edit(world.registry(), a);
+    world.history.begin_edit<aurore::world::Light>(world.registry(), a);
     CHECK(world.history.undo_count() == 3);
-    CHECK_FALSE(world.history.material_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::assets::MaterialAsset>());
 }
 
 TEST_CASE("Undo ends an open material interaction first", "[editor][history][material]") {
     MaterialWorld world;
-    world.history.begin_material_edit(world.registry(), world.rock);
+    world.history.begin_edit<aurore::assets::MaterialAsset>(world.registry(), world.rock);
     world.store.values[world.rock] = with_roughness(0.8F);
 
     REQUIRE(world.undo()); // ends the interaction (one entry) and replays it backwards
 
     CHECK(world.roughness(world.rock) == 0.25F);
     CHECK(world.history.redo_count() == 1);
-    CHECK_FALSE(world.history.material_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::assets::MaterialAsset>());
 }
 
 TEST_CASE("A material edit that cannot be applied logs, clears the history and changes nothing",

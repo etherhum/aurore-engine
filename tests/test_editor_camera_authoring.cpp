@@ -21,6 +21,7 @@
 #include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "fake_rhi.hpp"
+#include "world_fields_support.hpp"
 
 using aurore::ecs::Entity;
 using aurore::ecs::kNullEntity;
@@ -69,9 +70,9 @@ struct World {
 
 } // namespace
 
-TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor][camera]") {
+TEST_CASE("an edit of a camera keeps every value valid for the scene loader", "[editor][camera]") {
     Camera camera{};
-    editor::clamp_camera(camera);
+    aurore::test::settle_fields(camera);
     CHECK(camera == Camera{}); // the defaults are inside the limits
 
     // Out of range values land on the limits.
@@ -85,10 +86,10 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
                     .sensitivity = 1.0F,
                     .follow_damping = -3.0F,
                     .collision_radius = 7.0F};
-    editor::clamp_camera(camera);
+    aurore::test::settle_fields(camera);
     CHECK(camera.fov_degrees == aurore::world::kMaxCameraFovDegrees);
-    CHECK(camera.near_plane == editor::kMinCameraNearPlane);
-    CHECK(camera.far_plane == editor::kMaxCameraFarPlane);
+    CHECK(camera.near_plane == aurore::world::kMinCameraNearPlane);
+    CHECK(camera.far_plane == aurore::world::kMaxCameraFarPlane);
     CHECK(camera.distance == aurore::world::kMinCameraDistance);
     CHECK(camera.pivot_height == aurore::world::kMaxCameraPivotHeight);
     CHECK(camera.min_pitch_degrees == -aurore::world::kMaxCameraPitchDegrees);
@@ -109,7 +110,7 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
                     .sensitivity = kNaN,
                     .follow_damping = kNaN,
                     .collision_radius = kNaN};
-    editor::clamp_camera(camera);
+    aurore::test::settle_fields(camera);
     CHECK(camera.fov_degrees == Camera{}.fov_degrees);
     CHECK(camera.near_plane == Camera{}.near_plane);
     CHECK(camera.far_plane == Camera{}.far_plane);
@@ -120,18 +121,19 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
 
     // The near plane wins over the far plane, the lower pitch limit over the upper one.
     camera = Camera{.near_plane = 5.0F, .far_plane = 1.0F};
-    editor::clamp_camera(camera);
+    aurore::test::settle_fields(camera);
     CHECK(camera.near_plane == 5.0F);
-    CHECK(camera.far_plane == 5.0F + editor::kMinCameraPlaneGap);
+    CHECK(camera.far_plane == 5.0F + aurore::world::kMinCameraPlaneGap);
     camera = Camera{.min_pitch_degrees = 89.0F, .max_pitch_degrees = -89.0F};
-    editor::clamp_camera(camera);
+    aurore::test::settle_fields(camera);
     CHECK(camera.min_pitch_degrees ==
-          aurore::world::kMaxCameraPitchDegrees - editor::kMinCameraPitchGapDegrees);
+          aurore::world::kMaxCameraPitchDegrees - aurore::world::kMinCameraPitchGapDegrees);
     CHECK(camera.max_pitch_degrees == aurore::world::kMaxCameraPitchDegrees);
     CHECK(aurore::world::valid_camera(camera));
 
     // Every corner of the limits is valid.
-    for (const float near_plane : {editor::kMinCameraNearPlane, editor::kMaxCameraNearPlane}) {
+    for (const float near_plane :
+         {aurore::world::kMinCameraNearPlane, aurore::world::kMaxCameraNearPlane}) {
         for (const float pitch : {-89.0F, 0.0F, 89.0F}) {
             Camera corner{.near_plane = near_plane,
                           .far_plane = 0.0F,
@@ -139,7 +141,7 @@ TEST_CASE("clamp_camera keeps every value valid for the scene loader", "[editor]
                           .max_pitch_degrees = pitch,
                           .sensitivity = 0.0F,
                           .collision_radius = 0.0F};
-            editor::clamp_camera(corner);
+            aurore::test::settle_fields(corner);
             INFO(near_plane << " " << pitch);
             CHECK(aurore::world::valid_camera(corner));
         }
@@ -191,22 +193,22 @@ TEST_CASE("One camera value interaction is one entry and keeps the character",
     REQUIRE(world.history.undo_count() == 2);
 
     // A drag of the distance over many frames, as the Inspector does it (clamped).
-    world.history.begin_physics_edit(world.registry(), entity, start);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity, start);
     for (int frame = 1; frame <= 10; ++frame) {
         auto& camera = world.registry().get<Camera>(entity);
         camera.distance = 4.0F + (3.0F * static_cast<float>(frame));
-        editor::clamp_camera(camera);
+        aurore::test::settle_fields(camera);
     }
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 3);
     CHECK(world.registry().get<Camera>(entity).distance == aurore::world::kMaxCameraDistance);
 
     // A drag that returns to where it started records nothing.
     const PhysicsState dragged = world.state(entity);
-    world.history.begin_physics_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
     world.registry().get<Camera>(entity).fov_degrees = 90.0F;
     world.registry().get<Camera>(entity).fov_degrees = dragged.camera->fov_degrees;
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 3);
 
     // Undo restores the distance only; the character is untouched; redo reapplies.
@@ -231,9 +233,9 @@ TEST_CASE("A camera follows its entity through a delete, its undo and a save/loa
     World world;
     const Entity entity = world.make();
     REQUIRE(editor::add_camera(world.registry(), world.history, entity));
-    world.history.begin_physics_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
     world.registry().get<Camera>(entity).pivot_height = 2.25F;
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
 
     REQUIRE(world.history.erase(world.scene, world.selection, entity));
     REQUIRE(world.undo()); // restored under a new handle, with its component

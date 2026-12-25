@@ -24,6 +24,7 @@
 #include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "fake_rhi.hpp"
+#include "world_fields_support.hpp"
 
 using aurore::core::Vec3;
 using aurore::ecs::Entity;
@@ -90,20 +91,21 @@ float distance_to_axis(const Vec3& point, const Vec3& feet, const CharacterContr
 
 } // namespace
 
-TEST_CASE("clamp_character keeps every value valid for the scene loader", "[editor][character]") {
+TEST_CASE("an edit of a character keeps every value valid for the scene loader",
+          "[editor][character]") {
     CharacterController controller{.radius = -1.0F,
                                    .height = 100.0F,
                                    .walk_speed = 50.0F,
                                    .jump_height = -2.0F,
                                    .max_slope_degrees = 95.0F,
                                    .step_height = 9.0F};
-    editor::clamp_character(controller);
-    CHECK(controller.radius == editor::kMinCharacterRadius);
-    CHECK(controller.height == editor::kMaxCharacterHeight);
+    aurore::test::settle_fields(controller);
+    CHECK(controller.radius == aurore::world::kMinCharacterRadius);
+    CHECK(controller.height == aurore::world::kMaxCharacterHeight);
     CHECK(controller.walk_speed == aurore::world::kMaxCharacterWalkSpeed);
     CHECK(controller.jump_height == 0.0F);
-    CHECK(controller.max_slope_degrees == editor::kMaxCharacterSlopeDegrees);
-    CHECK(controller.step_height == editor::kMaxCharacterStepHeight);
+    CHECK(controller.max_slope_degrees == aurore::world::kMaxCharacterSlopeDegrees);
+    CHECK(controller.step_height == aurore::world::kMaxCharacterStepHeight);
     CHECK(aurore::world::valid_character_controller(controller));
 
     // A non-finite value takes the default; a slope of 0 is raised to the minimum.
@@ -113,25 +115,25 @@ TEST_CASE("clamp_character keeps every value valid for the scene loader", "[edit
                                .jump_height = kInf,
                                .max_slope_degrees = 0.0F,
                                .step_height = kNaN};
-    editor::clamp_character(broken);
+    aurore::test::settle_fields(broken);
     const CharacterController defaults{};
     CHECK(broken.radius == defaults.radius);
     CHECK(broken.height == defaults.height);
     CHECK(broken.walk_speed == defaults.walk_speed);
     CHECK(broken.jump_height == defaults.jump_height);
-    CHECK(broken.max_slope_degrees == editor::kMinCharacterSlopeDegrees);
+    CHECK(broken.max_slope_degrees == aurore::world::kMinCharacterSlopeDegrees);
     CHECK(broken.step_height == defaults.step_height);
     CHECK(aurore::world::valid_character_controller(broken));
 
     // The height follows a radius dragged past half of it; the defaults are unchanged.
     CharacterController wide{};
     wide.radius = 1.5F;
-    editor::clamp_character(wide);
+    aurore::test::settle_fields(wide);
     CHECK(wide.radius == 1.5F);
     CHECK(wide.height == 3.0F);
     CHECK(aurore::world::valid_character_controller(wide));
     CharacterController unchanged{};
-    editor::clamp_character(unchanged);
+    aurore::test::settle_fields(unchanged);
     CHECK(unchanged == CharacterController{});
 }
 
@@ -183,24 +185,24 @@ TEST_CASE("One character value interaction is one entry and keeps the other comp
     REQUIRE(world.history.undo_count() == 3);
 
     // A drag of the walking speed over many frames, as the Inspector does it (clamped).
-    world.history.begin_physics_edit(world.registry(), entity, start);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity, start);
     for (int frame = 1; frame <= 10; ++frame) {
         auto& controller = world.registry().get<CharacterController>(entity);
         controller.walk_speed = 5.0F + (3.0F * static_cast<float>(frame));
-        editor::clamp_character(controller);
+        aurore::test::settle_fields(controller);
     }
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 4);
     CHECK(world.registry().get<CharacterController>(entity).walk_speed ==
           aurore::world::kMaxCharacterWalkSpeed);
 
     // A drag that returns to where it started records nothing.
     const PhysicsState dragged = world.state(entity);
-    world.history.begin_physics_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
     world.registry().get<CharacterController>(entity).step_height = 1.0F;
     world.registry().get<CharacterController>(entity).step_height =
         dragged.character_controller->step_height;
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 4);
 
     // Undo restores the walking speed only; the body and collider are untouched; redo reapplies.
@@ -222,9 +224,9 @@ TEST_CASE("A character entry follows its entity through a delete and its undo",
     World world;
     const Entity entity = world.make(Transform{.position = {1.0F, 2.0F, 3.0F}});
     REQUIRE(editor::add_character_controller(world.registry(), world.history, entity));
-    world.history.begin_physics_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
     world.registry().get<CharacterController>(entity).jump_height = 2.5F;
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
 
     REQUIRE(world.history.erase(world.scene, world.selection, entity));
     REQUIRE(world.undo()); // restored under a new handle, with its component

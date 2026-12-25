@@ -18,6 +18,7 @@
 #include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
 #include "fake_rhi.hpp"
+#include "world_fields_support.hpp"
 
 using aurore::assets::MeshAsset;
 using aurore::assets::MeshBounds;
@@ -103,26 +104,26 @@ float radius_of(const Collider& collider) {
 
 } // namespace
 
-TEST_CASE("clamp_rigid_body keeps values inside the Inspector limits", "[editor][physics]") {
+TEST_CASE("an edit of a rigid body keeps values inside the Inspector limits", "[editor][physics]") {
     RigidBody body{
         .motion_type = MotionType::Dynamic, .mass = 0.0F, .friction = -1.0F, .restitution = 2.0F};
-    editor::clamp_rigid_body(body);
-    CHECK(body.mass == editor::kMinMass);
+    aurore::test::settle_fields(body);
+    CHECK(body.mass == aurore::world::kMinMass);
     CHECK(body.friction == 0.0F);
     CHECK(body.restitution == 1.0F);
     CHECK(body.motion_type == MotionType::Dynamic);
 
     body = RigidBody{
         .motion_type = MotionType::Static, .mass = 1.0e9F, .friction = 50.0F, .restitution = -0.5F};
-    editor::clamp_rigid_body(body);
-    CHECK(body.mass == editor::kMaxMass);
-    CHECK(body.friction == editor::kMaxFriction);
+    aurore::test::settle_fields(body);
+    CHECK(body.mass == aurore::world::kMaxMass);
+    CHECK(body.friction == aurore::world::kMaxFriction);
     CHECK(body.restitution == 0.0F);
 
     // Non-finite values take the component defaults.
     body = RigidBody{
         .motion_type = MotionType::Dynamic, .mass = kNaN, .friction = kInf, .restitution = -kInf};
-    editor::clamp_rigid_body(body);
+    aurore::test::settle_fields(body);
     CHECK(body.mass == 1.0F);
     CHECK(body.friction == 0.5F);
     CHECK(body.restitution == 0.0F);
@@ -132,7 +133,7 @@ TEST_CASE("clamp_rigid_body keeps values inside the Inspector limits", "[editor]
                      .mass = kThird,
                      .friction = kThird,
                      .restitution = kThird};
-    editor::clamp_rigid_body(body);
+    aurore::test::settle_fields(body);
     CHECK(body.mass == kThird);
     CHECK(body.friction == kThird);
     CHECK(body.restitution == kThird);
@@ -324,9 +325,12 @@ TEST_CASE("Each physics operation is one undo step that restores the exact state
     CHECK(world.registry().get<RigidBody>(entity).motion_type == MotionType::Static); // default
     REQUIRE(editor::add_collider(world.registry(), world.assets, world.history, entity,
                                  ColliderShapeKind::Box));
-    REQUIRE(editor::set_motion_type(world.registry(), world.history, entity, MotionType::Dynamic));
-    CHECK_FALSE(
-        editor::set_motion_type(world.registry(), world.history, entity, MotionType::Dynamic));
+    for (int i = 0; i < 2; ++i) { // choosing the present motion records nothing
+        world.history.begin_edit<PhysicsState>(world.registry(), entity);
+        world.registry().get<RigidBody>(entity).motion_type = MotionType::Dynamic;
+        world.history.end_edit<PhysicsState>(world.registry());
+        CHECK(world.history.undo_count() == 3);
+    }
     REQUIRE(editor::set_collider_shape(world.registry(), world.history, entity,
                                        ColliderShapeKind::Sphere));
     CHECK_FALSE(editor::set_collider_shape(world.registry(), world.history, entity,
@@ -380,28 +384,28 @@ TEST_CASE("One physics interaction is one entry and an unchanged one is none",
     const PhysicsState start = world.state(entity);
 
     // A drag: many frames of changes between begin and end.
-    world.history.begin_physics_edit(world.registry(), entity);
-    CHECK(world.history.physics_edit_open());
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
+    CHECK(world.history.edit_open<aurore::editor::PhysicsState>());
     for (int frame = 1; frame <= 10; ++frame) {
         world.registry().get<RigidBody>(entity).mass = 1.0F + static_cast<float>(frame) * kThird;
     }
-    world.history.end_physics_edit(world.registry());
-    CHECK_FALSE(world.history.physics_edit_open());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
+    CHECK_FALSE(world.history.edit_open<aurore::editor::PhysicsState>());
     CHECK(world.history.undo_count() == 3);
     const PhysicsState dragged = world.state(entity);
 
     // A drag that returns to where it started records nothing.
-    world.history.begin_physics_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
     world.registry().get<RigidBody>(entity).mass = 99.0F;
     world.registry().get<RigidBody>(entity).mass = dragged.rigid_body->mass;
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 3);
 
     // An interaction opened with a given before-value records from it (the widget changed the
     // value in the frame that activated it).
     world.registry().get<Collider>(entity).center.y = 0.75F;
-    world.history.begin_physics_edit(world.registry(), entity, dragged);
-    world.history.end_physics_edit(world.registry());
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity, dragged);
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 4);
 
     REQUIRE(world.undo());
@@ -416,28 +420,28 @@ TEST_CASE("A physics interaction and the other kinds end each other, and undo en
     const Entity entity = world.make();
     REQUIRE(editor::add_rigid_body(world.registry(), world.history, entity));
 
-    world.history.begin_physics_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
     world.registry().get<RigidBody>(entity).friction = 2.0F;
-    world.history.begin_transform_edit(world.registry(), entity);
-    CHECK_FALSE(world.history.physics_edit_open());
+    world.history.begin_edit<aurore::world::Transform>(world.registry(), entity);
+    CHECK_FALSE(world.history.edit_open<aurore::editor::PhysicsState>());
     CHECK(world.history.undo_count() == 2);
 
     world.registry().get<Transform>(entity).position.x = 4.0F;
-    world.history.begin_physics_edit(world.registry(), entity);
-    CHECK_FALSE(world.history.transform_edit_open());
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
+    CHECK_FALSE(world.history.edit_open<aurore::world::Transform>());
     CHECK(world.history.undo_count() == 3);
 
     // The open physics interaction is ended by the undo and becomes the entry it undoes.
     world.registry().get<RigidBody>(entity).restitution = 0.5F;
     REQUIRE(world.undo());
-    CHECK_FALSE(world.history.physics_edit_open());
+    CHECK_FALSE(world.history.edit_open<aurore::editor::PhysicsState>());
     CHECK(world.registry().get<RigidBody>(entity).restitution == 0.0F);
     CHECK(world.history.undo_count() == 3);
 
     // A deleted target records nothing.
-    world.history.begin_physics_edit(world.registry(), entity);
+    world.history.begin_edit<aurore::editor::PhysicsState>(world.registry(), entity);
     world.registry().destroy(entity);
-    world.history.end_physics_edit(world.registry());
+    world.history.end_edit<aurore::editor::PhysicsState>(world.registry());
     CHECK(world.history.undo_count() == 3);
 }
 
