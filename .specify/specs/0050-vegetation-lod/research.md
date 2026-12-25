@@ -71,10 +71,10 @@ A mesh simplifier merges neighbouring triangles of one surface. It suits the tru
 | Fern B | 2,384 | 596 (11 mm) | 149 (62 mm) | 47 (389 mm) | under 0.1 s, the four |
 
 - **They stop early** when the area would change by more than 10% (trunk, dandelions, the wood of the firs) or when fewer than 16 triangles would remain (small ferns).
-- **At the distance where the error is one pixel** the pairs are hard to tell apart (original on the left, 1892x1082, 60 degrees). The number of foliage pixels stays within 20% of the original's. Fir twigs are about 10% darker from 1/16.
+- **At the distance where the error is about one pixel** the pairs are hard to tell apart (original on the left, 1892x1082, 60 degrees). The number of foliage pixels stays within 20% of the original's. Fir twigs are about 10% darker from 1/16.
 - **Twigs and needles need different care.** When all pieces grew alike, the twigs of the fir stuck out of its outline.
 
-![Each version beside its original, at the distance where its error is one pixel](plant-versions.jpg)
+![Each version beside its original, at the distance where its error is about one pixel](plant-versions.jpg)
 
 ## Not known yet
 
