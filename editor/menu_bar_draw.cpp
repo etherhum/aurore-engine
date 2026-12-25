@@ -1,11 +1,9 @@
 #include <array>
 #include <optional>
 
-#include "kit/icons.hpp"
 #include "kit/menus.hpp"
 #include "kit/widgets.hpp"
 #include "menu_bar.hpp"
-#include "play_mode_style.hpp"
 
 namespace aurore::editor {
 
@@ -19,24 +17,7 @@ bool command_item(MenuCommand command, const MenuState& state, bool checked = fa
                                                 .enabled = command_enabled(command, state)});
 }
 
-const char* play_icon(MenuCommand command) {
-    switch (command) {
-    case MenuCommand::Play:
-        return kit::icon::kPlay;
-    case MenuCommand::Pause:
-        return kit::icon::kPause;
-    case MenuCommand::Step:
-        return kit::icon::kStep;
-    default:
-        return kit::icon::kStop;
-    }
-}
-
 } // namespace
-
-kit::Color play_mode_color(EditorMode mode) {
-    return mode == EditorMode::Paused ? kit::style().warning : kit::style().good;
-}
 
 std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
     std::optional<MenuCommand> activated;
@@ -86,6 +67,17 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         if (command_item(MenuCommand::ToggleAssetsPanel, state, state.assets_panel_open)) {
             activated = MenuCommand::ToggleAssetsPanel;
         }
+        if (command_item(MenuCommand::ToggleLogPanel, state, state.log_panel_open)) {
+            activated = MenuCommand::ToggleLogPanel;
+        }
+        kit::separator();
+        if (command_item(MenuCommand::ViewLit, state, state.lit)) {
+            activated = MenuCommand::ViewLit;
+        }
+        if (command_item(MenuCommand::ViewUnlit, state, !state.lit)) {
+            activated = MenuCommand::ViewUnlit;
+        }
+        kit::separator();
         if (command_item(MenuCommand::ToggleShowAllColliders, state, state.show_all_colliders)) {
             activated = MenuCommand::ToggleShowAllColliders;
         }
@@ -101,6 +93,10 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
                 }
             }
         }
+        kit::separator();
+        if (command_item(MenuCommand::ResetLayout, state)) {
+            activated = MenuCommand::ResetLayout;
+        }
     }
     constexpr std::array<MenuCommand, 4> kPlayCommands = {MenuCommand::Play, MenuCommand::Pause,
                                                           MenuCommand::Step, MenuCommand::Stop};
@@ -110,26 +106,6 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
                 activated = command;
             }
         }
-    }
-
-    // The Play controls on the bar itself (ADR-0026 section 5), then the mode label.
-    kit::separator();
-    // A distinct ID scope: the same labels already name the Play menu and its items.
-    const kit::Scope controls = kit::ids("PlayControls");
-    for (const MenuCommand command : kPlayCommands) {
-        const bool running = editor_mode(state) == EditorMode::Playing;
-        const bool paused = editor_mode(state) == EditorMode::Paused;
-        if (kit::button(menu_label(command), {.icon = play_icon(command),
-                                              .enabled = command_enabled(command, state),
-                                              .active = (command == MenuCommand::Play && running) ||
-                                                        (command == MenuCommand::Pause && paused),
-                                              .flat = true})) {
-            activated = command;
-        }
-    }
-    if (const char* label = editor_mode_label(editor_mode(state))) {
-        kit::separator();
-        kit::text(label, play_mode_color(editor_mode(state)));
     }
 
     return activated;

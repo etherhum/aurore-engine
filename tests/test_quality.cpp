@@ -368,6 +368,11 @@ TEST_CASE("the user's quality is kept between starts", "[editor][quality]") {
                     .has_value());
     CHECK(editor::load_user_settings(file).half_resolution);
     CHECK_FALSE(editor::load_user_settings(file).quality.has_value());
+    // The version of the window layout, 0 until one was applied.
+    CHECK(editor::load_user_settings(file).layout_version == 0);
+    CHECK_FALSE(editor::save_user_settings(file, {.quality = std::nullopt, .layout_version = 3})
+                    .has_value());
+    CHECK(editor::load_user_settings(file).layout_version == 3);
     // A folder that cannot be made.
     CHECK(editor::save_user_settings(file / "below" / "a_file.json", {}).has_value());
     std::filesystem::remove_all(folder);

@@ -3,11 +3,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "../editor/dock_settings.hpp"
 
 using aurore::editor::dock_settings_are_fresh;
+using aurore::editor::retire_dock_settings;
 
 namespace {
 struct ScopedIni {
@@ -79,4 +81,32 @@ TEST_CASE("An unreadable or unexpected settings path is treated as existing, nev
     SECTION("no configured settings path") {
         CHECK_FALSE(dock_settings_are_fresh(std::filesystem::path{}));
     }
+}
+
+TEST_CASE("Retiring a layout keeps it, and every one retired before it",
+          "[editor][dock_settings]") {
+    ScopedIni ini;
+    const auto text_of = [](const std::filesystem::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    };
+
+    const auto none = retire_dock_settings(ini.path);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+
+    ini.write("[Window][Scene]\n");
+    const auto first = retire_dock_settings(ini.path);
+    REQUIRE(first.has_value());
+    CHECK(first->filename() == ini.path.filename().string() + ".bak");
+    CHECK(dock_settings_are_fresh(ini.path));
+
+    ini.write("[Window][Other]\n");
+    const auto second = retire_dock_settings(ini.path);
+    REQUIRE(second.has_value());
+    CHECK(second->filename() == ini.path.filename().string() + ".bak2");
+    CHECK(text_of(*first) == "[Window][Scene]\n");
+    CHECK(text_of(*second) == "[Window][Other]\n");
+    std::filesystem::remove(*first);
+    std::filesystem::remove(*second);
 }

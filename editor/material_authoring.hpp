@@ -117,7 +117,7 @@ struct MaterialSaveSummary {
 };
 MaterialSaveSummary save_dirty_materials(editor::SceneAssets& manager);
 
-// One line per dirty material (its catalog path), for the exit report and the Scene panel.
+// One line per dirty material (its catalog path), for the exit report and the status line.
 [[nodiscard]] std::vector<std::string> dirty_material_labels(const editor::SceneAssets& manager);
 
 } // namespace aurore::editor

@@ -37,6 +37,7 @@
 #include "inspector_panel.hpp"
 #include "light_feed.hpp"
 #include "light_marker.hpp"
+#include "log_panel.hpp"
 #include "material_authoring.hpp"
 #include "menu_bar.hpp"
 #include "play_input.hpp"
@@ -107,6 +108,7 @@ private:
     // default. A scenario keeps High, which the golden images are made with, and neither reads nor
     // writes the user's settings.
     void apply_user_settings();
+    void replace_older_layout();
     void apply_half_resolution();
     void keep_user_settings();
     // Gives the quality level's asset budget to the residency manager.
@@ -145,11 +147,10 @@ private:
     CommandResult create_terrain_action();
     CommandResult create_vegetation_action();
     CommandResult frame_action();
-    std::filesystem::path current_scene_path() const;
     std::filesystem::path scene_dialog_folder() const;
     CommandResult import_environment_from(const std::filesystem::path& path);
     CommandResult import_mesh_from(const std::filesystem::path& path);
-    void handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& drop);
+    void handle_asset_drop(const AssetDropRequest& drop);
     CommandResult play_action();
     CommandResult stop_action();
     CommandResult step_action();
@@ -179,8 +180,8 @@ private:
     materials::MaterialInstance grass_material_;
     DrawMaterial grass_draw_material_;
     // ImGui: the platform bridge's input block and the bridge itself, the renderer over the RHI
-    // (both set by initialize_imgui, so declared before imgui_initialized_), and whether the fresh
-    // dock layout is still to be applied.
+    // (both set by initialize_imgui, so declared before imgui_initialized_), and whether the
+    // default arrangement is to be applied at the next frame.
     bool imgui_input_blocked_ = false;
     std::unique_ptr<ImGuiPlatform> imgui_platform_;
     std::unique_ptr<ui::UiRenderer> ui_renderer_;
@@ -208,9 +209,8 @@ private:
     SceneClock scene_clock_;
     PlayMouseCapture play_capture_;
     InputPanelModel input_panel_model_;
-    // The views and what the renderer consumes each frame.
-    std::array<std::unique_ptr<ViewportPanel>, kViewCount> view_panels_;
-    std::optional<ViewMode> rendered_view_;
+    // The view and what the renderer consumes each frame.
+    std::unique_ptr<ViewportPanel> view_panel_;
     std::vector<scene_renderer::Draw> draw_list_;
     DisplayWorld display_world_;
     std::uint32_t last_skipped_draws_ = 0;
@@ -222,13 +222,15 @@ private:
     TerrainTextureResolver terrain_textures_;
     core::Camera camera_{};
     OrbitCameraState orbit_state_{};
-    // The Scene panel's path field (UTF-8) and its one-line result of the last operation.
-    char scene_path_buffer_[512]{};
-    std::string import_status_;
-    bool import_failed_ = false;
-    // The Assets window, the collider-outline toggle and the asset previews.
+    // The file Save Scene writes, and the status line's outcome of the last command.
+    std::filesystem::path scene_path_;
+    std::string status_;
+    bool status_failed_ = false;
+    // The Assets and Log windows, the collider-outline toggle and the asset previews.
     AssetBrowserPanel asset_browser_panel_;
     bool assets_panel_open_ = true;
+    LogPanel log_panel_;
+    bool log_panel_open_ = true;
     bool show_all_colliders_ = false;
     scene_renderer::QualityLevel quality_ = scene_renderer::QualityLevel::High;
     std::optional<std::filesystem::path> user_settings_path_; // none: nothing is kept

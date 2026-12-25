@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aurore/assets/asset_catalog.hpp>
 #include <aurore/assets/material_asset.hpp>
 #include <aurore/core/asset_id.hpp>
 #include <aurore/ecs/entity.hpp>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "environment_state.hpp"
 #include "scene_assets.hpp"
 #include "terrain_authoring.hpp"
 #include "terrain_sculpt.hpp"
@@ -95,9 +97,6 @@ struct MaterialInspectorContext {
     std::string vegetation_status;
     bool vegetation_status_ok = true;
     PlantToolState* plant_tool = nullptr;
-    // The scene the panel draws this frame (set by draw_inspector_panel): the Vegetation entry
-    // edits the scene's wind (ADR-0037 section 5).
-    scene_io::Scene* scene = nullptr;
     void report(bool ok, std::string message) {
         status_ok = ok;
         status = std::move(message);
@@ -112,18 +111,25 @@ struct MaterialInspectorContext {
     }
 };
 
+// What the scene's settings show beside the scene: the environments of the project and whether the
+// scene's own is in use.
+struct SceneSettingsContext {
+    const assets::AssetCatalog& catalog;
+    const EnvironmentStatus& environment;
+};
+
 // Draws the docked "Inspector" panel (spec 0013-editor-inspector-
 // gizmos T003, R1): shows every registered component `selected` has,
-// with editable widgets for each. Shows a placeholder message if
-// `selected` is `ecs::kNullEntity`/invalid (nothing selected in the
-// shared authority). `scene_epoch` is the selection authority's current scene epoch:
-// a pending name edit never survives a scene replacement. Every value edit made here is
-// recorded in `history`: one entry per name commit, one per transform widget interaction
-// (activation to deactivation) and the material edits of `materials` (one entry per assignment,
-// per slot change and per value interaction), never one per frame. Call once per frame, between
-// `kit::begin_frame()` and `kit::end_frame()`.
+// with editable widgets for each. When `selected` is null or invalid, nothing is selected and the
+// panel shows the settings of the scene: environment, sky, exposure, fog and wind (0051:T004).
+// `scene_epoch` is the selection authority's current scene epoch: a pending name edit never
+// survives a scene replacement. Every value edit made here is recorded in `history`: one entry per
+// name commit, one per transform widget interaction (activation to deactivation) and the material
+// edits of `materials` (one entry per assignment, per slot change and per value interaction), never
+// one per frame. Call once per frame, between `kit::begin_frame()` and `kit::end_frame()`.
 void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                           std::uint64_t scene_epoch, EditHistory& history,
-                          MaterialInspectorContext& materials);
+                          MaterialInspectorContext& materials,
+                          const SceneSettingsContext& settings);
 
 } // namespace aurore::editor

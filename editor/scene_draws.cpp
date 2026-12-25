@@ -90,27 +90,4 @@ void collect_scene_draws(ecs::Registry& registry, const editor::SceneAssets& ass
     }
 }
 
-std::optional<ViewMode> choose_rendered_view(const std::array<ViewState, kViewCount>& views,
-                                             std::optional<ViewMode> previous) noexcept {
-    const auto state = [&](ViewMode mode) -> const ViewState& {
-        return views[static_cast<std::size_t>(mode)];
-    };
-    constexpr std::array<ViewMode, kViewCount> kOrder = {ViewMode::Unlit, ViewMode::Lit};
-
-    for (const ViewMode mode : kOrder) {
-        if (state(mode).visible && state(mode).hovered) {
-            return mode;
-        }
-    }
-    if (previous.has_value() && state(*previous).visible) {
-        return previous;
-    }
-    for (const ViewMode mode : kOrder) {
-        if (state(mode).visible) {
-            return mode;
-        }
-    }
-    return std::nullopt;
-}
-
 } // namespace aurore::editor

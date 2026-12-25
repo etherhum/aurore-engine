@@ -16,6 +16,8 @@ struct UserSettings {
     std::optional<scene_renderer::QualityLevel> quality;
     // View > Half Resolution (0049 D4).
     bool half_resolution = false;
+    // The kDockLayoutVersion of the last arrangement applied on this machine; 0 before the first.
+    int layout_version = 0;
 };
 
 // %LOCALAPPDATA%\Aurore\editor_settings.json on Windows and ~/Library/Application

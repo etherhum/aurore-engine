@@ -26,7 +26,7 @@
 namespace aurore::scene_renderer {
 
 // Instance flag bits (InstanceData::flags). Bit 0 = unlit: the fragment shader outputs the
-// albedo directly (the editor's Viewport tab); the unlit path is a flag, not a second pipeline.
+// albedo directly (the editor's unlit view); the unlit path is a flag, not a second pipeline.
 // Bit 1 = preview rig (ADR-0022 section 2, 0023:T003): the fragment shader lights the instance
 // with three fixed camera-relative directional lights and a raised ambient term and reads no
 // light, cluster or shadow data, so a preview never depends on the scene's lighting. The same BRDF

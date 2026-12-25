@@ -248,7 +248,7 @@ TEST_CASE("clamp_light_values brings every field into the range the scene loader
     CHECK(sun.range == 0.0F);
 }
 
-TEST_CASE("The Scene panel says so when there is no light and counts the lights otherwise",
+TEST_CASE("The status line says so when there is no light and counts the lights otherwise",
           "[editor][lights]") {
     CHECK(light_count_text(LightSummary{}) == "No lights in the scene");
     CHECK(light_count_text(LightSummary{.directional = 1, .point = 3}) ==

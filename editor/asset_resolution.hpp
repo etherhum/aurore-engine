@@ -41,7 +41,7 @@ struct MeshResolution {
 
 // The number of distinct non-null MeshRenderer ids that are not loaded right now, those still
 // being uploaded included. Pure query for
-// the Scene panel status (no resolve, no logging); it follows edits, duplicates and undo.
+// the status line (no resolve, no logging); it follows edits, duplicates and undo.
 [[nodiscard]] std::size_t count_unresolved_meshes(ecs::Registry& registry,
                                                   const editor::SceneAssets& assets);
 

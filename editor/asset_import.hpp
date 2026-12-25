@@ -46,7 +46,7 @@ class SelectionState;
 [[nodiscard]] EntitySnapshot loaded_model_snapshot(const editor::SceneAssets& manager,
                                                    core::AssetId id, std::string_view file_stem);
 
-// The outcome of one import: `message` is a single line for the Scene panel (and was logged).
+// The outcome of one import: `message` is a single line for the status line (and was logged).
 struct ImportResult {
     bool ok = false;
     std::string message;

@@ -45,7 +45,7 @@ using aurore::world::Transform;
 
 namespace {
 
-constexpr std::array<MenuCommand, 27> kAllCommands = {
+constexpr std::array<MenuCommand, 31> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -63,6 +63,10 @@ constexpr std::array<MenuCommand, 27> kAllCommands = {
     MenuCommand::CreateTerrain,
     MenuCommand::CreateVegetation,
     MenuCommand::ToggleAssetsPanel,
+    MenuCommand::ToggleLogPanel,
+    MenuCommand::ViewLit,
+    MenuCommand::ViewUnlit,
+    MenuCommand::ResetLayout,
     MenuCommand::ToggleShowAllColliders,
     MenuCommand::ToggleHalfResolution,
     MenuCommand::QualityLow,
@@ -189,6 +193,21 @@ struct Recorder {
                     calls.emplace_back("toggle_assets");
                     return CommandResult::success();
                 },
+            .toggle_log_panel =
+                [this] {
+                    calls.emplace_back("toggle_log");
+                    return CommandResult::success();
+                },
+            .set_lit =
+                [this](bool lit) {
+                    calls.emplace_back(lit ? "lit" : "unlit");
+                    return CommandResult::success();
+                },
+            .reset_layout =
+                [this] {
+                    calls.emplace_back("reset_layout");
+                    return CommandResult::success();
+                },
             .toggle_show_all_colliders =
                 [this] {
                     calls.emplace_back("toggle_colliders");
@@ -280,7 +299,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 18> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 22> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
@@ -294,6 +313,10 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreateVegetation, "create_vegetation"},
             {MenuCommand::ToggleAssetsPanel, "toggle_assets"},
             {MenuCommand::ToggleShowAllColliders, "toggle_colliders"},
+            {MenuCommand::ToggleLogPanel, "toggle_log"},
+            {MenuCommand::ViewLit, "lit"},
+            {MenuCommand::ViewUnlit, "unlit"},
+            {MenuCommand::ResetLayout, "reset_layout"},
             {MenuCommand::ToggleHalfResolution, "toggle_half_resolution"},
             {MenuCommand::QualityLow, "quality:low"},
             {MenuCommand::QualityMedium, "quality:medium"},

@@ -176,6 +176,26 @@ void text_muted(std::string_view text) {
     kit::text(text, style().text_muted);
 }
 
+void text_within(float width, std::string_view text, Color color) {
+    const std::string_view line = text.substr(0, text.find('\n'));
+    const float needed = text_size(line).x;
+    if (needed <= width) {
+        kit::text(line, color);
+    } else {
+        ImVec2 from = ImGui::GetCursorScreenPos();
+        from.y += ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset;
+        const ImVec2 to(from.x + std::max(1.0F, width), from.y + line_height());
+        ImGui::PushStyleColor(ImGuiCol_Text, pack(color));
+        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), from, to, to.x, line.data(),
+                                  end_of(line), nullptr);
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(to.x - from.x, line_height()));
+    }
+    if (needed > width || line.size() < text.size()) {
+        tooltip(text);
+    }
+}
+
 void paragraph(std::string_view text, Color color) {
     ImGui::PushTextWrapPos(0.0F);
     kit::text(text, color);

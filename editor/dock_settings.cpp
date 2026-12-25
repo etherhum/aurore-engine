@@ -34,4 +34,23 @@ bool dock_settings_are_fresh(const std::filesystem::path& ini_path) {
     return file.eof() && !file.bad();
 }
 
+std::expected<std::filesystem::path, std::string>
+retire_dock_settings(const std::filesystem::path& ini_path) {
+    std::error_code error;
+    if (std::filesystem::status(ini_path, error).type() == std::filesystem::file_type::not_found) {
+        return std::filesystem::path{};
+    }
+    std::filesystem::path backup = ini_path;
+    backup += ".bak";
+    for (int next = 2; std::filesystem::exists(backup, error); ++next) {
+        backup = ini_path;
+        backup += ".bak" + std::to_string(next);
+    }
+    std::filesystem::rename(ini_path, backup, error);
+    if (error) {
+        return std::unexpected(error.message());
+    }
+    return backup;
+}
+
 } // namespace aurore::editor

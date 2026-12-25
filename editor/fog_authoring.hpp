@@ -10,7 +10,7 @@
 namespace aurore::editor {
 
 // Authoring of the scene's volumetric height fog (ADR-0034 sections 3 and 7, 0036:T003): ImGui-free
-// value logic behind the Scene panel's "Volumetric fog" section, so it runs under CPU tests. Like
+// value logic behind the Inspector's "Volumetric fog" section, so it runs under CPU tests. Like
 // sky_authoring, every change is recorded in `history` (one undo step per edit; inside an open
 // environment interaction consecutive changes merge into one step), values are brought into the
 // range the scene loader accepts first, so what is authored saves and loads unchanged, and a value

@@ -20,13 +20,11 @@ using aurore::assets::MeshAsset;
 using aurore::assets::SubMesh;
 using aurore::core::AssetId;
 using aurore::ecs::Entity;
-using aurore::editor::choose_rendered_view;
 using aurore::editor::collect_scene_draws;
 using aurore::editor::DemoColor;
 using aurore::editor::DrawMaterial;
 using aurore::editor::SceneAssets;
 using aurore::editor::ViewMode;
-using aurore::editor::ViewState;
 using aurore::rhi::BufferHandle;
 using aurore::scene_io::Scene;
 using aurore::scene_renderer::Draw;
@@ -128,7 +126,7 @@ TEST_CASE("collect_scene_draws turns a mesh entity into one draw with its world 
     CHECK(draw.bindless_texture_index == 3);
 }
 
-TEST_CASE("the Viewport view marks draws unlit and the Renderer view does not", "[editor][draws]") {
+TEST_CASE("the unlit view marks draws unlit and the lit view does not", "[editor][draws]") {
     World world;
     world.make(Transform{}, world.whole);
 
@@ -141,7 +139,7 @@ TEST_CASE("the Viewport view marks draws unlit and the Renderer view does not", 
     CHECK((world.draws[0].flags & aurore::scene_renderer::kInstanceFlagUnlit) == 0U);
 }
 
-TEST_CASE("only the Renderer view casts the sun's shadows, and only while the sun casts them",
+TEST_CASE("only the lit view casts the sun's shadows, and only while the sun casts them",
           "[editor][draws]") {
     CHECK(aurore::editor::shadows_for_view(ViewMode::Lit, true));
     CHECK_FALSE(aurore::editor::shadows_for_view(ViewMode::Lit, false));
@@ -149,7 +147,7 @@ TEST_CASE("only the Renderer view casts the sun's shadows, and only while the su
     CHECK_FALSE(aurore::editor::shadows_for_view(ViewMode::Unlit, false));
 }
 
-TEST_CASE("only the Renderer view draws the environment background, and only when the scene asks",
+TEST_CASE("only the lit view draws the environment background, and only when the scene asks",
           "[editor][draws]") {
     CHECK(aurore::editor::background_for_view(ViewMode::Lit, true));
     CHECK_FALSE(aurore::editor::background_for_view(ViewMode::Lit, false));
@@ -227,37 +225,6 @@ TEST_CASE("a mirrored entity keeps its negative determinant for the renderer's w
     REQUIRE(world.draws.size() == 1);
     CHECK(aurore::scene_renderer::winding_variant(world.draws[0].model) ==
           aurore::scene_renderer::WindingVariant::Clockwise);
-}
-
-TEST_CASE("choose_rendered_view renders nothing when no view is visible", "[editor][views]") {
-    const std::array<ViewState, 2> views{};
-    CHECK_FALSE(choose_rendered_view(views, std::nullopt).has_value());
-    CHECK_FALSE(choose_rendered_view(views, ViewMode::Lit).has_value());
-}
-
-TEST_CASE("choose_rendered_view never picks a hidden view", "[editor][views]") {
-    // Index 0 = Viewport (Unlit), 1 = Renderer (Lit).
-    std::array<ViewState, 2> views{};
-    views[1] = {.visible = true, .hovered = false};
-    CHECK(choose_rendered_view(views, ViewMode::Unlit) == ViewMode::Lit);
-
-    views[0] = {.visible = true, .hovered = false};
-    views[1] = {.visible = false, .hovered = true}; // a hidden view cannot be hovered/chosen
-    CHECK(choose_rendered_view(views, ViewMode::Lit) == ViewMode::Unlit);
-}
-
-TEST_CASE("choose_rendered_view prefers the hovered view, then the previous one",
-          "[editor][views]") {
-    std::array<ViewState, 2> views{};
-    views[0] = {.visible = true, .hovered = false};
-    views[1] = {.visible = true, .hovered = false};
-
-    CHECK(choose_rendered_view(views, ViewMode::Lit) == ViewMode::Lit);
-    CHECK(choose_rendered_view(views, ViewMode::Unlit) == ViewMode::Unlit);
-    CHECK(choose_rendered_view(views, std::nullopt) == ViewMode::Unlit);
-
-    views[1].hovered = true;
-    CHECK(choose_rendered_view(views, ViewMode::Unlit) == ViewMode::Lit);
 }
 
 namespace {
@@ -361,7 +328,7 @@ TEST_CASE("entities without a usable MaterialRef draw the default material tinte
     }
 }
 
-TEST_CASE("the Viewport view chooses the same material per entity", "[editor][draws][material]") {
+TEST_CASE("the unlit view chooses the same material per entity", "[editor][draws][material]") {
     MaterialWorld world;
     REQUIRE(world.assets.resolve_material(world.material).ok());
     const Entity entity = world.make(Transform{}, world.whole);

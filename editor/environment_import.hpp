@@ -15,7 +15,7 @@ namespace aurore::editor {
 // the sibling of import_model for Import Mesh, ADR-0019 section 5). ImGui-free so the whole
 // import runs under CPU tests with a fake Device.
 //
-// The outcome of one import: `message` is a single line for the Scene panel (and was logged).
+// The outcome of one import: `message` is a single line for the status line (and was logged).
 struct EnvironmentImportResult {
     bool ok = false;
     std::string message;
@@ -33,7 +33,7 @@ struct EnvironmentImportResult {
 // Any failure removes the file and the folder this call created, writes no sidecar of its own (a
 // sidecar that already existed is reused and kept) and leaves the catalog as it was. The scene, the
 // selection, the undo history and the resident environment are never touched: assigning the
-// environment is the Scene window's combo or a drop. Never throws.
+// environment is the Inspector's combo or a drop. Never throws.
 EnvironmentImportResult import_environment(assets::AssetDatabase& manager,
                                            const std::filesystem::path& source);
 

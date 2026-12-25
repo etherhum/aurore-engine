@@ -10,7 +10,7 @@
 namespace aurore::editor {
 
 // Authoring of the scene's exposure and computed sky (ADR-0033 section 6, 0035:T003): ImGui-free
-// value logic behind the Scene panel's "Sky and exposure" section, so it runs under CPU tests.
+// value logic behind the Inspector's "Sky and exposure" section, so it runs under CPU tests.
 // Every function changes the scene and records the change in `history` (one undo step per edit;
 // inside an open environment interaction consecutive changes merge into one step). Values are
 // brought into the range the scene loader accepts first, so what is authored saves and loads

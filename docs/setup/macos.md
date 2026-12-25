@@ -100,7 +100,7 @@ process number, and at the end the exit code and the number of errors in the log
 scripts/dev.sh editor --scene Assets/Scenes/vegetation_scene.json
 ```
 
-The plain Viewport tab opens first. The Renderer tab beside it adds light, shadows, trees and grass.
+The view is lit. Its Unlit button shows the plain colours, without light, shadows, trees or grass, which is faster.
 
 `--fixed-step`, `--render-size` and `--log-level` are those of the [Windows command](toolchain.md#editor-cli). `--detach` returns at once.
 For a Debug or ASan build this command turns Metal's API validation on; the editor alone cannot, since its window comes first. Shader validation is slower and needs the variable:
@@ -110,10 +110,11 @@ MTL_SHADER_VALIDATION=1 scripts/dev.sh editor
 ```
 
 - **Shortcuts:** Cmd takes the place of Ctrl, and the menus show it. The letters follow the keyboard layout, the movement keys of Play do not.
-- **Resolution:** the views render every pixel of a Retina display. View > Half Resolution renders half of them in each direction, for speed.
+- **Resolution:** the view renders every pixel of a Retina display. View > Half Resolution renders half of them in each direction, for speed.
   It is an option on Windows too. A fixed `--render-size` ignores both, so its images do not depend on the display.
 - **Settings:** the quality and the resolution are in `~/Library/Application Support/Aurore/editor_settings.json`. The layout is in `imgui.ini`, in the folder the
-  editor was started from, as on Windows.
+  editor was started from, as on Windows. View > Reset Layout brings the first arrangement back. A layout saved before the one of
+  2026-12-25 is replaced once and kept beside it as `imgui.ini.bak`.
 
 ### Scenarios and golden images
 

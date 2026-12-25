@@ -46,6 +46,7 @@ add_library(aurore_editor_core STATIC
     frame_selection.cpp
     light_feed.cpp
     light_marker.cpp
+    log_view.cpp
     material_authoring.cpp
     menu_bar.cpp
     model_preview.cpp
@@ -98,11 +99,13 @@ add_executable(aurore_editor
     editor_app.cpp
     viewport_panel.cpp
     hierarchy_panel.cpp
-    scene_io_panel.cpp
     inspector_panel.cpp
     gizmo.cpp
     dock_layout.cpp
     input_panel.cpp
+    log_panel.cpp
+    status_line.cpp
+    view_toolbar.cpp
     menu_bar_draw.cpp
     asset_browser_panel.cpp
     asset_preview.cpp

@@ -20,6 +20,8 @@ namespace aurore::editor::kit {
 void text(std::string_view text);
 void text(std::string_view text, Color color);
 void text_muted(std::string_view text);
+// One line of text in at most `width`; what is cut ends in "..." and its tooltip has all of it.
+void text_within(float width, std::string_view text, Color color);
 // Text that continues on the next lines instead of being cut.
 void paragraph(std::string_view text, Color color);
 // An explanation beside the widgets: a muted paragraph.

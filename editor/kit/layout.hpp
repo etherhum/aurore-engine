@@ -64,7 +64,12 @@ void same_line();
 void separator();
 // The width of the next field; a negative one leaves that much at the right.
 void next_width(float width);
+// Leaves `width` at the right of the fields for their labels.
+Scope label_room(float width);
 void space(Vec2 size);
+// Keeps the end of a list that grows in view, unless the user scrolled away from it. Call it after
+// the last row.
+void follow_end();
 
 // What is left of the window from the next widget on.
 Vec2 available();
