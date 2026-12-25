@@ -102,7 +102,7 @@ Status: APPROVED
   Evidence: 2026-12-25, c8fd93ad. In the full matrix started on this branch (run 51765599412), msvc-release and clang-release pass all tests, the draw order among them; both failed on it in the daily run 51758080558. Other jobs of that run had not all ended when this was written. On the M2 Pro the UI tests, clang-tidy on the changed file and the format pass. The editor itself was not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/56
 
-- [ ] T007 — Ask before unsaved work is lost.
+- [~] T007 — Ask before unsaved work is lost.
   Weight: heavy
   Host: mac
   Depends on: T005, T006a

@@ -78,7 +78,7 @@ $session
 & $cli --pid $editorId wait-frames 2
 & $cli --pid $editorId capture (Join-Path $work 'view.png')
 & $cli --pid $editorId logs
-& $cli --pid $editorId run file.quit
+& $cli --pid $editorId run file.quit '{"discard":true}' # it works on a copy
 if ($LASTEXITCODE) { throw 'Editor quit failed' }
 Get-Process -Id $editorId -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction Stop
 Select-String -LiteralPath (Join-Path $work 'editor.log') -Pattern 'VUID|Validation|error|warn'

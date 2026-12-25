@@ -161,7 +161,7 @@ $created.result.data.guid
 & $cli --pid $editorId play step
 & $cli --pid $editorId play stop
 & $cli --pid $editorId capture (Join-Path $env:TEMP "aurore-$editorId.png")
-& $cli --pid $editorId run file.quit
+& $cli --pid $editorId run file.quit '{"discard":true}'
 ```
 
 On macOS the same commands reach the editor through a local socket: see [macos.md](macos.md#local-automation).
@@ -181,7 +181,7 @@ Use `aurore [--pid PID] COMMAND`. Without a PID exactly one `aurore_editor.exe` 
 | `logs` | Read the last 256 lines. Continue with `run editor.logs '{"after":123,"limit":32}'` using the previous `result.data.cursor`. |
 | `run editor.frame` | Read `result.data.frames_in_flight`, `capabilities` and `memory_budget` alongside the frame number. Usage and budget are device-local bytes. When `capabilities.memory_budget` is false, VMA estimates both. Bindless limits are hardware ceilings per descriptor type, independent of the current table size. |
 | `wait-frames N` | Wait for at least N frame advances (1–1000000) from an initial probe. Print only the final reply. |
-| `run NAME [JSON]` | Invoke a registry command with named arguments. Discover schemas with `run commands.list`. Supply paths to file commands to avoid an interactive dialog. |
+| `run NAME [JSON]` | Invoke a registry command with named arguments. Discover schemas with `run commands.list`. File commands need a `path`: no dialog opens for automation. With unsaved changes `file.quit`, `file.new_scene` and `file.load_scene` are refused: save first, or pass `"discard":true`. |
 
 Check `$LASTEXITCODE` after each call. 0 means success, 1 means an editor error, refusal or cancellation, 2 means invalid CLI arguments and 3 means connection or protocol failure. Editor replies include `frame` and either `result` (status, message and data) or `error` (code and message). Local errors have a null ID and no frame.
 

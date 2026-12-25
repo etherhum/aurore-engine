@@ -20,7 +20,7 @@ On a Mac the tool is `build/macos-debug/tools/aurore_cli/aurore`, with the same 
 Use a nonempty UTF-8 JSON array up to 1 MiB. Only run trusted scenarios. Commands have the same file access and side effects as in the editor.
 
 - Each object requires an integer `frame` from 0 to 35999 in strictly increasing order. Every frame runs from zero through the last entry, including gaps.
-- Optional `commands` lists objects with a registry `name` and optional `args` object. They run in order before simulation. Supply a `path` for operations that open dialogs. Omit `file.quit` and use the capture fields instead of `capture_view` and `editor.capture`. A failed command ends replay with nonzero status and a frame diagnostic in the log.
+- Optional `commands` lists objects with a registry `name` and optional `args` object. They run in order before simulation. Operations that open dialogs need a `path`. Unsaved work is dropped without a question. Omit `file.quit` and use the capture fields instead of `capture_view` and `editor.capture`. A failed command ends replay with nonzero status and a frame diagnostic in the log.
 - Optional `input` applies for one frame during Play. `move` is [right, forward] with length at most one. `look` is [right, up] in mouse counts. `jump` is a held boolean with edges derived from consecutive frames. Missing values are neutral.
 - Optional `heatmap: true` selects the cluster light-count debug view for that frame only.
 - Optional `capture: true` writes the current frame after GPU submission. Omission skips capture.
