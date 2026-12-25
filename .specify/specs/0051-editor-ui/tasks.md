@@ -154,7 +154,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), on the starter scene: Select All (38 entities) with dashes in the Inspector, duplicate, delete, undo and redo, with window captures. Not run: a drag of a group with a real mouse (tested with a simulated pointer), and the editor on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/60
 
-- [ ] T011 — Find and run commands from a palette.
+- [~] T011 — Find and run commands from a palette.
   Weight: light
   Host: mac
   Depends on: T005
