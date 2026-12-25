@@ -59,7 +59,7 @@ MeshResolution resolve_mesh_references(ecs::Registry& registry, editor::SceneAss
 }
 
 std::size_t count_unresolved_meshes(ecs::Registry& registry, const editor::SceneAssets& assets) {
-    // Runs every frame for the Scene panel: only ids that are NOT loaded are remembered, so the
+    // Runs every frame for the status line: only ids that are NOT loaded are remembered, so the
     // common all-resolved case allocates nothing.
     std::vector<core::AssetId> unresolved;
     for (const auto& [entity, renderer] : ecs::View<world::MeshRenderer>(registry)) {

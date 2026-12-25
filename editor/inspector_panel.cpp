@@ -26,13 +26,14 @@
 #include "camera_authoring.hpp"
 #include "edit_history.hpp"
 #include "entity_name.hpp"
-#include "fog_authoring.hpp"
+#include "environment_panel.hpp"
 #include "kit/input.hpp"
 #include "kit/menus.hpp"
 #include "kit/widgets.hpp"
 #include "light_feed.hpp"
 #include "material_authoring.hpp"
 #include "physics_authoring.hpp"
+#include "sky_panel.hpp"
 #include "terrain_authoring.hpp"
 #include "vegetation_authoring.hpp"
 
@@ -59,6 +60,9 @@ bool has_transform(const ecs::Registry& registry, ecs::Entity entity) {
 // frame cannot close the interaction that was just opened.
 constexpr int kNoWidget = -1;
 int g_open_widget = kNoWidget;
+
+// At the right of the fields: the longest labels fit.
+constexpr float kLabelRoom = 170.0F;
 
 // Called right after a transform widget is submitted. One interaction (activation to
 // deactivation; a drag or a typed value) is one history entry; `before_widget` is the
@@ -1046,31 +1050,6 @@ struct VegetationActionRequest {
     ecs::Entity model = ecs::kNullEntity;
 };
 
-// The scene's wind (ADR-0037 section 5), shared with the fog: one drag is one entry.
-void draw_wind_part(scene_io::Scene& scene, EditHistory& history) {
-    const kit::Scope part = kit::tree("Wind");
-    if (!part) {
-        return;
-    }
-    world::WindSettings wind = scene.wind();
-    const auto coalesce = [&](bool changed) {
-        if (kit::item_activated()) {
-            history.begin_environment_edit(scene.registry());
-        }
-        if (changed) {
-            set_scene_wind(scene, history, wind);
-        }
-        if (kit::item_deactivated()) {
-            history.end_environment_edit();
-        }
-    };
-    coalesce(kit::drag3("Wind (m/s)", wind.velocity,
-                        {.speed = 0.05F, .limits = kit::Limits{-100.0F, 100.0F}, .decimals = 2}));
-    coalesce(kit::slider("Gustiness", wind.gustiness,
-                         {.limits = kit::Limits{0.0F, 1.0F}, .decimals = 2}));
-    kit::hint("The plants and the grass bend in this wind; the fog drifts with it.");
-}
-
 // The plant brush: editor state, not scene data, so not undoable; its strokes are.
 void draw_plant_brush_part(PlantToolState& tool, const world::Vegetation& vegetation,
                            bool data_locked) {
@@ -1165,9 +1144,7 @@ bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, Edit
     kit::text(std::format("{} plants, {} plant types", vegetation.instances.size(),
                           vegetation.plant_types.size()));
 
-    if (context.scene != nullptr) {
-        draw_wind_part(*context.scene, history);
-    }
+    kit::hint("The wind is a setting of the scene: select Scene in the Hierarchy.");
 
     if (const kit::Scope part = kit::tree("Grass")) {
         world::GrassSettings& grass = vegetation.grass;
@@ -1482,7 +1459,8 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
 
 void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                           std::uint64_t scene_epoch, EditHistory& history,
-                          MaterialInspectorContext& materials) {
+                          MaterialInspectorContext& materials,
+                          const SceneSettingsContext& settings) {
     // A widget that was active and then not submitted (the selection moved on mid-drag) never
     // reports its deactivation: close its interaction once nothing is active any more.
     if (g_open_widget != kNoWidget && !kit::any_item_active()) {
@@ -1496,14 +1474,22 @@ void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
         history.end_material_edit();
         g_open_widget = kNoWidget;
     }
-    materials.scene = &current_scene;
+    if (history.environment_edit_open() && !kit::any_item_active()) {
+        history.end_environment_edit(); // the same for the scene's settings
+    }
     g_name_edit.reconcile(current_scene.registry(), history, selected, scene_epoch);
 
     const kit::Scope window = kit::window("Inspector");
 
     if (!current_scene.registry().valid(selected)) {
         if (window) {
-            kit::text("No entity selected.");
+            kit::text_muted("Scene settings");
+            const kit::Scope fields = kit::label_room(kLabelRoom);
+            draw_environment_section(current_scene, history, settings.catalog,
+                                     settings.environment);
+            draw_sky_section(current_scene, history);
+            draw_fog_section(current_scene, history);
+            draw_wind_section(current_scene, history);
         }
         return;
     }
@@ -1512,6 +1498,7 @@ void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
         return;
     }
 
+    const kit::Scope fields = kit::label_room(kLabelRoom);
     kit::text_muted("Entity " + std::to_string(selected.index));
     draw_name_field(current_scene.registry(), history, selected, scene_epoch);
     kit::separator();

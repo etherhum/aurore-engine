@@ -31,7 +31,7 @@ void draw_input_panel(const InputPanelView& view) {
         kit::text("Mouse captured: keyboard and mouse drive the actions");
         kit::text("Escape releases the mouse");
     } else {
-        kit::text("Click a view to capture the mouse");
+        kit::text("Click the view to capture the mouse");
     }
     kit::text(std::format("Gamepad: {}", view.gamepad_connected ? "connected" : "not connected"));
     kit::separator();

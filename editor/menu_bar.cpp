@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 27> kMenuCommands = {
+constexpr std::array<MenuCommand, 31> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -32,6 +32,10 @@ constexpr std::array<MenuCommand, 27> kMenuCommands = {
     MenuCommand::CreateTerrain,
     MenuCommand::CreateVegetation,
     MenuCommand::ToggleAssetsPanel,
+    MenuCommand::ToggleLogPanel,
+    MenuCommand::ViewLit,
+    MenuCommand::ViewUnlit,
+    MenuCommand::ResetLayout,
     MenuCommand::ToggleShowAllColliders,
     MenuCommand::ToggleHalfResolution,
     MenuCommand::QualityLow,
@@ -118,6 +122,14 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.create_vegetation();
     case MenuCommand::ToggleAssetsPanel:
         return ops.toggle_assets_panel();
+    case MenuCommand::ToggleLogPanel:
+        return ops.toggle_log_panel();
+    case MenuCommand::ViewLit:
+        return ops.set_lit(true);
+    case MenuCommand::ViewUnlit:
+        return ops.set_lit(false);
+    case MenuCommand::ResetLayout:
+        return ops.reset_layout();
     case MenuCommand::ToggleShowAllColliders:
         return ops.toggle_show_all_colliders();
     case MenuCommand::ToggleHalfResolution:
@@ -177,6 +189,14 @@ const char* command_name(MenuCommand command) noexcept {
         return "create.vegetation";
     case MenuCommand::ToggleAssetsPanel:
         return "view.toggle_assets_panel";
+    case MenuCommand::ToggleLogPanel:
+        return "view.toggle_log_panel";
+    case MenuCommand::ViewLit:
+        return "view.lit";
+    case MenuCommand::ViewUnlit:
+        return "view.unlit";
+    case MenuCommand::ResetLayout:
+        return "view.reset_layout";
     case MenuCommand::ToggleShowAllColliders:
         return "view.toggle_show_all_colliders";
     case MenuCommand::ToggleHalfResolution:
@@ -245,6 +265,10 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
     case MenuCommand::CreateTerrain:
     case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
+    case MenuCommand::ToggleLogPanel:
+    case MenuCommand::ViewLit:
+    case MenuCommand::ViewUnlit:
+    case MenuCommand::ResetLayout:
     case MenuCommand::ToggleShowAllColliders:
     case MenuCommand::ToggleHalfResolution:
     case MenuCommand::QualityLow:
@@ -318,6 +342,14 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Creates the scene's vegetation (one per scene).";
     case MenuCommand::ToggleAssetsPanel:
         return "Shows or hides the Assets window.";
+    case MenuCommand::ToggleLogPanel:
+        return "Shows or hides the Log window.";
+    case MenuCommand::ViewLit:
+        return "Shades the view with the scene's lights, shadows, sky and fog.";
+    case MenuCommand::ViewUnlit:
+        return "Shades the view flat, without lights: for editing and for slow scenes.";
+    case MenuCommand::ResetLayout:
+        return "Puts the windows back in their first arrangement.";
     case MenuCommand::ToggleShowAllColliders:
         return "Shows or hides the collider outlines of every entity.";
     case MenuCommand::ToggleHalfResolution:
@@ -410,6 +442,14 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Vegetation";
     case MenuCommand::ToggleAssetsPanel:
         return "Assets";
+    case MenuCommand::ToggleLogPanel:
+        return "Log";
+    case MenuCommand::ViewLit:
+        return "Lit";
+    case MenuCommand::ViewUnlit:
+        return "Unlit";
+    case MenuCommand::ResetLayout:
+        return "Reset Layout";
     case MenuCommand::ToggleShowAllColliders:
         return "Show All Colliders";
     case MenuCommand::ToggleHalfResolution:
@@ -469,6 +509,10 @@ const char* menu_shortcut(MenuCommand command) noexcept {
     case MenuCommand::CreateTerrain:
     case MenuCommand::CreateVegetation:
     case MenuCommand::ToggleAssetsPanel:
+    case MenuCommand::ToggleLogPanel:
+    case MenuCommand::ViewLit:
+    case MenuCommand::ViewUnlit:
+    case MenuCommand::ResetLayout:
     case MenuCommand::ToggleShowAllColliders:
     case MenuCommand::ToggleHalfResolution:
     case MenuCommand::QualityLow:

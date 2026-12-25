@@ -73,6 +73,17 @@ void next_width(float width) {
     ImGui::SetNextItemWidth(width);
 }
 
+Scope label_room(float width) {
+    ImGui::PushItemWidth(-width);
+    return {true, &ImGui::PopItemWidth};
+}
+
+void follow_end() {
+    if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
+        ImGui::SetScrollHereY(1.0F);
+    }
+}
+
 void space(Vec2 size) {
     ImGui::Dummy(vec(size));
 }

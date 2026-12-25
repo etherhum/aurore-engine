@@ -8,7 +8,7 @@
 namespace aurore::editor {
 
 // The drag and drop payload of a browser asset (0023:T004, ADR-0022 section 6). The source is a
-// row of the Assets window, the targets are the Viewport and Renderer images. ImGui copies the
+// row of the Assets window, the target is the image of the view. ImGui copies the
 // bytes verbatim, so the payload is the id and kind by value: never a catalog pointer, which a
 // rescan between the press and the release would leave dangling. The hierarchy keeps its own
 // payload type ("AURORE_HIERARCHY_ENTITY") and is not an asset target.

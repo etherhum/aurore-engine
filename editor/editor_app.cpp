@@ -57,7 +57,6 @@
 #include "entity_ops.hpp"
 #include "environment_authoring.hpp"
 #include "environment_import.hpp"
-#include "environment_panel.hpp"
 #include "environment_state.hpp"
 #include "frame_selection.hpp"
 #include "hierarchy_panel.hpp"
@@ -80,16 +79,16 @@
 #include "project_files.hpp"
 #include "scene_assets.hpp"
 #include "scene_draws.hpp"
-#include "scene_io_panel.hpp"
 #include "selection_state.hpp"
 #include "session_commands.hpp"
-#include "sky_panel.hpp"
+#include "status_line.hpp"
 #include "terrain_authoring.hpp"
 #include "terrain_feed.hpp"
 #include "terrain_sculpt.hpp"
 #include "user_settings.hpp"
 #include "vegetation_authoring.hpp"
 #include "vegetation_feed.hpp"
+#include "view_toolbar.hpp"
 #include "viewport_panel.hpp"
 #include "viewport_pick.hpp"
 
@@ -110,20 +109,21 @@ namespace aurore::editor {
 
 namespace {
 
+constexpr const char* kLayoutFile = "imgui.ini"; // in the working directory
+
 // Zoom limits, shared by the scroll-wheel zoom and by Frame Selected so a framing result never
 // leaves the range the existing controls allow.
 constexpr float kMinOrbitDistance = kOrbitMinDistance;
 constexpr float kMaxOrbitDistance = kOrbitMaxDistance; // ADR-0036 section 5
 
-// Scene files are chosen through the OS dialogs (ADR-0019 section 4); the path field keeps
-// working. A dialog opens in the folder of the current scene path; when that is the project's
-// default scene folder it is created first (a fresh project has none, and the dialog would
-// otherwise fall back to an unrelated folder).
+// Scene files are chosen through the OS dialogs (ADR-0019 section 4). A dialog opens in the folder
+// of the current scene path; when that is the project's default scene folder it is created first (a
+// fresh project has none, and the dialog would otherwise fall back to an unrelated folder).
 const std::array<platform::FileFilter, 2> scene_file_filters = {
     platform::FileFilter{.name = "Scene files", .pattern = "*.json"},
     platform::FileFilter{.name = "All files", .pattern = "*.*"}};
 // File > Import Mesh... (ADR-0019 section 5): the OS dialog starts in the project's Assets
-// folder; the one-line result (success or the cause of a refusal) shows in the Scene panel.
+// folder; the one-line result (success or the cause of a refusal) shows in the status line.
 const std::array<platform::FileFilter, 2> mesh_file_filters = {
     platform::FileFilter{.name = "glTF models", .pattern = "*.glb;*.gltf"},
     platform::FileFilter{.name = "All files", .pattern = "*.*"}};
@@ -137,7 +137,7 @@ const std::array<platform::FileFilter, 2> height_map_file_filters = {
     platform::FileFilter{.name = "Height maps (16-bit PNG, R16)", .pattern = "*.png;*.r16"},
     platform::FileFilter{.name = "All files", .pattern = "*.*"}};
 // File > Import Environment... (0028:T000): a Radiance .hdr, registered as an environment
-// asset; the Scene window's combo and the Assets window list it on the next frame.
+// asset; the Inspector's combo and the Assets window list it on the next frame.
 const std::array<platform::FileFilter, 2> environment_file_filters = {
     platform::FileFilter{.name = "Radiance HDR images", .pattern = "*.hdr"},
     platform::FileFilter{.name = "All files", .pattern = "*.*"}};
@@ -198,13 +198,13 @@ std::unique_ptr<rhi::Device> create_editor_device(platform::Application& app) {
     return rhi::Device::create(device_desc);
 }
 
-// The one scene renderer draws both views (ADR-0020): lit pipelines for the viewport images'
-// formats, light culling and instance buffers. Its shaders are built next to it.
+// The one scene renderer draws the view, lit or unlit (ADR-0020): lit pipelines for the viewport
+// images' formats, light culling and instance buffers. Its shaders are built next to it.
 std::unique_ptr<scene_renderer::SceneRenderer> create_editor_renderer(rhi::Device& device) {
     scene_renderer::SceneRendererDesc renderer_desc{};
     renderer_desc.color_format = kViewportColorFormat;
     renderer_desc.entity_id_output = true;
-    // The optional visible environment (ADR-0023 section 7): the Renderer tab only; a preview
+    // The optional visible environment (ADR-0023 section 7): the lit view only; a preview
     // renderer never creates this pipeline.
     renderer_desc.environment_background = true;
     try {
@@ -335,15 +335,10 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
         build_demo_scene();
     }
 
-    // Unique_ptrs (not plain locals) so both views can be explicitly destroyed before the UI
-    // renderer in shutdown() - ~ViewportPanel() removes its image token from the renderer's
-    // registry. Indexed by editor::ViewMode.
-    view_panels_[static_cast<std::size_t>(editor::ViewMode::Unlit)] =
-        std::make_unique<editor::ViewportPanel>(
-            *device_, ui_renderer_->images(), editor::ViewMode::Unlit, options.frames.render_size);
-    view_panels_[static_cast<std::size_t>(editor::ViewMode::Lit)] =
-        std::make_unique<editor::ViewportPanel>(*device_, ui_renderer_->images(),
-                                                editor::ViewMode::Lit, options.frames.render_size);
+    // A unique_ptr so shutdown() can destroy the view before the UI renderer: it removes its image
+    // token from the renderer's registry.
+    view_panel_ = std::make_unique<editor::ViewportPanel>(*device_, ui_renderer_->images(),
+                                                          options.frames.render_size);
 
     // The first projection precedes target creation. Use the requested aspect
     // immediately for the gizmo, follow camera and frame-selection operation.
@@ -369,18 +364,9 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     camera_.near_plane = editor::kEditorNearPlane;
     camera_.far_plane = editor::kEditorFarPlane;
 
-    // Scene path field (T005, spec.md's "Open questions"): the project's default scene file
-    // (<project>/Assets/Scenes/editor_scene.json, ADR-0019 section 1) that the File menu's
-    // open/save dialogs and the path field both replace. The field is UTF-8 text; a default that
-    // would not fit (never truncate inside a multi-byte sequence) falls back to the bare relative
-    // file name.
-    {
-        std::string default_path = core::to_utf8(editor::default_scene_path(project_));
-        if (default_path.size() >= sizeof(scene_path_buffer_)) {
-            default_path = "editor_scene.json";
-        }
-        std::memcpy(scene_path_buffer_, default_path.c_str(), default_path.size() + 1);
-    }
+    // The project's default scene file (<project>/Assets/Scenes/editor_scene.json, ADR-0019 section
+    // 1) until a scene is opened or saved elsewhere.
+    scene_path_ = editor::default_scene_path(project_);
 
     // The thumbnails and the preview pane of the Assets window (0023:T003): a second,
     // preview-only scene renderer plus pooled images, shading with the editor's default material.
@@ -420,17 +406,11 @@ EditorApp::EditorApp(assets::Project project, EditorOptions options)
     apply_user_settings();
     register_session_commands(commands_, *device_, *transients_);
     register_quality_command(commands_, [this] {
-        const ViewportPanel& panel =
-            *view_panels_[static_cast<std::size_t>(rendered_view_.value_or(ViewMode::Unlit))];
-        return QualityState{.level = quality_,
-                            .render_size = {.width = panel.width(), .height = panel.height()}};
+        return QualityState{
+            .level = quality_,
+            .render_size = {.width = view_panel_->width(), .height = view_panel_->height()}};
     });
-    register_capture_command(commands_, [this]() -> std::optional<CapturedView> {
-        if (!rendered_view_) {
-            return std::nullopt;
-        }
-        return view_panels_[static_cast<std::size_t>(*rendered_view_)]->capture_view();
-    });
+    register_capture_command(commands_, [this] { return view_panel_->capture_view(); });
     register_window_capture_command(commands_, [this]() -> std::optional<CapturedView> {
         auto image = ui_renderer_->capture(kit::linear(kit::style().window));
         if (!image) {
@@ -469,11 +449,9 @@ bool EditorApp::open_project() {
 
 bool EditorApp::initialize_imgui() {
     // A scenario has no settings file.
-    constexpr const char* kLayoutFile = "imgui.ini";
     kit::create_context(scenario_ ? nullptr : kLayoutFile, AURORE_EDITOR_FONTS_DIR);
-    // Only a genuinely fresh settings state gets the initial dock arrangement; any
-    // existing imgui.ini (even a floating-only one) is a user layout, left untouched.
-    // A scenario gets the arrangement when it captures the window.
+    // A start without a saved layout gets the default arrangement; apply_user_settings() decides
+    // about one of an older version. A scenario gets the arrangement when it captures the window.
     apply_initial_layout_ =
         scenario_ ? std::ranges::any_of(scenario_->frames, &ScenarioFrame::capture_window)
                   : editor::dock_settings_are_fresh(kLayoutFile);
@@ -641,9 +619,7 @@ void EditorApp::release_capture(CaptureRelease reason) {
 }
 
 void EditorApp::invalidate_all_picking() {
-    for (const auto& panel : view_panels_) {
-        panel->invalidate_picking();
-    }
+    view_panel_->invalidate_picking();
 }
 
 // Save, Load, Import and terrain or vegetation creation are refused while playing (ADR-0026
@@ -681,14 +657,14 @@ std::optional<std::string> EditorApp::play_refusal_for(MenuCommand command) {
     return editor::refuse_while_playing(play_session_, *action);
 }
 
-// The one status channel (0041:T003): the Scene panel line shows the last result that has a
+// The one status channel (0041:T003): the status line shows the last result that has a
 // message; a closed dialog shows nothing.
 void EditorApp::report(const CommandResult& result) {
     if (result.status == CommandStatus::Cancelled || result.message.empty()) {
         return;
     }
-    import_status_ = result.message;
-    import_failed_ = !result.ok();
+    status_ = result.message;
+    status_failed_ = !result.ok();
 }
 
 // Every menu item, shortcut and panel button runs here; a refusal or a bad call is logged, and
@@ -712,7 +688,7 @@ CommandResult EditorApp::run_command(std::string_view name, const nlohmann::json
     return result;
 }
 
-// Operations shared by the keyboard shortcuts, the Hierarchy/Scene panel buttons and the
+// Operations shared by the keyboard shortcuts, the Hierarchy buttons and the
 // main menu bar (ADR-0019 section 4): each menu item calls exactly what the existing
 // control already runs, so they cannot diverge.
 CommandResult EditorApp::save_scene_to(const std::filesystem::path& path) {
@@ -730,16 +706,12 @@ CommandResult EditorApp::save_scene_to(const std::filesystem::path& path) {
                                  "Saved " + std::to_string(saved_materials.saved) + " material(s)");
     }
     const std::string text = core::to_utf8(path);
-    if (text.size() >= sizeof(scene_path_buffer_)) {
-        return logged_failure(std::format("Scene save failed: path longer than {} bytes: {}",
-                                          sizeof(scene_path_buffer_) - 1, text));
-    }
     try {
         editor::ensure_default_scene_folder(project_, path);
         if (auto saved = editor_scene_->save(path); !saved) {
             return logged_failure("Scene save failed: " + saved.error().message);
         }
-        std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
+        scene_path_ = path;
         AURORE_LOG_INFO("Editor", "Scene saved to {}", text);
         return CommandResult::success("Scene saved to " + text, nlohmann::json{{"path", text}});
     } catch (const std::exception& ex) {
@@ -788,10 +760,6 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
     }
     finish_stroke();
     const std::string text = core::to_utf8(path);
-    if (text.size() >= sizeof(scene_path_buffer_)) {
-        return logged_failure(std::format("Scene load failed: path longer than {} bytes: {}",
-                                          sizeof(scene_path_buffer_) - 1, text));
-    }
     // Scene::load() emplaces newly-created entities into the existing Registry rather
     // than replacing it (M11) - a fresh Scene is constructed and loaded into instead
     // (as the retired scene_demo sample's Key::K handling did). MeshRenderer and MaterialRef
@@ -804,7 +772,7 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
         auto loaded = editor::load_scene_preserving_selection(
             editor_scene_, selection_, edit_history_, path, [&](scene_io::Scene& reloaded) {
                 // A scene load never fails for unresolved meshes: they are logged once per
-                // id, keep their entities and references, and are counted in the Scene panel.
+                // id, keep their entities and references, and are counted in the status line.
                 static_cast<void>(editor::prepare_editor_scene(reloaded.registry(), scene_assets_));
             });
         if (!loaded) {
@@ -814,7 +782,7 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
         scene_loading_ = true;
         environment_state_.scene_replaced();
         reset_fog_history_ = true;
-        std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
+        scene_path_ = path;
         AURORE_LOG_INFO("Editor", "Scene reloaded from {}", text);
         return CommandResult::success("Scene loaded from " + text, nlohmann::json{{"path", text}});
     } catch (const std::exception& ex) {
@@ -823,17 +791,11 @@ CommandResult EditorApp::load_scene_from(const std::filesystem::path& path) {
 }
 
 // File > New Scene (0041:T004): an empty scene, committed like a load (selection epoch, history
-// cleared). Check the new Save target before changing anything in the current scene.
+// cleared).
 CommandResult EditorApp::new_scene_action() {
     if (std::optional<std::string> refusal =
             editor::refuse_while_playing(play_session_, PlayGuardedAction::LoadScene)) {
         return CommandResult::refused(std::move(*refusal));
-    }
-    const std::string text =
-        core::to_utf8(editor::default_scene_folder(project_) / "untitled.json");
-    if (text.size() >= sizeof(scene_path_buffer_)) {
-        return logged_failure(std::format("New scene failed: path longer than {} bytes: {}",
-                                          sizeof(scene_path_buffer_) - 1, text));
     }
     finish_stroke();
     editor::replace_with_empty_scene(editor_scene_, selection_, edit_history_);
@@ -841,7 +803,8 @@ CommandResult EditorApp::new_scene_action() {
     scene_assets_.end_scene();
     environment_state_.scene_replaced();
     reset_fog_history_ = true;
-    std::memcpy(scene_path_buffer_, text.c_str(), text.size() + 1);
+    scene_path_ = editor::default_scene_folder(project_) / "untitled.json";
+    const std::string text = core::to_utf8(scene_path_);
     AURORE_LOG_INFO("Editor", "New empty scene; Save writes {}", text);
     return CommandResult::success("New empty scene", nlohmann::json{{"path", text}});
 }
@@ -965,18 +928,13 @@ CommandResult EditorApp::frame_action() {
     return CommandResult::refused("nothing to frame (no valid selection)");
 }
 
-std::filesystem::path EditorApp::current_scene_path() const {
-    return core::path_from_utf8(scene_path_buffer_);
-}
-
 std::filesystem::path EditorApp::scene_dialog_folder() const {
-    const std::filesystem::path scene = current_scene_path();
     try {
-        editor::ensure_default_scene_folder(project_, scene);
+        editor::ensure_default_scene_folder(project_, scene_path_);
     } catch (const std::exception& ex) {
         AURORE_LOG_WARN("Editor", "Cannot create the default scene folder: {}", ex.what());
     }
-    return scene.parent_path();
+    return scene_path_.parent_path();
 }
 
 CommandResult EditorApp::import_environment_from(const std::filesystem::path& path) {
@@ -1009,11 +967,11 @@ CommandResult EditorApp::import_mesh_from(const std::filesystem::path& path) {
 
 // A mesh released over a view image is placed where the drop rule says; a material is assigned
 // to the entity under the drop texel (ADR-0022 sections 5 and 6). Every failure changes
-// nothing and says why once (the log and the Scene panel line; a material also the
+// nothing and says why once (the log and the status line; a material also the
 // Inspector's Material line).
-void EditorApp::handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& drop) {
+void EditorApp::handle_asset_drop(const AssetDropRequest& drop) {
     if (drop.kind == assets::AssetKind::Mesh) {
-        const std::optional<editor::DropPoint> point = panel.drop_point_at(drop.cursor);
+        const std::optional<editor::DropPoint> point = view_panel_->drop_point_at(drop.cursor);
         editor::ImportResult placed;
         if (point.has_value()) {
             placed = editor::place_cataloged_mesh(scene_assets_, *editor_scene_, selection_,
@@ -1027,20 +985,20 @@ void EditorApp::handle_asset_drop(ViewportPanel& panel, const AssetDropRequest& 
         // The pick's own texel mapping and readback rules (a stale frame or scene epoch is
         // unavailable).
         const std::optional<editor::ViewportTexel> texel =
-            editor::viewport_texel_at(panel.image_region(), drop.cursor);
+            editor::viewport_texel_at(view_panel_->image_region(), drop.cursor);
         editor::AuthoringResult assigned;
         if (texel.has_value()) {
             assigned = editor::drop_material(
                 scene_assets_, editor_scene_->registry(), active_history(), selection_, *texel,
                 drop.id, [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
-                    return panel.read_pixel(x, y, scene_epoch);
+                    return view_panel_->read_pixel(x, y, scene_epoch);
                 });
         } else {
             assigned = editor::assign_dropped_material(scene_assets_, editor_scene_->registry(),
                                                        active_history(), std::nullopt, drop.id);
         }
         material_context_.report(assigned.ok, assigned.message);
-        // The Inspector shows its line only for an entity with a mesh; the Scene panel
+        // The Inspector shows its line only for an entity with a mesh; the status
         // line is always visible.
         report(outcome(assigned.ok, assigned.message));
     } else if (drop.kind == assets::AssetKind::Environment) {
@@ -1115,6 +1073,8 @@ MenuState EditorApp::current_menu_state() {
                              .has_selection =
                                  selection_.selected(editor_scene_->registry()) != ecs::kNullEntity,
                              .assets_panel_open = assets_panel_open_,
+                             .log_panel_open = log_panel_open_,
+                             .lit = view_panel_->mode() == ViewMode::Lit,
                              .show_all_colliders = show_all_colliders_,
                              .half_resolution = user_settings_.half_resolution,
                              .quality = quality_,
@@ -1131,6 +1091,7 @@ void EditorApp::apply_user_settings() {
     if (user_settings_path_.has_value()) {
         user_settings_ = editor::load_user_settings(*user_settings_path_);
     }
+    replace_older_layout();
     apply_half_resolution();
     const std::optional<scene_renderer::QualityLevel> chosen = user_settings_.quality;
     const scene_renderer::QualityLevel level = chosen.value_or(
@@ -1147,12 +1108,31 @@ void EditorApp::apply_user_settings() {
                     chosen.has_value() ? "chosen on this machine" : "default for this device");
 }
 
-void EditorApp::apply_half_resolution() {
-    for (const auto& panel : view_panels_) {
-        panel->set_half_resolution(user_settings_.half_resolution);
+// A saved layout arranges the windows of its version: one of an older version is moved aside once,
+// before the first frame reads it, and the default arrangement applies.
+void EditorApp::replace_older_layout() {
+    if (!user_settings_path_.has_value() || user_settings_.layout_version >= kDockLayoutVersion) {
+        return;
     }
+    const auto backup = editor::retire_dock_settings(kLayoutFile);
+    if (!backup) {
+        AURORE_LOG_WARN("Editor", "The saved window layout stays, it could not be moved: {}",
+                        backup.error());
+        return;
+    }
+    if (!backup->empty()) {
+        AURORE_LOG_INFO("Editor", "New window layout; the previous one is kept as {}",
+                        core::to_utf8(*backup));
+    }
+    apply_initial_layout_ = true;
+    user_settings_.layout_version = kDockLayoutVersion;
+    keep_user_settings();
+}
+
+void EditorApp::apply_half_resolution() {
+    view_panel_->set_half_resolution(user_settings_.half_resolution);
     if (user_settings_.half_resolution) {
-        AURORE_LOG_INFO("Editor", "The views render at half resolution");
+        AURORE_LOG_INFO("Editor", "The view renders at half resolution");
     }
 }
 
@@ -1230,9 +1210,9 @@ MenuOperations EditorApp::make_menu_operations() {
             [this] {
                 return platform::save_file_dialog(app_.window(), "Save Scene As",
                                                   scene_file_filters, scene_dialog_folder(),
-                                                  core::to_utf8(current_scene_path().filename()));
+                                                  core::to_utf8(scene_path_.filename()));
             },
-        .current_scene_path = [this] { return current_scene_path(); },
+        .current_scene_path = [this] { return scene_path_; },
         .load_scene = [this](const std::filesystem::path& path) { return load_scene_from(path); },
         .save_scene = [this](const std::filesystem::path& path) { return save_scene_to(path); },
         .quit =
@@ -1257,6 +1237,27 @@ MenuOperations EditorApp::make_menu_operations() {
                 return CommandResult::success(assets_panel_open_ ? "Assets window shown"
                                                                  : "Assets window hidden",
                                               nlohmann::json{{"open", assets_panel_open_}});
+            },
+        .toggle_log_panel =
+            [this] {
+                log_panel_open_ = !log_panel_open_;
+                return CommandResult::success(log_panel_open_ ? "Log window shown"
+                                                              : "Log window hidden",
+                                              nlohmann::json{{"open", log_panel_open_}});
+            },
+        .set_lit =
+            [this](bool lit) {
+                view_panel_->set_mode(lit ? ViewMode::Lit : ViewMode::Unlit);
+                reset_fog_history_ = true; // what the lit view last accumulated may be old
+                return CommandResult::success(lit ? "The view is lit" : "The view is unlit",
+                                              nlohmann::json{{"lit", lit}});
+            },
+        .reset_layout =
+            [this] {
+                apply_initial_layout_ = true;
+                assets_panel_open_ = true;
+                log_panel_open_ = true;
+                return CommandResult::success("The windows are back in their first arrangement");
             },
         .toggle_show_all_colliders =
             [this] {
@@ -1473,8 +1474,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
     // Suspended while the mouse is captured (ADR-0027 section 6): the hover flag is a frame
     // old.
-    if (!play_capture_.captured() &&
-        std::ranges::any_of(view_panels_, [](const auto& panel) { return panel->is_hovered(); })) {
+    if (!play_capture_.captured() && view_panel_->is_hovered()) {
         constexpr float kOrbitSpeed = 0.005F;
         constexpr float kPanSpeed = 0.0015F;
 
@@ -1506,12 +1506,10 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // viewport size - a one-frame-latency read on resize, matching the identical,
     // already-accepted precedent) so the gizmo (drawn inside draw_panel(), which
     // must run while the view's window is still current) has a
-    // view/projection to manipulate against. The size is the view that rendered last.
-    const editor::ViewportPanel& aspect_panel =
-        *view_panels_[static_cast<std::size_t>(rendered_view_.value_or(editor::ViewMode::Unlit))];
-    if (aspect_panel.height() > 0) {
+    // view/projection to manipulate against.
+    if (view_panel_->height() > 0) {
         camera_.aspect =
-            static_cast<float>(aspect_panel.width()) / static_cast<float>(aspect_panel.height());
+            static_cast<float>(view_panel_->width()) / static_cast<float>(view_panel_->height());
     }
     // While Play runs (paused or not) with a character and an eligible camera, the views
     // render, pick and place gizmos through the follow camera (ADR-0029 section 4), at its
@@ -1533,13 +1531,27 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
 
     imgui_platform_->new_frame();
     kit::begin_frame();
-    // Before the dockspace, so the fresh dock layout's work area already excludes the bar.
-    const std::optional<editor::MenuCommand> menu_command =
+    // Both bars before the dockspace, so its area already excludes them.
+    std::optional<editor::MenuCommand> menu_command =
         editor::draw_main_menu_bar(current_menu_state());
 
+    const editor::LightSummary light_summary = make_light_summary();
+    const std::string light_status = editor::light_count_text(light_summary);
+    const std::string light_warning = editor::light_warning_text(light_summary);
+    const std::string scene_name = core::to_utf8(scene_path_.filename());
+    const std::string scene_path = core::to_utf8(scene_path_);
+    editor::draw_status_line({.scene = scene_name,
+                              .scene_path = scene_path,
+                              .unresolved_meshes = editor::count_unresolved_meshes(
+                                  editor_scene_->registry(), scene_assets_),
+                              .unsaved_materials = scene_assets_.dirty_materials().size(),
+                              .lights = light_status,
+                              .light_warning = light_warning,
+                              .message = status_,
+                              .failed = status_failed_});
+
     const kit::DockNode dock_space = kit::dock_space();
-    if (apply_initial_layout_ &&
-        editor::apply_fresh_dock_layout(dock_space, scenario_.has_value())) {
+    if (apply_initial_layout_ && editor::apply_default_layout(dock_space)) {
         apply_initial_layout_ = false;
     }
     // The terrain tool (0037:T003a) is on while its switch is, the selection is the drawn
@@ -1562,69 +1574,58 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     if (!terrain_tool_on && !plant_tool_on) {
         terrain_brush_ring_.clear();
     }
-    std::optional<editor::TerrainToolPointer> terrain_pointer;
-    // Both views draw their window (a hidden tab draws nothing); the gizmo and the pick
-    // admission follow the visible one(s).
-    for (const auto& panel : view_panels_) {
-        // The gizmo manipulates against this window's own aspect, not another view's.
-        core::Camera panel_camera = view_camera;
-        if (panel->height() > 0) {
-            panel_camera.aspect =
-                static_cast<float>(panel->width()) / static_cast<float>(panel->height());
-        }
-        panel->draw_panel(
-            *editor_scene_, selection_.selected(editor_scene_->registry()), camera_view,
-            core::perspective(panel_camera.fov_radians, panel_camera.aspect,
-                              panel_camera.near_plane, panel_camera.far_plane),
-            active_history(), show_all_colliders_, editor::editor_mode(current_menu_state()),
-            editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
-                                    .brush_ring = terrain_brush_ring_});
-        if (auto pointer = panel->take_terrain_pointer(); pointer && !terrain_pointer) {
-            terrain_pointer = pointer;
-        }
-        // Applied before Hierarchy/Inspector and this frame's render so both show
-        // the pick immediately; the gizmo target converges by the next UI frame.
-        const std::optional<editor::ViewportTexel> texel = panel->take_pick_request();
-        // While Play runs, a click in a view captures the mouse instead of picking
-        // (ADR-0027 section 3); paused, it picks as before.
-        if (texel.has_value() && play_session_.playing() && !play_session_.paused()) {
-            if (play_capture_.click_in_view(capture_frame)) {
-                const editor::ViewportImageRegion& image = panel->image_region();
-                // The interface's units are not pixels on a Retina display.
-                const float scale = app_.window().geometry().pixel_scale();
-                app_.window().capture_cursor(static_cast<int>(image.min.x * scale),
-                                             static_cast<int>(image.min.y * scale),
-                                             static_cast<int>((image.max.x - image.min.x) * scale),
-                                             static_cast<int>((image.max.y - image.min.y) * scale));
-                if (app_.window().cursor_captured()) {
-                    block_imgui_input(true);
-                    AURORE_LOG_INFO("Editor", "Mouse captured in {} (Escape releases)",
-                                    panel->title());
-                } else {
-                    play_capture_.capture_failed();
-                    AURORE_LOG_WARN("Editor", "Mouse capture refused by the window");
-                }
+    if (const auto clicked = editor::draw_view_toolbar(current_menu_state())) {
+        menu_command = clicked;
+    }
+    view_panel_->draw_panel(*editor_scene_, selection_.selected(editor_scene_->registry()),
+                            camera_view, camera_projection, active_history(), show_all_colliders_,
+                            editor::editor_mode(current_menu_state()),
+                            editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
+                                                    .brush_ring = terrain_brush_ring_});
+    const std::optional<editor::TerrainToolPointer> terrain_pointer =
+        view_panel_->take_terrain_pointer();
+    // Applied before Hierarchy/Inspector and this frame's render so both show
+    // the pick immediately; the gizmo target converges by the next UI frame.
+    const std::optional<editor::ViewportTexel> texel = view_panel_->take_pick_request();
+    // While Play runs, a click in a view captures the mouse instead of picking
+    // (ADR-0027 section 3); paused, it picks as before.
+    if (texel.has_value() && play_session_.playing() && !play_session_.paused()) {
+        if (play_capture_.click_in_view(capture_frame)) {
+            const editor::ViewportImageRegion& image = view_panel_->image_region();
+            // The interface's units are not pixels on a Retina display.
+            const float scale = app_.window().geometry().pixel_scale();
+            app_.window().capture_cursor(static_cast<int>(image.min.x * scale),
+                                         static_cast<int>(image.min.y * scale),
+                                         static_cast<int>((image.max.x - image.min.x) * scale),
+                                         static_cast<int>((image.max.y - image.min.y) * scale));
+            if (app_.window().cursor_captured()) {
+                block_imgui_input(true);
+                AURORE_LOG_INFO("Editor", "Mouse captured in {} (Escape releases)",
+                                editor::kViewWindow);
+            } else {
+                play_capture_.capture_failed();
+                AURORE_LOG_WARN("Editor", "Mouse capture refused by the window");
             }
-        } else if (texel.has_value()) {
-            const bool applied = editor::apply_viewport_pick(
-                selection_, editor_scene_->registry(), *texel,
-                [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
-                    return panel->read_pixel(x, y, scene_epoch);
-                });
-            const ecs::Entity picked = selection_.selected(editor_scene_->registry());
-            const auto& image = panel->image_region();
-            const std::string selected_text =
-                picked == ecs::kNullEntity
-                    ? "none"
-                    : std::to_string(picked.index) + ":" + std::to_string(picked.generation);
-            AURORE_LOG_INFO("Editor",
-                            "{} pick texel ({}, {}) of {}x{} at image origin ({}, {}): {}; "
-                            "selected entity {}",
-                            panel->title(), texel->x, texel->y, image.width, image.height,
-                            image.min.x, image.min.y,
-                            applied ? "applied" : "unavailable/stale, selection preserved",
-                            selected_text);
         }
+    } else if (texel.has_value()) {
+        const bool applied = editor::apply_viewport_pick(
+            selection_, editor_scene_->registry(), *texel,
+            [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
+                return view_panel_->read_pixel(x, y, scene_epoch);
+            });
+        const ecs::Entity picked = selection_.selected(editor_scene_->registry());
+        const auto& image = view_panel_->image_region();
+        const std::string selected_text =
+            picked == ecs::kNullEntity
+                ? "none"
+                : std::to_string(picked.index) + ":" + std::to_string(picked.generation);
+        AURORE_LOG_INFO("Editor",
+                        "{} pick texel ({}, {}) of {}x{} at image origin ({}, {}): {}; "
+                        "selected entity {}",
+                        editor::kViewWindow, texel->x, texel->y, image.width, image.height,
+                        image.min.x, image.min.y,
+                        applied ? "applied" : "unavailable/stale, selection preserved",
+                        selected_text);
     }
     // One frame of the tool: a stroke dabs while the button is held and ends on release (one
     // undo entry, and while Play is paused the collision is rebuilt); the brush outline follows
@@ -1670,17 +1671,6 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             }
         }
     }
-    // At most one view renders per frame (the renderer's frame state is single).
-    std::array<editor::ViewState, editor::kViewCount> view_states{};
-    for (std::size_t i = 0; i < editor::kViewCount; ++i) {
-        view_states[i] = {.visible = view_panels_[i]->is_visible(),
-                          .hovered = view_panels_[i]->is_hovered()};
-    }
-    if (!scenario_) {
-        rendered_view_ = editor::choose_rendered_view(view_states, rendered_view_);
-    } else if (view_panels_[static_cast<std::size_t>(ViewMode::Lit)]->width() > 0) {
-        rendered_view_ = ViewMode::Lit; // a docked panel has no image in the first frame
-    }
     const editor::HierarchyActions hierarchy_actions =
         editor::draw_hierarchy_panel(*editor_scene_, selection_, active_history());
     material_context_.edit_refusal =
@@ -1689,18 +1679,23 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         editor::play_refusal(play_session_, editor::PlayGuardedAction::EditTerrainData);
     material_context_.vegetation_refusal =
         editor::play_refusal(play_session_, editor::PlayGuardedAction::EditVegetationData);
-    editor::draw_inspector_panel(*editor_scene_, selection_.selected(editor_scene_->registry()),
-                                 selection_.scene_epoch(), active_history(), material_context_);
+    // The scene's environment (ADR-0023 section 6): reconcile the GPU build with the scene's
+    // value (assignment, load, undo/redo) before its settings show its state.
+    environment_state_.sync(*editor_scene_);
+    editor::draw_inspector_panel(
+        *editor_scene_, selection_.selected(editor_scene_->registry()), selection_.scene_epoch(),
+        active_history(), material_context_,
+        {.catalog = database_.catalog(), .environment = environment_state_.status()});
+    // Before the Assets window: of the tabs that appear in one frame the last one is in front.
+    log_panel_.draw(log_panel_open_);
     asset_preview_->begin_frame(database_.catalog());
     asset_browser_panel_.draw(
         database_.catalog(), residency_, [this] { return scene_assets_.rescan_project(); },
         *asset_preview_, assets_panel_open_);
     // A browser asset released over a view image (0023:T004), handled after the panels like
     // the menu commands so a scene change never lands between two panels of one frame.
-    for (const auto& panel : view_panels_) {
-        if (const auto drop = panel->take_drop_request()) {
-            handle_asset_drop(*panel, *drop);
-        }
+    if (const auto drop = view_panel_->take_drop_request()) {
+        handle_asset_drop(*drop);
     }
 
     // The Input panel, shown while playing (ADR-0027 section 7).
@@ -1713,22 +1708,6 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                                    .gamepad_connected = input.gamepad_connected()});
     }
 
-    const editor::LightSummary light_summary = make_light_summary();
-    const std::string light_status = editor::light_count_text(light_summary);
-    const std::string light_warning = editor::light_warning_text(light_summary);
-    const editor::SceneIoAction io_action = editor::draw_scene_io_panel(
-        scene_path_buffer_, sizeof(scene_path_buffer_),
-        editor::count_unresolved_meshes(editor_scene_->registry(), scene_assets_),
-        scene_assets_.dirty_materials().size(), light_status, light_warning, import_status_,
-        import_failed_);
-    // The scene's environment (ADR-0023 section 6): reconcile the GPU build with the scene's
-    // value (assignment, load, undo/redo), then draw the Scene panel's section.
-    environment_state_.sync(*editor_scene_);
-    editor::draw_environment_section(*editor_scene_, active_history(), database_.catalog(),
-                                     environment_state_.status());
-    // The scene's exposure and computed sky (ADR-0033 section 6).
-    editor::draw_sky_section(*editor_scene_, active_history());
-    editor::draw_fog_section(*editor_scene_, active_history());
     // The OS dialog of a material texture slot runs here, after the panels, like the menu
     // commands (the Inspector only records the request).
     if (material_context_.texture_pick.has_value()) {
@@ -1785,17 +1764,9 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             material_context_.report_terrain(result->ok, result->message);
         }
     }
-    // The Scene panel's Save and Load act on the path field (Save Scene saves to it).
-    if (io_action.save_clicked) {
-        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::SaveScene)));
-    }
-    if (io_action.load_clicked) {
-        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::LoadScene),
-                                      nlohmann::json{{"path", std::string(scene_path_buffer_)}}));
-    }
-    // The menu item chosen this frame runs after the panels, like the Scene panel buttons,
-    // so a scene replacement never lands between two panels of one frame. Re-evaluated
-    // against the current state: a panel above may have changed history or selection.
+    // The menu item or toolbar button chosen this frame runs after the panels, so a scene
+    // replacement never lands between two panels of one frame. Re-evaluated against the current
+    // state: a panel above may have changed history or selection.
     if (menu_command.has_value()) {
         static_cast<void>(run_command(editor::command_name(*menu_command)));
     }
@@ -1849,18 +1820,17 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     }
     kit::end_frame();
 
-    // The rendered view's CPU frame stage (draw list, camera at the extent actually rendered,
-    // lights), before the GPU frame. The renderer owns the single lighting-pass state, so no
-    // other view is drawn.
-    editor::ViewportPanel* rendered_panel =
-        rendered_view_.has_value() ? view_panels_[static_cast<std::size_t>(*rendered_view_)].get()
-                                   : nullptr;
+    // The view's CPU frame stage (draw list, camera at the extent actually rendered, lights),
+    // before the GPU frame. A hidden view renders nothing; a scenario's has no image region in its
+    // first frame, but renders all the same.
+    const bool view_rendered = scenario_ ? view_panel_->width() > 0 : view_panel_->is_visible();
+    const editor::ViewMode view_mode = view_panel_->mode();
     core::Mat4 render_view = camera_view;
     core::Mat4 render_projection = camera_projection;
-    if (rendered_panel != nullptr) {
+    if (view_rendered) {
         core::Camera render_camera = view_camera;
-        render_camera.aspect = static_cast<float>(rendered_panel->width()) /
-                               static_cast<float>(rendered_panel->height());
+        render_camera.aspect =
+            static_cast<float>(view_panel_->width()) / static_cast<float>(view_panel_->height());
         render_view = render_camera.view();
         render_projection = core::perspective(render_camera.fov_radians, render_camera.aspect,
                                               render_camera.near_plane, render_camera.far_plane);
@@ -1868,7 +1838,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         // section 5); the registry keeps the tick state for everything else.
         display_world_.rebuild(editor_scene_->registry(), play_session_.display_poses(),
                                play_session_.display_alpha());
-        editor::collect_scene_draws(editor_scene_->registry(), scene_assets_, *rendered_view_,
+        editor::collect_scene_draws(editor_scene_->registry(), scene_assets_, view_mode,
                                     draw_material_, error_draw_material_, draw_list_,
                                     &display_world_);
         editor::append_light_marker_draws(editor_scene_->registry(), scene_assets_,
@@ -1876,7 +1846,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         scene_renderer::EnvironmentFrame environment_frame =
             environment_state_.frame(*editor_scene_);
         environment_frame.background =
-            editor::background_for_view(*rendered_view_, environment_frame.background);
+            editor::background_for_view(view_mode, environment_frame.background);
         const std::optional<aurore::lighting::AtmosphereSettings> atmosphere =
             editor::atmosphere_settings_for(*editor_scene_);
         const std::optional<aurore::lighting::FogSettings> fog =
@@ -1904,20 +1874,19 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             grass_trail_.pushers(scene_seconds);
         // The stored plants, culled and drawn on the GPU (0038:T003), and the grass.
         const scene_renderer::VegetationInput* vegetation = vegetation_feed_.update(
-            editor_scene_->registry(), scene_assets_, *rendered_view_, draw_material_,
+            editor_scene_->registry(), scene_assets_, view_mode, draw_material_,
             error_draw_material_, editor_scene_->wind(),
             editor::GrassFrame{.material = grass_draw_material_, .pushers = grass_pushers});
         renderer_->begin_frame(scene_renderer::FrameInput{
             .camera = render_camera,
-            .render_width = static_cast<std::uint32_t>(rendered_panel->width()),
-            .render_height = static_cast<std::uint32_t>(rendered_panel->height()),
+            .render_width = static_cast<std::uint32_t>(view_panel_->width()),
+            .render_height = static_cast<std::uint32_t>(view_panel_->height()),
             .lights = light_feed_.lights,
             .draws = draw_list_,
             .materials = residency_.material_table().records(),
-            .terrain = terrain_feed_.input(*rendered_view_),
+            .terrain = terrain_feed_.input(view_mode),
             .vegetation = vegetation,
-            .shadows_enabled =
-                editor::shadows_for_view(*rendered_view_, light_feed_.sun_casts_shadows),
+            .shadows_enabled = editor::shadows_for_view(view_mode, light_feed_.sun_casts_shadows),
             // The orbit view keeps the 100 m background fog of its former far plane; Play's
             // follow camera fogs it to its authored far plane, as before (ADR-0036 section 4).
             .background_fog_distance =
@@ -1929,7 +1898,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             .reset_fog_history = std::exchange(reset_fog_history_, false),
             .time_seconds = scene_seconds,
 
-            .sky_background = editor::background_for_view(*rendered_view_, true),
+            .sky_background = editor::background_for_view(view_mode, true),
             .debug_heatmap = step && step->heatmap,
         });
         // A mesh without an attribute stream is not drawn (ADR-0020 section 3); say so once
@@ -1957,23 +1926,19 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     ui_renderer_->prepare();
     const bool submitted = device_->render_frame([&](rhi::CommandList& cmd) {
         transients_->begin_frame();
-        // The preview image (at most one) before the views' passes; its renderer has its own frame
+        // The preview image (at most one) before the view's passes; its renderer has its own frame
         // state.
         asset_preview_->record(cmd, *transients_);
-        for (const auto& panel : view_panels_) {
-            panel->render(cmd, *transients_,
-                          panel.get() == rendered_panel ? renderer_.get() : nullptr, render_view,
-                          render_projection, selection_.scene_epoch(), view_distance);
-        }
+        view_panel_->render(cmd, *transients_, view_rendered ? renderer_.get() : nullptr,
+                            render_view, render_projection, selection_.scene_epoch(),
+                            view_distance);
 
         cmd.begin_rendering(kit::linear(kit::style().window).data());
         ui_renderer_->record(cmd);
         cmd.end_rendering();
     });
     asset_preview_->finish_frame(submitted);
-    for (const auto& panel : view_panels_) {
-        panel->finish_frame(submitted);
-    }
+    view_panel_->finish_frame(submitted);
     if (automation_) {
         automation_->finish_frame(submitted);
     }
@@ -1998,9 +1963,7 @@ void EditorApp::shutdown() {
         }
     }
     device_->wait_idle();
-    for (auto& panel : view_panels_) {
-        panel.reset(); // removes its image token: before the UI renderer below.
-    }
+    view_panel_.reset(); // removes its image token: before the UI renderer below.
     // Its image tokens and images go before the UI renderer and the device (and the manager whose
     // transient scope it may hold).
     asset_preview_.reset();

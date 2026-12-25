@@ -21,7 +21,7 @@ namespace aurore::editor {
 //
 // The menu invents no behavior. Every command is routed to the same operation the existing
 // button or shortcut already runs (EditHistory undo/redo/duplicate, frame_entity, the Scene
-// panel's save/load, the window close request): Main hands the same callables to both.
+// save and load, the window close request): Main hands the same callables to both.
 // Import Mesh... (0020:T003a) opens the OS dialog and hands the chosen file to the import.
 enum class MenuCommand : std::uint8_t {
     ImportMesh,
@@ -47,6 +47,13 @@ enum class MenuCommand : std::uint8_t {
     CreateVegetation,
     // View > Assets: shows or hides the dockable Assets window (0023:T001).
     ToggleAssetsPanel,
+    // View > Log: shows or hides the Log window (0051:T004).
+    ToggleLogPanel,
+    // How the 3D view shades (0051:T004): with the scene's lights, or flat. Lit at each start.
+    ViewLit,
+    ViewUnlit,
+    // View > Reset Layout: the windows back in their first arrangement (0051:T004).
+    ResetLayout,
     // View > Show All Colliders: session-only toggle of the collider outlines of every entity
     // (0026:T003a, ADR-0025 section 8); the selected entity's outline is always drawn.
     ToggleShowAllColliders,
@@ -81,6 +88,9 @@ struct MenuState {
     bool has_selection = false;
     // The Assets window is currently shown (the View > Assets check mark).
     bool assets_panel_open = false;
+    bool log_panel_open = false;
+    // The view is lit (the View > Lit and Unlit check marks, the view's toolbar).
+    bool lit = true;
     // "Show All Colliders" is on (the View check mark).
     bool show_all_colliders = false;
     // The views render at half resolution (the View check mark).
@@ -165,6 +175,9 @@ struct MenuOperations {
     std::function<CommandResult()> create_vegetation;
     // View > Assets: the same toggle the window's own close button flips.
     std::function<CommandResult()> toggle_assets_panel;
+    std::function<CommandResult()> toggle_log_panel;
+    std::function<CommandResult(bool lit)> set_lit;
+    std::function<CommandResult()> reset_layout;
     // View > Show All Colliders: flips the session-only flag (never persisted).
     std::function<CommandResult()> toggle_show_all_colliders;
     // View > Half Resolution: from the next frame on.
@@ -187,10 +200,9 @@ struct MenuOperations {
 void register_menu_commands(CommandRegistry& registry, std::function<MenuState()> state,
                             MenuOperations ops);
 
-// Draws the main menu bar (File, Edit, Create, View, Play, then the Play/Pause/Step/Stop controls
-// and the mode label on the bar itself) and returns the command the user activated
-// this frame. Call once per frame after kit::begin_frame() and before the dockspace, so the dock
-// layout's work area already excludes the bar. Items are disabled per `command_enabled`.
+// Draws the main menu bar (File, Edit, Create, View, Play) and returns the command the user
+// activated this frame. Call once per frame after kit::begin_frame() and before the dockspace, so
+// the dock layout's work area already excludes the bar. Items are disabled per `command_enabled`.
 [[nodiscard]] std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state);
 
 } // namespace aurore::editor

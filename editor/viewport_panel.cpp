@@ -21,13 +21,13 @@
 #include "kit/paint.hpp"
 #include "kit/widgets.hpp"
 #include "physics_authoring.hpp"
-#include "play_mode_style.hpp"
+#include "view_toolbar.hpp"
 
 namespace aurore::editor {
 
-ViewportPanel::ViewportPanel(rhi::Device& device, ui::ImageRegistry& images, ViewMode mode,
+ViewportPanel::ViewportPanel(rhi::Device& device, ui::ImageRegistry& images,
                              std::optional<RenderSize> render_size)
-    : device_(device), images_(images), mode_(mode), render_size_(render_size) {}
+    : device_(device), images_(images), render_size_(render_size) {}
 
 ViewportPanel::~ViewportPanel() {
     destroy_images();
@@ -232,8 +232,7 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
     if (!terrain_tool.active) {
         terrain_drag_ = false;
     }
-    // Without a saved layout the window would fit its content, which is empty in the first frame.
-    const kit::Scope window = kit::window(title(), {.size = {.x = 1024.0F, .y = 768.0F}});
+    const kit::Scope window = kit::window(kViewWindow, {.size = kViewWindowSize});
     if (!window) {
         is_hovered_ = false;
         terrain_drag_ = false;
@@ -329,7 +328,8 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
             }
             // The Play indication: drawn only, like the outlines.
             if (const char* label = editor_mode_label(mode)) {
-                const kit::Color color = play_mode_color(mode);
+                const kit::Color color =
+                    mode == EditorMode::Paused ? kit::style().warning : kit::style().good;
                 constexpr float kBorder = 3.0F;
                 constexpr float kInset = kBorder * 0.5F;
                 constexpr float kLabelMargin = 8.0F;

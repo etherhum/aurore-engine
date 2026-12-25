@@ -24,6 +24,7 @@
 
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
+#include "../editor/fog_authoring.hpp"
 #include "../editor/gizmo.hpp"
 #include "../editor/inspector_panel.hpp"
 #include "../editor/kit/frame.hpp"
@@ -31,6 +32,7 @@
 #include "../editor/kit/style.hpp"
 #include "../editor/scene_assets.hpp"
 #include "../editor/selection_state.hpp"
+#include "../editor/sky_authoring.hpp"
 #include "counting_device.hpp"
 #include "project_test_support.hpp"
 
@@ -40,7 +42,7 @@ using aurore::ecs::Entity;
 
 namespace {
 
-constexpr float kWidth = 350.0F;
+constexpr float kWidth = 375.0F; // of the default layout in a window of 1600 units
 constexpr float kHeight = 1400.0F;
 constexpr float kRow = 18.0F; // less than a widget's height: none is missed
 constexpr int kRows = 76;
@@ -57,6 +59,7 @@ struct Session {
     editor::MaterialInspectorContext context{assets};
     editor::TerrainToolState terrain_tool;
     editor::PlantToolState plant_tool;
+    editor::EnvironmentStatus environment;
     aurore::scene_io::Scene scene;
     editor::SelectionState selection;
     editor::EditHistory history;
@@ -89,7 +92,8 @@ struct Session {
         ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
         ImGui::SetNextWindowSize(ImVec2(kWidth, kHeight));
         editor::draw_inspector_panel(scene, selection.selected(scene.registry()),
-                                     selection.scene_epoch(), history, context);
+                                     selection.scene_epoch(), history, context,
+                                     {.catalog = database.catalog(), .environment = environment});
         ImGui::Render();
     }
     // Beside the panel: it closes an open list.
@@ -118,19 +122,28 @@ struct Session {
     int drag_over_panel(Entity entity) {
         int edits = 0;
         const std::string before = saved();
-        for (const float x : {60.0F, 130.0F, 215.0F}) {
+        for (const float x : {40.0F, 105.0F, 170.0F}) {
             for (int row = 0; row < kRows; ++row) {
                 const float y = 30.0F + (static_cast<float>(row) * kRow);
                 CAPTURE(x, y);
                 selection.select(scene.registry(), entity);
                 const std::uint64_t recorded = history.pushes();
+                const std::size_t undoable = history.undo_count();
                 drag(x, y);
                 const std::uint64_t steps = history.pushes() - recorded;
                 CHECK(steps <= 1);
                 if (steps == 0) {
                     drag(x, y); // opens a section that the first one closed
-                    CHECK(history.pushes() == recorded);
+                    if (history.undo_count() !=
+                        undoable) { // or meets what the first one moved here
+                        REQUIRE(history.undo(scene, selection));
+                        click_outside();
+                    }
                     continue; // the comparison after the next edit's undo covers it
+                }
+                if (history.undo_count() == undoable) {
+                    CHECK(saved() == before); // the drag came back to the value it began with
+                    continue;
                 }
                 ++edits;
                 CHECK(saved() != before);
@@ -189,6 +202,15 @@ TEST_CASE("every drag on the vegetation in the Inspector is at most one undo ste
     Session session;
     REQUIRE(session.scene.load(kScenes / "vegetation_scene.json"));
     CHECK(session.drag_over_panel(first_with<world::Vegetation>(session.scene)) >= 20);
+}
+
+TEST_CASE("with nothing selected, every drag on the scene's settings is at most one undo step",
+          "[editor][ui]") {
+    Session session;
+    editor::enable_scene_sky(session.scene, session.history, true);
+    editor::enable_scene_fog(session.scene, session.history, true);
+    // Sky: exposure, haze, ground. Fog: eight values and the colour. Wind: velocity, gustiness.
+    CHECK(session.drag_over_panel(aurore::ecs::kNullEntity) >= 12);
 }
 
 TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo step",

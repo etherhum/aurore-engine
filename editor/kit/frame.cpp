@@ -68,6 +68,21 @@ void block_input(bool blocked) {
     }
 }
 
+Scope status_bar() {
+    constexpr ImGuiWindowFlags kFlags =
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+    // The menu bar of a window: one row, centred, that lays its content out side by side.
+    const bool shown = ImGui::BeginViewportSideBar("##StatusBar", ImGui::GetMainViewport(),
+                                                   ImGuiDir_Down, ImGui::GetFrameHeight(), kFlags);
+    if (shown && ImGui::BeginMenuBar()) {
+        return {true, [] {
+                    ImGui::EndMenuBar();
+                    ImGui::End();
+                }};
+    }
+    return {false, &ImGui::End};
+}
+
 DockNode dock_space() {
     return ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
 }

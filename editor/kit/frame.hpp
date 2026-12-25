@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <filesystem>
 
+#include "layout.hpp"
+
 namespace aurore::editor::kit {
 
 // `layout_file` keeps the arrangement of the windows; null keeps nothing. It must outlive the
@@ -23,7 +25,9 @@ void block_input(bool blocked);
 using DockNode = std::uint32_t;
 enum class Side : std::uint8_t { Left, Right, Up, Down };
 
-// The area under the menu bar where windows dock; call it before the windows.
+// A line across the bottom of the window; call it before dock_space().
+Scope status_bar();
+// The area between the menu bar and the status bar where windows dock; call it before the windows.
 DockNode dock_space();
 // Replaces the arrangement in `space`. False, and nothing changes, while the window has no size.
 // Then split and dock, and end.

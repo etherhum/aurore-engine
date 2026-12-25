@@ -133,6 +133,18 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
         actions.command = MenuCommand::CreatePointLight;
     }
 
+    // The scene itself: with no entity selected the Inspector shows its settings.
+    {
+        const kit::Scope row = kit::tree_row(
+            "scene", "Scene", {.selected = frame_selected == ecs::kNullEntity, .leaf = true});
+        if (kit::item_clicked()) {
+            selection.clear();
+            frame_selected = ecs::kNullEntity;
+        }
+        kit::tooltip("The environment, the sky, the exposure, the fog and the wind");
+    }
+    kit::separator();
+
     // Root entities: candidates are anything with a Transform (mirrors
     // world::propagate_world_transforms's identical root-finding
     // convention - the same entity set that can meaningfully appear in

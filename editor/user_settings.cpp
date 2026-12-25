@@ -59,6 +59,7 @@ UserSettings load_user_settings(const std::filesystem::path& path) {
             }
         }
         settings.half_resolution = json.value("half_resolution", false);
+        settings.layout_version = json.value("layout_version", 0);
     } catch (const std::exception& error) {
         AURORE_LOG_WARN("Editor", "User settings ignored: {}: {}", core::to_utf8(path),
                         error.what());
@@ -75,6 +76,9 @@ std::optional<std::string> save_user_settings(const std::filesystem::path& path,
     }
     if (settings.half_resolution) {
         json["half_resolution"] = true;
+    }
+    if (settings.layout_version != 0) {
+        json["layout_version"] = settings.layout_version;
     }
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);

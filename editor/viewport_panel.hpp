@@ -62,23 +62,20 @@ struct TerrainToolView {
     bool active = false;
     std::span<const core::Vec3> brush_ring;
 };
-// The color image format of both views. An sRGB target stores the encoded value (8-bit
+// The color image format of the view. An sRGB target stores the encoded value (8-bit
 // precision where the eye needs it); the UI's sampling decodes it and the sRGB swapchain
 // encodes the final pixel once, so the shaders keep writing linear radiance (the output
 // convention decided in 0021:T002; neither the UI nor the swapchain changes).
 inline constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_SRGB;
 
-// Owns the color and full-Entity ID images of one docked view: Viewport
-// (ViewMode::Unlit) or Renderer (ViewMode::Lit). The view's render graph imports
-// both: the scene pass writes the IDs with the geometry and depth coverage the
-// color shows, and the UI samples the color (ADR-0020, ADR-0044). Picking reads the
-// IDs back outside the graph (ADR-0017).
+// Owns the color and full-Entity ID images of the docked 3D view, lit or unlit. The view's render
+// graph imports both: the scene pass writes the IDs with the geometry and depth coverage the color
+// shows, and the UI samples the color (ADR-0020, ADR-0044). Picking reads the IDs back outside the
+// graph (ADR-0017).
 class ViewportPanel {
 public:
-    // `mode` selects the view: its window title ("Viewport" / "Renderer") and, in
-    // Lit mode, the passes before the scene (shadows, light culling, sky, fog, plants). `images`
-    // names the color image for the UI and must outlive the panel.
-    ViewportPanel(rhi::Device& device, ui::ImageRegistry& images, ViewMode mode,
+    // `images` names the color image for the UI and must outlive the panel.
+    ViewportPanel(rhi::Device& device, ui::ImageRegistry& images,
                   std::optional<RenderSize> render_size = std::nullopt);
     ~ViewportPanel();
 
@@ -101,6 +98,12 @@ public:
     void draw_panel(scene_io::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                     const core::Mat4& projection, EditHistory& history, bool show_all_colliders,
                     EditorMode mode, const TerrainToolView& terrain_tool);
+
+    // Lit at first. Lit mode adds the passes before the scene (shadows, light culling, sky, fog,
+    // plants). From the next frame on.
+    void set_mode(ViewMode mode) noexcept {
+        mode_ = mode;
+    }
 
     // Half of the display's pixels in each direction, from the next draw_panel() on (0049 D4). An
     // explicit render size ignores it.
@@ -143,9 +146,9 @@ public:
     // admission before any ID overwrite. Call in Device::render_frame(), before the UI pass.
     // `renderer` non-null: this view is the frame's rendered one - the caller has
     // called renderer->begin_frame() for it.
-    // `renderer` null: this view is visible but another one renders this frame; its
-    // image is only cleared (a defined layout for the UI to sample), nothing is drawn
-    // and no pick candidate exists. A view without an available image records nothing.
+    // `renderer` null: nothing is drawn this frame; the image is only cleared (a defined layout
+    // for the UI to sample) and no pick candidate exists. A view without an available image records
+    // nothing.
     void render(rhi::CommandList& cmd, render_graph::TransientPool& transients,
                 scene_renderer::SceneRenderer* renderer, const core::Mat4& view,
                 const core::Mat4& projection, std::uint64_t scene_epoch, float orbit_distance);
@@ -183,10 +186,6 @@ public:
     [[nodiscard]] ViewMode mode() const noexcept {
         return mode_;
     }
-    // The window's title, which is also the dock window name.
-    [[nodiscard]] const char* title() const noexcept {
-        return mode_ == ViewMode::Lit ? "Renderer" : "Viewport";
-    }
     // Whether the window showed an image of nonzero extent in the last draw_panel() call
     // (false while its tab is hidden or the window is collapsed or too small).
     [[nodiscard]] bool is_visible() const noexcept {
@@ -209,7 +208,7 @@ private:
 
     rhi::Device& device_;
     ui::ImageRegistry& images_;
-    ViewMode mode_;
+    ViewMode mode_ = ViewMode::Lit;
     std::optional<RenderSize> render_size_;
     bool half_resolution_ = false;
 

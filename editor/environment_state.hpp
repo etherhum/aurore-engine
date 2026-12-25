@@ -22,7 +22,7 @@ namespace aurore::editor {
 struct EnvironmentStatus {
     enum class State : std::uint8_t {
         None,   // the scene has no environment: the constant ambient term
-        Ready,  // built and bound: the environment lights the Renderer view
+        Ready,  // built and bound: the environment lights the scene
         Failed, // the asset does not resolve or build: the constant ambient term, `message` says
                 // why
     };

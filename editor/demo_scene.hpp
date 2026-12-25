@@ -22,7 +22,7 @@ void attach_demo_colors(ecs::Registry& registry);
 
 // The initial demo scene's sun (ADR-0020 section 5): a real root entity named "Sun" carrying a
 // directional Light and a Transform whose world -Z axis points obliquely downward, so the
-// Renderer tab shows lit meshes on launch. Created like the rest of the demo build (not an
+// view shows lit meshes on launch. Created like the rest of the demo build (not an
 // undoable edit) and never added to a loaded scene. The intensity is the retired pbr_demo sample's
 // sun (3.0 K lux at the default exposure), brighter than the Light component's fresh-light default
 // because the demo has no point lights.

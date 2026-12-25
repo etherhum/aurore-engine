@@ -2,7 +2,7 @@
 
 // ImGui-free editor-to-renderer translation (ADR-0020 sections 3-4 and the tabs amendment,
 // 0021:T002): the draw list the scene renderer consumes, built from the entities that carry a
-// MeshRenderer, and the rule that picks which of the two views renders in a frame.
+// MeshRenderer, and what the lit and the unlit view differ in.
 
 #include <aurore/ecs/registry.hpp>
 #include <aurore/scene_renderer/scene_logic.hpp>
@@ -18,25 +18,23 @@
 
 namespace aurore::editor {
 
-// The two docked views of the one scene: Viewport shows the flat albedo, Renderer the PBR-lit
-// scene (ADR-0020 tabs amendment).
+// How the view shades the scene: its flat albedo, or lit (ADR-0054 replaced the two tabs of
+// ADR-0020 with one view and this switch).
 enum class ViewMode : std::uint8_t {
     Unlit = 0,
     Lit = 1,
 };
-inline constexpr std::size_t kViewCount = 2;
 
 // Instance flags of every draw in `mode` (scene_renderer::kInstanceFlagUnlit for Unlit).
 [[nodiscard]] std::uint32_t instance_flags(ViewMode mode) noexcept;
 
-// Whether `mode` renders the sun's cascade shadows: only the Renderer tab (ViewMode::Lit), and
-// only while the sun has cast_shadows set. The Viewport tab is unlit and records no pre-pass, so
-// it must never select the shadowed pipeline variant or fit cascades (ADR-0020 section 6).
+// Whether `mode` renders the sun's cascade shadows: only when lit, and only while the
+// sun has cast_shadows set. The unlit view records no pre-pass, so it must never select the
+// shadowed pipeline variant or fit cascades (ADR-0020 section 6).
 [[nodiscard]] bool shadows_for_view(ViewMode mode, bool sun_casts_shadows) noexcept;
 
-// Whether `mode` draws the environment as its background: only the Renderer tab
-// (ViewMode::Lit), and only while the scene asks for it. The Viewport tab keeps its flat clear
-// colour (ADR-0023 section 7); both tabs share one renderer, so the frame input must be gated.
+// Whether `mode` draws the environment as its background: only when lit, and only while the scene
+// asks for it. The unlit view keeps its flat clear colour (ADR-0023 section 7).
 [[nodiscard]] bool background_for_view(ViewMode mode, bool scene_shows_background) noexcept;
 
 // The shading inputs of an editor draw: a material table slot and the bindless texture the
@@ -70,19 +68,5 @@ void collect_scene_draws(ecs::Registry& registry, const editor::SceneAssets& ass
                          const DrawMaterial& default_material, const DrawMaterial& error_material,
                          std::vector<scene_renderer::Draw>& out,
                          const DisplayWorld* display = nullptr);
-
-// What the editor knows about one view this frame.
-struct ViewState {
-    bool visible = false; // its window shows an image of nonzero extent (not hidden or collapsed)
-    bool hovered = false;
-};
-
-// At most one view renders per frame (the scene renderer owns the single frame's instances, lights
-// and shadow map). Hidden views never render. With one
-// visible view it is that one; with several (an undocked or split layout) the hovered view wins,
-// else `previous` if still visible, else the first visible. nullopt when none is visible.
-[[nodiscard]] std::optional<ViewMode>
-choose_rendered_view(const std::array<ViewState, kViewCount>& views,
-                     std::optional<ViewMode> previous) noexcept;
 
 } // namespace aurore::editor

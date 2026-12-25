@@ -227,7 +227,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   [0012 editor shell](../.specify/specs/0012-editor-shell/spec.md),
   [0013 inspector/gizmos](../.specify/specs/0013-editor-inspector-gizmos/spec.md).
 - The editor is one window, one loaded Scene, and save/load through the
-  Scene panel's text path or the File menu's OS dialogs. Selection/inspection is single-entity and
+  File menu's OS dialogs. Selection/inspection is single-entity and
   the inspector edits Transform, Light and the Material of a mesh entity; Transform, Name, reparent, create, delete, Light and material assignment/value edits go through the undo/redo history (ADR-0018, 0021:T004, 0022:T005).
 - DemoColor is editor/session-local and not serialized. Reload reattaches
   default RGB0.6/0.6/0.7; the resulting pale meshes are not lost texture assets. An entity with a resolved `MaterialRef` ignores `DemoColor` (its instance colour is white); `DemoColor` still tints only entities without a material reference (ADR-0021 section 6).
@@ -257,7 +257,7 @@ failure. Feature scope belongs in [ROADMAP](../ROADMAP.md) /
   materials by id. The [database](../engine/assets/include/aurore/assets/asset_database.hpp)
   resolves file-backed ids through the project catalog. A failed mesh lookup
   keeps the entity and reference, reports the cause once and counts the missing
-  mesh in the Scene panel. The renderer skips meshes until they are resident.
+  mesh in the status line. The renderer skips meshes until they are resident.
 - Material and texture references resolve after restart through the persisted
   material id and its texture references (0022:T002-T006). The built-in cube
   has a stable id. A procedural mesh with a freshly generated id remains

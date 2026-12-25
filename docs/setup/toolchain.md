@@ -81,8 +81,8 @@ nonzero exits. See [Microsoft's native-error semantics](https://learn.microsoft.
 
 ## Reproducible editor frames
 
-From the repository root with an msvc-debug build and a Vulkan GPU, open the
-Renderer tab in the temporary Sandbox copy launched by this command.
+From the repository root with an msvc-debug build and a Vulkan GPU, this command
+opens a temporary Sandbox copy. The view starts lit.
 
 ```powershell
 ./scripts/dev.ps1 editor -Scene Assets/Scenes/vegetation_scene.json -FixedStep 0 -RenderSize 960x540

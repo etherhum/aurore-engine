@@ -51,7 +51,7 @@ Status: APPROVED
   In the real editor, window captures of the starter, terrain and vegetation scenes show the panels in their old places, with clean logs. Over 600 Debug frames with the terrain selected, three runs each: wall time 8.46 s against 8.47 s before, CPU time 4.90 s against 4.82 s, inside the 0.2 s spread of the runs. A hidden tab ends before its content, as before; it was not measured alone. The gizmo, menus and drag and drop are tested with the simulated pointer, not by hand in the real editor. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/52
 
-- [ ] T004 — Arrange the editor around one view.
+- [x] T004 — Arrange the editor around one view.
   Weight: heavy
   Host: mac
   Depends on: T003
@@ -60,6 +60,9 @@ Status: APPROVED
   Read: editor/dock_layout.cpp, editor/viewport_panel.hpp, editor/scene_draws.hpp, editor/scene_io_panel.cpp, editor/sky_panel.cpp, editor/environment_panel.cpp.
   Acceptance: Every control of the old windows has one place in the new ones. Picking, drops and Play work in both modes of the view. Labels are not cut at 1600 x 900. Scenarios and their images do not change. The human accepts the layout.
   Validation: M with -L editor, U, MG, P.
+  Evidence: 2026-12-25, M2 Pro, 32e4872c. All 1516 tests, format and clang-tidy on the changed files pass, as do the GPU UI tests and the nine golden cases. The first golden run failed five cases: the view lost its first frame without a given window size; fixed. A simulated pointer checks the toolbar, clicks and asset drops on the view, lit and unlit, and one undo step per edit in the scene settings.
+  In the real editor (Metal validation on, no error in the logs), window captures at 1600 x 900 show the lit view, the unlit view, Play in both, Reset Layout, the Log tab, the scene settings and whole labels for the terrain and the vegetation. An old `imgui.ini` moved to `imgui.ini.bak` at the first start and not at the second. Save, Load and the scene path are now in the File menu and the status line, the wind only in the scene settings. The human accepted the layout from the captures on 2026-12-25. Picks, drops and mouse capture were not tried by hand in the real editor. Not run on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/53
 
 - [ ] T005 — Read every key from one table.
   Weight: heavy

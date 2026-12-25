@@ -15,7 +15,7 @@
 namespace aurore::editor {
 
 // Authoring of the scene-level environment (ADR-0023 sections 6 and 7, 0024:T004): ImGui-free value
-// logic that the Scene panel and the viewport drop share, so it runs under CPU tests. Every
+// logic that the Inspector and the viewport drop share, so it runs under CPU tests. Every
 // function changes the scene's environment and records the change in `history` (one undo step per
 // edit; inside an open environment interaction consecutive changes merge into one step).
 
@@ -40,7 +40,7 @@ void clear_scene_environment(scene_io::Scene& scene, EditHistory& history);
                                                scene_io::Scene& scene, EditHistory& history,
                                                const core::AssetId& asset);
 
-// One selectable environment of the project (the Scene panel's combo), by relative path.
+// One selectable environment of the project (the Inspector's combo), by relative path.
 struct EnvironmentChoice {
     core::AssetId id;
     std::string name;
