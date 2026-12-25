@@ -115,7 +115,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), with macOS's own Quit request: with an unsaved entity it stayed open twice and showed the question (window capture); after undo it closed without one. Automation was refused, then closed with `discard`. Not done by hand: a click on the three buttons, the close button. The Windows part is compiled by the CI of this PR only and not run (T012). KI-0030 is resolved but for signing out of Windows.
   PR: https://github.com/etherhum/aurore-engine/pull/57
 
-- [ ] T008 — Draw simple components from a description of their fields.
+- [~] T008 — Draw simple components from a description of their fields.
   Weight: heavy
   Host: mac
   Depends on: T004

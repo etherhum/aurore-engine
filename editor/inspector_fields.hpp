@@ -46,6 +46,7 @@ struct WidgetEdit {
 // "Mass (kg)".
 [[nodiscard]] std::string field_label(const char* label, const char* unit);
 
+// A large number that shows no decimals keeps them through a drag.
 template <typename Owner>
 [[nodiscard]] kit::NumberOptions number_options(const world::Field<Owner>& field,
                                                 const Owner& owner, float value) {
