@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0050-vegetation-lod
 - Task: 0050:T001
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0050-t001-plant-versions
-- Integration base: 62af80a39b4c251578c4c2219102f65da513078b
+- Integration base: 162b2fc3612c2f98891a50eeed60516092e5c21a
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0050:T001 (Make simplified versions of a plant) [Host: mac] on branch `feature/0050-t001-plant-versions`.
+- Resume: Run `/next`: deliver 0050:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t001-plant-versions`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0050:T001 (Make simplified versions of a plant) [Host: mac] on branch `feature/0050-t001-plant-versions`.
+**Only allowed action:** `/next` — deliver 0050:T001's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t001-plant-versions`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
