@@ -90,7 +90,18 @@ A mesh simplifier merges neighbouring triangles of one surface. It suits the tru
 The five files take 63 MB on the disk, and the versions 60 MiB of the asset budget. For the Small Tree, the hash, the file and the copy
 add 50 ms to an import of 2.3 s in Release, and 0.4 s to 6.2 s in Debug.
 
+## Drawing them (T003)
+
+2026-12-26, M2 Pro, Release, visible editor at 1892x1082, High, limits of one pixel and one shadow map texel. The same build without and with the versions, GPU ms, one run each:
+
+| View | Frame, about | Shadows | Main pass | Culling |
+| --- | --- | --- | --- | --- |
+| `grass` | 35 to 6 | 26.6 to 2.1 | 6.6 to 1.6 | 0.1 to 0.2 |
+| `foliage` | 37 to 7 | 28.3 to 1.8 | 6.7 to 2.9 | 0.1 to 0.2 |
+
+- **No jump.** Over 60 steps from 5 to 45 m from a tree, the difference with the originals never changes suddenly. It stays under 1 of 255 levels on average.
+- **A shadow changes version only from one cascade to the next**, because the size of a cascade's texels does not depend on the distance. The shadows need no cross-fade.
+
 ## Not known yet
 
-- Whether a direct change of version shows in the shadows: T003.
 - The frame times on the RX 7900 XTX: T005.

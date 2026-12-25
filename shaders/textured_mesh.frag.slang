@@ -70,7 +70,7 @@ struct FragmentInput {
     float3 world_normal : NORMAL0;
     float4 instance_color : COLOR0;
     nointerpolation uint2 instance_entity : TEXCOORD2;
-    // x: InstanceData::flags, y: InstanceData::reserved (a plant's distance fade, 0038:T003).
+    // x: InstanceData::flags, y: InstanceData::reserved (a plant's foliage word, 0038:T003).
     nointerpolation uint2 instance_flags : TEXCOORD3;
     // xyz = world-space tangent, w = handedness (+-1, sign(det) corrected); zero without a basis
     // (0022:T003).
@@ -136,13 +136,19 @@ float4 shade(FragmentInput input) {
         discard;
     }
     // A culled plant (InstanceData flag bit 2, ADR-0037 section 3) fades out over the last part of
-    // its draw distance: its fade (the low unorm16 of the foliage word in reserved,
-    // scene_renderer::foliage_fade, 0038:T003a) is dithered against a 4x4 Bayer threshold. Only
-    // the masked permutation, which discards already, so opaque pipelines keep early depth.
-    if ((input.instance_flags.x & 4u) != 0u &&
-        float(input.instance_flags.y & 0xFFFFu) / 65535.0 <=
-            bayer_threshold(uint2(fragCoord.xy))) {
-        discard;
+    // its draw distance: its fade (the low bits of the foliage word in reserved,
+    // scene_renderer::pack_foliage_word) is dithered against a 4x4 Bayer threshold. Near the change
+    // of a version (0050:T003) both are drawn, and of each pixel's two the threshold keeps one.
+    // Only the masked permutation, which discards already, so opaque pipelines keep early depth.
+    if ((input.instance_flags.x & 4u) != 0u) {
+        const uint word = input.instance_flags.y;
+        const float threshold = bayer_threshold(uint2(fragCoord.xy));
+        const float fade = float(word & 0xFFu) / 255.0;
+        const bool incoming_kept = float((word >> 8u) & 0x7Fu) / 127.0 > threshold;
+        const bool outgoing = (word & 0x8000u) != 0u;
+        if (fade <= threshold || incoming_kept == outgoing) {
+            discard;
+        }
     }
 #endif
     // Unlit instance flag (bit 0): output the albedo directly, no lighting.

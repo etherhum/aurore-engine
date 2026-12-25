@@ -896,6 +896,10 @@ TEST_CASE("layouts/vegetation.slang lays VegetationParams out like the C++ struc
         {"grass_pusher_count", offsetof(VegetationParams, grass_pusher_count)},
         {"grass_max_density", offsetof(VegetationParams, grass_max_density)},
         {"grass_pushers", offsetof(VegetationParams, grass_pushers)},
+        {"plant_distance_scale", offsetof(VegetationParams, plant_distance_scale)},
+        {"version_limit", offsetof(VegetationParams, version_limit)},
+        {"version_fade", offsetof(VegetationParams, version_fade)},
+        {"version_shadow_limits", offsetof(VegetationParams, version_shadow_limits)},
     };
     for (const auto& [name, offset] : fields) {
         CAPTURE(name);

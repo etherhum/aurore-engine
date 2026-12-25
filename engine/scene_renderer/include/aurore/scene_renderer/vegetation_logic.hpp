@@ -7,14 +7,15 @@
 //
 // The vegetation buffer (one per scene, recreated when the plants change) holds, at the byte
 // offsets VegetationParams names: the indirect arguments (kVegetationViewCount views x draws x
-// rhi::kDrawIndexedIndirectCommandSize), the plant type table (VegetationTypeRecord), the draw
-// table (VegetationDrawRecord, one per plant type and mesh primitive), the stored instances sorted
-// by plant type (VegetationInstance) and the culled output (kVegetationViewCount views x
-// slots_per_view InstanceData). Each frame the pass resets every view's arguments, then culls the
-// instances once per view and appends, per visible plant and part, one InstanceData at the draw's
-// slot range of the view and one to the draw's instance count; the lit and shadow passes bind the
-// view's slot range as the instance stream and draw it indirectly (first instance 0, so
-// drawIndirectFirstInstance is not needed).
+// kVegetationVersionCount versions x rhi::kDrawIndexedIndirectCommandSize), the plant type table
+// (VegetationTypeRecord), the draw table (VegetationDrawRecord, one per plant type and mesh
+// primitive), the stored instances sorted by plant type (VegetationInstance) and the culled output
+// (InstanceData, vegetation_output_offset). Each frame the pass chooses, per visible plant, view
+// and part, the coarsest version whose error the view cannot show (ADR-0053), counts them, and
+// writes one InstanceData each. The versions of a draw share its slot range of the view, one after
+// the other: the lit and shadow passes bind that range as the instance stream and draw the versions
+// indirectly, each with its first instance (Vulkan's drawIndirectFirstInstance). In the main view a
+// part near the limit of a version is drawn in two of them, so its range is twice as long.
 
 #include <aurore/core/math.hpp>
 #include <aurore/gpu_layouts/vegetation.hpp>
@@ -35,8 +36,9 @@ namespace aurore::scene_renderer {
 struct GrassInput; // grass_logic.hpp
 
 // InstanceData::flags bit 2 (ADR-0037 section 3): a culled plant. Its InstanceData::reserved holds
-// the foliage word (pack_foliage_word): the distance fade, which the lit fragment shader dithers
-// out, and the plant type's flexibility, which scales its wind bending (0038:T003a).
+// the foliage word (pack_foliage_word): the distance fade and the cross-fade of two versions, which
+// the lit fragment shader dithers, and the plant type's flexibility, which scales its wind bending
+// (0038:T003a).
 using gpu_layouts::kInstanceFlagFoliage;
 
 // The wind clock wraps at this period (seconds) so the shaders keep float precision; every wind
@@ -48,9 +50,16 @@ using gpu_layouts::kVegetationViewCount;
 static_assert(kVegetationViewCount == 1 + shadows::kCascadeCount);
 // The fraction of a plant type's draw distance over which it fades out (ADR-0037 section 3).
 inline constexpr float kVegetationFadeFraction = 0.1F;
+// The versions of a plant part: the original, then up to three simplified ones (ADR-0053).
+using gpu_layouts::kVegetationVersionCount;
+// A version fades in, against the finer one, from the distance where its error meets the limit
+// until this share further.
+inline constexpr float kVersionFadeFraction = 0.2F;
 // Threads per group of the culling pass.
 inline constexpr std::uint32_t kVegetationGroupSize = 64;
-// The culled output is capped (slots per view x views x 96 B): a larger vegetation is refused with
+// The slots of the culled output per draw and plant: two in the main view, one per cascade.
+inline constexpr std::uint32_t kVegetationOutputSlots = 2 + shadows::kCascadeCount;
+// The culled output is capped (kVegetationOutputSlots x 96 B): a larger vegetation is refused with
 // a diagnostic and draws nothing.
 inline constexpr std::size_t kMaxVegetationOutputBytes = std::size_t{512} << 20U;
 // One culling dispatch covers every stored plant (and the argument reset every view's draws) in at
@@ -67,8 +76,18 @@ struct VegetationInstance {
 };
 static_assert(sizeof(VegetationInstance) == gpu_layouts::kVegetationInstanceSize);
 
+// A simplified version of a part: a range of the same index buffer, and how far in metres its
+// surface may be from the original's, in the mesh's space (assets::MeshVersion).
+struct VegetationVersionInput {
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    float error = 0.0F;
+    friend bool operator==(const VegetationVersionInput&, const VegetationVersionInput&) = default;
+};
+
 // One drawable part of a plant type (a mesh primitive): its buffers and index range, its
-// transform in the plant's space and its material, like a Draw.
+// transform in the plant's space and its material, like a Draw; then a sphere around it in the
+// plant's space, which gives its distance, and its simplified versions, finest first.
 struct VegetationDrawInput {
     rhi::BufferHandle position_buffer;
     rhi::BufferHandle attribute_buffer;
@@ -80,6 +99,10 @@ struct VegetationDrawInput {
     std::uint32_t bindless_texture_index = kNoTexture;
     bool alpha_masked = false;
     bool double_sided = false;
+    core::Vec3 center{0.0F};
+    float radius = 0.0F;
+    std::array<VegetationVersionInput, kVegetationVersionCount - 1> versions{};
+    std::uint32_t version_count = 0; // of `versions`
 };
 
 // One plant type: its draws are draws[first_draw, first_draw + draw_count); `radius` bounds every
@@ -130,14 +153,26 @@ struct VegetationTypeRecord {
 };
 static_assert(sizeof(VegetationTypeRecord) == gpu_layouts::kVegetationTypeSize);
 
-// The draw table record (80 B): the part transform (column-major), the draw's type, its index
-// range and the first slot of its range in each view's output.
-struct VegetationDrawRecord {
-    float part_transform[16];
-    std::uint32_t plant_type;
+// One version in the draw table; `error` is in the plant's space at scale 1.
+struct VegetationVersionRecord {
     std::uint32_t index_count;
     std::uint32_t first_index;
+    float error;
+    std::uint32_t _pad0;
+};
+
+// The draw table record (160 B): the part transform (column-major), its sphere, the draw's type,
+// the first slot of its range (vegetation_output_offset) and its versions, the original first. The
+// errors grow by at least kVersionFadeFraction, so that two cross-fades never overlap. A version
+// past `version_count` has no indices.
+struct VegetationDrawRecord {
+    float part_transform[16];
+    float sphere[4]; // centre, radius
+    std::uint32_t plant_type;
+    std::uint32_t version_count;
     std::uint32_t slot_base;
+    std::uint32_t _pad0;
+    VegetationVersionRecord versions[kVegetationVersionCount];
 };
 static_assert(sizeof(VegetationDrawRecord) == gpu_layouts::kVegetationDrawSize);
 
@@ -161,11 +196,13 @@ struct VegetationBufferLayout {
     std::vector<std::byte> initial_bytes; // [0, output_offset)
 };
 
-// The arguments of draw `draw` of view `view`: args_offset + (view * draw_count + draw) * 20.
+// The arguments of the versions of draw `draw` of view `view`, one after the other:
+// args_offset + (view * draw_count + draw) * kVegetationVersionCount * 20.
 [[nodiscard]] std::uint64_t vegetation_args_offset(const VegetationBufferLayout& layout,
                                                    std::uint32_t draw_count, std::uint32_t view,
                                                    std::uint32_t draw) noexcept;
-// The first InstanceData byte of draw `slot_base` in view `view`'s output.
+// The first InstanceData byte of draw `slot_base` in view `view`'s output: the main view has two
+// slots for each one of a cascade.
 [[nodiscard]] std::uint64_t vegetation_output_offset(const VegetationBufferLayout& layout,
                                                      std::uint32_t view,
                                                      std::uint32_t slot_base) noexcept;
@@ -184,21 +221,29 @@ build_vegetation_buffer(const VegetationInput& input, std::vector<std::uint32_t>
 
 // The record for one frame: the main view's view-projection, the cascades' (empty = no shadow
 // views), the camera position, the layout of the current buffer and the wind (the input's wind,
-// sanitized, at the renderer's clock `time_seconds`) and the draw distances' scale.
-[[nodiscard]] VegetationParams make_vegetation_params(
-    const VegetationInput& input, const VegetationBufferLayout& layout,
-    const core::Mat4& view_projection, std::span<const shadows::ShadowCascadeData> cascades,
-    core::Vec3 camera_position, double time_seconds = 0.0, const VegetationQuality& quality = {});
+// sanitized, at the renderer's clock `time_seconds`), the draw distances' scale and the versions'
+// limits for a view of `view_height` pixels (0: the main view draws the originals).
+[[nodiscard]] VegetationParams
+make_vegetation_params(const VegetationInput& input, const VegetationBufferLayout& layout,
+                       const core::Mat4& view_projection,
+                       std::span<const shadows::ShadowCascadeData> cascades,
+                       core::Vec3 camera_position, double time_seconds = 0.0,
+                       const VegetationQuality& quality = {}, std::uint32_t view_height = 0);
 
 // The wind clock of `time_seconds` (any origin): wrapped into [0, kWindPeriodSeconds); a
 // non-finite time is 0.
 [[nodiscard]] float wind_time_seconds(double time_seconds) noexcept;
 
-// The foliage word of a culled plant (InstanceData::reserved, 0038:T003a): the fade in the low 16
-// bits and the flexibility in the high 16, each clamped to [0, 1] and stored as unorm16.
-[[nodiscard]] std::uint32_t pack_foliage_word(float fade, float flexibility) noexcept;
+// The foliage word of a culled plant (InstanceData::reserved, 0038:T003a), each value clamped to
+// [0, 1]: the distance fade in the low 8 bits, then the weight of the version that fades in (7
+// bits) and whether this instance is the outgoing one, which shows the pixels the other leaves, and
+// the flexibility in the high 16 bits.
+[[nodiscard]] std::uint32_t pack_foliage_word(float fade, float flexibility, float weight = 1.0F,
+                                              bool outgoing = false) noexcept;
 [[nodiscard]] float foliage_fade(std::uint32_t word) noexcept;
 [[nodiscard]] float foliage_flexibility(std::uint32_t word) noexcept;
+[[nodiscard]] float foliage_weight(std::uint32_t word) noexcept;
+[[nodiscard]] bool foliage_outgoing(std::uint32_t word) noexcept;
 
 // The wind's state as the foliage vertex stages read it.
 struct WindState {
@@ -240,5 +285,25 @@ struct WindState {
                                       const VegetationTypeRecord& type,
                                       const VegetationInstance& instance,
                                       std::uint32_t view) noexcept;
+
+// The error, in the plant's space at scale 1, that a version of `draw` may have in `view`: in the
+// main view a number of pixels at the nearest point of the part's sphere, in a cascade a number of
+// its texels.
+[[nodiscard]] float plant_version_limit(const VegetationParams& params,
+                                        const VegetationDrawRecord& draw,
+                                        const VegetationInstance& instance,
+                                        std::uint32_t view) noexcept;
+
+// The version of a part to draw. While `weight` < 1, `outgoing` is the finer one it replaces, drawn
+// too with the opposite dither pattern; otherwise `outgoing` is `version`.
+struct PlantVersionChoice {
+    std::uint32_t version = 0;
+    std::uint32_t outgoing = 0;
+    float weight = 1.0F;
+};
+// The coarsest version whose error is at most `limit`, fading in until (1 + fade) x its error.
+// Without a fade (0, the cascades') it changes directly.
+[[nodiscard]] PlantVersionChoice choose_plant_version(const VegetationDrawRecord& draw, float limit,
+                                                      float fade) noexcept;
 
 } // namespace aurore::scene_renderer

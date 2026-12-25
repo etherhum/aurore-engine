@@ -46,7 +46,7 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `residency` | core, assets, rhi, materials | 4 | 1755 | 21k |
 | `rhi` | core, platform_common | 77 | 12130 | 147k |
 | `scene_io` | core, ecs, world, nlohmann_json | 18 | 3246 | 39k |
-| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7079 | 95k |
+| `scene_renderer` | core, gpu_layouts, rhi, render_graph, lighting, shadows; private: shader_system | 40 | 7250 | 98k |
 | `shader_system` | core, rhi; private: nlohmann_json | 22 | 1985 | 22k |
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
@@ -57,11 +57,11 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 195 | 28060 | 337k |
+| `editor/` | 195 | 28087 | 337k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 226 | 69720 | 883k |
-| `shaders/` | 67 | 4761 | 63k |
+| `tests/` | 227 | 70199 | 890k |
+| `shaders/` | 67 | 4872 | 64k |
 
 ### Most-included project headers
 
@@ -75,8 +75,8 @@ Changing one needs a grep of its includers.
 | `aurore/core/utf8.hpp` | 59 |
 | `editor/edit_history.hpp` | 58 |
 | `aurore/core/asset_id.hpp` | 56 |
+| `aurore/rhi/device.hpp` | 56 |
 | `aurore/ecs/registry.hpp` | 55 |
-| `aurore/rhi/device.hpp` | 55 |
 | `aurore/core/math.hpp` | 53 |
 | `editor/selection_state.hpp` | 48 |
 | `aurore/ecs/view.hpp` | 42 |
@@ -198,7 +198,8 @@ Read these in ranges.
   Field defaults are `[CppDefault("...")]` attributes.
   Push constants take a `PackedFloat3` (`layouts/packed.slang`), never a `float3`: Metal gives that 16 bytes.
 - The stored plants and the generated grass (`grass_logic.hpp`) draw through
-  `CommandList::draw_indexed_indirect` from GPU-written buffers.
+  `CommandList::draw_indexed_indirect` from GPU-written buffers. Each part of a plant takes its version per view
+  in `shaders/vegetation_cull.comp.slang` (ADR-0053); `vegetation_logic.cpp` is its twin, and `test_gpu_vegetation.cpp` compares them.
 - Keep a residency handle while using an asset. The manager evicts unreferenced assets under
   the quality profile's memory and texture slot budgets (KI-0010, ADR-0045). Scene handles
   live in `editor/scene_assets.hpp`. The catalog and decoders live in `engine/assets`.

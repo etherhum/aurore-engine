@@ -192,13 +192,14 @@ TEST_CASE("the vegetation buffer sorts plants by type and gives each draw a slot
     CHECK(layout.slots_per_view == 8);
     CHECK(layout.args_offset == 0);
     CHECK(layout.types_offset % 256 == 0);
-    CHECK(layout.types_offset >= kVegetationViewCount * 3 * rhi::kDrawIndexedIndirectCommandSize);
+    CHECK(layout.types_offset >= kVegetationViewCount * 3 * kVegetationVersionCount *
+                                     rhi::kDrawIndexedIndirectCommandSize);
     CHECK(layout.draws_offset % 256 == 0);
     CHECK(layout.instances_offset % 256 == 0);
     CHECK(layout.output_offset % 256 == 0);
     CHECK(layout.output_offset >= layout.instances_offset + 5 * sizeof(VegetationInstance));
     CHECK(layout.total_size ==
-          layout.output_offset + std::uint64_t{kVegetationViewCount} * 8 * sizeof(InstanceData));
+          layout.output_offset + std::uint64_t{kVegetationOutputSlots} * 8 * sizeof(InstanceData));
     REQUIRE(layout.initial_bytes.size() == layout.output_offset);
 
     // The arguments start zeroed (the culling pass resets them every frame).
@@ -218,8 +219,10 @@ TEST_CASE("the vegetation buffer sorts plants by type and gives each draw a slot
     const auto draw1 = read<VegetationDrawRecord>(
         layout.initial_bytes, layout.draws_offset + sizeof(VegetationDrawRecord));
     CHECK(draw1.plant_type == 0);
-    CHECK(draw1.index_count == 12);
-    CHECK(draw1.first_index == 6);
+    CHECK(draw1.version_count == 1);
+    CHECK(draw1.versions[0].index_count == 12);
+    CHECK(draw1.versions[0].first_index == 6);
+    CHECK(draw1.versions[1].index_count == 0);
     CHECK(draw1.slot_base == 3);
     CHECK(draw1.part_transform[0] == 1.0F);
     CHECK(draw1.part_transform[15] == 1.0F);
@@ -234,11 +237,16 @@ TEST_CASE("the vegetation buffer sorts plants by type and gives each draw a slot
         CHECK(stored.plant_type == (i < 3 ? 0U : 1U));
     }
 
-    // The arguments and output of view 2, draw 1.
+    // The arguments and output of view 2, draw 1. The main view, 0, has two slots per plant.
     CHECK(vegetation_args_offset(layout, 3, 2, 1) ==
-          layout.args_offset + (2 * 3 + 1) * rhi::kDrawIndexedIndirectCommandSize);
+          layout.args_offset +
+              (2 * 3 + 1) * kVegetationVersionCount * rhi::kDrawIndexedIndirectCommandSize);
+    CHECK(vegetation_output_offset(layout, 0, 3) ==
+          layout.output_offset + 2 * 3 * sizeof(InstanceData));
+    CHECK(vegetation_output_offset(layout, 1, 0) ==
+          layout.output_offset + 2 * 8 * sizeof(InstanceData));
     CHECK(vegetation_output_offset(layout, 2, 3) ==
-          layout.output_offset + (2 * 8 + 3) * sizeof(InstanceData));
+          layout.output_offset + (3 * 8 + 3) * sizeof(InstanceData));
 }
 
 TEST_CASE("a vegetation input that cannot be drawn names why", "[scene_renderer][vegetation]") {
@@ -264,6 +272,18 @@ TEST_CASE("a vegetation input that cannot be drawn names why", "[scene_renderer]
     draws[0].attribute_buffer = {};
     CHECK(error_of().find("invalid buffer") != std::string::npos);
     draws[0].attribute_buffer = {.id = 102};
+    draws[0].version_count = 1;
+    CHECK(error_of().find("version without indices") != std::string::npos);
+    draws[0].versions[0] = {.first_index = 3, .index_count = 3, .error = 0.01F};
+    CHECK(error_of().empty());
+    draws[0].versions[0].error = std::numeric_limits<float>::infinity();
+    CHECK(error_of().find("non-finite error") != std::string::npos);
+    draws[0].version_count = kVegetationVersionCount;
+    CHECK(error_of().find("too many versions") != std::string::npos);
+    draws[0].version_count = 0;
+    draws[0].radius = std::numeric_limits<float>::quiet_NaN();
+    CHECK(error_of().find("non-finite sphere") != std::string::npos);
+    draws[0].radius = 0.0F;
 
     const std::vector<VegetationTypeInput> past = {{.first_draw = 1, .draw_count = 1}};
     CHECK(vegetation_input_error(VegetationInput{.types = past, .draws = draws, .instances = {}})
@@ -326,6 +346,7 @@ public:
     struct Indirect {
         rhi::BufferHandle buffer;
         std::uint64_t offset;
+        std::uint32_t draw_count;
     };
     std::uint32_t dispatches = 0;
     std::vector<test::GroupBind> group_binds;
@@ -347,9 +368,8 @@ public:
     }
     void draw_indexed_indirect(rhi::BufferHandle buffer, std::uint64_t offset,
                                std::uint32_t draw_count, std::uint32_t stride) override {
-        CHECK(draw_count == 1);
         CHECK(stride == rhi::kDrawIndexedIndirectCommandSize);
-        indirect.push_back({buffer, offset});
+        indirect.push_back({buffer, offset, draw_count});
         instance_offsets.push_back(bound_instance_offset);
         indirect_pipelines.push_back(bound_pipeline);
     }
@@ -451,7 +471,9 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
                                                      .radius = 1.0F,
                                                      .first_draw = 0,
                                                      .draw_count = 2}};
-    const std::vector<VegetationDrawInput> draws = {part(0, 6), part(6, 6, false)};
+    std::vector<VegetationDrawInput> draws = {part(0, 6), part(6, 6, false)};
+    draws[1].version_count = 1;
+    draws[1].versions[0] = {.first_index = 12, .index_count = 3, .error = 0.01F};
     const std::vector<VegetationInstance> instances = {plant(0, 0.0F, -5.0F),
                                                        plant(0, 1.0F, -8.0F)};
     VegetationInput vegetation{
@@ -471,13 +493,11 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
     VegetationRecorder cmd;
     view.record(renderer, cmd);
     REQUIRE_FALSE(cmd.labels.empty());
-    // The argument reset and one culling pass per view, before the cascades.
-    REQUIRE(cmd.labels.size() > 6);
-    CHECK(std::vector(cmd.labels.begin(), cmd.labels.begin() + 7) ==
-          std::vector<std::string>{"Vegetation arguments", "Vegetation culling 0",
-                                   "Vegetation culling 1", "Vegetation culling 2",
-                                   "Vegetation culling 3", "Vegetation culling 4",
-                                   "Shadow cascade 0"});
+    // The culling, for every view, before the cascades.
+    REQUIRE(cmd.labels.size() > 4);
+    CHECK(std::vector(cmd.labels.begin(), cmd.labels.begin() + 5) ==
+          std::vector<std::string>{"Vegetation arguments", "Vegetation counting",
+                                   "Vegetation ranges", "Vegetation culling", "Shadow cascade 0"});
 
     // Each binds the whole vegetation buffer.
     const auto vegetation_bind =
@@ -497,6 +517,7 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
             const std::size_t i = (cascade * 2) + d;
             CAPTURE(cascade, d);
             CHECK(cmd.indirect[i].buffer == buffer);
+            CHECK(cmd.indirect[i].draw_count == d + 1); // one per version
             CHECK(cmd.indirect[i].offset == vegetation_args_offset(layout, 2, cascade + 1, d));
             CHECK(cmd.instance_offsets[i] ==
                   vegetation_output_offset(layout, cascade + 1, bases[d]));
@@ -513,8 +534,6 @@ TEST_CASE("the scene renderer culls the plants per view and cascade and draws th
     const std::pair rewrite{State::ComputeReadWrite, State::ComputeReadWrite};
     CHECK(cmd.state_changes(buffer) == std::vector<std::pair<State, State>>{
                                            {State::VertexBufferRead, State::ComputeReadWrite},
-                                           rewrite,
-                                           rewrite,
                                            rewrite,
                                            rewrite,
                                            rewrite,
@@ -583,16 +602,152 @@ TEST_CASE("the wind clock wraps seamlessly and a non-finite time is 0", "[scene_
     CHECK(wrapped < static_cast<float>(kWindPeriodSeconds));
 }
 
-TEST_CASE("the foliage word packs the fade and the flexibility as two unorm16",
+TEST_CASE("the foliage word packs the fade, the cross-fade and the flexibility",
           "[scene_renderer][wind]") {
     const std::uint32_t word = pack_foliage_word(0.25F, 0.75F);
-    CHECK(foliage_fade(word) == Approx(0.25F).margin(1.0F / 65535.0F));
+    CHECK(foliage_fade(word) == Approx(0.25F).margin(1.0F / 255.0F));
     CHECK(foliage_flexibility(word) == Approx(0.75F).margin(1.0F / 65535.0F));
-    CHECK(pack_foliage_word(1.0F, 0.0F) == 0x0000FFFFU);
-    CHECK(pack_foliage_word(0.0F, 1.0F) == 0xFFFF0000U);
+    CHECK(foliage_weight(word) == 1.0F);
+    CHECK_FALSE(foliage_outgoing(word));
+    const std::uint32_t outgoing = pack_foliage_word(1.0F, 0.5F, 0.4F, true);
+    CHECK(foliage_fade(outgoing) == 1.0F);
+    CHECK(foliage_weight(outgoing) == Approx(0.4F).margin(1.0F / 127.0F));
+    CHECK(foliage_outgoing(outgoing));
+    CHECK(foliage_flexibility(outgoing) == Approx(0.5F).margin(1.0F / 65535.0F));
+    CHECK(pack_foliage_word(1.0F, 0.0F) == 0x00007FFFU);
+    CHECK(pack_foliage_word(0.0F, 1.0F) == 0xFFFF7F00U);
     // Out-of-range and non-finite values are clamped (NaN counts as 0).
-    CHECK(pack_foliage_word(2.0F, -1.0F) == 0x0000FFFFU);
-    CHECK(pack_foliage_word(std::numeric_limits<float>::quiet_NaN(), 0.0F) == 0U);
+    CHECK(pack_foliage_word(2.0F, -1.0F) == 0x00007FFFU);
+    CHECK(pack_foliage_word(std::numeric_limits<float>::quiet_NaN(), 0.0F, 0.0F) == 0U);
+}
+
+namespace {
+
+// A part with a sphere of 1 m around (0, 2, 0) and versions 1 cm, 4 cm and 16 cm off.
+VegetationDrawInput versioned_part() {
+    VegetationDrawInput draw = part(0, 192);
+    draw.center = {0.0F, 2.0F, 0.0F};
+    draw.radius = 1.0F;
+    draw.versions = {{{.first_index = 192, .index_count = 48, .error = 0.01F},
+                      {.first_index = 240, .index_count = 12, .error = 0.04F},
+                      {.first_index = 252, .index_count = 3, .error = 0.16F}}};
+    draw.version_count = 3;
+    return draw;
+}
+
+VegetationDrawRecord record_of(const VegetationDrawInput& draw) {
+    const std::vector<VegetationTypeInput> types = {{.first_draw = 0, .draw_count = 1}};
+    const VegetationInput input{.types = types, .draws = {&draw, 1}, .instances = {}};
+    std::vector<std::uint32_t> bases;
+    const VegetationBufferLayout layout = build_vegetation_buffer(input, bases);
+    return read<VegetationDrawRecord>(layout.initial_bytes, layout.draws_offset);
+}
+
+} // namespace
+
+TEST_CASE("the draw table holds each version's range and its error in the plant's space",
+          "[scene_renderer][vegetation][versions]") {
+    VegetationDrawInput draw = versioned_part();
+    draw.part_transform = glm::scale(core::Mat4{1.0F}, {1.0F, 2.0F, 0.5F});
+    draw.versions[2].error = 0.041F;
+    const VegetationDrawRecord record = record_of(draw);
+    CHECK(record.version_count == 4);
+    CHECK(record.sphere[1] == 2.0F);
+    CHECK(record.sphere[3] == 1.0F);
+    CHECK(record.versions[0].index_count == 192);
+    CHECK(record.versions[0].error == 0.0F);
+    CHECK(record.versions[1].first_index == 192);
+    CHECK(record.versions[1].error == Approx(0.02F)); // the largest axis
+    CHECK(record.versions[2].error == Approx(0.08F));
+    // Too close to the version before: its cross-fade starts where the other's ends.
+    CHECK(record.versions[3].error == Approx(0.08F * (1.0F + kVersionFadeFraction)));
+}
+
+TEST_CASE("a part takes the coarsest version under the limit and fades into it",
+          "[scene_renderer][vegetation][versions]") {
+    const VegetationDrawRecord record = record_of(versioned_part());
+    const auto choice = [&](float limit, float fade = kVersionFadeFraction) {
+        return choose_plant_version(record, limit, fade);
+    };
+    CHECK(choice(0.0F).version == 0);
+    CHECK(choice(0.0F).outgoing == 0);
+    CHECK(choice(0.0F).weight == 1.0F);
+    CHECK(choice(0.0099F).version == 0);
+    CHECK(choice(std::numeric_limits<float>::quiet_NaN()).version == 0);
+    // At its limit a version is invisible, then it takes over the finer one.
+    CHECK(choice(0.01F).version == 1);
+    CHECK(choice(0.01F).outgoing == 0);
+    CHECK(choice(0.01F).weight == Approx(0.0F).margin(1e-5));
+    CHECK(choice(0.011F).weight == Approx(0.5F).margin(1e-3));
+    CHECK(choice(0.0121F).weight == 1.0F);
+    CHECK(choice(0.0121F).outgoing == 1);
+    CHECK(choice(0.05F).version == 2);
+    CHECK(choice(1.0F).version == 3);
+    CHECK(choice(1.0F).outgoing == 3);
+    // Without a fade it changes directly.
+    CHECK(choice(0.011F, 0.0F).weight == 1.0F);
+    CHECK(choice(0.011F, 0.0F).outgoing == 1);
+    CHECK(choose_plant_version(record_of(part(0, 3)), 1.0F, 0.2F).version == 0);
+
+    // What is drawn changes little by little, whatever the limit: no share of the pixels jumps.
+    std::array<float, kVegetationVersionCount> before{1.0F};
+    for (int step = 0; step < 4000; ++step) {
+        const float limit = 0.005F * std::pow(1.001F, static_cast<float>(step)); // to 0.27
+        CAPTURE(limit);
+        const PlantVersionChoice now = choice(limit);
+        std::array<float, kVegetationVersionCount> shares{};
+        shares.at(now.version) += now.weight;
+        shares.at(now.outgoing) += 1.0F - now.weight;
+        for (std::size_t v = 0; v < shares.size(); ++v) {
+            REQUIRE(std::abs(shares.at(v) - before.at(v)) < 0.01F);
+        }
+        before = shares;
+    }
+}
+
+TEST_CASE("the limit of a version follows the size on screen and the shadow map's texels",
+          "[scene_renderer][vegetation][versions]") {
+    const VegetationDrawInput draw = versioned_part();
+    const std::vector<VegetationTypeInput> types = {{.first_draw = 0, .draw_count = 1}};
+    const VegetationInput input{.types = types, .draws = {&draw, 1}, .instances = {}};
+    const VegetationDrawRecord record = record_of(draw);
+    core::Camera camera = looking_down_minus_z();
+    camera.position = {0.0F, 2.0F, 0.0F};
+    camera.target = {3.0F, 1.0F, -4.0F}; // the direction does not matter
+    std::array<shadows::ShadowCascadeData, 2> cascades{};
+    cascades[0].texel_world_size = 0.01F;
+    cascades[1].texel_world_size = 0.05F;
+    VegetationQuality quality{.version_error_pixels = 2.0F, .shadow_version_error_texels = 3.0F};
+    const auto params = [&](std::uint32_t height) {
+        return make_vegetation_params(input, {}, camera.view_projection(), cascades,
+                                      camera.position, 0.0, quality, height);
+    };
+    // The sphere's nearest point is 10 m away; its centre at (0, 2, -11).
+    const VegetationInstance near = plant(0, 0.0F, -11.0F);
+    const float pixel = 2.0F * std::tan(camera.fov_radians * 0.5F) / 1000.0F;
+    const VegetationParams view = params(1000);
+    CHECK(plant_version_limit(view, record, near, 0) == Approx(2.0F * pixel * 10.0F));
+    // A plant twice as large shows its errors twice as large: centre at 4 m, radius 2 m.
+    const VegetationInstance large = plant(0, 0.0F, -11.0F, 2.0F);
+    const float distance = std::sqrt((11.0F * 11.0F) + (2.0F * 2.0F)) - 2.0F;
+    CHECK(plant_version_limit(view, record, large, 0) == Approx(pixel * distance));
+    // Inside the sphere: the original.
+    CHECK(plant_version_limit(view, record, plant(0, 0.2F, 0.0F), 0) == 0.0F);
+    CHECK(plant_version_limit(view, record, near, 1) == Approx(0.03F));
+    CHECK(plant_version_limit(view, record, large, 2) == Approx(0.075F));
+    CHECK(plant_version_limit(params(500), record, near, 0) == Approx(4.0F * pixel * 10.0F));
+    CHECK(plant_version_limit(params(0), record, near, 0) == 0.0F);
+}
+
+TEST_CASE("fifty thousand plants of three parts stay under the memory cap",
+          "[scene_renderer][vegetation][versions]") {
+    const std::vector<VegetationTypeInput> types = {{.first_draw = 0, .draw_count = 3}};
+    const std::vector<VegetationDrawInput> draws(3, versioned_part());
+    const std::vector<VegetationInstance> instances(50000);
+    const VegetationInput input{.types = types, .draws = draws, .instances = instances};
+    CHECK(vegetation_input_error(input).empty());
+    std::vector<std::uint32_t> bases;
+    CHECK(build_vegetation_buffer(input, bases).total_size < kMaxVegetationOutputBytes / 5);
 }
 
 TEST_CASE("the plant type table carries each type's flexibility", "[scene_renderer][wind]") {

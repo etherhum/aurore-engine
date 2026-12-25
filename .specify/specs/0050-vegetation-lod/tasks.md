@@ -39,7 +39,7 @@ Status: APPROVED
   Not run locally: Windows and the other golden cases, since nothing draws the versions yet.
   PR: https://github.com/etherhum/aurore-engine/pull/65
 
-- [ ] T003 — Draw each plant with the version it needs.
+- [~] T003 — Draw each plant with the version it needs.
   Weight: heavy
   Host: mac
   Depends on: T002

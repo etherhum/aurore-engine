@@ -6,9 +6,7 @@
 #include <cstddef>
 #include <cstring>
 #include <exception>
-#include <format>
 #include <string>
-#include <utility>
 
 namespace aurore::scene_renderer {
 
@@ -80,9 +78,10 @@ void VegetationFeature::prepare(FrameView& frame, const FrameInput& input) {
     counts.instances = {};
     counts.types = {};
     counts.draws = {};
-    frame.vegetation = make_vegetation_params(
-        counts, active_ ? layout_ : VegetationBufferLayout{}, frame.camera.view_projection(),
-        frame.cascades, frame.camera.position, input.time_seconds, frame.quality.vegetation);
+    frame.vegetation = make_vegetation_params(counts, active_ ? layout_ : VegetationBufferLayout{},
+                                              frame.camera.view_projection(), frame.cascades,
+                                              frame.camera.position, input.time_seconds,
+                                              frame.quality.vegetation, frame.height);
     if (active_) {
         frame.vegetation.instance_count = instance_count_;
         frame.vegetation.type_count = type_count_;
@@ -128,22 +127,22 @@ void VegetationFeature::add_passes(rg::RenderGraph& graph, FrameTextures& textur
     culled_ = true;
     textures.plants = import_generated_instances(graph, "plants", buffer_.get());
     // The buffer is one storage binding, so every dispatch reads and writes all of it: a pass each.
-    const auto add = [&](std::string name, const gpu_layouts::VegetationCullPushConstants& push,
-                         std::uint32_t threads) {
+    const auto add = [&](const char* name, std::uint32_t mode, std::uint32_t threads) {
+        const gpu_layouts::VegetationCullPushConstants push{.mode = mode};
         graph.add_pass(
-            {.name = std::move(name),
+            {.name = name,
              .kind = rg::PassKind::Compute,
              .buffers = {{.buffer = textures.plants, .usage = rg::Usage::ComputeReadWrite}},
              .execute = [this, &frame, push, threads](rhi::CommandList& cmd) {
                  dispatch(cmd, frame, push, threads);
              }});
     };
-    const std::uint32_t views = frame.vegetation.view_count;
-    add("Vegetation arguments", {.mode = 0, .view = 0}, views * frame.vegetation.draw_count);
-    for (std::uint32_t view = 0; view < views; ++view) {
-        add(std::format("Vegetation culling {}", view), {.mode = 1, .view = view},
-            frame.vegetation.instance_count);
-    }
+    const std::uint32_t draws = frame.vegetation.view_count * frame.vegetation.draw_count;
+    const std::uint32_t plants = frame.vegetation.instance_count;
+    add("Vegetation arguments", gpu_layouts::kVegetationModeReset, draws);
+    add("Vegetation counting", gpu_layouts::kVegetationModeCount, plants);
+    add("Vegetation ranges", gpu_layouts::kVegetationModeRanges, draws);
+    add("Vegetation culling", gpu_layouts::kVegetationModeWrite, plants);
 }
 
 void VegetationFeature::dispatch(rhi::CommandList& cmd, const FrameView& frame,
@@ -180,7 +179,8 @@ void VegetationFeature::draw(rhi::CommandList& cmd, const FrameView& frame) cons
         }
         Draw variant_of{};
         variant_of.model = draw.part_transform;
-        variant_of.alpha_masked = draw.alpha_masked;
+        // The dither of a cross-fade needs the stage that discards.
+        variant_of.alpha_masked = draw.alpha_masked || draw.version_count > 0;
         variant_of.double_sided = draw.double_sided;
         const rhi::PipelineHandle pipeline =
             lit_pipelines_[lit_variant(variant_of)][lit_mode(frame)].get();
@@ -249,8 +249,8 @@ void VegetationFeature::draw_indirect(rhi::CommandList& cmd, std::uint32_t view,
     cmd.bind_index_buffer(draws_[draw].index_buffer);
     cmd.draw_indexed_indirect(
         buffer_.get(),
-        vegetation_args_offset(layout_, static_cast<std::uint32_t>(draws_.size()), view, draw), 1,
-        rhi::kDrawIndexedIndirectCommandSize);
+        vegetation_args_offset(layout_, static_cast<std::uint32_t>(draws_.size()), view, draw),
+        draws_[draw].version_count + 1, rhi::kDrawIndexedIndirectCommandSize);
 }
 
 } // namespace aurore::scene_renderer
