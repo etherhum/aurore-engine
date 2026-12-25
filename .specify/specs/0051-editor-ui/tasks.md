@@ -77,7 +77,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the log), run as commands: rotate, scale, rename (the Inspector's Name field takes the keyboard), delete and undo, Play. Their keys were not pressed by hand there. Escape in edit mode still quits, and Cmd+N does not ask, until T007 (KI-0030). Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/54
 
-- [~] T006 — Add local axes, snapping and visible tools.
+- [x] T006 — Add local axes, snapping and visible tools.
   Weight: light
   Host: mac
   Depends on: T005
@@ -86,6 +86,9 @@ Status: APPROVED
   Read: editor/gizmo.cpp, editor/editor_app.cpp (orbit camera), editor/user_settings.hpp.
   Acceptance: Local axes work on a rotated child of a scaled parent. Snapping works held and switched on. Flying never triggers a tool, and orbit and zoom work as before.
   Validation: M with the selection and camera tests, U, P.
+  Evidence: 2026-12-25, M2 Pro, 6ba63070. All 1532 tests passed; after a last edit for clang-tidy, the 728 editor tests passed again. Format, clang-tidy on the changed files and the nine golden cases pass. Simulated pointer drags on a rotated child of a stretched parent: a move follows its own X axis, a rotation changes only the rotation, and move, rotate and scale go in steps; the rotation is tested with snap held and with snap switched on. No tool key acts while the right button is down. Tests of the camera function check orbit, pan, zoom and flying.
+  In the real editor (Metal validation on, no error in the log), run as commands: local axes, rotate, snap, move and select, with captures of the toolbar and the handles. Not tried there by hand: dragging a handle, holding Cmd, the list of steps and flying. Not run on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/55
 
 - [ ] T007 — Ask before unsaved work is lost.
   Weight: heavy

@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T006
 - Execution host: mac
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t006-tools
-- Integration base: 2fc1408bed21926fe6d43ae1def199af038166ca
+- Integration base: b18df281e8fa390a2a8103db50898de65fea52b0
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T006 (Add local axes, snapping and visible tools) [Host: mac] on branch `feature/0051-t006-tools`.
+- Resume: Run `/next`: deliver 0051:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t006-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T006 (Add local axes, snapping and visible tools) [Host: mac] on branch `feature/0051-t006-tools`.
+**Only allowed action:** `/next` — deliver 0051:T006's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t006-tools`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
