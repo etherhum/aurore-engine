@@ -4,7 +4,7 @@
 // functions so every rule is testable. The geometry maps a Collider and the entity's world pose
 // (position and rotation, the scale ignored as ADR-0013 does) to world-space line segments; the
 // projection is a separate step with near-plane clipping, so a later debug-line pass can reuse
-// the segments. The ImGui drawing lives in viewport_panel.cpp. No depth test: an outline shows
+// the segments. The drawing lives in viewport_panel.cpp. No depth test: an outline shows
 // through meshes (a known limitation of the approved design).
 
 #include <aurore/core/math.hpp>

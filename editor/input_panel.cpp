@@ -1,6 +1,8 @@
 #include "input_panel.hpp"
 
-#include <imgui.h>
+#include <format>
+
+#include "kit/widgets.hpp"
 
 namespace aurore::editor {
 
@@ -16,42 +18,39 @@ void draw_input_panel(const InputPanelView& view) {
     if (view.model == nullptr) {
         return;
     }
-    if (!ImGui::Begin("Input")) {
-        ImGui::End();
+    const kit::Scope window = kit::window("Input");
+    if (!window) {
         return;
     }
     const InputPanelModel& model = *view.model;
     const input::ActionState& latest = model.latest();
 
     if (view.paused) {
-        ImGui::TextUnformatted("Paused: no device drives the actions");
+        kit::text("Paused: no device drives the actions");
     } else if (view.captured) {
-        ImGui::TextUnformatted("Mouse captured: keyboard and mouse drive the actions");
-        ImGui::TextUnformatted("Escape releases the mouse");
+        kit::text("Mouse captured: keyboard and mouse drive the actions");
+        kit::text("Escape releases the mouse");
     } else {
-        ImGui::TextUnformatted("Click a view to capture the mouse");
+        kit::text("Click a view to capture the mouse");
     }
-    ImGui::Text("Gamepad: %s", view.gamepad_connected ? "connected" : "not connected");
-    ImGui::Separator();
+    kit::text(std::format("Gamepad: {}", view.gamepad_connected ? "connected" : "not connected"));
+    kit::separator();
 
-    ImGui::Text("move  x %+.2f  y %+.2f   (%s)", static_cast<double>(latest.move.x),
-                static_cast<double>(latest.move.y), action_device_text(model.move_device()));
-    ImGui::Text("look  x %+8.2f  y %+8.2f   (%s)", static_cast<double>(latest.look.x),
-                static_cast<double>(latest.look.y), action_device_text(model.look_device()));
-    ImGui::Text("jump  held %s  pressed %u  released %u   (%s)", yes_no(latest.jump.held),
-                model.jump_presses(), model.jump_releases(),
-                action_device_text(model.jump_device()));
-    ImGui::Separator();
+    kit::text(std::format("move  x {:+.2f}  y {:+.2f}   ({})", latest.move.x, latest.move.y,
+                          action_device_text(model.move_device())));
+    kit::text(std::format("look  x {:+8.2f}  y {:+8.2f}   ({})", latest.look.x, latest.look.y,
+                          action_device_text(model.look_device())));
+    kit::text(std::format("jump  held {}  pressed {}  released {}   ({})", yes_no(latest.jump.held),
+                          model.jump_presses(), model.jump_releases(),
+                          action_device_text(model.jump_device())));
+    kit::separator();
 
     const input::ActionState& tick = view.last_tick;
-    ImGui::TextUnformatted("Last tick");
-    ImGui::Text("move  x %+.2f  y %+.2f", static_cast<double>(tick.move.x),
-                static_cast<double>(tick.move.y));
-    ImGui::Text("look  x %+8.2f  y %+8.2f", static_cast<double>(tick.look.x),
-                static_cast<double>(tick.look.y));
-    ImGui::Text("jump  held %s  pressed %s  released %s", yes_no(tick.jump.held),
-                yes_no(tick.jump.pressed), yes_no(tick.jump.released));
-    ImGui::End();
+    kit::text("Last tick");
+    kit::text(std::format("move  x {:+.2f}  y {:+.2f}", tick.move.x, tick.move.y));
+    kit::text(std::format("look  x {:+8.2f}  y {:+8.2f}", tick.look.x, tick.look.y));
+    kit::text(std::format("jump  held {}  pressed {}  released {}", yes_no(tick.jump.held),
+                          yes_no(tick.jump.pressed), yes_no(tick.jump.released)));
 }
 
 } // namespace aurore::editor

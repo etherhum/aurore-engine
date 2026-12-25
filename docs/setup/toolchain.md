@@ -257,7 +257,7 @@ lets CPU tests link without Vulkan, VMA, GameInput or native windows.
 | `aurore_asset_tests` | Asset database independent of the RHI. |
 | `aurore_shader_tests` | Host process layer, compiler, GPU layouts, shader ports, Metal probe and Debug watcher, on Windows and macOS. On macOS also the Metal libraries. |
 | `aurore_gpu_tests` | The GPU conformance suite: hidden `[gpu]` cases over the public RHI, the same on every backend. Shaders compile for the device's format, and results come back through the public readbacks. It compares buffers on the GPU ([gpu_bench.hpp](../../tests/gpu_bench.hpp)). |
-| `aurore_ui_tests` | The editor's ImGui renderer on a fake device, with one hidden `[gpu]` case on the device of the host. |
+| `aurore_ui_tests` | The editor's ImGui renderer on a fake device, its widgets and the Inspector under a simulated pointer, with one hidden `[gpu]` case on the device of the host. |
 | `aurore_tests` | What only the private classes of the host's graphics backend show, with hidden `[gpu]` cases. Also the Windows pipe, and on macOS a hidden `[gui]` window session. |
 | `cmake` | Layering, including a negative link fixture. |
 

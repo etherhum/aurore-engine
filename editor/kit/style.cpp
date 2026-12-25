@@ -38,6 +38,7 @@ constexpr Style kStyle{
     .spacing_x = 6.0F,
     .spacing_y = 4.0F,
     .shadow_size = 10.0F,
+    .transition = 0.1F,
 };
 
 ImVec4 vec(Color color) {
@@ -48,6 +49,17 @@ ImVec4 vec(Color color) {
 
 const Style& style() {
     return kStyle;
+}
+
+Color mix(Color from, Color to, float share) {
+    const auto channel = [share](std::uint8_t a, std::uint8_t b) {
+        return static_cast<std::uint8_t>(
+            std::lround(std::lerp(static_cast<float>(a), static_cast<float>(b), share)));
+    };
+    return {.r = channel(from.r, to.r),
+            .g = channel(from.g, to.g),
+            .b = channel(from.b, to.b),
+            .a = channel(from.a, to.a)};
 }
 
 void apply_style() {
@@ -72,6 +84,7 @@ void apply_style() {
     to.WindowBorderSize = 1.0F;
     to.PopupBorderSize = 1.0F;
     to.FrameBorderSize = 0.0F;
+    to.DisabledAlpha = 0.45F;
     to.TabBarBorderSize = 0.0F;
     to.TabBarOverlineSize = 2.0F;
     to.DockingSeparatorSize = 4.0F;

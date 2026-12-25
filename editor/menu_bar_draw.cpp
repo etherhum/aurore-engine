@@ -1,8 +1,8 @@
 #include <array>
-#include <imgui.h>
 #include <optional>
 
 #include "kit/icons.hpp"
+#include "kit/menus.hpp"
 #include "kit/widgets.hpp"
 #include "menu_bar.hpp"
 #include "play_mode_style.hpp"
@@ -14,8 +14,9 @@ namespace {
 // Returns true on the frame the item is activated. The label/shortcut/enabled state all come from
 // the command layer so the menu cannot disagree with it.
 bool command_item(MenuCommand command, const MenuState& state, bool checked = false) {
-    return ImGui::MenuItem(menu_label(command), menu_shortcut(command), checked,
-                           command_enabled(command, state));
+    return kit::menu_item(menu_label(command), {.shortcut = menu_shortcut(command),
+                                                .checked = checked,
+                                                .enabled = command_enabled(command, state)});
 }
 
 const char* play_icon(MenuCommand command) {
@@ -33,15 +34,14 @@ const char* play_icon(MenuCommand command) {
 
 } // namespace
 
-ImVec4 play_mode_color(EditorMode mode) {
-    // Playing: a clear green; paused: amber. Edit mode has no indication.
-    return mode == EditorMode::Paused ? ImVec4(1.0F, 0.72F, 0.15F, 1.0F)
-                                      : ImVec4(0.25F, 0.85F, 0.35F, 1.0F);
+kit::Color play_mode_color(EditorMode mode) {
+    return mode == EditorMode::Paused ? kit::style().warning : kit::style().good;
 }
 
 std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
     std::optional<MenuCommand> activated;
-    if (!ImGui::BeginMainMenuBar()) {
+    const kit::Scope bar = kit::menu_bar();
+    if (!bar) {
         return activated;
     }
 
@@ -55,41 +55,34 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         MenuCommand::CreateEmptyEntity, MenuCommand::CreateDirectionalLight,
         MenuCommand::CreatePointLight, MenuCommand::CreateTerrain, MenuCommand::CreateVegetation};
 
-    if (ImGui::BeginMenu("File")) {
-        kit::popup_background();
+    if (const kit::Scope menu = kit::menu("File")) {
         for (const MenuCommand command : kFileCommands) {
             if (command == MenuCommand::NewScene || command == MenuCommand::Quit) {
-                ImGui::Separator();
+                kit::separator();
             }
             if (command_item(command, state)) {
                 activated = command;
             }
         }
-        ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Edit")) {
-        kit::popup_background();
+    if (const kit::Scope menu = kit::menu("Edit")) {
         for (const MenuCommand command : kEditCommands) {
             if (command == MenuCommand::Duplicate) {
-                ImGui::Separator();
+                kit::separator();
             }
             if (command_item(command, state)) {
                 activated = command;
             }
         }
-        ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Create")) {
-        kit::popup_background();
+    if (const kit::Scope menu = kit::menu("Create")) {
         for (const MenuCommand command : kCreateCommands) {
             if (command_item(command, state)) {
                 activated = command;
             }
         }
-        ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("View")) {
-        kit::popup_background();
+    if (const kit::Scope menu = kit::menu("View")) {
         if (command_item(MenuCommand::ToggleAssetsPanel, state, state.assets_panel_open)) {
             activated = MenuCommand::ToggleAssetsPanel;
         }
@@ -99,8 +92,7 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         if (command_item(MenuCommand::ToggleHalfResolution, state, state.half_resolution)) {
             activated = MenuCommand::ToggleHalfResolution;
         }
-        if (ImGui::BeginMenu("Quality")) {
-            kit::popup_background();
+        if (const kit::Scope quality = kit::menu("Quality")) {
             for (const MenuCommand command :
                  {MenuCommand::QualityLow, MenuCommand::QualityMedium, MenuCommand::QualityHigh,
                   MenuCommand::QualityUltra}) {
@@ -108,26 +100,22 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
                     activated = command;
                 }
             }
-            ImGui::EndMenu();
         }
-        ImGui::EndMenu();
     }
     constexpr std::array<MenuCommand, 4> kPlayCommands = {MenuCommand::Play, MenuCommand::Pause,
                                                           MenuCommand::Step, MenuCommand::Stop};
-    if (ImGui::BeginMenu("Play")) {
-        kit::popup_background();
+    if (const kit::Scope menu = kit::menu("Play")) {
         for (const MenuCommand command : kPlayCommands) {
             if (command_item(command, state)) {
                 activated = command;
             }
         }
-        ImGui::EndMenu();
     }
 
     // The Play controls on the bar itself (ADR-0026 section 5), then the mode label.
-    ImGui::Separator();
+    kit::separator();
     // A distinct ID scope: the same labels already name the Play menu and its items.
-    ImGui::PushID("PlayControls");
+    const kit::Scope controls = kit::ids("PlayControls");
     for (const MenuCommand command : kPlayCommands) {
         const bool running = editor_mode(state) == EditorMode::Playing;
         const bool paused = editor_mode(state) == EditorMode::Paused;
@@ -139,13 +127,11 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
             activated = command;
         }
     }
-    ImGui::PopID();
     if (const char* label = editor_mode_label(editor_mode(state))) {
-        ImGui::Separator();
-        ImGui::TextColored(play_mode_color(editor_mode(state)), "%s", label);
+        kit::separator();
+        kit::text(label, play_mode_color(editor_mode(state)));
     }
 
-    ImGui::EndMainMenuBar();
     return activated;
 }
 

@@ -8,7 +8,6 @@
 #include <aurore/world/components.hpp>
 
 #include <cstdint>
-#include <imgui.h>
 #include <optional>
 #include <span>
 
@@ -64,15 +63,15 @@ struct TerrainToolView {
     std::span<const core::Vec3> brush_ring;
 };
 // The color image format of both views. An sRGB target stores the encoded value (8-bit
-// precision where the eye needs it); ImGui's sampling decodes it and the sRGB swapchain
+// precision where the eye needs it); the UI's sampling decodes it and the sRGB swapchain
 // encodes the final pixel once, so the shaders keep writing linear radiance (the output
-// convention decided in 0021:T002; neither ImGui nor the swapchain changes).
+// convention decided in 0021:T002; neither the UI nor the swapchain changes).
 inline constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_SRGB;
 
 // Owns the color and full-Entity ID images of one docked view: Viewport
 // (ViewMode::Unlit) or Renderer (ViewMode::Lit). The view's render graph imports
 // both: the scene pass writes the IDs with the geometry and depth coverage the
-// color shows, and ImGui samples the color (ADR-0020, ADR-0044). Picking reads the
+// color shows, and the UI samples the color (ADR-0020, ADR-0044). Picking reads the
 // IDs back outside the graph (ADR-0017).
 class ViewportPanel {
 public:
@@ -86,17 +85,17 @@ public:
     ViewportPanel(const ViewportPanel&) = delete;
     ViewportPanel& operator=(const ViewportPanel&) = delete;
 
-    // Captures this frame's actual ImGui image item before drawing its gizmo.
+    // Captures this frame's actual image widget before drawing its gizmo.
     // Hidden/collapsed/clipped/zero-area or changed image facts invalidate old
     // picking admission. A fresh image-local left press that no UI, camera
     // gesture or gizmo owns records one texel request, evaluated after the gizmo's
-    // current submission. Call between ImGui::NewFrame() and ImGui::Render().
+    // current submission. Call between kit::begin_frame() and kit::end_frame().
     // The image is also the drop target of the browser's asset payload (submitted right after the
     // image and before the gizmo): while a mesh or material payload hovers it, a marker previews
     // the drop point; the release records one AssetDropRequest. A texture payload is not accepted.
     // The collider outlines (ADR-0025 section 8) and the character capsule outlines (ADR-0028
     // section 4) are drawn on the image: the selected entity's always, every one when
-    // `show_all_colliders`. They are ImGui lines, so they never
+    // `show_all_colliders`. They are only drawn, so they never
     // change picking, selection or the entity-id target. Outside edit mode, `mode` draws the Play
     // indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
     void draw_panel(scene_io::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
@@ -141,11 +140,11 @@ public:
 
     // Builds and executes the view's frame graph, with transient targets from `transients`, and
     // keeps a value-only candidate using the actual scene epoch and camera. Invalidates old
-    // admission before any ID overwrite. Call in Device::render_frame(), before the ImGui pass.
+    // admission before any ID overwrite. Call in Device::render_frame(), before the UI pass.
     // `renderer` non-null: this view is the frame's rendered one - the caller has
     // called renderer->begin_frame() for it.
     // `renderer` null: this view is visible but another one renders this frame; its
-    // image is only cleared (a defined layout for ImGui to sample), nothing is drawn
+    // image is only cleared (a defined layout for the UI to sample), nothing is drawn
     // and no pick candidate exists. A view without an available image records nothing.
     void render(rhi::CommandList& cmd, render_graph::TransientPool& transients,
                 scene_renderer::SceneRenderer* renderer, const core::Mat4& view,
@@ -184,7 +183,7 @@ public:
     [[nodiscard]] ViewMode mode() const noexcept {
         return mode_;
     }
-    // The ImGui window title, which is also the dock window name.
+    // The window's title, which is also the dock window name.
     [[nodiscard]] const char* title() const noexcept {
         return mode_ == ViewMode::Lit ? "Renderer" : "Viewport";
     }

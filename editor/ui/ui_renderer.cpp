@@ -324,6 +324,15 @@ void UiRenderer::record(rhi::CommandList& commands) {
     }
 }
 
+bool UiRenderer::prepare() {
+    return prepare(*ImGui::GetDrawData());
+}
+
+std::optional<UiCapture> UiRenderer::capture(const std::array<float, 4>& clear_color) {
+    ImDrawData* const data = ImGui::GetDrawData();
+    return data != nullptr ? capture(*data, clear_color) : std::nullopt;
+}
+
 std::optional<UiCapture> UiRenderer::capture(ImDrawData& data,
                                              const std::array<float, 4>& clear_color) {
     if (!prepare(data)) {
