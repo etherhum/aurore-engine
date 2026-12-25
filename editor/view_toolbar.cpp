@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstddef>
+#include <string>
 
+#include "keymap.hpp"
 #include "kit/icons.hpp"
 #include "kit/widgets.hpp"
 
@@ -50,7 +52,9 @@ std::optional<MenuCommand> draw_view_toolbar(const MenuState& state) {
         const bool active = (command == MenuCommand::Play && mode == EditorMode::Playing) ||
                             (command == MenuCommand::Pause && mode == EditorMode::Paused);
         // The mode that is on stays readable, although its button does nothing.
+        const std::string keys = menu_shortcut(command);
         if (kit::button(menu_label(command), {.icon = play_icon(command),
+                                              .tooltip = keys.empty() ? nullptr : keys.c_str(),
                                               .enabled = enabled || active,
                                               .active = active,
                                               .flat = true}) &&

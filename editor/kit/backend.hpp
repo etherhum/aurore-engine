@@ -48,6 +48,9 @@ float step_transition(ImGuiID id, bool on);
 // Lets ImGui's own drawing of a widget disappear while it handles the input: the kit draws it.
 void push_invisible(std::initializer_list<ImGuiCol> slots);
 
+// At the start of a frame: Escape closes the last popup that is open, a menu with its submenus.
+void close_popup_on_escape();
+
 // The background, border and soft shadow of the popup, menu or tooltip that just began.
 void popup_background();
 

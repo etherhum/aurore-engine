@@ -50,6 +50,12 @@ struct WindowOptions {
 // A window or tab by its title. Several calls with one title in a frame add to the same window.
 // False while it is collapsed or its tab is behind another: skip the content.
 Scope window(const char* title, const WindowOptions& options = {});
+// The window, or a part of it, has the keyboard: it was clicked last.
+[[nodiscard]] bool window_focused(const char* title);
+// Gives the window the keyboard and puts its tab in front.
+void focus_window(const char* title);
+// The next widget takes the keyboard, as if clicked; a text field selects its text.
+void focus_next();
 // A part of the window that scrolls on its own. A size of 0 fills the rest of the window, a
 // negative one leaves that much.
 Scope child(const char* id, Vec2 size, bool border = false);

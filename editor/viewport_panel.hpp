@@ -97,7 +97,7 @@ public:
     // indication on the image (ADR-0026 section 5): a coloured border and "PLAYING"/"PAUSED".
     void draw_panel(scene_io::Scene& current_scene, ecs::Entity selected, const core::Mat4& view,
                     const core::Mat4& projection, EditHistory& history, bool show_all_colliders,
-                    EditorMode mode, const TerrainToolView& terrain_tool);
+                    EditorMode mode, const TerrainToolView& terrain_tool, kit::GizmoTool tool);
 
     // Lit at first. Lit mode adds the passes before the scene (shadows, light culling, sky, fog,
     // plants). From the next frame on.

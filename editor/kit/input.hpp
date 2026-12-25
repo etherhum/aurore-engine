@@ -2,6 +2,8 @@
 
 // What the pointer and the keys do this frame, and to the last widget.
 
+#include <cstdint>
+
 #include "layout.hpp"
 
 namespace aurore::editor::kit {
@@ -37,10 +39,21 @@ struct Modifiers {
     bool command = false; // Ctrl, and Cmd on a Mac
     bool shift = false;
     bool alt = false;
+    bool other = false; // Ctrl on a Mac, the Windows key elsewhere
+
+    friend bool operator==(const Modifiers&, const Modifiers&) = default;
 };
 [[nodiscard]] Modifiers modifiers();
-// A key of the letters A to Z, given as an uppercase character, went down this frame.
-[[nodiscard]] bool letter_pressed(char letter);
+
+// The keys of the editor's shortcuts. A letter is the one that the keyboard's layout types.
+// clang-format off
+enum class Key : std::uint8_t {
+    A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    Enter, Escape, Backspace, Delete, F2, F4,
+};
+// clang-format on
+// It went down this frame; a key that is held counts once.
+[[nodiscard]] bool key_pressed(Key key);
 // A text field has the keyboard.
 [[nodiscard]] bool wants_text();
 

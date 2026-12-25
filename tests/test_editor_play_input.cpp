@@ -18,7 +18,6 @@ using aurore::editor::CaptureRelease;
 using aurore::editor::CaptureUpdate;
 using aurore::editor::FrameActions;
 using aurore::editor::InputPanelModel;
-using aurore::editor::kShortcutKey;
 using aurore::editor::PlayMouseCapture;
 using aurore::platform::GamepadAxis;
 using aurore::platform::GamepadButton;
@@ -94,13 +93,11 @@ TEST_CASE("Escape releases the capture first and then stops Play", "[editor][pla
     frame.escape_pressed = true;
     const CaptureUpdate first = capture.begin_frame(frame);
     REQUIRE(first.release == CaptureRelease::Escape);
-    REQUIRE(first.escape_consumed);
     REQUIRE_FALSE(capture.captured());
 
-    // The next Escape is not consumed: Main stops Play with it (ADR-0026).
+    // The next Escape is free: it stops Play (ADR-0026).
     const CaptureUpdate second = capture.begin_frame(frame);
     REQUIRE(second.release == CaptureRelease::None);
-    REQUIRE_FALSE(second.escape_consumed);
 
     // Recapture works after a release.
     REQUIRE(capture.click_in_view(running()));
@@ -128,18 +125,16 @@ TEST_CASE("Pause, Stop, focus loss, minimize and the window always release",
           Case{unfocused, CaptureRelease::FocusLost}, Case{minimized, CaptureRelease::Minimized},
           Case{window_lost, CaptureRelease::WindowLost}}) {
         PlayMouseCapture capture = captured_capture();
-        // Escape pressed in the same frame is still consumed: it never also stops Play or closes
-        // the editor (Play stopped by Ctrl+P earlier in that frame, for example).
+        // Escape in the same frame changes nothing: the editor reads no key in the frame of a
+        // release, whatever its reason.
         CaptureFrame frame = test.frame;
         frame.escape_pressed = true;
         const CaptureUpdate update = capture.begin_frame(frame);
         REQUIRE(update.release == test.expected);
-        REQUIRE(update.escape_consumed);
         REQUIRE_FALSE(capture.captured());
-        // Released once: the next frame reports nothing, and its Escape is not consumed.
+        // Released once: the next frame reports nothing, with Escape or without.
         const CaptureUpdate next = capture.begin_frame(frame);
         REQUIRE(next.release == CaptureRelease::None);
-        REQUIRE_FALSE(next.escape_consumed);
     }
 
     // A captured, running, focused frame without Escape keeps the capture.
@@ -198,33 +193,6 @@ TEST_CASE("Routed frame actions ignore unrouted devices", "[editor][play_input]"
         input.state(), ActionRouting{.keyboard_mouse = false, .gamepad = false}, 1.0F / 60.0F);
     REQUIRE(none.combined.move.y == 0.0F);
     REQUIRE_FALSE(none.combined.jump.held);
-}
-
-TEST_CASE("Play's shortcut is read from the platform keys while captured", "[editor][play_input]") {
-    InputSystem input;
-    input.begin_frame();
-    input.on_key_event(Key::P, true);
-    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(input.state())); // P alone
-
-    input.begin_frame();
-    input.on_key_event(Key::P, false);
-    input.on_key_event(kShortcutKey, true);
-    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(input.state())); // Ctrl or Cmd alone
-
-    input.begin_frame();
-    input.on_key_event(Key::P, true);
-    REQUIRE(aurore::editor::captured_play_shortcut(input.state()));
-
-    // Held, not pressed again: once.
-    input.begin_frame();
-    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(input.state()));
-
-    // The modifier of the other system does nothing.
-    InputSystem other;
-    other.begin_frame();
-    other.on_key_event(kShortcutKey == Key::Command ? Key::Control : Key::Command, true);
-    other.on_key_event(Key::P, true);
-    REQUIRE_FALSE(aurore::editor::captured_play_shortcut(other.state()));
 }
 
 TEST_CASE("Input panel model keeps the last device and jump edges", "[editor][play_input]") {

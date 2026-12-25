@@ -4,6 +4,7 @@
 #include <aurore/ecs/entity.hpp>
 #include <aurore/scene_io/scene.hpp>
 
+#include "kit/gizmo.hpp"
 #include "kit/layout.hpp"
 
 namespace aurore::editor {
@@ -23,10 +24,6 @@ class EditHistory;
 // `selected` has a `Parent`, otherwise `local = new_world` directly -
 // research.md Question 4) and writes it back.
 //
-// A keyboard shortcut (T/E/R) toggles translate/rotate/scale mode, persisted across calls
-// in a file-local static. This operation mode is independent of the
-// main-owned SelectionState (single-window, single-selection editor).
-//
 // Must be called while the viewport panel's own window is still
 // the current one: the gizmo is drawn into it.
 // A drag is one history entry: its start opens a transform interaction in `history` and its
@@ -35,6 +32,7 @@ class EditHistory;
 // (hovering a handle or manipulating), so viewport picking can exclude it.
 [[nodiscard]] bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
                                        const core::Mat4& view, const core::Mat4& projection,
-                                       const kit::Rect& area, EditHistory& history);
+                                       const kit::Rect& area, kit::GizmoTool tool,
+                                       EditHistory& history);
 
 } // namespace aurore::editor

@@ -11,6 +11,25 @@ ImGuiHoveredFlags hover_flags(bool during_drag) {
     return during_drag ? ImGuiHoveredFlags_AllowWhenBlockedByActiveItem : ImGuiHoveredFlags_None;
 }
 
+ImGuiKey imgui_key(Key key) {
+    switch (key) {
+    case Key::Enter:
+        return ImGuiKey_Enter;
+    case Key::Escape:
+        return ImGuiKey_Escape;
+    case Key::Backspace:
+        return ImGuiKey_Backspace;
+    case Key::Delete:
+        return ImGuiKey_Delete;
+    case Key::F2:
+        return ImGuiKey_F2;
+    case Key::F4:
+        return ImGuiKey_F4;
+    default:
+        return static_cast<ImGuiKey>(ImGuiKey_A + static_cast<int>(key));
+    }
+}
+
 } // namespace
 
 bool item_activated() {
@@ -63,14 +82,13 @@ Mouse mouse() {
 }
 
 Modifiers modifiers() {
-    // ImGui reports Cmd as KeyCtrl on a Mac.
+    // ImGui reports Cmd as KeyCtrl on a Mac, and Ctrl as KeySuper.
     const ImGuiIO& io = ImGui::GetIO();
-    return {.command = io.KeyCtrl, .shift = io.KeyShift, .alt = io.KeyAlt};
+    return {.command = io.KeyCtrl, .shift = io.KeyShift, .alt = io.KeyAlt, .other = io.KeySuper};
 }
 
-bool letter_pressed(char letter) {
-    return letter >= 'A' && letter <= 'Z' &&
-           ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_A + (letter - 'A')), false);
+bool key_pressed(Key key) {
+    return ImGui::IsKeyPressed(imgui_key(key), false);
 }
 
 bool wants_text() {

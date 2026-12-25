@@ -57,10 +57,10 @@ removes or relinks modules or moves much code); the rest is hand-written.
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 175 | 26107 | 318k |
+| `editor/` | 179 | 26446 | 321k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 212 | 66154 | 841k |
+| `tests/` | 214 | 66567 | 846k |
 | `shaders/` | 67 | 4761 | 63k |
 
 ### Most-included project headers
@@ -69,16 +69,16 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/world/components.hpp` | 88 |
-| `aurore/scene_io/scene.hpp` | 71 |
+| `aurore/world/components.hpp` | 89 |
+| `aurore/scene_io/scene.hpp` | 72 |
 | `aurore/core/logging.hpp` | 62 |
 | `aurore/core/utf8.hpp` | 58 |
 | `aurore/core/asset_id.hpp` | 56 |
 | `aurore/rhi/device.hpp` | 55 |
 | `aurore/ecs/registry.hpp` | 53 |
 | `aurore/core/math.hpp` | 51 |
-| `editor/edit_history.hpp` | 49 |
-| `editor/selection_state.hpp` | 44 |
+| `editor/edit_history.hpp` | 50 |
+| `editor/selection_state.hpp` | 45 |
 | `aurore/ecs/view.hpp` | 42 |
 | `editor/scene_assets.hpp` | 38 |
 
@@ -88,8 +88,8 @@ Read these in ranges.
 
 | File | Lines |
 |---|---|
-| `editor/editor_app.cpp` | 1988 |
-| `editor/inspector_panel.cpp` | 1521 |
+| `editor/editor_app.cpp` | 1978 |
+| `editor/inspector_panel.cpp` | 1534 |
 | `editor/edit_history.cpp` | 1280 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 961 |

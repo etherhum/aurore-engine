@@ -9,22 +9,17 @@
 #include <glm/gtx/matrix_decompose.hpp>
 
 #include "edit_history.hpp"
-#include "kit/gizmo.hpp"
-#include "kit/input.hpp"
 
 namespace aurore::editor {
 
 namespace {
-// Persists only the gizmo tool across frames. The selected entity comes
-// from Main's SelectionState, not from a panel-owned persistent selection.
-kit::GizmoTool g_tool = kit::GizmoTool::Move;
 // Whether the previous call was inside a drag that opened a history interaction.
 bool g_dragging = false;
 } // namespace
 
 bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
                          const core::Mat4& view, const core::Mat4& projection,
-                         const kit::Rect& area, EditHistory& history) {
+                         const kit::Rect& area, kit::GizmoTool tool, EditHistory& history) {
     ecs::Registry& registry = current_scene.registry();
 
     if (!registry.valid(selected) || !registry.has<world::Transform>(selected) ||
@@ -36,23 +31,9 @@ bool draw_viewport_gizmo(scene_io::Scene& current_scene, ecs::Entity selected,
         return false;
     }
 
-    // Never while a text field owns the keyboard (typing a name must not switch the gizmo mode;
-    // ADR-0018 section 1).
-    if (!kit::wants_text()) {
-        if (kit::letter_pressed('T')) {
-            g_tool = kit::GizmoTool::Move;
-        }
-        if (kit::letter_pressed('E')) {
-            g_tool = kit::GizmoTool::Rotate;
-        }
-        if (kit::letter_pressed('R')) {
-            g_tool = kit::GizmoTool::Scale;
-        }
-    }
-
     core::Mat4 world_matrix = registry.get<world::WorldTransform>(selected).matrix;
 
-    kit::gizmo(g_tool, view, projection, area, world_matrix);
+    kit::gizmo(tool, view, projection, area, world_matrix);
 
     // Evaluated after this frame's submission so a press that starts a gizmo
     // drag or lands on a gizmo handle is never also a viewport pick.

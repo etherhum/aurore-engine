@@ -1,5 +1,7 @@
 #include "menus.hpp"
 
+#include <imgui_internal.h> // the open popups, and closing the last
+
 #include "../ui/shape.hpp"
 #include "backend.hpp"
 
@@ -25,6 +27,8 @@ void popup_background() {
 }
 
 namespace {
+
+int closed_in_frame = -1; // by Escape
 
 Scope with_background(bool open, void (*end)()) {
     if (open) {
@@ -64,8 +68,27 @@ Scope context_menu() {
     return with_background(ImGui::BeginPopupContextItem(), &ImGui::EndPopup);
 }
 
+void close_popup_on_escape() {
+    // A text field in the popup takes Escape first.
+    if (GImGui->OpenPopupStack.empty() || ImGui::GetIO().WantTextInput ||
+        !ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        return;
+    }
+    // A menu closes with its submenus: one closed alone would open again under the pointer.
+    int last = GImGui->OpenPopupStack.Size - 1;
+    const auto is_submenu = [](const ImGuiPopupData& popup) {
+        return popup.Window != nullptr && (popup.Window->Flags & ImGuiWindowFlags_ChildMenu) != 0;
+    };
+    while (last > 0 && is_submenu(GImGui->OpenPopupStack[last])) {
+        --last;
+    }
+    ImGui::ClosePopupToLevel(last, true);
+    closed_in_frame = ImGui::GetFrameCount();
+}
+
 bool popup_open() {
-    return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    return closed_in_frame == ImGui::GetFrameCount() ||
+           ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
 
 } // namespace aurore::editor::kit

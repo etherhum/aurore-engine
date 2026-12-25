@@ -9,6 +9,7 @@
 
 #include "edit_history.hpp"
 #include "entity_name.hpp"
+#include "keymap.hpp"
 #include "kit/drag_drop.hpp"
 #include "kit/icons.hpp"
 #include "kit/input.hpp"
@@ -25,8 +26,8 @@ namespace {
 // could dangle (the interface keeps a copy).
 constexpr const char* kEntityDragDropPayloadType = "AURORE_HIERARCHY_ENTITY";
 
-void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::Entity& to_delete,
-                      SelectionState& selection, EditHistory& history, ecs::Entity& frame_selected,
+void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, SelectionState& selection,
+                      EditHistory& history, ecs::Entity& frame_selected,
                       HierarchyActions& actions) {
     ecs::Registry& registry = current_scene.registry();
 
@@ -61,31 +62,37 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
         if (kit::menu_item("Create Child Entity")) {
             frame_selected = history.create(current_scene, selection, entity);
         }
-        if (kit::menu_item("Duplicate")) {
+        const auto item = [](MenuCommand command) {
+            const std::string shortcut = menu_shortcut(command);
+            return kit::menu_item(menu_label(command), {.shortcut = shortcut.c_str()});
+        };
+        if (item(MenuCommand::Duplicate)) {
             const ecs::Entity copy = history.duplicate(current_scene, selection, entity);
             if (copy != ecs::kNullEntity) {
                 frame_selected = copy;
             }
         }
-        if (kit::menu_item("Frame Selected")) {
+        if (item(MenuCommand::FrameSelected)) {
             selection.select(registry, entity);
             frame_selected = entity;
             actions.frame_selected = true;
         }
-        if (kit::menu_item("Delete")) {
-            to_delete = entity;
+        for (const MenuCommand command : {MenuCommand::Rename, MenuCommand::Delete}) {
+            if (item(command)) {
+                selection.select(registry, entity);
+                frame_selected = entity;
+                actions.command = command;
+            }
         }
     }
 
     if (children_open) {
         // A copy - deletion/reparenting below can mutate this entity's
         // own Children list mid-iteration (a child dragged onto a
-        // sibling, or deleted via its own context menu this same
-        // frame).
+        // sibling this same frame).
         const std::vector<ecs::Entity> children = registry.get<world::Children>(entity).children;
         for (ecs::Entity child : children) {
-            draw_entity_node(current_scene, child, to_delete, selection, history, frame_selected,
-                             actions);
+            draw_entity_node(current_scene, child, selection, history, frame_selected, actions);
         }
     }
 }
@@ -95,7 +102,7 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, ecs::E
 HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionState& selection,
                                       EditHistory& history) {
     HierarchyActions actions;
-    const kit::Scope window = kit::window("Hierarchy");
+    const kit::Scope window = kit::window(kHierarchyWindow);
     if (!window) {
         return actions;
     }
@@ -104,13 +111,17 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
 
     // The header buttons run the registry's commands (0041:T003): the editor runs the one
     // clicked after the panels, like a menu item, so the tree shows its result next frame.
-    if (kit::button("##undo",
-                    {.icon = kit::icon::kUndo, .tooltip = "Undo", .enabled = history.can_undo()})) {
+    const std::string undo = with_shortcut("Undo", MenuCommand::Undo);
+    if (kit::button(
+            "##undo",
+            {.icon = kit::icon::kUndo, .tooltip = undo.c_str(), .enabled = history.can_undo()})) {
         actions.command = MenuCommand::Undo;
     }
     kit::same_line();
-    if (kit::button("##redo",
-                    {.icon = kit::icon::kRedo, .tooltip = "Redo", .enabled = history.can_redo()})) {
+    const std::string redo = with_shortcut("Redo", MenuCommand::Redo);
+    if (kit::button(
+            "##redo",
+            {.icon = kit::icon::kRedo, .tooltip = redo.c_str(), .enabled = history.can_redo()})) {
         actions.command = MenuCommand::Redo;
     }
     kit::same_line();
@@ -160,10 +171,8 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
         }
     }
 
-    ecs::Entity to_delete = ecs::kNullEntity;
     for (ecs::Entity root : roots) {
-        draw_entity_node(current_scene, root, to_delete, selection, history, frame_selected,
-                         actions);
+        draw_entity_node(current_scene, root, selection, history, frame_selected, actions);
     }
 
     // A blank area below the tree also accepts drops, to reparent an
@@ -174,10 +183,6 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
         if (const auto dragged = kit::dragged<ecs::Entity>(kEntityDragDropPayloadType)) {
             static_cast<void>(history.reparent(current_scene, *dragged, ecs::kNullEntity));
         }
-    }
-
-    if (to_delete != ecs::kNullEntity) {
-        static_cast<void>(history.erase(current_scene, selection, to_delete));
     }
 
     return actions;

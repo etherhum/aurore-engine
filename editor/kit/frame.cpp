@@ -6,6 +6,7 @@
 // clang-format on
 #include <imgui_internal.h> // DockBuilder: how ImGui documents a default arrangement
 
+#include "backend.hpp"
 #include "fonts.hpp"
 #include "style.hpp"
 
@@ -47,6 +48,7 @@ void destroy_context() {
 
 void begin_frame() {
     ImGui::NewFrame();
+    close_popup_on_escape();
     ImGuizmo::BeginFrame();
 }
 

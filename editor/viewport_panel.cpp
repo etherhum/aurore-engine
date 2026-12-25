@@ -225,7 +225,7 @@ void ViewportPanel::handle_asset_drop() {
 void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                                const core::Mat4& view, const core::Mat4& projection,
                                EditHistory& history, bool show_all_colliders, EditorMode mode,
-                               const TerrainToolView& terrain_tool) {
+                               const TerrainToolView& terrain_tool, kit::GizmoTool tool) {
     pick_request_.reset();
     drop_request_.reset();
     terrain_pointer_.reset();
@@ -350,7 +350,7 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, ecs::Entity selec
         bool gizmo_owns_pointer = false;
         if (image.visible && !terrain_tool.active) {
             gizmo_owns_pointer =
-                draw_viewport_gizmo(current_scene, selected, view, projection, area, history);
+                draw_viewport_gizmo(current_scene, selected, view, projection, area, tool, history);
         }
 
         const kit::Mouse mouse = kit::mouse();

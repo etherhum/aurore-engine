@@ -1,6 +1,9 @@
 #include <array>
 #include <optional>
+#include <string>
+#include <utility>
 
+#include "keymap.hpp"
 #include "kit/menus.hpp"
 #include "kit/widgets.hpp"
 #include "menu_bar.hpp"
@@ -12,7 +15,8 @@ namespace {
 // Returns true on the frame the item is activated. The label/shortcut/enabled state all come from
 // the command layer so the menu cannot disagree with it.
 bool command_item(MenuCommand command, const MenuState& state, bool checked = false) {
-    return kit::menu_item(menu_label(command), {.shortcut = menu_shortcut(command),
+    const std::string shortcut = menu_shortcut(command);
+    return kit::menu_item(menu_label(command), {.shortcut = shortcut.c_str(),
                                                 .checked = checked,
                                                 .enabled = command_enabled(command, state)});
 }
@@ -30,8 +34,13 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         MenuCommand::ImportMesh, MenuCommand::ImportEnvironment, MenuCommand::NewScene,
         MenuCommand::LoadScene,  MenuCommand::SaveScene,         MenuCommand::SaveSceneAs,
         MenuCommand::Quit};
-    constexpr std::array<MenuCommand, 4> kEditCommands = {
-        MenuCommand::Undo, MenuCommand::Redo, MenuCommand::Duplicate, MenuCommand::FrameSelected};
+    constexpr std::array<MenuCommand, 6> kEditCommands = {
+        MenuCommand::Undo,   MenuCommand::Redo,   MenuCommand::Duplicate,
+        MenuCommand::Delete, MenuCommand::Rename, MenuCommand::FrameSelected};
+    constexpr std::array<std::pair<MenuCommand, kit::GizmoTool>, 3> kTools = {
+        {{MenuCommand::ToolMove, kit::GizmoTool::Move},
+         {MenuCommand::ToolRotate, kit::GizmoTool::Rotate},
+         {MenuCommand::ToolScale, kit::GizmoTool::Scale}}};
     constexpr std::array<MenuCommand, 5> kCreateCommands = {
         MenuCommand::CreateEmptyEntity, MenuCommand::CreateDirectionalLight,
         MenuCommand::CreatePointLight, MenuCommand::CreateTerrain, MenuCommand::CreateVegetation};
@@ -52,6 +61,12 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
                 kit::separator();
             }
             if (command_item(command, state)) {
+                activated = command;
+            }
+        }
+        kit::separator();
+        for (const auto& [command, tool] : kTools) {
+            if (command_item(command, state, state.tool == tool)) {
                 activated = command;
             }
         }

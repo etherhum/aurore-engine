@@ -32,11 +32,9 @@ using aurore::editor::EditHistory;
 using aurore::editor::editor_mode;
 using aurore::editor::editor_mode_label;
 using aurore::editor::EditorMode;
-using aurore::editor::escape_command;
 using aurore::editor::MenuCommand;
 using aurore::editor::MenuOperations;
 using aurore::editor::MenuState;
-using aurore::editor::play_toggle_command;
 using aurore::editor::PlaySession;
 using aurore::editor::register_menu_commands;
 using aurore::editor::SelectionState;
@@ -45,7 +43,7 @@ using aurore::world::Transform;
 
 namespace {
 
-constexpr std::array<MenuCommand, 31> kAllCommands = {
+constexpr std::array<MenuCommand, 36> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -56,7 +54,12 @@ constexpr std::array<MenuCommand, 31> kAllCommands = {
     MenuCommand::Undo,
     MenuCommand::Redo,
     MenuCommand::Duplicate,
+    MenuCommand::Delete,
+    MenuCommand::Rename,
     MenuCommand::FrameSelected,
+    MenuCommand::ToolMove,
+    MenuCommand::ToolRotate,
+    MenuCommand::ToolScale,
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
@@ -158,9 +161,24 @@ struct Recorder {
                     calls.emplace_back("duplicate");
                     return CommandResult::success();
                 },
+            .delete_selected =
+                [this] {
+                    calls.emplace_back("delete");
+                    return CommandResult::success();
+                },
+            .rename =
+                [this] {
+                    calls.emplace_back("rename");
+                    return CommandResult::success();
+                },
             .frame_selected =
                 [this] {
                     calls.emplace_back("frame");
+                    return CommandResult::success();
+                },
+            .set_tool =
+                [this](aurore::editor::kit::GizmoTool tool) {
+                    calls.push_back("tool:" + std::to_string(static_cast<int>(tool)));
                     return CommandResult::success();
                 },
             .create_empty_entity =
@@ -274,12 +292,17 @@ TEST_CASE("Each command is enabled only when its operation can do something", "[
     CHECK_FALSE(command_enabled(MenuCommand::Undo, none));
     CHECK_FALSE(command_enabled(MenuCommand::Redo, none));
     CHECK_FALSE(command_enabled(MenuCommand::Duplicate, none));
+    CHECK_FALSE(command_enabled(MenuCommand::Delete, none));
+    CHECK_FALSE(command_enabled(MenuCommand::Rename, none));
     CHECK_FALSE(command_enabled(MenuCommand::FrameSelected, none));
+    CHECK(command_enabled(MenuCommand::ToolRotate, none));
 
     CHECK(command_enabled(MenuCommand::Undo, MenuState{.can_undo = true}));
     CHECK_FALSE(command_enabled(MenuCommand::Redo, MenuState{.can_undo = true}));
     CHECK(command_enabled(MenuCommand::Redo, MenuState{.can_redo = true}));
     CHECK(command_enabled(MenuCommand::Duplicate, MenuState{.has_selection = true}));
+    CHECK(command_enabled(MenuCommand::Delete, MenuState{.has_selection = true}));
+    CHECK(command_enabled(MenuCommand::Rename, MenuState{.has_selection = true}));
     CHECK(command_enabled(MenuCommand::FrameSelected, MenuState{.has_selection = true}));
 }
 
@@ -299,13 +322,18 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 22> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 27> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
             {MenuCommand::Redo, "redo"},
             {MenuCommand::Duplicate, "duplicate"},
+            {MenuCommand::Delete, "delete"},
+            {MenuCommand::Rename, "rename"},
             {MenuCommand::FrameSelected, "frame"},
+            {MenuCommand::ToolMove, "tool:0"},
+            {MenuCommand::ToolRotate, "tool:1"},
+            {MenuCommand::ToolScale, "tool:2"},
             {MenuCommand::CreateEmptyEntity, "create_empty"},
             {MenuCommand::CreateDirectionalLight, "create_directional"},
             {MenuCommand::CreatePointLight, "create_point"},
@@ -618,19 +646,13 @@ TEST_CASE("The Play commands follow the Play state", "[editor][menu][play]") {
     CHECK_FALSE(execute_menu_command(MenuCommand::Step, playing, idle_ops));
     CHECK(idle.calls.empty());
 
-    // Mode indication, Ctrl+P and Escape.
+    // Mode indication.
     CHECK(editor_mode(edit) == EditorMode::Edit);
     CHECK(editor_mode(playing) == EditorMode::Playing);
     CHECK(editor_mode(paused) == EditorMode::Paused);
     CHECK(editor_mode_label(EditorMode::Edit) == nullptr);
     CHECK(std::string(editor_mode_label(EditorMode::Playing)) == "PLAYING");
     CHECK(std::string(editor_mode_label(EditorMode::Paused)) == "PAUSED");
-    CHECK(play_toggle_command(edit) == MenuCommand::Play);
-    CHECK(play_toggle_command(playing) == MenuCommand::Stop);
-    CHECK(play_toggle_command(paused) == MenuCommand::Stop);
-    CHECK(escape_command(edit) == MenuCommand::Quit);
-    CHECK(escape_command(playing) == MenuCommand::Stop);
-    CHECK(escape_command(paused) == MenuCommand::Stop);
 }
 
 TEST_CASE("The Play controls drive the real Play session", "[editor][menu][play]") {
@@ -686,8 +708,7 @@ TEST_CASE("The Play controls drive the real Play session", "[editor][menu][play]
         return scene->registry().get<Transform>(selected).position.y;
     };
 
-    // Ctrl+P starts Play.
-    REQUIRE(execute_menu_command(play_toggle_command(state()), state(), ops));
+    REQUIRE(execute_menu_command(MenuCommand::Play, state(), ops));
     REQUIRE(session.playing());
     CHECK(editor_mode(state()) == EditorMode::Playing);
     CHECK(scene.get() != authored);
@@ -706,15 +727,13 @@ TEST_CASE("The Play controls drive the real Play session", "[editor][menu][play]
     CHECK(editor_mode(state()) == EditorMode::Playing);
     CHECK(session.advance(scene, selection, 0.25F).stepped);
 
-    // Escape stops Play and restores the authored scene and selection.
-    REQUIRE(execute_menu_command(escape_command(state()), state(), ops));
+    // Stop restores the authored scene and selection.
+    REQUIRE(execute_menu_command(MenuCommand::Stop, state(), ops));
     CHECK_FALSE(session.playing());
     CHECK(scene.get() == authored);
     CHECK(selection.selected(scene->registry()) == box);
     CHECK(scene->registry().get<Transform>(box).position.y == 3.0F);
     CHECK(editor_mode(state()) == EditorMode::Edit);
-    // In edit mode Escape is Quit again.
-    CHECK(escape_command(state()) == MenuCommand::Quit);
 }
 
 TEST_CASE("Every menu command has a stable registry name", "[editor][menu][commands]") {
@@ -866,26 +885,4 @@ TEST_CASE("A menu command returns its operation's result", "[editor][menu][comma
     const CommandResult created = registry.run("create.point_light");
     CHECK(created.ok());
     CHECK(created.data["entity"]["index"] == 4);
-}
-
-TEST_CASE("Menu shortcuts name the keys of this system", "[editor][menu]") {
-    using aurore::editor::menu_shortcut;
-    const auto text = [](MenuCommand command) { return std::string(menu_shortcut(command)); };
-#ifdef __APPLE__
-    CHECK(text(MenuCommand::Quit) == "Cmd+Q / Esc");
-    CHECK(text(MenuCommand::Undo) == "Cmd+Z");
-    CHECK(text(MenuCommand::Redo) == "Cmd+Shift+Z");
-    CHECK(text(MenuCommand::Duplicate) == "Cmd+D");
-    CHECK(text(MenuCommand::Play) == "Cmd+P");
-    CHECK(text(MenuCommand::Stop) == "Cmd+P / Esc");
-#else
-    CHECK(text(MenuCommand::Quit) == "Esc");
-    CHECK(text(MenuCommand::Undo) == "Ctrl+Z");
-    CHECK(text(MenuCommand::Redo) == "Ctrl+Y");
-    CHECK(text(MenuCommand::Duplicate) == "Ctrl+D");
-    CHECK(text(MenuCommand::Play) == "Ctrl+P");
-    CHECK(text(MenuCommand::Stop) == "Ctrl+P / Esc");
-#endif
-    CHECK(text(MenuCommand::FrameSelected) == "F");
-    CHECK(text(MenuCommand::SaveScene).empty());
 }
