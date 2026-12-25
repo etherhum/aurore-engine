@@ -37,7 +37,7 @@ struct Chord {
 };
 
 struct KeyBinding {
-    Chord chord;
+    Chord chord{};
     MenuCommand command = MenuCommand::Undo;
     KeyContext context = KeyContext::Anywhere;
     KeyMode mode = KeyMode::Always;

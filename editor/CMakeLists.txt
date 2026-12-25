@@ -44,6 +44,7 @@ add_library(aurore_editor_core STATIC
     environment_state.cpp
     fog_authoring.cpp
     frame_selection.cpp
+    keymap.cpp
     light_feed.cpp
     light_marker.cpp
     log_view.cpp
@@ -103,6 +104,7 @@ add_executable(aurore_editor
     gizmo.cpp
     dock_layout.cpp
     input_panel.cpp
+    keys.cpp
     log_panel.cpp
     status_line.cpp
     view_toolbar.cpp

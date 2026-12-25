@@ -1,6 +1,7 @@
 #include "layout.hpp"
 
 #include <algorithm>
+#include <imgui_internal.h> // the window with the focus
 
 #include "backend.hpp"
 
@@ -38,6 +39,19 @@ Scope window(const char* title, const WindowOptions& options) {
         ImGui::SetNextWindowSize(vec(options.size), ImGuiCond_FirstUseEver);
     }
     return {ImGui::Begin(title, options.open), &ImGui::End};
+}
+
+bool window_focused(const char* title) {
+    const ImGuiWindow* const focused = GImGui->NavWindow;
+    return focused != nullptr && focused->RootWindow == ImGui::FindWindowByName(title);
+}
+
+void focus_window(const char* title) {
+    ImGui::SetWindowFocus(title);
+}
+
+void focus_next() {
+    ImGui::SetKeyboardFocusHere();
 }
 
 Scope child(const char* id, Vec2 size, bool border) {

@@ -142,6 +142,8 @@ private:
     CommandResult undo_action();
     CommandResult redo_action();
     CommandResult duplicate_action();
+    CommandResult delete_action();
+    CommandResult rename_action();
     CommandResult create_empty_action();
     CommandResult create_light_action(world::LightType type);
     CommandResult create_terrain_action();
@@ -203,6 +205,7 @@ private:
     TerrainToolState terrain_tool_;
     std::vector<core::Vec3> terrain_brush_ring_;
     PlantToolState plant_tool_;
+    kit::GizmoTool tool_ = kit::GizmoTool::Move;
     EnvironmentState environment_state_;
     PlaySession play_session_;
     bool reset_fog_history_ = true;

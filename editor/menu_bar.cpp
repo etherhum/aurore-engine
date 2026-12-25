@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 31> kMenuCommands = {
+constexpr std::array<MenuCommand, 36> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -25,7 +25,12 @@ constexpr std::array<MenuCommand, 31> kMenuCommands = {
     MenuCommand::Undo,
     MenuCommand::Redo,
     MenuCommand::Duplicate,
+    MenuCommand::Delete,
+    MenuCommand::Rename,
     MenuCommand::FrameSelected,
+    MenuCommand::ToolMove,
+    MenuCommand::ToolRotate,
+    MenuCommand::ToolScale,
     MenuCommand::CreateEmptyEntity,
     MenuCommand::CreateDirectionalLight,
     MenuCommand::CreatePointLight,
@@ -108,8 +113,18 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.redo();
     case MenuCommand::Duplicate:
         return ops.duplicate();
+    case MenuCommand::Delete:
+        return ops.delete_selected();
+    case MenuCommand::Rename:
+        return ops.rename();
     case MenuCommand::FrameSelected:
         return ops.frame_selected();
+    case MenuCommand::ToolMove:
+        return ops.set_tool(kit::GizmoTool::Move);
+    case MenuCommand::ToolRotate:
+        return ops.set_tool(kit::GizmoTool::Rotate);
+    case MenuCommand::ToolScale:
+        return ops.set_tool(kit::GizmoTool::Scale);
     case MenuCommand::CreateEmptyEntity:
         return ops.create_empty_entity();
     case MenuCommand::CreateDirectionalLight:
@@ -175,8 +190,18 @@ const char* command_name(MenuCommand command) noexcept {
         return "edit.redo";
     case MenuCommand::Duplicate:
         return "edit.duplicate";
+    case MenuCommand::Delete:
+        return "edit.delete";
+    case MenuCommand::Rename:
+        return "edit.rename";
     case MenuCommand::FrameSelected:
         return "edit.frame_selected";
+    case MenuCommand::ToolMove:
+        return "tool.move";
+    case MenuCommand::ToolRotate:
+        return "tool.rotate";
+    case MenuCommand::ToolScale:
+        return "tool.scale";
     case MenuCommand::CreateEmptyEntity:
         return "create.empty_entity";
     case MenuCommand::CreateDirectionalLight:
@@ -243,6 +268,8 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
     case MenuCommand::Redo:
         return state.can_redo ? nullptr : "nothing to redo";
     case MenuCommand::Duplicate:
+    case MenuCommand::Delete:
+    case MenuCommand::Rename:
     case MenuCommand::FrameSelected:
         return state.has_selection ? nullptr : "no entity is selected";
     case MenuCommand::Play:
@@ -259,6 +286,9 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
         return state.paused ? nullptr : "Step runs only while Play is paused";
     case MenuCommand::Stop:
         return state.playing ? nullptr : "not playing";
+    case MenuCommand::ToolMove:
+    case MenuCommand::ToolRotate:
+    case MenuCommand::ToolScale:
     case MenuCommand::CreateEmptyEntity:
     case MenuCommand::CreateDirectionalLight:
     case MenuCommand::CreatePointLight:
@@ -328,8 +358,18 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Redoes the last undone edit.";
     case MenuCommand::Duplicate:
         return "Duplicates the selected entity and its children.";
+    case MenuCommand::Delete:
+        return "Deletes the selected entity; its children move up to its parent.";
+    case MenuCommand::Rename:
+        return "Puts the keyboard in the Name field of the selected entity.";
     case MenuCommand::FrameSelected:
         return "Moves the editor camera to frame the selected entity.";
+    case MenuCommand::ToolMove:
+        return "The handles on the selected entity move it.";
+    case MenuCommand::ToolRotate:
+        return "The handles on the selected entity rotate it.";
+    case MenuCommand::ToolScale:
+        return "The handles on the selected entity scale it.";
     case MenuCommand::CreateEmptyEntity:
         return "Creates an entity under the selection, or a root.";
     case MenuCommand::CreateDirectionalLight:
@@ -428,8 +468,18 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Redo";
     case MenuCommand::Duplicate:
         return "Duplicate";
+    case MenuCommand::Delete:
+        return "Delete";
+    case MenuCommand::Rename:
+        return "Rename";
     case MenuCommand::FrameSelected:
         return "Frame Selected";
+    case MenuCommand::ToolMove:
+        return "Move";
+    case MenuCommand::ToolRotate:
+        return "Rotate";
+    case MenuCommand::ToolScale:
+        return "Scale";
     case MenuCommand::CreateEmptyEntity:
         return "Empty Entity";
     case MenuCommand::CreateDirectionalLight:
@@ -474,56 +524,6 @@ const char* menu_label(MenuCommand command) noexcept {
     return "";
 }
 
-const char* menu_shortcut(MenuCommand command) noexcept {
-#ifdef __APPLE__
-    constexpr bool kMac = true;
-#else
-    constexpr bool kMac = false;
-#endif
-    switch (command) {
-    case MenuCommand::Quit:
-        return kMac ? "Cmd+Q / Esc" : "Esc";
-    case MenuCommand::Undo:
-        return kMac ? "Cmd+Z" : "Ctrl+Z";
-    case MenuCommand::Redo:
-        return kMac ? "Cmd+Shift+Z" : "Ctrl+Y";
-    case MenuCommand::Duplicate:
-        return kMac ? "Cmd+D" : "Ctrl+D";
-    case MenuCommand::FrameSelected:
-        return "F";
-    case MenuCommand::Play:
-        return kMac ? "Cmd+P" : "Ctrl+P";
-    case MenuCommand::Stop:
-        return kMac ? "Cmd+P / Esc" : "Ctrl+P / Esc";
-    case MenuCommand::Pause:
-    case MenuCommand::Step:
-    case MenuCommand::ImportMesh:
-    case MenuCommand::ImportEnvironment:
-    case MenuCommand::NewScene:
-    case MenuCommand::LoadScene:
-    case MenuCommand::SaveScene:
-    case MenuCommand::SaveSceneAs:
-    case MenuCommand::CreateEmptyEntity:
-    case MenuCommand::CreateDirectionalLight:
-    case MenuCommand::CreatePointLight:
-    case MenuCommand::CreateTerrain:
-    case MenuCommand::CreateVegetation:
-    case MenuCommand::ToggleAssetsPanel:
-    case MenuCommand::ToggleLogPanel:
-    case MenuCommand::ViewLit:
-    case MenuCommand::ViewUnlit:
-    case MenuCommand::ResetLayout:
-    case MenuCommand::ToggleShowAllColliders:
-    case MenuCommand::ToggleHalfResolution:
-    case MenuCommand::QualityLow:
-    case MenuCommand::QualityMedium:
-    case MenuCommand::QualityHigh:
-    case MenuCommand::QualityUltra:
-        return "";
-    }
-    return "";
-}
-
 EditorMode editor_mode(const MenuState& state) noexcept {
     if (!state.playing) {
         return EditorMode::Edit;
@@ -541,14 +541,6 @@ const char* editor_mode_label(EditorMode mode) noexcept {
         return nullptr;
     }
     return nullptr;
-}
-
-MenuCommand play_toggle_command(const MenuState& state) noexcept {
-    return state.playing ? MenuCommand::Stop : MenuCommand::Play;
-}
-
-MenuCommand escape_command(const MenuState& state) noexcept {
-    return state.playing ? MenuCommand::Stop : MenuCommand::Quit;
 }
 
 } // namespace aurore::editor

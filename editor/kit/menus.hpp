@@ -26,7 +26,8 @@ Scope popup(const char* id);
 // A menu that a right click on the last widget opens.
 Scope context_menu();
 
-// Whether any menu or popup is open: it takes Escape and the shortcuts.
+// Whether any menu or popup is open, or Escape closed one this frame: it takes Escape and the
+// shortcuts.
 [[nodiscard]] bool popup_open();
 
 } // namespace aurore::editor::kit

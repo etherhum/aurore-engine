@@ -30,7 +30,7 @@ struct CaptureFrame {
     bool paused = false;
     bool focused = false;
     bool minimized = false;
-    // Escape was pressed this frame and no text field or popup owns it.
+    // Escape was pressed this frame.
     bool escape_pressed = false;
     // The window still holds the capture it was given (false once it released it itself).
     bool window_captured = false;
@@ -40,9 +40,6 @@ struct CaptureFrame {
 struct CaptureUpdate {
     // Release the window's capture (and give ImGui its input back); `release` says why.
     CaptureRelease release = CaptureRelease::None;
-    // Escape was pressed while captured: it released (or a release happened anyway) and must not
-    // also stop Play or close the editor.
-    bool escape_consumed = false;
 };
 
 // The capture rule (ADR-0027 section 3): a click in a view while Play runs (not paused) captures;
@@ -81,20 +78,6 @@ struct ActionRouting {
 
 [[nodiscard]] ActionRouting route_actions(bool captured, bool playing, bool paused,
                                           bool text_field_focused) noexcept;
-
-// The modifier of the editor's shortcuts. ImGui makes the same choice for its own (io.KeyCtrl is
-// Cmd on a Mac).
-#ifdef __APPLE__
-inline constexpr platform::Key kShortcutKey = platform::Key::Command;
-#else
-inline constexpr platform::Key kShortcutKey = platform::Key::Control;
-#endif
-
-// While captured, ImGui gets no mouse or keyboard input and only Escape and Ctrl+P (Cmd+P on a
-// Mac) act on the editor; Ctrl+P is then read from the platform keys (Alt is not tracked there, so
-// Ctrl+Alt+P also counts). Outside capture the ImGui shortcuts keep their own gate (ADR-0018
-// section 3).
-[[nodiscard]] bool captured_play_shortcut(const platform::InputState& input) noexcept;
 
 // This frame's actions from the routed devices: the keyboard/mouse and gamepad bindings combined.
 struct FrameActions {

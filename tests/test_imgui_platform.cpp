@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include "../editor/imgui_platform.hpp"
+#include "../editor/kit/input.hpp"
 
 using namespace aurore;
 using platform::Key;
@@ -185,6 +186,32 @@ TEST_CASE("The Mac bridge gives ImGui the mouse, the keys and the text", "[edito
 
     ImGui::SetClipboardText("copi\u00E9");
     CHECK(std::string_view(ImGui::GetClipboardText()) == "copi\u00E9");
+}
+
+TEST_CASE("The Mac bridge gives the shortcuts their keys", "[editor][ui][keymap]") {
+    Editor editor;
+    struct Pair {
+        SDL_Scancode scancode;
+        SDL_Keycode key;
+        aurore::editor::kit::Key expected;
+    };
+    using Shortcut = aurore::editor::kit::Key;
+    // The last one is a French keyboard: its W is where a US one has Z.
+    for (const Pair& pair : {Pair{SDL_SCANCODE_RETURN, SDLK_RETURN, Shortcut::Enter},
+                             {SDL_SCANCODE_ESCAPE, SDLK_ESCAPE, Shortcut::Escape},
+                             {SDL_SCANCODE_BACKSPACE, SDLK_BACKSPACE, Shortcut::Backspace},
+                             {SDL_SCANCODE_DELETE, SDLK_DELETE, Shortcut::Delete},
+                             {SDL_SCANCODE_F2, SDLK_F2, Shortcut::F2},
+                             {SDL_SCANCODE_E, SDLK_E, Shortcut::E},
+                             {SDL_SCANCODE_Z, SDLK_W, Shortcut::W}}) {
+        CAPTURE(pair.key);
+        push_key(pair.scancode, pair.key, true, SDL_KMOD_NONE);
+        editor.frame();
+        CHECK(aurore::editor::kit::key_pressed(pair.expected));
+        CHECK(aurore::editor::kit::modifiers() == aurore::editor::kit::Modifiers{});
+        push_key(pair.scancode, pair.key, false, SDL_KMOD_NONE);
+        editor.frames();
+    }
 }
 
 TEST_CASE("A quick click on a Mac lands where the mouse was, not where it went next",

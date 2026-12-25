@@ -118,6 +118,12 @@ struct SceneSettingsContext {
     const EnvironmentStatus& environment;
 };
 
+inline constexpr const char* kInspectorWindow = "Inspector";
+
+// Edit > Rename: from the next draw on, the Name field of the selected entity has the keyboard and
+// its text is selected. Nothing when no entity is selected by then.
+void edit_entity_name();
+
 // Draws the docked "Inspector" panel (spec 0013-editor-inspector-
 // gizmos T003, R1): shows every registered component `selected` has,
 // with editable widgets for each. When `selected` is null or invalid, nothing is selected and the

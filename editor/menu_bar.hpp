@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "command_registry.hpp"
+#include "kit/gizmo.hpp"
 
 namespace aurore::editor {
 
@@ -37,7 +38,15 @@ enum class MenuCommand : std::uint8_t {
     Undo,
     Redo,
     Duplicate,
+    // Edit > Delete: the selected entity; its children move up to its parent.
+    Delete,
+    // Edit > Rename: the Inspector's Name field takes the keyboard.
+    Rename,
     FrameSelected,
+    // What the handles on the selected entity do.
+    ToolMove,
+    ToolRotate,
+    ToolScale,
     CreateEmptyEntity,
     CreateDirectionalLight,
     CreatePointLight,
@@ -97,6 +106,7 @@ struct MenuState {
     bool half_resolution = false;
     // The renderer's level (the View > Quality check mark).
     scene_renderer::QualityLevel quality = scene_renderer::QualityLevel::High;
+    kit::GizmoTool tool = kit::GizmoTool::Move;
     // A gizmo drag owns the pointer and an edit interaction is open: nothing that replaces,
     // saves or replays the scene may run until it ends (the shortcuts are gated the same way,
     // ADR-0018 section 3). Quit is always available.
@@ -114,24 +124,14 @@ enum class EditorMode : std::uint8_t { Edit, Playing, Paused };
 // "PLAYING" / "PAUSED"; nullptr in edit mode (no indication).
 [[nodiscard]] const char* editor_mode_label(EditorMode mode) noexcept;
 
-// Ctrl+P toggles Play and Stop: Stop while playing (paused included), Play otherwise.
-[[nodiscard]] MenuCommand play_toggle_command(const MenuState& state) noexcept;
-
-// Escape stops Play while playing and closes the editor in edit mode (ADR-0026 section 5,
-// amending ADR-0018 section 1 for Play only).
-[[nodiscard]] MenuCommand escape_command(const MenuState& state) noexcept;
-
 // Why `command` cannot run in `state` ("nothing to undo", "a gizmo drag owns the input"...);
 // nullptr when it can.
 [[nodiscard]] const char* command_disabled_reason(MenuCommand command,
                                                   const MenuState& state) noexcept;
 [[nodiscard]] bool command_enabled(MenuCommand command, const MenuState& state) noexcept;
 
-// Item label and shortcut hint, with the keys of this system (the hint is display only; the
-// shortcut handlers stay in Main).
-// Empty string: no hint.
+// The text of its menu item; its keys are in keymap.hpp.
 [[nodiscard]] const char* menu_label(MenuCommand command) noexcept;
-[[nodiscard]] const char* menu_shortcut(MenuCommand command) noexcept;
 // One line on what the command does, for the registry's listing.
 [[nodiscard]] const char* menu_description(MenuCommand command) noexcept;
 
@@ -161,7 +161,10 @@ struct MenuOperations {
     std::function<CommandResult()> undo;
     std::function<CommandResult()> redo;
     std::function<CommandResult()> duplicate;
+    std::function<CommandResult()> delete_selected;
+    std::function<CommandResult()> rename;
     std::function<CommandResult()> frame_selected;
+    std::function<CommandResult(kit::GizmoTool)> set_tool;
     // Create > Empty Entity / Directional Light / Point Light: the same operations as the
     // Hierarchy panel's buttons (a child of the selection, or a root; one undoable entry).
     std::function<CommandResult()> create_empty_entity;

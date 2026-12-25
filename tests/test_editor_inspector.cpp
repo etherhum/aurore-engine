@@ -20,6 +20,7 @@
 #include <glm/ext/matrix_transform.hpp>
 #include <imgui.h>
 #include <iterator>
+#include <optional>
 #include <string>
 
 #include "../editor/edit_history.hpp"
@@ -27,6 +28,7 @@
 #include "../editor/fog_authoring.hpp"
 #include "../editor/gizmo.hpp"
 #include "../editor/inspector_panel.hpp"
+#include "../editor/keys.hpp"
 #include "../editor/kit/frame.hpp"
 #include "../editor/kit/layout.hpp"
 #include "../editor/kit/style.hpp"
@@ -213,6 +215,52 @@ TEST_CASE("with nothing selected, every drag on the scene's settings is at most 
     CHECK(session.drag_over_panel(aurore::ecs::kNullEntity) >= 12);
 }
 
+TEST_CASE("Rename puts the keyboard in the Name field and Enter records one step", "[editor][ui]") {
+    Session session;
+    auto& registry = session.scene.registry();
+    const Entity entity = registry.create();
+    registry.emplace<world::Transform>(entity, world::Transform{});
+    registry.emplace<aurore::ecs::Name>(entity, aurore::ecs::Name{"Old"});
+    session.selection.select(registry, entity);
+    const auto idle = [&session] { session.frame(700.0F, 5.0F, false); };
+    const auto press = [&](ImGuiKey key) {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        idle();
+        ImGui::GetIO().AddKeyEvent(key, false);
+        idle();
+    };
+    idle();
+    const auto rename = [&](const char* text) {
+        editor::edit_entity_name();
+        for (int i = 0; i < 3; ++i) {
+            idle();
+        }
+        REQUIRE(ImGui::GetIO().WantTextInput);
+        ImGui::GetIO().AddInputCharactersUTF8(text);
+        idle();
+    };
+    rename("New"); // replaces the old name, which was selected
+    press(ImGuiKey_Enter);
+    CHECK(registry.get<aurore::ecs::Name>(entity).value == "New");
+    CHECK(session.history.undo_count() == 1);
+    CHECK_FALSE(ImGui::GetIO().WantTextInput);
+
+    rename("Other");
+    press(ImGuiKey_Escape);
+    CHECK(registry.get<aurore::ecs::Name>(entity).value == "New");
+    CHECK(session.history.undo_count() == 1);
+
+    // Asked with nothing selected: forgotten, not kept for the next selection.
+    session.selection.clear();
+    editor::edit_entity_name();
+    idle();
+    session.selection.select(registry, entity);
+    for (int i = 0; i < 3; ++i) {
+        idle();
+    }
+    CHECK_FALSE(ImGui::GetIO().WantTextInput);
+}
+
 TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo step",
           "[editor][ui]") {
     Session session;
@@ -227,6 +275,7 @@ TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo ste
     const std::string before = session.saved();
     constexpr float kMiddle = 300.0F;
     bool owns_pointer = false;
+    std::optional<editor::MenuCommand> command;
     const auto frame = [&](float x, float y, bool down) {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(x, y);
@@ -239,8 +288,9 @@ TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo ste
             owns_pointer = editor::draw_viewport_gizmo(
                 session.scene, entity, camera.view(), projection,
                 {.min_x = 0.0F, .min_y = 0.0F, .max_x = 2.0F * kMiddle, .max_y = 2.0F * kMiddle},
-                session.history);
+                editor::kit::GizmoTool::Move, session.history);
         }
+        command = editor::pressed_command(false);
         editor::kit::end_frame();
         registry.get<world::WorldTransform>(entity).matrix = glm::translate(
             aurore::core::Mat4{1.0F}, registry.get<world::Transform>(entity).position);
@@ -256,8 +306,12 @@ TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo ste
     CHECK(owns_pointer);
     frame(kHandle, kMiddle, true);
     frame(kHandle + 20.0F, kMiddle, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_W, true);
     frame(kHandle + 40.0F, kMiddle, true);
     CHECK(session.history.undo_count() == 0);
+    CHECK(ImGui::IsKeyPressed(ImGuiKey_W, false));
+    CHECK_FALSE(command.has_value()); // no key acts during the drag
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_W, false);
     frame(kHandle + 40.0F, kMiddle, false);
     frame(50.0F, 50.0F, false);
 

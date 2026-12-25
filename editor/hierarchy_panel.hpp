@@ -11,12 +11,15 @@ namespace aurore::editor {
 class EditHistory;
 class SelectionState;
 
+inline constexpr const char* kHierarchyWindow = "Hierarchy";
+
 // What a frame's Hierarchy interaction asks Main to do. The "Frame Selected" context
 // entry selects its node through the shared SelectionState and reports the request;
 // Main performs the framing.
 struct HierarchyActions {
     bool frame_selected = false;
-    // A header button (Undo, Redo, Create Entity, Create Directional/Point Light) asks for its
+    // A header button (Undo, Redo, Create Entity, Create Directional/Point Light) or a context menu
+    // entry (Rename, Delete: they select their node first) asks for its
     // registry command; the editor runs it after the panels (0041:T003).
     std::optional<MenuCommand> command;
 };

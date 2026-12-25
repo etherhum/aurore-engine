@@ -39,9 +39,6 @@ CaptureUpdate PlayMouseCapture::begin_frame(const CaptureFrame& frame) noexcept 
     if (!captured_) {
         return update;
     }
-    // Escape while captured only ever releases: even when another reason releases in the same
-    // frame, it must not go on to stop Play or close the editor.
-    update.escape_consumed = frame.escape_pressed;
     if (!frame.playing) {
         update.release = CaptureRelease::Stopped;
     } else if (frame.paused) {
@@ -74,10 +71,6 @@ ActionRouting route_actions(bool captured, bool playing, bool paused,
     const bool running = playing && !paused;
     return ActionRouting{.keyboard_mouse = running && captured,
                          .gamepad = running && !text_field_focused};
-}
-
-bool captured_play_shortcut(const platform::InputState& input) noexcept {
-    return input.was_pressed(platform::Key::P) && input.is_down(kShortcutKey);
 }
 
 FrameActions resolve_frame_actions(const platform::InputState& input, const ActionRouting& routing,

@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include "camera_authoring.hpp"
@@ -1384,6 +1385,7 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
 
 // The name field's pending edit (see NameEditSession for the commit/discard rules).
 NameEditSession g_name_edit;
+bool g_name_requested = false; // edit_entity_name(), until the field is drawn
 
 void draw_name_field(ecs::Registry& registry, EditHistory& history, ecs::Entity selected,
                      std::uint64_t scene_epoch) {
@@ -1397,6 +1399,9 @@ void draw_name_field(ecs::Registry& registry, EditHistory& history, ecs::Entity 
     const std::string hint = unnamed_entity_label(selected);
     const kit::Scope id = kit::ids(static_cast<int>(selected.index));
     const kit::Scope reuse = kit::ids(static_cast<int>(selected.generation));
+    if (std::exchange(g_name_requested, false)) {
+        kit::focus_next();
+    }
     kit::text_field("Name", {edit.buffer(), edit.capacity()}, hint.c_str());
     if (kit::item_activated()) {
         edit.mark_editing();
@@ -1457,6 +1462,10 @@ const std::vector<ComponentInspectorEntry>& component_inspector_registry() {
     return registry;
 }
 
+void edit_entity_name() {
+    g_name_requested = true;
+}
+
 void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                           std::uint64_t scene_epoch, EditHistory& history,
                           MaterialInspectorContext& materials,
@@ -1479,9 +1488,13 @@ void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
     }
     g_name_edit.reconcile(current_scene.registry(), history, selected, scene_epoch);
 
-    const kit::Scope window = kit::window("Inspector");
+    if (g_name_requested) {
+        kit::focus_window(kInspectorWindow);
+    }
+    const kit::Scope window = kit::window(kInspectorWindow);
 
     if (!current_scene.registry().valid(selected)) {
+        g_name_requested = false;
         if (window) {
             kit::text_muted("Scene settings");
             const kit::Scope fields = kit::label_room(kLabelRoom);

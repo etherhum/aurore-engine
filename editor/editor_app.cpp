@@ -54,6 +54,7 @@
 #include "edit_history.hpp"
 #include "editor_args.hpp"
 #include "entity_commands.hpp"
+#include "entity_name.hpp"
 #include "entity_ops.hpp"
 #include "environment_authoring.hpp"
 #include "environment_import.hpp"
@@ -63,6 +64,8 @@
 #include "imgui_platform.hpp"
 #include "input_panel.hpp"
 #include "inspector_panel.hpp"
+#include "keymap.hpp"
+#include "keys.hpp"
 #include "kit/frame.hpp"
 #include "kit/gizmo.hpp"
 #include "kit/input.hpp"
@@ -842,6 +845,25 @@ CommandResult EditorApp::duplicate_action() {
                                   nlohmann::json{{"entity", entity_json(copy)}});
 }
 
+CommandResult EditorApp::delete_action() {
+    ecs::Registry& registry = editor_scene_->registry();
+    const ecs::Entity entity = selection_.selected(registry);
+    if (play_session_.playing() &&
+        (registry.has<world::Terrain>(entity) || registry.has<world::Vegetation>(entity))) {
+        return CommandResult::refused("Stop Play before deleting terrain or vegetation");
+    }
+    const std::string label = entity_label(registry, entity);
+    if (!active_history().erase(*editor_scene_, selection_, entity)) {
+        return CommandResult::failed("Could not delete " + label);
+    }
+    return CommandResult::success("Deleted " + label);
+}
+
+CommandResult EditorApp::rename_action() {
+    edit_entity_name();
+    return CommandResult::success("Type the name in the Inspector");
+}
+
 // Create menu / Hierarchy buttons: one undoable entry, a child of the selection or a root,
 // selected on creation.
 CommandResult EditorApp::create_empty_action() {
@@ -1078,6 +1100,7 @@ MenuState EditorApp::current_menu_state() {
                              .show_all_colliders = show_all_colliders_,
                              .half_resolution = user_settings_.half_resolution,
                              .quality = quality_,
+                             .tool = tool_,
                              .gizmo_active = kit::gizmo_active(),
                              .playing = play_session_.playing(),
                              .paused = play_session_.paused()};
@@ -1224,7 +1247,22 @@ MenuOperations EditorApp::make_menu_operations() {
         .undo = [this] { return undo_action(); },
         .redo = [this] { return redo_action(); },
         .duplicate = [this] { return duplicate_action(); },
+        .delete_selected = [this] { return delete_action(); },
+        .rename = [this] { return rename_action(); },
         .frame_selected = [this] { return frame_action(); },
+        .set_tool =
+            [this](kit::GizmoTool tool) {
+                tool_ = tool;
+                switch (tool) {
+                case kit::GizmoTool::Move:
+                    return CommandResult::success("The handles move");
+                case kit::GizmoTool::Rotate:
+                    return CommandResult::success("The handles rotate");
+                case kit::GizmoTool::Scale:
+                    break;
+                }
+                return CommandResult::success("The handles scale");
+            },
         .create_empty_entity = [this] { return create_empty_action(); },
         .create_directional_light =
             [this] { return create_light_action(world::LightType::Directional); },
@@ -1347,44 +1385,22 @@ bool EditorApp::replay_frame(std::size_t index) {
 
 bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     const auto& input = app_.input().state();
-    // Ctrl+P (Cmd+P on a Mac) while the mouse is captured: ImGui gets no keys then, so it is read
-    // here from the platform keys (ADR-0027 section 6); it stops Play like the shortcut, which
-    // releases.
-    if (play_capture_.captured() && editor::captured_play_shortcut(input)) {
-        static_cast<void>(
-            run_command(editor::command_name(editor::play_toggle_command(current_menu_state()))));
+    if (play_capture_.captured()) {
+        if (const auto command = editor::captured_command(input)) {
+            static_cast<void>(run_command(editor::command_name(*command)));
+        }
     }
-    // The capture's releases (ADR-0027 section 3), before Escape's own meaning: Escape while
-    // captured only releases; Pause, Stop, focus loss, minimizing and the window's own
-    // release always release.
-    const bool escape_pressed =
-        input.was_pressed(Key::Escape) && !kit::wants_text() && !kit::popup_open();
+    // The capture's releases (ADR-0027 section 3): Escape while captured only releases; Pause,
+    // Stop, focus loss, minimizing and the window's own release always release.
     const editor::CaptureFrame capture_frame{.playing = play_session_.playing(),
                                              .paused = play_session_.paused(),
                                              .focused = app_.window().has_focus(),
                                              .minimized = app_.window().pixel_size().empty(),
-                                             .escape_pressed = escape_pressed,
+                                             .escape_pressed = input.was_pressed(Key::Escape),
                                              .window_captured = app_.window().cursor_captured()};
-    const editor::CaptureUpdate capture_update = play_capture_.begin_frame(capture_frame);
-    if (capture_update.release != editor::CaptureRelease::None) {
-        release_capture(capture_update.release);
-    }
-    // WantTextInput is last frame's ImGui state: Escape belongs to an active text
-    // field (it cancels the edit) and must not close the editor (ADR-0018 section 1).
-    // A menu or popup that is open owns Escape too (it closes it, it must not close the
-    // editor).
-    // While playing, Escape stops Play instead (ADR-0026 section 5); it is refused like the
-    // Stop command while a gizmo drag owns the input.
-    // Escape that released the capture does nothing else (ADR-0027 section 3).
-    if (escape_pressed && !capture_update.escape_consumed) {
-        if (editor::escape_command(current_menu_state()) == editor::MenuCommand::Stop) {
-            AURORE_LOG_INFO("Editor", "Escape pressed, stopping Play.");
-            static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Stop)));
-        } else {
-            AURORE_LOG_INFO("Editor", "Escape pressed, closing.");
-            static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Quit)));
-            return false;
-        }
+    const editor::CaptureRelease released = play_capture_.begin_frame(capture_frame).release;
+    if (released != editor::CaptureRelease::None) {
+        release_capture(released);
     }
 
     const int cur_width = app_.window().pixel_size().width;
@@ -1581,7 +1597,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                             camera_view, camera_projection, active_history(), show_all_colliders_,
                             editor::editor_mode(current_menu_state()),
                             editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
-                                                    .brush_ring = terrain_brush_ring_});
+                                                    .brush_ring = terrain_brush_ring_},
+                            tool_);
     const std::optional<editor::TerrainToolPointer> terrain_pointer =
         view_panel_->take_terrain_pointer();
     // Applied before Hierarchy/Inspector and this frame's render so both show
@@ -1775,42 +1792,15 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         static_cast<void>(run_command(editor::command_name(*hierarchy_actions.command)));
     }
 
-    // Keyboard shortcuts (F frame, Ctrl+D duplicate) and the Hierarchy frame request.
-    // Evaluated after every widget above so the active-item/popup state is this frame's;
-    // a key never acts while a text field, any active item, an open popup or a gizmo drag
-    // owns the input (ADR-0018 section 3).
-    const kit::Modifiers keys = kit::modifiers();
-    const bool shortcuts_open =
-        !kit::wants_text() && !kit::any_item_active() && !kit::gizmo_active() && !kit::popup_open();
-    const bool duplicate_key =
-        shortcuts_open && keys.command && !keys.alt && !keys.shift && kit::letter_pressed('D');
-    // The command key is Cmd on a Mac, so these are Cmd+D, Cmd+Z... there (menu_shortcut).
-    // Undo/redo: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo (same gating as every shortcut).
-    const bool undo_key =
-        shortcuts_open && keys.command && !keys.alt && !keys.shift && kit::letter_pressed('Z');
-    const bool redo_key =
-        shortcuts_open && keys.command && !keys.alt &&
-        ((!keys.shift && kit::letter_pressed('Y')) || (keys.shift && kit::letter_pressed('Z')));
-    if (undo_key) {
-        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Undo)));
-    } else if (redo_key) {
-        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Redo)));
-    }
-    if (duplicate_key) {
-        static_cast<void>(run_command(editor::command_name(editor::MenuCommand::Duplicate)));
-    }
-    // Ctrl+P toggles Play and Stop (ADR-0026 section 5), after the panels like the menu.
-    const bool play_key =
-        shortcuts_open && keys.command && !keys.alt && !keys.shift && kit::letter_pressed('P');
-    if (play_key) {
-        static_cast<void>(
-            run_command(editor::command_name(editor::play_toggle_command(current_menu_state()))));
-    }
-
-    // Frame Selected: the F key (no Ctrl/Alt) or the Hierarchy context entry.
-    const bool frame_key = shortcuts_open && !keys.command && !keys.alt && kit::letter_pressed('F');
-    if (hierarchy_actions.frame_selected || frame_key) {
+    if (hierarchy_actions.frame_selected) {
         static_cast<void>(run_command(editor::command_name(editor::MenuCommand::FrameSelected)));
+    }
+    // The keys, after every widget had its turn with them. The key that gave the mouse back does
+    // nothing else.
+    if (released == editor::CaptureRelease::None) {
+        if (const auto command = editor::pressed_command(play_session_.playing())) {
+            static_cast<void>(run_command(editor::command_name(*command)));
+        }
     }
 
     if (automation_) {

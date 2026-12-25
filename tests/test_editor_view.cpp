@@ -68,7 +68,7 @@ struct View {
         panel.draw_panel(scene, aurore::ecs::kNullEntity, camera.view(),
                          aurore::core::perspective(camera.fov_radians, camera.aspect,
                                                    camera.near_plane, camera.far_plane),
-                         history, false, editor::editor_mode(state), {});
+                         history, false, editor::editor_mode(state), {}, state.tool);
         pick = panel.take_pick_request();
         drop = panel.take_drop_request();
         ImGui::SetNextWindowPos(ImVec2(kWidth + 20.0F, 0.0F));
