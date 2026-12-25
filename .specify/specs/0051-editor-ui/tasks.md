@@ -167,7 +167,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error or warning in the log), on the starter scene: the palette opened by its command, with a window capture of its rows, keys and reasons. Not run: the chord on a real keyboard, and the editor on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/61
 
-- [~] T012 — Prove the interface on Windows.
+- [x] T012 — Prove the interface on Windows.
   Weight: light
   Host: windows
   Depends on: T006, T010, T011
@@ -176,6 +176,9 @@ Status: APPROVED
   Read: .agents/procedures/live-editor-check.md, docs/performance/editor-ui-baseline.md, TD-0013.
   Acceptance: No golden case changes a pixel. The human accepts the interface. The CPU and GPU cost of the interface is recorded in Debug and Release, and TD-0013 gets its next owner or its end.
   Validation: G, P.
+  Evidence: 2026-12-25, RX 7900 XTX, 1a0398c1, Debug. The nine golden cases pass with 0 changed pixels and clean logs. The 747 editor and 50 platform tests, the interface tests in Release with their GPU cases, and the format pass. In the real editor, with keys and clicks sent to its window: group selection, duplicate and undo, tools, palette, Play, Ctrl texts in the menus, the question. Fixed: a test that MSVC 19.51 refused, and Alt+F4, which did nothing.
+  Scaled displays: Windows stretched the window. The human chose "Fix it in this task (Recommended)"; the editor now follows the scale of each display. Seen at 150% with a forced scale and tested with real WM_DPICHANGED messages; no real display above 100% was available. Cost of the interface: CPU 0.39-0.40 ms in Debug, 0.23-0.26 ms in Release, GPU 0.063-0.066 ms; TD-0013 is closed ([figures](../../../docs/performance/editor-ui-baseline.md#the-new-interface-m49--0051t012)). The human accepted the interface on 2026-12-25 ("Accept, deliver T012"). Not run by the agent: dragging the gizmo, the fly camera, the file dialogs.
+  PR: https://github.com/etherhum/aurore-engine/pull/62
 
 - [ ] T013 — Converge M49.
   Weight: light

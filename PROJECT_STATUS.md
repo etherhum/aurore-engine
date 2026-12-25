@@ -14,12 +14,12 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 - Feature: 0051-editor-ui
 - Task: 0051:T012
 - Execution host: windows
-- Phase: implementation
+- Phase: publication
 - Branch: feature/0051-t012-windows-interface
 - Integration base: 4d1015ec8ef1c536049a818fd69477d649c089b0
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: continue 0051:T012 (Prove the interface on Windows) [Host: windows] on branch `feature/0051-t012-windows-interface`.
+- Resume: Run `/next`: deliver 0051:T012's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0051-t012-windows-interface`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — continue 0051:T012 (Prove the interface on Windows) [Host: windows] on branch `feature/0051-t012-windows-interface`.
+**Only allowed action:** `/next` — deliver 0051:T012's open PR [Host: windows] with `scripts/deliver.ps1` (branch `feature/0051-t012-windows-interface`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
