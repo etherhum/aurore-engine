@@ -31,6 +31,12 @@
     },
     {
         "host": "windows",
+        "source": "test_win32_window.cpp",
+        "reason": "Real window messages of Windows. test_sdl_window.cpp covers the Mac window.",
+        "check": "aurore_tests in msvc-debug and clang-asan"
+    },
+    {
+        "host": "windows",
         "source": "test_view_png.cpp",
         "cases": [
             "Viewport PNG rejects Windows devices and alternate streams"

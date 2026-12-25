@@ -293,8 +293,8 @@ target_link_libraries(aurore_shader_tests PRIVATE aurore_shader_tools aurore_eng
     aurore_gpu_layout_gen_core
     aurore_compiler_options Catch2::Catch2WithMain)
 
-# The Windows pipe and what only the private classes of the Vulkan backend show, with hidden [gpu]
-# cases. Portable cases never inherit these links.
+# The Windows pipe and window, and what only the private classes of the Vulkan backend show, with
+# hidden [gpu] cases. Portable cases never inherit these links.
 if (WIN32)
     find_package(Vulkan REQUIRED)
     find_package(VulkanMemoryAllocator CONFIG REQUIRED)
@@ -305,6 +305,7 @@ if (WIN32)
         test_upload_service.cpp
         test_vulkan_readback.cpp
         test_vulkan_translation.cpp
+        test_win32_window.cpp
     )
     # The backend-specific checks include the Vulkan backend's private headers.
     target_link_libraries(aurore_tests PRIVATE aurore_engine aurore_editor_pipe Vulkan::Vulkan

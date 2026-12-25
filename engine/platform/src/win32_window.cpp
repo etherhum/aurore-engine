@@ -340,6 +340,12 @@ private:
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
             route(KeyEvent{.key = key_from_vk(wparam), .down = true});
+            // The system closes a window on Alt+F4 only when it gets the keys with Alt, but then
+            // Alt alone opens the system menu. A held key asks once.
+            if (msg == WM_SYSKEYDOWN && wparam == VK_F4 &&
+                (HIWORD(lparam) & (KF_ALTDOWN | KF_REPEAT)) == KF_ALTDOWN) {
+                route(CloseEvent{});
+            }
             return 0;
 
         case WM_KEYUP:
