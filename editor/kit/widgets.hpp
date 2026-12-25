@@ -78,6 +78,16 @@ Scope combo(const char* label, std::string_view current);
 // One line of an open combo; `text` is shown as it is. Returns whether it was chosen.
 bool option(std::string_view text, bool selected = false);
 
+struct ResultRowOptions {
+    std::string_view right; // muted, at the end of the row
+    bool current = false;   // the one that Enter takes
+    bool enabled = true;    // else dimmed, and a click does nothing
+    bool reveal = false;    // scrolls the list to it
+};
+
+// A row of a list that a search fills; `text` is shown as it is. Returns whether it was clicked.
+bool result_row(const char* id, std::string_view text, const ResultRowOptions& options = {});
+
 enum class ColorNumbers : std::uint8_t {
     Bytes, // 0 to 255
     Unit,  // 0 to 1

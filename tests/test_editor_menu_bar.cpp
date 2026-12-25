@@ -43,7 +43,7 @@ using aurore::world::Transform;
 
 namespace {
 
-constexpr std::array<MenuCommand, 40> kAllCommands = {
+constexpr std::array<MenuCommand, 41> kAllCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -69,6 +69,7 @@ constexpr std::array<MenuCommand, 40> kAllCommands = {
     MenuCommand::CreatePointLight,
     MenuCommand::CreateTerrain,
     MenuCommand::CreateVegetation,
+    MenuCommand::CommandPalette,
     MenuCommand::ToggleAssetsPanel,
     MenuCommand::ToggleLogPanel,
     MenuCommand::ViewLit,
@@ -228,6 +229,11 @@ struct Recorder {
                     calls.emplace_back("create_vegetation");
                     return CommandResult::success();
                 },
+            .open_palette =
+                [this] {
+                    calls.emplace_back("open_palette");
+                    return CommandResult::success();
+                },
             .toggle_assets_panel =
                 [this] {
                     calls.emplace_back("toggle_assets");
@@ -344,7 +350,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
     };
 
     SECTION("Quit, Undo, Redo, Duplicate, Frame Selected and the Create commands") {
-        const std::array<std::pair<MenuCommand, const char*>, 31> cases = {{
+        const std::array<std::pair<MenuCommand, const char*>, 32> cases = {{
             {MenuCommand::Quit, "quit"},
             {MenuCommand::NewScene, "new_scene"},
             {MenuCommand::Undo, "undo"},
@@ -365,6 +371,7 @@ TEST_CASE("Each enabled command runs exactly its own operation", "[editor][menu]
             {MenuCommand::CreatePointLight, "create_point"},
             {MenuCommand::CreateTerrain, "create_terrain"},
             {MenuCommand::CreateVegetation, "create_vegetation"},
+            {MenuCommand::CommandPalette, "open_palette"},
             {MenuCommand::ToggleAssetsPanel, "toggle_assets"},
             {MenuCommand::ToggleShowAllColliders, "toggle_colliders"},
             {MenuCommand::ToggleLogPanel, "toggle_log"},

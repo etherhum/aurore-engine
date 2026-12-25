@@ -87,6 +87,10 @@ std::optional<MenuCommand> draw_main_menu_bar(const MenuState& state) {
         }
     }
     if (const kit::Scope menu = kit::menu("View")) {
+        if (command_item(MenuCommand::CommandPalette, state)) {
+            activated = MenuCommand::CommandPalette;
+        }
+        kit::separator();
         if (command_item(MenuCommand::ToggleAssetsPanel, state, state.assets_panel_open)) {
             activated = MenuCommand::ToggleAssetsPanel;
         }

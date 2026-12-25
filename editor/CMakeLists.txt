@@ -117,6 +117,7 @@ add_executable(aurore_editor
     unsaved_prompt.cpp
     view_toolbar.cpp
     menu_bar_draw.cpp
+    command_palette.cpp
     asset_browser_panel.cpp
     asset_preview.cpp
     environment_panel.cpp

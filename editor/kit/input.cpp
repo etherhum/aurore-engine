@@ -25,6 +25,10 @@ ImGuiKey imgui_key(Key key) {
         return ImGuiKey_F2;
     case Key::F4:
         return ImGuiKey_F4;
+    case Key::Up:
+        return ImGuiKey_UpArrow;
+    case Key::Down:
+        return ImGuiKey_DownArrow;
     default:
         return static_cast<ImGuiKey>(ImGuiKey_A + static_cast<int>(key));
     }
@@ -91,8 +95,8 @@ Modifiers modifiers() {
     return {.command = io.KeyCtrl, .shift = io.KeyShift, .alt = io.KeyAlt, .other = io.KeySuper};
 }
 
-bool key_pressed(Key key) {
-    return ImGui::IsKeyPressed(imgui_key(key), false);
+bool key_pressed(Key key, bool repeat) {
+    return ImGui::IsKeyPressed(imgui_key(key), repeat);
 }
 
 bool wants_text() {

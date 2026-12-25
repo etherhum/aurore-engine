@@ -2,6 +2,7 @@
 
 #include <aurore/world/hierarchy_components.hpp>
 
+#include <array>
 #include <cstddef>
 #include <format>
 #include <span>
@@ -9,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "asset_browser.hpp"
 #include "edit_history.hpp"
 #include "entity_name.hpp"
 #include "entity_ops.hpp"
@@ -33,6 +35,9 @@ constexpr const char* kEntityDragDropPayloadType = "AURORE_HIERARCHY_ENTITY";
 // release without one selects it alone.
 ecs::Entity g_pressed_member = ecs::kNullEntity;
 
+// What the rows must match (search_matches); empty: the tree shows.
+std::array<char, 128> g_search{};
+
 // What the rows of one draw share.
 struct Tree {
     scene_io::Scene& scene;
@@ -54,12 +59,13 @@ std::vector<ecs::Entity> dragged_with(SelectionState& selection, const ecs::Regi
     return {all.begin(), all.end()};
 }
 
-void draw_entity_node(Tree& tree, ecs::Entity entity) {
+// `flat`: in the list of a search, without the rows below it.
+void draw_entity_node(Tree& tree, ecs::Entity entity, bool flat = false) {
     ecs::Registry& registry = tree.scene.registry();
 
     const kit::Scope id = kit::ids(static_cast<int>(entity.index));
 
-    const bool has_children = registry.has<world::Children>(entity) &&
+    const bool has_children = !flat && registry.has<world::Children>(entity) &&
                               !registry.get<world::Children>(entity).children.empty();
 
     const std::string label = entity_label(registry, entity);
@@ -168,6 +174,16 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
         actions.command = MenuCommand::CreatePointLight;
     }
 
+    const bool searching = g_search[0] != '\0';
+    kit::next_width(searching ? -kit::line_height() * 2.0F : kit::available().x);
+    kit::text_field("##search", g_search, "Search entities");
+    if (searching) {
+        kit::same_line();
+        if (kit::button("##clear", {.icon = kit::icon::kClear, .tooltip = "Show all entities"})) {
+            g_search.fill('\0');
+        }
+    }
+
     // The scene itself: with no entity selected the Inspector shows its settings.
     {
         const kit::Scope row = kit::tree_row(
@@ -186,9 +202,21 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
               .main = selection.selected(registry),
               .actions = {},
               .rows = {}};
-    // The roots are copied first: a create, delete or drag of this draw changes the components.
-    for (const ecs::Entity root : root_entities(registry)) {
-        draw_entity_node(tree, root);
+    // The entities are copied first: a create, delete or drag of this draw changes the components.
+    if (searching) {
+        for (const ecs::Entity entity : hierarchy_order(registry)) {
+            if (registry.valid(entity) &&
+                search_matches(entity_label(registry, entity), g_search.data())) {
+                draw_entity_node(tree, entity, true);
+            }
+        }
+        if (tree.rows.empty()) {
+            kit::text_muted("No entity matches.");
+        }
+    } else {
+        for (const ecs::Entity root : root_entities(registry)) {
+            draw_entity_node(tree, root);
+        }
     }
     if (tree.actions.command) {
         actions.command = tree.actions.command;

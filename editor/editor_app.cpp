@@ -1337,6 +1337,11 @@ MenuOperations EditorApp::make_menu_operations() {
         .create_point_light = [this] { return create_light_action(world::LightType::Point); },
         .create_terrain = [this] { return create_terrain_action(); },
         .create_vegetation = [this] { return create_vegetation_action(); },
+        .open_palette =
+            [this] {
+                palette_.open();
+                return CommandResult::success();
+            },
         .toggle_assets_panel =
             [this] {
                 assets_panel_open_ = !assets_panel_open_;
@@ -1910,6 +1915,9 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
         if (const auto command = editor::pressed_command(play_session_.playing())) {
             static_cast<void>(run_command(editor::command_name(*command)));
         }
+    }
+    if (const auto command = palette_.draw(commands_)) {
+        static_cast<void>(run_command(*command));
     }
     show_unsaved_work();
 

@@ -205,3 +205,36 @@ TEST_CASE("Dragging a row of a group reparents all of it", "[editor][ui][group]"
     panel.frame({300.0F, panel.rows.at("D")});
     CHECK(panel.selected() == "A D ");
 }
+
+TEST_CASE("The search of the Hierarchy lists the entities that match", "[editor][ui]") {
+    Panel panel;
+    // The first height at which a click gives a text field the keyboard.
+    float field = 0.0F;
+    for (float y = 40.0F; y < 200.0F && field == 0.0F; y += 4.0F) {
+        panel.click(150.0F, y);
+        field = ImGui::GetIO().WantTextInput ? y : 0.0F;
+    }
+    REQUIRE(field > 0.0F);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddInputCharactersUTF8("b");
+    panel.frame({200.0F, 590.0F});
+    panel.find_rows();
+    CHECK(panel.rows.size() == 3); // B, B1 and B2
+    CHECK_FALSE(panel.rows.contains("A"));
+
+    // A range goes over what shows.
+    panel.click("B");
+    panel.click("B2", false, true);
+    CHECK(panel.selected() == "B B1 B2 ");
+
+    // Emptied, it shows the tree again.
+    panel.click(150.0F, field);
+    for (int i = 0; i < 3; ++i) {
+        io.AddKeyEvent(ImGuiKey_Backspace, true);
+        panel.frame({200.0F, 590.0F});
+        io.AddKeyEvent(ImGuiKey_Backspace, false);
+        panel.frame({200.0F, 590.0F});
+    }
+    panel.find_rows();
+    CHECK(panel.rows.size() == 5);
+}
