@@ -52,6 +52,7 @@ constexpr std::array kSharedKeys = {
     KeyBinding{.chord = plain(Key::Delete), .command = Delete, .context = KeyContext::Hierarchy},
     KeyBinding{.chord = plain(Key::Delete), .command = Delete, .context = KeyContext::View},
     KeyBinding{.chord = plain(Key::F2), .command = Rename, .context = KeyContext::View},
+    KeyBinding{.chord = command(Key::A), .command = SelectAll},
     KeyBinding{.chord = plain(Key::F), .command = FrameSelected},
     KeyBinding{.chord = plain(Key::Q), .command = ToolSelect},
     KeyBinding{.chord = plain(Key::W), .command = ToolMove},

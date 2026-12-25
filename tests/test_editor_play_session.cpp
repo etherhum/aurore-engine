@@ -405,6 +405,17 @@ TEST_CASE("The selection follows Play and Stop through the copy's handles", "[ed
     REQUIRE(session.stop(f.scene, selection));
     CHECK(selection.selected(f.scene->registry()) == f.leaf);
 
+    // Several, in their order. The one that Play deletes is back after it, but not selected.
+    selection.select_all(f.scene->registry(), {f.leaf, f.lamp, f.box});
+    REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
+    CHECK(selection.all(f.scene->registry()).size() == 3);
+    CHECK(selection.selected(f.scene->registry()) == named(f.scene->registry(), "Box"));
+    REQUIRE(session.play_history()->erase(*f.scene, selection, named(f.scene->registry(), "Lamp")));
+    REQUIRE(session.stop(f.scene, selection));
+    const auto authored = selection.all(f.scene->registry());
+    CHECK(std::vector<Entity>(authored.begin(), authored.end()) == std::vector{f.leaf, f.box});
+    selection.select(f.scene->registry(), f.leaf);
+
     // An entity that exists only in Play has no authored origin: Stop clears the selection.
     REQUIRE(session.play(f.scene, selection, no_prepare).status == PlayStartStatus::Started);
     CHECK(selection.selected(f.scene->registry()) == named(f.scene->registry(), "Leaf"));

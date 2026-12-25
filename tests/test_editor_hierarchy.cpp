@@ -1,0 +1,154 @@
+// 0051:T009 (spec R6, ADR-0054 D5): clicks on the rows of the Hierarchy select one entity, several,
+// or a range of the visible rows.
+
+#include <aurore/ecs/name.hpp>
+#include <aurore/scene_io/scene.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <imgui.h>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../editor/edit_history.hpp"
+#include "../editor/entity_ops.hpp"
+#include "../editor/hierarchy_panel.hpp"
+#include "../editor/kit/frame.hpp"
+#include "../editor/selection_state.hpp"
+
+namespace editor = aurore::editor;
+namespace kit = editor::kit;
+using aurore::ecs::Entity;
+
+namespace {
+
+// ImGui swaps Ctrl and Cmd itself on a Mac: this is Cmd there.
+#ifdef __APPLE__
+constexpr ImGuiKey kCommand = ImGuiMod_Super;
+#else
+constexpr ImGuiKey kCommand = ImGuiMod_Ctrl;
+#endif
+
+// Roots A and B and D; B holds B1 and B2.
+struct Panel {
+    aurore::scene_io::Scene scene;
+    editor::SelectionState selection;
+    editor::EditHistory history;
+    std::map<std::string, Entity> entities;
+    std::map<std::string, float> rows; // where to click
+
+    Panel() {
+        kit::create_context(nullptr, AURORE_EDITOR_FONTS_DIR);
+        ImGuiIO& io = ImGui::GetIO();
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(400.0F, 600.0F);
+        io.DeltaTime = 1.0F; // so that no two clicks are a double click
+        for (const char* name : {"A", "B", "B1", "B2", "D"}) {
+            const bool child = std::string(name).size() > 1;
+            const Entity entity =
+                editor::create_entity(scene, child ? entities.at("B") : aurore::ecs::kNullEntity);
+            scene.registry().emplace<aurore::ecs::Name>(entity, aurore::ecs::Name{.value = name});
+            entities[name] = entity;
+        }
+        frame({200.0F, 590.0F});
+        find_rows();
+    }
+    ~Panel() {
+        kit::destroy_context();
+    }
+    Panel(const Panel&) = delete;
+    Panel& operator=(const Panel&) = delete;
+    Panel(Panel&&) = delete;
+    Panel& operator=(Panel&&) = delete;
+
+    void frame(ImVec2 pointer, bool down = false) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMousePosEvent(pointer.x, pointer.y);
+        io.AddMouseButtonEvent(0, down);
+        kit::begin_frame();
+        ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+        ImGui::SetNextWindowSize(ImVec2(400.0F, 600.0F));
+        static_cast<void>(editor::draw_hierarchy_panel(scene, selection, history));
+        kit::end_frame();
+    }
+    void click(float x, float y) {
+        frame({x, y});
+        frame({x, y}, true);
+        frame({x, y});
+    }
+    // The first height at which a click selects each entity, below the buttons.
+    void find_rows() {
+        rows.clear();
+        for (int step = 0; step < 58; ++step) {
+            const float y = 70.0F + (4.0F * static_cast<float>(step));
+            selection.clear();
+            click(300.0F, y);
+            for (const auto& [name, entity] : entities) {
+                if (selection.selected(scene.registry()) == entity) {
+                    rows.emplace(name, y + 2.0F);
+                }
+            }
+        }
+        selection.clear();
+    }
+    void click(const std::string& name, bool command = false, bool shift = false) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(kCommand, command);
+        io.AddKeyEvent(ImGuiMod_Shift, shift);
+        click(300.0F, rows.at(name));
+        io.AddKeyEvent(kCommand, false);
+        io.AddKeyEvent(ImGuiMod_Shift, false);
+        frame({200.0F, 590.0F});
+    }
+    // The names in the order of the selection, the main one last.
+    std::string selected() {
+        std::string names;
+        for (const Entity entity : selection.all(scene.registry())) {
+            names += scene.registry().get<aurore::ecs::Name>(entity).value + " ";
+        }
+        return names;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Cmd and Shift clicks in the Hierarchy select several entities", "[editor][ui]") {
+    Panel panel;
+    REQUIRE(panel.rows.size() == 5);
+
+    panel.click("A");
+    CHECK(panel.selected() == "A ");
+    panel.click("D", true);
+    panel.click("B1", true);
+    CHECK(panel.selected() == "A D B1 ");
+    panel.click("D", true);
+    CHECK(panel.selected() == "A B1 ");
+
+    panel.click("D");
+    CHECK(panel.selected() == "D ");
+    panel.click("B1", false, true);
+    CHECK(panel.selected() == "D B2 B1 ");
+    panel.click("A", false, true); // from the same row again
+    CHECK(panel.selected() == "D B2 B1 B A ");
+    panel.click("B2");
+    panel.click("A", true);
+    panel.click("B", true, true);
+    CHECK(panel.selected() == "B2 A B ");
+    CHECK(panel.history.undo_count() == 0);
+}
+
+TEST_CASE("A range of the Hierarchy leaves out the rows that are closed", "[editor][ui]") {
+    Panel panel;
+    REQUIRE(panel.rows.size() == 5);
+    // The arrow of B, the only one: it closes the rows below it.
+    const float arrow_row = panel.rows.at("B");
+    for (int step = 0; step < 6 && panel.rows.size() == 5; ++step) {
+        panel.click(4.0F + (6.0F * static_cast<float>(step)), arrow_row);
+        panel.find_rows();
+    }
+    REQUIRE(panel.rows.size() == 3);
+
+    panel.click("A");
+    panel.click("D", false, true);
+    CHECK(panel.selected() == "A B D ");
+}

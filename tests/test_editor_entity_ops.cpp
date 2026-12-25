@@ -150,6 +150,19 @@ TEST_CASE("delete_entity reparents children to the grandparent or makes them roo
     }
 }
 
+TEST_CASE("hierarchy_order goes down each root before the next", "[editor][ops]") {
+    Scene scene;
+    const Entity first = make(scene, {});
+    const Entity second = make(scene, {});
+    const Entity child = make(scene, {}, nullptr, first);
+    const Entity last_child = make(scene, {}, nullptr, first);
+    const Entity grandchild = make(scene, {}, nullptr, child);
+    static_cast<void>(scene.registry().create()); // without a Transform: not in the Hierarchy
+    CHECK(aurore::editor::root_entities(scene.registry()) == std::vector{first, second});
+    CHECK(aurore::editor::hierarchy_order(scene.registry()) ==
+          std::vector{first, child, grandchild, last_child, second});
+}
+
 TEST_CASE("duplicate_entity copies a root and selects the copy", "[editor][ops]") {
     Scene scene;
     SelectionState selection;

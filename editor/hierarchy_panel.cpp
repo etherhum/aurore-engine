@@ -1,7 +1,5 @@
 #include "hierarchy_panel.hpp"
 
-#include <aurore/ecs/view.hpp>
-#include <aurore/world/components.hpp>
 #include <aurore/world/hierarchy_components.hpp>
 
 #include <string>
@@ -9,6 +7,7 @@
 
 #include "edit_history.hpp"
 #include "entity_name.hpp"
+#include "entity_ops.hpp"
 #include "keymap.hpp"
 #include "kit/drag_drop.hpp"
 #include "kit/icons.hpp"
@@ -26,10 +25,19 @@ namespace {
 // could dangle (the interface keeps a copy).
 constexpr const char* kEntityDragDropPayloadType = "AURORE_HIERARCHY_ENTITY";
 
-void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, SelectionState& selection,
-                      EditHistory& history, ecs::Entity& frame_selected,
-                      HierarchyActions& actions) {
-    ecs::Registry& registry = current_scene.registry();
+// What the rows of one draw share.
+struct Tree {
+    scene_io::Scene& scene;
+    SelectionState& selection;
+    EditHistory& history;
+    ecs::Entity main; // at the start of the draw
+    HierarchyActions actions;
+    std::vector<ecs::Entity> rows; // the visible ones, in their order
+    ecs::Entity clicked = ecs::kNullEntity;
+};
+
+void draw_entity_node(Tree& tree, ecs::Entity entity) {
+    ecs::Registry& registry = tree.scene.registry();
 
     const kit::Scope id = kit::ids(static_cast<int>(entity.index));
 
@@ -37,11 +45,13 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, Select
                               !registry.get<world::Children>(entity).children.empty();
 
     const std::string label = entity_label(registry, entity);
-    const kit::Scope children_open = kit::tree_row(
-        "entity", label, {.selected = entity == frame_selected, .leaf = !has_children});
+    const kit::Scope children_open = kit::tree_row("entity", label,
+                                                   {.selected = tree.selection.contains(entity),
+                                                    .main = entity == tree.main,
+                                                    .leaf = !has_children});
+    tree.rows.push_back(entity);
     if (kit::item_clicked()) {
-        selection.select(registry, entity);
-        frame_selected = entity;
+        tree.clicked = entity;
     }
 
     // Drag-and-drop reparenting (R5) - source: any node can be dragged.
@@ -54,34 +64,29 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, Select
     if (const kit::Scope target = kit::drop_target();
         target && kit::drop(kEntityDragDropPayloadType) == kit::Drop::Released) {
         if (const auto dragged = kit::dragged<ecs::Entity>(kEntityDragDropPayloadType)) {
-            static_cast<void>(history.reparent(current_scene, *dragged, entity));
+            static_cast<void>(tree.history.reparent(tree.scene, *dragged, entity));
         }
     }
 
     if (const kit::Scope menu = kit::context_menu()) {
         if (kit::menu_item("Create Child Entity")) {
-            frame_selected = history.create(current_scene, selection, entity);
+            static_cast<void>(tree.history.create(tree.scene, tree.selection, entity));
         }
         const auto item = [](MenuCommand command) {
             const std::string shortcut = menu_shortcut(command);
             return kit::menu_item(menu_label(command), {.shortcut = shortcut.c_str()});
         };
         if (item(MenuCommand::Duplicate)) {
-            const ecs::Entity copy = history.duplicate(current_scene, selection, entity);
-            if (copy != ecs::kNullEntity) {
-                frame_selected = copy;
-            }
+            static_cast<void>(tree.history.duplicate(tree.scene, tree.selection, entity));
         }
         if (item(MenuCommand::FrameSelected)) {
-            selection.select(registry, entity);
-            frame_selected = entity;
-            actions.frame_selected = true;
+            tree.selection.focus(registry, entity);
+            tree.actions.frame_selected = true;
         }
         for (const MenuCommand command : {MenuCommand::Rename, MenuCommand::Delete}) {
             if (item(command)) {
-                selection.select(registry, entity);
-                frame_selected = entity;
-                actions.command = command;
+                tree.selection.focus(registry, entity);
+                tree.actions.command = command;
             }
         }
     }
@@ -92,7 +97,7 @@ void draw_entity_node(scene_io::Scene& current_scene, ecs::Entity entity, Select
         // sibling this same frame).
         const std::vector<ecs::Entity> children = registry.get<world::Children>(entity).children;
         for (ecs::Entity child : children) {
-            draw_entity_node(current_scene, child, selection, history, frame_selected, actions);
+            draw_entity_node(tree, child);
         }
     }
 }
@@ -126,9 +131,6 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
     }
     kit::same_line();
 
-    // Cache only this draw's validated value; SelectionState remains the authority.
-    ecs::Entity frame_selected = selection.selected(registry);
-
     if (kit::button("Entity", {.icon = kit::icon::kAdd, .tooltip = "Create an entity"})) {
         actions.command = MenuCommand::CreateEmptyEntity;
     }
@@ -147,32 +149,39 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
     // The scene itself: with no entity selected the Inspector shows its settings.
     {
         const kit::Scope row = kit::tree_row(
-            "scene", "Scene", {.selected = frame_selected == ecs::kNullEntity, .leaf = true});
+            "scene", "Scene",
+            {.selected = selection.selected(registry) == ecs::kNullEntity, .leaf = true});
         if (kit::item_clicked()) {
             selection.clear();
-            frame_selected = ecs::kNullEntity;
         }
         kit::tooltip("The environment, the sky, the exposure, the fog and the wind");
     }
     kit::separator();
 
-    // Root entities: candidates are anything with a Transform (mirrors
-    // world::propagate_world_transforms's identical root-finding
-    // convention - the same entity set that can meaningfully appear in
-    // a scene hierarchy today), filtered to those without a Parent. A
-    // copy for the same reason as draw_entity_node's Children copies -
-    // a root-level create/delete/drag this frame must not corrupt an
-    // in-progress ecs::View iteration.
-    std::vector<ecs::Entity> roots;
-    for (auto [entity, transform] : ecs::View<world::Transform>(registry)) {
-        (void)transform;
-        if (!registry.has<world::Parent>(entity)) {
-            roots.push_back(entity);
-        }
+    Tree tree{.scene = current_scene,
+              .selection = selection,
+              .history = history,
+              .main = selection.selected(registry),
+              .actions = {},
+              .rows = {}};
+    // The roots are copied first: a create, delete or drag of this draw changes the components.
+    for (const ecs::Entity root : root_entities(registry)) {
+        draw_entity_node(tree, root);
     }
-
-    for (ecs::Entity root : roots) {
-        draw_entity_node(current_scene, root, selection, history, frame_selected, actions);
+    if (tree.actions.command) {
+        actions.command = tree.actions.command;
+    }
+    actions.frame_selected = tree.actions.frame_selected;
+    // After the last row, because a range may end below the row clicked.
+    if (tree.clicked != ecs::kNullEntity) {
+        const kit::Modifiers keys = kit::modifiers();
+        if (keys.shift) {
+            selection.select_range(registry, tree.rows, tree.clicked, keys.command);
+        } else if (keys.command) {
+            selection.toggle(registry, tree.clicked);
+        } else {
+            selection.select(registry, tree.clicked);
+        }
     }
 
     // A blank area below the tree also accepts drops, to reparent an

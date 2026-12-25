@@ -128,6 +128,11 @@ TEST_CASE("Automation frames a GUID through the editor selection and restores it
     CHECK(fixture.commands.run("camera.frame", kArgs).status == CommandStatus::Refused);
     CHECK(fixture.framed == fixture.authored.entity);
     CHECK(fixture.selection.selected(registry) == prior);
+    // A group too.
+    fixture.selection.toggle(registry, fixture.authored.entity);
+    CHECK(fixture.commands.run("camera.frame", kArgs).status == CommandStatus::Refused);
+    CHECK(fixture.selection.all(registry).size() == 2);
+    CHECK(fixture.commands.run("entity.query").data.at("entities").at(0).at("selected") == true);
     fixture.fit = true;
     REQUIRE(fixture.commands.run("camera.frame", kArgs).ok());
     CHECK(fixture.selection.selected(registry) == fixture.authored.entity);

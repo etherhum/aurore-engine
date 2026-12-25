@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace aurore::editor {
 
@@ -130,7 +132,8 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     auto history = std::make_unique<EditHistory>();
 
     // Commit: nothing below throws.
-    const ecs::Entity authored_selection = selection.selected(current_scene->registry());
+    const std::span<const ecs::Entity> authored = selection.all(current_scene->registry());
+    std::vector<ecs::Entity> selected(authored.begin(), authored.end());
     authored_ = std::move(current_scene);
     current_scene = std::move(copy.scene);
     handles_ = std::move(copy.handles);
@@ -147,10 +150,9 @@ PlayStartResult PlaySession::commit_play(RuntimeCopy copy,
     stats_.bodies = bodies;
 
     selection.scene_replaced();
-    const ecs::Entity runtime_selection = runtime_of(authored_selection);
-    if (runtime_selection != ecs::kNullEntity) {
-        selection.select(current_scene->registry(), runtime_selection);
-    }
+    std::ranges::transform(selected, selected.begin(),
+                           [&](ecs::Entity entity) { return runtime_of(entity); });
+    selection.select_all(current_scene->registry(), std::move(selected));
 
     stats_.copy_seconds = std::chrono::duration<double>(Clock::now() - started).count();
     if (trunks > 0) {
@@ -165,8 +167,10 @@ bool PlaySession::stop(std::unique_ptr<scene_io::Scene>& current_scene, Selectio
         return false;
     }
     const auto started = Clock::now();
-    const ecs::Entity authored_selection =
-        authored_of(selection.selected(current_scene->registry()));
+    std::vector<ecs::Entity> selected;
+    for (const ecs::Entity entity : selection.all(current_scene->registry())) {
+        selected.push_back(authored_of(entity));
+    }
 
     // Destruction order (ADR-0026 section 6): camera system, character system, sync, backend, Play
     // history (every Play edit is discarded), runtime scene; then the authored scene object goes
@@ -183,9 +187,7 @@ bool PlaySession::stop(std::unique_ptr<scene_io::Scene>& current_scene, Selectio
     poses_.reset();
 
     selection.scene_replaced();
-    if (authored_selection != ecs::kNullEntity) {
-        selection.select(current_scene->registry(), authored_selection);
-    }
+    selection.select_all(current_scene->registry(), std::move(selected));
 
     stats_.stop_seconds = std::chrono::duration<double>(Clock::now() - started).count();
     const double mean_seconds =

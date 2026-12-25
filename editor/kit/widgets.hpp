@@ -90,6 +90,7 @@ Scope tree(const char* label, bool open_at_first = true);
 
 struct TreeRowOptions {
     bool selected = false;
+    bool main = true;  // of the selected rows, the one that the editor shows
     bool leaf = false; // has nothing to open
 };
 

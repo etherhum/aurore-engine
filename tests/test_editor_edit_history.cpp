@@ -705,6 +705,33 @@ TEST_CASE("Undoing a create or redoing a delete clears an unrelated selection",
     CHECK(world.selection.selected(world.registry()) == kNullEntity);
 }
 
+TEST_CASE("Undo keeps a group whose entity it changes, and selects any other one alone",
+          "[editor][history]") {
+    World world;
+    const Entity a = world.make("A");
+    const Entity b = world.make("B");
+    const Entity c = world.make("C");
+    world.edit_x(c, 1.0F);
+    world.edit_x(a, 1.0F);
+    world.selection.select_all(world.registry(), {a, b});
+
+    REQUIRE(world.undo());
+    CHECK(world.selection.all(world.registry()).size() == 2);
+    CHECK(world.selection.selected(world.registry()) == a);
+    REQUIRE(world.undo());
+    CHECK(world.selection.all(world.registry()).size() == 1);
+    CHECK(world.selection.selected(world.registry()) == c);
+
+    // Only the deleted entity leaves; its undo selects it.
+    world.selection.select_all(world.registry(), {a, b, c});
+    REQUIRE(world.history.erase(world.scene, world.selection, c));
+    CHECK(world.selection.all(world.registry()).size() == 2);
+    CHECK(world.selection.selected(world.registry()) == b);
+    REQUIRE(world.undo());
+    CHECK(world.selection.all(world.registry()).size() == 1);
+    CHECK(world.registry().valid(world.selection.selected(world.registry())));
+}
+
 TEST_CASE("Structural entries with missing entities log, clear and mutate nothing",
           "[editor][history]") {
     World world;

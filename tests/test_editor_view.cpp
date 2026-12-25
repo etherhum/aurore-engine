@@ -72,7 +72,7 @@ struct View {
         command = editor::draw_view_toolbar(state, steps);
         const aurore::core::Camera camera{
             .position = {0.0F, 0.0F, 5.0F}, .target = {0.0F, 0.0F, 0.0F}, .aspect = 1.4F};
-        panel.draw_panel(scene, aurore::ecs::kNullEntity, camera.view(),
+        panel.draw_panel(scene, {}, camera.view(),
                          aurore::core::perspective(camera.fov_radians, camera.aspect,
                                                    camera.near_plane, camera.far_plane),
                          history, false, editor::editor_mode(state), {}, {.tool = state.tool});

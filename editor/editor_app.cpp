@@ -33,6 +33,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -870,6 +871,21 @@ CommandResult EditorApp::rename_action() {
     return CommandResult::success("Type the name in the Inspector");
 }
 
+// The main entity stays the main one, so that the Inspector does not jump.
+CommandResult EditorApp::select_all_action() {
+    ecs::Registry& registry = editor_scene_->registry();
+    std::vector<ecs::Entity> entities = editor::hierarchy_order(registry);
+    if (entities.empty()) {
+        return CommandResult::refused("the scene has no entity");
+    }
+    if (const ecs::Entity main = selection_.selected(registry); main != ecs::kNullEntity) {
+        entities.push_back(main);
+    }
+    selection_.select_all(registry, std::move(entities));
+    return CommandResult::success(
+        std::format("Selected {} entities", selection_.all(registry).size()));
+}
+
 // Create menu / Hierarchy buttons: one undoable entry, a child of the selection or a root,
 // selected on creation.
 CommandResult EditorApp::create_empty_action() {
@@ -937,18 +953,21 @@ CommandResult EditorApp::frame_action() {
                                            .aspect = camera_.aspect,
                                            .min_distance = kMinOrbitDistance,
                                            .max_distance = kMaxOrbitDistance};
+    const std::span<const ecs::Entity> entities = selection_.all(editor_scene_->registry());
     const auto fit =
-        editor::frame_entity(editor_scene_->registry(), scene_assets_, framed, frame_camera);
+        editor::frame_entities(editor_scene_->registry(), scene_assets_, entities, frame_camera);
     if (fit.has_value()) {
         orbit_state_.target = fit->target;
         orbit_state_.distance = fit->distance;
         AURORE_LOG_INFO("Editor",
-                        "Frame selected entity {}:{}: target ({:.3f}, {:.3f}, {:.3f}), "
+                        "Frame {} selected, main entity {}:{}: target ({:.3f}, {:.3f}, {:.3f}), "
                         "distance {:.3f}",
-                        framed.index, framed.generation, fit->target.x, fit->target.y,
-                        fit->target.z, fit->distance);
+                        entities.size(), framed.index, framed.generation, fit->target.x,
+                        fit->target.y, fit->target.z, fit->distance);
         return CommandResult::success(
-            std::format("Framed entity {}:{}", framed.index, framed.generation),
+            entities.size() > 1
+                ? std::format("Framed {} entities", entities.size())
+                : std::format("Framed entity {}:{}", framed.index, framed.generation),
             nlohmann::json{{"entity", entity_json(framed)},
                            {"target", {fit->target.x, fit->target.y, fit->target.z}},
                            {"distance", fit->distance}});
@@ -1273,6 +1292,7 @@ MenuOperations EditorApp::make_menu_operations() {
         .duplicate = [this] { return duplicate_action(); },
         .delete_selected = [this] { return delete_action(); },
         .rename = [this] { return rename_action(); },
+        .select_all = [this] { return select_all_action(); },
         .frame_selected = [this] { return frame_action(); },
         .set_tool =
             [this](kit::GizmoTool tool) {
@@ -1660,7 +1680,20 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     if (const auto clicked = editor::draw_view_toolbar(current_menu_state(), tools_.steps)) {
         menu_command = clicked;
     }
-    view_panel_->draw_panel(*editor_scene_, selection_.selected(editor_scene_->registry()),
+    const std::span<const ecs::Entity> selected = selection_.all(editor_scene_->registry());
+    std::vector<editor::BoxCorners> selection_boxes;
+    if (selected.size() > 1) {
+        for (const ecs::Entity entity : selected) {
+            if (const auto box =
+                    editor::selection_box(editor_scene_->registry(), scene_assets_, entity)) {
+                selection_boxes.push_back(*box);
+            }
+        }
+    }
+    view_panel_->draw_panel(*editor_scene_,
+                            {.main = selection_.selected(editor_scene_->registry()),
+                             .all = selected,
+                             .boxes = selection_boxes},
                             camera_view, camera_projection, active_history(), show_all_colliders_,
                             editor::editor_mode(current_menu_state()),
                             editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
@@ -1700,7 +1733,8 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             selection_, editor_scene_->registry(), *texel,
             [&](std::uint32_t x, std::uint32_t y, std::uint64_t scene_epoch) {
                 return view_panel_->read_pixel(x, y, scene_epoch);
-            });
+            },
+            kit::modifiers().command);
         const ecs::Entity picked = selection_.selected(editor_scene_->registry());
         const auto& image = view_panel_->image_region();
         const std::string selected_text =
@@ -1709,11 +1743,11 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
                 : std::to_string(picked.index) + ":" + std::to_string(picked.generation);
         AURORE_LOG_INFO("Editor",
                         "{} pick texel ({}, {}) of {}x{} at image origin ({}, {}): {}; "
-                        "selected entity {}",
+                        "main entity {} of {} selected",
                         editor::kViewWindow, texel->x, texel->y, image.width, image.height,
                         image.min.x, image.min.y,
                         applied ? "applied" : "unavailable/stale, selection preserved",
-                        selected_text);
+                        selected_text, selection_.all(editor_scene_->registry()).size());
     }
     // One frame of the tool: a stroke dabs while the button is held and ends on release (one
     // undo entry, and while Play is paused the collision is rebuilt); the brush outline follows

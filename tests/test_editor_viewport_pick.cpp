@@ -430,4 +430,21 @@ TEST_CASE("An admitted pick selects live zero, genuine background clears, unavai
                                         }));
         CHECK(selection.selected(registry) == second);
     }
+    SECTION("with the key held it adds, takes out, and misses without effect") {
+        const auto pick = [&](std::optional<Entity> hit) {
+            return apply_viewport_pick(
+                selection, registry, texel,
+                [&](std::uint32_t, std::uint32_t, std::uint64_t) { return hit; }, true);
+        };
+        CHECK(pick(first));
+        CHECK(pick(second));
+        CHECK(selection.all(registry).size() == 2);
+        CHECK(selection.selected(registry) == second);
+        CHECK(pick(kNullEntity)); // the background
+        CHECK_FALSE(pick(std::nullopt));
+        CHECK(selection.all(registry).size() == 2);
+        CHECK(pick(second));
+        CHECK(selection.all(registry).size() == 1);
+        CHECK(selection.selected(registry) == first);
+    }
 }

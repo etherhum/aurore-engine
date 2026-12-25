@@ -91,14 +91,15 @@ admit_viewport_pick(const ViewportImageRegion& image, const ViewportPickInput& i
 // An admitted pick reserves its intent before reading, then applies the result
 // under the scene epoch current at the read. The reader returns nullopt when the
 // frame is unavailable (selection preserved) and kNullEntity for real background.
-// Returns whether the selection authority accepted the result.
+// Returns whether the selection authority accepted the result. `toggle` (Cmd or Ctrl held) adds the
+// entity to the selection or takes it out.
 template <typename ReadPixel>
 bool apply_viewport_pick(SelectionState& selection, const ecs::Registry& registry,
-                         ViewportTexel texel, ReadPixel&& read_pixel) {
+                         ViewportTexel texel, ReadPixel&& read_pixel, bool toggle = false) {
     const SelectionIntent intent = selection.begin_intent();
     const std::optional<ecs::Entity> result =
         std::forward<ReadPixel>(read_pixel)(texel.x, texel.y, intent.scene_epoch);
-    return selection.apply_result(registry, intent, result);
+    return selection.apply_result(registry, intent, result, toggle);
 }
 
 } // namespace aurore::editor

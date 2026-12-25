@@ -42,6 +42,7 @@ enum class MenuCommand : std::uint8_t {
     Delete,
     // Edit > Rename: the Inspector's Name field takes the keyboard.
     Rename,
+    SelectAll,
     FrameSelected,
     // What the handles on the selected entity do; Select shows none.
     ToolSelect,
@@ -176,6 +177,7 @@ struct MenuOperations {
     std::function<CommandResult()> duplicate;
     std::function<CommandResult()> delete_selected;
     std::function<CommandResult()> rename;
+    std::function<CommandResult()> select_all;
     std::function<CommandResult()> frame_selected;
     std::function<CommandResult(kit::GizmoTool)> set_tool;
     std::function<CommandResult()> toggle_local_axes;

@@ -10,6 +10,7 @@
 #include <limits>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "command_registry.hpp"
 #include "edit_history.hpp"
@@ -30,12 +31,12 @@ namespace {
 using nlohmann::json;
 
 CommandResult query(ecs::Registry& registry, SelectionState& selection) {
-    const auto selected = selection.selected(registry);
+    static_cast<void>(selection.selected(registry)); // without the destroyed ones
     auto entities = json::array();
     for (const auto& [entity, guid] : ecs::View<ecs::EntityGuid>(registry)) {
         entities.push_back({{"guid", std::format("{:016x}", guid.value)},
                             {"name", entity_label(registry, entity)},
-                            {"selected", entity == selected}});
+                            {"selected", selection.contains(entity)}});
     }
     return CommandResult::success({}, {{"entities", std::move(entities)}});
 }
@@ -154,11 +155,12 @@ void register_automation_commands(CommandRegistry& commands,
             if (entity == ecs::kNullEntity) {
                 return CommandResult::invalid_arguments("Unknown or invalid entity GUID");
             }
-            const auto prior = selection.selected(registry);
+            const auto selected = selection.all(registry);
+            std::vector<ecs::Entity> prior(selected.begin(), selected.end());
             selection.select(registry, entity);
             auto result = frame();
             if (!result.ok()) {
-                selection.select(registry, prior);
+                selection.select_all(registry, std::move(prior));
             }
             return result;
         }});

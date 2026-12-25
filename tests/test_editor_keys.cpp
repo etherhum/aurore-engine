@@ -173,6 +173,7 @@ TEST_CASE("each key gives its command where it belongs", "[editor][ui][keymap]")
     CHECK(desk.press(ImGuiKey_Z, kCommand | ImGuiMod_Shift) == Redo);
     CHECK(desk.press(ImGuiKey_Y, kCommand) == Redo);
     CHECK(desk.press(ImGuiKey_D, kCommand) == Duplicate);
+    CHECK(desk.press(ImGuiKey_A, kCommand) == SelectAll);
     CHECK(desk.press(ImGuiKey_P, kCommand) == Play);
     // Not with a modifier too many, or with the other system's.
     CHECK_FALSE(desk.press(ImGuiKey_W, ImGuiMod_Shift));

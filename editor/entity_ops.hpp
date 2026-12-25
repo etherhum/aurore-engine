@@ -116,6 +116,11 @@ bool destroy_subtree(scene_io::Scene& current_scene, ecs::Entity root);
 // than destroyed or orphaned (spec 0013 T005 R4). Returns false for an invalid entity.
 bool delete_entity(scene_io::Scene& current_scene, ecs::Entity entity);
 
+// The entities that the Hierarchy shows at its top level: those with a Transform and no Parent.
+[[nodiscard]] std::vector<ecs::Entity> root_entities(ecs::Registry& registry);
+// Every entity of the Hierarchy in the order of its rows, all of them open.
+[[nodiscard]] std::vector<ecs::Entity> hierarchy_order(ecs::Registry& registry);
+
 // Subtree duplicate: the source and all descendants, copy root attached as the last child of the
 // source's parent (or a root), local transforms unchanged, root name "<name> (Copy)" when named,
 // physics components not copied (they are not in the component registry). The copy root becomes

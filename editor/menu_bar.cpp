@@ -14,7 +14,7 @@ namespace aurore::editor {
 
 namespace {
 
-constexpr std::array<MenuCommand, 39> kMenuCommands = {
+constexpr std::array<MenuCommand, 40> kMenuCommands = {
     MenuCommand::ImportMesh,
     MenuCommand::ImportEnvironment,
     MenuCommand::NewScene,
@@ -27,6 +27,7 @@ constexpr std::array<MenuCommand, 39> kMenuCommands = {
     MenuCommand::Duplicate,
     MenuCommand::Delete,
     MenuCommand::Rename,
+    MenuCommand::SelectAll,
     MenuCommand::FrameSelected,
     MenuCommand::ToolSelect,
     MenuCommand::ToolMove,
@@ -139,6 +140,8 @@ CommandResult execute(MenuCommand command, const nlohmann::json& arguments,
         return ops.delete_selected();
     case MenuCommand::Rename:
         return ops.rename();
+    case MenuCommand::SelectAll:
+        return ops.select_all();
     case MenuCommand::FrameSelected:
         return ops.frame_selected();
     case MenuCommand::ToolSelect:
@@ -222,6 +225,8 @@ const char* command_name(MenuCommand command) noexcept {
         return "edit.delete";
     case MenuCommand::Rename:
         return "edit.rename";
+    case MenuCommand::SelectAll:
+        return "edit.select_all";
     case MenuCommand::FrameSelected:
         return "edit.frame_selected";
     case MenuCommand::ToolSelect:
@@ -349,6 +354,7 @@ const char* command_disabled_reason(MenuCommand command, const MenuState& state)
     case MenuCommand::SaveScene:
     case MenuCommand::SaveSceneAs:
     case MenuCommand::Quit:
+    case MenuCommand::SelectAll:
         return nullptr;
     }
     return nullptr;
@@ -399,8 +405,10 @@ const char* menu_description(MenuCommand command) noexcept {
         return "Deletes the selected entity; its children move up to its parent.";
     case MenuCommand::Rename:
         return "Puts the keyboard in the Name field of the selected entity.";
+    case MenuCommand::SelectAll:
+        return "Selects every entity of the scene.";
     case MenuCommand::FrameSelected:
-        return "Moves the editor camera to frame the selected entity.";
+        return "Moves the editor camera to frame the selected entities.";
     case MenuCommand::ToolSelect:
         return "The selected entity has no handles: a click only selects.";
     case MenuCommand::ToolMove:
@@ -522,6 +530,8 @@ const char* menu_label(MenuCommand command) noexcept {
         return "Delete";
     case MenuCommand::Rename:
         return "Rename";
+    case MenuCommand::SelectAll:
+        return "Select All";
     case MenuCommand::FrameSelected:
         return "Frame Selected";
     case MenuCommand::ToolSelect:

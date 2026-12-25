@@ -7,6 +7,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 
 #include "../editor/selection_state.hpp"
 
@@ -195,6 +196,104 @@ TEST_CASE("Scene replacement rejects another scene's equal handle independently 
     const auto current_intent = selection.begin_intent();
     REQUIRE(selection.apply_result(replacement.registry(), current_intent, equal_handle));
     CHECK(selection.selected(replacement.registry()) == equal_handle);
+}
+
+TEST_CASE("Several entities are selected in order and the last one is the main one",
+          "[editor][selection]") {
+    Registry registry;
+    const Entity a = registry.create();
+    const Entity b = registry.create();
+    const Entity c = registry.create();
+    SelectionState selection;
+    const auto all = [&] {
+        const auto entities = selection.all(registry);
+        return std::vector<Entity>(entities.begin(), entities.end());
+    };
+
+    selection.toggle(registry, a);
+    selection.toggle(registry, b);
+    selection.toggle(registry, c);
+    CHECK(all() == std::vector{a, b, c});
+    CHECK(selection.selected(registry) == c);
+
+    selection.focus(registry, a); // in it: the others stay
+    CHECK(all() == std::vector{b, c, a});
+    selection.toggle(registry, a);
+    CHECK(all() == std::vector{b, c});
+    CHECK(selection.selected(registry) == c);
+    CHECK_FALSE(selection.contains(a));
+
+    SECTION("a destroyed entity leaves, and its slot's next one does not come in") {
+        const auto older = selection.begin_intent();
+        registry.destroy(c);
+        const Entity recycled = registry.create();
+        REQUIRE(recycled.index == c.index);
+        CHECK(all() == std::vector{b});
+        CHECK(selection.selected(registry) == b);
+        CHECK_FALSE(selection.contains(recycled));
+        CHECK_FALSE(selection.apply_result(registry, older, a, true));
+        CHECK(all() == std::vector{b});
+    }
+    SECTION("an invalid handle changes nothing") {
+        registry.destroy(a);
+        selection.toggle(registry, a);
+        selection.toggle(registry, kNullEntity);
+        selection.focus(registry, a);
+        CHECK(all() == std::vector{b, c});
+    }
+    SECTION("an entity outside of it takes its place") {
+        selection.focus(registry, a);
+        CHECK(all() == std::vector{a});
+    }
+    SECTION("a list loses its doubles and invalid handles and keeps its last one") {
+        const Entity gone = registry.create();
+        registry.destroy(gone);
+        selection.select_all(registry, {a, b, gone, c, kNullEntity, a});
+        CHECK(all() == std::vector{b, c, a});
+        selection.select_all(registry, {});
+        CHECK(selection.selected(registry) == kNullEntity);
+    }
+}
+
+TEST_CASE("A range goes from the anchor to the row, which becomes the main one",
+          "[editor][selection]") {
+    Registry registry;
+    std::vector<Entity> rows(6);
+    for (Entity& row : rows) {
+        row = registry.create();
+    }
+    SelectionState selection;
+    const auto all = [&] {
+        const auto entities = selection.all(registry);
+        return std::vector<Entity>(entities.begin(), entities.end());
+    };
+
+    selection.select(registry, rows[2]);
+    selection.select_range(registry, rows, rows[4], false);
+    CHECK(all() == std::vector{rows[2], rows[3], rows[4]});
+    // The next one starts at the same row, also upwards.
+    selection.select_range(registry, rows, rows[0], false);
+    CHECK(all() == std::vector{rows[2], rows[1], rows[0]});
+
+    SECTION("added to the selection") {
+        selection.toggle(registry, rows[4]);
+        selection.select_range(registry, rows, rows[5], true);
+        CHECK(all() == std::vector{rows[2], rows[1], rows[0], rows[4], rows[5]});
+    }
+    SECTION("the anchor is in a closed row or gone: the main one takes its place") {
+        const std::vector<Entity> visible{rows[0], rows[1], rows[3]};
+        selection.select_range(registry, visible, rows[3], false);
+        CHECK(all() == std::vector{rows[0], rows[1], rows[3]});
+    }
+    SECTION("without either it is the row alone") {
+        selection.clear();
+        selection.select_range(registry, rows, rows[3], false);
+        CHECK(all() == std::vector{rows[3]});
+    }
+    SECTION("a row that is not visible changes nothing") {
+        selection.select_range(registry, std::vector{rows[0], rows[1]}, rows[5], false);
+        CHECK(all() == std::vector{rows[2], rows[1], rows[0]});
+    }
 }
 
 TEST_CASE("Committed scene load clears selection and invalidates old requests with equal handles",
