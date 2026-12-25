@@ -5,8 +5,12 @@
 #include <aurore/world/terrain.hpp>
 #include <aurore/world/vegetation.hpp>
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
+#include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -38,10 +42,11 @@ bool has_component(const ecs::Registry& registry, ecs::Entity entity) {
 
 // The "Add Component" menu (ADR-0025 section 7, ADR-0028 section 4, ADR-0029 section 1, ADR-0035
 // section 4, ADR-0037 section 7): Rigid Body, Collider > Box/Sphere, Character Controller, Camera,
-// Terrain and Vegetation, each offered only while the entity does not have it (Terrain and
-// Vegetation also only while the scene has none and outside Play).
-void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
-                             MaterialInspectorContext& context) {
+// Terrain and Vegetation, each offered only while one of `entities` does not have it (Terrain and
+// Vegetation also only while the scene has none and outside Play, and to the last entity only).
+void draw_add_component_menu(ecs::Registry& registry, std::span<const ecs::Entity> entities,
+                             EditHistory& history, MaterialInspectorContext& context) {
+    const ecs::Entity entity = entities.back();
     if (kit::button("Add Component")) {
         kit::open_popup("AddComponent");
     }
@@ -49,25 +54,38 @@ void draw_add_component_menu(ecs::Registry& registry, ecs::Entity entity, EditHi
     if (!popup) {
         return;
     }
-    if (kit::menu_item("Rigid Body", {.enabled = !registry.has<world::RigidBody>(entity)})) {
-        static_cast<void>(add_rigid_body(registry, history, entity));
+    const auto lacks = [&]<typename Component>(std::type_identity<Component>) {
+        return std::ranges::any_of(
+            entities, [&](ecs::Entity each) { return !registry.has<Component>(each); });
+    };
+    // Those that have it already are left as they are.
+    const auto add = [&](auto action) {
+        const EditHistory::Group step(history);
+        for (const ecs::Entity each : entities) {
+            static_cast<void>(action(each));
+        }
+    };
+    if (kit::menu_item("Rigid Body", {.enabled = lacks(std::type_identity<world::RigidBody>{})})) {
+        add([&](ecs::Entity each) { return add_rigid_body(registry, history, each); });
     }
-    if (const kit::Scope menu = kit::menu("Collider", !registry.has<world::Collider>(entity))) {
-        if (kit::menu_item("Box")) {
-            static_cast<void>(
-                add_collider(registry, context.assets, history, entity, ColliderShapeKind::Box));
-        }
-        if (kit::menu_item("Sphere")) {
-            static_cast<void>(
-                add_collider(registry, context.assets, history, entity, ColliderShapeKind::Sphere));
-        }
+    if (const kit::Scope menu =
+            kit::menu("Collider", lacks(std::type_identity<world::Collider>{}))) {
+        const auto offer = [&](const char* name, ColliderShapeKind kind) {
+            if (kit::menu_item(name)) {
+                add([&](ecs::Entity each) {
+                    return add_collider(registry, context.assets, history, each, kind);
+                });
+            }
+        };
+        offer("Box", ColliderShapeKind::Box);
+        offer("Sphere", ColliderShapeKind::Sphere);
     }
     if (kit::menu_item("Character Controller",
-                       {.enabled = !registry.has<world::CharacterController>(entity)})) {
-        static_cast<void>(add_character_controller(registry, history, entity));
+                       {.enabled = lacks(std::type_identity<world::CharacterController>{})})) {
+        add([&](ecs::Entity each) { return add_character_controller(registry, history, each); });
     }
-    if (kit::menu_item("Camera", {.enabled = !registry.has<world::Camera>(entity)})) {
-        static_cast<void>(add_camera(registry, history, entity));
+    if (kit::menu_item("Camera", {.enabled = lacks(std::type_identity<world::Camera>{})})) {
+        add([&](ecs::Entity each) { return add_camera(registry, history, each); });
     }
     if (kit::menu_item("Terrain", {.enabled = !world::choose_terrain(registry).found &&
                                               !context.terrain_refusal.has_value()})) {
@@ -170,10 +188,11 @@ void edit_entity_name() {
     g_name_requested = true;
 }
 
-void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
+void draw_inspector_panel(scene_io::Scene& current_scene, std::span<const ecs::Entity> group,
                           std::uint64_t scene_epoch, EditHistory& history,
                           MaterialInspectorContext& materials,
                           const SceneSettingsContext& settings) {
+    const ecs::Entity selected = group.empty() ? ecs::kNullEntity : group.back();
     if (take_abandoned_edit()) {
         ecs::Registry& registry = current_scene.registry();
         const bool terrain = history.edit_open<world::Terrain>();
@@ -209,7 +228,9 @@ void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
     }
 
     const kit::Scope fields = kit::label_room(kLabelRoom);
-    kit::text_muted("Entity " + std::to_string(selected.index));
+    kit::text_muted(group.size() > 1
+                        ? std::to_string(group.size()) + " entities; the name is the last one's"
+                        : "Entity " + std::to_string(selected.index));
     draw_name_field(current_scene.registry(), history, selected, scene_epoch);
     kit::separator();
 
@@ -219,13 +240,17 @@ void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
                 // One ID scope per section: widgets of different sections may share a label
                 // (the collider's and the character's "Radius (m)").
                 const kit::Scope id = kit::ids(entry.name.c_str());
-                entry.draw(current_scene.registry(), selected, history, materials);
+                std::vector<ecs::Entity> with;
+                std::ranges::copy_if(group, std::back_inserter(with), [&](ecs::Entity entity) {
+                    return entry.has(current_scene.registry(), entity);
+                });
+                entry.draw(current_scene.registry(), with, history, materials);
             }
         }
     }
 
     kit::separator();
-    draw_add_component_menu(current_scene.registry(), selected, history, materials);
+    draw_add_component_menu(current_scene.registry(), group, history, materials);
 }
 
 } // namespace aurore::editor

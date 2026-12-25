@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,17 +28,16 @@ struct MaterialInspectorContext;
 
 // A has function reports whether an entity currently has this
 // component; a draw function renders that component's editable
-// widgets and returns true if any value changed this frame. Both are
-// small, explicit std::function adapters - not a reflection/
-// introspection system (spec 0013 R1, research.md Question 2).
-// Structurally parallel to but a separate type from
+// widgets for the entities that have it, the main one last, and returns true if any value changed
+// this frame. Both are small, explicit std::function adapters - not a reflection/ introspection
+// system (spec 0013 R1, research.md Question 2). Structurally parallel to but a separate type from
 // engine/scene_io/component_serialization.hpp's ComponentTypeEntry - one
 // renders JSON, this one draws widgets, and not every
 // serializable component necessarily wants the same UI treatment (or
 // vice versa).
 using ComponentInspectorHasFn = std::function<bool(const ecs::Registry&, ecs::Entity)>;
-using ComponentInspectorDrawFn =
-    std::function<bool(ecs::Registry&, ecs::Entity, EditHistory&, MaterialInspectorContext&)>;
+using ComponentInspectorDrawFn = std::function<bool(ecs::Registry&, std::span<const ecs::Entity>,
+                                                    EditHistory&, MaterialInspectorContext&)>;
 
 struct ComponentInspectorEntry {
     std::string name;
@@ -126,14 +126,16 @@ void edit_entity_name();
 
 // Draws the docked "Inspector" panel (spec 0013-editor-inspector-
 // gizmos T003, R1): shows every registered component `selected` has,
-// with editable widgets for each. When `selected` is null or invalid, nothing is selected and the
+// with editable widgets for each. Of a group (0051:T010) it shows the last, the main entity; a dash
+// stands for a value that differs among them, and a changed one is written to every entity of the
+// group that has it, in one step. When `selected` is empty, nothing is selected and the
 // panel shows the settings of the scene: environment, sky, exposure, fog and wind (0051:T004).
 // `scene_epoch` is the selection authority's current scene epoch: a pending name edit never
 // survives a scene replacement. Every value edit made here is recorded in `history`: one entry per
 // name commit, one per transform widget interaction (activation to deactivation) and the material
 // edits of `materials` (one entry per assignment, per slot change and per value interaction), never
 // one per frame. Call once per frame, between `kit::begin_frame()` and `kit::end_frame()`.
-void draw_inspector_panel(scene_io::Scene& current_scene, ecs::Entity selected,
+void draw_inspector_panel(scene_io::Scene& current_scene, std::span<const ecs::Entity> selected,
                           std::uint64_t scene_epoch, EditHistory& history,
                           MaterialInspectorContext& materials,
                           const SceneSettingsContext& settings);

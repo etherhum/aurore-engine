@@ -2,7 +2,11 @@
 
 #include <aurore/world/hierarchy_components.hpp>
 
+#include <cstddef>
+#include <format>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "edit_history.hpp"
@@ -25,6 +29,10 @@ namespace {
 // could dangle (the interface keeps a copy).
 constexpr const char* kEntityDragDropPayloadType = "AURORE_HIERARCHY_ENTITY";
 
+// The row of a group that a plain press landed on: it can start a drag of the group, and only a
+// release without one selects it alone.
+ecs::Entity g_pressed_member = ecs::kNullEntity;
+
 // What the rows of one draw share.
 struct Tree {
     scene_io::Scene& scene;
@@ -35,6 +43,16 @@ struct Tree {
     std::vector<ecs::Entity> rows; // the visible ones, in their order
     ecs::Entity clicked = ecs::kNullEntity;
 };
+
+// The whole selection when `entity` is in it, else itself.
+std::vector<ecs::Entity> dragged_with(SelectionState& selection, const ecs::Registry& registry,
+                                      ecs::Entity entity) {
+    if (!selection.contains(entity)) {
+        return {entity};
+    }
+    const std::span<const ecs::Entity> all = selection.all(registry);
+    return {all.begin(), all.end()};
+}
 
 void draw_entity_node(Tree& tree, ecs::Entity entity) {
     ecs::Registry& registry = tree.scene.registry();
@@ -53,10 +71,15 @@ void draw_entity_node(Tree& tree, ecs::Entity entity) {
     if (kit::item_clicked()) {
         tree.clicked = entity;
     }
+    if (kit::item_deactivated() && std::exchange(g_pressed_member, ecs::kNullEntity) == entity) {
+        tree.selection.select(registry, entity);
+    }
 
     // Drag-and-drop reparenting (R5) - source: any node can be dragged.
     if (const kit::Scope source = kit::drag_source(kEntityDragDropPayloadType, entity)) {
-        kit::text(label);
+        g_pressed_member = ecs::kNullEntity;
+        const std::size_t count = dragged_with(tree.selection, registry, entity).size();
+        kit::text(count > 1 ? std::format("{} entities", count) : label);
     }
     // Target: dropping onto a node reparents the dragged entity under it as one undoable
     // edit. The history refuses a drop onto the entity itself or onto one of its descendants
@@ -64,7 +87,8 @@ void draw_entity_node(Tree& tree, ecs::Entity entity) {
     if (const kit::Scope target = kit::drop_target();
         target && kit::drop(kEntityDragDropPayloadType) == kit::Drop::Released) {
         if (const auto dragged = kit::dragged<ecs::Entity>(kEntityDragDropPayloadType)) {
-            static_cast<void>(tree.history.reparent(tree.scene, *dragged, entity));
+            static_cast<void>(tree.history.reparent(
+                tree.scene, dragged_with(tree.selection, registry, *dragged), entity));
         }
     }
 
@@ -76,14 +100,12 @@ void draw_entity_node(Tree& tree, ecs::Entity entity) {
             const std::string shortcut = menu_shortcut(command);
             return kit::menu_item(menu_label(command), {.shortcut = shortcut.c_str()});
         };
-        if (item(MenuCommand::Duplicate)) {
-            static_cast<void>(tree.history.duplicate(tree.scene, tree.selection, entity));
-        }
         if (item(MenuCommand::FrameSelected)) {
             tree.selection.focus(registry, entity);
             tree.actions.frame_selected = true;
         }
-        for (const MenuCommand command : {MenuCommand::Rename, MenuCommand::Delete}) {
+        for (const MenuCommand command :
+             {MenuCommand::Duplicate, MenuCommand::Rename, MenuCommand::Delete}) {
             if (item(command)) {
                 tree.selection.focus(registry, entity);
                 tree.actions.command = command;
@@ -175,12 +197,16 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
     // After the last row, because a range may end below the row clicked.
     if (tree.clicked != ecs::kNullEntity) {
         const kit::Modifiers keys = kit::modifiers();
+        g_pressed_member = ecs::kNullEntity;
         if (keys.shift) {
             selection.select_range(registry, tree.rows, tree.clicked, keys.command);
         } else if (keys.command) {
             selection.toggle(registry, tree.clicked);
         } else {
-            selection.select(registry, tree.clicked);
+            if (selection.contains(tree.clicked)) {
+                g_pressed_member = tree.clicked;
+            }
+            selection.focus(registry, tree.clicked); // alone, unless it is in the group
         }
     }
 
@@ -190,7 +216,8 @@ HierarchyActions draw_hierarchy_panel(scene_io::Scene& current_scene, SelectionS
     if (const kit::Scope target = kit::drop_target();
         target && kit::drop(kEntityDragDropPayloadType) == kit::Drop::Released) {
         if (const auto dragged = kit::dragged<ecs::Entity>(kEntityDragDropPayloadType)) {
-            static_cast<void>(history.reparent(current_scene, *dragged, ecs::kNullEntity));
+            static_cast<void>(history.reparent(
+                current_scene, dragged_with(selection, registry, *dragged), ecs::kNullEntity));
         }
     }
 

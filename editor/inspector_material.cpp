@@ -2,8 +2,10 @@
 #include <aurore/rhi/descriptor.hpp>
 #include <aurore/world/components.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -68,12 +70,28 @@ void draw_texture_slots(MaterialInspectorContext& context, EditHistory& history,
 
 } // namespace
 
-bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
-                             MaterialInspectorContext& context) {
+bool draw_material_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,
+                             EditHistory& history, MaterialInspectorContext& context) {
+    const ecs::Entity entity = entities.back();
     editor::SceneAssets& manager = context.assets;
-    const core::AssetId assigned = registry.has<world::MaterialRef>(entity)
-                                       ? registry.get<world::MaterialRef>(entity).material
-                                       : core::AssetId::null();
+    const auto material_of = [&](ecs::Entity of) {
+        return registry.has<world::MaterialRef>(of) ? registry.get<world::MaterialRef>(of).material
+                                                    : core::AssetId::null();
+    };
+    const core::AssetId assigned = material_of(entity);
+    const bool mixed = std::ranges::any_of(
+        entities, [&](ecs::Entity other) { return material_of(other) != assigned; });
+    const auto assign = [&](const core::AssetId& material) {
+        const EditHistory::Group step(history);
+        for (const ecs::Entity target : entities) {
+            const AuthoringResult result =
+                assign_material(manager, registry, history, target, material);
+            context.report(result.ok, result.message);
+            if (!result.ok) {
+                break;
+            }
+        }
+    };
     const residency::ResidentMaterial* resident =
         assigned.is_null() ? nullptr : manager.find_material(assigned);
 
@@ -82,23 +100,25 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
         label = asset_label(manager, assigned) + (resident == nullptr ? " (unresolved)" : "");
     }
     bool changed = false;
-    if (const kit::Scope list = kit::combo("Asset##material", label)) {
-        if (kit::option("(none)", assigned.is_null())) {
-            const AuthoringResult result =
-                assign_material(manager, registry, history, entity, core::AssetId::null());
-            context.report(result.ok, result.message);
+    if (const kit::Scope list = kit::combo("Asset##material", mixed ? kit::kMixed : label)) {
+        if (kit::option("(none)", !mixed && assigned.is_null())) {
+            assign(core::AssetId::null());
             changed = true;
         }
         for (const assets::CatalogEntry& entry :
              manager.database.catalog().entries_of_kind(assets::AssetKind::Material)) {
             const std::string entry_label = core::to_generic_utf8(entry.relative_path);
-            if (kit::option(entry_label, entry.id == assigned)) {
-                const AuthoringResult result =
-                    assign_material(manager, registry, history, entity, entry.id);
-                context.report(result.ok, result.message);
+            if (kit::option(entry_label, !mixed && entry.id == assigned)) {
+                assign(entry.id);
                 changed = true;
             }
         }
+    }
+
+    if (mixed) {
+        kit::hint(
+            "The selected entities have different materials. Below is that of the last one, " +
+            label + ".");
     }
 
     // Material asset editing writes asset files outside the Play copy: disabled while playing.
@@ -112,11 +132,15 @@ bool draw_material_inspector(ecs::Registry& registry, ecs::Entity entity, EditHi
         kit::text_field("##new_material_name", new_material_name, "New material name");
         kit::same_line();
         if (kit::button("New Material")) {
+            const EditHistory::Group step(history);
             const AuthoringResult result = create_and_assign_material(
                 manager, registry, history, entity, std::string_view(new_material_name.data()));
             context.report(result.ok, result.message);
             if (result.ok) {
                 new_material_name.fill('\0');
+                if (entities.size() > 1) {
+                    assign(material_of(entity));
+                }
             }
             changed = true;
         }

@@ -33,6 +33,11 @@ bool take_abandoned_edit() {
     return !kit::any_item_active() && std::exchange(g_edited_widget, 0U) != 0;
 }
 
+std::string mixed_help(const char* help) {
+    const std::string note = "The selected entities have different values.";
+    return *help == '\0' ? note : std::string(help) + "\n" + note;
+}
+
 std::string field_label(const char* label, const char* unit) {
     return *unit == '\0' ? label : std::string(label) + " (" + unit + ")";
 }

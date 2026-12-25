@@ -840,27 +840,34 @@ CommandResult EditorApp::redo_action() {
 }
 
 CommandResult EditorApp::duplicate_action() {
-    const ecs::Entity source = selection_.selected(editor_scene_->registry());
-    const ecs::Entity copy = active_history().duplicate(*editor_scene_, selection_, source);
+    ecs::Registry& registry = editor_scene_->registry();
+    const ecs::Entity copy =
+        active_history().duplicate(*editor_scene_, selection_, selection_.all(registry));
     if (copy == ecs::kNullEntity) {
         return CommandResult::refused("nothing to duplicate (no valid selection)");
     }
-    AURORE_LOG_INFO("Editor", "Duplicated entity {}:{} as {}:{}", source.index, source.generation,
-                    copy.index, copy.generation);
-    return CommandResult::success(std::format("Duplicated entity {}:{} as {}:{}", source.index,
-                                              source.generation, copy.index, copy.generation),
+    const std::size_t count = selection_.all(registry).size();
+    std::string message = count > 1 ? std::format("Duplicated {} entities", count)
+                                    : "Duplicated as " + entity_label(registry, copy);
+    AURORE_LOG_INFO("Editor", "{} (main copy {}:{})", message, copy.index, copy.generation);
+    return CommandResult::success(std::move(message),
                                   nlohmann::json{{"entity", entity_json(copy)}});
 }
 
 CommandResult EditorApp::delete_action() {
     ecs::Registry& registry = editor_scene_->registry();
-    const ecs::Entity entity = selection_.selected(registry);
-    if (play_session_.playing() &&
-        (registry.has<world::Terrain>(entity) || registry.has<world::Vegetation>(entity))) {
+    const std::span<const ecs::Entity> entities = selection_.all(registry);
+    if (entities.empty()) {
+        return CommandResult::refused("nothing to delete (no valid selection)");
+    }
+    if (play_session_.playing() && std::ranges::any_of(entities, [&](ecs::Entity entity) {
+            return registry.has<world::Terrain>(entity) || registry.has<world::Vegetation>(entity);
+        })) {
         return CommandResult::refused("Stop Play before deleting terrain or vegetation");
     }
-    const std::string label = entity_label(registry, entity);
-    if (!active_history().erase(*editor_scene_, selection_, entity)) {
+    const std::string label = entities.size() > 1 ? std::format("{} entities", entities.size())
+                                                  : entity_label(registry, entities.back());
+    if (!active_history().erase(*editor_scene_, selection_, entities)) {
         return CommandResult::failed("Could not delete " + label);
     }
     return CommandResult::success("Deleted " + label);
@@ -1690,10 +1697,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
             }
         }
     }
-    view_panel_->draw_panel(*editor_scene_,
-                            {.main = selection_.selected(editor_scene_->registry()),
-                             .all = selected,
-                             .boxes = selection_boxes},
+    view_panel_->draw_panel(*editor_scene_, {.all = selected, .boxes = selection_boxes},
                             camera_view, camera_projection, active_history(), show_all_colliders_,
                             editor::editor_mode(current_menu_state()),
                             editor::TerrainToolView{.active = terrain_tool_on || plant_tool_on,
@@ -1805,7 +1809,7 @@ bool EditorApp::frame(float wall_delta, const ScenarioFrame* step) {
     // value (assignment, load, undo/redo) before its settings show its state.
     environment_state_.sync(*editor_scene_);
     editor::draw_inspector_panel(
-        *editor_scene_, selection_.selected(editor_scene_->registry()), selection_.scene_epoch(),
+        *editor_scene_, selection_.all(editor_scene_->registry()), selection_.scene_epoch(),
         active_history(), material_context_,
         {.catalog = database_.catalog(), .environment = environment_state_.status()});
     // Before the Assets window: of the tabs that appear in one frame the last one is in front.

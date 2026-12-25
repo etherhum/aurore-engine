@@ -59,8 +59,7 @@ struct TerrainToolPointer {
 
 // The selection as a view shows it.
 struct SelectionView {
-    ecs::Entity main = ecs::kNullEntity; // the handles stand on it
-    std::span<const ecs::Entity> all;
+    std::span<const ecs::Entity> all; // the main one last: the handles stand on it
     // Marks the entities of a group (selection_box); the last one is the main one's. Empty for a
     // single entity: its handles mark it.
     std::span<const BoxCorners> boxes;

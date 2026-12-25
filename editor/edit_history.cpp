@@ -138,6 +138,29 @@ void write_setting(scene_io::Scene& scene, const world::WindSettings& value) {
     return false;
 }
 
+[[nodiscard]] bool can_reparent(const ecs::Registry& registry, ecs::Entity entity,
+                                ecs::Entity new_parent) {
+    return registry.valid(entity) &&
+           (new_parent == ecs::kNullEntity ||
+            (registry.valid(new_parent) && !would_create_cycle(registry, entity, new_parent)));
+}
+
+// In the order of the rows of the Hierarchy.
+[[nodiscard]] std::vector<ecs::Entity> in_hierarchy_order(ecs::Registry& registry,
+                                                          std::vector<ecs::Entity> entities) {
+    if (entities.size() > 1) {
+        std::unordered_map<std::uint64_t, std::size_t> row;
+        for (const ecs::Entity entity : hierarchy_order(registry)) {
+            row.emplace(entity_key(entity), row.size());
+        }
+        std::ranges::stable_sort(entities, {}, [&](ecs::Entity entity) {
+            const auto found = row.find(entity_key(entity));
+            return found == row.end() ? row.size() : found->second;
+        });
+    }
+    return entities;
+}
+
 [[nodiscard]] std::size_t snapshot_bytes(const EntitySnapshot& snapshot) {
     std::size_t bytes = sizeof(EntitySnapshot) + snapshot.components.dump().size();
     for (const EntitySnapshot& child : snapshot.children) {
@@ -300,7 +323,22 @@ void EditHistory::begin_edit(const ecs::Registry& registry, const EditTarget<T>&
                              const T& before) {
     finish_interactions(registry);
     if (current<T>(registry, target).has_value()) {
-        open_edit_ = OpenEdit<T>{.target = target, .before = edited_part(before)};
+        open_edit_ = OpenEdit<T>{.items = {{target, edited_part(before)}}};
+    }
+}
+
+template <typename T>
+void EditHistory::begin_edit(const ecs::Registry& registry,
+                             std::span<const EditTarget<T>> targets) {
+    finish_interactions(registry);
+    OpenEdit<T> open;
+    for (const EditTarget<T>& target : targets) {
+        if (std::optional<T> value = current<T>(registry, target)) {
+            open.items.emplace_back(target, std::move(*value));
+        }
+    }
+    if (!open.items.empty()) {
+        open_edit_ = std::move(open);
     }
 }
 
@@ -311,23 +349,42 @@ template <typename T> void EditHistory::end_edit(const ecs::Registry& registry) 
     }
     const OpenEdit<T> edit = std::move(*open);
     open_edit_ = std::monostate{};
-    const std::optional<T> now = current<T>(registry, edit.target);
-    if (!now.has_value()) {
-        return;
+    std::vector<std::optional<T>> now;
+    now.reserve(edit.items.size());
+    for (const auto& [target, before] : edit.items) {
+        now.push_back(current<T>(registry, target));
     }
+    const Group step(*this);
     if constexpr (std::is_same_v<T, world::Transform>) {
-        record_transform(edit.target, edit.before, *now);
-    } else if constexpr (std::is_same_v<T, world::Light>) {
-        record_light(edit.target, edit.before, *now);
-    } else if constexpr (std::is_same_v<T, PhysicsState>) {
-        record_physics(edit.target, edit.before, *now);
-    } else if constexpr (std::is_same_v<T, world::Terrain>) {
-        record_terrain_settings(edit.target, edit.before, *now);
-    } else if constexpr (std::is_same_v<T, world::Vegetation>) {
-        record_vegetation_settings(edit.target, edit.before, *now);
-    } else {
-        static_assert(std::is_same_v<T, assets::MaterialAsset>);
-        record_material(edit.target, edit.before, *now);
+        // Float noise alone is no edit, but beside a real one it is recorded, so that an undo
+        // brings every value back exactly.
+        bool moved = false;
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            moved |= now[i].has_value() && !same_transform(edit.items[i].second, *now[i]);
+        }
+        if (!moved) {
+            return;
+        }
+    }
+    for (std::size_t i = 0; i < now.size(); ++i) {
+        if (!now[i].has_value()) {
+            continue;
+        }
+        const auto& [target, before] = edit.items[i];
+        if constexpr (std::is_same_v<T, world::Transform>) {
+            record_exact_transform(target, before, *now[i]);
+        } else if constexpr (std::is_same_v<T, world::Light>) {
+            record_light(target, before, *now[i]);
+        } else if constexpr (std::is_same_v<T, PhysicsState>) {
+            record_physics(target, before, *now[i]);
+        } else if constexpr (std::is_same_v<T, world::Terrain>) {
+            record_terrain_settings(target, before, *now[i]);
+        } else if constexpr (std::is_same_v<T, world::Vegetation>) {
+            record_vegetation_settings(target, before, *now[i]);
+        } else {
+            static_assert(std::is_same_v<T, assets::MaterialAsset>);
+            record_material(target, before, *now[i]);
+        }
     }
 }
 
@@ -339,6 +396,8 @@ void EditHistory::cancel_edit() noexcept {
     template void EditHistory::begin_edit<T>(const ecs::Registry&, const EditTarget<T>&);          \
     template void EditHistory::begin_edit<T>(const ecs::Registry&, const EditTarget<T>&,           \
                                              const T&);                                            \
+    template void EditHistory::begin_edit<T>(const ecs::Registry&,                                 \
+                                             std::span<const EditTarget<T>>);                      \
     template void EditHistory::end_edit<T>(const ecs::Registry&)
 AURORE_EDITED_VALUE(world::Transform);
 AURORE_EDITED_VALUE(world::Light);
@@ -580,6 +639,7 @@ void EditHistory::record_setting(const Value& before, const Value& after) {
                 // A drag that came back to where it started leaves nothing to undo.
                 undo_bytes_ -= undo_stack_.back().bytes;
                 undo_stack_.pop_back();
+                --undo_steps_;
                 open->entry_live = false;
             }
             return;
@@ -672,12 +732,41 @@ bool EditHistory::erase(scene_io::Scene& current_scene, SelectionState& selectio
     return true;
 }
 
+bool EditHistory::erase(scene_io::Scene& current_scene, SelectionState& selection,
+                        std::span<const ecs::Entity> entities) {
+    // From the last row up: an undo then brings the roots back in their order.
+    std::vector<ecs::Entity> doomed =
+        in_hierarchy_order(current_scene.registry(), {entities.begin(), entities.end()});
+    std::ranges::reverse(doomed);
+    const Group step(*this);
+    bool erased = false;
+    for (const ecs::Entity entity : doomed) {
+        erased |= erase(current_scene, selection, entity);
+    }
+    return erased;
+}
+
+bool EditHistory::reparent(scene_io::Scene& current_scene, std::span<const ecs::Entity> entities,
+                           ecs::Entity new_parent) {
+    ecs::Registry& registry = current_scene.registry();
+    const std::vector<ecs::Entity> moved =
+        in_hierarchy_order(registry, top_level(registry, entities));
+    if (moved.empty() || !std::ranges::all_of(moved, [&](ecs::Entity entity) {
+            return can_reparent(registry, entity, new_parent);
+        })) {
+        return false;
+    }
+    const Group step(*this);
+    for (const ecs::Entity entity : moved) {
+        static_cast<void>(reparent(current_scene, entity, new_parent));
+    }
+    return true;
+}
+
 bool EditHistory::reparent(scene_io::Scene& current_scene, ecs::Entity entity,
                            ecs::Entity new_parent) {
     ecs::Registry& registry = current_scene.registry();
-    if (!registry.valid(entity) ||
-        (new_parent != ecs::kNullEntity &&
-         (!registry.valid(new_parent) || would_create_cycle(registry, entity, new_parent)))) {
+    if (!can_reparent(registry, entity, new_parent)) {
         return false;
     }
     const ParentSlot before = parent_slot(registry, entity);
@@ -699,6 +788,35 @@ ecs::Entity EditHistory::duplicate(scene_io::Scene& current_scene, SelectionStat
                     .snapshot = capture_subtree(registry, copy),
                     .slot = parent_slot(registry, copy)});
     return copy;
+}
+
+ecs::Entity EditHistory::duplicate(scene_io::Scene& current_scene, SelectionState& selection,
+                                   std::span<const ecs::Entity> sources) {
+    ecs::Registry& registry = current_scene.registry();
+    const ecs::Entity main = sources.empty() ? ecs::kNullEntity : sources.back();
+    const std::vector<ecs::Entity> top = in_hierarchy_order(registry, top_level(registry, sources));
+    const Group step(*this);
+    std::vector<ecs::Entity> copies;
+    ecs::Entity main_copy = ecs::kNullEntity;
+    for (const ecs::Entity source : top) {
+        const ecs::Entity copy = duplicate(current_scene, selection, source);
+        if (copy == ecs::kNullEntity) {
+            continue;
+        }
+        copies.push_back(copy);
+        if (source == main) {
+            main_copy = copy;
+        }
+    }
+    if (copies.empty()) {
+        return ecs::kNullEntity;
+    }
+    if (main_copy != ecs::kNullEntity) {
+        copies.push_back(main_copy); // select_all keeps the last of the two
+    }
+    main_copy = copies.back();
+    selection.select_all(registry, std::move(copies));
+    return main_copy;
 }
 
 ecs::Entity EditHistory::insert_subtree(scene_io::Scene& current_scene, SelectionState& selection,
@@ -728,18 +846,37 @@ bool EditHistory::redo(scene_io::Scene& current_scene, SelectionState& selection
 void EditHistory::clear() noexcept {
     undo_stack_.clear();
     redo_stack_.clear();
+    undo_steps_ = 0;
+    redo_steps_ = 0;
     undo_bytes_ = 0;
     open_edit_ = std::monostate{};
     base_ = ++last_state_;
 }
 
+void EditHistory::begin_group() noexcept {
+    if (group_depth_++ == 0) {
+        group_ = ++last_group_;
+    }
+}
+
+void EditHistory::end_group() noexcept {
+    if (--group_depth_ == 0) {
+        group_ = 0;
+        evict();
+    }
+}
+
 void EditHistory::push(Entry entry) {
     ++pushes_;
     redo_stack_.clear(); // a new edit after an undo starts a new branch
+    redo_steps_ = 0;
     if (auto* open = std::get_if<OpenSettingEdit>(&open_edit_)) {
         open->entry_live = false; // the newest entry is not the open interaction's any more
     }
-    Stored stored{.entry = std::move(entry), .bytes = sizeof(Stored), .state = ++last_state_};
+    Stored stored{.entry = std::move(entry),
+                  .bytes = sizeof(Stored),
+                  .state = ++last_state_,
+                  .group = group_};
     stored.bytes += std::visit(
         Overloaded{
             [](const auto&) -> std::size_t { return 0; },
@@ -771,14 +908,27 @@ void EditHistory::push(Entry entry) {
         },
         stored.entry);
     undo_bytes_ += stored.bytes;
+    if (group_ == 0 || undo_stack_.empty() || undo_stack_.back().group != group_) {
+        ++undo_steps_;
+    }
     undo_stack_.push_back(std::move(stored));
+    if (group_ == 0) { // else at its end
+        evict();
+    }
+}
 
-    // Oldest first; the newest entry always stays, even when it alone exceeds the byte bound.
-    while (undo_stack_.size() > 1 &&
-           (undo_stack_.size() > limits_.max_entries || undo_bytes_ > limits_.max_bytes)) {
-        undo_bytes_ -= undo_stack_.front().bytes;
-        base_ = undo_stack_.front().state;
-        undo_stack_.pop_front();
+// Whole steps, the oldest first; the newest always stays, even when it alone exceeds the byte
+// bound.
+void EditHistory::evict() noexcept {
+    while (undo_steps_ > 1 &&
+           (undo_steps_ > limits_.max_entries || undo_bytes_ > limits_.max_bytes)) {
+        const std::uint64_t group = undo_stack_.front().group;
+        do {
+            undo_bytes_ -= undo_stack_.front().bytes;
+            base_ = undo_stack_.front().state;
+            undo_stack_.pop_front();
+        } while (group != 0 && undo_stack_.front().group == group);
+        --undo_steps_;
     }
 }
 
@@ -790,6 +940,60 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
     if (undoing ? undo_stack_.empty() : redo_stack_.empty()) {
         return false;
     }
+    const auto next_group = [&]() -> std::uint64_t {
+        if (undoing) {
+            return undo_stack_.empty() ? 0 : undo_stack_.back().group;
+        }
+        return redo_stack_.empty() ? 0 : redo_stack_.back().group;
+    };
+    const std::uint64_t group = next_group();
+    std::vector<ecs::Entity> affected;
+    std::size_t done = 0;
+    do {
+        if (!replay_entry(current_scene, undoing, affected)) {
+            for (; done > 0; --done) {
+                static_cast<void>(replay_entry(current_scene, !undoing, affected));
+            }
+            AURORE_LOG_ERROR(
+                "Editor",
+                "Edit history: an entry could not be replayed at {} (its entities are no "
+                "longer valid or a material could not be applied); the history is "
+                "cleared and nothing was changed",
+                undoing ? "undo" : "redo");
+            clear();
+            return false;
+        }
+        ++done;
+    } while (group != 0 && next_group() == group);
+    undo_steps_ = undoing ? undo_steps_ - 1 : undo_steps_ + 1;
+    redo_steps_ = undoing ? redo_steps_ + 1 : redo_steps_ - 1;
+
+    if (undoing) {
+        std::ranges::reverse(affected); // the main entity was recorded last
+    }
+    const bool any = !affected.empty();
+    std::erase(affected, ecs::kNullEntity);
+    if (!affected.empty()) {
+        const ecs::Entity main = affected.back();
+        const bool alone = affected.size() == 1;
+        if (!std::ranges::all_of(affected, [&](ecs::Entity e) { return selection.contains(e); })) {
+            selection.select_all(registry, std::move(affected));
+        } else if (alone) { // a group in it leaves the main entity as it is
+            selection.focus(registry, main);
+        }
+    } else if (any) {
+        // The entities are gone, so nothing stays selected (the ADR's "else clears"), whatever was
+        // selected before.
+        selection.clear();
+    }
+    AURORE_LOG_INFO("Editor", "{} applied ({} undo, {} redo remaining)", undoing ? "Undo" : "Redo",
+                    undo_steps_, redo_steps_);
+    return true;
+}
+
+bool EditHistory::replay_entry(scene_io::Scene& current_scene, bool undoing,
+                               std::vector<ecs::Entity>& affected) {
+    ecs::Registry& registry = current_scene.registry();
     Stored& stored = undoing ? undo_stack_.back() : redo_stack_.back();
 
     std::vector<HandleRemap> remap;
@@ -802,7 +1006,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     return false;
                 }
                 registry.get<Component>(edit.entity) = undoing ? edit.before : edit.after;
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](NameEdit& edit) {
@@ -811,7 +1015,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                 }
                 const std::optional<std::string>& value = undoing ? edit.before : edit.after;
                 static_cast<void>(set_entity_name(registry, edit.entity, value.value_or("")));
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](PhysicsEdit& edit) {
@@ -819,7 +1023,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     return false;
                 }
                 apply_physics(registry, edit.entity, undoing ? edit.before : edit.after);
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](TerrainEdit& edit) {
@@ -837,7 +1041,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     write_optional(registry, edit.entity, target);
                 }
                 write_plant_heights(registry, edit.plants.changes, edit.plants.vegetation, undoing);
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](TerrainHeightsEdit& edit) {
@@ -862,7 +1066,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                                       ((std::size_t{edit.rect.z} + row) * n) + edit.rect.x));
                 }
                 write_plant_heights(registry, edit.plants.changes, edit.plants.vegetation, undoing);
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](VegetationEdit& edit) {
@@ -879,7 +1083,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                 } else {
                     write_optional(registry, edit.entity, target);
                 }
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](VegetationInstancesEdit& edit) {
@@ -925,7 +1129,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     rebuilt.insert(rebuilt.end(), edit.added.begin(), edit.added.end());
                     instances = std::move(rebuilt);
                 }
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](TerrainWeightsEdit& edit) {
@@ -952,7 +1156,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                             static_cast<std::ptrdiff_t>(
                                 (((std::size_t{edit.rect.z} + row) * n) + edit.rect.x) * kLayers));
                 }
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](MaterialAssignmentEdit& edit) {
@@ -970,7 +1174,7 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     registry.emplace<world::MaterialRef>(edit.entity,
                                                          world::MaterialRef{.material = target});
                 }
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](MaterialEdit& edit) {
@@ -990,17 +1194,13 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     return false;
                 }
                 place_child(current_scene, edit.entity, target);
-                selection.focus(registry, edit.entity);
+                affected.push_back(edit.entity);
                 return true;
             },
             [&](InsertEdit& edit) {
                 if (undoing) {
-                    // The subtree is gone: no entity is affected any more, so nothing stays
-                    // selected (the ADR's "else clears"), whatever was selected before.
                     const bool removed = destroy_subtree(current_scene, edit.root);
-                    if (removed) {
-                        selection.clear();
-                    }
+                    affected.push_back(ecs::kNullEntity);
                     return removed;
                 }
                 if (!valid_or_null(registry, edit.slot.parent) ||
@@ -1009,15 +1209,13 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                 }
                 const ecs::Entity created = restore_subtree(current_scene, edit.snapshot, remap);
                 place_child(current_scene, created, edit.slot);
-                selection.select(registry, created);
+                affected.push_back(created);
                 return true;
             },
             [&](DeleteEdit& edit) {
                 if (!undoing) {
                     const bool removed = delete_entity(current_scene, edit.entity);
-                    if (removed) {
-                        selection.clear();
-                    }
+                    affected.push_back(ecs::kNullEntity);
                     return removed;
                 }
                 bool ready = valid_or_null(registry, edit.slot.parent);
@@ -1035,19 +1233,13 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
                     current_scene.set_parent(child, restored);
                 }
                 place_child(current_scene, restored, edit.slot);
-                selection.select(registry, restored);
+                affected.push_back(restored);
                 return true;
             },
         },
         stored.entry);
 
     if (!applied) {
-        AURORE_LOG_ERROR("Editor",
-                         "Edit history: an entry could not be replayed at {} (its entities are no "
-                         "longer valid or a material could not be applied); the history is "
-                         "cleared and nothing was changed",
-                         undoing ? "undo" : "redo");
-        clear();
         return false;
     }
 
@@ -1062,8 +1254,6 @@ bool EditHistory::replay(scene_io::Scene& current_scene, SelectionState& selecti
         undo_stack_.push_back(std::move(moved));
     }
     rewrite_handles(remap);
-    AURORE_LOG_INFO("Editor", "{} applied ({} undo, {} redo remaining)", undoing ? "Undo" : "Redo",
-                    undo_stack_.size(), redo_stack_.size());
     return true;
 }
 

@@ -39,7 +39,8 @@ struct ButtonOptions {
 
 // With nothing before "##" only the icon shows. Returns whether it was clicked.
 bool button(const char* label, const ButtonOptions& options = {});
-bool checkbox(const char* label, bool& value);
+// `mixed`, here and below: what is edited together differs, so a dash stands for the value.
+bool checkbox(const char* label, bool& value, bool mixed = false);
 // One of several, side by side and on the next line where the room ends.
 bool choice(const char* id, std::span<const char* const> names, std::size_t& chosen);
 
@@ -55,6 +56,7 @@ struct NumberOptions {
     const char* unit = "";
     bool logarithmic = false;    // finer near zero
     bool keep_precision = false; // a drag does not round to the decimals shown
+    unsigned mixed = 0;          // bit i for the number i
 };
 
 // A number changed by dragging, or typed after a double click or a click with Ctrl (Cmd).
@@ -67,6 +69,9 @@ bool number(const char* label, std::uint32_t& value);
 
 // Edits the zero-terminated UTF-8 text in `buffer`; `hint` shows while it is empty.
 bool text_field(const char* label, std::span<char> buffer, const char* hint = "");
+
+// In the place of a value that differs among what is edited together.
+inline constexpr const char* kMixed = "\xE2\x80\x94";
 
 // A list that opens under the field that shows `current`; its content is options.
 Scope combo(const char* label, std::string_view current);
@@ -81,7 +86,8 @@ enum class ColorNumbers : std::uint8_t {
 
 // Edits a linear colour of three or four channels. The numbers are the linear values; the swatch
 // and its picker show the colour as the display does. Returns whether `channels` changed.
-bool color_edit(const char* label, std::span<float> channels, ColorNumbers numbers, bool picker);
+bool color_edit(const char* label, std::span<float> channels, ColorNumbers numbers, bool picker,
+                bool mixed = false);
 
 // The header of a part of a panel, open at first. Returns whether to draw what follows it.
 bool section(const char* label);

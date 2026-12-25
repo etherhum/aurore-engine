@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -120,6 +121,11 @@ bool delete_entity(scene_io::Scene& current_scene, ecs::Entity entity);
 [[nodiscard]] std::vector<ecs::Entity> root_entities(ecs::Registry& registry);
 // Every entity of the Hierarchy in the order of its rows, all of them open.
 [[nodiscard]] std::vector<ecs::Entity> hierarchy_order(ecs::Registry& registry);
+
+// `entities` in their order, without those that have an ancestor among them: what is done to it
+// reaches them already.
+[[nodiscard]] std::vector<ecs::Entity> top_level(const ecs::Registry& registry,
+                                                 std::span<const ecs::Entity> entities);
 
 // Subtree duplicate: the source and all descendants, copy root attached as the last child of the
 // source's parent (or a root), local transforms unchanged, root name "<name> (Copy)" when named,

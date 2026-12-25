@@ -141,7 +141,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error or warning in the log), on the starter scene: Select All (38 entities), its window capture, the frame of the group, Play, Stop, a delete and its undo. Not run: a Cmd click in the view with a real mouse (its logic is tested), and the editor on Windows (T012). Until T010 the actions on a group act on its main entity.
   PR: https://github.com/etherhum/aurore-engine/pull/59
 
-- [ ] T010 — Edit several entities in one step.
+- [x] T010 — Edit several entities in one step.
   Weight: heavy
   Host: mac
   Depends on: T009
@@ -150,6 +150,9 @@ Status: APPROVED
   Read: editor/gizmo.cpp, editor/entity_ops.cpp, editor/edit_history.cpp, plan.md "Design".
   Acceptance: Each action is one undo step and restores every value exactly. A child of a selected parent moves once. A changed field is written to all the selected entities that have it, the others keep theirs.
   Validation: M with -L editor, U, P.
+  Evidence: 2026-12-25, M2 Pro, 29e76681. The whole suite ran once: one failure, a new test that expected an order of the roots. After its correction and a last change (a group is deleted from the last row up), the 757 tests with the label editor pass, and the format; clang-tidy on the changed files too, after two findings were fixed. New cases: a move, a rotation and a scaling of a group with a simulated pointer, delete, duplicate, reparent, fields that differ, exact values after an undo, a step that cannot be replayed.
+  In the real editor (Metal validation on, no error in the log), on the starter scene: Select All (38 entities) with dashes in the Inspector, duplicate, delete, undo and redo, with window captures. Not run: a drag of a group with a real mouse (tested with a simulated pointer), and the editor on Windows (T012).
+  PR: https://github.com/etherhum/aurore-engine/pull/60
 
 - [ ] T011 — Find and run commands from a palette.
   Weight: light
