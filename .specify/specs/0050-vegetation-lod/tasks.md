@@ -11,7 +11,7 @@ Status: APPROVED
 
 ## Atomic tasks
 
-- [ ] T001 — Make simplified versions of a plant.
+- [x] T001 — Make simplified versions of a plant.
   Weight: heavy
   Host: mac
   Depends on: none
@@ -20,6 +20,10 @@ Status: APPROVED
   Read: engine/assets/include/aurore/assets/mesh_data.hpp, engine/assets/include/aurore/assets/gltf_mesh_importer.hpp, vcpkg.json, ADR-0002.
   Acceptance: The five plant models of the Sandbox get versions near 1/4, 1/16 and 1/64 of their triangles, or a stated reason to stop. The area of the foliage stays within 10%. The same input gives the same bytes. An image shows each version beside the original at its distance. The time in Release and Debug is recorded.
   Validation: M with -L assets, P.
+  Evidence: 2026-12-25, code of d8a29297, M2 Pro, macos-debug: `ctest -L assets` 307/307. The whole suite passed (1576/1576) just before the last small edits (two clang-tidy findings, a guard for a part without area, comments, the copy of the DLL on Windows). Format and clang-tidy on the two new sources are clean. Same bytes on a second run for the five models.
+  Versions, times in Release and Debug, and the image are in research.md, "The versions (T001)". The trunk, most dandelions and ferns and the wood of the firs stop early: their area would change by more than 10%, or fewer than 16 triangles would remain. Fir twigs are about 10% darker from 1/16, for T004 to judge.
+  Not run locally: Windows and the sanitizers (CI of the PR). Internal choice: large pieces go last and keep their size (plan.md, "Making them").
+  PR: https://github.com/etherhum/aurore-engine/pull/64
 
 - [ ] T002 — Load the versions in the background and cache them.
   Weight: heavy

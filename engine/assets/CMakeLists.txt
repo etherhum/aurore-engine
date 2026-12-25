@@ -19,6 +19,7 @@ add_library(aurore_assets STATIC
     src/project.cpp
     src/gltf_mesh_importer.cpp
     src/tangent_generation.cpp
+    src/plant_versions.cpp
     src/texture_asset.cpp
     src/environment_asset.cpp
     src/height_image.cpp
@@ -40,6 +41,7 @@ target_link_libraries(aurore_assets
     PRIVATE
         aurore_stb_image
         mikktspace::mikktspace
+        meshoptimizer::meshoptimizer
 )
 
 target_compile_features(aurore_assets PUBLIC cxx_std_23)

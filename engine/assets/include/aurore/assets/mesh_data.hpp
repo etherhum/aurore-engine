@@ -53,15 +53,27 @@ static_assert(offsetof(MeshAttributeVertex, normal) == 0);
 static_assert(offsetof(MeshAttributeVertex, uv) == 12);
 static_assert(offsetof(MeshAttributeVertex, tangent) == 20);
 
+// A simplified version of one sub-mesh (ADR-0053): a range of the same index array. `error` is how
+// far, in metres, its surface may be from the original's; it grows from one version to the next.
+struct MeshVersion {
+    std::uint32_t sub_mesh = 0; // index in `MeshData::sub_meshes`
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    float error = 0.0F;
+};
+
 // The CPU form of an imported mesh (ADR-0045 Decision 4): the two vertex streams (the same vertex
 // order and count), 32-bit indices, a non-empty `sub_meshes` table sorted strictly ascending by
 // `first_index`, and `bounds`, the union of the sub-meshes' bounds (invalid if any of them is).
+// `versions` is empty unless `add_plant_versions` filled it: sorted by sub-mesh, then from the
+// finest version to the coarsest, without the original. Their indices follow the sub-meshes'.
 struct MeshData {
     std::vector<std::array<float, 3>> positions;
     std::vector<MeshAttributeVertex> attributes;
     std::vector<std::uint32_t> indices;
     std::vector<SubMesh> sub_meshes;
     MeshBounds bounds{};
+    std::vector<MeshVersion> versions;
 };
 
 // One node of an imported model's hierarchy (ADR-0019 section 3), local to its

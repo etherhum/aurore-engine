@@ -26,6 +26,7 @@
       "features": [{ "name": "rtti", "platform": "osx" }]
     },
     "mikktspace",
+    "meshoptimizer",
     { "name": "gameinput", "platform": "windows" },
     { "name": "sdl3", "platform": "osx" },
     { "name": "metal-cpp", "platform": "osx" },

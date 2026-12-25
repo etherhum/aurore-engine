@@ -6,7 +6,8 @@ Status: APPROVED (2026-12-24) — [decision batch](spec.md#decisions), [ADR-0053
 
 - **Versions.** Up to four per part of a plant: the original, then about 1/4, 1/16 and 1/64 of its triangles. A part stops earlier when a step no longer helps. T001 may move the steps with images as evidence.
 - **Making them.** In `assets`, on the CPU, without the RHI. Surfaces go through `meshopt_simplifyWithAttributes`. When a part has many separate pieces and the simplifier stops short,
-  a stable share of the pieces goes and the others grow by √(1/λ) around their own centre. Each version records its error in metres. The result is the same bytes for the same input on one host.
+  a stable share of the pieces goes and the others grow by √(1/λ) around their own centre. Pieces more than four times as large as the typical one, such as the twigs of the fir, go last and keep their size (T001).
+  A part has no version whose area differs by more than 10%. Each version records its error in metres. The result is the same bytes for the same input on one host.
 - **Buffers.** Simplified surfaces reuse the original vertices; enlarged leaves add their own. All versions of a mesh share its three buffers. `first_index`, which scenes store, does not change.
 - **Cache.** `~/Library/Caches/Aurore/` on macOS, `%LOCALAPPDATA%\Aurore\Cache\` on Windows. The name of a file holds the content hash of the source, the algorithm version and the settings. Written to a temporary file, then renamed.
   A file that is missing, short, damaged or of another version is made again. A plant draws its original version until the others are ready.

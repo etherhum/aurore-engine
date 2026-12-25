@@ -160,14 +160,17 @@ add_subdirectory(tools/gpu_layout_gen)
 
 # Concrete engine modules and the consumer umbrella target.
 find_package(enkiTS CONFIG REQUIRED)
+# meshoptimizer (0050:T001, ADR-0053, human-approved 2026-12-24): MIT, linked only by aurore_assets.
+find_package(meshoptimizer CONFIG REQUIRED)
 
 # vcpkg app-local picks debug/bin for Debug even when the sanitizer presets
-# map imports to Release (/MD). Both enkiTS DLLs have the same basename.
+# map imports to Release (/MD). The DLLs of enkiTS and of meshoptimizer have the same name in both.
 function(aurore_stage_jobs_runtime target)
     if (WIN32 AND (AURORE_ENABLE_ASAN OR AURORE_ENABLE_UBSAN))
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:enkiTS::enkiTS>" "$<TARGET_FILE_DIR:${target}>"
+                "$<TARGET_FILE:enkiTS::enkiTS>" "$<TARGET_FILE:meshoptimizer::meshoptimizer>"
+                "$<TARGET_FILE_DIR:${target}>"
             VERBATIM)
     endif()
 endfunction()
