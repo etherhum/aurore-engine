@@ -167,7 +167,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error or warning in the log), on the starter scene: the palette opened by its command, with a window capture of its rows, keys and reasons. Not run: the chord on a real keyboard, and the editor on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/61
 
-- [ ] T012 — Prove the interface on Windows.
+- [~] T012 — Prove the interface on Windows.
   Weight: light
   Host: windows
   Depends on: T006, T010, T011
