@@ -3,7 +3,7 @@
 macOS is the secondary development and portable CPU test platform ([ADR-0047](../decisions/ADR-0047-cross-platform-foundations.md)).
 Windows stays primary: [windows.md](windows.md). This page covers the toolchain, its probe and the
 build of the engine modules, the [editor](#editor), the shader tools, the CLI and the [samples](#samples). The Metal backend implements the whole RHI and passes the GPU conformance suite (M47).
-Since M48 the editor, scenarios, golden images and samples run on the Mac too. Its [frame times](../performance/mac-frame-times.md) are recorded: the three vegetation scenes stay far from 120 frames per second.
+Since M48 the editor, scenarios, golden images and samples run on the Mac too. Its [frame times](../performance/mac-frame-times.md) are recorded: all nine golden scenes hold 120 frames per second.
 
 ## Requirements
 

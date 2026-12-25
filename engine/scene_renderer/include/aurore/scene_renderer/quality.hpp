@@ -48,9 +48,9 @@ struct TerrainQuality {
 struct VegetationQuality {
     float distance_scale = 1.0F; // of each plant type's draw distance
     // How far a simplified version may be from the original (ADR-0053): in the main view in pixels,
-    // in a shadow cascade in its texels.
+    // in a shadow cascade in its texels, whose size follows the level already.
     float version_error_pixels = 1.0F;
-    float shadow_version_error_texels = 1.0F;
+    float shadow_version_error_texels = 1.5F;
     friend bool operator==(const VegetationQuality&, const VegetationQuality&) = default;
 };
 

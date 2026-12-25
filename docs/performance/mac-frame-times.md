@@ -2,7 +2,8 @@
 
 0049:T007, 2026-12-24, revision `aa833f0c`. MacBook Pro M2 Pro (19 GPU cores, 16 GB) on battery, macOS 27.3.1, `macos-release`, validation off, quality High (`grass_low`: Low).
 
-**Six of the nine scenes stay far under the 8.33 ms of 120 frames per second at full density. The three vegetation scenes miss it by 3 to 6 times**, on Low too.
+**All nine scenes stay under the 8.33 ms of 120 frames per second at full density.** The three vegetation scenes were 6 to 8 times slower before their plants had simplified versions
+([0050:T004](../../.specify/specs/0050-vegetation-lod/tasks.md)): their rows are of 2026-12-26, on AC power, three runs per size. The others are unchanged.
 
 Median GPU time of a frame in ms, with the lowest and highest run in brackets. 2462x1184 is every pixel of the default viewport.
 
@@ -14,14 +15,14 @@ Median GPU time of a frame in ms, with the lowest and highest run in brackets. 2
 | clusters | 1.76 (1.75-1.77) | 2.33 (2.31-2.34) | 0.0, 0.3 | yes |
 | courtyard | 1.03 (1.03-1.03) | 1.23 (1.23-1.23) | 0.1, 0.8 | yes |
 | terrain | 3.62 (3.60-3.63) | 4.94 (4.91-5.14) | 0.0, 2.7 | yes |
-| grass_low | 25.18 (22.20-25.80) | 28.03 (24.74-28.17) | 17.3, 7.1 | **no** |
-| grass | 40.54 (40.15-46.39) | 47.06 (43.01-49.89) | 33.5, 8.0 | **no** |
-| foliage | 40.75 (36.00-42.15) | 43.73 (38.77-44.47) | 30.0, 7.3 | **no** |
+| grass_low | 2.95 (2.90-2.98) | 3.31 (3.30-3.31) | 0.6, 1.7 | yes |
+| grass | 5.07 (5.05-5.49) | 5.83 (5.82-6.56) | 1.4, 1.8 | yes |
+| foliage | 6.34 (6.30-6.39) | 7.53 (7.02-7.60) | 1.2, 3.1 | yes |
 
-- **The two largest costs** are the shadow cascades with plants, then the main pass. In `grass` and `foliage`, the two far cascades take 20 to 22 ms alone.
-- **In the visible editor**, the Renderer tab shows `foliage` at 22 frames per second and `fog` at 119. The plain Viewport tab holds 119 on `foliage`: it draws no shadows, grass or plants.
+- **Before the simplified versions**, `grass_low`, `grass` and `foliage` took 28.0, 47.1 and 43.7 ms at 2462x1184: 17 to 34 ms went to the shadows of the plants.
+- **The limits** of a version's error are 2, 1.5, 1 and 0.5 pixels from Low to Ultra, and 1.5 shadow map texels (Ultra: 1). At High, 1 texel costs 0.7 ms more in `foliage`, where one run of three then missed the goal.
 - **CPU:** 0.2 to 1.6 ms per frame, never the limit. Recording the indirect draws takes 8 to 12 µs for 53 to 64 draws (34 µs in `grass_low` at full density), so it needs no work.
-- **GPU memory:** 406 to 696 MiB at 1080p, 454 to 757 MiB at full density.
+- **GPU memory:** 406 to 696 MiB at 1080p, 454 to 757 MiB at full density. Measured before the plants had simplified versions, which add to the vegetation scenes.
 
 ## Method
 

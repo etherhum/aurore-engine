@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M50
 - Feature: 0050-vegetation-lod
-- Task: 0050:T003
+- Task: 0050:T004
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0050-t003-plant-lod
-- Integration base: ad59731f4c63c2e9921362ccc96dd2e310af0e4f
+- Phase: implementation
+- Branch: feature/0050-t004-plant-limits
+- Integration base: 0a36ad3c50dd97c06f44981a56e77be5a39348aa
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0050:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t003-plant-lod`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0050:T004 (Set the limits for 120 frames per second) [Host: mac] on branch `feature/0050-t004-plant-limits`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0050:T003's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0050-t003-plant-lod`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0050:T004 (Set the limits for 120 frames per second) [Host: mac] on branch `feature/0050-t004-plant-limits`.

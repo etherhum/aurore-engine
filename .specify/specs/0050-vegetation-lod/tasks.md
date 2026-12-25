@@ -53,7 +53,7 @@ Status: APPROVED
   Not run: Windows (T005). Picking was checked through the entity that each instance carries, and the wind through its unchanged vertex stages, not by hand.
   PR: https://github.com/etherhum/aurore-engine/pull/66
 
-- [ ] T004 — Set the limits for 120 frames per second.
+- [~] T004 — Set the limits for 120 frames per second.
   Weight: light
   Host: mac
   Depends on: T003
