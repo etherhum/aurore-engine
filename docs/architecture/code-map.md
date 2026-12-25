@@ -51,16 +51,16 @@ removes or relinks modules or moves much code); the rest is hand-written.
 | `shadows` | core, gpu_layouts, rhi, render_graph | 3 | 198 | 3k |
 | `simulation` | ecs, world, physics, input | 10 | 1460 | 17k |
 | `stb_image` | - | 1 | 7 | <1k |
-| `world` | core, ecs, physics_types | 19 | 1897 | 24k |
+| `world` | core, ecs, physics_types | 21 | 2502 | 31k |
 
 ### Other trees
 
 | Tree | Files | Lines | Tokens |
 |---|---|---|---|
-| `editor/` | 185 | 27187 | 329k |
+| `editor/` | 192 | 26603 | 319k |
 | `tools/` | 38 | 4135 | 47k |
 | `samples/` | 6 | 1942 | 27k |
-| `tests/` | 217 | 67351 | 855k |
+| `tests/` | 219 | 67690 | 860k |
 | `shaders/` | 67 | 4761 | 63k |
 
 ### Most-included project headers
@@ -69,15 +69,15 @@ Changing one needs a grep of its includers.
 
 | Header | Including files |
 |---|---|
-| `aurore/world/components.hpp` | 90 |
-| `aurore/scene_io/scene.hpp` | 73 |
-| `aurore/core/logging.hpp` | 63 |
+| `aurore/world/components.hpp` | 95 |
+| `aurore/scene_io/scene.hpp` | 74 |
+| `aurore/core/logging.hpp` | 64 |
 | `aurore/core/utf8.hpp` | 58 |
 | `aurore/core/asset_id.hpp` | 56 |
+| `editor/edit_history.hpp` | 56 |
+| `aurore/ecs/registry.hpp` | 55 |
 | `aurore/rhi/device.hpp` | 55 |
-| `aurore/ecs/registry.hpp` | 53 |
-| `aurore/core/math.hpp` | 51 |
-| `editor/edit_history.hpp` | 51 |
+| `aurore/core/math.hpp` | 52 |
 | `editor/selection_state.hpp` | 46 |
 | `aurore/ecs/view.hpp` | 42 |
 | `editor/scene_assets.hpp` | 38 |
@@ -89,8 +89,7 @@ Read these in ranges.
 | File | Lines |
 |---|---|
 | `editor/editor_app.cpp` | 2052 |
-| `editor/inspector_panel.cpp` | 1534 |
-| `editor/edit_history.cpp` | 1283 |
+| `editor/edit_history.cpp` | 1127 |
 | `engine/rhi/vulkan/src/vulkan_resources.cpp` | 1068 |
 | `engine/assets/src/gltf_mesh_importer.cpp` | 961 |
 | `engine/residency/src/residency_manager.cpp` | 958 |
@@ -100,6 +99,7 @@ Read these in ranges.
 | `engine/rhi/vulkan/src/vulkan_device.cpp` | 766 |
 | `engine/scene_io/src/scene.cpp` | 718 |
 | `engine/scene_io/src/component_serialization.cpp` | 625 |
+| `editor/kit/widgets.cpp` | 613 |
 
 <!-- code-map:generated:end -->
 
