@@ -82,8 +82,9 @@ void log_terrain_result(const TerrainAuthoringResult& result) {
 // generator with Regenerate and Import Height Map, the slope and height rules with Apply Rules, the
 // four layers (maps, tiling, contrast, triplanar) and its removal. The data actions are disabled
 // with the Play refusal while playing (Play never changes terrain data).
-bool draw_terrain_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
-                            MaterialInspectorContext& context) {
+bool draw_terrain_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,
+                            EditHistory& history, MaterialInspectorContext& context) {
+    const ecs::Entity entity = entities.back(); // a scene uses one
     if (const std::optional<std::string> message = terrain_status_message(registry, entity)) {
         kit::paragraph(*message, kit::style().warning);
     }

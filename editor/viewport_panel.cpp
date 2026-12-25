@@ -372,7 +372,7 @@ void ViewportPanel::draw_panel(scene_io::Scene& current_scene, const SelectionVi
         // The gizmo is drawn into the current window, over the image and not the whole panel.
         bool gizmo_owns_pointer = false;
         if (image.visible && !terrain_tool.active) {
-            gizmo_owns_pointer = draw_viewport_gizmo(current_scene, selected.main, view, projection,
+            gizmo_owns_pointer = draw_viewport_gizmo(current_scene, selected.all, view, projection,
                                                      area, gizmo, history);
         }
 

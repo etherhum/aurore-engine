@@ -163,6 +163,7 @@ add_executable(aurore_cpu_tests
     test_editor_entity_name.cpp
     test_editor_edit_history.cpp
     test_editor_entity_ops.cpp
+    test_editor_group_edit.cpp
     test_editor_play_session.cpp
     test_editor_play_editing.cpp
     test_editor_play_input.cpp

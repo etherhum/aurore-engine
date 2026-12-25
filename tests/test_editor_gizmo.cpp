@@ -14,6 +14,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
+#include <vector>
 
 #include "../editor/edit_history.hpp"
 #include "../editor/entity_ops.hpp"
@@ -43,6 +44,7 @@ struct Stage {
     editor::EditHistory history;
     aurore::ecs::Entity parent;
     aurore::ecs::Entity child;
+    std::vector<aurore::ecs::Entity> selected; // the child alone, unless a test adds others before
     kit::GizmoOptions options;
     aurore::core::Camera camera{
         .position = {0.0F, 0.0F, 10.0F}, .target = {0.0F, 0.0F, 0.0F}, .aspect = 1.0F};
@@ -58,6 +60,7 @@ struct Stage {
         io.DeltaTime = 1.0F / 60.0F;
         parent = editor::create_entity(scene, aurore::ecs::kNullEntity);
         child = editor::create_entity(scene, parent);
+        selected = {child};
         auto& registry = scene.registry();
         registry.get<world::Transform>(parent).scale = {3.0F, 1.0F, 1.0F};
         world::Transform& own = transform();
@@ -92,7 +95,7 @@ struct Stage {
         {
             const kit::Scope window = kit::window("View");
             owns_pointer = editor::draw_viewport_gizmo(
-                scene, child, camera.view(), projection,
+                scene, selected, camera.view(), projection,
                 {.min_x = 0.0F, .min_y = 0.0F, .max_x = kSize, .max_y = kSize}, options, history);
         }
         kit::end_frame();
@@ -221,4 +224,69 @@ TEST_CASE("the select tool has no handles", "[editor][ui][gizmo]") {
     }
     CHECK(stage.history.undo_count() == 0);
     CHECK(editor::gizmo_options({.tool = GizmoTool::None, .snap = true}, true).snap == 0.0F);
+}
+
+TEST_CASE("the handles take a group along around the main entity", "[editor][ui][gizmo][group]") {
+    Stage stage;
+    auto& registry = stage.scene.registry();
+    // A root of its own, and a grandchild that follows the child without a change of its own.
+    const aurore::ecs::Entity other = editor::create_entity(stage.scene, aurore::ecs::kNullEntity);
+    const aurore::ecs::Entity grandchild = editor::create_entity(stage.scene, stage.child);
+    registry.get<world::Transform>(other).position = {-1.5F, 1.25F, 0.5F};
+    registry.get<world::Transform>(other).scale = {2.0F, 2.0F, 2.0F};
+    registry.get<world::Transform>(grandchild).position = {0.1F, 0.2F, 0.3F};
+    stage.selected = {other, grandchild, stage.child};
+    stage.selection.select_all(registry, stage.selected);
+    stage.frame({50.0F, 50.0F}, false);
+    const auto at = [&](aurore::ecs::Entity entity) {
+        return Vec3(registry.get<world::WorldTransform>(entity).matrix[3]);
+    };
+    const auto same = [](const world::Transform& a, const world::Transform& b) {
+        return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale;
+    };
+    const world::Transform child_before = stage.transform();
+    const world::Transform other_before = registry.get<world::Transform>(other);
+    const world::Transform grandchild_before = registry.get<world::Transform>(grandchild);
+    const Vec3 pivot = stage.place();
+    const Vec3 arm = at(other) - pivot;
+
+    SECTION("a move") {
+        stage.options = {.tool = GizmoTool::Move, .local = true};
+        stage.drag(stage.around(kTilt, 35.0F), stage.around(kTilt, 95.0F));
+        CHECK(glm::length(stage.place() - pivot) > 0.2F);
+        CHECK(near(at(other) - stage.place(), arm, 1e-5F));
+        CHECK(registry.get<world::Transform>(other).rotation == other_before.rotation);
+    }
+    SECTION("a rotation") {
+        stage.options = {.tool = GizmoTool::Rotate, .local = true, .snap = 15.0F};
+        float radius = 30.0F;
+        for (int step = 0; step < 60 && !stage.owns_pointer; ++step) {
+            radius += 2.0F;
+            stage.frame(stage.around(1.2F, radius), false);
+            stage.frame(stage.around(1.2F, radius), false);
+        }
+        stage.drag(stage.around(1.2F, radius), stage.around(1.2F + glm::radians(41.0F), radius));
+        const glm::quat turn = glm::angleAxis(glm::radians(45.0F), Vec3{0.0F, 0.0F, 1.0F});
+        CHECK(stage.place() == pivot);
+        CHECK(near(at(other) - pivot, turn * arm));
+        CHECK(near(registry.get<world::Transform>(other).rotation, turn));
+        CHECK(registry.get<world::Transform>(other).scale == other_before.scale);
+    }
+    SECTION("a scaling") {
+        stage.options = {.tool = GizmoTool::Scale, .local = true, .snap = 0.1F};
+        stage.drag(stage.around(kTilt, 35.0F), stage.around(kTilt, 60.0F));
+        const float factor = stage.transform().scale.x / child_before.scale.x;
+        CHECK(factor > 1.09F);
+        CHECK(stage.place() == pivot);
+        const Vec3 axis{std::cos(kTilt), std::sin(kTilt), 0.0F};
+        CHECK(near(at(other) - pivot, arm + (axis * glm::dot(arm, axis) * (factor - 1.0F))));
+        CHECK(near(registry.get<world::Transform>(other).scale, {2.0F * factor, 2.0F, 2.0F}));
+        CHECK(registry.get<world::Transform>(other).rotation == other_before.rotation);
+    }
+    CHECK(same(registry.get<world::Transform>(grandchild), grandchild_before));
+    CHECK(stage.history.undo_count() == 1);
+    REQUIRE(stage.history.undo(stage.scene, stage.selection));
+    CHECK(same(stage.transform(), child_before));
+    CHECK(same(registry.get<world::Transform>(other), other_before));
+    CHECK(stage.selection.all(registry).size() == 3);
 }

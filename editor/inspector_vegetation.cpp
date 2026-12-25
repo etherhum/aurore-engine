@@ -99,8 +99,9 @@ void log_vegetation_result(const VegetationAuthoringResult& result) {
 // The vegetation (ADR-0037 sections 4-7): why it is not drawn, its counts, the scene wind, the
 // grass, the plant brush, the plant types with their rules, the scatter actions and its removal.
 // The data actions are disabled with the Play refusal while playing.
-bool draw_vegetation_inspector(ecs::Registry& registry, ecs::Entity entity, EditHistory& history,
-                               MaterialInspectorContext& context) {
+bool draw_vegetation_inspector(ecs::Registry& registry, std::span<const ecs::Entity> entities,
+                               EditHistory& history, MaterialInspectorContext& context) {
+    const ecs::Entity entity = entities.back(); // a scene uses one
     if (const world::VegetationChoice choice = world::choose_vegetation(registry);
         choice.entity != entity) {
         kit::paragraph(

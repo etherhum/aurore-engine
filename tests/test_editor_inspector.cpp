@@ -22,6 +22,7 @@
 #include <imgui_internal.h>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "../editor/edit_history.hpp"
@@ -95,7 +96,7 @@ struct Session {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
         ImGui::SetNextWindowSize(ImVec2(kWidth, kHeight));
-        editor::draw_inspector_panel(scene, selection.selected(scene.registry()),
+        editor::draw_inspector_panel(scene, selection.all(scene.registry()),
                                      selection.scene_epoch(), history, context,
                                      {.catalog = database.catalog(), .environment = environment});
         ImGui::Render();
@@ -243,6 +244,68 @@ TEST_CASE("every drag on an entity in the Inspector is at most one undo step", "
     }
 }
 
+TEST_CASE("the Inspector edits a group in one step and leaves the others' values",
+          "[editor][ui][group]") {
+    Session session;
+    aurore::ecs::Registry& registry = session.scene.registry();
+    const auto light = [&](world::LightType type, float x, float intensity) {
+        const Entity entity = editor::create_light(session.scene, aurore::ecs::kNullEntity, type);
+        registry.get<world::Transform>(entity).position = {x, 2.0F * x, 3.0F * x};
+        registry.get<world::Light>(entity).intensity = intensity;
+        return entity;
+    };
+    const Entity first = light(world::LightType::Point, 1.0F, 100.0F);
+    const Entity plain = editor::create_entity(session.scene, aurore::ecs::kNullEntity);
+    const Entity last = light(world::LightType::Point, 2.0F, 200.0F);
+    const std::string before = session.saved();
+    const world::Transform start = registry.get<world::Transform>(first);
+    const float intensity = registry.get<world::Light>(first).intensity;
+    int places = 0;
+    int lights = 0;
+    for (const float x : {40.0F, 105.0F, 170.0F}) {
+        for (int row = 0; row < 40; ++row) {
+            const float y = 30.0F + (static_cast<float>(row) * kRow);
+            CAPTURE(x, y);
+            session.selection.select_all(registry, {first, plain, last});
+            const std::size_t undoable = session.history.undo_count();
+            const world::Transform main = registry.get<world::Transform>(last);
+            session.drag(x, y);
+            if (session.history.undo_count() == undoable) {
+                session.drag(x, y); // opens a section that the first one closed
+            }
+            if (session.history.undo_count() == undoable) {
+                continue;
+            }
+            REQUIRE(session.history.undo_count() == undoable + 1);
+            const world::Transform& one = registry.get<world::Transform>(first);
+            const world::Transform& shown = registry.get<world::Transform>(last);
+            for (int axis = 0; axis < 3; ++axis) {
+                if (shown.position[axis] != main.position[axis]) {
+                    ++places;
+                    CHECK(one.position[axis] == shown.position[axis]);
+                    CHECK(registry.get<world::Transform>(plain).position[axis] ==
+                          shown.position[axis]);
+                } else {
+                    CHECK(one.position[axis] == start.position[axis]);
+                }
+            }
+            if (registry.get<world::Light>(last).intensity != 200.0F) {
+                ++lights;
+                CHECK(registry.get<world::Light>(first).intensity ==
+                      registry.get<world::Light>(last).intensity);
+            } else {
+                CHECK(registry.get<world::Light>(first).intensity == intensity);
+            }
+            CHECK_FALSE(registry.has<world::Light>(plain));
+            REQUIRE(session.history.undo(session.scene, session.selection));
+            REQUIRE(session.saved() == before);
+            session.click_outside();
+        }
+    }
+    CHECK(places >= 3);
+    CHECK(lights >= 1);
+}
+
 TEST_CASE("every drag on the terrain in the Inspector is at most one undo step", "[editor][ui]") {
     Session session;
     REQUIRE(session.scene.load(kScenes / "terrain_scene.json"));
@@ -350,7 +413,7 @@ TEST_CASE("a drag of the gizmo moves the entity along the handle in one undo ste
         {
             const editor::kit::Scope window = editor::kit::window("View");
             owns_pointer = editor::draw_viewport_gizmo(
-                session.scene, entity, camera.view(), projection,
+                session.scene, std::span(&entity, 1), camera.view(), projection,
                 {.min_x = 0.0F, .min_y = 0.0F, .max_x = 2.0F * kMiddle, .max_y = 2.0F * kMiddle},
                 {}, session.history);
         }

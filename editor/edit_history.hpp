@@ -12,8 +12,10 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -151,16 +153,39 @@ public:
     // command's changes out of the preceding drag or scrub.
     void finish_interactions(const ecs::Registry& registry);
 
+    // Makes one step of everything recorded while it lives (0051:T010): one undo takes all of it
+    // back, from the last entry to the first, or nothing. One inside another belongs to it.
+    class Group {
+    public:
+        explicit Group(EditHistory& history) noexcept : history_(history) {
+            history_.begin_group();
+        }
+        ~Group() {
+            history_.end_group();
+        }
+        Group(const Group&) = delete;
+        Group& operator=(const Group&) = delete;
+        Group(Group&&) = delete;
+        Group& operator=(Group&&) = delete;
+
+    private:
+        EditHistory& history_;
+    };
+
     // One interaction (a drag of the gizmo or of a widget, or a typed value) is one entry, whatever
     // it edits (T: see EditTarget). begin captures the present value (or takes the given one,
     // for a widget that may already have changed it this frame). end records one entry if the value
     // changed since, and nothing otherwise, also when its target is gone. At most one interaction
     // of any kind is open: a begin first ends the open one, and so does an undo or a redo. end and
     // edit_open speak of an interaction of T only; cancel drops the open one without recording.
+    // An interaction with several targets is one step, with an entry for each that changed; those
+    // without a value are left out.
     template <typename T>
     void begin_edit(const ecs::Registry& registry, const EditTarget<T>& target);
     template <typename T>
     void begin_edit(const ecs::Registry& registry, const EditTarget<T>& target, const T& before);
+    template <typename T>
+    void begin_edit(const ecs::Registry& registry, std::span<const EditTarget<T>> targets);
     template <typename T> void end_edit(const ecs::Registry& registry);
     void cancel_edit() noexcept;
     template <typename T> [[nodiscard]] bool edit_open() const noexcept {
@@ -273,12 +298,23 @@ public:
     ecs::Entity create_light(scene_io::Scene& current_scene, SelectionState& selection,
                              ecs::Entity parent, world::LightType type);
     bool erase(scene_io::Scene& current_scene, SelectionState& selection, ecs::Entity entity);
+    // Several, as one step. Returns whether there was one to delete.
+    bool erase(scene_io::Scene& current_scene, SelectionState& selection,
+               std::span<const ecs::Entity> entities);
     // Moves `entity` to be the last child of `new_parent` (kNullEntity: a root) and records
     // it. Refused (false, nothing changed or recorded) for an invalid entity or parent, the
     // entity itself, or one of its descendants (KI-0016): that would build a Parent cycle.
     bool reparent(scene_io::Scene& current_scene, ecs::Entity entity, ecs::Entity new_parent);
+    // Several, as one step and in the order of the Hierarchy; one below another stays under it.
+    // Refused as a whole when one of them is.
+    bool reparent(scene_io::Scene& current_scene, std::span<const ecs::Entity> entities,
+                  ecs::Entity new_parent);
     ecs::Entity duplicate(scene_io::Scene& current_scene, SelectionState& selection,
                           ecs::Entity source);
+    // Several, as one step; one below another is copied with it. The copies are selected. Returns
+    // that of the last one, or kNullEntity when there was none to copy.
+    ecs::Entity duplicate(scene_io::Scene& current_scene, SelectionState& selection,
+                          std::span<const ecs::Entity> sources);
     // Instantiates `snapshot` (entity_ops::instantiate_subtree) as the last child of `parent`
     // (kNullEntity or an invalid entity: a root), selects its root and records the whole subtree
     // as ONE entry, so a single undo removes it all and a redo recreates it (an imported model,
@@ -287,9 +323,10 @@ public:
     ecs::Entity insert_subtree(scene_io::Scene& current_scene, SelectionState& selection,
                                const EntitySnapshot& snapshot, ecs::Entity parent);
 
-    // Replays the newest undo entry backwards / the newest redo entry forwards and moves it to
-    // the other stack. The selection follows the affected entity when it exists afterwards and
-    // is cleared when the replay removed entities (undone create/duplicate, redone delete).
+    // Replays the newest undo step backwards / the newest redo step forwards and moves it to
+    // the other stack. The selection follows the affected entities that exist afterwards (it stays
+    // when they are all in it) and is cleared when the replay left none (undone create/duplicate,
+    // redone delete).
     // An interaction still open is ended first, like any other recorded edit: it becomes the
     // newest entry (and so ends the redo branch, which makes a redo with a changed open
     // interaction return false). Returns false when there is nothing to replay, or when an
@@ -319,10 +356,10 @@ public:
         return !redo_stack_.empty();
     }
     [[nodiscard]] std::size_t undo_count() const noexcept {
-        return undo_stack_.size();
+        return undo_steps_;
     }
     [[nodiscard]] std::size_t redo_count() const noexcept {
-        return redo_stack_.size();
+        return redo_steps_;
     }
     // How many entries were ever recorded (never decreases): a caller compares it before and after
     // an action to know whether the action recorded one.
@@ -455,6 +492,7 @@ private:
         Entry entry;
         std::size_t bytes = 0;
         std::uint64_t state = 0; // names the scene right after this entry
+        std::uint64_t group = 0; // entries of one step share it; 0: a step of its own
     };
 
     // Names the present state of the scene; no two states share a name.
@@ -462,11 +500,17 @@ private:
         return undo_stack_.empty() ? base_ : undo_stack_.back().state;
     }
 
+    void begin_group() noexcept;
+    void end_group() noexcept;
     void push(Entry entry);
+    void evict() noexcept;
     // Records one scene-level setting change (environment, exposure, sky or fog), merging into the
     // open environment interaction's entry while it is the newest.
     template <typename Value> void record_setting(const Value& before, const Value& after);
     bool replay(scene_io::Scene& current_scene, SelectionState& selection, bool undoing);
+    // One entry. Adds the entity that it affected to `affected`: null when it left none.
+    bool replay_entry(scene_io::Scene& current_scene, bool undoing,
+                      std::vector<ecs::Entity>& affected);
     void rewrite_handles(const std::vector<HandleRemap>& remap);
 
     // The present value of what an interaction edits; nullopt when it is gone.
@@ -475,8 +519,8 @@ private:
                                            const EditTarget<T>& target) const;
 
     template <typename T> struct OpenEdit {
-        EditTarget<T> target;
-        T before; // of a terrain and a vegetation, the settings only
+        // Each target and its value before; of a terrain and a vegetation, the settings only.
+        std::vector<std::pair<EditTarget<T>, T>> items;
     };
     // An interaction with the scene's settings: consecutive changes merge into the entry that it
     // pushed first, while `entry_live` says that it is still the newest on the undo stack.
@@ -487,7 +531,12 @@ private:
     EditHistoryLimits limits_;
     std::deque<Stored> undo_stack_;  // oldest first
     std::vector<Stored> redo_stack_; // newest (next redo) last
+    std::size_t undo_steps_ = 0;
+    std::size_t redo_steps_ = 0;
     std::size_t undo_bytes_ = 0;
+    int group_depth_ = 0;
+    std::uint64_t group_ = 0; // of the open group, else 0
+    std::uint64_t last_group_ = 0;
     std::uint64_t pushes_ = 0;
     std::uint64_t last_state_ = 0;
     std::uint64_t base_ = 0; // the state before the oldest entry

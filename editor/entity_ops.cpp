@@ -275,6 +275,31 @@ std::vector<ecs::Entity> hierarchy_order(ecs::Registry& registry) {
     return order;
 }
 
+std::vector<ecs::Entity> top_level(const ecs::Registry& registry,
+                                   std::span<const ecs::Entity> entities) {
+    std::unordered_set<std::uint64_t> chosen;
+    for (const ecs::Entity entity : entities) {
+        chosen.insert(entity_key(entity));
+    }
+    std::vector<ecs::Entity> top;
+    for (const ecs::Entity entity : entities) {
+        bool below = false;
+        ecs::Entity cursor = entity;
+        // Never more steps than that in a sound hierarchy: a cycle ends too.
+        constexpr int kMaxDepth = 100000;
+        for (int step = 0; step < kMaxDepth && !below && registry.valid(cursor) &&
+                           registry.has<world::Parent>(cursor);
+             ++step) {
+            cursor = registry.get<world::Parent>(cursor).parent;
+            below = chosen.contains(entity_key(cursor));
+        }
+        if (!below) {
+            top.push_back(entity);
+        }
+    }
+    return top;
+}
+
 ecs::Entity duplicate_entity(scene_io::Scene& current_scene, SelectionState& selection,
                              ecs::Entity source) {
     ecs::Registry& registry = current_scene.registry();

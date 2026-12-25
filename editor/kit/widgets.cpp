@@ -81,6 +81,10 @@ using Format = std::array<char, 24>;
 
 Format format_of(const NumberOptions& options) {
     Format format{};
+    if ((options.mixed & 1U) != 0) {
+        std::string_view(kMixed).copy(format.data(), format.size() - 1);
+        return format;
+    }
     static_cast<void>(std::snprintf(format.data(), format.size(), "%%.%df%s%s", options.decimals,
                                     *options.unit != 0 ? " " : "", options.unit));
     return format;
@@ -266,7 +270,7 @@ bool button(const char* label, const ButtonOptions& options) {
     return clicked;
 }
 
-bool checkbox(const char* label, bool& value) {
+bool checkbox(const char* label, bool& value, bool mixed) {
     const Style& look = style();
     const ImGuiID id = ImGui::GetID(label);
     push_invisible({ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive,
@@ -288,7 +292,12 @@ bool checkbox(const char* label, bool& value) {
     if (on < 1.0F) {
         list.AddRect(min, max, ink(mix(look.border, look.text_muted, hover * 0.6F)), look.radius);
     }
-    if (on > 0.0F) {
+    if (mixed) {
+        const float y = std::floor((min.y + max.y) * 0.5F);
+        const float inset = std::floor(side * 0.25F);
+        list.AddRectFilled(ImVec2(min.x + inset, y - 1.0F), ImVec2(max.x - inset, y + 1.0F),
+                           ink(on > 0.5F ? look.on_accent : look.text));
+    } else if (on > 0.0F) {
         const ImVec2 mark = ImGui::CalcTextSize(icon::kCheck);
         put_text({std::floor((min.x + max.x - mark.x) * 0.5F),
                   std::floor((min.y + max.y - mark.y) * 0.5F)},
@@ -336,7 +345,9 @@ bool drag3(const char* label, std::span<float, 3> values, const NumberOptions& o
         if (i > 0) {
             ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
         }
-        changed |= drag("", values[i], options);
+        NumberOptions own = options;
+        own.mixed = (options.mixed >> i) & 1U;
+        changed |= drag("", values[i], own);
         ImGui::PopID();
         ImGui::PopItemWidth();
     }
@@ -351,7 +362,7 @@ bool slider(const char* label, float& value, const NumberOptions& options) {
     const float range = limits.max - limits.min;
     return slider_scalar(label, ImGuiDataType_Float, &value, &limits.min, &limits.max,
                          format_of(options).data(), flags_of(options),
-                         range > 0.0F ? (value - limits.min) / range : 0.0F);
+                         range > 0.0F && options.mixed == 0 ? (value - limits.min) / range : 0.0F);
 }
 
 bool slider(const char* label, std::uint32_t& value, std::uint32_t min, std::uint32_t max) {
@@ -426,7 +437,8 @@ bool option(std::string_view text, bool selected) {
     return chosen;
 }
 
-bool color_edit(const char* label, std::span<float> channels, ColorNumbers numbers, bool picker) {
+bool color_edit(const char* label, std::span<float> channels, ColorNumbers numbers, bool picker,
+                bool mixed) {
     const bool has_alpha = channels.size() == 4;
     const Style& look = style();
     const float swatch = ImGui::GetFrameHeight();
@@ -458,6 +470,14 @@ bool color_edit(const char* label, std::span<float> channels, ColorNumbers numbe
                            ImVec2(swatch, swatch)) &&
         picker) {
         ImGui::OpenPopup("picker");
+    }
+    if (mixed) {
+        const ImVec2 dash = ImGui::CalcTextSize(kMixed);
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const ImVec2 at(std::floor(min.x + ((swatch - dash.x) * 0.5F)),
+                        std::floor(min.y + ((swatch - dash.y) * 0.5F)));
+        const bool light = (shown[0] * 0.3F) + (shown[1] * 0.6F) + (shown[2] * 0.1F) > 0.5F;
+        ImGui::GetWindowDrawList()->AddText(at, light ? IM_COL32_BLACK : IM_COL32_WHITE, kMixed);
     }
     if (ImGui::BeginPopup("picker")) {
         popup_background();

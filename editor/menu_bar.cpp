@@ -400,9 +400,9 @@ const char* menu_description(MenuCommand command) noexcept {
     case MenuCommand::Redo:
         return "Redoes the last undone edit.";
     case MenuCommand::Duplicate:
-        return "Duplicates the selected entity and its children.";
+        return "Duplicates the selected entities and their children.";
     case MenuCommand::Delete:
-        return "Deletes the selected entity; its children move up to its parent.";
+        return "Deletes the selected entities; their children move up to the parent.";
     case MenuCommand::Rename:
         return "Puts the keyboard in the Name field of the selected entity.";
     case MenuCommand::SelectAll:

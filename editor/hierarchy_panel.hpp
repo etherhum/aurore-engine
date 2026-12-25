@@ -19,8 +19,8 @@ inline constexpr const char* kHierarchyWindow = "Hierarchy";
 struct HierarchyActions {
     bool frame_selected = false;
     // A header button (Undo, Redo, Create Entity, Create Directional/Point Light) or a context menu
-    // entry (Rename, Delete: they select their node first) asks for its
-    // registry command; the editor runs it after the panels (0041:T003).
+    // entry (Duplicate, Rename, Delete: they select their node first, unless it is in the group)
+    // asks for its registry command; the editor runs it after the panels (0041:T003).
     std::optional<MenuCommand> command;
 };
 
@@ -35,7 +35,8 @@ struct HierarchyActions {
 // entity's own children rather than destroying them, plan.md's algorithm), and
 // drag-and-drop reparenting via `Scene::set_parent()`/`clear_parent()`.
 // A click selects one entity; with Cmd (Ctrl on Windows) it adds it or takes it out, and with Shift
-// it selects the visible rows from the last one clicked.
+// it selects the visible rows from the last one clicked. A drag that starts on a row of a group
+// takes the whole group.
 // Every structural edit made here (create, create child, duplicate, delete, reparent) goes
 // through `history`, and a header row offers Undo/Redo (disabled when unavailable).
 // Call once per frame, between `kit::begin_frame()` and `kit::end_frame()`.

@@ -3,6 +3,7 @@
 
 #include <aurore/ecs/name.hpp>
 #include <aurore/scene_io/scene.hpp>
+#include <aurore/world/hierarchy_components.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <imgui.h>
@@ -151,4 +152,56 @@ TEST_CASE("A range of the Hierarchy leaves out the rows that are closed", "[edit
     panel.click("A");
     panel.click("D", false, true);
     CHECK(panel.selected() == "A B D ");
+}
+
+TEST_CASE("Dragging a row of a group reparents all of it", "[editor][ui][group]") {
+    Panel panel;
+    auto& registry = panel.scene.registry();
+    const auto drag = [&](const std::string& from, const std::string& to) {
+        const ImVec2 start(300.0F, panel.rows.at(from));
+        const ImVec2 end(300.0F, panel.rows.at(to));
+        panel.frame(start);
+        panel.frame(start, true);
+        panel.frame({start.x + 20.0F, start.y}, true);
+        panel.frame(end, true);
+        panel.frame(end, true);
+        panel.frame(end);
+        panel.frame({200.0F, 590.0F});
+    };
+    const auto parent = [&](const char* name) {
+        const Entity entity = panel.entities.at(name);
+        return registry.has<aurore::world::Parent>(entity)
+                   ? registry.get<aurore::world::Parent>(entity).parent
+                   : aurore::ecs::kNullEntity;
+    };
+    panel.click("A");
+    panel.click("D", true);
+    drag("A", "B");
+    CHECK(parent("A") == panel.entities.at("B"));
+    CHECK(parent("D") == panel.entities.at("B"));
+    CHECK(panel.history.undo_count() == 1);
+    REQUIRE(panel.history.undo(panel.scene, panel.selection));
+    CHECK(parent("A") == aurore::ecs::kNullEntity);
+    CHECK(parent("D") == aurore::ecs::kNullEntity);
+    CHECK(panel.selected() == "D A "); // the pressed one is the main one
+
+    // A row outside of the group goes alone.
+    drag("B1", "A");
+    CHECK(parent("B1") == panel.entities.at("A"));
+    CHECK(parent("D") == aurore::ecs::kNullEntity);
+    REQUIRE(panel.history.undo(panel.scene, panel.selection));
+
+    // Without a drag, the press selects its row alone when it is let go.
+    panel.click("A");
+    panel.click("D", true);
+    panel.frame({300.0F, panel.rows.at("A")}, true);
+    CHECK(panel.selected() == "D A ");
+    panel.frame({300.0F, panel.rows.at("A")});
+    CHECK(panel.selected() == "A ");
+    // Letting go of Cmd before the button keeps what the click made.
+    ImGui::GetIO().AddKeyEvent(kCommand, true);
+    panel.frame({300.0F, panel.rows.at("D")}, true);
+    ImGui::GetIO().AddKeyEvent(kCommand, false);
+    panel.frame({300.0F, panel.rows.at("D")});
+    CHECK(panel.selected() == "A D ");
 }
