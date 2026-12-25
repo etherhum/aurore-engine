@@ -12,14 +12,14 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 - Milestone: M49
 - Feature: 0051-editor-ui
-- Task: 0051:T004
+- Task: 0051:T005
 - Execution host: mac
-- Phase: publication
-- Branch: feature/0051-t004-layout
-- Integration base: 39bbdee0e0371e5f637d9eaf34cc1169b0fab9a0
+- Phase: implementation
+- Branch: feature/0051-t005-keymap
+- Integration base: 488c31db5f760c6c37edd853f5cbeffc011c53c4
 - Checkpoint: HEAD
 - Blocked by: none
-- Resume: Run `/next`: deliver 0051:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t004-layout`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+- Resume: Run `/next`: continue 0051:T005 (Read every key from one table) [Host: mac] on branch `feature/0051-t005-keymap`.
 
 ## Program and pending decisions
 
@@ -42,4 +42,4 @@ history in [docs/history/](docs/history/project-status-2026.md) and Git.
 
 ## Next allowed action
 
-**Only allowed action:** `/next` — deliver 0051:T004's open PR [Host: mac] with `scripts/deliver.ps1` (branch `feature/0051-t004-layout`); once it is MERGED, run `scripts/update_state.ps1 -Preview -AfterMerge` on the current host.
+**Only allowed action:** `/next` — continue 0051:T005 (Read every key from one table) [Host: mac] on branch `feature/0051-t005-keymap`.

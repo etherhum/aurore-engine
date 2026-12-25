@@ -64,7 +64,7 @@ Status: APPROVED
   In the real editor (Metal validation on, no error in the logs), window captures at 1600 x 900 show the lit view, the unlit view, Play in both, Reset Layout, the Log tab, the scene settings and whole labels for the terrain and the vegetation. An old `imgui.ini` moved to `imgui.ini.bak` at the first start and not at the second. Save, Load and the scene path are now in the File menu and the status line, the wind only in the scene settings. The human accepted the layout from the captures on 2026-12-25. Picks, drops and mouse capture were not tried by hand in the real editor. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/53
 
-- [ ] T005 — Read every key from one table.
+- [~] T005 — Read every key from one table.
   Weight: heavy
   Host: mac
   Depends on: T004
