@@ -51,7 +51,7 @@ Status: APPROVED
   In the real editor, window captures of the starter, terrain and vegetation scenes show the panels in their old places, with clean logs. Over 600 Debug frames with the terrain selected, three runs each: wall time 8.46 s against 8.47 s before, CPU time 4.90 s against 4.82 s, inside the 0.2 s spread of the runs. A hidden tab ends before its content, as before; it was not measured alone. The gizmo, menus and drag and drop are tested with the simulated pointer, not by hand in the real editor. Not run on Windows (T012).
   PR: https://github.com/etherhum/aurore-engine/pull/52
 
-- [ ] T004 — Arrange the editor around one view.
+- [~] T004 — Arrange the editor around one view.
   Weight: heavy
   Host: mac
   Depends on: T003
